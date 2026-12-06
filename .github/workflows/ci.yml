@@ -27,4 +27,4 @@ jobs:
         with:
           global-json-file: global.json
       - run: dotnet build UnnecessaryGuardGuard.slnx -c Release
-      - run: dotnet test UnnecessaryGuardGuard.slnx -c Release --no-build
+      - run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build
