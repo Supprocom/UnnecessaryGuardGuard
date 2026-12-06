@@ -1,0 +1,643 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Guards;
+
+namespace UnnecessaryGuardGuard.Limits
+{
+    /// <summary>Looks at one member's bodies and stores what the limits rules need (spec 20). Nothing is reported here.</summary>
+    internal sealed class LimitsCollector
+    {
+        private readonly UggCompilationState _state;
+        private readonly LimitsStore _store;
+
+        public LimitsCollector(UggCompilationState state, LimitsStore store)
+        {
+            _state = state;
+            _store = store;
+        }
+
+        public void Collect(OperationBlockAnalysisContext context)
+        {
+            foreach (var block in context.OperationBlocks)
+            {
+                if (!_state.IsAnalyzed(block.Syntax.SyntaxTree) || block.SemanticModel is not { } model)
+                {
+                    continue;
+                }
+
+                var flow = new ValueFlow(new[] { block });
+                foreach (var operation in block.DescendantsAndSelf())
+                {
+                    Visit(operation, block, flow);
+                }
+
+                var (guards, _) = GuardFinder.Find(block, model, context.OwningSymbol, _state.Build.IsPackable);
+                foreach (var guard in guards)
+                {
+                    Guard(guard, flow);
+                }
+            }
+        }
+
+        private static bool IsNumberLike(IOperation operation) => Literals.IsQuantityType(operation.Type);
+
+        private static string KnownText(Provenance provenance) => provenance.Origin is { } origin ? Literals.TextOf(origin) : string.Empty;
+
+        private static IEnumerable<IOperation> Flatten(IOperation operation)
+        {
+            var stripped = ValidityTests.StripConversions(operation);
+            switch (stripped)
+            {
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } logical:
+                    return Flatten(logical.LeftOperand).Concat(Flatten(logical.RightOperand));
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } negation:
+                    return Flatten(negation.Operand);
+                case null:
+                    return Enumerable.Empty<IOperation>();
+                default:
+                    return new[] { stripped };
+            }
+        }
+
+        // Every (value, bound) pair a condition part compares: binary comparisons, and the constants of relational and constant patterns.
+        private static IEnumerable<(IOperation Left, IOperation Right)> Comparisons(IOperation part)
+        {
+            switch (part)
+            {
+                case IBinaryOperation binary when binary.OperatorKind is BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual
+                    or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual or BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals:
+                    yield return (binary.LeftOperand, binary.RightOperand);
+                    break;
+                case IInvocationOperation { Arguments.Length: >= 2 } helper when IsComparingThrowHelper(helper.TargetMethod):
+                    yield return (helper.Arguments[0].Value, helper.Arguments[1].Value);
+                    break;
+                case IIsPatternOperation isPattern:
+                    foreach (var constant in PatternConstants(isPattern.Pattern))
+                    {
+                        yield return (isPattern.Value, constant);
+                    }
+
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        // ArgumentOutOfRangeException.ThrowIfGreaterThan(value, other) and its kin refuse a value against another. The one-argument
+        // ThrowIfNegative, ThrowIfZero and ThrowIfNegativeOrZero compare with zero, which E3 leaves out.
+        private static bool IsComparingThrowHelper(IMethodSymbol method) =>
+            string.Equals(LimitNames.QualifiedName(method.ContainingType), "System.ArgumentOutOfRangeException", StringComparison.Ordinal)
+            && method.Name is "ThrowIfGreaterThan" or "ThrowIfGreaterThanOrEqual" or "ThrowIfLessThan" or "ThrowIfLessThanOrEqual" or "ThrowIfEqual" or "ThrowIfNotEqual";
+
+        private static IEnumerable<IOperation> PatternConstants(IPatternOperation pattern)
+        {
+            switch (pattern)
+            {
+                case IRelationalPatternOperation relational:
+                    yield return relational.Value;
+                    break;
+                case IConstantPatternOperation constant:
+                    yield return constant.Value;
+                    break;
+                case INegatedPatternOperation negated:
+                    foreach (var inner in PatternConstants(negated.Pattern))
+                    {
+                        yield return inner;
+                    }
+
+                    break;
+                case IBinaryPatternOperation binary:
+                    foreach (var inner in PatternConstants(binary.LeftPattern).Concat(PatternConstants(binary.RightPattern)))
+                    {
+                        yield return inner;
+                    }
+
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void Visit(IOperation operation, IOperation root, ValueFlow flow)
+        {
+            switch (operation)
+            {
+                case IInvocationOperation invocation:
+                    VisitInvocation(invocation, flow);
+                    break;
+                case ISimpleAssignmentOperation assignment:
+                    LiteralWrite(assignment, flow);
+                    RecordPropertyWrite(assignment.Target, assignment.Value, flow);
+                    break;
+                case IAssignmentOperation assignment:
+                    RecordPropertyWrite(assignment.Target, null, flow);
+                    break;
+                case IIncrementOrDecrementOperation increment:
+                    RecordPropertyWrite(increment.Target, null, flow);
+                    break;
+                case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
+                    RecordPropertyWrite(argument.Value, null, flow);
+                    break;
+                case IPropertyInitializerOperation initializer:
+                    foreach (var property in initializer.InitializedProperties)
+                    {
+                        _store.PropertyWrites.Add(new PropertyWriteSite(property.OriginalDefinition, initializer.Value, flow));
+                    }
+
+                    break;
+                case ICoalesceOperation coalesce:
+                    CoalesceFallback(coalesce, flow);
+                    break;
+                case IConditionalOperation { Syntax: ConditionalExpressionSyntax } conditional:
+                    ConditionalFallback(conditional, flow);
+                    break;
+                default:
+                    break;
+            }
+
+            foreach (var candidate in BoundPositions.Of(operation, root, flow))
+            {
+                Bound(candidate, flow);
+            }
+        }
+
+        private void VisitInvocation(IInvocationOperation invocation, ValueFlow flow)
+        {
+            // GetValue<T>(key, K): a literal default passed to a configuration read.
+            var method = invocation.TargetMethod;
+            if (string.Equals(method.Name, "GetValue", StringComparison.Ordinal)
+                && string.Equals(LimitNames.QualifiedName(method.ContainingType), "Microsoft.Extensions.Configuration.ConfigurationBinder", StringComparison.Ordinal)
+                && invocation.Arguments.FirstOrDefault(argument => string.Equals(argument.Parameter?.Name, "defaultValue", StringComparison.Ordinal))?.Value is { } defaultValue
+                && IsNumberLike(defaultValue)
+                && flow.Classify(defaultValue) is { IsLiteral: true, Origin: { } origin } literal)
+            {
+                _store.LiteralDefaults.Add(new LiteralDefaultSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), literal.PendingFields));
+            }
+
+            if (ConfigurationTypes.LoadedType(invocation) is { } loaded)
+            {
+                _store.Loaders.Add(loaded is ITypeParameterSymbol { ContainingSymbol: IMethodSymbol } parameter
+                    ? new LoaderCall(null, parameter)
+                    : new LoaderCall(loaded, null));
+            }
+
+            if (invocation.TargetMethod.IsGenericMethod)
+            {
+                _store.GenericCalls.Add(new GenericCall(invocation.TargetMethod.OriginalDefinition, invocation.TargetMethod.TypeArguments));
+            }
+        }
+
+        private void Bound(BoundCandidate candidate, ValueFlow flow)
+        {
+            var provenance = flow.Classify(candidate.Value);
+            if (!provenance.Parameters.IsEmpty)
+            {
+                _store.ParameterBounds.Add(new ParameterBoundSite(provenance, candidate.Position, candidate.FixedSizes));
+            }
+
+            if (provenance.DefaultOf is { } parameter)
+            {
+                _store.ParameterDefaults.Add(new ParameterDefaultSite(parameter, candidate.Position));
+                AddReached(provenance);
+            }
+            else if (provenance.IsLiteral && provenance.Origin is { } origin)
+            {
+                // A range's end is converted to Index, so the number is looked for under the conversion too.
+                var isNumber = IsNumberLike(candidate.Value) || ValidityTests.StripConversions(candidate.Value) is { } inner && IsNumberLike(inner);
+                if (!isNumber || (Literals.IntegerValue(origin) is { } size && candidate.FixedSizes.Contains(size)))
+                {
+                    return;
+                }
+
+                _store.LiteralBounds.Add(new LiteralBoundSite(
+                    origin.Syntax.GetLocation(),
+                    Literals.TextOf(origin),
+                    candidate.Position,
+                    provenance.PendingFields,
+                    Provenance.Unknown,
+                    GuardLocation: null,
+                    candidate.WrittenProperty));
+            }
+            else
+            {
+                AddReached(provenance);
+            }
+        }
+
+        private void AddReached(Provenance provenance)
+        {
+            if (provenance.IsFromProperty)
+            {
+                _store.ReachedValues.Add(provenance);
+            }
+        }
+
+        // Every write of a property in the compilation, to tell which properties are copies of others (spec 20.4). A write that is
+        // not a plain value (compound assignment, increment, ref or out argument, deconstruction) is recorded without a value.
+        private void RecordPropertyWrite(IOperation? target, IOperation? value, ValueFlow flow)
+        {
+            switch (ValidityTests.StripConversions(target))
+            {
+                case IPropertyReferenceOperation { Property.IsIndexer: false } property:
+                    _store.PropertyWrites.Add(new PropertyWriteSite(property.Property.OriginalDefinition, value, flow));
+                    break;
+                case ITupleOperation tuple:
+                    foreach (var element in tuple.Elements)
+                    {
+                        RecordPropertyWrite(element, null, flow);
+                    }
+
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void LiteralWrite(ISimpleAssignmentOperation assignment, ValueFlow flow)
+        {
+            if (ValidityTests.StripConversions(assignment.Target) is IPropertyReferenceOperation { Property.IsIndexer: false } target
+                && !LimitNames.HasWordPart(target.Property.Name, "timeout")
+                && IsNumberLike(assignment.Value)
+                && flow.Classify(assignment.Value) is { IsLiteral: true, Origin: { } origin } provenance)
+            {
+                _store.LiteralWrites.Add(new LiteralWriteSite(target.Property.OriginalDefinition, origin.Syntax.GetLocation(), Literals.TextOf(origin), provenance.PendingFields));
+            }
+        }
+
+        private void CoalesceFallback(ICoalesceOperation coalesce, ValueFlow flow)
+        {
+            var from = flow.Classify(coalesce.Value);
+            if (from.IsFromProperty && flow.Classify(coalesce.WhenNull) is { IsLiteral: true, Origin: { } origin } literal && IsNumberLike(coalesce.WhenNull))
+            {
+                _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "?? fallback", literal.PendingFields, from));
+            }
+        }
+
+        // x == 0 ? K : x, x <= 0 ? K : x, x ?? K and the mirror forms. The compared zero is exempt (E3), the replacement K never.
+        private void ConditionalFallback(IConditionalOperation conditional, ValueFlow flow)
+        {
+            var whenTrue = ValidityTests.StripConversions(conditional.WhenTrue);
+            var whenFalse = ValidityTests.StripConversions(conditional.WhenFalse);
+            if (whenTrue is null || whenFalse is null || ValidityTests.StripConversions(conditional.Condition) is not IBinaryOperation comparison)
+            {
+                return;
+            }
+
+            foreach (var (literalArm, valueArm) in new[] { (whenTrue, whenFalse), (whenFalse, whenTrue) })
+            {
+                var literal = flow.Classify(literalArm);
+                var value = flow.Classify(valueArm);
+                if (!literal.IsLiteral || literal.Origin is not { } origin || !value.IsFromProperty || !IsNumberLike(literalArm) || Literals.IsZero(origin))
+                {
+                    continue;
+                }
+
+                if (ComparesWithZero(comparison, valueArm))
+                {
+                    _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "zero fallback", literal.PendingFields, value));
+                    return;
+                }
+            }
+        }
+
+        private static bool ComparesWithZero(IBinaryOperation comparison, IOperation value)
+        {
+            var left = ValidityTests.StripConversions(comparison.LeftOperand);
+            var right = ValidityTests.StripConversions(comparison.RightOperand);
+            return left is not null && right is not null
+                && ((SyntaxFactory.AreEquivalent(left.Syntax, value.Syntax, topLevel: false) && Literals.IsZero(right))
+                    || (SyntaxFactory.AreEquivalent(right.Syntax, value.Syntax, topLevel: false) && Literals.IsZero(left)));
+        }
+
+        private void Guard(GuardSite guard, ValueFlow flow)
+        {
+            switch (guard.Kind)
+            {
+                case GuardKind.Clamp:
+                    Clamp(guard, flow);
+                    break;
+                case GuardKind.Skip:
+                    Compare(guard, flow, isSkip: true);
+                    break;
+                case GuardKind.Replace:
+                    Replace(guard, flow);
+                    break;
+                case GuardKind.Refuse:
+                    Refusal(guard, flow);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void Clamp(GuardSite guard, ValueFlow flow)
+        {
+            var bounds = new List<IOperation>();
+            IOperation? value = null;
+            switch (guard.Operation)
+            {
+                case IInvocationOperation invocation:
+                    var arguments = invocation.Arguments.Select(argument => argument.Value).ToList();
+                    if (string.Equals(invocation.TargetMethod.Name, "Clamp", StringComparison.Ordinal) && arguments.Count == 3)
+                    {
+                        value = arguments[0];
+                        bounds.Add(arguments[1]);
+                        bounds.Add(arguments[2]);
+                    }
+                    else if (arguments.Count == 2 && flow.Classify(arguments[0]).IsLiteral != flow.Classify(arguments[1]).IsLiteral)
+                    {
+                        var firstIsLiteral = flow.Classify(arguments[0]).IsLiteral;
+                        bounds.Add(firstIsLiteral ? arguments[0] : arguments[1]);
+                        value = firstIsLiteral ? arguments[1] : arguments[0];
+                    }
+
+                    break;
+                case IConditionalOperation conditional when ValidityTests.StripConversions(conditional.Condition) is IBinaryOperation comparison:
+                    var left = ValidityTests.StripConversions(comparison.LeftOperand);
+                    var right = ValidityTests.StripConversions(comparison.RightOperand);
+                    if (left is not null && right is not null && left.ConstantValue.HasValue != right.ConstantValue.HasValue)
+                    {
+                        bounds.Add(left.ConstantValue.HasValue ? left : right);
+                        value = left.ConstantValue.HasValue ? right : left;
+                    }
+
+                    break;
+                default:
+                    break;
+            }
+
+            var narrowedFrom = flow.Classify(value);
+            foreach (var bound in bounds)
+            {
+                BoundOfGuard(guard, flow.Classify(bound), narrowedFrom, "clamp");
+            }
+        }
+
+        private void BoundOfGuard(GuardSite guard, Provenance bound, Provenance narrowedFrom, string position)
+        {
+            if (bound.DefaultOf is { } parameter)
+            {
+                _store.ParameterDefaults.Add(new ParameterDefaultSite(parameter, position));
+            }
+            else if (bound.IsLiteral && bound.Origin is { } origin)
+            {
+                if (!Literals.IsZero(origin))
+                {
+                    _store.LiteralBounds.Add(new LiteralBoundSite(
+                        origin.Syntax.GetLocation(),
+                        Literals.TextOf(origin),
+                        position,
+                        bound.PendingFields,
+                        narrowedFrom,
+                        guard.Location,
+                        WrittenProperty: null));
+                }
+            }
+            else
+            {
+                AddReached(bound);
+            }
+        }
+
+        // A value is a quantity when it is a Count, Length or LongLength, an index or loop counter, an elapsed time or a TimeSpan (20.2, B5).
+        private static bool IsQuantity(IOperation value, IOperation guardOperation)
+        {
+            var operation = ValidityTests.StripConversions(value);
+            switch (operation)
+            {
+                case null:
+                    return false;
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide } arithmetic:
+                    return IsQuantity(arithmetic.LeftOperand, guardOperation) || IsQuantity(arithmetic.RightOperand, guardOperation);
+                case IPropertyReferenceOperation property:
+                    return property.Property.Name is "Count" or "Length" or "LongLength" || property.Property.Name.StartsWith("Elapsed", StringComparison.Ordinal)
+                        || string.Equals(LimitNames.QualifiedName(property.Type), "System.TimeSpan", StringComparison.Ordinal);
+                case ILocalReferenceOperation local:
+                    return string.Equals(LimitNames.QualifiedName(local.Type), "System.TimeSpan", StringComparison.Ordinal) || IsLoopCounter(local.Local, guardOperation);
+                default:
+                    return string.Equals(LimitNames.QualifiedName(operation.Type), "System.TimeSpan", StringComparison.Ordinal);
+            }
+        }
+
+        private static bool IsLoopCounter(ILocalSymbol local, IOperation guardOperation)
+        {
+            for (var current = guardOperation.Parent; current is not null; current = current.Parent)
+            {
+                if (current is ILoopOperation loop)
+                {
+                    foreach (var operation in loop.DescendantsAndSelf())
+                    {
+                        var target = operation switch
+                        {
+                            IIncrementOrDecrementOperation increment => increment.Target,
+                            ICompoundAssignmentOperation compound => compound.Target,
+                            _ => null,
+                        };
+                        if (ValidityTests.StripConversions(target) is ILocalReferenceOperation reference && SymbolEqualityComparer.Default.Equals(reference.Local, local))
+                        {
+                            return true;
+                        }
+                    }
+
+                    if (loop.Locals.Contains(local, SymbolEqualityComparer.Default))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        // Splits a comparison into the value and the bound: the literal side is the bound, else the side read from a property.
+        private static bool TrySplit(
+            (IOperation Left, IOperation Right) comparison,
+            ValueFlow flow,
+            out IOperation value,
+            out Provenance valueProvenance,
+            out Provenance bound)
+        {
+            var left = flow.Classify(comparison.Left);
+            var right = flow.Classify(comparison.Right);
+            value = comparison.Left;
+            valueProvenance = left;
+            bound = right;
+            if (right.IsLiteral && !left.IsLiteral)
+            {
+                return true;
+            }
+
+            if (left.IsLiteral && !right.IsLiteral)
+            {
+                (value, valueProvenance, bound) = (comparison.Right, right, left);
+                return true;
+            }
+
+            if (right.IsFromProperty && !left.IsFromProperty && !left.IsLiteral)
+            {
+                return true;
+            }
+
+            if (left.IsFromProperty && !right.IsFromProperty && !right.IsLiteral)
+            {
+                (value, valueProvenance, bound) = (comparison.Right, right, left);
+                return true;
+            }
+
+            return false;
+        }
+
+        private void Compare(GuardSite guard, ValueFlow flow, bool isSkip)
+        {
+            foreach (var part in guard.FireConditionParts.SelectMany(Flatten))
+            {
+                foreach (var comparison in Comparisons(part))
+                {
+                    if (!TrySplit(comparison, flow, out var value, out var valueProvenance, out var bound))
+                    {
+                        continue;
+                    }
+
+                    var quantity = isSkip && IsQuantity(value, guard.Operation);
+                    if (bound.IsLiteral && bound.Origin is { } origin)
+                    {
+                        if (Literals.IsZero(origin))
+                        {
+                            continue;
+                        }
+
+                        if (quantity)
+                        {
+                            BoundOfGuard(guard, bound, valueProvenance, "skip");
+                        }
+                        else if (valueProvenance.IsFromProperty)
+                        {
+                            _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "skip", bound.PendingFields, valueProvenance));
+                        }
+                    }
+                    else if (quantity && bound.IsFromProperty)
+                    {
+                        AddReached(bound);
+                    }
+                }
+            }
+        }
+
+        // A replace of a value from a property: reported at the replacement literal, or else at the compared literal.
+        private void Replace(GuardSite guard, ValueFlow flow)
+        {
+            var replacement = ReplacementLiteral(guard, flow);
+            foreach (var part in guard.FireConditionParts.SelectMany(Flatten))
+            {
+                foreach (var comparison in Comparisons(part))
+                {
+                    if (!TrySplit(comparison, flow, out _, out var valueProvenance, out var bound) || !valueProvenance.IsFromProperty)
+                    {
+                        continue;
+                    }
+
+                    var literal = replacement is { Origin: not null }
+                        ? replacement
+                        : bound.IsLiteral && bound.Origin is { } compared && !Literals.IsZero(compared) ? bound : null;
+                    if (literal?.Origin is { } site)
+                    {
+                        _store.Narrowings.Add(new NarrowingSite(site.Syntax.GetLocation(), Literals.TextOf(site), "replace", literal.PendingFields, valueProvenance));
+                        return;
+                    }
+                }
+            }
+        }
+
+        private static Provenance? ReplacementLiteral(GuardSite guard, ValueFlow flow)
+        {
+            if (guard.Operation is not IConditionalOperation conditional)
+            {
+                return null;
+            }
+
+            var branch = guard.FiresWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
+            var last = branch is IBlockOperation block ? block.Operations.LastOrDefault() : branch;
+            var value = last switch
+            {
+                IExpressionStatementOperation { Operation: ISimpleAssignmentOperation assignment } => assignment.Value,
+                IReturnOperation returned => returned.ReturnedValue,
+                _ => null,
+            };
+            var provenance = flow.Classify(value);
+            return provenance.IsLiteral && value is not null && IsNumberLike(value) ? provenance : null;
+        }
+
+        private void Refusal(GuardSite guard, ValueFlow flow)
+        {
+            var froms = ImmutableArray.CreateBuilder<Provenance>();
+            var pending = ImmutableArray<IFieldSymbol>.Empty;
+            var literals = new List<string>();
+            foreach (var part in guard.FireConditionParts.SelectMany(Flatten))
+            {
+                foreach (var comparison in Comparisons(part))
+                {
+                    if (TrySplit(comparison, flow, out _, out var valueProvenance, out var bound)
+                        && bound.IsLiteral
+                        && bound.Origin is { } origin
+                        && valueProvenance.IsFromProperty
+                        && !Literals.IsZero(origin))
+                    {
+                        froms.Add(valueProvenance);
+                        pending = Provenance.Union(pending, bound.PendingFields);
+                        literals.Add(KnownText(bound));
+                    }
+                }
+            }
+
+            if (literals.Count > 0)
+            {
+                _store.Refusals.Add(new RefusalSite(guard.Location, string.Join(", ", literals), pending, froms.ToImmutable()));
+            }
+        }
+
+        /// <summary>Records <c>static readonly</c> fields initialized from a literal (spec 20.4), from a field declaration.</summary>
+        public void CollectField(SyntaxNodeAnalysisContext context)
+        {
+            if (!_state.IsAnalyzed(context.Node.SyntaxTree) || context.Node is not FieldDeclarationSyntax declaration)
+            {
+                return;
+            }
+
+            foreach (var variable in declaration.Declaration.Variables)
+            {
+                if (variable.Initializer is { } initializer
+                    && context.SemanticModel.GetDeclaredSymbol(variable, context.CancellationToken) is IFieldSymbol field
+                    && Literals.IsStaticReadonly(field)
+                    && context.SemanticModel.GetOperation(initializer.Value, context.CancellationToken) is { } operation
+                    && IsLiteralInitializer(operation))
+                {
+                    _store.LiteralFields.TryAdd(field, value: 0);
+                }
+            }
+        }
+
+        private static bool IsLiteralInitializer(IOperation operation)
+        {
+            var stripped = ValidityTests.StripConversions(operation);
+            switch (stripped)
+            {
+                case null:
+                    return false;
+                case IInvocationOperation invocation when Literals.IsTimeSpanFactory(invocation.TargetMethod):
+                    return invocation.Arguments.All(argument => IsLiteralInitializer(argument.Value));
+                case IObjectCreationOperation { Constructor: { } constructor } creation when Literals.IsTimeSpanConstructor(constructor):
+                    return creation.Arguments.All(argument => IsLiteralInitializer(argument.Value));
+                default:
+                    return Literals.IsConstant(stripped);
+            }
+        }
+    }
+}

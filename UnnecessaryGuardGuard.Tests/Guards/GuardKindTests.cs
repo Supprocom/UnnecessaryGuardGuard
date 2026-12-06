@@ -154,7 +154,9 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public async Task ClampsAreClampKindAsync()
         {
             var kinds = await KindsAsync("""
-                public int M(int i) => Math.Clamp(i, 0, 5);
+                private static int Hi = 5;
+
+                public int M(int i) => Math.Clamp(i, 0, Hi);
                 """).ConfigureAwait(true);
             Assert.Equal("clamp", string.Join(",", kinds));
         }

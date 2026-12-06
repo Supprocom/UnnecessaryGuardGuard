@@ -1,0 +1,232 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
+using UnnecessaryGuardGuard.Analysis;
+
+namespace UnnecessaryGuardGuard.Limits
+{
+    /// <summary>
+    /// The end of the compilation (spec 20.5): now that every member has been seen, the configuration types and the limit
+    /// properties are known, and the collected sites become UGG7001 to UGG7005 with their sibling lists.
+    /// </summary>
+    internal sealed class LimitsReport
+    {
+        private readonly CompilationAnalysisContext _context;
+        private readonly UggCompilationState _state;
+        private readonly LimitsStore _store;
+        private readonly HashSet<(SyntaxTree? Tree, int Start, string Id)> _reported = new();
+        private HashSet<IPropertySymbol> _limitProperties = new(SymbolEqualityComparer.Default);
+        private readonly LimitResolver _resolver;
+
+        public LimitsReport(CompilationAnalysisContext context, UggCompilationState state, LimitsStore store)
+        {
+            _context = context;
+            _state = state;
+            _store = store;
+            _resolver = new LimitResolver(state, store, ConfigurationTypes.Resolve(state.Compilation, store.Loaders, store.GenericCalls));
+        }
+
+        public void Run()
+        {
+            _limitProperties = new HashSet<IPropertySymbol>(_store.ReachedValues.SelectMany(value => _resolver.ReachedBy(value)), SymbolEqualityComparer.Default);
+
+            var narrowings = new List<(IPropertySymbol Property, Location At, string Text, string How)>();
+            LiteralBounds(narrowings);
+            LiteralsPassedThroughParameters();
+            foreach (var site in _store.Narrowings.Where(site => Resolved(site.PendingFields)))
+            {
+                if (LimitOf(site.From) is { } property)
+                {
+                    narrowings.Add((property, site.At, site.Text, site.How));
+                }
+            }
+
+            ReportNarrowings(narrowings);
+            ReportParameterDefaults();
+            ReportLiteralWrites();
+            ReportRefusals();
+        }
+
+        private static string DisplayOf(IPropertySymbol property) => property.ToDisplayString();
+
+        private static string Where(Location location)
+        {
+            var span = location.GetLineSpan();
+            return span.Path + ":" + (span.StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture);
+        }
+
+        private static (string Path, int Line, int Column) Order(Location location)
+        {
+            var span = location.GetLineSpan();
+            return (span.Path, span.StartLinePosition.Line, span.StartLinePosition.Character);
+        }
+
+        private static string SiblingList(IEnumerable<(Location At, string Text)> sites) =>
+            string.Join("; ", sites.OrderBy(site => Order(site.At)).Select(site => Where(site.At) + " (" + site.Text + ")"));
+
+        private bool Resolved(ImmutableArray<IFieldSymbol> pending) =>
+            pending.All(field => _store.LiteralFields.ContainsKey(field.OriginalDefinition));
+
+        private IPropertySymbol? LimitOf(Provenance value) => LimitOf(_resolver.PropertiesOf(value));
+
+        private IPropertySymbol? LimitOf(ImmutableArray<Provenance> values) =>
+            LimitOf(values.SelectMany(value => _resolver.PropertiesOf(value)).ToImmutableArray());
+
+        private IPropertySymbol? LimitOf(ImmutableArray<IPropertySymbol> properties) =>
+            properties.Where(property => _limitProperties.Contains(property)).OrderBy(DisplayOf, StringComparer.Ordinal).FirstOrDefault();
+
+        private void Emit(DiagnosticDescriptor descriptor, Location location, string message)
+        {
+            if (_reported.Add((location.SourceTree, location.SourceSpan.Start, descriptor.Id)))
+            {
+                _state.Sink.Report(Diagnostic.Create(descriptor, location, message), _context.ReportDiagnostic);
+            }
+        }
+
+        private void LiteralBounds(List<(IPropertySymbol Property, Location At, string Text, string How)> narrowings)
+        {
+            foreach (var site in _store.LiteralBounds.Where(site => Resolved(site.PendingFields)).OrderBy(site => Order(site.At)))
+            {
+                if (site.WrittenProperty is { } written && _limitProperties.Contains(written))
+                {
+                    Emit(
+                        UggDescriptors.LiteralWrittenIntoLimit,
+                        site.At,
+                        string.Format(CultureInfo.InvariantCulture, "The literal {0} is written into the limit property {1}. Set a limit from configuration; the property's default initializer is the one place for a default.", site.Text, DisplayOf(written)));
+                }
+                else if (LimitOf(site.NarrowedFrom) is { } property)
+                {
+                    narrowings.Add((property, site.At, site.Text, site.Position));
+                    Subsume(site);
+                }
+                else
+                {
+                    Emit(
+                        UggDescriptors.LiteralBound,
+                        site.At,
+                        string.Format(CultureInfo.InvariantCulture, "This {0} bound is the literal {1}. A limit must come from configuration, not from a literal in code.", site.Position, site.Text));
+                    Subsume(site);
+                }
+            }
+        }
+
+        // A literal an analyzed caller passes to a parameter that holds a bound is reported at the caller (spec 20.4).
+        private void LiteralsPassedThroughParameters()
+        {
+            foreach (var site in _store.ParameterBounds.OrderBy(site => site.Position, StringComparer.Ordinal))
+            {
+                foreach (var literal in _resolver.LiteralsPassedTo(site.Value).OrderBy(literal => Order(literal.Origin.Syntax.GetLocation())))
+                {
+                    if (!Resolved(literal.PendingFields) || (Literals.IntegerValue(literal.Origin) is { } size && site.FixedSizes.Contains(size)))
+                    {
+                        continue;
+                    }
+
+                    Emit(
+                        UggDescriptors.LiteralBound,
+                        literal.Origin.Syntax.GetLocation(),
+                        string.Format(CultureInfo.InvariantCulture, "This literal {0} is passed to a parameter that is a {1} bound. A limit must come from configuration, not from a literal in code.", Literals.TextOf(literal.Origin), site.Position));
+                }
+            }
+        }
+
+        private void Subsume(LiteralBoundSite site)
+        {
+            if (site.GuardLocation is { } guard)
+            {
+                _state.SubsumeGuard(guard);
+            }
+        }
+
+        private void ReportNarrowings(List<(IPropertySymbol Property, Location At, string Text, string How)> narrowings)
+        {
+            foreach (var group in narrowings.GroupBy(site => site.Property, SymbolEqualityComparer.Default))
+            {
+                var siblings = SiblingList(group.Select(site => (site.At, site.Text)));
+                foreach (var site in group.OrderBy(site => Order(site.At)))
+                {
+                    Emit(
+                        UggDescriptors.ConfiguredValueNarrowed,
+                        site.At,
+                        string.Format(
+                            CultureInfo.InvariantCulture,
+                            "A value from the limit property {0} is narrowed or replaced by the literal {1} ({2}). Every narrowing of {0}: {3}.",
+                            DisplayOf(site.Property),
+                            site.Text,
+                            site.How,
+                            siblings));
+                }
+            }
+        }
+
+        private void ReportParameterDefaults()
+        {
+            foreach (var site in _store.ParameterDefaults.OrderBy(site => site.Parameter.ToDisplayString(), StringComparer.Ordinal))
+            {
+                var syntax = site.Parameter.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() as ParameterSyntax;
+                if (syntax?.Default?.Value is { } value && _state.IsAnalyzed(value.SyntaxTree))
+                {
+                    Emit(
+                        UggDescriptors.LiteralParameterDefaultBound,
+                        value.GetLocation(),
+                        string.Format(CultureInfo.InvariantCulture, "The default value of '{0}' is used as a {1} bound. A limit must come from configuration, not from a default in code.", site.Parameter.Name, site.Position));
+                }
+            }
+        }
+
+        private void ReportLiteralWrites()
+        {
+            foreach (var site in _store.LiteralWrites.Where(site => Resolved(site.PendingFields) && _limitProperties.Contains(site.Property)).OrderBy(site => Order(site.At)))
+            {
+                Emit(
+                    UggDescriptors.LiteralWrittenIntoLimit,
+                    site.At,
+                    string.Format(CultureInfo.InvariantCulture, "The literal {0} is written into the limit property {1}. Set a limit from configuration; the property's default initializer is the one place for a default.", site.Text, DisplayOf(site.Property)));
+            }
+
+            foreach (var site in _store.LiteralDefaults.Where(site => Resolved(site.PendingFields)).OrderBy(site => Order(site.At)))
+            {
+                Emit(
+                    UggDescriptors.LiteralWrittenIntoLimit,
+                    site.At,
+                    string.Format(CultureInfo.InvariantCulture, "The literal default {0} passed to a configuration read is a limit written in code. Put the default in the property's initializer.", site.Text));
+            }
+        }
+
+        private void ReportRefusals()
+        {
+            var sites = _store.Refusals
+                .Where(site => Resolved(site.PendingFields))
+                .Select(site => (Site: site, Property: LimitOf(site.From)))
+                .Where(pair => pair.Property is not null)
+                .ToList();
+            foreach (var group in sites.GroupBy(pair => pair.Property, SymbolEqualityComparer.Default))
+            {
+                var members = group.Select(pair => pair.Site).ToList();
+                if (members.Count < 2 || group.Key is not IPropertySymbol property)
+                {
+                    continue;
+                }
+
+                var siblings = SiblingList(members.Select(site => (site.At, site.Literals)));
+                foreach (var site in members.OrderBy(site => Order(site.At)))
+                {
+                    Emit(
+                        UggDescriptors.LimitRefusedAtSeveralSites,
+                        site.At,
+                        string.Format(
+                            CultureInfo.InvariantCulture,
+                            "The limit property {0} is refused against literals at {1} sites: {2}.",
+                            DisplayOf(property),
+                            members.Count,
+                            siblings));
+                }
+            }
+        }
+    }
+}

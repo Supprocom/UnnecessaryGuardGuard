@@ -45,7 +45,7 @@ namespace UnnecessaryGuardGuard.Overrides
             var counters = new Dictionary<BaselineEntry, int>();
             var guards = 0;
             var drops = 0;
-            foreach (var diagnostic in InSourceOrder(state.Sink.Deferred()))
+            foreach (var diagnostic in InSourceOrder(state.Sink.Deferred().Where(d => !IsSubsumed(d, state))))
             {
                 var key = KeyOf(diagnostic, file?.Path);
                 counters.TryGetValue(key, out var ordinal);
@@ -85,6 +85,10 @@ namespace UnnecessaryGuardGuard.Overrides
 
             return (guards, drops);
         }
+
+        // A guard whose bound is a literal gets the limits error instead (spec 20.5, one cause, one error).
+        private static bool IsSubsumed(Diagnostic diagnostic, UggCompilationState state) =>
+            string.Equals(diagnostic.Id, DiagnosticIds.GuardWithoutOverride, StringComparison.Ordinal) && state.IsSubsumedGuard(diagnostic);
 
         private static bool IsBaselineFile(AdditionalText file)
         {
