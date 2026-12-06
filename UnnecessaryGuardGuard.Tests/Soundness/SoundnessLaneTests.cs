@@ -50,13 +50,18 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             {
                 var batch = Enumerable.Range(0, BatchSize).Select(_ => generator.Next()).ToList();
                 tally.Programs += batch.Count;
+                foreach (ProgramSpec program in batch)
+                {
+                    tally.ProgramsByShape[program.Shape] = tally.ProgramsByShape.GetValueOrDefault(program.Shape) + 1;
+                }
+
                 await CheckBatchAsync(batch, inputRandom, tally).ConfigureAwait(true);
             }
 
             watch.Stop();
             string summary = string.Create(
                 CultureInfo.InvariantCulture,
-                $"Soundness lane: {tally.Programs} programs, reports checked {string.Join(", ", tally.CheckedByCode.Select(pair => pair.Key + "=" + pair.Value))}, {tally.Executions} paired executions, {tally.Failures.Count} failures, {watch.Elapsed.TotalSeconds:F1} s.");
+                $"Soundness lane: {tally.Programs} programs, reports checked {string.Join(", ", tally.CheckedByCode.Select(pair => pair.Key + "=" + pair.Value))}, {tally.Executions} paired executions, {tally.Failures.Count} failures, {watch.Elapsed.TotalSeconds:F1} s.\nPrograms by shape: {string.Join(", ", tally.ProgramsByShape.Select(pair => pair.Key + "=" + pair.Value))}\nReports by shape: {string.Join(", ", tally.ReportsByShape.Select(pair => pair.Key + "=" + pair.Value))}");
             TestContext.Current.SendDiagnosticMessage(summary);
             await File.WriteAllTextAsync(Path.Combine(AppContext.BaseDirectory, "soundness-report.txt"), summary, TestContext.Current.CancellationToken).ConfigureAwait(true);
             Assert.True(tally.Failures.Count == 0, summary + "\n\n" + string.Join("\n\n----\n\n", tally.Failures.Take(3)));
@@ -105,6 +110,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 PartSpan span = spans.FirstOrDefault(s => s.Start == report.Location.SourceSpan.Start && s.Length == report.Location.SourceSpan.Length)
                     ?? throw new InvalidOperationException("A report is not at a generated part: " + report.Id + " at " + report.Location.SourceSpan + "\n" + source);
                 located.Add((report, span));
+                string shapeKey = span.Program.Shape + " " + report.Id;
+                tally.ReportsByShape[shapeKey] = tally.ReportsByShape.GetValueOrDefault(shapeKey) + 1;
                 Check(original, span.Program, EditFor(report, span), inputRandom, report, tally);
             }
 

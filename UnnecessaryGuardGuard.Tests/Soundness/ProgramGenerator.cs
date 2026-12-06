@@ -20,15 +20,25 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         private static readonly string[] CastTypes = { "double", "int", "long" };
 
         private readonly SoundnessRandom _random;
+        private readonly ShapeGenerator _shapes;
         private int _counter;
 
-        public ProgramGenerator(SoundnessRandom random) => _random = random;
+        public ProgramGenerator(SoundnessRandom random)
+        {
+            _random = random;
+            _shapes = new ShapeGenerator(random);
+        }
 
         public ProgramSpec Next()
         {
             _counter++;
             string name = "P" + _counter.ToString(CultureInfo.InvariantCulture);
             string type = _random.Chance(0.5) ? "float" : "double";
+            if (_random.Chance(0.55))
+            {
+                return _shapes.Next(name, type, _random.Next(_shapes.Names.Count));
+            }
+
             return _random.Chance(0.3) ? Opcode(name, type) : Plain(name, type);
         }
 
@@ -69,7 +79,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 items.Add(new StoreItem(last));
             }
 
-            return new ProgramSpec(name, type, items);
+            return new ProgramSpec(name, type, items) { Shape = items.OfType<ClampItem>().Any() ? "operations-and-clamps" : "operations" };
         }
 
         // A clamp at an extreme: of the type's own range (never changes a value, or only an infinity), or of another type.
@@ -172,7 +182,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 items.Add(new GuardItem(Parts(type, variables), action));
             }
 
-            return new ProgramSpec(name, type, items);
+            return new ProgramSpec(name, type, items) { Shape = "opcode-switch" };
         }
 
         private string Action(string type, List<string> variables)
