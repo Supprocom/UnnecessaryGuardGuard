@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Overrides;
 
 namespace UnnecessaryGuardGuard.Analysis
 {
@@ -12,5 +14,8 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <see cref="DiagnosticProperties.RequiredLines"/> property.
         /// </summary>
         bool TryCover(Diagnostic diagnostic);
+
+        /// <summary>Every override block of the analyzed trees, in file path and source order.</summary>
+        IReadOnlyList<OverrideBlock> AllBlocks();
     }
 }

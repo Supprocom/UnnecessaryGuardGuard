@@ -1,0 +1,149 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace UnnecessaryGuardGuard.Overrides
+{
+    /// <summary>Finds the override blocks of one syntax tree (spec section 5).</summary>
+    internal static class OverrideParser
+    {
+        public const string HeaderPrefix = "// UGG override:";
+
+        private const string LinePrefix = "// ";
+
+        private static readonly char[] IdSeparator = { ',' };
+
+        /// <summary>Every override block of the tree, in source order.</summary>
+        public static ImmutableArray<OverrideBlock> Parse(SyntaxTree tree)
+        {
+            var builder = ImmutableArray.CreateBuilder<OverrideBlock>();
+            var lines = new List<SyntaxTrivia>();
+            foreach (var token in tree.GetRoot().DescendantTokens())
+            {
+                if (token.HasLeadingTrivia)
+                {
+                    ScanLeadingTrivia(tree, token, lines, builder);
+                }
+            }
+
+            return builder.ToImmutable();
+        }
+
+        /// <summary>
+        /// The key of the node a diagnostic at <paramref name="position"/> belongs to: the innermost statement, member
+        /// declaration or directive that holds it. Null when none does.
+        /// </summary>
+        public static TargetKey? InnermostTarget(SyntaxNode root, int position)
+        {
+            var token = root.FindToken(position, findInsideTrivia: true);
+            for (var node = token.Parent; node is not null; node = node.Parent)
+            {
+                if (node is DirectiveTriviaSyntax or MemberDeclarationSyntax)
+                {
+                    return KeyOf(node);
+                }
+
+                if (node is StatementSyntax)
+                {
+                    // A top-level statement is wrapped in a member declaration of the same span.
+                    return KeyOf(node.Parent is GlobalStatementSyntax global ? global : node);
+                }
+            }
+
+            return null;
+        }
+
+        private static void ScanLeadingTrivia(SyntaxTree tree, SyntaxToken token, List<SyntaxTrivia> lines, ImmutableArray<OverrideBlock>.Builder builder)
+        {
+            lines.Clear();
+            var lineBreaks = 0;
+            foreach (var trivia in token.LeadingTrivia)
+            {
+                switch (trivia.Kind())
+                {
+                    case SyntaxKind.WhitespaceTrivia:
+                        break;
+                    case SyntaxKind.EndOfLineTrivia:
+                        lineBreaks++;
+                        break;
+                    case SyntaxKind.SingleLineCommentTrivia:
+                        if (lines.Count > 0 && lineBreaks > 1)
+                        {
+                            AddBlock(tree, lines, null, builder);
+                            lines.Clear();
+                        }
+
+                        lines.Add(trivia);
+                        lineBreaks = 0;
+                        break;
+                    default:
+                        if (lines.Count > 0)
+                        {
+                            var directive = trivia.IsDirective && lineBreaks <= 1 ? trivia.GetStructure() : null;
+                            AddBlock(tree, lines, directive is null ? null : KeyOf(directive), builder);
+                            lines.Clear();
+                        }
+
+                        lineBreaks = 0;
+                        break;
+                }
+            }
+
+            if (lines.Count > 0)
+            {
+                AddBlock(tree, lines, lineBreaks <= 1 ? TargetOfToken(token) : null, builder);
+                lines.Clear();
+            }
+        }
+
+        private static void AddBlock(SyntaxTree tree, List<SyntaxTrivia> lines, TargetKey? target, ImmutableArray<OverrideBlock>.Builder builder)
+        {
+            var header = lines[0];
+            var headerText = header.ToString();
+            if (!headerText.StartsWith(HeaderPrefix, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            var ids = new List<string>();
+            foreach (var part in headerText.Substring(HeaderPrefix.Length).Split(IdSeparator))
+            {
+                var id = part.Trim();
+                if (!ids.Contains(id, StringComparer.Ordinal))
+                {
+                    ids.Add(id);
+                }
+            }
+
+            var rest = ImmutableArray.CreateBuilder<string>();
+            for (var i = 1; i < lines.Count; i++)
+            {
+                var text = lines[i].ToString();
+                rest.Add(text.StartsWith(LinePrefix, StringComparison.Ordinal) ? text.Substring(LinePrefix.Length) : text);
+            }
+
+            builder.Add(new OverrideBlock(tree, header.Span, ids.ToImmutableArray(), rest.ToImmutable(), target));
+        }
+
+        /// <summary>The outermost statement or member declaration whose first token is <paramref name="token"/>.</summary>
+        private static TargetKey? TargetOfToken(SyntaxToken token)
+        {
+            TargetKey? result = null;
+            for (var node = token.Parent; node is not null && node.GetFirstToken() == token; node = node.Parent)
+            {
+                if (node is StatementSyntax or MemberDeclarationSyntax)
+                {
+                    result = KeyOf(node);
+                }
+            }
+
+            return result;
+        }
+
+        private static TargetKey KeyOf(SyntaxNode node) => new(node.Span.Start, node.Span.End, node.RawKind);
+    }
+}
