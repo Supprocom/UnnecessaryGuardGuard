@@ -1,0 +1,561 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using UnnecessaryGuardGuard.Tests.Harness;
+using Xunit;
+using static UnnecessaryGuardGuard.Tests.Guards.GuardTestSupport;
+
+namespace UnnecessaryGuardGuard.Tests.ClassTwo
+{
+    public sealed class PlacementTests
+    {
+        private const string Override = """
+            // UGG override: UGG2002, UGG3001
+            // Why: each branch keeps its own check.
+            // Guard: the caller may pass a negative value.
+            // From: callers outside the library.
+            // Not fixed there: the callers are not ours.
+            // Proof: Tests.M
+            """;
+
+        // UGG2002 inside one method.
+
+        [Fact]
+        public Task SameGuardOnBothBranchesIsFlaggedAtBothAsync() => VerifyAsync("""
+            public void M(bool c, int x)
+            {
+                if (c)
+                {
+                    {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                    Use();
+                }
+                else
+                {
+                    {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                    Use();
+                }
+            }
+            """);
+
+        [Fact]
+        public async Task TheMessageNamesTheDominatingPointAndTheSiblingAsync()
+        {
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+                public void M(bool c, int x)
+                {
+                    if (c)
+                    {
+                        if (x < 0) throw new InvalidOperationException();
+                    }
+                    else
+                    {
+                        if (x < 0) throw new InvalidOperationException();
+                    }
+                }
+                """));
+            var found = all.Where(d => string.Equals(d.Id, "UGG2002", StringComparison.Ordinal)).ToList();
+            Assert.Equal(2, found.Count);
+            var message = found[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Contains("File0.cs:", message, StringComparison.Ordinal);
+            Assert.Contains("every path from File0.cs:", message, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public Task SameGuardOnOneBranchOnlyIsNotFlaggedAsync() => VerifyAsync("""
+            public void M(bool c, int x)
+            {
+                if (c)
+                {
+                    {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                    Use();
+                }
+                else
+                {
+                    Use();
+                }
+            }
+            """);
+
+        [Fact]
+        public Task DifferentConstantsAreNotTheSameGuardAsync() => VerifyAsync("""
+            public void M(bool c, int x)
+            {
+                if (c)
+                {
+                    {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                }
+                else
+                {
+                    {|UGG3001:if (x < 1)|} throw new InvalidOperationException();
+                }
+            }
+            """);
+
+        [Fact]
+        public Task GuardsOnDifferentValuesAreNotTheSameGuardAsync() => VerifyAsync("""
+            public void M(bool c, int x, int y)
+            {
+                if (c)
+                {
+                    {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                }
+                else
+                {
+                    {|UGG3001:if (y < 0)|} throw new InvalidOperationException();
+                }
+            }
+            """);
+
+        [Fact]
+        public Task APathThatSkipsBothGuardsIsNotFlaggedAsync() => VerifyAsync("""
+            public void M(bool c, bool d, int x)
+            {
+                if (c)
+                {
+                    {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                }
+
+                if (d)
+                {
+                    {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                }
+            }
+            """);
+
+        [Fact]
+        public Task ThePathThatReturnsEarlyCountsAsMissingAsync() => VerifyAsync("""
+            public void M(bool c, bool early, int x)
+            {
+                if (c)
+                {
+                    if (early) return;
+                    {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                }
+                else
+                {
+                    {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                }
+            }
+            """);
+
+        [Fact]
+        public Task AValueWrittenBetweenTheGuardsIsNotTheSameValueAsync() => VerifyAsync("""
+            public void M(bool c, int x)
+            {
+                if (c)
+                {
+                    {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                }
+                else
+                {
+                    x = Math.Abs(x) - 5;
+                    {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                }
+            }
+            """);
+
+        [Fact]
+        public Task SwitchArmsWithTheSameGuardAreFlaggedAsync() => VerifyAsync("""
+            public void M(int k, int x)
+            {
+                switch (k)
+                {
+                    case 0:
+                        {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                        break;
+                    default:
+                        {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                        break;
+                }
+            }
+            """);
+
+        [Fact]
+        public Task AnOverrideCoversTheInMethodFindingAsync() => VerifyAsync($$"""
+            public void M(bool c, int x)
+            {
+                if (c)
+                {
+                    {{Override}}
+                    if (x < 0) throw new InvalidOperationException();
+                }
+                else
+                {
+                    {{Override}}
+                    if (x < 0) throw new InvalidOperationException();
+                }
+            }
+            """);
+
+        [Fact]
+        public Task AnOverrideOfOnlyTheGuardLeavesTheFindingAsync() => VerifyAsync("""
+            public void M(bool c, int x)
+            {
+                if (c)
+                {
+                    // UGG override: UGG3001
+                    // Guard: the caller may pass a negative value.
+                    // From: callers outside the library.
+                    // Not fixed there: the callers are not ours.
+                    // Proof: Tests.M
+                    {|UGG2002:if (x < 0)|} throw new InvalidOperationException();
+                }
+                else
+                {
+                    {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                }
+            }
+            """);
+
+        // UGG2002 across calls.
+
+        private const string ThreeCallees = """
+            static void F1(int x)
+            {
+                {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                Use();
+            }
+
+            static void F2(int x)
+            {
+                {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                Use();
+            }
+
+            static void F3(int x)
+            {
+                {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                Use();
+            }
+            """;
+
+        [Fact]
+        public Task CallerThatCallsTheCalleesOnEveryPathIsFlaggedAtEachCalleeAsync() => VerifyAsync(ThreeCallees + """
+
+            public void Caller(int v, bool c)
+            {
+                if (c)
+                {
+                    F1(v);
+                }
+                else
+                {
+                    F2(v);
+                    F3(v);
+                }
+            }
+            """);
+
+        [Fact]
+        public Task CallerThatSkipsTheCalleesOnOnePathIsNotFlaggedAsync() => VerifyAsync("""
+            static void F1(int x)
+            {
+                {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                Use();
+            }
+
+            static void F2(int x)
+            {
+                {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                Use();
+            }
+
+            static void F3(int x)
+            {
+                {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                Use();
+            }
+
+            public void Caller(int v, bool c)
+            {
+                if (c)
+                {
+                    F1(v);
+                    F2(v);
+                    F3(v);
+                }
+            }
+            """);
+
+        [Fact]
+        public Task DifferentArgumentsAreNotTheSameValueAsync() => VerifyAsync("""
+            static void F1(int x)
+            {
+                {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                Use();
+            }
+
+            static void F2(int x)
+            {
+                {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                Use();
+            }
+
+            public void Caller(int v, int w)
+            {
+                F1(v);
+                F2(w);
+            }
+            """);
+
+        [Fact]
+        public Task CalleesWithDifferentConditionsAreNotTheSameGuardAsync() => VerifyAsync("""
+            static void F1(int x)
+            {
+                {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                Use();
+            }
+
+            static void F2(int x)
+            {
+                {|UGG3001:if (x < 5)|} throw new InvalidOperationException();
+                Use();
+            }
+
+            public void Caller(int v)
+            {
+                F1(v);
+                F2(v);
+            }
+            """);
+
+        [Fact]
+        public Task PublicCalleesOfAPackableProjectAreNotFlaggedAsync() => VerifyAsync(
+            """
+            public static void F1(int x)
+            {
+                {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                Use();
+            }
+
+            public static void F2(int x)
+            {
+                {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                Use();
+            }
+
+            public void Caller(int v)
+            {
+                F1(v);
+                F2(v);
+            }
+            """,
+            new HarnessOptions { IsPackable = true });
+
+        [Fact]
+        public Task PublicCalleesOfAnOrdinaryProjectAreFlaggedAsync() => VerifyAsync("""
+            public static void F1(int x)
+            {
+                {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                Use();
+            }
+
+            public static void F2(int x)
+            {
+                {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                Use();
+            }
+
+            public void Caller(int v)
+            {
+                F1(v);
+                F2(v);
+            }
+            """);
+
+        [Fact]
+        public async Task TheCrossCallMessageNamesTheCallerAndTheCallLinesAsync()
+        {
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+                static void F1(int x) { if (x < 0) throw new InvalidOperationException(); Use(); }
+                static void F2(int x) { if (x < 0) throw new InvalidOperationException(); Use(); }
+                public void Caller(int v)
+                {
+                    F1(v);
+                    F2(v);
+                }
+                """));
+            var message = all.First(d => string.Equals(d.Id, "UGG2002", StringComparison.Ordinal)).GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Contains("C.Caller(int)", message, StringComparison.Ordinal);
+            Assert.Contains("File0.cs:", message, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public Task AnOverrideCoversTheCrossCallFindingAsync() => VerifyAsync($$"""
+            static void F1(int x)
+            {
+                {{Override}}
+                if (x < 0) throw new InvalidOperationException();
+                Use();
+            }
+
+            static void F2(int x)
+            {
+                {{Override}}
+                if (x < 0) throw new InvalidOperationException();
+                Use();
+            }
+
+            public void Caller(int v)
+            {
+                F1(v);
+                F2(v);
+            }
+            """);
+
+        // UGG2003.
+
+        private const string Widget = """
+            public sealed class Widget
+            {
+                public int Limit { get; }
+
+                public Widget(int limit) { Limit = limit; }
+
+                [UnnecessaryGuardGuard.GuardBoundary]
+                public static Widget Make(int limit) => new Widget(limit);
+            }
+            """;
+
+        [Fact]
+        public Task ClampAndRefuseOfABoundaryMadeMemberOutsideTheBoundaryAreFlaggedAsync() => VerifyAsync(Widget + """
+
+
+            public int A(Widget w)
+            {
+                return {|UGG2003:{|UGG3001:Math.Clamp(w.Limit, 0, 10)|}|};
+            }
+
+            public void B(Widget w)
+            {
+                {|UGG2003:{|UGG3001:if (w.Limit > 100)|}|} throw new InvalidOperationException();
+            }
+            """);
+
+        [Fact]
+        public async Task TheMessageNamesTheBoundaryAndListsTheOtherSitesAsync()
+        {
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Widget + """
+
+                public int A(Widget w) => Math.Clamp(w.Limit, 0, 10);
+
+                public void B(Widget w)
+                {
+                    if (w.Limit > 100) throw new InvalidOperationException();
+                }
+                """));
+            var found = all.Where(d => string.Equals(d.Id, "UGG2003", StringComparison.Ordinal)).ToList();
+            Assert.Equal(2, found.Count);
+            var message = found[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Contains("C.Widget.Make(int)", message, StringComparison.Ordinal);
+            Assert.Contains("w.Limit > 100", message, StringComparison.Ordinal);
+            Assert.Contains("Widget.Limit", message, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public Task ATypeAlsoCreatedOutsideABoundaryIsNotFlaggedAsync() => VerifyAsync(Widget + """
+
+
+            public Widget Other() => new Widget(5);
+
+            public void B(Widget w)
+            {
+                {|UGG3001:if (w.Limit > 100)|} throw new InvalidOperationException();
+            }
+            """);
+
+        [Fact]
+        public Task AGuardInsideTheBoundaryItselfIsNotFlaggedAsync() => VerifyAsync(Widget + """
+
+
+            [UnnecessaryGuardGuard.GuardBoundary]
+            public static Widget Copy(Widget w)
+            {
+                if (w.Limit > 100) throw new InvalidOperationException();
+                return new Widget(w.Limit);
+            }
+            """);
+
+        [Fact]
+        public Task AMutableMemberIsNotFlaggedAsync() => VerifyAsync("""
+            public sealed class Box
+            {
+                public int Size { get; set; }
+
+                [UnnecessaryGuardGuard.GuardBoundary]
+                public static Box Make() => new Box();
+            }
+
+            public void B(Box b)
+            {
+                {|UGG3001:if (b.Size > 100)|} throw new InvalidOperationException();
+            }
+            """);
+
+        [Fact]
+        public Task AWithExpressionOutsideTheBoundaryMakesTheTypeNotBoundaryOnlyAsync() => VerifyAsync("""
+            public sealed record Pair(int Limit)
+            {
+                [UnnecessaryGuardGuard.GuardBoundary]
+                public static Pair Make() => new Pair(3);
+            }
+
+            public Pair Copy(Pair p) => p with { Limit = 4 };
+
+            public void B(Pair p)
+            {
+                {|UGG3001:if (p.Limit > 100)|} throw new InvalidOperationException();
+            }
+            """);
+
+        [Fact]
+        public Task AnObjectInitializerOutsideTheBoundaryMakesTheTypeNotBoundaryOnlyAsync() => VerifyAsync("""
+            public sealed class Cfg
+            {
+                public int Limit { get; init; }
+
+                [UnnecessaryGuardGuard.GuardBoundary]
+                public static Cfg Make() => new Cfg { Limit = 3 };
+            }
+
+            public Cfg Other() => new Cfg { Limit = 9 };
+
+            public void B(Cfg c)
+            {
+                {|UGG3001:if (c.Limit > 100)|} throw new InvalidOperationException();
+            }
+            """);
+
+        [Fact]
+        public Task AnObjectInitializerInsideTheBoundaryKeepsTheTypeBoundaryOnlyAsync() => VerifyAsync("""
+            public sealed class Cfg
+            {
+                public int Limit { get; init; }
+
+                [UnnecessaryGuardGuard.GuardBoundary]
+                public static Cfg Make() => new Cfg { Limit = 3 };
+            }
+
+            public void B(Cfg c)
+            {
+                {|UGG2003:{|UGG3001:if (c.Limit > 100)|}|} throw new InvalidOperationException();
+            }
+            """);
+
+        [Fact]
+        public Task AnOverrideCoversTheBoundaryFindingAsync() => VerifyAsync(Widget + """
+
+
+            public void B(Widget w)
+            {
+                // UGG override: UGG2003, UGG3001
+                // Why: the bound is checked here because Make is generated.
+                // Guard: a widget may be too large.
+                // From: Make.
+                // Not fixed there: Make is generated.
+                // Proof: Tests.B
+                if (w.Limit > 100) throw new InvalidOperationException();
+            }
+            """);
+    }
+}
