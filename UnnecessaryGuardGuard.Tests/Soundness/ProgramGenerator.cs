@@ -44,6 +44,11 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 variables.Add(local);
             }
 
+            if (_random.Chance(0.3))
+            {
+                AddClamp(items, variables, type);
+            }
+
             string last = variables[variables.Count - 1];
             int guards = 1 + _random.Next(3);
             string action = Action(type, variables);
@@ -65,6 +70,80 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             }
 
             return new ProgramSpec(name, type, items);
+        }
+
+        // A clamp at an extreme: of the type's own range (never changes a value, or only an infinity), or of another type.
+        private void AddClamp(List<ProgramItem> items, List<string> variables, string type)
+        {
+            string math = string.Equals(type, "float", System.StringComparison.Ordinal) ? "MathF" : "Math";
+            string operand = _random.Pick(variables);
+            string name = "c" + (items.Count + 1).ToString(CultureInfo.InvariantCulture);
+            int shape = _random.Next(10);
+            string clamp;
+            string declared = type;
+            string bridge = name;
+            if (shape < 2)
+            {
+                clamp = math + ".Min(" + operand + ", " + type + ".PositiveInfinity)";
+            }
+            else if (shape < 4)
+            {
+                clamp = math + ".Max(" + operand + ", " + type + ".NegativeInfinity)";
+            }
+            else if (shape < 5)
+            {
+                clamp = "Math.Clamp(" + operand + ", " + type + ".NegativeInfinity, " + type + ".PositiveInfinity)";
+            }
+            else if (shape < 6)
+            {
+                clamp = math + ".Min(" + operand + ", " + type + ".MaxValue)";
+            }
+            else if (shape < 7)
+            {
+                clamp = math + ".Max(" + operand + ", -" + type + ".MaxValue)";
+            }
+            else if (shape < 8)
+            {
+                clamp = "Math.Clamp(" + operand + ", -" + type + ".MaxValue, " + type + ".MaxValue)";
+            }
+            else if (shape < 9)
+            {
+                declared = "int";
+                operand = "k[i]";
+                clamp = _random.Chance(0.5) ? "Math.Min(k[i], int.MaxValue)" : "Math.Max(k[i], int.MinValue)";
+                bridge = "(" + type + ")" + name;
+            }
+            else
+            {
+                declared = "long";
+                operand = "(long)k[i]";
+                clamp = "Math.Min((long)k[i], int.MaxValue)";
+                bridge = "(" + type + ")" + name;
+            }
+
+            items.Add(shape is 4 or 7
+                ? new ClampItem(declared, name, clamp, operand, withoutLower: math + ".Min(" + operand + ", " + ClampBound(type, shape, upper: true) + ")", withoutUpper: math + ".Max(" + operand + ", " + ClampBound(type, shape, upper: false) + ")")
+                : new ClampItem(declared, name, clamp, operand));
+            if (!string.Equals(declared, type, System.StringComparison.Ordinal))
+            {
+                string local = "w" + items.Count.ToString(CultureInfo.InvariantCulture);
+                items.Add(new DeclareItem(local, bridge));
+                variables.Add(local);
+            }
+            else
+            {
+                variables.Add(name);
+            }
+        }
+
+        private static string ClampBound(string type, int shape, bool upper)
+        {
+            if (shape == 4)
+            {
+                return type + (upper ? ".PositiveInfinity" : ".NegativeInfinity");
+            }
+
+            return (upper ? string.Empty : "-") + type + ".MaxValue";
         }
 
         private ProgramSpec Opcode(string name, string type)

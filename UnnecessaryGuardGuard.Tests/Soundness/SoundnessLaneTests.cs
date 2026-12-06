@@ -108,7 +108,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 Check(original, span.Program, EditFor(report, span), inputRandom, report, tally);
             }
 
-            foreach (var group in located.Where(item => !string.Equals(item.Report.Id, "UGG1003", StringComparison.Ordinal))
+            foreach (var group in located.Where(item => item.Span.GuardIndex >= 0 && !string.Equals(item.Report.Id, "UGG1003", StringComparison.Ordinal))
                 .GroupBy(item => (item.Span.Program, item.Span.GuardIndex))
                 .Where(group => group.Count() > 1))
             {
@@ -129,6 +129,13 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
 
         private static ProgramEdit EditFor(Diagnostic report, PartSpan span)
         {
+            if (span.GuardIndex < 0)
+            {
+                string clampMessage = report.GetMessage(CultureInfo.InvariantCulture);
+                ClampSide side = clampMessage.Contains(" < ", StringComparison.Ordinal) ? ClampSide.Lower : clampMessage.Contains(" > ", StringComparison.Ordinal) ? ClampSide.Upper : ClampSide.Whole;
+                return ProgramEdit.RemoveClamp(span.PartIndex, side);
+            }
+
             if (!string.Equals(report.Id, "UGG1003", StringComparison.Ordinal))
             {
                 return new ProgramEdit(span.GuardIndex, new HashSet<int> { span.PartIndex }, onlyWhen: null);

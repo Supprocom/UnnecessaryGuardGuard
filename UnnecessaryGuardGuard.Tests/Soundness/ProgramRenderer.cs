@@ -61,6 +61,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             text.Append("        int valid = 1;\n        ").Append(type).Append("[] result = new ").Append(type).Append("[a.Length];\n");
             text.Append("        for (int i = 0; i < a.Length; i++)\n        {\n");
             int guardIndex = 0;
+            int clampIndex = 0;
             foreach (ProgramItem item in program.Items)
             {
                 switch (item)
@@ -70,6 +71,10 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                         break;
                     case OpcodeItem opcode:
                         RenderOpcode(text, type, opcode);
+                        break;
+                    case ClampItem clamp:
+                        RenderClamp(text, program, clamp, clampIndex, edit, spans);
+                        clampIndex++;
                         break;
                     case StoreItem store:
                         text.Append("            result[i] = ").Append(store.Name).Append(";\n");
@@ -84,6 +89,27 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             }
 
             text.Append("        }\n\n        return Fmt(result, valid);\n    }\n\n");
+        }
+
+        private static void RenderClamp(StringBuilder text, ProgramSpec program, ClampItem clamp, int clampIndex, ProgramEdit? edit, List<PartSpan>? spans)
+        {
+            text.Append("            ").Append(clamp.DeclaredType).Append(' ').Append(clamp.Name).Append(" = ");
+            if (edit?.RemovedClamp == clampIndex)
+            {
+                text.Append(edit.RemovedClampSide switch
+                {
+                    ClampSide.Lower => clamp.WithoutLower,
+                    ClampSide.Upper => clamp.WithoutUpper,
+                    _ => clamp.OperandText,
+                });
+            }
+            else
+            {
+                spans?.Add(new PartSpan(program, -1, clampIndex, text.Length, clamp.ClampText.Length));
+                text.Append(clamp.ClampText);
+            }
+
+            text.Append(";\n");
         }
 
         private static void RenderOpcode(StringBuilder text, string type, OpcodeItem item)
