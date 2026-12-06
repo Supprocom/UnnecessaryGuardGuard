@@ -1,0 +1,265 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace UnnecessaryGuardGuard.Guards
+{
+    /// <summary>Decides whether a condition part is a validity test (spec 2.1).</summary>
+    internal static class ValidityTests
+    {
+        private static readonly HashSet<string> FloatClassMethods = new(StringComparer.Ordinal)
+        {
+            "IsFinite",
+            "IsNaN",
+            "IsInfinity",
+            "IsPositiveInfinity",
+            "IsNegativeInfinity",
+            "IsNormal",
+            "IsSubnormal",
+        };
+
+        private static readonly HashSet<string> NumericTypeNames = new(StringComparer.Ordinal)
+        {
+            "System.Half",
+            "System.Int128",
+            "System.UInt128",
+            "System.Numerics.BigInteger",
+            "System.Numerics.Complex",
+        };
+
+        /// <summary>True when any part of the condition (through <c>&amp;&amp;</c>, <c>||</c>, <c>!</c> and parentheses) is a validity test.</summary>
+        public static bool HoldsValidityTest(IOperation? condition)
+        {
+            var operation = StripConversions(condition);
+            switch (operation)
+            {
+                case null:
+                    return false;
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } negation:
+                    return HoldsValidityTest(negation.Operand);
+                case IBinaryOperation binary when IsLogical(binary):
+                    return HoldsValidityTest(binary.LeftOperand) || HoldsValidityTest(binary.RightOperand);
+                default:
+                    return IsLeafValidityTest(operation);
+            }
+        }
+
+        /// <summary>True when the condition part itself (possibly negated or in parentheses) is a validity test.</summary>
+        public static bool IsValidityTest(IOperation? part)
+        {
+            var operation = StripConversions(part);
+            while (operation is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } negation)
+            {
+                operation = StripConversions(negation.Operand);
+            }
+
+            return operation is not null && IsLeafValidityTest(operation);
+        }
+
+        /// <summary>The operation without parentheses and conversions around it.</summary>
+        public static IOperation? StripConversions(IOperation? operation)
+        {
+            var current = operation;
+            while (true)
+            {
+                switch (current)
+                {
+                    case IParenthesizedOperation parenthesized:
+                        current = parenthesized.Operand;
+                        break;
+                    case IConversionOperation conversion:
+                        current = conversion.Operand;
+                        break;
+                    default:
+                        return current;
+                }
+            }
+        }
+
+        /// <summary>True for a constant <c>null</c> (a <c>null</c> literal or <c>default</c> of a reference type).</summary>
+        public static bool IsNullConstant(IOperation? operation)
+        {
+            var stripped = StripConversions(operation);
+            return stripped is not null && stripped.ConstantValue.HasValue && stripped.ConstantValue.Value is null;
+        }
+
+        /// <summary>True for a numeric type: the built-in numbers, Half, Int128, BigInteger, and generic number types.</summary>
+        public static bool IsNumeric(ITypeSymbol? type)
+        {
+            var current = type;
+            if (current is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable && nullable.TypeArguments.Length == 1)
+            {
+                current = nullable.TypeArguments[0];
+            }
+
+            if (current is null)
+            {
+                return false;
+            }
+
+            switch (current.SpecialType)
+            {
+                case SpecialType.System_SByte:
+                case SpecialType.System_Byte:
+                case SpecialType.System_Int16:
+                case SpecialType.System_UInt16:
+                case SpecialType.System_Int32:
+                case SpecialType.System_UInt32:
+                case SpecialType.System_Int64:
+                case SpecialType.System_UInt64:
+                case SpecialType.System_Single:
+                case SpecialType.System_Double:
+                case SpecialType.System_Decimal:
+                case SpecialType.System_IntPtr:
+                case SpecialType.System_UIntPtr:
+                    return true;
+                default:
+                    break;
+            }
+
+            if (current is ITypeParameterSymbol parameter)
+            {
+                return parameter.ConstraintTypes.Any(constraint => IsNumberInterface(constraint) || constraint.AllInterfaces.Any(IsNumberInterface));
+            }
+
+            return NumericTypeNames.Contains(current.ToDisplayString());
+        }
+
+        /// <summary>True for the generic-math interfaces (INumber, INumberBase, IFloatingPoint and the like).</summary>
+        public static bool IsNumberInterface(ITypeSymbol? type) =>
+            type is INamedTypeSymbol { TypeKind: TypeKind.Interface } named
+            && string.Equals(named.ContainingNamespace?.ToDisplayString(), "System.Numerics", StringComparison.Ordinal)
+            && (named.Name.StartsWith("INumber", StringComparison.Ordinal)
+                || named.Name.StartsWith("IFloatingPoint", StringComparison.Ordinal)
+                || named.Name.StartsWith("IBinaryInteger", StringComparison.Ordinal)
+                || named.Name.StartsWith("ISignedNumber", StringComparison.Ordinal)
+                || named.Name.StartsWith("IUnsignedNumber", StringComparison.Ordinal));
+
+        private static bool IsLogical(IBinaryOperation binary) =>
+            binary.OperatorKind is BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr
+            || (binary.OperatorKind is BinaryOperatorKind.And or BinaryOperatorKind.Or && binary.Type?.SpecialType == SpecialType.System_Boolean);
+
+        private static bool IsLeafValidityTest(IOperation operation)
+        {
+            switch (operation)
+            {
+                case IBinaryOperation binary:
+                    return IsComparisonValidityTest(binary);
+                case IIsTypeOperation:
+                    return true;
+                case IIsPatternOperation isPattern:
+                    return IsPatternValidityTest(isPattern.Pattern);
+                case IPropertyReferenceOperation property:
+                    return IsValidityProperty(property.Property);
+                case IInvocationOperation invocation:
+                    return IsValidityInvocation(invocation);
+                default:
+                    return false;
+            }
+        }
+
+        private static bool IsComparisonValidityTest(IBinaryOperation binary)
+        {
+            if (binary.OperatorKind is not (BinaryOperatorKind.Equals
+                or BinaryOperatorKind.NotEquals
+                or BinaryOperatorKind.LessThan
+                or BinaryOperatorKind.LessThanOrEqual
+                or BinaryOperatorKind.GreaterThan
+                or BinaryOperatorKind.GreaterThanOrEqual))
+            {
+                return false;
+            }
+
+            var left = StripConversions(binary.LeftOperand);
+            var right = StripConversions(binary.RightOperand);
+            if (IsNullConstant(left) || IsNullConstant(right))
+            {
+                return true;
+            }
+
+            if (IsNumeric(TypeOf(left)) && IsNumeric(TypeOf(right)))
+            {
+                return true;
+            }
+
+            return IsLengthOrCount(left) || IsLengthOrCount(right);
+        }
+
+        private static ITypeSymbol? TypeOf(IOperation? operation) => operation?.Type;
+
+        private static bool IsLengthOrCount(IOperation? operation) =>
+            operation is IPropertyReferenceOperation { Property.Name: "Length" or "Count" or "LongLength" };
+
+        private static bool IsPatternValidityTest(IPatternOperation pattern)
+        {
+            switch (pattern)
+            {
+                case IConstantPatternOperation constant:
+                    return IsNullConstant(constant.Value) || IsNumeric(pattern.InputType);
+                case IRelationalPatternOperation:
+                    return IsNumeric(pattern.InputType);
+                case ITypePatternOperation:
+                case IRecursivePatternOperation:
+                    return true;
+                case IDeclarationPatternOperation declaration:
+                    return !declaration.MatchesNull;
+                case INegatedPatternOperation negated:
+                    return IsPatternValidityTest(negated.Pattern);
+                case IBinaryPatternOperation binary:
+                    return IsPatternValidityTest(binary.LeftPattern) || IsPatternValidityTest(binary.RightPattern);
+                default:
+                    return false;
+            }
+        }
+
+        private static bool IsValidityProperty(IPropertySymbol property) =>
+            string.Equals(property.Name, "IsEmpty", StringComparison.Ordinal)
+            || (string.Equals(property.Name, "HasValue", StringComparison.Ordinal)
+                && property.ContainingType?.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T);
+
+        private static bool IsValidityInvocation(IInvocationOperation invocation)
+        {
+            var method = invocation.TargetMethod;
+            var name = method.Name;
+            if (name.StartsWith("Try", StringComparison.Ordinal) && method.ReturnType.SpecialType == SpecialType.System_Boolean)
+            {
+                return true;
+            }
+
+            if (method.ContainingType is not { } owner)
+            {
+                return false;
+            }
+
+            if (owner.SpecialType == SpecialType.System_String)
+            {
+                return string.Equals(name, "IsNullOrEmpty", StringComparison.Ordinal)
+                    || string.Equals(name, "IsNullOrWhiteSpace", StringComparison.Ordinal);
+            }
+
+            if (string.Equals(name, "IsDefined", StringComparison.Ordinal))
+            {
+                return string.Equals(owner.ToDisplayString(), "System.Enum", StringComparison.Ordinal);
+            }
+
+            if (FloatClassMethods.Contains(name))
+            {
+                return IsFloatClassOwner(owner);
+            }
+
+            if (string.Equals(name, "ReferenceEquals", StringComparison.Ordinal) && owner.SpecialType == SpecialType.System_Object)
+            {
+                return invocation.Arguments.Any(argument => IsNullConstant(argument.Value));
+            }
+
+            return false;
+        }
+
+        private static bool IsFloatClassOwner(INamedTypeSymbol owner) =>
+            owner.SpecialType is SpecialType.System_Double or SpecialType.System_Single
+            || string.Equals(owner.ToDisplayString(), "System.Half", StringComparison.Ordinal)
+            || IsNumberInterface(owner);
+    }
+}

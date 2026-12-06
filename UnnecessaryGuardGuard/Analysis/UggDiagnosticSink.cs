@@ -46,8 +46,7 @@ namespace UnnecessaryGuardGuard.Analysis
             && !string.Equals(id, DiagnosticIds.OverrideMissingLine, StringComparison.Ordinal)
             && !string.Equals(id, DiagnosticIds.StaleOverride, StringComparison.Ordinal)
             && !string.Equals(id, DiagnosticIds.StaleBaselineEntry, StringComparison.Ordinal)
-            && !string.Equals(id, DiagnosticIds.ToolInputsMissing, StringComparison.Ordinal)
-            && !string.Equals(id, DiagnosticIds.SuppressionAttribute, StringComparison.Ordinal);
+            && !string.Equals(id, DiagnosticIds.ToolInputsMissing, StringComparison.Ordinal);
 
         private static bool IsBaselineable(string id) =>
             string.Equals(id, DiagnosticIds.GuardWithoutOverride, StringComparison.Ordinal)

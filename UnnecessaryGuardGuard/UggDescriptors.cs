@@ -54,7 +54,6 @@ namespace UnnecessaryGuardGuard
 
         public static readonly DiagnosticDescriptor StaleBaselineEntry = Error(DiagnosticIds.StaleBaselineEntry, "A baseline entry matches nothing", "{0}");
         public static readonly DiagnosticDescriptor ToolInputsMissing = Error(DiagnosticIds.ToolInputsMissing, "UnnecessaryGuardGuard's build inputs are missing", "{0}");
-        public static readonly DiagnosticDescriptor SuppressionAttribute = Error(DiagnosticIds.SuppressionAttribute, "A suppression attribute names a UnnecessaryGuardGuard ID", "{0}");
 
         public static ImmutableArray<DiagnosticDescriptor> All { get; } = BuildAll();
 

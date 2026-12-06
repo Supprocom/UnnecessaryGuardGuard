@@ -1,0 +1,45 @@
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using UnnecessaryGuardGuard.Tests.Harness;
+using Xunit;
+using static UnnecessaryGuardGuard.Tests.Guards.GuardTestSupport;
+
+namespace UnnecessaryGuardGuard.Tests.Guards
+{
+    public sealed class ProjectKindTests
+    {
+        private const string GuardedMembers = """
+            public void M(string? s)
+            {
+                if (s == null) throw new InvalidOperationException();
+            }
+            """;
+
+        [Fact]
+        public Task SourceGeneratorOutputIsNotAnalyzedAsync() =>
+            VerifyAsync(GuardedMembers, new HarnessOptions { GeneratedTrees = new List<int> { 0 } });
+
+        [Fact]
+        public Task TestProjectIsSkippedAsync() =>
+            VerifyAsync(GuardedMembers, new HarnessOptions { IsTestProject = true });
+
+        [Fact]
+        public Task PackableProjectMarkedAsTestProjectIsStillAnalyzedAsync() => VerifyAsync(
+            """
+            public void M(string? s)
+            {
+                {|UGG3001:if (s == null)|} throw new InvalidOperationException();
+            }
+            """,
+            new HarnessOptions { IsTestProject = true, IsPackable = true });
+
+        [Fact]
+        public Task OrdinaryProjectIsAnalyzedAsync() => VerifyAsync(
+            """
+            public void M(string? s)
+            {
+                {|UGG3001:if (s == null)|} throw new InvalidOperationException();
+            }
+            """);
+    }
+}

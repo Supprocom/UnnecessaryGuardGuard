@@ -1,0 +1,61 @@
+using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace UnnecessaryGuardGuard.Cli
+{
+    /// <summary>Parses the arguments of <c>ugg</c> and runs the command (spec section 10).</summary>
+    internal static class CommandLine
+    {
+        /// <summary>Exit code: the command ran and found nothing wrong.</summary>
+        public const int Success = 0;
+
+        /// <summary>Exit code: findings, or a check failed.</summary>
+        public const int Findings = 1;
+
+        /// <summary>Exit code: the arguments are wrong.</summary>
+        public const int UsageError = 2;
+
+        public const string Usage = "usage: ugg report <solution|project> | ugg baseline <project> | ugg prove <solution>";
+
+        /// <summary>Reads the arguments. Null when they are not exactly a known command and one path.</summary>
+        public static ParsedCommand? Parse(string[] args)
+        {
+            if (args.Length != 2 || string.IsNullOrWhiteSpace(args[1]))
+            {
+                return null;
+            }
+
+            return args[0] switch
+            {
+                "report" => new ParsedCommand(CommandKind.Report, args[1]),
+                "baseline" => new ParsedCommand(CommandKind.Baseline, args[1]),
+                "prove" => new ParsedCommand(CommandKind.Prove, args[1]),
+                _ => null,
+            };
+        }
+
+        /// <summary>Runs the command named by the arguments and returns the exit code.</summary>
+        public static async Task<int> RunAsync(string[] args, TextWriter output, TextWriter error, IToolServices services, CancellationToken cancellationToken)
+        {
+            var command = Parse(args);
+            if (command is null)
+            {
+                await error.WriteLineAsync(Usage).ConfigureAwait(false);
+                return UsageError;
+            }
+
+            switch (command.Kind)
+            {
+                case CommandKind.Report:
+                    return await services.ReportAsync(command.Path, output, error, cancellationToken).ConfigureAwait(false);
+                case CommandKind.Baseline:
+                    return await services.BaselineAsync(command.Path, output, error, cancellationToken).ConfigureAwait(false);
+                default:
+                    await error.WriteLineAsync("ugg prove: not implemented yet").ConfigureAwait(false);
+                    return UsageError;
+            }
+        }
+    }
+}
