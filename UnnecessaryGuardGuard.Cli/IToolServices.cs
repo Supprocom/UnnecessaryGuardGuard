@@ -12,5 +12,8 @@ namespace UnnecessaryGuardGuard.Cli
 
         /// <summary>Runs <c>ugg baseline</c> and returns the exit code.</summary>
         Task<int> BaselineAsync(string path, TextWriter output, TextWriter error, CancellationToken cancellationToken);
+
+        /// <summary>Runs <c>ugg prove</c> (with the <c>--delete</c> project glob, if given) and returns the exit code.</summary>
+        Task<int> ProveAsync(string path, string? deleteGlob, TextWriter output, TextWriter error, CancellationToken cancellationToken);
     }
 }

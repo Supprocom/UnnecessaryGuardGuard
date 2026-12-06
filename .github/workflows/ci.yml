@@ -27,4 +27,7 @@ jobs:
         with:
           global-json-file: global.json
       - run: dotnet build UnnecessaryGuardGuard.slnx -c Release
-      - run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build
+      - name: Fast suite
+        run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build --filter-not-trait "Lane=ProveEndToEnd"
+      - name: Prove end-to-end lane
+        run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build --filter-trait "Lane=ProveEndToEnd"
