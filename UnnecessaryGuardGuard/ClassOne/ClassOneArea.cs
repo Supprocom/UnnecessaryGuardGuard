@@ -36,7 +36,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     continue;
                 }
 
-                var (guards, _) = GuardFinder.Find(block, model, context.OwningSymbol, state.Build.IsPackable);
+                var (guards, _) = GuardFinder.Find(block, model, context.OwningSymbol, state.Build.IsPackable, state.Facts);
                 if (guards.IsEmpty)
                 {
                     continue;
@@ -69,7 +69,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 IOperation function = EnclosingFunction(guard.Operation) ?? top;
                 if (!engines.TryGetValue(function, out MethodFacts? facts))
                 {
-                    facts = CreateFacts(function, context.OwningSymbol, state.Build.IsPackable);
+                    facts = CreateFacts(function, context.OwningSymbol, state);
                     engines[function] = facts;
                 }
 
@@ -86,7 +86,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static ImmutableArray<ClassOneFinding> Analyze(MethodFacts facts, GuardSite guard, IReadOnlyDictionary<IOperation, GuardSite> statementGuards)
         {
             ImmutableArray<FirePart> parts = FireParts.Build(guard);
-            if (parts.IsEmpty || !PartsAreSafe(parts))
+            if (parts.IsEmpty || !PartsAreSafe(parts, guard.ThrowHelper is not null))
             {
                 return ImmutableArray<ClassOneFinding>.Empty;
             }
@@ -103,12 +103,17 @@ namespace UnnecessaryGuardGuard.ClassOne
         // The proof tests each part in the state before the guard, as if every part were a value of that state. That holds
         // when no part writes anything, and, when there is more than one part, when no part calls code that could change a
         // field or an element before the next part is read.
-        private static bool PartsAreSafe(ImmutableArray<FirePart> parts)
+        private static bool PartsAreSafe(ImmutableArray<FirePart> parts, bool isHelperCall)
         {
             foreach (FirePart part in parts)
             {
                 foreach (IOperation node in part.Source.DescendantsAndSelf())
                 {
+                    if (isHelperCall && ReferenceEquals(node, part.Source))
+                    {
+                        continue;
+                    }
+
                     bool writes = node is IAssignmentOperation or IIncrementOrDecrementOperation or IDeconstructionAssignmentOperation or IAwaitOperation
                         || node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out };
                     if (writes || (parts.Length > 1 && FactCalls.IsKillingCall(node)))
@@ -134,7 +139,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             return null;
         }
 
-        private static MethodFacts? CreateFacts(IOperation function, ISymbol owner, bool isPackable)
+        private static MethodFacts? CreateFacts(IOperation function, ISymbol owner, UggCompilationState state)
         {
             IMethodSymbol? symbol = function switch
             {
@@ -147,7 +152,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
-            MethodFacts? facts = MethodFacts.Create(symbol, function, isPackable);
+            MethodFacts? facts = MethodFacts.Create(symbol, function, state.Build.IsPackable, state.Facts);
             return facts is { Converged: true } ? facts : null;
         }
 

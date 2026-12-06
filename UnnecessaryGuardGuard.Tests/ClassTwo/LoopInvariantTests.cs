@@ -223,7 +223,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 {
                     for (int j = 0; j < m; j++)
                     {
-                        {|UGG2001:{|UGG3001:if (i < 0)|}|} throw new InvalidOperationException();
+                        {|UGG2001:{|UGG3001:if (i > 5)|}|} throw new InvalidOperationException();
                     }
                 }
             }
@@ -324,7 +324,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
         [Fact]
         public Task ReadonlyFieldIsInvariantDespiteAnUnknownCallAsync() => VerifyAsync("""
-            private readonly string? _r = "x";
+            private readonly string? _r;
+
+            public C(string? r) { _r = r; }
 
             public void M(int n)
             {
@@ -338,7 +340,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
         [Fact]
         public Task GetOnlyAutoPropertyIsInvariantDespiteAnUnknownCallAsync() => VerifyAsync("""
-            public string? P { get; } = "x";
+            public string? P { get; }
+
+            public C(string? p) { P = p; }
 
             public void M(int n)
             {

@@ -88,6 +88,9 @@ namespace UnnecessaryGuardGuard.ClassOne
             return current;
         }
 
+        /// <summary>Charges one step to the budget, for work the engine does outside this class.</summary>
+        public void Charge() => Spend();
+
         private void Spend()
         {
             _steps++;

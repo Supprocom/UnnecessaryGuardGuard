@@ -174,7 +174,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             {
                 {|UGG3001:if (x > 5)|} throw new ArgumentException();
                 Use();
-                int y = {|UGG3001:{|UGG1001:Math.Min(x, 10)|}|};
+                int y = {|UGG1001:Math.Min(x, {|UGG7001:10|})|};
             }
             """);
 
@@ -199,6 +199,34 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             public void M(string s)
             {
                 {|UGG3001:{|UGG1001:ArgumentNullException.ThrowIfNull(s)|}|};
+            }
+            """);
+
+        [Fact]
+        public Task AUserThrowHelperCalledAfterTheSameTestIsNeverTrueAsync() => VerifyAsync("""
+            private static void Require(bool ok)
+            {
+                if (!ok) throw new ArgumentException();
+            }
+
+            public void M(int x)
+            {
+                {|UGG3001:if (x < 0)|} throw new ArgumentException();
+                Use();
+                {|UGG3001:{|UGG1001:Require(x >= 0)|}|};
+            }
+            """);
+
+        [Fact]
+        public Task AUserThrowHelperWithAnUnknownArgumentKeepsItsTestAsync() => VerifyAsync("""
+            private static void Require(bool ok)
+            {
+                if (!ok) throw new ArgumentException();
+            }
+
+            public void M(int x)
+            {
+                {|UGG3001:Require(x >= 0)|};
             }
             """);
 
@@ -316,7 +344,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 {|UGG3001:if (y < 0)|} throw new ArgumentException();
             }
 
-            private static int Compute() => 1;
+            private static int Compute() => Environment.TickCount;
             """);
 
         [Fact]

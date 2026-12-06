@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Facts.Engine;
 using UnnecessaryGuardGuard.Guards;
 
@@ -36,7 +37,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     parts.Add(NullPart(coalesce.Value, coalesce.Value.Syntax));
                     break;
                 case IInvocationOperation invocation:
-                    AddInvocationParts(invocation, parts);
+                    AddInvocationParts(invocation, site.ThrowHelper, parts);
                     break;
                 default:
                     break;
@@ -114,11 +115,17 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static bool IsName(IMethodSymbol method, string name) => string.Equals(method.Name, name, StringComparison.Ordinal);
 
-        private static void AddInvocationParts(IInvocationOperation invocation, ImmutableArray<FirePart>.Builder parts)
+        private static void AddInvocationParts(IInvocationOperation invocation, ThrowHelperSummary? helper, ImmutableArray<FirePart>.Builder parts)
         {
             IMethodSymbol method = invocation.TargetMethod;
             ImmutableArray<IArgumentOperation> arguments = invocation.Arguments;
             SyntaxNode syntax = invocation.Syntax;
+            if (helper is not null)
+            {
+                AddHelperParts(invocation, helper, parts);
+                return;
+            }
+
             if (arguments.IsEmpty)
             {
                 return;
@@ -136,6 +143,27 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             AddClampParts(invocation, parts);
+        }
+
+        // A user throw helper: each of its conditions, over the helper's parameters, is one part. The caller's state
+        // can't be narrowed by them, so a part only says whether it can be true for the arguments at the call.
+        private static void AddHelperParts(IInvocationOperation call, ThrowHelperSummary helper, ImmutableArray<FirePart>.Builder parts)
+        {
+            string callText = ProofText.Normalize(call.Syntax);
+            for (int position = 0; position < helper.Conditions.Length; position++)
+            {
+                int index = position;
+                string text = callText + " throws when " + ProofText.Normalize(helper.Conditions[index].Syntax);
+                parts.Add(new FirePart(
+                    call.Syntax,
+                    text,
+                    call,
+                    (context, state, truth) =>
+                    {
+                        context.Charge();
+                        return truth && !helper.CanFireCondition(index, context.Facts, state, call) ? state.AsBottom() : state;
+                    }));
+            }
         }
 
         private static bool AddKnownHelper(
