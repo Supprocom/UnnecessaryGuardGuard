@@ -1,0 +1,16 @@
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace UnnecessaryGuardGuard.Cli
+{
+    /// <summary>The commands that touch the machine, behind an interface so the command line can be tested in memory.</summary>
+    internal interface IToolServices
+    {
+        /// <summary>Runs <c>ugg report</c> and returns the exit code.</summary>
+        Task<int> ReportAsync(string path, TextWriter output, TextWriter error, CancellationToken cancellationToken);
+
+        /// <summary>Runs <c>ugg baseline</c> and returns the exit code.</summary>
+        Task<int> BaselineAsync(string path, TextWriter output, TextWriter error, CancellationToken cancellationToken);
+    }
+}
