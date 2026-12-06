@@ -64,21 +64,39 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             var engines = new Dictionary<IOperation, MethodFacts?>();
+
+            // Once a guard of a member body has a finding, no later guard of that body gets one. The user may delete what
+            // the finding names, and a later proof may rest on the facts that guard established, or be the very check
+            // that covers it: so the later guards are judged again after the fix.
+            var reported = new HashSet<IOperation>();
             foreach (GuardSite guard in guards)
             {
                 IOperation function = EnclosingFunction(guard.Operation) ?? top;
+                if (reported.Contains(function))
+                {
+                    continue;
+                }
+
                 if (!engines.TryGetValue(function, out MethodFacts? facts))
                 {
                     facts = CreateFacts(function, context.OwningSymbol, state);
                     engines[function] = facts;
                 }
 
-                if (facts is not null)
+                if (facts is null)
                 {
-                    foreach (ClassOneFinding finding in Analyze(facts, guard, statementGuards))
-                    {
-                        state.Sink.Report(CreateDiagnostic(finding), context.ReportDiagnostic);
-                    }
+                    continue;
+                }
+
+                ImmutableArray<ClassOneFinding> findings = Analyze(facts, guard, statementGuards);
+                foreach (ClassOneFinding finding in findings)
+                {
+                    state.Sink.Report(CreateDiagnostic(finding), context.ReportDiagnostic);
+                }
+
+                if (!findings.IsEmpty)
+                {
+                    reported.Add(function);
                 }
             }
         }

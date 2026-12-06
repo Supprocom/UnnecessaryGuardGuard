@@ -140,6 +140,25 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             """);
 
         [Fact]
+        public Task TwoIdenticalGuardsGiveOneReportOnTheFirstAsync() => VerifyAsync("""
+            public void M(int x)
+            {
+                {|UGG3001:if ({|UGG1002:x > 10|})|} throw new ArgumentException();
+                {|UGG3001:if (x > 10)|} throw new ArgumentException();
+            }
+            """);
+
+        [Fact]
+        public Task ThreeIdenticalGuardsGiveOneReportOnTheFirstAsync() => VerifyAsync("""
+            public void M(int x)
+            {
+                {|UGG3001:if ({|UGG1002:x > 10|})|} throw new ArgumentException();
+                {|UGG3001:if (x > 10)|} throw new ArgumentException();
+                {|UGG3001:if (x > 10)|} throw new ArgumentException();
+            }
+            """);
+
+        [Fact]
         public Task ALaterGuardWithAnotherActionDoesNotCoverAsync() => VerifyAsync("""
             public void M(int x)
             {
@@ -396,11 +415,15 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public async Task TheMessagesCarryTheirProofAsync()
         {
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
-                public void M(int x, float[] a, float[] b, int i, ref int valid)
+                public void First(int x)
                 {
                     if (x < 0) throw new ArgumentException();
                     Use();
                     if (x < 0) throw new ArgumentException();
+                }
+
+                public void Second(float[] a, float[] b, int i, ref int valid)
+                {
                     float value = a[i] - b[i];
                     if (!float.IsFinite(a[i]) || !float.IsFinite(b[i]) || !float.IsFinite(value)) valid = 0;
                 }
