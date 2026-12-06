@@ -35,3 +35,5 @@ jobs:
         run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build --filter-trait "Lane=Cost"
       - name: Rebuild lane
         run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build --filter-trait "Lane=Rebuild"
+      - name: Soundness lane
+        run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build --filter-trait "Lane=Soundness"
