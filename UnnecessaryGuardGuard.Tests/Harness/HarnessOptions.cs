@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis;
 namespace UnnecessaryGuardGuard.Tests.Harness
 {
     /// <summary>The build inputs a test compilation pretends to have.</summary>
-    public sealed record HarnessOptions
+    internal sealed record HarnessOptions
     {
         public static HarnessOptions Default { get; } = new();
 

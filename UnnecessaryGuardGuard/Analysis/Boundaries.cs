@@ -1,3 +1,4 @@
+using System;
 using Microsoft.CodeAnalysis;
 
 namespace UnnecessaryGuardGuard.Analysis
@@ -12,7 +13,7 @@ namespace UnnecessaryGuardGuard.Analysis
         {
             foreach (var attribute in method.GetAttributes())
             {
-                if (attribute.AttributeClass is { } type && type.ToDisplayString() == AttributeFullName)
+                if (attribute.AttributeClass is { } type && string.Equals(type.ToDisplayString(), AttributeFullName, StringComparison.Ordinal))
                 {
                     return true;
                 }
