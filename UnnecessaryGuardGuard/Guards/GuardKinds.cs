@@ -1,0 +1,19 @@
+namespace UnnecessaryGuardGuard.Guards
+{
+    /// <summary>Facts about each <see cref="GuardKind"/>.</summary>
+    internal static class GuardKinds
+    {
+        private static readonly string[] Names = { "refuse", "reject", "replace", "clamp", "skip", "swallow" };
+
+        /// <summary>True for the kinds whose UGG3001 override needs a <c>Trace:</c> line (spec 5).</summary>
+        public static bool NeedsTrace(GuardKind kind) =>
+            kind is GuardKind.Replace or GuardKind.Clamp or GuardKind.Skip or GuardKind.Swallow;
+
+        /// <summary>The lower-case name the baseline and the message use.</summary>
+        public static string Name(GuardKind kind) => Names[(int)kind];
+
+        /// <summary>The line keys an override of this kind of guard needs, semicolon-separated.</summary>
+        public static string RequiredLines(GuardKind kind) =>
+            NeedsTrace(kind) ? "Guard:;From:;Not fixed there:;Proof:;Trace:" : "Guard:;From:;Not fixed there:;Proof:";
+    }
+}

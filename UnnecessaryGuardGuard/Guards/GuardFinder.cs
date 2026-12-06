@@ -1,0 +1,141 @@
+using System;
+using System.Collections.Immutable;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
+
+namespace UnnecessaryGuardGuard.Guards
+{
+    /// <summary>
+    /// Finds the guards and drops in one member body and decides which guards need no override (spec 2.2, 2.3 and 5).
+    /// Later areas call this entry point too.
+    /// </summary>
+    internal static class GuardFinder
+    {
+        /// <summary>
+        /// Finds the guards and drops in <paramref name="body"/>, one operation block of <paramref name="containingSymbol"/>.
+        /// </summary>
+        /// <param name="body">The operation block.</param>
+        /// <param name="model">The semantic model of the block's tree.</param>
+        /// <param name="containingSymbol">The member that owns the block.</param>
+        /// <param name="isPackable">True for a packable project (spec 2.5).</param>
+        public static (ImmutableArray<GuardSite> Guards, ImmutableArray<DropSite> Drops) Find(
+            IOperation body,
+            SemanticModel model,
+            ISymbol containingSymbol,
+            bool isPackable)
+        {
+            var insideBoundary = Boundaries.IsInsideBoundary(containingSymbol);
+            var walker = new GuardWalker(model, containingSymbol, insideBoundary);
+            walker.Walk(body);
+            var found = walker.Guards;
+            var statements = TopLevelStatements(body);
+            var guards = ImmutableArray.CreateBuilder<GuardSite>(found.Length);
+            foreach (var site in found)
+            {
+                guards.Add(site.WithExemption(IsExempt(site, found, statements, isPackable)));
+            }
+
+            return (guards.ToImmutable(), walker.Drops);
+        }
+
+        private static bool IsExempt(GuardSite site, ImmutableArray<GuardSite> all, ImmutableArray<IOperation> statements, bool isPackable)
+        {
+            if (site.InsideBoundary && site.Kind is GuardKind.Refuse or GuardKind.Reject)
+            {
+                return true;
+            }
+
+            return isPackable
+                && site.Kind == GuardKind.Refuse
+                && IsExternallyVisible(site.ContainingSymbol)
+                && IsArgumentFamily(site.ExceptionType)
+                && IsAtStart(site, all, statements);
+        }
+
+        private static bool IsExternallyVisible(ISymbol member)
+        {
+            for (var current = member; current is not null; current = current.ContainingType)
+            {
+                if (current.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool IsArgumentFamily(ITypeSymbol? type)
+        {
+            for (var current = type; current is not null; current = current.BaseType)
+            {
+                var name = current.ToDisplayString();
+                if (string.Equals(name, "System.ArgumentException", StringComparison.Ordinal)
+                    || string.Equals(name, "System.ObjectDisposedException", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static ImmutableArray<IOperation> TopLevelStatements(IOperation body)
+        {
+            switch (body)
+            {
+                case IBlockOperation block:
+                    return block.Operations;
+                case IMethodBodyBaseOperation method:
+                    return (method.BlockBody ?? method.ExpressionBody)?.Operations ?? ImmutableArray<IOperation>.Empty;
+                default:
+                    return ImmutableArray<IOperation>.Empty;
+            }
+        }
+
+        private static bool IsAtStart(GuardSite site, ImmutableArray<GuardSite> all, ImmutableArray<IOperation> statements)
+        {
+            for (var index = 0; index < statements.Length; index++)
+            {
+                if (!IsRefusalStatement(statements[index], all))
+                {
+                    return false;
+                }
+
+                if (statements[index].Syntax.Span.Contains(site.Node.Span))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsAllowedRefusal(GuardSite site) =>
+            site.Kind == GuardKind.Refuse && IsArgumentFamily(site.ExceptionType);
+
+        private static bool IsRefusalStatement(IOperation statement, ImmutableArray<GuardSite> all)
+        {
+            if (statement is IThrowOperation thrown)
+            {
+                return IsArgumentFamily(GuardWalker.ThrownType(thrown));
+            }
+
+            var inside = all.Where(site => statement.Syntax.Span.Contains(site.Node.Span)).ToList();
+            switch (statement)
+            {
+                case IConditionalOperation:
+                    return inside.Any(site => site.Node == statement.Syntax && IsAllowedRefusal(site))
+                        && inside.All(IsAllowedRefusal);
+                case IExpressionStatementOperation:
+                case IVariableDeclarationGroupOperation:
+                case IReturnOperation:
+                    return inside.Count > 0 && inside.All(IsAllowedRefusal);
+                default:
+                    return false;
+            }
+        }
+    }
+}

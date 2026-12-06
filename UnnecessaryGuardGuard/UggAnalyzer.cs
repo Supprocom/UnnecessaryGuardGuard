@@ -1,8 +1,8 @@
-using System;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard
 {
@@ -22,7 +22,10 @@ namespace UnnecessaryGuardGuard
         }
 
         /// <summary>Areas in registration order. Each spec area adds one entry; the finishing area stays last.</summary>
-        private static UggArea[] CreateAreas() => Array.Empty<UggArea>();
+        private static UggArea[] CreateAreas() => new UggArea[]
+        {
+            new GuardArea(),
+        };
 
         private static void Start(CompilationStartAnalysisContext context)
         {
