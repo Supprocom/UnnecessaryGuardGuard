@@ -10,4 +10,69 @@
     <CompilerVisibleProperty Include="UnnecessaryGuardGuardProjectReferences" />
     <CompilerVisibleItemMetadata Include="Compile" MetadataName="UnnecessaryGuardGuardSource" />
   </ItemGroup>
+
+  <!-- The analyzed-assembly marker (spec section 18). The SDK writes AssemblyMetadata items into its generated assembly information. -->
+  <ItemGroup>
+    <AssemblyMetadata Include="UnnecessaryGuardGuard.Analyzed" Value="$(UnnecessaryGuardGuardTargets)" />
+  </ItemGroup>
+
+  <!-- Marks every Compile item, so the analyzer can tell project files from generator output, and passes the names of
+       the assemblies this project references as projects. Runs before the compiler's editorconfig is generated. -->
+  <Target Name="UnnecessaryGuardGuardPrepareInputs"
+          BeforeTargets="GenerateMSBuildEditorConfigFileShouldRun"
+          DependsOnTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Compile>
+        <UnnecessaryGuardGuardSource>true</UnnecessaryGuardGuardSource>
+      </Compile>
+    </ItemGroup>
+    <PropertyGroup>
+      <UnnecessaryGuardGuardProjectReferences>@(ReferencePath->WithMetadataValue('ReferenceSourceTarget', 'ProjectReference')->'%(Filename)', ';')</UnnecessaryGuardGuardProjectReferences>
+    </PropertyGroup>
+  </Target>
+
+  <!-- UGG9002: analyzers are off, or the UnnecessaryGuardGuard analyzer is not among them. -->
+  <Target Name="UnnecessaryGuardGuardCheckAnalyzers" BeforeTargets="CoreCompile" Condition="'$(IsImplicitlyTriggeredBuild)' != 'true'">
+    <PropertyGroup>
+      <_UnnecessaryGuardGuardAnalyzerCount>@(Analyzer->WithMetadataValue('Filename', 'UnnecessaryGuardGuard')->WithMetadataValue('Extension', '.dll')->Count())</_UnnecessaryGuardGuardAnalyzerCount>
+    </PropertyGroup>
+    <Error Code="UGG9002"
+           Condition="'$(RunAnalyzers)' == 'false'"
+           Text="UGG9002: analyzers are switched off (RunAnalyzers=false); UnnecessaryGuardGuard can't run. Switch analyzers back on." />
+    <Error Code="UGG9002"
+           Condition="'$(RunAnalyzers)' == '' and '$(RunAnalyzersDuringBuild)' == 'false'"
+           Text="UGG9002: analyzers are switched off for builds (RunAnalyzersDuringBuild=false); UnnecessaryGuardGuard can't run. Switch analyzers back on." />
+    <Error Code="UGG9002"
+           Condition="'$(_UnnecessaryGuardGuardAnalyzerCount)' == '0'"
+           Text="UGG9002: the UnnecessaryGuardGuard analyzer (UnnecessaryGuardGuard.dll) is not among this project's analyzers (for example ExcludeAssets=&quot;analyzers&quot;); UnnecessaryGuardGuard can't run. Let the package's analyzers load." />
+  </Target>
+
+  <!-- UGG9005: a packable project marked as a test project. -->
+  <Target Name="UnnecessaryGuardGuardCheckTestProjectIsNotPackable" BeforeTargets="CoreCompile">
+    <Error Code="UGG9005"
+           Condition="'$(IsTestProject)' == 'true' and '$(IsPackable)' == 'true'"
+           Text="UGG9005: this project has IsTestProject=true and IsPackable=true; a packable project is not a test project. Remove the IsTestProject setting or set IsPackable to false." />
+  </Target>
+
+  <!-- UGG9004, callee side: answers whether this project is a test project. -->
+  <Target Name="UnnecessaryGuardGuardGetTestProjectState" Returns="@(UnnecessaryGuardGuardTestProjectState)">
+    <ItemGroup>
+      <UnnecessaryGuardGuardTestProjectState Include="$(MSBuildProjectFullPath)" IsTestProject="$(IsTestProject)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- UGG9004, caller side: a project that is not a test project must not reference one. -->
+  <Target Name="UnnecessaryGuardGuardCheckReferencedTestProjects" BeforeTargets="CoreCompile" Condition="'$(IsTestProject)' != 'true' and '@(ProjectReference)' != ''">
+    <MSBuild Projects="@(ProjectReference)"
+             Targets="UnnecessaryGuardGuardGetTestProjectState"
+             SkipNonexistentTargets="true">
+      <Output TaskParameter="TargetOutputs" ItemName="_UnnecessaryGuardGuardReferencedState" />
+    </MSBuild>
+    <ItemGroup>
+      <_UnnecessaryGuardGuardReferencedTestProject Include="@(_UnnecessaryGuardGuardReferencedState)" Condition="'%(IsTestProject)' == 'true'" />
+    </ItemGroup>
+    <Error Code="UGG9004" ContinueOnError="ErrorAndContinue"
+           Condition="'@(_UnnecessaryGuardGuardReferencedTestProject)' != ''"
+           Text="UGG9004: this project is not a test project but references the test project %(_UnnecessaryGuardGuardReferencedTestProject.Identity). Remove the reference, or the IsTestProject setting of the referenced project." />
+  </Target>
 </Project>
