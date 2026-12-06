@@ -1,0 +1,158 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
+using UnnecessaryGuardGuard.Analysis;
+using Xunit;
+
+namespace UnnecessaryGuardGuard.Tests.Harness
+{
+    /// <summary>
+    /// Compiles C# sources in memory and runs an analyzer over them. Nothing touches the file system.
+    /// Markup for <see cref="VerifyAsync(string, HarnessOptions?, DiagnosticAnalyzer?)"/>: <c>{|UGG1002:text|}</c> marks a
+    /// span where exactly that diagnostic is expected. Every reported diagnostic of the analyzer under test must be
+    /// marked, and every mark must be reported.
+    /// </summary>
+    public static class AnalyzerHarness
+    {
+        private static readonly Lazy<ImmutableArray<MetadataReference>> FrameworkReferences = new(LoadFrameworkReferences);
+
+        public static CSharpCompilation Compile(HarnessOptions options, params string[] sources)
+        {
+            var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
+            var trees = sources.Select((source, index) => CSharpSyntaxTree.ParseText(source, parseOptions, path: $"/src/File{index}.cs", encoding: Encoding.UTF8));
+            var compilationOptions = new CSharpCompilationOptions(options.OutputKind, nullableContextOptions: options.Nullable, allowUnsafe: true);
+            return CSharpCompilation.Create(options.AssemblyName, trees, FrameworkReferences.Value.AddRange(options.ExtraReferences), compilationOptions);
+        }
+
+        /// <summary>The compilation's own compiler errors, so a test can't pass on code that doesn't compile.</summary>
+        public static ImmutableArray<Diagnostic> CompilerErrors(Compilation compilation) =>
+            compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+
+        public static Task<ImmutableArray<Diagnostic>> RunAsync(params string[] sources) => RunAsync(HarnessOptions.Default, null, sources);
+
+        public static async Task<ImmutableArray<Diagnostic>> RunAsync(HarnessOptions options, DiagnosticAnalyzer? analyzer, params string[] sources)
+        {
+            var compilation = Compile(options, sources);
+            var errors = CompilerErrors(compilation);
+            Assert.True(errors.IsEmpty, "Test source does not compile:\n" + string.Join("\n", errors));
+            return await RunOnAsync(compilation, options, analyzer ?? new UggAnalyzer()).ConfigureAwait(false);
+        }
+
+        public static async Task<ImmutableArray<Diagnostic>> RunOnAsync(Compilation compilation, HarnessOptions options, DiagnosticAnalyzer analyzer)
+        {
+            var global = ImmutableDictionary.CreateBuilder<string, string>();
+            if (options.TargetsImported)
+            {
+                global[BuildProperties.TargetsVersionKey] = "0.1.0";
+            }
+
+            global[BuildProperties.IsPackableKey] = options.IsPackable ? "true" : "false";
+            global[BuildProperties.IsTestProjectKey] = options.IsTestProject ? "true" : "false";
+            global[BuildProperties.ProjectReferenceAssembliesKey] = string.Join(";", options.ProjectReferences);
+
+            var compileItem = ImmutableDictionary<string, string>.Empty;
+            if (options.TargetsImported)
+            {
+                compileItem = compileItem.Add(BuildProperties.CompileItemKey, "true");
+            }
+
+            var trees = compilation.SyntaxTrees.ToList();
+            var generated = new HashSet<SyntaxTree>(options.GeneratedTrees.Select(index => trees[index]));
+            var provider = new TestOptionsProvider(global.ToImmutable(), compileItem, generated);
+
+            var additional = ImmutableArray<AdditionalText>.Empty;
+            if (options.Baseline is not null)
+            {
+                additional = additional.Add(new InMemoryText("/src/" + BuildProperties.BaselineFileName, options.Baseline));
+            }
+
+            var analyzerOptions = new AnalyzerOptions(additional, provider);
+            var withAnalyzers = compilation.WithAnalyzers(ImmutableArray.Create(analyzer), analyzerOptions);
+            var diagnostics = await withAnalyzers.GetAnalyzerDiagnosticsAsync(CancellationToken.None).ConfigureAwait(false);
+            return diagnostics
+                .OrderBy(d => d.Location.SourceTree?.FilePath, StringComparer.Ordinal)
+                .ThenBy(d => d.Location.SourceSpan.Start)
+                .ThenBy(d => d.Id, StringComparer.Ordinal)
+                .ToImmutableArray();
+        }
+
+        /// <summary>Checks one source written with <c>{|ID:text|}</c> marks. UGG0001 is ignored unless marked.</summary>
+        public static async Task VerifyAsync(string markup, HarnessOptions? options = null, DiagnosticAnalyzer? analyzer = null)
+        {
+            var (source, expected) = ParseMarkup(markup);
+            var actual = await RunAsync(options ?? HarnessOptions.Default, analyzer, source).ConfigureAwait(false);
+            var actualSet = actual
+                .Where(d => d.Id != DiagnosticIds.Summary || expected.Any(e => e.Id == DiagnosticIds.Summary))
+                .Select(d => (d.Id, Start: d.Location.SourceSpan.Start, End: d.Location.SourceSpan.End))
+                .ToList();
+            var expectedSet = expected.Select(e => (e.Id, e.Span.Start, e.Span.End)).ToList();
+
+            var missing = expectedSet.Except(actualSet).ToList();
+            var unexpected = actualSet.Except(expectedSet).ToList();
+            if (missing.Count > 0 || unexpected.Count > 0)
+            {
+                var report = new StringBuilder();
+                foreach (var (id, start, end) in missing)
+                {
+                    report.AppendLine($"missing    {id} at [{start}..{end}) '{source.Substring(start, end - start)}'");
+                }
+
+                foreach (var (id, start, end) in unexpected)
+                {
+                    var message = actual.First(d => d.Id == id && d.Location.SourceSpan.Start == start).GetMessage();
+                    report.AppendLine($"unexpected {id} at [{start}..{end}) '{source.Substring(start, end - start)}': {message}");
+                }
+
+                Assert.Fail(report.ToString());
+            }
+        }
+
+        /// <summary>Removes <c>{|ID:...|}</c> marks and returns the plain source with the marked spans.</summary>
+        public static (string Source, ImmutableArray<(string Id, TextSpan Span)> Marks) ParseMarkup(string markup)
+        {
+            var output = new StringBuilder(markup.Length);
+            var marks = ImmutableArray.CreateBuilder<(string, TextSpan)>();
+            var open = new Stack<(string Id, int Start)>();
+            for (var i = 0; i < markup.Length; i++)
+            {
+                if (markup[i] == '{' && i + 1 < markup.Length && markup[i + 1] == '|')
+                {
+                    var colon = markup.IndexOf(':', i + 2);
+                    open.Push((markup.Substring(i + 2, colon - i - 2), output.Length));
+                    i = colon;
+                }
+                else if (markup[i] == '|' && i + 1 < markup.Length && markup[i + 1] == '}' && open.Count > 0)
+                {
+                    var (id, start) = open.Pop();
+                    marks.Add((id, TextSpan.FromBounds(start, output.Length)));
+                    i++;
+                }
+                else
+                {
+                    output.Append(markup[i]);
+                }
+            }
+
+            Assert.Empty(open);
+            return (output.ToString(), marks.ToImmutable());
+        }
+
+        private static ImmutableArray<MetadataReference> LoadFrameworkReferences()
+        {
+            var paths = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? string.Empty)
+                .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+                .Where(path => Path.GetFileName(path).StartsWith("System.", StringComparison.Ordinal)
+                    || Path.GetFileName(path) is "mscorlib.dll" or "netstandard.dll");
+            return paths.Select(path => (MetadataReference)MetadataReference.CreateFromFile(path)).ToImmutableArray();
+        }
+    }
+}
