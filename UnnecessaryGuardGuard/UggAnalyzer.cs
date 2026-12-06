@@ -4,7 +4,9 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Guards;
+using UnnecessaryGuardGuard.NullSafety;
 using UnnecessaryGuardGuard.Overrides;
+using UnnecessaryGuardGuard.Typing;
 
 namespace UnnecessaryGuardGuard
 {
@@ -27,6 +29,8 @@ namespace UnnecessaryGuardGuard
         private static UggArea[] CreateAreas() => new UggArea[]
         {
             new GuardArea(),
+            new TypingArea(),
+            new NullSafetyArea(),
         };
 
         private static void Start(CompilationStartAnalysisContext context)
