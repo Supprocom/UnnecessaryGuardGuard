@@ -1,0 +1,66 @@
+using System;
+using System.Collections.Immutable;
+using System.Globalization;
+using Microsoft.CodeAnalysis;
+
+namespace UnnecessaryGuardGuard.Overrides
+{
+    /// <summary>
+    /// Descriptors of the optional listing analyzer (spec section 8): one warning per overridable ID, disabled by
+    /// default and configurable (no NotConfigurable or Compiler tag, on purpose).
+    /// </summary>
+    internal static class ListingDescriptors
+    {
+        public const string CategoryPrefix = "UnnecessaryGuardGuard.Overrides.Class";
+
+        private static readonly string[] Numbers =
+        {
+            "1001", "1002", "1003",
+            "2001", "2002", "2003",
+            "3001", "3002",
+            "4001", "4002", "4003",
+            "5001", "5002", "5003",
+            "6001", "6002", "6003",
+        };
+
+        public static ImmutableArray<DiagnosticDescriptor> All { get; } = Build();
+
+        /// <summary>The listing descriptor of an overridable UGG ID, or null when the ID has none.</summary>
+        public static DiagnosticDescriptor? ForOverriddenId(string id)
+        {
+            if (!id.StartsWith("UGG", StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            var listingId = DiagnosticIds.ListingPrefix + id.Substring(3);
+            foreach (var descriptor in All)
+            {
+                if (string.Equals(descriptor.Id, listingId, StringComparison.Ordinal))
+                {
+                    return descriptor;
+                }
+            }
+
+            return null;
+        }
+
+        private static ImmutableArray<DiagnosticDescriptor> Build()
+        {
+            var builder = ImmutableArray.CreateBuilder<DiagnosticDescriptor>(Numbers.Length);
+            foreach (var number in Numbers)
+            {
+                builder.Add(new DiagnosticDescriptor(
+                    DiagnosticIds.ListingPrefix + number,
+                    "Override of UGG" + number,
+                    "{0}",
+                    CategoryPrefix + number.Substring(0, 1),
+                    DiagnosticSeverity.Warning,
+                    isEnabledByDefault: false,
+                    description: string.Format(CultureInfo.InvariantCulture, "Lists an override of UGG{0}.", number)));
+            }
+
+            return builder.ToImmutable();
+        }
+    }
+}

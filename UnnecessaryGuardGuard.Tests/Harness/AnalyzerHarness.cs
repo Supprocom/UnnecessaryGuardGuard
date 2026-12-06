@@ -30,7 +30,8 @@ namespace UnnecessaryGuardGuard.Tests.Harness
         {
             var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
             var trees = sources.Select((source, index) => CSharpSyntaxTree.ParseText(source, parseOptions, path: $"/src/File{index}.cs", encoding: Encoding.UTF8));
-            var compilationOptions = new CSharpCompilationOptions(options.OutputKind, nullableContextOptions: options.Nullable, allowUnsafe: true);
+            var compilationOptions = new CSharpCompilationOptions(options.OutputKind, nullableContextOptions: options.Nullable, allowUnsafe: true)
+                .WithSpecificDiagnosticOptions(options.SpecificDiagnosticOptions);
             return CSharpCompilation.Create(options.AssemblyName, trees, FrameworkReferences.Value.AddRange(options.ExtraReferences), compilationOptions);
         }
 
@@ -48,7 +49,18 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             return await RunOnAsync(compilation, options, analyzer ?? new UggAnalyzer()).ConfigureAwait(false);
         }
 
-        public static async Task<ImmutableArray<Diagnostic>> RunOnAsync(Compilation compilation, HarnessOptions options, DiagnosticAnalyzer analyzer)
+        public static async Task<ImmutableArray<Diagnostic>> RunAsync(HarnessOptions options, ImmutableArray<DiagnosticAnalyzer> analyzers, params string[] sources)
+        {
+            var compilation = Compile(options, sources);
+            var errors = CompilerErrors(compilation);
+            Assert.True(errors.IsEmpty, "Test source does not compile:\n" + string.Join("\n", errors));
+            return await RunOnAsync(compilation, options, analyzers).ConfigureAwait(false);
+        }
+
+        public static Task<ImmutableArray<Diagnostic>> RunOnAsync(Compilation compilation, HarnessOptions options, DiagnosticAnalyzer analyzer) =>
+            RunOnAsync(compilation, options, ImmutableArray.Create(analyzer));
+
+        public static async Task<ImmutableArray<Diagnostic>> RunOnAsync(Compilation compilation, HarnessOptions options, ImmutableArray<DiagnosticAnalyzer> analyzers)
         {
             var global = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
             if (options.TargetsImported)
@@ -77,7 +89,7 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             }
 
             var analyzerOptions = new AnalyzerOptions(additional, provider);
-            var withAnalyzers = compilation.WithAnalyzers(ImmutableArray.Create(analyzer), analyzerOptions);
+            var withAnalyzers = compilation.WithAnalyzers(analyzers, analyzerOptions);
             var diagnostics = await withAnalyzers.GetAnalyzerDiagnosticsAsync(CancellationToken.None).ConfigureAwait(false);
             return diagnostics
                 .OrderBy(d => d.Location.SourceTree?.FilePath, StringComparer.Ordinal)
