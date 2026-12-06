@@ -19,7 +19,7 @@ namespace UnnecessaryGuardGuard.Limits
         string Text,
         string Position,
         ImmutableArray<IFieldSymbol> PendingFields,
-        ImmutableArray<IPropertySymbol> NarrowedFrom,
+        Provenance NarrowedFrom,
         Location? GuardLocation,
         IPropertySymbol? WrittenProperty);
 }
