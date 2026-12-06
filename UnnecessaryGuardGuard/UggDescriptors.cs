@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
@@ -15,7 +16,7 @@ namespace UnnecessaryGuardGuard
 
         private static readonly string[] ErrorTags = { WellKnownDiagnosticTags.NotConfigurable, WellKnownDiagnosticTags.Compiler };
 
-        private static readonly Dictionary<string, DiagnosticDescriptor> ById = new();
+        private static readonly Dictionary<string, DiagnosticDescriptor> ById = new(StringComparer.Ordinal);
 
         public static readonly DiagnosticDescriptor Summary = new(
             DiagnosticIds.Summary,

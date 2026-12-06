@@ -12,6 +12,8 @@ namespace UnnecessaryGuardGuard.Analysis
     internal sealed class BuildProperties
     {
         /// <summary>Set by the targets file; its absence means the build assets were not imported.</summary>
+        private static readonly char[] ListSeparators = { ';' };
+
         public const string TargetsVersionKey = "build_property.UnnecessaryGuardGuardTargets";
         public const string IsPackableKey = "build_property.IsPackable";
         public const string IsTestProjectKey = "build_property.IsTestProject";
@@ -49,7 +51,7 @@ namespace UnnecessaryGuardGuard.Analysis
             var references = ImmutableHashSet.Create<string>(StringComparer.OrdinalIgnoreCase);
             if (global.TryGetValue(ProjectReferenceAssembliesKey, out var list) && list is not null)
             {
-                foreach (var name in list.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                foreach (var name in list.Split(ListSeparators, StringSplitOptions.RemoveEmptyEntries))
                 {
                     references = references.Add(name.Trim());
                 }

@@ -30,11 +30,11 @@ namespace UnnecessaryGuardGuard.Analysis
         }
 
         public static bool IsOverridable(string id) =>
-            id != DiagnosticIds.Summary
-            && id != DiagnosticIds.OverrideMissingLine
-            && id != DiagnosticIds.StaleOverride
-            && id != DiagnosticIds.StaleBaselineEntry
-            && id != DiagnosticIds.ToolInputsMissing
-            && id != DiagnosticIds.SuppressionAttribute;
+            !string.Equals(id, DiagnosticIds.Summary, StringComparison.Ordinal)
+            && !string.Equals(id, DiagnosticIds.OverrideMissingLine, StringComparison.Ordinal)
+            && !string.Equals(id, DiagnosticIds.StaleOverride, StringComparison.Ordinal)
+            && !string.Equals(id, DiagnosticIds.StaleBaselineEntry, StringComparison.Ordinal)
+            && !string.Equals(id, DiagnosticIds.ToolInputsMissing, StringComparison.Ordinal)
+            && !string.Equals(id, DiagnosticIds.SuppressionAttribute, StringComparison.Ordinal);
     }
 }
