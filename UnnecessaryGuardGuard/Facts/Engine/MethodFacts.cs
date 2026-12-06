@@ -15,7 +15,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     internal sealed class MethodFacts
     {
         private const int WidenAfterVisits = 3;
-        private const int WidenEverywhereAfterVisits = 12;
+        private const int WidenEverywhereAfterVisits = 40;
         private const int StepsPerBlock = 64;
         private const int MinimumSteps = 1000;
 
@@ -26,6 +26,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly FactTransfer _transfer;
         private readonly FactState?[] _inStates;
         private readonly int[] _visits;
+        private readonly int[] _backVisits;
         private readonly Dictionary<SyntaxNode, BlockPosition> _positions = new();
         private readonly SortedSet<int> _pending = new();
 
@@ -38,6 +39,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _transfer = new FactTransfer(context, _evaluator);
             _inStates = new FactState?[graph.Blocks.Length];
             _visits = new int[graph.Blocks.Length];
+            _backVisits = new int[graph.Blocks.Length];
         }
 
         /// <summary>
@@ -73,6 +75,46 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             facts.Solve();
             return facts;
         }
+
+        /// <summary>The context: keys of operations and the declared defaults.</summary>
+        public FactContext Context => _context;
+
+        /// <summary>The state when <c>left op right</c> has the given truth.</summary>
+        public FactState AssumeRelation(FactState state, IOperation left, BinaryOperatorKind kind, IOperation right, bool truth) =>
+            _assumer.AssumeRelation(state, left, kind, right, truth);
+
+        /// <summary>The state when <c>operand op other</c> has the given truth, the other side known as a fact only.</summary>
+        public FactState AssumeAgainst(FactState state, IOperation operand, BinaryOperatorKind kind, ValueFact other, bool truth) =>
+            _assumer.AssumeAgainst(state, operand, kind, other, truth);
+
+        /// <summary>The state when the operand is (or is not) null.</summary>
+        public FactState AssumeNull(FactState state, IOperation operand, bool wantNull) => _assumer.AssumeNullTest(state, operand, wantNull);
+
+        /// <summary>The state when the value matches (or does not match) the pattern.</summary>
+        public FactState AssumePattern(FactState state, IOperation value, IPatternOperation pattern, bool truth) =>
+            _assumer.AssumePatternTest(state, value, pattern, truth);
+
+        /// <summary>The state when <c>string.IsNullOrEmpty</c> or <c>IsNullOrWhiteSpace</c> of the argument has the given truth.</summary>
+        public FactState AssumeStringTest(FactState state, IOperation argument, string name, bool truth) =>
+            _assumer.AssumeStringTest(state, argument, name, truth);
+
+        /// <summary>
+        /// The state after the operations ran in order. The operations must be straight-line code (no branch, loop,
+        /// short-circuit or conditional expression inside): their effects are applied unconditionally.
+        /// </summary>
+        public FactState TransferThrough(FactState state, IEnumerable<IOperation> operations)
+        {
+            FactState current = state;
+            foreach (IOperation operation in operations)
+            {
+                current = _transfer.Apply(current, operation);
+            }
+
+            return current;
+        }
+
+        /// <summary>The state after the tracked value was assigned the value of an expression.</summary>
+        public FactState AssignKey(FactState state, TrackedValue key, IOperation value) => _transfer.AssignKey(state, key, value);
 
         /// <summary>The fact of an expression in a state.</summary>
         public ValueFact Evaluate(FactState state, IOperation expression) => _evaluator.Evaluate(state, expression);
@@ -222,19 +264,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
         }
 
+        // The graph may have taken the operation apart (a condition split at || or &&, a ! folded into the branch, a ??
+        // turned into a branch): then the first of the pieces inside it stands for it, and it is reached before the
+        // statement that holds the pieces together. Otherwise the nearest enclosing piece of the graph is used.
         private BlockPosition? Locate(SyntaxNode syntax)
         {
-            for (SyntaxNode? node = syntax; node is not null; node = node.Parent)
+            BlockPosition? first = null;
+            if (_positions.TryGetValue(syntax, out BlockPosition? own))
             {
-                if (_positions.TryGetValue(node, out BlockPosition? position))
-                {
-                    return position;
-                }
+                first = own;
             }
 
-            // The graph may have taken the operation apart (a condition split at || or &&, a ! folded into the branch):
-            // then the first of the pieces inside it stands for it.
-            BlockPosition? first = null;
             foreach (SyntaxNode inner in syntax.DescendantNodes())
             {
                 if (_positions.TryGetValue(inner, out BlockPosition? candidate) && (first is null || candidate.IsBefore(first)))
@@ -243,7 +283,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
             }
 
-            return first;
+            if (first is not null)
+            {
+                return first;
+            }
+
+            for (SyntaxNode? node = syntax.Parent; node is not null; node = node.Parent)
+            {
+                if (_positions.TryGetValue(node, out BlockPosition? position))
+                {
+                    return position;
+                }
+            }
+
+            return null;
         }
 
         private void IndexOperations()
@@ -326,15 +379,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (branchValue is not null && block.ConditionKind != ControlFlowConditionKind.None)
             {
                 bool whenTrue = block.ConditionKind == ControlFlowConditionKind.WhenTrue;
-                Propagate(block.ConditionalSuccessor, _assumer.Assume(afterOperations, branchValue, whenTrue));
-                Propagate(block.FallThroughSuccessor, _assumer.Assume(afterOperations, branchValue, !whenTrue));
+                Propagate(block, block.ConditionalSuccessor, _assumer.Assume(afterOperations, branchValue, whenTrue));
+                Propagate(block, block.FallThroughSuccessor, _assumer.Assume(afterOperations, branchValue, !whenTrue));
                 return;
             }
 
-            Propagate(block.FallThroughSuccessor, afterOperations);
+            Propagate(block, block.FallThroughSuccessor, afterOperations);
         }
 
-        private void Propagate(ControlFlowBranch? branch, FactState edge)
+        private void Propagate(BasicBlock source, ControlFlowBranch? branch, FactState edge)
         {
             if (branch?.Destination is not { } destination || edge.IsBottom)
             {
@@ -345,7 +398,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             int ordinal = destination.Ordinal;
             FactState? existing = _inStates[ordinal];
             FactState merged = existing is null ? outgoing : existing.Join(outgoing);
-            if (existing is not null && ShouldWiden(destination))
+            bool backEdge = source.Ordinal >= ordinal;
+            if (existing is not null && ShouldWiden(ordinal, backEdge))
             {
                 merged = merged.Widen(existing);
             }
@@ -354,29 +408,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 _inStates[ordinal] = merged;
                 _visits[ordinal]++;
+                if (backEdge)
+                {
+                    _backVisits[ordinal]++;
+                }
+
                 _pending.Add(ordinal);
             }
         }
 
-        // Only a loop head is widened after a few visits; any block is after many, so that the iteration always ends.
-        private bool ShouldWiden(BasicBlock block)
-        {
-            int visits = _visits[block.Ordinal];
-            return visits >= WidenEverywhereAfterVisits || (visits >= WidenAfterVisits && IsLoopHead(block));
-        }
-
-        private static bool IsLoopHead(BasicBlock block)
-        {
-            foreach (ControlFlowBranch predecessor in block.Predecessors)
-            {
-                if (predecessor.Source.Ordinal >= block.Ordinal)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
+        // A loop head is widened after a few changes that arrive along its back edges, never because the code before the
+        // loop changed: that would throw away what the outer loops know. Any block is widened after many changes, so
+        // that the iteration always ends.
+        private bool ShouldWiden(int ordinal, bool backEdge) =>
+            _visits[ordinal] >= WidenEverywhereAfterVisits || (backEdge && _backVisits[ordinal] >= WidenAfterVisits);
 
         private FactState HavocFinally(FactState state, ImmutableArray<ControlFlowRegion> regions)
         {

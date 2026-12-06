@@ -16,7 +16,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 IInvocationOperation invocation => !IsOperationTable(invocation.TargetMethod),
                 IObjectCreationOperation creation => creation.Constructor is { } constructor && !IsOperationTable(constructor),
-                IPropertyReferenceOperation property => !IsLibraryProperty(property.Property),
+                IPropertyReferenceOperation property => !IsLibraryProperty(property.Property) && !IsPlainAutoProperty(property.Property),
                 IEventReferenceOperation => true,
                 IAwaitOperation => true,
                 ILockOperation => true,
@@ -41,6 +41,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>True for System.Math and System.MathF.</summary>
         public static bool IsMathType(INamedTypeSymbol type) =>
             FactTypes.IsInSystemNamespace(type) && type.Name is "Math" or "MathF";
+
+        /// <summary>
+        /// True for an auto-property that no subclass can replace: its accessors are generated and only read or write
+        /// the backing field.
+        /// </summary>
+        public static bool IsPlainAutoProperty(IPropertySymbol property) =>
+            !property.IsVirtual
+            && !property.IsAbstract
+            && !property.IsOverride
+            && property.ExplicitInterfaceImplementations.IsEmpty
+            && property.ContainingType.GetMembers().OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
 
         /// <summary>True for a property of a library type in a System namespace, such as Array.Length.</summary>
         public static bool IsLibraryProperty(IPropertySymbol property) =>

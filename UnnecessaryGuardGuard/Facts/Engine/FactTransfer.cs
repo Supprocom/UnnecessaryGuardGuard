@@ -31,6 +31,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// </summary>
         public FactState Havoc(FactState state, IOperation operation) => Walk(state, operation, havoc: true);
 
+        /// <summary>The state after the tracked value <paramref name="key"/> was assigned <paramref name="value"/>.</summary>
+        public FactState AssignKey(FactState state, TrackedValue key, IOperation value) => Store(state, key, value, havoc: false);
+
         private static bool HasLocalSideEffects(IOperation operation) =>
             operation.DescendantsAndSelf().Any(node =>
                 node is ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation or IDeconstructionAssignmentOperation

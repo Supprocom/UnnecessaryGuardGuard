@@ -57,7 +57,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG3001:if (i < 0)|} throw new InvalidOperationException();
+                    {|UGG3001:if (i > 5)|} throw new InvalidOperationException();
                 }
             }
             """);

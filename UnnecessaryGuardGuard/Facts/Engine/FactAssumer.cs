@@ -26,6 +26,50 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The state when <paramref name="condition"/> evaluates to <paramref name="truth"/>.</summary>
         public FactState Assume(FactState state, IOperation condition, bool truth) => Refine(AssumeCore(state, condition, truth));
 
+        /// <summary>The state when <c>left op right</c> has the given truth.</summary>
+        public FactState AssumeRelation(FactState state, IOperation left, BinaryOperatorKind kind, IOperation right, bool truth) =>
+            Refine(AssumeComparison(state, left, kind, right, truth));
+
+        /// <summary>
+        /// The state when <c>operand op other</c> has the given truth, where the other side is only known as a fact
+        /// (a constant the code does not hold as an operation, such as the zero of <c>ThrowIfNegative</c>).
+        /// </summary>
+        public FactState AssumeAgainst(FactState state, IOperation operand, BinaryOperatorKind kind, ValueFact other, bool truth)
+        {
+            if (state.IsBottom)
+            {
+                return state;
+            }
+
+            bool lifted = FactTypes.IsNullableValue(operand.Type);
+            if (lifted && !truth && FactRelations.IsOrdering(kind))
+            {
+                return state;
+            }
+
+            switch (FactTypes.FamilyOf(operand.Type))
+            {
+                case FactFamily.Integer:
+                    return Refine(NarrowInteger(state, operand, truth ? kind : FactRelations.Negate(kind), other, lifted));
+                case FactFamily.Float:
+                    FloatClass allowed = FactRelations.NarrowFloat(_evaluator.Evaluate(state, operand).Floats, kind, other.Floats, truth);
+                    return Refine(NarrowFloats(state, operand, allowed));
+                default:
+                    return state;
+            }
+        }
+
+        /// <summary>The state when the operand is (or is not) null.</summary>
+        public FactState AssumeNullTest(FactState state, IOperation operand, bool wantNull) => Refine(AssumeNull(state, operand, wantNull));
+
+        /// <summary>The state when the value matches (or does not match) the pattern.</summary>
+        public FactState AssumePatternTest(FactState state, IOperation value, IPatternOperation pattern, bool truth) =>
+            Refine(AssumePattern(state, value, pattern, truth));
+
+        /// <summary>The state when <c>string.IsNullOrEmpty(argument)</c> or <c>IsNullOrWhiteSpace</c> has the given truth.</summary>
+        public FactState AssumeStringTest(FactState state, IOperation argument, string name, bool truth) =>
+            Refine(AssumeStringPredicate(state, name, argument, truth));
+
         private FactState AssumeCore(FactState state, IOperation condition, bool truth)
         {
             if (state.IsBottom)
@@ -120,19 +164,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private FactState AssumeInteger(FactState state, IOperation left, BinaryOperatorKind kind, IOperation right, bool lifted)
         {
-            FactState narrowed = NarrowInteger(state, left, kind, right, lifted);
+            FactState narrowed = NarrowInteger(state, left, kind, _evaluator.Evaluate(state, right), lifted);
             if (narrowed.IsBottom)
             {
                 return narrowed;
             }
 
-            narrowed = NarrowInteger(narrowed, right, FactRelations.Mirror(kind), left, lifted);
+            narrowed = NarrowInteger(narrowed, right, FactRelations.Mirror(kind), _evaluator.Evaluate(narrowed, left), lifted);
             return narrowed.IsBottom ? narrowed : AddConstraint(narrowed, left, kind, right);
         }
 
-        private FactState NarrowInteger(FactState state, IOperation operand, BinaryOperatorKind kind, IOperation other, bool lifted)
+        private FactState NarrowInteger(FactState state, IOperation operand, BinaryOperatorKind kind, ValueFact otherFact, bool lifted)
         {
-            ValueFact otherFact = _evaluator.Evaluate(state, other);
             FactTarget? target = _context.TryGetTarget(operand, FactFamily.Integer);
             if (target is null)
             {
