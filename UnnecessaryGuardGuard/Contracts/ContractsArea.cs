@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using System.Linq;
 
 namespace UnnecessaryGuardGuard.Contracts
 {
@@ -22,13 +23,8 @@ namespace UnnecessaryGuardGuard.Contracts
 
         private void Analyze(OperationBlockAnalysisContext context, UggCompilationState state)
         {
-            foreach (var block in context.OperationBlocks)
+            foreach (var block in context.OperationBlocks.Where(block => state.IsAnalyzed(block.Syntax.SyntaxTree)))
             {
-                if (!state.IsAnalyzed(block.Syntax.SyntaxTree))
-                {
-                    continue;
-                }
-
                 var checker = new ContractChecker(state, context.OwningSymbol, block, context.ReportDiagnostic);
                 checker.Run();
                 if (context.OwningSymbol is IMethodSymbol method && block.Kind is OperationKind.Block or OperationKind.MethodBody or OperationKind.ConstructorBody && _propagationChecked.TryAdd(method, 0))

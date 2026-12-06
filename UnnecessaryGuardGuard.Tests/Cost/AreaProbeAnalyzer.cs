@@ -16,11 +16,13 @@ namespace UnnecessaryGuardGuard.Tests.Cost
     {
         private readonly Func<UggArea[]> _areas;
         private readonly bool _finish;
+        private readonly int? _crossMethodSteps;
 
-        public AreaProbeAnalyzer(Func<UggArea[]> areas, bool finish)
+        public AreaProbeAnalyzer(Func<UggArea[]> areas, bool finish, int? crossMethodSteps = null)
         {
             _areas = areas;
             _finish = finish;
+            _crossMethodSteps = crossMethodSteps;
         }
 
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => UggDescriptors.All;
@@ -37,7 +39,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             var provider = context.Options.AnalyzerConfigOptionsProvider;
             var build = BuildProperties.Read(provider);
             var overrides = new OverrideIndex(context.Compilation.SyntaxTrees.Where(tree => BuildProperties.IsCompileItem(provider, tree)));
-            var state = new UggCompilationState(context.Compilation, context.Options, build, overrides);
+            var state = new UggCompilationState(context.Compilation, context.Options, build, overrides, _crossMethodSteps);
             var areas = _areas();
             foreach (var area in areas)
             {

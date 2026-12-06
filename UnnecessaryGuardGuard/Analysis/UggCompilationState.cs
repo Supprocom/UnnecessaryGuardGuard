@@ -11,14 +11,14 @@ namespace UnnecessaryGuardGuard.Analysis
     /// <summary>Shared state for one compilation, created at compilation start.</summary>
     internal sealed class UggCompilationState
     {
-        public UggCompilationState(Compilation compilation, AnalyzerOptions options, BuildProperties build, IOverrideIndex overrides)
+        public UggCompilationState(Compilation compilation, AnalyzerOptions options, BuildProperties build, IOverrideIndex overrides, int? crossMethodSteps = null)
         {
             Compilation = compilation;
             Options = options;
             Build = build;
             Overrides = overrides;
             Sink = new UggDiagnosticSink(overrides);
-            Facts = new CompilationFacts(compilation, build.IsPackable);
+            Facts = new CompilationFacts(compilation, build.IsPackable, crossMethodSteps ?? Budgets.CrossMethodSteps);
         }
 
         public Compilation Compilation { get; }
@@ -30,6 +30,9 @@ namespace UnnecessaryGuardGuard.Analysis
         public IOverrideIndex Overrides { get; }
 
         public UggDiagnosticSink Sink { get; }
+
+        /// <summary>How often each dial was reached in this compilation (spec 14).</summary>
+        public DialHits Dials { get; } = new();
 
         private readonly ConcurrentDictionary<SyntaxTree, bool> _analyzed = new();
 

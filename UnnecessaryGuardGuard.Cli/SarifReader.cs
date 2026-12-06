@@ -41,6 +41,37 @@ namespace UnnecessaryGuardGuard.Cli
             return counts;
         }
 
+        /// <summary>The <c>dial hits: ...</c> part of the UGG0001 summary in one SARIF document, or null when no dial was hit.</summary>
+        public static string? DialHits(string sarifJson)
+        {
+            using var document = JsonDocument.Parse(sarifJson);
+            if (!document.RootElement.TryGetProperty("runs", out var runs) || runs.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            foreach (var run in runs.EnumerateArray())
+            {
+                if (!run.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array)
+                {
+                    continue;
+                }
+
+                foreach (var result in results.EnumerateArray())
+                {
+                    if (result.TryGetProperty("message", out var message)
+                        && message.TryGetProperty("text", out var text)
+                        && text.GetString() is { } value
+                        && value.IndexOf("dial hits: ", StringComparison.Ordinal) is var start and >= 0)
+                    {
+                        return value.Substring(start).TrimEnd('.');
+                    }
+                }
+            }
+
+            return null;
+        }
+
         /// <summary>The project name of a report file: its name without the extension and without the <c>@framework</c> part.</summary>
         public static string ProjectOf(string sarifFileName)
         {

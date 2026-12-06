@@ -29,6 +29,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return;
             }
 
+            using var dials = state.Dials.Enter();
             foreach (var block in context.OperationBlocks)
             {
                 if (!state.IsAnalyzed(block.Syntax.SyntaxTree) || block.SemanticModel is not { } model)
@@ -129,13 +130,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             foreach (FirePart part in parts)
             {
-                foreach (IOperation node in part.Source.DescendantsAndSelf())
+                foreach (IOperation node in part.Source.DescendantsAndSelf().Where(node => !(isHelperCall && ReferenceEquals(node, part.Source))))
                 {
-                    if (isHelperCall && ReferenceEquals(node, part.Source))
-                    {
-                        continue;
-                    }
-
                     bool writes = node is IAssignmentOperation or IIncrementOrDecrementOperation or IDeconstructionAssignmentOperation or IAwaitOperation
                         || node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out };
                     if (writes || (parts.Length > 1 && FactCalls.IsKillingCall(node)))

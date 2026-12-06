@@ -134,7 +134,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 TrackedKind.Element => Array + "[" + Index + "]",
                 TrackedKind.Capture => "capture",
-                _ => Symbol?.Name ?? "?",
+                TrackedKind.Local or TrackedKind.Parameter or TrackedKind.Field => Symbol?.Name ?? "?",
+                _ => throw new System.Diagnostics.UnreachableException("A TrackedKind member has no branch here."),
             };
     }
 }

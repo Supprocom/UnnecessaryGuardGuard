@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 
 namespace UnnecessaryGuardGuard.Facts
 {
@@ -214,7 +215,7 @@ namespace UnnecessaryGuardGuard.Facts
                 return;
             }
 
-            long[] old = (long[])_bounds.Clone();
+            long[] old = _bounds.ToArray();
             for (int i = 0; i < _bounds.Length; i++)
             {
                 _bounds[i] = Unknown;

@@ -42,15 +42,7 @@ namespace UnnecessaryGuardGuard.Overrides
         /// <summary>True when a line of the block begins with <paramref name="key"/>.</summary>
         public bool HasLine(string key)
         {
-            foreach (var line in Lines)
-            {
-                if (line.StartsWith(key, StringComparison.Ordinal))
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return Lines.Any(line => line.StartsWith(key, StringComparison.Ordinal));
         }
 
         public void MarkUsed(string id) => _used.TryAdd(id, 0);

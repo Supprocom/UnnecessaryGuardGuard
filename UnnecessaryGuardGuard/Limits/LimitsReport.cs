@@ -214,6 +214,8 @@ namespace UnnecessaryGuardGuard.Limits
             foreach (var group in sites.GroupBy(pair => pair.Property, SymbolEqualityComparer.Default))
             {
                 var members = group.Select(pair => pair.Site).ToList();
+                // UGG override: UGG7001
+                // Why: a limit repeated needs at least two sites: the meaning of "repeated".
                 if (members.Count < 2 || group.Key is not IPropertySymbol property)
                 {
                     continue;

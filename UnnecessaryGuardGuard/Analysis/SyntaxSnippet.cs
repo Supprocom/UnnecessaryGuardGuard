@@ -22,6 +22,8 @@ namespace UnnecessaryGuardGuard.Analysis
 
             if (text.Length > MaxLength)
             {
+                // UGG override: UGG7001
+                // Why: the display width of a snippet in a message is a fixed format.
                 text = text.Substring(0, MaxLength);
                 cut = true;
             }

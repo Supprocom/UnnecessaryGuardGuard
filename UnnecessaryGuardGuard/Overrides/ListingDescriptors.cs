@@ -2,6 +2,7 @@ using System;
 using System.Collections.Immutable;
 using System.Globalization;
 using Microsoft.CodeAnalysis;
+using System.Linq;
 
 namespace UnnecessaryGuardGuard.Overrides
 {
@@ -35,15 +36,7 @@ namespace UnnecessaryGuardGuard.Overrides
             }
 
             var listingId = DiagnosticIds.ListingPrefix + id.Substring(3);
-            foreach (var descriptor in All)
-            {
-                if (string.Equals(descriptor.Id, listingId, StringComparison.Ordinal))
-                {
-                    return descriptor;
-                }
-            }
-
-            return null;
+            return All.FirstOrDefault(descriptor => string.Equals(descriptor.Id, listingId, StringComparison.Ordinal));
         }
 
         private static ImmutableArray<DiagnosticDescriptor> Build()
@@ -51,6 +44,8 @@ namespace UnnecessaryGuardGuard.Overrides
             var builder = ImmutableArray.CreateBuilder<DiagnosticDescriptor>(Numbers.Length);
             foreach (var number in Numbers)
             {
+                // UGG override: UGG7001
+                // Why: the first digit of the four-digit ID is its category: a fixed ID format.
                 builder.Add(new DiagnosticDescriptor(
                     DiagnosticIds.ListingPrefix + number,
                     "Override of UGG" + number,

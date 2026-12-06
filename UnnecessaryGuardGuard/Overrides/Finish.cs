@@ -202,17 +202,27 @@ namespace UnnecessaryGuardGuard.Overrides
                 .ToList();
             var boundaries = state.Boundaries.Keys.OrderBy(name => name, StringComparer.Ordinal).ToList();
             var notAnalyzed = state.Compilation.SyntaxTrees.Count(tree => !state.IsAnalyzed(tree));
+            var dialHits = state.Dials.Describe(state.Facts.ExhaustedRequests);
             var message = string.Format(
                 CultureInfo.InvariantCulture,
+<<<<<<< HEAD
                 "UnnecessaryGuardGuard: narrowings: loud {0}, silent {1}; baseline loud {2}, silent {3}; overrides {4}; boundaries {5}{6}; generator files not analyzed {7}.",
                 counts.ReportedLoud,
                 counts.ReportedSilent,
                 counts.BaselinedLoud,
                 counts.BaselinedSilent,
+=======
+                "UnnecessaryGuardGuard: baseline {0} {1}, {2} {3}; overrides {4}; boundaries {5}{6}; generator files not analyzed {7}{8}.",
+                guards,
+                guards == 1 ? "guard" : "guards",
+                drops,
+                drops == 1 ? "drop" : "drops",
+>>>>>>> origin/dev
                 overrides.Count == 0 ? "none" : string.Join(", ", overrides),
                 boundaries.Count,
                 boundaries.Count == 0 ? string.Empty : " (" + string.Join(", ", boundaries) + ")",
-                notAnalyzed);
+                notAnalyzed,
+                dialHits.Length == 0 ? string.Empty : "; " + dialHits);
             context.ReportDiagnostic(Diagnostic.Create(UggDescriptors.Summary, Location.None, message));
         }
     }

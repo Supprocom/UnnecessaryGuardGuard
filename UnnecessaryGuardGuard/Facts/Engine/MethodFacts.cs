@@ -48,6 +48,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// </summary>
         public bool Converged { get; private set; }
 
+        /// <summary>The blocks the iteration processed: the work of this run, counted exactly.</summary>
+        public int Steps { get; private set; }
+
         /// <summary>
         /// The state where the method returns normally: the join over every normal exit (a <c>return</c> or the end of
         /// the body). False when the iteration did not converge. The state is null when no normal exit is reachable.
@@ -352,6 +355,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _inStates[0] = entry;
             _pending.Add(0);
             SeedHandlers(_graph.Root, entry);
+            // UGG override: UGG7001
+            // Why: a fixed step budget of the solver: a fixed format of the analysis, not a user limit.
             int steps = Math.Max(MinimumSteps, _graph.Blocks.Length * StepsPerBlock);
             while (_pending.Count > 0)
             {
@@ -363,6 +368,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
                 int ordinal = _pending.Min;
                 _pending.Remove(ordinal);
+                Steps++;
                 Process(_graph.Blocks[ordinal]);
             }
 

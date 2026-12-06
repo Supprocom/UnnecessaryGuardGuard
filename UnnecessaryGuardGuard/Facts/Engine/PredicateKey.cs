@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
+using System.Linq;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
 {
@@ -46,15 +47,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return false;
             }
 
-            for (int i = 0; i < _keys.Length; i++)
-            {
-                if (!Equals(_keys[i], other._keys[i]) || !Equals(_constants[i], other._constants[i]))
-                {
-                    return false;
-                }
-            }
-
-            return true;
+            return Enumerable.Range(0, _keys.Length).All(i => Equals(_keys[i], other._keys[i]) && Equals(_constants[i], other._constants[i]));
         }
 
         /// <inheritdoc />

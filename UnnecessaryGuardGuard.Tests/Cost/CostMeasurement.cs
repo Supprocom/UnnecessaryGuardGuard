@@ -38,7 +38,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
         }
 
         /// <summary>The measured numbers as report lines.</summary>
-        public async Task<(string Report, int CompilerErrors, int Findings)> RunAsync(CancellationToken cancellationToken)
+        public async Task<(string Report, int CompilerErrors, int Findings, double AddedOverCompile)> RunAsync(CancellationToken cancellationToken)
         {
             // Warm-up: one compile and one full analyzer run, so JIT and first-use costs are not in the numbers.
             Fresh().GetDiagnostics(cancellationToken);
@@ -56,6 +56,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             var report = new StringBuilder();
             report.AppendLine(CultureInfo.InvariantCulture, $"compile only (GetDiagnostics, no analyzer): {Ms(compile.Elapsed)} ms, {errors} compiler errors");
             report.AppendLine(CultureInfo.InvariantCulture, $"UggAnalyzer wall (GetAnalyzerDiagnosticsAsync): {Ms(whole.Wall)} ms = {Percent(whole.Wall, compile.Elapsed)} of compile");
+            report.AppendLine(CultureInfo.InvariantCulture, $"UggAnalyzer added wall time (analyzer wall minus compile only): {Ms(whole.Wall - compile.Elapsed)} ms = {(whole.Wall - compile.Elapsed).TotalMilliseconds / compile.Elapsed.TotalMilliseconds:F2}x compile");
             report.AppendLine(CultureInfo.InvariantCulture, $"UggAnalyzer execution time (telemetry, summed over threads): {Ms(whole.Execution)} ms = {Percent(whole.Execution, compile.Elapsed)} of compile");
             report.AppendLine(CultureInfo.InvariantCulture, $"UggAnalyzer findings: {whole.Findings}");
             var lines = whole.List
@@ -90,7 +91,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
                 report.AppendLine(CultureInfo.InvariantCulture, $"  area {name}: wall {Ms(alone.Wall)} ms ({Percent(alone.Wall, compile.Elapsed)}), execution {Ms(alone.Execution)} ms ({Percent(alone.Execution, compile.Elapsed)}), findings {alone.Findings}");
             }
 
-            return (report.ToString(), errors, whole.Findings);
+            return (report.ToString(), errors, whole.Findings, (whole.Wall - compile.Elapsed).TotalMilliseconds / compile.Elapsed.TotalMilliseconds);
         }
 
         private static UggArea[] Rule(Action<CompilationStartAnalysisContext, UggCompilationState> register) => new UggArea[] { new DelegateArea(register) };
