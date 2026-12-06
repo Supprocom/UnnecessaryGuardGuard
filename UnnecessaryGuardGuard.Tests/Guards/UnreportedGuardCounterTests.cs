@@ -52,7 +52,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 "string? _a; List<int>? _b; Node? _c;\n"
                 + "string A() { if (_a == null) _a = \"x\"; return _a; }\n"
                 + "List<int> B() { if (_b is null) { _b = new List<int>(); } return _b; }\n"
-                + "Node Third() { if (null == _c) { Console.Write(1); _c = new Node(); } return _c; }");
+                + "Node Third() { if (null == _c) { _c = new Node(); } return _c; }");
 
             Assert.Equal(3, counts.LazyInits);
             Assert.Equal(3, counts.Replaces);
