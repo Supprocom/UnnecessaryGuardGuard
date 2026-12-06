@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -21,7 +22,7 @@ namespace UnnecessaryGuardGuard.Tests.Harness
     /// span where exactly that diagnostic is expected. Every reported diagnostic of the analyzer under test must be
     /// marked, and every mark must be reported.
     /// </summary>
-    public static class AnalyzerHarness
+    internal static class AnalyzerHarness
     {
         private static readonly Lazy<ImmutableArray<MetadataReference>> FrameworkReferences = new(LoadFrameworkReferences);
 
@@ -49,7 +50,7 @@ namespace UnnecessaryGuardGuard.Tests.Harness
 
         public static async Task<ImmutableArray<Diagnostic>> RunOnAsync(Compilation compilation, HarnessOptions options, DiagnosticAnalyzer analyzer)
         {
-            var global = ImmutableDictionary.CreateBuilder<string, string>();
+            var global = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
             if (options.TargetsImported)
             {
                 global[BuildProperties.TargetsVersionKey] = "0.1.0";
@@ -91,7 +92,7 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             var (source, expected) = ParseMarkup(markup);
             var actual = await RunAsync(options ?? HarnessOptions.Default, analyzer, source).ConfigureAwait(false);
             var actualSet = actual
-                .Where(d => d.Id != DiagnosticIds.Summary || expected.Any(e => e.Id == DiagnosticIds.Summary))
+                .Where(d => !string.Equals(d.Id, DiagnosticIds.Summary, StringComparison.Ordinal) || expected.Any(e => string.Equals(e.Id, DiagnosticIds.Summary, StringComparison.Ordinal)))
                 .Select(d => (d.Id, Start: d.Location.SourceSpan.Start, End: d.Location.SourceSpan.End))
                 .ToList();
             var expectedSet = expected.Select(e => (e.Id, e.Span.Start, e.Span.End)).ToList();
@@ -103,13 +104,13 @@ namespace UnnecessaryGuardGuard.Tests.Harness
                 var report = new StringBuilder();
                 foreach (var (id, start, end) in missing)
                 {
-                    report.AppendLine($"missing    {id} at [{start}..{end}) '{source.Substring(start, end - start)}'");
+                    report.AppendLine(CultureInfo.InvariantCulture, $"missing    {id} at [{start}..{end}) '{source.AsSpan(start, end - start)}'");
                 }
 
                 foreach (var (id, start, end) in unexpected)
                 {
-                    var message = actual.First(d => d.Id == id && d.Location.SourceSpan.Start == start).GetMessage();
-                    report.AppendLine($"unexpected {id} at [{start}..{end}) '{source.Substring(start, end - start)}': {message}");
+                    var message = actual.First(d => string.Equals(d.Id, id, StringComparison.Ordinal) && d.Location.SourceSpan.Start == start).GetMessage(CultureInfo.InvariantCulture);
+                    report.AppendLine(CultureInfo.InvariantCulture, $"unexpected {id} at [{start}..{end}) '{source.AsSpan(start, end - start)}': {message}");
                 }
 
                 Assert.Fail(report.ToString());
