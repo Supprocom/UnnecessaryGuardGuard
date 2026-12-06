@@ -37,3 +37,5 @@ jobs:
         run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build --filter-trait "Lane=Rebuild"
       - name: Soundness lane
         run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build --filter-trait "Lane=Soundness"
+      - name: Self-check lane
+        run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build --filter-trait "Lane=SelfCheck"
