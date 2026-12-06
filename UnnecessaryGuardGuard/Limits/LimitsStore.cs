@@ -13,8 +13,14 @@ namespace UnnecessaryGuardGuard.Limits
 
         public ConcurrentBag<GenericCall> GenericCalls { get; } = new();
 
-        /// <summary>Properties whose value reaches a bound position (candidates for limit properties).</summary>
-        public ConcurrentBag<IPropertySymbol> ReachedProperties { get; } = new();
+        /// <summary>Values that reach a bound position: the properties or parameters they are read from (candidates for limit properties).</summary>
+        public ConcurrentBag<Provenance> ReachedValues { get; } = new();
+
+        /// <summary>Bound positions held by a parameter, whose callers' arguments are looked at at the end of the compilation.</summary>
+        public ConcurrentBag<ParameterBoundSite> ParameterBounds { get; } = new();
+
+        /// <summary>Every write of a property in the compilation, to follow copies of limit properties.</summary>
+        public ConcurrentBag<PropertyWriteSite> PropertyWrites { get; } = new();
 
         public ConcurrentBag<LiteralBoundSite> LiteralBounds { get; } = new();
 

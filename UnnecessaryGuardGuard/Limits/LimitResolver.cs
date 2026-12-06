@@ -1,0 +1,217 @@
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
+
+namespace UnnecessaryGuardGuard.Limits
+{
+    /// <summary>
+    /// The cross-method part of the limits rules (spec 20.4), run at the end of the compilation. A value is from limit property P
+    /// when it is read from P, or comes in through a parameter whose every analyzed caller passes a value from P, or is read from a
+    /// property whose every write in the compilation is a value from P (an options object filled from the loaded settings). The
+    /// callers come from the cross-method call index, with its rules for unknown callers; chains stop at the depth of the facts.
+    /// </summary>
+    internal sealed class LimitResolver
+    {
+        private readonly UggCompilationState _state;
+        private readonly ImmutableHashSet<INamedTypeSymbol> _configurationTypes;
+        private readonly ILookup<IPropertySymbol, PropertyWriteSite> _writes;
+        private readonly Dictionary<IOperation, ValueFlow> _flows = new();
+        private readonly ValueFlow _noFlow = new(System.Array.Empty<IOperation>());
+        private readonly HashSet<ISymbol> _active = new(SymbolEqualityComparer.Default);
+
+        public LimitResolver(UggCompilationState state, LimitsStore store, ImmutableHashSet<INamedTypeSymbol> configurationTypes)
+        {
+            _state = state;
+            _configurationTypes = configurationTypes;
+            _writes = store.PropertyWrites.ToLookup<PropertyWriteSite, IPropertySymbol>(write => write.Property, SymbolEqualityComparer.Default);
+        }
+
+        /// <summary>The configuration properties a value is from, when every caller and every write it goes through is from one.</summary>
+        public ImmutableArray<IPropertySymbol> PropertiesOf(Provenance value) => Resolve(value, 0, requireEvery: true);
+
+        /// <summary>The configuration properties a value reaching a bound may be from, through any caller or any write.</summary>
+        public ImmutableArray<IPropertySymbol> ReachedBy(Provenance value) => Resolve(value, 0, requireEvery: false);
+
+        /// <summary>The literals that the analyzed callers of the parameters a bound is pass to it (reported at the callers).</summary>
+        public IReadOnlyList<CallerLiteral> LiteralsPassedTo(Provenance bound)
+        {
+            var found = new List<CallerLiteral>();
+            foreach (var parameter in bound.Parameters)
+            {
+                CollectLiterals(parameter, 0, found);
+            }
+
+            return found;
+        }
+
+        private static IArgumentOperation? ArgumentOf(CallSite site, IParameterSymbol parameter) =>
+            site.Arguments.FirstOrDefault(argument => argument.Parameter is { } p && SymbolEqualityComparer.Default.Equals(p.OriginalDefinition, parameter.OriginalDefinition));
+
+        private static ImmutableArray<IPropertySymbol> Union(ImmutableArray<IPropertySymbol> first, ImmutableArray<IPropertySymbol> second) =>
+            Provenance.Union(first, second);
+
+        private ValueFlow FlowOf(CallSite site)
+        {
+            if (site.FunctionRoot is not { } root)
+            {
+                return _noFlow;
+            }
+
+            if (!_flows.TryGetValue(root, out var flow))
+            {
+                flow = new ValueFlow(new[] { root });
+                _flows.Add(root, flow);
+            }
+
+            return flow;
+        }
+
+        private ImmutableArray<IPropertySymbol> Resolve(Provenance value, int depth, bool requireEvery)
+        {
+            if (depth > CompilationFacts.MaxDepth)
+            {
+                return ImmutableArray<IPropertySymbol>.Empty;
+            }
+
+            var result = ImmutableArray<IPropertySymbol>.Empty;
+            foreach (var property in value.Properties)
+            {
+                result = Union(result, ConfigurationTypes.IsPropertyOf(property, _configurationTypes) ? ImmutableArray.Create(property) : Copies(property, depth, requireEvery));
+            }
+
+            foreach (var parameter in value.Parameters)
+            {
+                result = Union(result, FromCallers(parameter, depth, requireEvery));
+            }
+
+            return result;
+        }
+
+        // A property that is a copy: every write of it in the compilation (any write, for reach) is a value from a configuration property.
+        private ImmutableArray<IPropertySymbol> Copies(IPropertySymbol property, int depth, bool requireEvery)
+        {
+            var none = ImmutableArray<IPropertySymbol>.Empty;
+            if (IsWritableFromOutside(property) || !_active.Add(property))
+            {
+                return none;
+            }
+
+            try
+            {
+                var result = none;
+                var any = false;
+                foreach (var write in _writes[property])
+                {
+                    any = true;
+                    var from = write.Value is null ? none : Resolve(write.Flow.Classify(write.Value), depth + 1, requireEvery);
+                    if (from.IsEmpty && requireEvery)
+                    {
+                        return none;
+                    }
+
+                    result = Union(result, from);
+                }
+
+                return any ? result : none;
+            }
+            finally
+            {
+                _active.Remove(property);
+            }
+        }
+
+        private bool IsWritableFromOutside(IPropertySymbol property) =>
+            _state.Build.IsPackable
+            && property.SetMethod is { DeclaredAccessibility: not Accessibility.Private }
+            && IsExternallyVisible(property);
+
+        private static bool IsExternallyVisible(ISymbol member)
+        {
+            for (var current = member; current is not null and not INamespaceSymbol; current = current.ContainingSymbol)
+            {
+                if (current.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private ImmutableArray<IPropertySymbol> FromCallers(IParameterSymbol parameter, int depth, bool requireEvery)
+        {
+            var none = ImmutableArray<IPropertySymbol>.Empty;
+            if (parameter.ContainingSymbol is not IMethodSymbol method
+                || _state.Facts.AnalyzedCallersOf(method) is not { Count: > 0 } sites
+                || !_active.Add(parameter))
+            {
+                return none;
+            }
+
+            try
+            {
+                var result = none;
+                foreach (var site in sites)
+                {
+                    var argument = ArgumentOf(site, parameter);
+                    var from = argument is null || argument.ArgumentKind == ArgumentKind.DefaultValue
+                        ? none
+                        : Resolve(FlowOf(site).Classify(argument.Value), depth + 1, requireEvery);
+                    if (from.IsEmpty && requireEvery)
+                    {
+                        return none;
+                    }
+
+                    result = Union(result, from);
+                }
+
+                return result;
+            }
+            finally
+            {
+                _active.Remove(parameter);
+            }
+        }
+
+        private void CollectLiterals(IParameterSymbol parameter, int depth, List<CallerLiteral> found)
+        {
+            if (depth > CompilationFacts.MaxDepth
+                || parameter.ContainingSymbol is not IMethodSymbol method
+                || _state.Facts.AnalyzedCallersOf(method) is not { } sites
+                || !_active.Add(parameter))
+            {
+                return;
+            }
+
+            try
+            {
+                foreach (var site in sites)
+                {
+                    if (ArgumentOf(site, parameter) is not { } argument || argument.ArgumentKind == ArgumentKind.DefaultValue)
+                    {
+                        continue;
+                    }
+
+                    var passed = FlowOf(site).Classify(argument.Value);
+                    if (passed.IsLiteral && passed.Origin is { } origin && Literals.IsQuantityType(argument.Value.Type))
+                    {
+                        found.Add(new CallerLiteral(origin, passed.PendingFields));
+                    }
+
+                    foreach (var next in passed.Parameters)
+                    {
+                        CollectLiterals(next, depth + 1, found);
+                    }
+                }
+            }
+            finally
+            {
+                _active.Remove(parameter);
+            }
+        }
+    }
+}

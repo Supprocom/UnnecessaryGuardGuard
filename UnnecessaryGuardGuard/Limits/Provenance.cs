@@ -15,8 +15,10 @@ namespace UnnecessaryGuardGuard.Limits
             ImmutableArray<IFieldSymbol> pendingFields,
             ImmutableArray<IPropertySymbol> properties,
             IOperation? origin,
-            IParameterSymbol? defaultOf)
+            IParameterSymbol? defaultOf,
+            ImmutableArray<IParameterSymbol> parameters = default)
         {
+            Parameters = parameters.IsDefault ? ImmutableArray<IParameterSymbol>.Empty : parameters;
             IsLiteral = isLiteral;
             PendingFields = pendingFields;
             Properties = properties;
@@ -39,7 +41,14 @@ namespace UnnecessaryGuardGuard.Limits
         /// <summary>The parameter whose literal default the value is, when it has no other assignment.</summary>
         public IParameterSymbol? DefaultOf { get; }
 
-        public bool IsFromProperty => !Properties.IsEmpty;
+        /// <summary>
+        /// The parameters the value is, as passed by the callers. Which properties they come from, or which literals the callers
+        /// pass, is decided at the end of the compilation from the call index.
+        /// </summary>
+        public ImmutableArray<IParameterSymbol> Parameters { get; }
+
+        /// <summary>True when the value is read from properties or comes in through parameters whose callers may pass such values.</summary>
+        public bool IsFromProperty => !Properties.IsEmpty || !Parameters.IsEmpty;
 
         public static Provenance Literal(IOperation origin, ImmutableArray<IFieldSymbol> pendingFields) =>
             new(isLiteral: true, pendingFields, ImmutableArray<IPropertySymbol>.Empty, origin, defaultOf: null);
@@ -47,12 +56,20 @@ namespace UnnecessaryGuardGuard.Limits
         public static Provenance FromProperties(ImmutableArray<IPropertySymbol> properties) =>
             new(isLiteral: false, ImmutableArray<IFieldSymbol>.Empty, properties, origin: null, defaultOf: null);
 
+        public static Provenance FromSources(ImmutableArray<IPropertySymbol> properties, ImmutableArray<IParameterSymbol> parameters) =>
+            new(isLiteral: false, ImmutableArray<IFieldSymbol>.Empty, properties, origin: null, defaultOf: null, parameters);
+
+        /// <summary>A parameter nothing in its method assigns; <paramref name="hasLiteralDefault"/> when it has a default value.</summary>
+        public static Provenance OfParameter(IParameterSymbol parameter, bool hasLiteralDefault) =>
+            new(isLiteral: false, ImmutableArray<IFieldSymbol>.Empty, ImmutableArray<IPropertySymbol>.Empty, origin: null, hasLiteralDefault ? parameter : null, ImmutableArray.Create(parameter));
+
+        /// <summary>The union of parameter sets, without duplicates.</summary>
+        public static ImmutableArray<IParameterSymbol> Union(ImmutableArray<IParameterSymbol> first, ImmutableArray<IParameterSymbol> second) =>
+            first.Concat(second).Distinct<IParameterSymbol>(SymbolEqualityComparer.Default).ToImmutableArray();
+
         /// <summary>A value from these properties, or nothing known when there are none.</summary>
         public static Provenance FromPropertiesOrUnknown(ImmutableArray<IPropertySymbol> properties) =>
             properties.IsEmpty ? Unknown : FromProperties(properties);
-
-        public static Provenance ParameterDefault(IParameterSymbol parameter) =>
-            new(isLiteral: false, ImmutableArray<IFieldSymbol>.Empty, ImmutableArray<IPropertySymbol>.Empty, origin: null, parameter);
 
         /// <summary>The union of property sets, without duplicates.</summary>
         public static ImmutableArray<IPropertySymbol> Union(ImmutableArray<IPropertySymbol> first, ImmutableArray<IPropertySymbol> second) =>

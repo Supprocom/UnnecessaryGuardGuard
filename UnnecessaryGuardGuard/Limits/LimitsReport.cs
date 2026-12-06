@@ -21,23 +21,23 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly LimitsStore _store;
         private readonly HashSet<(SyntaxTree? Tree, int Start, string Id)> _reported = new();
         private HashSet<IPropertySymbol> _limitProperties = new(SymbolEqualityComparer.Default);
+        private readonly LimitResolver _resolver;
 
         public LimitsReport(CompilationAnalysisContext context, UggCompilationState state, LimitsStore store)
         {
             _context = context;
             _state = state;
             _store = store;
+            _resolver = new LimitResolver(state, store, ConfigurationTypes.Resolve(state.Compilation, store.Loaders, store.GenericCalls));
         }
 
         public void Run()
         {
-            var configurationTypes = ConfigurationTypes.Resolve(_state.Compilation, _store.Loaders, _store.GenericCalls);
-            _limitProperties = new HashSet<IPropertySymbol>(
-                _store.ReachedProperties.Where(property => ConfigurationTypes.IsPropertyOf(property, configurationTypes)),
-                SymbolEqualityComparer.Default);
+            _limitProperties = new HashSet<IPropertySymbol>(_store.ReachedValues.SelectMany(value => _resolver.ReachedBy(value)), SymbolEqualityComparer.Default);
 
             var narrowings = new List<(IPropertySymbol Property, Location At, string Text, string How)>();
             LiteralBounds(narrowings);
+            LiteralsPassedThroughParameters();
             foreach (var site in _store.Narrowings.Where(site => Resolved(site.PendingFields)))
             {
                 if (LimitOf(site.From) is { } property)
@@ -71,6 +71,11 @@ namespace UnnecessaryGuardGuard.Limits
 
         private bool Resolved(ImmutableArray<IFieldSymbol> pending) =>
             pending.All(field => _store.LiteralFields.ContainsKey(field.OriginalDefinition));
+
+        private IPropertySymbol? LimitOf(Provenance value) => LimitOf(_resolver.PropertiesOf(value));
+
+        private IPropertySymbol? LimitOf(ImmutableArray<Provenance> values) =>
+            LimitOf(values.SelectMany(value => _resolver.PropertiesOf(value)).ToImmutableArray());
 
         private IPropertySymbol? LimitOf(ImmutableArray<IPropertySymbol> properties) =>
             properties.Where(property => _limitProperties.Contains(property)).OrderBy(DisplayOf, StringComparer.Ordinal).FirstOrDefault();
@@ -106,6 +111,26 @@ namespace UnnecessaryGuardGuard.Limits
                         site.At,
                         string.Format(CultureInfo.InvariantCulture, "This {0} bound is the literal {1}. A limit must come from configuration, not from a literal in code.", site.Position, site.Text));
                     Subsume(site);
+                }
+            }
+        }
+
+        // A literal an analyzed caller passes to a parameter that holds a bound is reported at the caller (spec 20.4).
+        private void LiteralsPassedThroughParameters()
+        {
+            foreach (var site in _store.ParameterBounds.OrderBy(site => site.Position, StringComparer.Ordinal))
+            {
+                foreach (var literal in _resolver.LiteralsPassedTo(site.Value).OrderBy(literal => Order(literal.Origin.Syntax.GetLocation())))
+                {
+                    if (!Resolved(literal.PendingFields) || (Literals.IntegerValue(literal.Origin) is { } size && site.FixedSizes.Contains(size)))
+                    {
+                        continue;
+                    }
+
+                    Emit(
+                        UggDescriptors.LiteralBound,
+                        literal.Origin.Syntax.GetLocation(),
+                        string.Format(CultureInfo.InvariantCulture, "This literal {0} is passed to a parameter that is a {1} bound. A limit must come from configuration, not from a literal in code.", Literals.TextOf(literal.Origin), site.Position));
                 }
             }
         }

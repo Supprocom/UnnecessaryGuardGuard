@@ -66,7 +66,7 @@ namespace UnnecessaryGuardGuard.Limits
                 case IObjectCreationOperation creation when creation.Constructor is not null && Literals.IsTimeSpanConstructor(creation.Constructor):
                     return Combine(operation, creation.Arguments.Select(argument => Classify(argument.Value)).ToArray());
                 case ICoalesceOperation coalesce:
-                    return Provenance.FromPropertiesOrUnknown(Provenance.Union(Classify(coalesce.Value).Properties, Classify(coalesce.WhenNull).Properties));
+                    return Both(Classify(coalesce.Value), Classify(coalesce.WhenNull));
                 case ILocalReferenceOperation local:
                     return ClassifyLocal(local.Local);
                 case IParameterReferenceOperation parameter:
@@ -77,13 +77,21 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         /// <summary>
-        /// The value of a parameter. Part 1: a parameter nothing assigns inside the member has its literal default, if any.
-        /// This is the seam for part 2, which will classify what every analyzed caller passes.
+        /// The value of a parameter nothing assigns inside the member: the parameter itself, which the end of the compilation
+        /// resolves through the call index (what every analyzed caller passes), and its literal default, if any.
         /// </summary>
         private Provenance ClassifyParameter(IParameterSymbol parameter) =>
-            parameter.HasExplicitDefaultValue && !IsParameterWritten(parameter)
-                ? Provenance.ParameterDefault(parameter)
-                : Provenance.Unknown;
+            IsParameterWritten(parameter) || parameter.RefKind != RefKind.None
+                ? Provenance.Unknown
+                : Provenance.OfParameter(parameter, parameter.HasExplicitDefaultValue);
+
+        // A value that is either of two: from the sources of both.
+        private static Provenance Both(Provenance first, Provenance second)
+        {
+            var properties = Provenance.Union(first.Properties, second.Properties);
+            var parameters = Provenance.Union(first.Parameters, second.Parameters);
+            return properties.IsEmpty && parameters.IsEmpty ? Provenance.Unknown : Provenance.FromSources(properties, parameters);
+        }
 
         private static bool IsArithmetic(BinaryOperatorKind kind) =>
             kind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide
@@ -124,7 +132,9 @@ namespace UnnecessaryGuardGuard.Limits
 
                 if (parts.All(part => part.IsFromProperty))
                 {
-                    return Provenance.FromProperties(parts.Aggregate(ImmutableArray<IPropertySymbol>.Empty, (all, part) => Provenance.Union(all, part.Properties)));
+                    return Provenance.FromSources(
+                        parts.Aggregate(ImmutableArray<IPropertySymbol>.Empty, (all, part) => Provenance.Union(all, part.Properties)),
+                        parts.Aggregate(ImmutableArray<IParameterSymbol>.Empty, (all, part) => Provenance.Union(all, part.Parameters)));
                 }
 
                 return Provenance.Unknown;
