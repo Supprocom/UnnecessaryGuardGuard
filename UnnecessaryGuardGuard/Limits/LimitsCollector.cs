@@ -342,10 +342,12 @@ namespace UnnecessaryGuardGuard.Limits
         {
             var bounds = new List<IOperation>();
             IOperation? value = null;
+            ITypeSymbol? operandType = null;
             switch (guard.Operation)
             {
                 case IInvocationOperation invocation:
                     var arguments = invocation.Arguments.Select(argument => argument.Value).ToList();
+                    operandType = invocation.TargetMethod.Parameters.Length > 0 ? invocation.TargetMethod.Parameters[0].Type : null;
                     if (string.Equals(invocation.TargetMethod.Name, "Clamp", StringComparison.Ordinal) && arguments.Count == 3)
                     {
                         value = arguments[0];
@@ -374,9 +376,16 @@ namespace UnnecessaryGuardGuard.Limits
                     break;
             }
 
+            operandType ??= value?.Type;
             var narrowedFrom = flow.Classify(value);
             foreach (var bound in bounds)
             {
+                // E4: a side that is the extreme of the clamp's own operand type narrows nothing the type can hold.
+                if (Literals.IsOwnExtreme(bound, operandType))
+                {
+                    continue;
+                }
+
                 BoundOfGuard(guard, flow.Classify(bound), narrowedFrom, "clamp");
             }
         }
