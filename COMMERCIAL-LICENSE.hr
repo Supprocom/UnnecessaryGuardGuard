@@ -1,0 +1,290 @@
+SUPPROCOM KOMERCIJALNA LICENCA, VERZIJA 2.0 (prijevod na hrvatski jezik)
+
+Ovo je prijevod engleskog teksta iz datoteke COMMERCIAL-LICENSE. Ako se tekstovi razlikuju, mjerodavan je
+engleski tekst (odjeljak 17).
+
+> **Ova je licenca samo za poslovne subjekte. Počinje kada počne vaše članstvo na Patreonu na razini za vaše
+> poslovanje, a prestaje kada to članstvo prestane, osim za verzije koje ste stekli plaćanjem 12 uzastopnih
+> mjeseci (odjeljak 5). Patreon prodaje članstvo kao prodavatelj (merchant of record).**
+
+## 1. Strane i predmet
+
+1. Davatelj licencije: Marko Kopričanec, koji posluje kao mkn8rn, obrt za računalno programiranje i usluge,
+   vl. Marko Kopričanec, Ulica Ivana Gundulića 98, 48260 Križevci, Republika Hrvatska, OIB 56808390180,
+   PDV ID HR56808390180, MBO 99342758, koji objavljuje kao mkn8rn / Supprocom.
+   Adresa za obavijesti: supprocom@mkn8rn.com.
+2. Softver koji Supprocom (https://github.com/Supprocom) objavljuje pod licencom GNU Affero General Public
+   License, verzija 3 (AGPL-3.0), dostupan je i pod ovom licencom ("Softver"). To obuhvaća svaki takav projekt
+   Supprocoma.
+3. Dok imate aktivno Članstvo (odjeljak 2), Softver smijete koristiti pod ovom licencom umjesto pod AGPL-3.0.
+   U suprotnom vrijedi AGPL-3.0, osim za Pričuvne verzije koje zadržavate prema odjeljku 7.2.
+
+## 2. Definicije
+
+- "Davatelj licencije" ("Licensor"): osoba navedena u odjeljku 1.1, nositelj imovinskih prava na Softveru.
+- "Patreon": Patreon, Inc. i društva Patreona koja naplaćuju članove prema uvjetima Patreona.
+- "Mali stjecatelj licencije" ("Small Licensee"): bilo koji od sljedećih, kada djeluje u svrhe svoje trgovačke
+  djelatnosti, poslovanja, obrta ili profesije:
+  - fizička osoba, uključujući samostalnog poduzetnika, koja je jedina osoba koja radi za njezino poslovanje;
+  - trgovačko društvo ili druga pravna osoba s jednim vlasnikom koji je ujedno jedina osoba koja za nju radi;
+  - neprofitna organizacija.
+- "Poduzeće" ("Enterprise"): svaka osoba ili organizacija koja djeluje u takve svrhe, a nije Mali stjecatelj
+  licencije.
+- "Stjecatelj licencije" ("Licensee"): Mali stjecatelj licencije ili Poduzeće za koje se drži Članstvo, zajedno
+  sa svima koji za njega rade (zaposlenici i ugovorni suradnici) dok djeluju za njega. Svaka pravna osoba je
+  zaseban Stjecatelj licencije: matično, ovisno ili sestrinsko društvo treba vlastito Članstvo. Jedno Članstvo
+  licencira jednog Stjecatelja licencije.
+- "Članstvo" ("Membership"): plaćeno članstvo na Patreonu na stranici Davatelja licencije
+  (https://www.patreon.com/cw/mkn8rn), koje drži Stjecatelj licencije ili osoba koja za njega radi i plaća ga u
+  ime Stjecatelja licencije, na razini čija je cijena najmanje:
+  - 1 EUR mjesečno za Malog stjecatelja licencije;
+  - 100 EUR mjesečno za Poduzeće;
+  prije poreza koji Patreon dodaje. Godišnje članstvo na takvoj razini se računa, uključujući svaki godišnji
+  popust koji Patreon daje.
+- "Razdoblje članstva" ("Membership Period"): vrijeme od prve uplate Članstva do kraja posljednjeg plaćenog
+  obračunskog razdoblja, kako ga bilježi Patreon.
+- "Plaćeni mjesec" ("Paid Month"): jedan plaćeni mjesec Razdoblja članstva, kako ga bilježi Patreon. Svaki mjesec
+  obuhvaćen plaćenim godišnjim članstvom je Plaćeni mjesec.
+- "Verzija" ("Version"): izdanje projekta Supprocoma objavljeno kao paket, zajedno s njegovim izvornim kodom u
+  commitu iz kojeg je izgrađeno; za projekt bez paketa, njegova zadana grana kakva je bila određenog dana.
+- "Pričuvna verzija" ("Fallback Version"): Verzija izdana prije prvog dana niza od 12 uzastopnih Plaćenih
+  mjeseci koji je Stjecatelj licencije završio.
+- "Proizvod stjecatelja licencije" ("Licensee Product"): softver ili usluga koju je izradio Stjecatelj licencije,
+  a koja uključuje Softver, povezuje se sa Softverom ili ga pokreće.
+
+## 3. Tko smije steći ovu licencu
+
+Ova se licenca nudi samo osobama koje djeluju u svrhe svoje trgovačke djelatnosti, poslovanja, obrta ili
+profesije. Ne nudi se potrošačima. Potrošač smije koristiti Softver pod AGPL-3.0.
+
+## 4. Kako se licenca sklapa
+
+1. Ovaj je tekst objavljen u datoteci COMMERCIAL-LICENSE svakog repozitorija Supprocoma na koji se odnosi, a
+   poveznica na njega nalazi se u razinama na Patreonu. Za svaku Verziju mjerodavan je tekst datoteke
+   COMMERCIAL-LICENSE u vlastitom GitHub repozitoriju tog projekta (https://github.com/Supprocom/<projekt>) u
+   commitu iz kojeg je Verzija izgrađena; za projekt bez paketa, datoteka na zadanoj grani na predmetni dan. On
+   ima prednost pred svim drugim primjercima, uključujući primjerke u paketima. Verzija izdana prije ovog
+   teksta, bez datoteke COMMERCIAL-LICENSE ili s njezinom ranijom verzijom, smije se koristiti i prema ovom
+   tekstu.
+2. Započinjanjem Članstva na razini za svoju kategoriju Stjecatelj licencije prihvaća, za svaku Verziju koju
+   koristi, tekst koji je za tu Verziju mjerodavan prema točki 1. Stjecatelj licencije potvrđuje da je pročitao
+   ovaj tekst te da ga može pohraniti i reproducirati.
+3. Uvjeti Patreona uređuju Članstvo kao takvo: naplatu, plaćanje, otkaz i povrate. Softver uređuje ova
+   licenca, a ne licenca koju uvjeti Patreona daju članovima za sadržaj autora. Članstvo ne mora davati pristup
+   ičemu na Patreonu.
+4. Ovu licencu daje samo Članstvo. Plaćanje na bilo koji drugi način, primjerice sponzorstvo putem GitHub
+   Sponsorsa, donacija ili izravno plaćanje Davatelju licencije, ne daje ovu licencu sve dok Davatelj licencije
+   ne objavi novu verziju ove licence koja određuje drukčije (odjeljak 14.).
+
+## 5. Davanje licence
+
+Davatelj licencije daje Stjecatelju licencije svjetsku, neisključivu, neprenosivu licencu, za Razdoblje
+članstva, da:
+
+1. reproducira, koristi i prilagođava (mijenja) svaku verziju Softvera;
+2. uključuje Softver, izmijenjen ili ne, u Proizvode stjecatelja licencije, distribuira ih u objektnom obliku i
+   stavlja ih na raspolaganje javnosti putem mreže;
+
+sve bez obveza iz AGPL-3.0, uključujući obvezu objave izvornog koda ili njegova nuđenja korisnicima koji sa
+Softverom komuniciraju putem mreže.
+
+Svaki put kada Stjecatelj licencije završi 12 uzastopnih Plaćenih mjeseci, licenca za svaku Pričuvnu verziju
+postaje trajna: traje cijelo vrijeme trajanja autorskog prava, i nakon prestanka Članstva, podložno odjeljcima 6,
+8 i 19.
+
+## 6. Ograničenja
+
+Stjecatelj licencije ne smije:
+
+1. distribuirati izvorni kod Softvera, izmijenjen ili ne, osim pod AGPL-3.0 ili kao dio Proizvoda stjecatelja
+   licencije isporučenog klijentu prema odjeljku 6A;
+2. prodavati, licencirati ili nuditi Softver samostalno, ili kao proizvod čija je glavna vrijednost sam Softver;
+3. davati podlicence, ustupati ili prenositi ovu licencu, osim što krajnji korisnici Proizvoda stjecatelja
+   licencije smiju koristiti Softver kao dio tog proizvoda, klijenti ga smiju koristiti prema odjeljku 6A, a
+   odjeljak 21 dopušta prijenos;
+4. uklanjati ili mijenjati obavijesti Davatelja licencije o autorskom pravu;
+5. koristiti Softver, njegov izvorni kod ili dokumentaciju, u cijelosti ili djelomično, za treniranje, dodatno
+   treniranje (fine-tuning) ili evaluaciju modela strojnog učenja ili umjetne inteligencije, niti ih uključivati
+   u skup podataka za tu svrhu. Time se ne zabranjuje korištenje AI asistenata za programiranje radi pisanja,
+   čitanja, pregleda ili održavanja vlastitog koda Stjecatelja licencije koji uključuje ili koristi Softver, ako
+   Stjecatelj licencije poduzme razumne korake, poput postavki ili poslovnih uvjeta pružatelja, kako pružatelj
+   taj kod ne bi koristio za treniranje svojih modela.
+
+## 6A. Rad za klijente
+
+1. Stjecatelj licencije smije izraditi Proizvod stjecatelja licencije za klijenta i isporučiti ga pod vlastitim
+   Članstvom, ako je iznos koji Stjecatelj licencije stvarno plaća najmanje jednak iznosu koji bi klijent morao
+   platiti sam. Mali stjecatelj licencije koji plaća 1 EUR smije isporučivati klijentima koji su Mali
+   stjecatelji licencije ili privatne osobe, ali ne Poduzeću. Mali stjecatelj licencije koji odluči plaćati
+   100 EUR smije isporučivati i Poduzećima.
+2. Klijent smije koristiti isporučeni Proizvod stjecatelja licencije onakav kakav je isporučen. Za izmjenu
+   Softvera u njemu, ili za daljnju distribuciju Softvera, klijentu je potrebno vlastito Članstvo.
+3. Rad za klijenta koji ga ne smije primiti prema točki 1 zahtijeva klijentovo vlastito Članstvo u iznosu za
+   njegovu kategoriju. Stjecatelj licencije tada radi pod klijentovom licencom kao klijentov ugovorni suradnik
+   (odjeljak 2, "Stjecatelj licencije").
+
+## 7. Kada Članstvo prestane
+
+1. Licenca za Razdoblje članstva prema odjeljku 5 prestaje kada prestane Razdoblje članstva: kada se Članstvo
+   otkaže, istekne jer uplata ne uspije ili prijeđe na razinu nižu od one koju zahtijeva kategorija Stjecatelja
+   licencije.
+2. Nakon toga Stjecatelj licencije zadržava trajnu licencu za svaku Pričuvnu verziju, ako je ima.
+3. Primjerci Proizvoda stjecatelja licencije isporučeni krajnjim korisnicima ili klijentima tijekom Razdoblja
+   članstva ostaju licencirani za te krajnje korisnike i klijente, onakvi kakvi su isporučeni.
+4. Svako drugo korištenje potpada pod AGPL-3.0, osim ako Stjecatelj licencije započne novo Članstvo. Uzastopni
+   Plaćeni mjeseci ponovno se broje od početka novog Članstva.
+
+## 8. Prestanak zbog povrede
+
+Ova licenca prestaje ako Stjecatelj licencije povrijedi odjeljak 6, 6A ili 10 i ne otkloni povredu u roku od 30
+dana od pisane obavijesti Davatelja licencije (dovoljna je poruka članu na Patreonu ili e-pošta). Povredu
+odjeljka 6A ili 10 Stjecatelj licencije otklanja prelaskom na iznos Članstva koji mu je potreban ili, kod
+klijenta, time što klijent započne vlastito Članstvo. Primjerci Proizvoda stjecatelja licencije već isporučeni
+krajnjim korisnicima ili klijentima ostaju licencirani za njih, onakvi kakvi su isporučeni.
+
+## 9. Dokaz
+
+Članstvo, kako ga bilježi Patreon, dokaz je licence, uključujući koji su mjeseci plaćeni. Privatno ili skriveno
+članstvo se računa. Stjecatelj licencije na zahtjev daje Davatelju licencije Patreon račun koji drži Članstvo i
+svoj pravni naziv, kako bi Davatelj licencije mogao provjeriti. Stjecatelj licencije vodi vlastitu evidenciju
+svojih Plaćenih mjeseci. Obavijest o privatnosti na https://supprocom.github.io/privacy/ objašnjava kako Davatelj
+licencije koristi osobne podatke koje primi od Patreona ili Stjecatelja licencije.
+
+Davatelj licencije može od Stjecatelja licencije zatražiti njegov pravni naziv, adresu i matični ili porezni broj
+te druge podatke razumno potrebne da se potvrdi da djeluje u svrhe svoje trgovačke djelatnosti, poslovanja, obrta
+ili profesije (odjeljak 3.) i da se potvrdi njegova kategorija. Davatelj licencije može okončati Članstvo,
+primjerice uklanjanjem člana na Patreonu, ako su podaci koje Stjecatelj licencije daje o sebi lažni ili
+nevaljani, ako nisu dani u roku od 30 dana od zahtjeva ili ako nisu dovoljni da Davatelj licencije zaključi da
+Stjecatelj licencije djeluje u te svrhe. Davatelj licencije tada vraća ono što je plaćeno za to Članstvo, putem
+Patreona ili prema odjeljku 20.4. Vraćeni mjeseci nisu Plaćeni mjeseci, a licenca prestaje kao prema
+odjeljku 7.
+
+## 10. Kategorija
+
+Stjecatelj licencije koji je Poduzeće ne smije licencirati po iznosu za Malog stjecatelja licencije. Mali
+stjecatelj licencije koji postane Poduzeće treba iznos za Poduzeće za mjesece nakon promjene. Osoba koja radi za
+Poduzeće pokrivena je za taj rad samo Članstvom Poduzeća.
+
+## 11. Prava koja vam zakon ionako daje
+
+Ništa u ovoj licenci ne ograničava ono što zakon dopušta bez dopuštenja Davatelja licencije prema člancima 5.
+stavcima 2. i 3. te članku 6. Direktive 2009/24/EZ, članku 3. Direktive (EU) 2019/790 i hrvatskom Zakonu o
+autorskom pravu i srodnim pravima koji ih provodi: izrada sigurnosne kopije, promatranje, proučavanje i
+testiranje programa, dekompiliranje radi interoperabilnosti te rudarenje teksta i podataka u svrhu znanstvenog
+istraživanja koje provode istraživačke organizacije i ustanove kulturne baštine. Moralna prava autora ostaju
+netaknuta.
+
+## 12. Jamstvo i sigurnosna ažuriranja
+
+1. U mjeri u kojoj zakon dopušta, Softver se pruža "kakav jest", bez ikakvog izričitog ili prešutnog jamstva,
+   uključujući prikladnost za određenu svrhu i nepovređivanje prava. Ova licenca ne obećava podršku, održavanje
+   ni ažuriranje osim prema točki 2.
+2. Za svaku Verziju Davatelj licencije besplatno pruža sigurnosna ažuriranja tijekom razdoblja podrške od pet
+   godina od izdavanja te Verzije, dok je poslovanje Davatelja licencije aktivno. Kraj razdoblja podrške svake
+   Verzije (mjesec i godina) naveden je uz tu Verziju. Ako poslovanje treba prestati, Davatelj licencije o tome
+   unaprijed obavještava Stjecatelje licencije u repozitorijima. Ranjivosti se prijavljuju na
+   vulnerabilities@mkn8rn.com, prema sigurnosnoj politici na https://supprocom.github.io/security/.
+3. Sigurnosno ažuriranje Verzije licencirano je, bez naknade, svakom Stjecatelju licencije koji je licenciran za
+   tu Verziju, uključujući na temelju trajne licence. Kada Davatelj licencije ranjivost otkloni samo u kasnijoj
+   Verziji, svaki takav Stjecatelj licencije smije tu kasniju Verziju koristiti pod ovom licencom, bez naknade,
+   umjesto ranije.
+4. Ništa u ovoj licenci ne ograničava obveze Davatelja licencije kao proizvođača prema Uredbi (EU) 2024/2847
+   (Akt o kibernetičkoj otpornosti), uključujući postupanje s ranjivostima i njihovo prijavljivanje. Razdoblje
+   podrške iz točke 2 je razdoblje podrške koje Davatelj licencije određuje prema toj Uredbi.
+
+## 13. Ograničenje odgovornosti
+
+1. Davatelj licencije ne odgovara za štetu prouzročenu običnom nepažnjom, osim kako je određeno u točki 3.
+2. Kada Davatelj licencije unatoč točki 1 odgovara za običnu nepažnju, njegova je odgovornost ograničena na
+   iznose koje je Stjecatelj licencije platio u 12 mjeseci prije zahtjeva.
+3. Ništa u ovoj licenci ne isključuje niti ograničava odgovornost koju zakon ne dopušta isključiti ili
+   ograničiti, uključujući odgovornost za namjeru ili krajnju nepažnju, za smrt ili tjelesnu ozljedu te prema
+   propisima o odgovornosti za neispravne proizvode.
+
+## 14. Izmjene
+
+Davatelj licencije smije objavljivati nove verzije ove licence. Nova verzija uređuje samo Verzije Softvera
+izdane s njom te ranije Verzije kada to sama određuje (kao odjeljak 4.1); ranije Verzije inače ostaju pod
+tekstom s kojim su izdane. Davatelj licencije smije mijenjati i iznose.
+Novi iznos primjenjuje se od sljedećeg Plaćenog mjeseca Stjecatelja licencije koji počinje najmanje 30 dana nakon
+što ga Davatelj licencije objavi u repozitorijima i na stranici na Patreonu. Nijedna izmjena ne oduzima trajnu
+licencu već danu za Pričuvnu verziju. Stjecatelj licencije koji ne prihvati izmjenu smije prekinuti svoje
+Članstvo, a primjenjuje se odjeljak 7.
+
+Davatelj licencije smije u bilo kojem trenutku i bez najave ukinuti bilo koju razinu ili prestati nuditi
+Članstva. Članstvo koje se nastavlja na ukinutoj razini ostaje Članstvo. Članstvo koje prestane zato što je
+njegova razina ukinuta prestaje kao prema odjeljku 7.
+
+## 15. Djelomična ništetnost
+
+Ako je neka odredba ove licence nevaljana ili neprovediva, ostatak ostaje na snazi. Nevaljana odredba zamjenjuje
+se valjanom koja se, u mjeri u kojoj zakon dopušta, najviše približava njezinoj svrsi.
+
+## 16. Mjerodavno pravo i sudovi
+
+1. Na ovu se licencu primjenjuje pravo Republike Hrvatske, isključujući njegova kolizijska pravila i
+   isključujući Konvenciju Ujedinjenih naroda o ugovorima o međunarodnoj prodaji robe.
+2. Za sporove iz ove licence nadležni su sudovi u Zagrebu: Trgovački sud u Zagrebu te, za sporove iz
+   nadležnosti općinskih sudova, Općinski građanski sud u Zagrebu. Kada zakon spor dodjeljuje isključivo drugom
+   sudu, odlučuje taj sud.
+
+## 17. Jezik
+
+Ova je licenca napisana na engleskom jeziku. Uz nju je objavljen prijevod na hrvatski jezik; ako se dva teksta
+razlikuju, mjerodavan je engleski tekst.
+
+## 18. Kod trećih strana
+
+Ova licenca obuhvaća samo one dijelove Softvera na kojima Davatelj licencije ima prava. Komponente trećih strana
+uključene u Softver ili koje Softver zahtijeva ostaju pod vlastitim licencama, kojih se Stjecatelj licencije
+pridržava. Ovisnosti paketa projekta pokazuju koje komponente trećih strana projekt zahtijeva.
+
+## 19. Sankcije
+
+Stjecatelj licencije potvrđuje da on, njegovi vlasnici i njegovi klijenti nisu podvrgnuti mjerama ograničavanja
+(sankcijama) Europske unije te da Softver neće koristiti, isporučivati ni stavljati na raspolaganje protivno
+njima. Ako to nije istina ili prestane biti istina, Davatelj licencije smije odmah okončati ovu licencu,
+uključujući svaku trajnu licencu prema odjeljku 5.
+
+## 20. Plaćanja, porezi i računi
+
+1. Patreon je prodavatelj (merchant of record) Članstva. On prodaje Članstvo, naplaćuje ga kao subjekt naplate
+   (billing entity), obračunava poreze na njega, uključujući PDV, kako zakon zahtijeva, te izdaje račun ili
+   potvrdu Stjecatelju licencije.
+   Davatelj licencije ne izdaje račun Stjecatelju licencije i nije strana u plaćanju.
+2. Davatelj licencije svoju isporuku obavlja Patreonu i Patreonu za nju izdaje račun.
+3. Davatelj licencije ne vraća već plaćene mjesece, uključujući kada licenca prestane prema odjeljku 8 ili 19,
+   osim prema odjeljku 9.
+   Svaki povrat od strane Patreona slijedi uvjete Patreona.
+4. Kada Davatelj licencije Stjecatelju licencije duguje bilo kakav povrat, plaća ga bankovnom doznakom na račun
+   (IBAN) koji Stjecatelj licencije pisano dostavi. Stjecatelj licencije odgovara za točnost podataka o računu.
+
+## 21. Prijenos
+
+1. Davatelj licencije smije prenijeti svoja prava i obveze iz ove licence na pravnog sljednika, poput društva
+   koje preuzme njegovo poslovanje. Davatelj licencije o prijenosu obavještava Stjecatelje licencije u
+   repozitorijima.
+2. Kada se Stjecatelj licencije pripoji ili spoji, ili se njegovo poslovanje preuzme u cijelosti, ova licenca
+   prelazi na sljednika. Sljednik zadržava Članstvo u iznosu za svoju kategoriju od sljedećeg mjeseca.
+
+## 22. Bez prava na žigove
+
+Ova licenca ne daje pravo na korištenje naziva, logotipa ili žigova Supprocom ili mkn8rn, osim za istinitu izjavu
+da Proizvod stjecatelja licencije koristi Softver.
+
+## 23. Bez obeštećenja
+
+Davatelj licencije ne brani Stjecatelja licencije od zahtjeva trećih strana niti ih plaća, uključujući zahtjeve
+da Softver povređuje njihova prava. Odjeljak 13.3 i dalje se primjenjuje.
+
+## 24. Trajanje odredbi nakon prestanka
+
+Nakon prestanka ove licence i dalje vrijede: svaka trajna licenca prema odjeljku 5, odjeljci 7.3 i 8 o već
+isporučenim primjercima te odjeljci 11 do 13, 15 do 18, 22 i 23.
+
+## 25. Cjelokupni sporazum
+
+Ova licenca i, za Članstvo, uvjeti Patreona cjelokupni su sporazum između Davatelja licencije i Stjecatelja
+licencije o Softveru pod ovom licencom. Kada Stjecatelj licencije koristi Softver pod ovom licencom, ona za to
+korištenje zamjenjuje AGPL-3.0. Primjerci koje je Stjecatelj licencije pribavio i koristi pod AGPL-3.0 ostaju
+pod AGPL-3.0.
