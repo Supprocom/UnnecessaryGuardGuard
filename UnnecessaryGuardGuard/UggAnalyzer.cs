@@ -23,11 +23,8 @@ namespace UnnecessaryGuardGuard
             context.RegisterCompilationStartAction(Start);
         }
 
-        /// <summary>Areas in registration order. Each spec area adds one entry; the finishing area stays last.</summary>
-        private static UggArea[] CreateAreas() => new UggArea[]
-        {
-            new FinishArea(),
-        };
+        /// <summary>Areas in registration order. Each spec area adds one entry; Finish runs after all of them.</summary>
+        private static UggArea[] CreateAreas() => Array.Empty<UggArea>();
 
         private static void Start(CompilationStartAnalysisContext context)
         {
@@ -66,6 +63,8 @@ namespace UnnecessaryGuardGuard
                 {
                     area.CompilationEnd(end, state);
                 }
+
+                Finish.Run(end, state);
             });
         }
     }

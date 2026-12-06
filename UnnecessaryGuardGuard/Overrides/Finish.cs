@@ -10,21 +10,13 @@ using UnnecessaryGuardGuard.Baseline;
 namespace UnnecessaryGuardGuard.Overrides
 {
     /// <summary>
-    /// The last area. At the end of the compilation it applies the baseline (spec 9), reports stale and incomplete
+    /// The last step. At the end of the compilation it applies the baseline (spec 9), reports stale and incomplete
     /// overrides (spec 5), and prints the summary line (spec 13).
     /// </summary>
-    internal sealed class FinishArea : UggArea
+    internal static class Finish
     {
-        /// <inheritdoc />
-        public override void Register(CompilationStartAnalysisContext context, UggCompilationState state)
-        {
-            // Everything happens in CompilationEnd, which UggAnalyzer calls in area order. RS1012 wants a start action
-            // to register something, so this is a deliberate no-op registration.
-            context.RegisterSymbolStartAction(_ => { }, SymbolKind.NamedType);
-        }
-
-        /// <inheritdoc />
-        public override void CompilationEnd(CompilationAnalysisContext context, UggCompilationState state)
+        /// <summary>Applies the baseline, reports override problems and prints the summary line.</summary>
+        public static void Run(CompilationAnalysisContext context, UggCompilationState state)
         {
             var (guards, drops) = ApplyBaseline(context, state);
             ReportOverrideProblems(context, state);

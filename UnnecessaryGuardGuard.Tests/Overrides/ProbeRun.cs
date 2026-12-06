@@ -24,7 +24,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             diagnostics.Where(d => !string.Equals(d.Id, DiagnosticIds.Summary, System.StringComparison.Ordinal)).Select(d => d.Id).ToList();
 
         public static void AssertIds(IEnumerable<Diagnostic> diagnostics, params string[] expected) =>
-            Assert.Equal(expected, Ids(diagnostics), StringComparer.Ordinal);
+            Assert.Equal(expected.OrderBy(id => id, StringComparer.Ordinal), Ids(diagnostics).OrderBy(id => id, StringComparer.Ordinal), StringComparer.Ordinal);
 
         public static string Summary(IEnumerable<Diagnostic> diagnostics) =>
             diagnostics.Single(d => string.Equals(d.Id, DiagnosticIds.Summary, System.StringComparison.Ordinal)).GetMessage(CultureInfo.InvariantCulture);

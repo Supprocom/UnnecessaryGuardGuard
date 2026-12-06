@@ -15,6 +15,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
     /// Test-only analyzer. It wires the real override index, diagnostic sink and finishing area, and reports one chosen
     /// diagnostic on every <c>if</c> condition (or on every <c>#nullable</c> directive) through the sink.
     /// </summary>
+    [DiagnosticAnalyzer(LanguageNames.CSharp)]
     internal sealed class ProbeAnalyzer : DiagnosticAnalyzer
     {
         private readonly string[] _ids;
@@ -105,8 +106,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                     SyntaxKind.IfStatement);
             }
 
-            var finish = new FinishArea();
-            context.RegisterCompilationEndAction(end => finish.CompilationEnd(end, state));
+            context.RegisterCompilationEndAction(end => Finish.Run(end, state));
         }
 
         private static DiagnosticDescriptor Descriptor(string id) =>
