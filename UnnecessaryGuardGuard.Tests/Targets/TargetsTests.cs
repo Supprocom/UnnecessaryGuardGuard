@@ -1,0 +1,263 @@
+using System;
+using System.Linq;
+using Microsoft.Build.Evaluation;
+using Xunit;
+
+namespace UnnecessaryGuardGuard.Tests.Targets
+{
+    /// <summary>The package's targets file, evaluated and run through the MSBuild API from in-memory projects.</summary>
+    public sealed class TargetsTests
+    {
+        public TargetsTests() => MsBuildRegistration.EnsureRegistered();
+
+        private const string AnalyzerPath = "/packages/ugg/analyzers/dotnet/cs/UnnecessaryGuardGuard.dll";
+
+        // The MSBuild task finds a referenced project in the global collection's cache, so the in-memory projects live there.
+        private static readonly string[] ExpectedUgg9004 = { "UGG9004", "UGG9004" };
+
+        private static ProjectCollection Collection => ProjectCollection.GlobalProjectCollection;
+
+        private static InMemoryProject Analyzed(string name = "App") =>
+            new InMemoryProject(Collection, name)
+                .Item("Analyzer", AnalyzerPath)
+                .Item("Compile", "A.cs")
+                .ImportTargets();
+
+        private static BuildOutcome Compile(InMemoryProject project) => project.Build(Collection, "CoreCompile");
+
+        [Fact]
+        public void AnalyzedProjectBuildsWithoutErrors()
+        {
+            var outcome = Compile(Analyzed());
+
+            Assert.True(outcome.Success);
+            Assert.Empty(outcome.Errors);
+        }
+
+        [Fact]
+        public void TargetsVersionIsSetAndTheInputsAreCompilerVisible()
+        {
+            var outcome = Compile(Analyzed());
+
+            Assert.Equal("0.1.0", outcome.Project.GetPropertyValue("UnnecessaryGuardGuardTargets"));
+            var properties = outcome.Project.GetItems("CompilerVisibleProperty").Select(i => i.EvaluatedInclude).ToList();
+            foreach (var name in new[] { "UnnecessaryGuardGuardTargets", "IsPackable", "IsTestProject", "UnnecessaryGuardGuardProjectReferences" })
+            {
+                Assert.Contains(name, properties, StringComparer.Ordinal);
+            }
+
+            var metadata = Assert.Single(outcome.Project.GetItems("CompilerVisibleItemMetadata"));
+            Assert.Equal("Compile", metadata.EvaluatedInclude);
+            Assert.Equal("UnnecessaryGuardGuardSource", metadata.GetMetadataValue("MetadataName"));
+        }
+
+        [Fact]
+        public void EveryCompileItemIsMarkedBeforeTheEditorConfigIsGenerated()
+        {
+            var project = Analyzed().Item("Compile", "B.cs").Item("Compile", "Sub/C.cs");
+
+            var outcome = Compile(project);
+
+            // SeenCompile is copied by the stub of GenerateMSBuildEditorConfigFileCore, so the mark was there by then.
+            var seen = outcome.Project.GetItems("SeenCompile").ToList();
+            Assert.Equal(3, seen.Count);
+            Assert.All(seen, item => Assert.Equal("true", item.GetMetadataValue("UnnecessaryGuardGuardSource")));
+        }
+
+        [Fact]
+        public void OnlyProjectReferencesAreListedByAssemblyName()
+        {
+            var project = Analyzed()
+                .Reference("/repo/Lib/bin/Core.Lib.dll", "ProjectReference")
+                .Reference("/repo/Other/bin/Other.dll", "ProjectReference")
+                .Reference("/nuget/Some.Package.dll", "ResolvePackageAssets")
+                .Reference("/sdk/System.Runtime.dll", null);
+
+            var outcome = Compile(project);
+
+            Assert.Equal("Core.Lib;Other", outcome.Project.GetPropertyValue("SeenProjectReferences"));
+        }
+
+        [Fact]
+        public void NoProjectReferencesGiveAnEmptyList()
+        {
+            var outcome = Compile(Analyzed().Reference("/nuget/Some.Package.dll", "ResolvePackageAssets"));
+
+            Assert.Equal(string.Empty, outcome.Project.GetPropertyValue("SeenProjectReferences"));
+        }
+
+        [Fact]
+        public void AnalyzedMarkerIsAnAssemblyMetadataItemWithTheTargetsVersion()
+        {
+            var outcome = Compile(Analyzed());
+
+            var marker = Assert.Single(outcome.Project.GetItems("AssemblyMetadata"));
+            Assert.Equal("UnnecessaryGuardGuard.Analyzed", marker.EvaluatedInclude);
+            Assert.Equal("0.1.0", marker.GetMetadataValue("Value"));
+        }
+
+        [Fact]
+        public void RunAnalyzersFalseRaisesUgg9002()
+        {
+            var outcome = Compile(Analyzed().Property("RunAnalyzers", "false"));
+
+            Assert.False(outcome.Success);
+            var error = Assert.Single(outcome.Errors);
+            Assert.Equal("UGG9002", error.Code);
+            Assert.Contains("RunAnalyzers=false", error.Message, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void RunAnalyzersDuringBuildFalseRaisesUgg9002WhenRunAnalyzersIsEmpty()
+        {
+            var outcome = Compile(Analyzed().Property("RunAnalyzersDuringBuild", "false"));
+
+            Assert.False(outcome.Success);
+            var error = Assert.Single(outcome.Errors);
+            Assert.Equal("UGG9002", error.Code);
+            Assert.Contains("RunAnalyzersDuringBuild=false", error.Message, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void RunAnalyzersTrueOverridesRunAnalyzersDuringBuildFalse()
+        {
+            var outcome = Compile(Analyzed().Property("RunAnalyzers", "true").Property("RunAnalyzersDuringBuild", "false"));
+
+            Assert.True(outcome.Success);
+            Assert.Empty(outcome.Errors);
+        }
+
+        [Fact]
+        public void MissingAnalyzerRaisesUgg9002()
+        {
+            var project = new InMemoryProject(Collection, "NoAnalyzer")
+                .Item("Compile", "A.cs")
+                .Item("Analyzer", "/packages/other/Other.Analyzer.dll")
+                .Item("Analyzer", "/packages/ugg/analyzers/UnnecessaryGuardGuard.Cli.dll")
+                .ImportTargets();
+
+            var outcome = Compile(project);
+
+            Assert.False(outcome.Success);
+            var error = Assert.Single(outcome.Errors);
+            Assert.Equal("UGG9002", error.Code);
+            Assert.Contains("UnnecessaryGuardGuard.dll", error.Message, StringComparison.Ordinal);
+        }
+
+        [Theory]
+        [InlineData("RunAnalyzers", "false")]
+        [InlineData("RunAnalyzersDuringBuild", "false")]
+        public void ImplicitlyTriggeredBuildIsExemptFromUgg9002(string name, string value)
+        {
+            var outcome = Compile(Analyzed().Property(name, value).Property("IsImplicitlyTriggeredBuild", "true"));
+
+            Assert.True(outcome.Success);
+            Assert.Empty(outcome.Errors);
+        }
+
+        [Fact]
+        public void ImplicitlyTriggeredBuildIsExemptWhenTheAnalyzerIsMissing()
+        {
+            var project = new InMemoryProject(Collection, "ImplicitNoAnalyzer")
+                .Item("Compile", "A.cs")
+                .Property("IsImplicitlyTriggeredBuild", "true")
+                .ImportTargets();
+
+            var outcome = Compile(project);
+
+            Assert.True(outcome.Success);
+        }
+
+        [Fact]
+        public void TestProjectThatIsPackableRaisesUgg9005()
+        {
+            var outcome = Compile(Analyzed().Property("IsTestProject", "true").Property("IsPackable", "true"));
+
+            Assert.False(outcome.Success);
+            var error = Assert.Single(outcome.Errors);
+            Assert.Equal("UGG9005", error.Code);
+        }
+
+        [Theory]
+        [InlineData("true", "false")]
+        [InlineData("false", "true")]
+        [InlineData("false", "false")]
+        [InlineData("", "true")]
+        public void Ugg9005NeedsBothSettings(string isTestProject, string isPackable)
+        {
+            var project = Analyzed().Property("IsPackable", isPackable);
+            if (isTestProject.Length > 0)
+            {
+                project.Property("IsTestProject", isTestProject);
+            }
+
+            var outcome = Compile(project);
+
+            Assert.True(outcome.Success);
+            Assert.Empty(outcome.Errors);
+        }
+
+        [Fact]
+        public void TestProjectStateTargetReturnsTheProjectsIsTestProject()
+        {
+            var project = Analyzed("Callee").Property("IsTestProject", "true");
+
+            var outcome = project.Build(Collection, "UnnecessaryGuardGuardGetTestProjectState");
+
+            Assert.True(outcome.Success);
+            var state = Assert.Single(outcome.Project.GetItems("UnnecessaryGuardGuardTestProjectState"));
+            Assert.Equal(project.Path, state.EvaluatedInclude);
+            Assert.Equal("true", state.GetMetadataValue("IsTestProject"));
+        }
+
+        [Fact]
+        public void ReferencingATestProjectRaisesUgg9004ForEachOne()
+        {
+            using var folder = new ReferencedProjectFolder();
+            var firstTest = folder.Write("TestOne", "true", importTargets: true);
+            var production = folder.Write("Production", null, importTargets: true);
+            var notTest = folder.Write("NotTest", "false", importTargets: true);
+            var secondTest = folder.Write("TestTwo", "true", importTargets: true);
+            var app = Analyzed("Referencing")
+                .Item("ProjectReference", firstTest)
+                .Item("ProjectReference", production)
+                .Item("ProjectReference", notTest)
+                .Item("ProjectReference", secondTest);
+
+            var outcome = Compile(app);
+
+            Assert.False(outcome.Success);
+            Assert.Equal(ExpectedUgg9004, outcome.ErrorCodes);
+            Assert.Contains(outcome.Errors, e => e.Message.Contains(firstTest, StringComparison.Ordinal));
+            Assert.Contains(outcome.Errors, e => e.Message.Contains(secondTest, StringComparison.Ordinal));
+            Assert.DoesNotContain(outcome.Errors, e => e.Message.Contains(production, StringComparison.Ordinal));
+            Assert.DoesNotContain(outcome.Errors, e => e.Message.Contains(notTest, StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public void ReferenceToProjectWithoutTheTargetsFileAnswersNothing()
+        {
+            using var folder = new ReferencedProjectFolder();
+            var plain = folder.Write("Plain", "true", importTargets: false);
+            var app = Analyzed("ReferencingPlain").Item("ProjectReference", plain);
+
+            var outcome = Compile(app);
+
+            Assert.True(outcome.Success);
+            Assert.Empty(outcome.Errors);
+        }
+
+        [Fact]
+        public void TestProjectMayReferenceATestProject()
+        {
+            using var folder = new ReferencedProjectFolder();
+            var otherTest = folder.Write("OtherTest", "true", importTargets: true);
+            var test = Analyzed("TestProject").Property("IsTestProject", "true").Item("ProjectReference", otherTest);
+
+            var outcome = Compile(test);
+
+            Assert.True(outcome.Success);
+            Assert.Empty(outcome.Errors);
+        }
+    }
+}
