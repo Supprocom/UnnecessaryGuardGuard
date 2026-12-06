@@ -1,0 +1,99 @@
+using System.Threading.Tasks;
+using UnnecessaryGuardGuard.Tests.Harness;
+using Xunit;
+
+namespace UnnecessaryGuardGuard.Tests.NullSafety
+{
+    public sealed class DereferenceTests
+    {
+        private static Task Verify(string body) => AnalyzerHarness.VerifyAsync(NullSafetySources.Preamble + body);
+
+        [Fact]
+        public async Task EveryKindOfDereferenceOfAMaybeNullValueIsFlagged()
+        {
+            await Verify("""
+                class Dereferences
+                {
+                    static int Member(string? text) => {|UGG5001:text|}.Length;
+
+                    static string Call(string? text) => {|UGG5001:text|}.ToUpperInvariant();
+
+                    static char Index(string? text) => {|UGG5001:text|}[0];
+
+                    static int Element(int[]? values) => {|UGG5001:values|}[0];
+
+                    static int Loop(List<int>? values)
+                    {
+                        var sum = 0;
+                        foreach (var value in {|UGG5001:values|})
+                        {
+                            sum += value;
+                        }
+
+                        return sum;
+                    }
+
+                    static async Task Wait(Task? task)
+                    {
+                        await {|UGG5001:task|};
+                    }
+
+                    static void Locked(object? gate)
+                    {
+                        lock ({|UGG5001:gate|})
+                        {
+                        }
+                    }
+
+                    static void Throw(Exception? error)
+                    {
+                        throw {|UGG5001:error|};
+                    }
+
+                    static void Invoke(Action? action)
+                    {
+                        {|UGG5001:action|}();
+                    }
+
+                    static int Value(int? number) => {|UGG5001:number|}.Value;
+                }
+                """).ConfigureAwait(true);
+        }
+
+        [Fact]
+        public async Task ValuesThatAreNotMaybeNullAreNotFlagged()
+        {
+            await Verify("""
+                static class Extensions
+                {
+                    public static int Size(this string? text) => 0;
+                }
+
+                class Safe
+                {
+                    static int Coalesced(string? text) => (text ?? string.Empty).Length;
+
+                    static int? Conditional(string? text) => text?.Length;
+
+                    static int Typed(string text) => text.Length;
+
+                    static int Assigned()
+                    {
+                        string? text = "x";
+                        return text.Length;
+                    }
+
+                    static int Extension(string? text) => text.Size();
+
+                    static int Fallback(string? text)
+                    {
+                        var value = text ?? "x";
+                        return value.Length;
+                    }
+
+                    static int Number(int? number) => number ?? 0;
+                }
+                """).ConfigureAwait(true);
+        }
+    }
+}
