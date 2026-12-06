@@ -190,7 +190,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 FactFamily.Integer => declared.WithRange(Interval.Point(0)).WithSet(SmallSet.Of(0)),
                 FactFamily.Float => declared.WithFloats(FloatClass.Zero),
-                _ => declared,
+                FactFamily.Other => declared,
+                _ => throw new System.Diagnostics.UnreachableException("A FactFamily member has no branch here."),
             };
         }
 

@@ -5,6 +5,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Guards;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Limits
 {
@@ -94,7 +95,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if (string.Equals(attribute.AttributeClass?.ToDisplayString(), "System.Runtime.CompilerServices.InlineArrayAttribute", StringComparison.Ordinal)
                     && attribute.ConstructorArguments.Length == 1
-                    && attribute.ConstructorArguments[0].Value is int length)
+                    && ConstantReads.IntOf(attribute.ConstructorArguments[0]) is { } length)
                 {
                     sizes.Add(length);
                 }

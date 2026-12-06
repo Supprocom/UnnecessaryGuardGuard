@@ -87,15 +87,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 return _contract.ElementProven(_element, Contract.ZeroOf(_element));
             }
 
-            foreach (var element in elements)
-            {
-                if (!ValueProven(element))
-                {
-                    return false;
-                }
-            }
-
-            return true;
+            return elements.All(ValueProven);
         }
 
         private bool ValueProven(IOperation value)
@@ -113,15 +105,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 return false;
             }
 
-            foreach (var use in _root.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Where(r => SymbolEqualityComparer.Default.Equals(r.Local, local)))
-            {
-                if (!UseAllowed(use, site))
-                {
-                    return false;
-                }
-            }
-
-            return true;
+            return _root.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Where(r => SymbolEqualityComparer.Default.Equals(r.Local, local)).All(use => UseAllowed(use, site));
         }
 
         // A use of the local is an element access (a write must be proven), a length read, or a return of it.

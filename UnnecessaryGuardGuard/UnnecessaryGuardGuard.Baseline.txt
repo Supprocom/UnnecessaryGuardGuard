@@ -1,0 +1,627 @@
+Analysis/Boundaries.cs	UnnecessaryGuardGuard.Analysis.Boundaries.IsBoundary(Microsoft.CodeAnalysis.IMethodSymbol)	replace	9c561e0e5f4025d6	0
+Analysis/BuildProperties.cs	UnnecessaryGuardGuard.Analysis.BuildProperties.Read(Microsoft.CodeAnalysis.Diagnostics.AnalyzerConfigOptionsProvider)	replace	149d570110435bff	0
+Analysis/ConstantReads.cs	UnnecessaryGuardGuard.Analysis.ConstantReads.IsZero(Microsoft.CodeAnalysis.IOperation)	replace	13ea41cc898d2b18	0
+Analysis/SyntaxSnippet.cs	UnnecessaryGuardGuard.Analysis.SyntaxSnippet.Of(Microsoft.CodeAnalysis.SyntaxNode)	replace	d6cb8486785f3912	0
+Analysis/SyntaxSnippet.cs	UnnecessaryGuardGuard.Analysis.SyntaxSnippet.Of(Microsoft.CodeAnalysis.SyntaxNode)	replace	e880160ba961c854	0
+Analysis/UggDiagnosticSink.cs	UnnecessaryGuardGuard.Analysis.UggDiagnosticSink.Report(Microsoft.CodeAnalysis.Diagnostic, System.Action<Microsoft.CodeAnalysis.Diagnostic>)	skip	9c1e6b1a5f968557	0
+Baseline/BaselineEntry.cs	UnnecessaryGuardGuard.Baseline.BaselineEntry.Parse(string)	reject	cd9e94a05e25209c	0
+ClassOne/ArmAnalysis.cs	UnnecessaryGuardGuard.ClassOne.ArmAnalysis.Check(UnnecessaryGuardGuard.ClassOne.ProofContext, UnnecessaryGuardGuard.ClassOne.GuardScope, UnnecessaryGuardGuard.ClassOne.FirePart, System.Collections.Generic.IReadOnlyList<UnnecessaryGuardGuard.ClassOne.FirePart>)	reject	b80e964961548e64	0
+ClassOne/ArmAnalysis.cs	UnnecessaryGuardGuard.ClassOne.ArmAnalysis.Check(UnnecessaryGuardGuard.ClassOne.ProofContext, UnnecessaryGuardGuard.ClassOne.GuardScope, UnnecessaryGuardGuard.ClassOne.FirePart, System.Collections.Generic.IReadOnlyList<UnnecessaryGuardGuard.ClassOne.FirePart>)	replace	0cd321450e52b371	0
+ClassOne/ArmAnalysis.cs	UnnecessaryGuardGuard.ClassOne.ArmAnalysis.CheckLocal(UnnecessaryGuardGuard.ClassOne.ProofContext, UnnecessaryGuardGuard.ClassOne.GuardScope, UnnecessaryGuardGuard.ClassOne.FirePart, System.Collections.Generic.IReadOnlyList<UnnecessaryGuardGuard.ClassOne.FirePart>, Microsoft.CodeAnalysis.ILocalSymbol)	reject	b2f34190260545d9	0
+ClassOne/ArmAnalysis.cs	UnnecessaryGuardGuard.ClassOne.ArmAnalysis.CheckLocal(UnnecessaryGuardGuard.ClassOne.ProofContext, UnnecessaryGuardGuard.ClassOne.GuardScope, UnnecessaryGuardGuard.ClassOne.FirePart, System.Collections.Generic.IReadOnlyList<UnnecessaryGuardGuard.ClassOne.FirePart>, Microsoft.CodeAnalysis.ILocalSymbol)	reject	8db300e327901343	0
+ClassOne/ArmAnalysis.cs	UnnecessaryGuardGuard.ClassOne.ArmAnalysis.Classify(UnnecessaryGuardGuard.ClassOne.ProofContext, UnnecessaryGuardGuard.ClassOne.GuardScope, UnnecessaryGuardGuard.ClassOne.FirePart, UnnecessaryGuardGuard.ClassOne.ArmAnalysis.ArmSet, System.Collections.Generic.List<UnnecessaryGuardGuard.ClassOne.ArmAnalysis.ArmOutcome>)	reject	6a736b46c961220e	0
+ClassOne/ArmAnalysis.cs	UnnecessaryGuardGuard.ClassOne.ArmAnalysis.Classify(UnnecessaryGuardGuard.ClassOne.ProofContext, UnnecessaryGuardGuard.ClassOne.GuardScope, UnnecessaryGuardGuard.ClassOne.FirePart, UnnecessaryGuardGuard.ClassOne.ArmAnalysis.ArmSet, System.Collections.Generic.List<UnnecessaryGuardGuard.ClassOne.ArmAnalysis.ArmOutcome>)	replace	1e07be8f0b376dbb	0
+ClassOne/ArmAnalysis.cs	UnnecessaryGuardGuard.ClassOne.ArmAnalysis.FindSource(UnnecessaryGuardGuard.ClassOne.GuardScope, Microsoft.CodeAnalysis.ILocalSymbol)	reject	eb9da1a2b6e5e940	0
+ClassOne/ArmAnalysis.cs	UnnecessaryGuardGuard.ClassOne.ArmAnalysis.DefinedValue(Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.ILocalSymbol)	skip	b9ea3ec2a786a6fc	0
+ClassOne/ArmAnalysis.cs	UnnecessaryGuardGuard.ClassOne.ArmAnalysis.ArmsOf(Microsoft.CodeAnalysis.IOperation)	reject	f88451911b541474	0
+ClassOne/ArmAnalysis.cs	UnnecessaryGuardGuard.ClassOne.ArmAnalysis.SwitchArms(Microsoft.CodeAnalysis.Operations.ISwitchExpressionOperation)	reject	440d890cdaa3c7f0	0
+ClassOne/ArmAnalysis.cs	UnnecessaryGuardGuard.ClassOne.ArmAnalysis.NarrowSwitch(UnnecessaryGuardGuard.ClassOne.ProofContext, UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.ISwitchExpressionOperation, int)	replace	000bf2c3ec4350f0	0
+ClassOne/ArmAnalysis.cs	UnnecessaryGuardGuard.ClassOne.ArmAnalysis.ChainArms(Microsoft.CodeAnalysis.Operations.IConditionalOperation)	reject	6758f3e59d8ab006	0
+ClassOne/ArmAnalysis.cs	UnnecessaryGuardGuard.ClassOne.ArmAnalysis.ChainArms(Microsoft.CodeAnalysis.Operations.IConditionalOperation)	skip	e70c575a9bf96393	0
+ClassOne/ClassOneArea.cs	UnnecessaryGuardGuard.ClassOne.ClassOneArea.AnalyzeBlocks(Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext, UnnecessaryGuardGuard.Analysis.UggCompilationState)	skip	406577999de02db3	0
+ClassOne/ClassOneArea.cs	UnnecessaryGuardGuard.ClassOne.ClassOneArea.AnalyzeBlocks(Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext, UnnecessaryGuardGuard.Analysis.UggCompilationState)	skip	e480ffd933359a43	0
+ClassOne/ClassOneArea.cs	UnnecessaryGuardGuard.ClassOne.ClassOneArea.AnalyzeBlocks(Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext, UnnecessaryGuardGuard.Analysis.UggCompilationState)	skip	8dabbb76bf18806c	0
+ClassOne/ClassOneArea.cs	UnnecessaryGuardGuard.ClassOne.ClassOneArea.AnalyzeGuards(Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext, UnnecessaryGuardGuard.Analysis.UggCompilationState, Microsoft.CodeAnalysis.IOperation, System.Collections.Immutable.ImmutableArray<UnnecessaryGuardGuard.Guards.GuardSite>)	replace	ead40a50cf90b9c1	0
+ClassOne/ClassOneArea.cs	UnnecessaryGuardGuard.ClassOne.ClassOneArea.AnalyzeGuards(Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext, UnnecessaryGuardGuard.Analysis.UggCompilationState, Microsoft.CodeAnalysis.IOperation, System.Collections.Immutable.ImmutableArray<UnnecessaryGuardGuard.Guards.GuardSite>)	skip	8eebe1577525c529	0
+ClassOne/ClassOneArea.cs	UnnecessaryGuardGuard.ClassOne.ClassOneArea.Analyze(UnnecessaryGuardGuard.Facts.Engine.MethodFacts, UnnecessaryGuardGuard.Guards.GuardSite, System.Collections.Generic.IReadOnlyDictionary<Microsoft.CodeAnalysis.IOperation, UnnecessaryGuardGuard.Guards.GuardSite>)	replace	b991baabeb4a067e	0
+ClassOne/ClassOneArea.cs	UnnecessaryGuardGuard.ClassOne.ClassOneArea.Analyze(UnnecessaryGuardGuard.Facts.Engine.MethodFacts, UnnecessaryGuardGuard.Guards.GuardSite, System.Collections.Generic.IReadOnlyDictionary<Microsoft.CodeAnalysis.IOperation, UnnecessaryGuardGuard.Guards.GuardSite>)	replace	22a8409b50a51593	0
+ClassOne/ClassOneArea.cs	UnnecessaryGuardGuard.ClassOne.ClassOneArea.PartsAreSafe(System.Collections.Immutable.ImmutableArray<UnnecessaryGuardGuard.ClassOne.FirePart>, bool)	reject	d4ae7fdfaa1cece7	0
+ClassOne/ClassOneArea.cs	UnnecessaryGuardGuard.ClassOne.ClassOneArea.EnclosingFunction(Microsoft.CodeAnalysis.IOperation)	replace	c21c414a3965c2b2	0
+ClassOne/ClassOneArea.cs	UnnecessaryGuardGuard.ClassOne.ClassOneArea.CreateFacts(Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.ISymbol, UnnecessaryGuardGuard.Analysis.UggCompilationState)	replace	c2591e12304c950b	0
+ClassOne/ClassOneArea.cs	UnnecessaryGuardGuard.ClassOne.ClassOneArea.CreateFacts(Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.ISymbol, UnnecessaryGuardGuard.Analysis.UggCompilationState)	reject	b68da2b6488dded0	0
+ClassOne/ClassOneArea.cs	UnnecessaryGuardGuard.ClassOne.ClassOneArea.CreateDiagnostic(UnnecessaryGuardGuard.ClassOne.ClassOneFinding)	replace	a77c00e7baf02d1f	0
+ClassOne/FireParts.cs	UnnecessaryGuardGuard.ClassOne.FireParts.Build(UnnecessaryGuardGuard.Guards.GuardSite)	skip	28ee35ac7d459dff	0
+ClassOne/FireParts.cs	UnnecessaryGuardGuard.ClassOne.FireParts.Decompose(Microsoft.CodeAnalysis.IOperation?, bool, Microsoft.CodeAnalysis.IOperation?, System.Collections.Immutable.ImmutableArray<UnnecessaryGuardGuard.ClassOne.FirePart>.Builder)	skip	0e86a64cc3d607cc	0
+ClassOne/FireParts.cs	UnnecessaryGuardGuard.ClassOne.FireParts.AddInvocationParts(Microsoft.CodeAnalysis.Operations.IInvocationOperation, UnnecessaryGuardGuard.Facts.CrossMethod.ThrowHelperSummary?, System.Collections.Immutable.ImmutableArray<UnnecessaryGuardGuard.ClassOne.FirePart>.Builder)	skip	38d3697b51120b63	0
+ClassOne/FireParts.cs	UnnecessaryGuardGuard.ClassOne.FireParts.AddInvocationParts(Microsoft.CodeAnalysis.Operations.IInvocationOperation, UnnecessaryGuardGuard.Facts.CrossMethod.ThrowHelperSummary?, System.Collections.Immutable.ImmutableArray<UnnecessaryGuardGuard.ClassOne.FirePart>.Builder)	skip	e85a18284eff6e64	0
+ClassOne/FireParts.cs	UnnecessaryGuardGuard.ClassOne.FireParts.AddInvocationParts(Microsoft.CodeAnalysis.Operations.IInvocationOperation, UnnecessaryGuardGuard.Facts.CrossMethod.ThrowHelperSummary?, System.Collections.Immutable.ImmutableArray<UnnecessaryGuardGuard.ClassOne.FirePart>.Builder)	skip	1227f01463d42f12	0
+ClassOne/FireParts.cs	UnnecessaryGuardGuard.ClassOne.FireParts.AddRangeHelper(Microsoft.CodeAnalysis.IMethodSymbol, System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.Operations.IArgumentOperation>, Microsoft.CodeAnalysis.SyntaxNode, System.Collections.Immutable.ImmutableArray<UnnecessaryGuardGuard.ClassOne.FirePart>.Builder)	reject	2f37c0e5614b3847	0
+ClassOne/FireParts.cs	UnnecessaryGuardGuard.ClassOne.FireParts.DoesNotReturnIfValue(Microsoft.CodeAnalysis.IParameterSymbol)	replace	f8e0aa80ac469e18	0
+ClassOne/FireParts.cs	UnnecessaryGuardGuard.ClassOne.FireParts.AddOtherHelperParts(Microsoft.CodeAnalysis.IMethodSymbol, System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.Operations.IArgumentOperation>, System.Collections.Immutable.ImmutableArray<UnnecessaryGuardGuard.ClassOne.FirePart>.Builder)	skip	4e006dc300519eed	0
+ClassOne/FireParts.cs	UnnecessaryGuardGuard.ClassOne.FireParts.AddClampParts(Microsoft.CodeAnalysis.Operations.IInvocationOperation, System.Collections.Immutable.ImmutableArray<UnnecessaryGuardGuard.ClassOne.FirePart>.Builder)	skip	5f5f28a471d28ee5	0
+ClassOne/GuardActions.cs	UnnecessaryGuardGuard.ClassOne.GuardActions.KeyOf(UnnecessaryGuardGuard.Guards.GuardSite)	reject	28ee35ac7d459dff	0
+ClassOne/GuardActions.cs	UnnecessaryGuardGuard.ClassOne.GuardActions.ContinuesImmediately(UnnecessaryGuardGuard.Guards.GuardSite)	replace	02d8c8338d2c8f60	0
+ClassOne/GuardActions.cs	UnnecessaryGuardGuard.ClassOne.GuardActions.KeyOfIf(UnnecessaryGuardGuard.Guards.GuardSite, Microsoft.CodeAnalysis.Operations.IConditionalOperation)	reject	42a9e7b91410b134	0
+ClassOne/GuardActions.cs	UnnecessaryGuardGuard.ClassOne.GuardActions.KeyOfIf(UnnecessaryGuardGuard.Guards.GuardSite, Microsoft.CodeAnalysis.Operations.IConditionalOperation)	replace	a587027d4c2df1eb	0
+ClassOne/GuardActions.cs	UnnecessaryGuardGuard.ClassOne.GuardActions.KeyOfReturn(Microsoft.CodeAnalysis.Operations.IReturnOperation)	replace	bc71758ddb8b88bf	0
+ClassOne/GuardActions.cs	UnnecessaryGuardGuard.ClassOne.GuardActions.KeyOfReturn(Microsoft.CodeAnalysis.Operations.IReturnOperation)	replace	60df7f70e39cfb2c	0
+ClassOne/GuardActions.cs	UnnecessaryGuardGuard.ClassOne.GuardActions.KeyOfWrites(Microsoft.CodeAnalysis.IOperation)	reject	5534bc008d3bf364	0
+ClassOne/GuardProof.cs	UnnecessaryGuardGuard.ClassOne.GuardProof.Run(UnnecessaryGuardGuard.Facts.Engine.MethodFacts, UnnecessaryGuardGuard.ClassOne.GuardScope, UnnecessaryGuardGuard.Facts.Engine.FactState)	replace	0149df47becbde97	0
+ClassOne/GuardProof.cs	UnnecessaryGuardGuard.ClassOne.GuardProof.Carrier(UnnecessaryGuardGuard.Facts.Engine.FactState, UnnecessaryGuardGuard.Facts.Engine.FactContext, System.Collections.Generic.IEnumerable<UnnecessaryGuardGuard.ClassOne.FirePart>, UnnecessaryGuardGuard.ClassOne.ProofStatus)	replace	94650ec66a273937	0
+ClassOne/GuardProof.cs	UnnecessaryGuardGuard.ClassOne.GuardProof.Describe(Microsoft.CodeAnalysis.IOperation)	reject	65250a5c12353341	0
+ClassOne/GuardProof.cs	UnnecessaryGuardGuard.ClassOne.GuardProof.Describe(Microsoft.CodeAnalysis.IOperation)	reject	f0a70f9e761fa89a	0
+ClassOne/GuardProof.cs	UnnecessaryGuardGuard.ClassOne.GuardProof.LaterCoveringGuard(UnnecessaryGuardGuard.ClassOne.ProofContext, UnnecessaryGuardGuard.ClassOne.GuardScope, UnnecessaryGuardGuard.Facts.Engine.FactState, UnnecessaryGuardGuard.ClassOne.FirePart)	reject	b34dd72c238b3e0e	0
+ClassOne/GuardProof.cs	UnnecessaryGuardGuard.ClassOne.GuardProof.LaterCoveringGuard(UnnecessaryGuardGuard.ClassOne.ProofContext, UnnecessaryGuardGuard.ClassOne.GuardScope, UnnecessaryGuardGuard.Facts.Engine.FactState, UnnecessaryGuardGuard.ClassOne.FirePart)	skip	48339824a8be63a2	0
+ClassOne/GuardProof.cs	UnnecessaryGuardGuard.ClassOne.GuardProof.LaterCoveringGuard(UnnecessaryGuardGuard.ClassOne.ProofContext, UnnecessaryGuardGuard.ClassOne.GuardScope, UnnecessaryGuardGuard.Facts.Engine.FactState, UnnecessaryGuardGuard.ClassOne.FirePart)	reject	5ae90c81df765a38	0
+ClassOne/GuardProof.cs	UnnecessaryGuardGuard.ClassOne.GuardProof.PassGuard(UnnecessaryGuardGuard.ClassOne.ProofContext, UnnecessaryGuardGuard.ClassOne.GuardScope, UnnecessaryGuardGuard.Guards.GuardSite, string, UnnecessaryGuardGuard.Facts.Engine.FactState, System.Collections.Generic.IReadOnlyList<Microsoft.CodeAnalysis.IOperation>, System.Collections.Generic.ISet<Microsoft.CodeAnalysis.ISymbol>)	reject	ca0df741cdcfbe70	0
+ClassOne/GuardScope.cs	UnnecessaryGuardGuard.ClassOne.GuardScope.StatementOf(UnnecessaryGuardGuard.Guards.GuardSite)	reject	28ee35ac7d459dff	0
+ClassOne/ProofContext.cs	UnnecessaryGuardGuard.ClassOne.ProofContext.Spend()	refuse	d158ba0a529121b4	0
+ClassOne/ProofText.cs	UnnecessaryGuardGuard.ClassOne.ProofText.Symbol(Microsoft.CodeAnalysis.Operations.BinaryOperatorKind)	replace	87f1754d799ae195	0
+ClassOne/ProofText.cs	UnnecessaryGuardGuard.ClassOne.ProofText.List(System.Collections.Generic.IReadOnlyList<string>)	replace	254011a67314cc50	0
+ClassOne/ProofText.cs	UnnecessaryGuardGuard.ClassOne.ProofText.List(System.Collections.Generic.IReadOnlyList<string>)	replace	254012a67314ce03	0
+ClassOne/ProofText.cs	UnnecessaryGuardGuard.ClassOne.ProofText.Span(UnnecessaryGuardGuard.Facts.Interval)	replace	423e3062b2176140	0
+ClassOne/ProofText.cs	UnnecessaryGuardGuard.ClassOne.ProofText.RangeWords(UnnecessaryGuardGuard.Facts.Interval, UnnecessaryGuardGuard.Facts.Interval)	replace	de7272018178548f	0
+ClassOne/ProofText.cs	UnnecessaryGuardGuard.ClassOne.ProofText.RangeWords(UnnecessaryGuardGuard.Facts.Interval, UnnecessaryGuardGuard.Facts.Interval)	replace	423e3062b2176140	0
+ClassOne/StatementSafety.cs	UnnecessaryGuardGuard.ClassOne.StatementSafety.IsStraightLine(Microsoft.CodeAnalysis.IOperation)	reject	1fb7e4b4ee785fb7	0
+ClassOne/StatementSafety.cs	UnnecessaryGuardGuard.ClassOne.StatementSafety.IsCarriable(Microsoft.CodeAnalysis.IOperation, UnnecessaryGuardGuard.Facts.Engine.FactContext, System.Collections.Generic.IReadOnlyList<Microsoft.CodeAnalysis.IOperation>, System.Collections.Generic.ISet<Microsoft.CodeAnalysis.ISymbol>)	skip	0cdbba332e4a3ef7	0
+ClassOne/StatementSafety.cs	UnnecessaryGuardGuard.ClassOne.StatementSafety.Writes(Microsoft.CodeAnalysis.IOperation)	skip	1142ab2af1e8fa8b	0
+ClassOne/StatementSafety.cs	UnnecessaryGuardGuard.ClassOne.StatementSafety.SymbolOf(Microsoft.CodeAnalysis.IOperation?)	reject	b4f177f9b6ee7224	0
+ClassOne/StatementSafety.cs	UnnecessaryGuardGuard.ClassOne.StatementSafety.CanThrow(Microsoft.CodeAnalysis.IOperation)	reject	1142ab2af1e8fa8b	0
+ClassOne/StatementSafety.cs	UnnecessaryGuardGuard.ClassOne.StatementSafety.IsPureNode(Microsoft.CodeAnalysis.IOperation)	replace	45a5f390a9fdf37b	0
+ClassOne/StatementSafety.cs	UnnecessaryGuardGuard.ClassOne.StatementSafety.CarriableWrite(Microsoft.CodeAnalysis.IOperation, UnnecessaryGuardGuard.Facts.Engine.FactContext, System.Collections.Generic.List<Microsoft.CodeAnalysis.ISymbol>)	reject	8ea3731af8a08b7a	0
+ClassOne/StatementSafety.cs	UnnecessaryGuardGuard.ClassOne.StatementSafety.CarriableWrite(Microsoft.CodeAnalysis.IOperation, UnnecessaryGuardGuard.Facts.Engine.FactContext, System.Collections.Generic.List<Microsoft.CodeAnalysis.ISymbol>)	replace	1142ab2af1e8fa8b	0
+ClassOne/StatementSafety.cs	UnnecessaryGuardGuard.ClassOne.StatementSafety.NoteLocalWrite(Microsoft.CodeAnalysis.IOperation, UnnecessaryGuardGuard.Facts.Engine.FactContext, System.Collections.Generic.List<Microsoft.CodeAnalysis.ISymbol>)	reject	60159a200800cc0a	0
+ClassTwo/ConditionReads.cs	UnnecessaryGuardGuard.ClassTwo.ConditionReads.Inspect(Microsoft.CodeAnalysis.IOperation)	skip	42bb95d752d3a3a4	0
+ClassTwo/ConditionReads.cs	UnnecessaryGuardGuard.ClassTwo.ConditionReads.CallsAMethod(Microsoft.CodeAnalysis.IOperation)	replace	0a1150c7962efe1c	0
+ClassTwo/GuardBlock.cs	UnnecessaryGuardGuard.ClassTwo.GuardBlock.IsNested(UnnecessaryGuardGuard.Guards.GuardSite)	replace	c21c414a3965c2b2	0
+ClassTwo/GuardFlow.cs	UnnecessaryGuardGuard.ClassTwo.GuardFlow.Create(Microsoft.CodeAnalysis.IOperation)	reject	8e50fa89df4c531f	0
+ClassTwo/GuardFlow.cs	UnnecessaryGuardGuard.ClassTwo.GuardFlow.Create(Microsoft.CodeAnalysis.IOperation)	reject	805f6098c0be2c47	0
+ClassTwo/GuardShape.cs	UnnecessaryGuardGuard.ClassTwo.GuardShape.Of(UnnecessaryGuardGuard.Guards.GuardSite, System.Func<Microsoft.CodeAnalysis.ISymbol, string?>)	reject	4d0f065122e40aa6	0
+ClassTwo/GuardShape.cs	UnnecessaryGuardGuard.ClassTwo.GuardShape.Append(System.Text.StringBuilder, Microsoft.CodeAnalysis.IOperation?, System.Func<Microsoft.CodeAnalysis.ISymbol, string?>)	reject	ee06b339a2c07dfb	0
+ClassTwo/GuardShape.cs	UnnecessaryGuardGuard.ClassTwo.GuardShape.Append(System.Text.StringBuilder, Microsoft.CodeAnalysis.IOperation?, System.Func<Microsoft.CodeAnalysis.ISymbol, string?>)	reject	42bb95d752d3a3a4	0
+ClassTwo/GuardShape.cs	UnnecessaryGuardGuard.ClassTwo.GuardShape.AppendInstance(System.Text.StringBuilder, Microsoft.CodeAnalysis.IOperation?, System.Func<Microsoft.CodeAnalysis.ISymbol, string?>)	replace	d4073a9a89df60c7	0
+ClassTwo/GuardShape.cs	UnnecessaryGuardGuard.ClassTwo.GuardShape.Symbol(System.Text.StringBuilder, Microsoft.CodeAnalysis.ISymbol, System.Func<Microsoft.CodeAnalysis.ISymbol, string?>)	reject	ab0f0d21fa087505	0
+ClassTwo/LoopInvariantArea.cs	UnnecessaryGuardGuard.ClassTwo.LoopInvariantArea.AnalyzeBlocks(Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext, UnnecessaryGuardGuard.Analysis.UggCompilationState)	skip	e480ffd933359a43	0
+ClassTwo/LoopInvariantArea.cs	UnnecessaryGuardGuard.ClassTwo.LoopInvariantArea.AnalyzeBlocks(Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext, UnnecessaryGuardGuard.Analysis.UggCompilationState)	skip	5783cb245c30b3c2	0
+ClassTwo/LoopInvariantArea.cs	UnnecessaryGuardGuard.ClassTwo.LoopInvariantArea.InnermostLoop(Microsoft.CodeAnalysis.IOperation)	reject	c21c414a3965c2b2	0
+ClassTwo/LoopInvariantArea.cs	UnnecessaryGuardGuard.ClassTwo.LoopInvariantArea.InnermostLoop(Microsoft.CodeAnalysis.IOperation)	replace	aac4fc3455eb0b20	0
+ClassTwo/LoopInvariantArea.cs	UnnecessaryGuardGuard.ClassTwo.LoopInvariantArea.IsInvariant(UnnecessaryGuardGuard.Guards.GuardSite, Microsoft.CodeAnalysis.Operations.ILoopOperation)	reject	4d0f065122e40aa6	0
+ClassTwo/LoopWrites.cs	UnnecessaryGuardGuard.ClassTwo.LoopWrites.Collect(Microsoft.CodeAnalysis.IOperation)	skip	42bb95d752d3a3a4	0
+ClassTwo/LoopWrites.cs	UnnecessaryGuardGuard.ClassTwo.LoopWrites.AddDeclaredLocals(Microsoft.CodeAnalysis.IOperation)	skip	42bb95d752d3a3a4	0
+ClassTwo/LoopWrites.cs	UnnecessaryGuardGuard.ClassTwo.LoopWrites.AddTarget(Microsoft.CodeAnalysis.IOperation?)	skip	91f810cf8e0de54b	0
+ClassTwo/OutsideBoundary.cs	UnnecessaryGuardGuard.ClassTwo.OutsideBoundary.Run(System.Collections.Generic.IReadOnlyList<UnnecessaryGuardGuard.ClassTwo.GuardBlock>, UnnecessaryGuardGuard.Analysis.UggCompilationState, System.Action<UnnecessaryGuardGuard.Guards.GuardSite, string>)	skip	db172eecd5931740	0
+ClassTwo/OutsideBoundary.cs	UnnecessaryGuardGuard.ClassTwo.OutsideBoundary.Run(System.Collections.Generic.IReadOnlyList<UnnecessaryGuardGuard.ClassTwo.GuardBlock>, UnnecessaryGuardGuard.Analysis.UggCompilationState, System.Action<UnnecessaryGuardGuard.Guards.GuardSite, string>)	skip	e5a7b7101675b989	0
+ClassTwo/OutsideBoundary.cs	UnnecessaryGuardGuard.ClassTwo.OutsideBoundary.BoundaryTypes(UnnecessaryGuardGuard.Analysis.UggCompilationState)	skip	73b19cf406d9f5f3	0
+ClassTwo/OutsideBoundary.cs	UnnecessaryGuardGuard.ClassTwo.OutsideBoundary.Collect(Microsoft.CodeAnalysis.ITypeSymbol, bool, System.Collections.Generic.HashSet<Microsoft.CodeAnalysis.ITypeSymbol>)	skip	f9545a54f95071a3	0
+ClassTwo/OutsideBoundary.cs	UnnecessaryGuardGuard.ClassTwo.OutsideBoundary.ImmutableMembersRead(UnnecessaryGuardGuard.Guards.GuardSite)	skip	1142ab2af1e8fa8b	0
+ClassTwo/PlacementArea.cs	UnnecessaryGuardGuard.ClassTwo.PlacementArea.Collect(Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext, UnnecessaryGuardGuard.Analysis.UggCompilationState)	skip	e480ffd933359a43	0
+ClassTwo/SameGuardAcrossCalls.cs	UnnecessaryGuardGuard.ClassTwo.SameGuardAcrossCalls.Qualifies(Microsoft.CodeAnalysis.ISymbol, System.Collections.Generic.List<(UnnecessaryGuardGuard.Guards.GuardSite Guard, Microsoft.CodeAnalysis.IMethodSymbol Callee, Microsoft.CodeAnalysis.Operations.IInvocationOperation Call)>, UnnecessaryGuardGuard.Facts.CrossMethod.CallIndex)	reject	7abd4a368c72faf4	0
+ClassTwo/SameGuardAcrossCalls.cs	UnnecessaryGuardGuard.ClassTwo.SameGuardAcrossCalls.Qualifies(Microsoft.CodeAnalysis.ISymbol, System.Collections.Generic.List<(UnnecessaryGuardGuard.Guards.GuardSite Guard, Microsoft.CodeAnalysis.IMethodSymbol Callee, Microsoft.CodeAnalysis.Operations.IInvocationOperation Call)>, UnnecessaryGuardGuard.Facts.CrossMethod.CallIndex)	reject	9df1123a45e40ff8	0
+ClassTwo/SameGuardAcrossCalls.cs	UnnecessaryGuardGuard.ClassTwo.SameGuardAcrossCalls.Qualifies(Microsoft.CodeAnalysis.ISymbol, System.Collections.Generic.List<(UnnecessaryGuardGuard.Guards.GuardSite Guard, Microsoft.CodeAnalysis.IMethodSymbol Callee, Microsoft.CodeAnalysis.Operations.IInvocationOperation Call)>, UnnecessaryGuardGuard.Facts.CrossMethod.CallIndex)	reject	325e107e6ed9a7c2	0
+ClassTwo/SameGuardAcrossCalls.cs	UnnecessaryGuardGuard.ClassTwo.SameGuardAcrossCalls.ArgumentSymbol(UnnecessaryGuardGuard.Facts.CrossMethod.CallSite, Microsoft.CodeAnalysis.IParameterSymbol)	reject	52268bb0e84fd172	0
+ClassTwo/SameGuardAcrossCalls.cs	UnnecessaryGuardGuard.ClassTwo.SameGuardAcrossCalls.OneParameterShape(UnnecessaryGuardGuard.Guards.GuardSite)	reject	0a1a86dde6ae437a	0
+ClassTwo/SameGuardAcrossCalls.cs	UnnecessaryGuardGuard.ClassTwo.SameGuardAcrossCalls.StartGuards(UnnecessaryGuardGuard.ClassTwo.GuardBlock)	replace	774d9a01bdf5b53b	0
+ClassTwo/SameGuardAcrossCalls.cs	UnnecessaryGuardGuard.ClassTwo.SameGuardAcrossCalls.StartGuards(UnnecessaryGuardGuard.ClassTwo.GuardBlock)	skip	2c6bd55335fcfbba	0
+ClassTwo/SameGuardInMethod.cs	UnnecessaryGuardGuard.ClassTwo.SameGuardInMethod.Run(UnnecessaryGuardGuard.ClassTwo.GuardBlock, System.Collections.Generic.HashSet<UnnecessaryGuardGuard.Guards.GuardSite>, System.Action<UnnecessaryGuardGuard.Guards.GuardSite, string>)	skip	5b7fcb947827a6fa	0
+ClassTwo/SameGuardInMethod.cs	UnnecessaryGuardGuard.ClassTwo.SameGuardInMethod.Run(UnnecessaryGuardGuard.ClassTwo.GuardBlock, System.Collections.Generic.HashSet<UnnecessaryGuardGuard.Guards.GuardSite>, System.Action<UnnecessaryGuardGuard.Guards.GuardSite, string>)	skip	3ab531a220a2e324	0
+ClassTwo/SameGuardInMethod.cs	UnnecessaryGuardGuard.ClassTwo.SameGuardInMethod.Check(System.Collections.Generic.List<UnnecessaryGuardGuard.Guards.GuardSite>, UnnecessaryGuardGuard.ClassTwo.GuardFlow, System.Collections.Generic.HashSet<Microsoft.CodeAnalysis.ISymbol>, System.Collections.Generic.HashSet<UnnecessaryGuardGuard.Guards.GuardSite>, System.Action<UnnecessaryGuardGuard.Guards.GuardSite, string>)	skip	325e107e6ed9a7c2	0
+ClassTwo/WrittenSymbols.cs	UnnecessaryGuardGuard.ClassTwo.WrittenSymbols.Of(Microsoft.CodeAnalysis.IOperation)	skip	1142ab2af1e8fa8b	0
+ClassTwo/WrittenSymbols.cs	UnnecessaryGuardGuard.ClassTwo.WrittenSymbols.AddReads(Microsoft.CodeAnalysis.IOperation, System.Collections.Generic.HashSet<Microsoft.CodeAnalysis.ISymbol>)	skip	1142ab2af1e8fa8b	0
+Contracts/ContractChecker.cs	UnnecessaryGuardGuard.Contracts.ContractChecker.Run()	replace	8a1da3bc8a7e1a18	0
+Contracts/ContractChecker.cs	UnnecessaryGuardGuard.Contracts.ContractChecker.Visit(Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.IMethodSymbol?, UnnecessaryGuardGuard.Facts.Engine.MethodFacts?, Microsoft.CodeAnalysis.IOperation)	skip	42bb95d752d3a3a4	0
+Contracts/ContractChecker.cs	UnnecessaryGuardGuard.Contracts.ContractChecker.CheckArguments(System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.Operations.IArgumentOperation>, UnnecessaryGuardGuard.Facts.Engine.MethodFacts?, Microsoft.CodeAnalysis.IOperation)	skip	20e8bfa7a10616ac	0
+Contracts/ContractChecker.cs	UnnecessaryGuardGuard.Contracts.ContractChecker.CheckReturn(Microsoft.CodeAnalysis.Operations.IReturnOperation, Microsoft.CodeAnalysis.IMethodSymbol, UnnecessaryGuardGuard.Facts.Engine.MethodFacts?, Microsoft.CodeAnalysis.IOperation)	skip	dbe24a30b05b7cb2	0
+Contracts/ContractChecker.cs	UnnecessaryGuardGuard.Contracts.ContractChecker.CheckWrite(Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.IOperation?, Microsoft.CodeAnalysis.IOperation, UnnecessaryGuardGuard.Facts.Engine.MethodFacts?, Microsoft.CodeAnalysis.IOperation)	reject	268c078fafb2a45e	0
+Contracts/ContractChecker.cs	UnnecessaryGuardGuard.Contracts.ContractChecker.CheckWrite(Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.IOperation?, Microsoft.CodeAnalysis.IOperation, UnnecessaryGuardGuard.Facts.Engine.MethodFacts?, Microsoft.CodeAnalysis.IOperation)	skip	db313eea2e951f1a	0
+Contracts/ContractChecker.cs	UnnecessaryGuardGuard.Contracts.ContractChecker.CheckMember(Microsoft.CodeAnalysis.ISymbol, Microsoft.CodeAnalysis.ITypeSymbol?, Microsoft.CodeAnalysis.IOperation?, Microsoft.CodeAnalysis.IOperation, UnnecessaryGuardGuard.Facts.Engine.MethodFacts?, Microsoft.CodeAnalysis.IOperation)	skip	f0ef2f29bf2502a4	0
+Contracts/ContractChecker.cs	UnnecessaryGuardGuard.Contracts.ContractChecker.TypeOf(Microsoft.CodeAnalysis.ISymbol)	reject	950305361793651d	0
+Contracts/ContractChecker.cs	UnnecessaryGuardGuard.Contracts.ContractChecker.FactAt(Microsoft.CodeAnalysis.IOperation, UnnecessaryGuardGuard.Facts.Engine.MethodFacts?, out bool)	replace	8eebe1577525c529	0
+Contracts/ContractChecker.cs	UnnecessaryGuardGuard.Contracts.ContractChecker.FactAt(Microsoft.CodeAnalysis.IOperation, UnnecessaryGuardGuard.Facts.Engine.MethodFacts?, out bool)	reject	34725b2981dfdf8b	0
+Contracts/ElementProof.cs	UnnecessaryGuardGuard.Contracts.ElementProof.Proven(Microsoft.CodeAnalysis.IOperation)	reject	0e86a64cc3d607cc	0
+Contracts/ElementProof.cs	UnnecessaryGuardGuard.Contracts.ElementProof.InitializerProven(System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.IOperation>?)	replace	d4735dcca7244b4d	0
+Contracts/ElementProof.cs	UnnecessaryGuardGuard.Contracts.ElementProof.LocalProven(Microsoft.CodeAnalysis.Operations.ILocalReferenceOperation)	reject	e7a888e023cef134	0
+Contracts/ElementProof.cs	UnnecessaryGuardGuard.Contracts.ElementProof.UseAllowed(Microsoft.CodeAnalysis.Operations.ILocalReferenceOperation, Microsoft.CodeAnalysis.Operations.ILocalReferenceOperation)	reject	fb5686f3dafdae33	0
+Contracts/ElementProof.cs	UnnecessaryGuardGuard.Contracts.ElementProof.ElementAccessAllowed(Microsoft.CodeAnalysis.IOperation)	replace	9fe7d2d852e343a9	0
+Contracts/NonFiniteProof.cs	UnnecessaryGuardGuard.Contracts.NonFiniteProof.Run(UnnecessaryGuardGuard.Analysis.UggCompilationState, Microsoft.CodeAnalysis.IMethodSymbol, Microsoft.CodeAnalysis.IOperation, System.Action<Microsoft.CodeAnalysis.Diagnostic>)	skip	1480a10c9441c394	0
+Contracts/NonFiniteProof.cs	UnnecessaryGuardGuard.Contracts.NonFiniteProof.WhyNotProven(UnnecessaryGuardGuard.Analysis.UggCompilationState, Microsoft.CodeAnalysis.IMethodSymbol, Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.IParameterSymbol)	replace	8eebe1577525c529	0
+Contracts/NonFiniteProof.cs	UnnecessaryGuardGuard.Contracts.NonFiniteProof.WhyNotProven(UnnecessaryGuardGuard.Analysis.UggCompilationState, Microsoft.CodeAnalysis.IMethodSymbol, Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.IParameterSymbol)	skip	8369e01ba501fadc	0
+Contracts/NonFiniteProof.cs	UnnecessaryGuardGuard.Contracts.NonFiniteProof.WhyNotProven(UnnecessaryGuardGuard.Analysis.UggCompilationState, Microsoft.CodeAnalysis.IMethodSymbol, Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.IParameterSymbol)	replace	eed54664bf592ef3	0
+Contracts/NonFiniteProof.cs	UnnecessaryGuardGuard.Contracts.NonFiniteProof.WhyNotProven(UnnecessaryGuardGuard.Analysis.UggCompilationState, Microsoft.CodeAnalysis.IMethodSymbol, Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.IParameterSymbol)	replace	6daf1e35b0e8e75c	0
+Contracts/NonFiniteProof.cs	UnnecessaryGuardGuard.Contracts.NonFiniteProof.IsInsideFunction(Microsoft.CodeAnalysis.IOperation)	replace	c21c414a3965c2b2	0
+Contracts/NonFiniteProof.cs	UnnecessaryGuardGuard.Contracts.NonFiniteProof.AssumedParameter.FactOf(Microsoft.CodeAnalysis.ISymbol)	replace	2abcf3166b64abf3	0
+Facts/CrossMethod/BodySource.cs	UnnecessaryGuardGuard.Facts.CrossMethod.BodySource.HasBody(Microsoft.CodeAnalysis.SyntaxNode)	replace	45a5f390a9fdf37b	0
+Facts/CrossMethod/BodySource.cs	UnnecessaryGuardGuard.Facts.CrossMethod.BodySource.Find(Microsoft.CodeAnalysis.ISymbol)	reject	1e6fa2bd8b357f15	0
+Facts/CrossMethod/CallIndex.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CallIndex.ScanDeclaration(Microsoft.CodeAnalysis.SemanticModel, Microsoft.CodeAnalysis.SyntaxNode)	skip	1142ab2af1e8fa8b	0
+Facts/CrossMethod/CallIndex.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CallIndex.ScanBody(Microsoft.CodeAnalysis.SemanticModel, Microsoft.CodeAnalysis.SyntaxNode, Microsoft.CodeAnalysis.IMethodSymbol?)	skip	ee06b339a2c07dfb	0
+Facts/CrossMethod/CallIndex.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CallIndex.Visit(Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.IMethodSymbol?, Microsoft.CodeAnalysis.IOperation?)	skip	42bb95d752d3a3a4	0
+Facts/CrossMethod/CompilationFacts.Contracts.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.ContractVisible(Microsoft.CodeAnalysis.ISymbol)	reject	2f899673a7db86b4	0
+Facts/CrossMethod/CompilationFacts.Contracts.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.PropagatesNonFinite(Microsoft.CodeAnalysis.IParameterSymbol)	reject	f14efc17d70b51ee	0
+Facts/CrossMethod/CompilationFacts.Contracts.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.TypeOf(Microsoft.CodeAnalysis.ISymbol)	reject	f344fb89a6b3ceaa	0
+Facts/CrossMethod/CompilationFacts.Members.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.FieldFact(Microsoft.CodeAnalysis.IFieldSymbol)	replace	eba2e111766f3414	0
+Facts/CrossMethod/CompilationFacts.Members.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.PropertyFact(Microsoft.CodeAnalysis.IPropertySymbol)	replace	c091e5431d1bb5bc	0
+Facts/CrossMethod/CompilationFacts.Members.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.IsWrittenOnlyByConstructors(Microsoft.CodeAnalysis.IPropertySymbol)	replace	41fc6b3005511136	0
+Facts/CrossMethod/CompilationFacts.Members.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.JoinOverConstructors(Microsoft.CodeAnalysis.IFieldSymbol)	replace	d6156063d1d270b7	0
+Facts/CrossMethod/CompilationFacts.Members.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.JoinOverConstructors(Microsoft.CodeAnalysis.IFieldSymbol)	replace	98529d04e74604c7	0
+Facts/CrossMethod/CompilationFacts.Members.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.JoinOverConstructors(Microsoft.CodeAnalysis.IFieldSymbol)	replace	5d465104d04547e1	0
+Facts/CrossMethod/CompilationFacts.Members.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.ComputeExit(Microsoft.CodeAnalysis.IMethodSymbol)	replace	2e0daad7ab8bb23e	0
+Facts/CrossMethod/CompilationFacts.Members.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.ComputeExit(Microsoft.CodeAnalysis.IMethodSymbol)	replace	032554f9cc523528	0
+Facts/CrossMethod/CompilationFacts.Members.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.ComputeExit(Microsoft.CodeAnalysis.IMethodSymbol)	replace	9c18e84df1359fef	0
+Facts/CrossMethod/CompilationFacts.Members.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.ComputeExit(Microsoft.CodeAnalysis.IMethodSymbol)	replace	6ad82fde07836b8f	0
+Facts/CrossMethod/CompilationFacts.Members.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.ComputeExit(Microsoft.CodeAnalysis.IMethodSymbol)	replace	40b8f92200094ffa	0
+Facts/CrossMethod/CompilationFacts.Members.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.InitialValue(Microsoft.CodeAnalysis.IFieldSymbol)	reject	8a592ab7d6a4135c	0
+Facts/CrossMethod/CompilationFacts.Members.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.InitialValue(Microsoft.CodeAnalysis.IFieldSymbol)	skip	12d9f32e158f28d2	0
+Facts/CrossMethod/CompilationFacts.Members.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.SeededFacts.FactOf(Microsoft.CodeAnalysis.ISymbol)	replace	4e02d28feecb5673	0
+Facts/CrossMethod/CompilationFacts.Parameters.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.ParameterFact(Microsoft.CodeAnalysis.IParameterSymbol)	replace	464a2ef4b28a6276	0
+Facts/CrossMethod/CompilationFacts.Parameters.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.ParameterFact(Microsoft.CodeAnalysis.IParameterSymbol)	replace	eaeeb7b0b9b6188b	0
+Facts/CrossMethod/CompilationFacts.Parameters.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.ParameterFact(Microsoft.CodeAnalysis.IParameterSymbol)	skip	99b56de6927c0136	0
+Facts/CrossMethod/CompilationFacts.Parameters.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.ArgumentFact(UnnecessaryGuardGuard.Facts.CrossMethod.CallSite, Microsoft.CodeAnalysis.Operations.IArgumentOperation)	replace	4d62a63767505fed	0
+Facts/CrossMethod/CompilationFacts.Parameters.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.ArgumentFact(UnnecessaryGuardGuard.Facts.CrossMethod.CallSite, Microsoft.CodeAnalysis.Operations.IArgumentOperation)	replace	47406df369721ddf	0
+Facts/CrossMethod/CompilationFacts.Parameters.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.HasNoUnknownCallersCore(Microsoft.CodeAnalysis.IMethodSymbol)	reject	91aad9e6a38b9001	0
+Facts/CrossMethod/CompilationFacts.Purity.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.ComputePurity(Microsoft.CodeAnalysis.IMethodSymbol)	reject	756bad17e0f07e94	0
+Facts/CrossMethod/CompilationFacts.Purity.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.IsImmutableProperty(Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)	reject	25a7dbd75404a552	0
+Facts/CrossMethod/CompilationFacts.Purity.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.IsLocalTarget(Microsoft.CodeAnalysis.IOperation)	reject	194f38d657267a1d	0
+Facts/CrossMethod/CompilationFacts.Returns.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.ReturnFact(Microsoft.CodeAnalysis.IMethodSymbol)	replace	127904a52d0f1c64	0
+Facts/CrossMethod/CompilationFacts.Returns.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.ReturnFact(Microsoft.CodeAnalysis.IMethodSymbol)	replace	8eebe1577525c529	0
+Facts/CrossMethod/CompilationFacts.Returns.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.ReturnFact(Microsoft.CodeAnalysis.IMethodSymbol)	skip	afda3bbce1fc153a	0
+Facts/CrossMethod/CompilationFacts.Returns.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.ReturnFact(Microsoft.CodeAnalysis.IMethodSymbol)	replace	34725b2981dfdf8b	0
+Facts/CrossMethod/CompilationFacts.ThrowHelpers.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.DetectThrowHelper(Microsoft.CodeAnalysis.ISymbol)	reject	49f383619cc8779b	0
+Facts/CrossMethod/CompilationFacts.ThrowHelpers.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.DetectThrowHelper(Microsoft.CodeAnalysis.ISymbol)	reject	83a881519212da12	0
+Facts/CrossMethod/CompilationFacts.ThrowHelpers.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.DetectThrowHelper(Microsoft.CodeAnalysis.ISymbol)	reject	32c37b805281d30e	0
+Facts/CrossMethod/CompilationFacts.ThrowHelpers.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.DetectThrowHelper(Microsoft.CodeAnalysis.ISymbol)	reject	508852e7f57f02b8	0
+Facts/CrossMethod/CompilationFacts.ThrowHelpers.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.HasOnlyThrowingTests(Microsoft.CodeAnalysis.IMethodSymbol)	reject	adf7514f3fff0347	0
+Facts/CrossMethod/CompilationFacts.ThrowHelpers.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.ThrowOf(Microsoft.CodeAnalysis.IOperation)	reject	b4f177f9b6ee7224	0
+Facts/CrossMethod/CompilationFacts.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.FactOf(Microsoft.CodeAnalysis.ISymbol)	replace	7d8d9d8c329291c2	0
+Facts/CrossMethod/CompilationFacts.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.FactOf(Microsoft.CodeAnalysis.ISymbol)	replace	f001549efbcaa9c9	0
+Facts/CrossMethod/CompilationFacts.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.IsPure(Microsoft.CodeAnalysis.IMethodSymbol)	reject	26e1bc4c03ccaa4a	0
+Facts/CrossMethod/CompilationFacts.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.ThrowHelperOf(Microsoft.CodeAnalysis.IMethodSymbol)	reject	243339881cb6d59d	0
+Facts/CrossMethod/CompilationFacts.cs	UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.Compute(Microsoft.CodeAnalysis.ISymbol)	replace	7d47a7e392203dfb	0
+Facts/CrossMethod/Contract.cs	UnnecessaryGuardGuard.Facts.CrossMethod.Contract.Of(Microsoft.CodeAnalysis.ISymbol?)	reject	937d8218eba8c16d	0
+Facts/CrossMethod/Contract.cs	UnnecessaryGuardGuard.Facts.CrossMethod.Contract.Of(Microsoft.CodeAnalysis.ISymbol?)	skip	45596e5294458935	0
+Facts/CrossMethod/Contract.cs	UnnecessaryGuardGuard.Facts.CrossMethod.Contract.Of(Microsoft.CodeAnalysis.ISymbol?)	skip	40d8f094822174c7	0
+Facts/CrossMethod/Contract.cs	UnnecessaryGuardGuard.Facts.CrossMethod.Contract.ElementTypeOf(Microsoft.CodeAnalysis.ITypeSymbol?)	reject	f9545a54f95071a3	0
+Facts/CrossMethod/Contract.cs	UnnecessaryGuardGuard.Facts.CrossMethod.Contract.ValueProven(Microsoft.CodeAnalysis.ITypeSymbol, UnnecessaryGuardGuard.Facts.ValueFact)	reject	9310bf132edcef6a	0
+Facts/CrossMethod/Contract.cs	UnnecessaryGuardGuard.Facts.CrossMethod.Contract.IntegerRange()	reject	21a7255aa9409351	0
+Facts/CrossMethod/Contract.cs	UnnecessaryGuardGuard.Facts.CrossMethod.Contract.IntegerRange()	reject	2c2fa1b6d63d2215	0
+Facts/CrossMethod/Contract.cs	UnnecessaryGuardGuard.Facts.CrossMethod.Contract.IntegerRange()	replace	1bc49034742d22e9	0
+Facts/CrossMethod/Contract.cs	UnnecessaryGuardGuard.Facts.CrossMethod.Contract.IntegerRange()	replace	5dfb2552c3326156	0
+Facts/CrossMethod/ThrowHelperSummary.cs	UnnecessaryGuardGuard.Facts.CrossMethod.ThrowHelperSummary.CanFireCondition(int, UnnecessaryGuardGuard.Facts.Engine.MethodFacts, UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IInvocationOperation)	replace	f82d48e299fc7ef1	0
+Facts/CrossMethod/ThrowHelperSummary.cs	UnnecessaryGuardGuard.Facts.CrossMethod.ThrowHelperSummary.CanFireCondition(int, UnnecessaryGuardGuard.Facts.Engine.MethodFacts, UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IInvocationOperation)	skip	33e69967e322518f	0
+Facts/DifferenceConstraints.cs	UnnecessaryGuardGuard.Facts.DifferenceConstraints.Add(int, int, long)	reject	32dd0ba3f79fa280	0
+Facts/DifferenceConstraints.cs	UnnecessaryGuardGuard.Facts.DifferenceConstraints.Add(int, int, long)	replace	91ac5bc5d2f6f118	0
+Facts/DifferenceConstraints.cs	UnnecessaryGuardGuard.Facts.DifferenceConstraints.Add(int, int, long)	replace	9ac2f6c5d83bf803	0
+Facts/DifferenceConstraints.cs	UnnecessaryGuardGuard.Facts.DifferenceConstraints.Add(int, int, long)	replace	76377f476f937f16	0
+Facts/DifferenceConstraints.cs	UnnecessaryGuardGuard.Facts.DifferenceConstraints.GetBound(int, int)	reject	9fc94cc2b319447a	0
+Facts/DifferenceConstraints.cs	UnnecessaryGuardGuard.Facts.DifferenceConstraints.Close()	replace	430f7b9809b95ab6	0
+Facts/DifferenceConstraints.cs	UnnecessaryGuardGuard.Facts.DifferenceConstraints.SameAs(UnnecessaryGuardGuard.Facts.DifferenceConstraints)	reject	76241f56b2d95e1d	0
+Facts/DifferenceConstraints.cs	UnnecessaryGuardGuard.Facts.DifferenceConstraints.SameAs(UnnecessaryGuardGuard.Facts.DifferenceConstraints)	reject	45313eb48e73d7a1	0
+Facts/DifferenceConstraints.cs	UnnecessaryGuardGuard.Facts.DifferenceConstraints.SameAs(UnnecessaryGuardGuard.Facts.DifferenceConstraints)	reject	a5dd8b10abd426cd	0
+Facts/DifferenceConstraints.cs	UnnecessaryGuardGuard.Facts.DifferenceConstraints.Remove(int)	skip	9b17fd2353d646bf	0
+Facts/DifferenceConstraints.cs	UnnecessaryGuardGuard.Facts.DifferenceConstraints.Remove(int)	skip	4a235cf7ec8610e6	0
+Facts/DifferenceConstraints.cs	UnnecessaryGuardGuard.Facts.DifferenceConstraints.Remove(int)	replace	542218f5e04b73e0	0
+Facts/DifferenceConstraints.cs	UnnecessaryGuardGuard.Facts.DifferenceConstraints.SaturatingAdd(long, long)	replace	d39bde2cb6b76d62	0
+Facts/DifferenceConstraints.cs	UnnecessaryGuardGuard.Facts.DifferenceConstraints.RelaxThrough(int, int)	skip	0a2a84fda6dbb2eb	0
+Facts/DifferenceConstraints.cs	UnnecessaryGuardGuard.Facts.DifferenceConstraints.RelaxThrough(int, int)	skip	7479925dcd842454	0
+Facts/DifferenceConstraints.cs	UnnecessaryGuardGuard.Facts.DifferenceConstraints.RelaxThrough(int, int)	replace	2677dad866239a3e	0
+Facts/DifferenceConstraints.cs	UnnecessaryGuardGuard.Facts.DifferenceConstraints.IndexOf(int)	replace	975bfb804af56c54	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.Convert(UnnecessaryGuardGuard.Facts.ValueFact, Microsoft.CodeAnalysis.ITypeSymbol, Microsoft.CodeAnalysis.ITypeSymbol, bool)	replace	7af37ab1aca2d3ae	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.ClassesOf(UnnecessaryGuardGuard.Facts.Interval)	replace	c208101af27b5b8d	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.ClassesOf(UnnecessaryGuardGuard.Facts.Interval)	replace	a81dc3d52cead3a6	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.ClassesOf(UnnecessaryGuardGuard.Facts.Interval)	replace	5960e60d3a3f004e	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.MinRange(UnnecessaryGuardGuard.Facts.Interval, UnnecessaryGuardGuard.Facts.Interval)	replace	96f46f1e4a66376c	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.MinRange(UnnecessaryGuardGuard.Facts.Interval, UnnecessaryGuardGuard.Facts.Interval)	replace	0f1590970681b31f	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.MaxRange(UnnecessaryGuardGuard.Facts.Interval, UnnecessaryGuardGuard.Facts.Interval)	replace	96f46f1e4a66376c	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.MaxRange(UnnecessaryGuardGuard.Facts.Interval, UnnecessaryGuardGuard.Facts.Interval)	replace	b6a3f7a5a9506a2f	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.AbsRange(UnnecessaryGuardGuard.Facts.Interval)	replace	dfe90d320bbb2ddf	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.AbsRange(UnnecessaryGuardGuard.Facts.Interval)	replace	d344a3c8500c7556	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.AbsRange(UnnecessaryGuardGuard.Facts.Interval)	replace	b8596783290c4982	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.AbsRange(UnnecessaryGuardGuard.Facts.Interval)	replace	4cf727f4cc896283	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.FloatBinary(Microsoft.CodeAnalysis.Operations.BinaryOperatorKind, UnnecessaryGuardGuard.Facts.ValueFact, UnnecessaryGuardGuard.Facts.ValueFact, UnnecessaryGuardGuard.Facts.ValueFact, bool)	replace	87f1754d799ae195	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.IntegerBinary(Microsoft.CodeAnalysis.Operations.BinaryOperatorKind, UnnecessaryGuardGuard.Facts.ValueFact, UnnecessaryGuardGuard.Facts.ValueFact, Microsoft.CodeAnalysis.ITypeSymbol?, bool, UnnecessaryGuardGuard.Facts.ValueFact)	reject	87f1754d799ae195	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.DivideRange(UnnecessaryGuardGuard.Facts.Interval, UnnecessaryGuardGuard.Facts.Interval)	replace	33caa6c1210ef39c	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.RemainderRange(UnnecessaryGuardGuard.Facts.Interval, UnnecessaryGuardGuard.Facts.Interval)	replace	c2c295048a8ca39f	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.RemainderRange(UnnecessaryGuardGuard.Facts.Interval, UnnecessaryGuardGuard.Facts.Interval)	replace	52761dcb19ea2618	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.RemainderRange(UnnecessaryGuardGuard.Facts.Interval, UnnecessaryGuardGuard.Facts.Interval)	replace	d344a3c8500c7556	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.RemainderRange(UnnecessaryGuardGuard.Facts.Interval, UnnecessaryGuardGuard.Facts.Interval)	replace	b8596783290c4982	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.AndRange(UnnecessaryGuardGuard.Facts.Interval, UnnecessaryGuardGuard.Facts.Interval)	replace	a17c7b84ff941d37	0
+Facts/Engine/FactArithmetic.cs	UnnecessaryGuardGuard.Facts.Engine.FactArithmetic.AndRange(UnnecessaryGuardGuard.Facts.Interval, UnnecessaryGuardGuard.Facts.Interval)	replace	f01e574c34407dbe	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.AssumeCore(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.IOperation, bool)	replace	8af88a5d330a8317	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.AssumeBinary(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IBinaryOperation, bool)	replace	740846f53d64a509	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.NarrowInteger(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.Operations.BinaryOperatorKind, UnnecessaryGuardGuard.Facts.ValueFact, bool)	replace	937d8218eba8c16d	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.AddConstraint(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.Operations.BinaryOperatorKind, Microsoft.CodeAnalysis.IOperation)	replace	e2f7177130f01cba	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.AddConstraint(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.Operations.BinaryOperatorKind, Microsoft.CodeAnalysis.IOperation)	replace	b32be6a138d61ba5	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.RangeAllowed(Microsoft.CodeAnalysis.Operations.BinaryOperatorKind, UnnecessaryGuardGuard.Facts.FloatInterval)	replace	54f6b96c15772cfa	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.RangeAllowed(Microsoft.CodeAnalysis.Operations.BinaryOperatorKind, UnnecessaryGuardGuard.Facts.FloatInterval)	replace	87f1754d799ae195	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.NarrowFloatRange(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.IOperation, UnnecessaryGuardGuard.Facts.FloatInterval)	replace	6f64de502d071c0a	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.NarrowFloats(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.IOperation, UnnecessaryGuardGuard.Facts.FloatClass)	replace	6f64de502d071c0a	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.AssumeNull(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.IOperation, bool)	replace	6f64de502d071c0a	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.AssumePattern(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.Operations.IPatternOperation, bool)	replace	2d8fd2bda8e4ad83	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.StaticTypeMatch(Microsoft.CodeAnalysis.ITypeSymbol?, Microsoft.CodeAnalysis.ITypeSymbol)	reject	1fb5e1e6730e7fc5	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.AssumeInvocation(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IInvocationOperation, bool)	replace	08426da11ccae7ef	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.AssumeInvocation(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IInvocationOperation, bool)	replace	1ef7b172c7388ae1	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.AssumeInvocation(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IInvocationOperation, bool)	replace	ad65f6fd8cfa5020	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.AssumeInvocation(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IInvocationOperation, bool)	replace	1bf7d7760dc12281	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.PredicateOf(Microsoft.CodeAnalysis.Operations.IInvocationOperation)	reject	62a931ace2f75141	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.PredicateOf(Microsoft.CodeAnalysis.Operations.IInvocationOperation)	reject	d1fc528f3ec2d702	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.AssumeFloatPredicate(UnnecessaryGuardGuard.Facts.Engine.FactState, string, Microsoft.CodeAnalysis.IOperation, bool)	replace	7fb5a7bfb416eedc	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.AssumeStringPredicate(UnnecessaryGuardGuard.Facts.Engine.FactState, string, Microsoft.CodeAnalysis.IOperation, bool)	replace	6f64de502d071c0a	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.AssumeProperty(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation, bool)	replace	03cc2b8173a36062	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.AssumeProperty(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation, bool)	replace	6f64de502d071c0a	0
+Facts/Engine/FactAssumer.cs	UnnecessaryGuardGuard.Facts.Engine.FactAssumer.AssumeBooleanValue(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.IOperation, bool)	replace	6f64de502d071c0a	0
+Facts/Engine/FactCalls.cs	UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsKillingCall(Microsoft.CodeAnalysis.IOperation)	replace	b4f177f9b6ee7224	0
+Facts/Engine/FactContext.cs	UnnecessaryGuardGuard.Facts.Engine.FactContext.TryGetKey(Microsoft.CodeAnalysis.IOperation?)	reject	42bb95d752d3a3a4	0
+Facts/Engine/FactContext.cs	UnnecessaryGuardGuard.Facts.Engine.FactContext.TryGetBackingKey(Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)	reject	201bfbbfc93e6a3c	0
+Facts/Engine/FactContext.cs	UnnecessaryGuardGuard.Facts.Engine.FactContext.TryGetTarget(Microsoft.CodeAnalysis.IOperation, UnnecessaryGuardGuard.Facts.Engine.FactFamily)	replace	3d7b84e253a78110	0
+Facts/Engine/FactContext.cs	UnnecessaryGuardGuard.Facts.Engine.FactContext.ReadsOf(Microsoft.CodeAnalysis.IOperation)	skip	e01dcba069f9c451	0
+Facts/Engine/FactContext.cs	UnnecessaryGuardGuard.Facts.Engine.FactContext.PreservesValue(Microsoft.CodeAnalysis.Operations.IConversionOperation)	reject	0826d12974c6bb01	0
+Facts/Engine/FactContext.cs	UnnecessaryGuardGuard.Facts.Engine.FactContext.TryGetElementKey(Microsoft.CodeAnalysis.Operations.IArrayElementReferenceOperation)	reject	2651bde45f98ceeb	0
+Facts/Engine/FactContext.cs	UnnecessaryGuardGuard.Facts.Engine.FactContext.TryGetElementKey(Microsoft.CodeAnalysis.Operations.IArrayElementReferenceOperation)	reject	85af888f1e073bd8	0
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.Assumer	refuse	947329e43aafa508	0
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.FromConstant(Microsoft.CodeAnalysis.ITypeSymbol?, object?)	replace	f88451911b541474	0
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.EvaluateReference(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.IOperation)	replace	8d76569bbcb06382	0
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.EvaluateConversion(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IConversionOperation)	replace	07816d990f179321	0
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.EvaluateBinary(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IBinaryOperation)	replace	740846f53d64a509	0
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.EvaluateUnary(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IUnaryOperation)	replace	c199f451b1b6fafd	0
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.PropagatesNonFiniteArgument(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IInvocationOperation)	replace	4e60aa03d0fab2a3	0
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.FloatRangeMath(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IInvocationOperation)	replace	128e2059c808973a	0
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.FloatRangeMath(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IInvocationOperation)	replace	ad211bd57366b07c	0
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.FloatRangeMath(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IInvocationOperation)	replace	9f06444bf1bbff70	0
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.FloatRangeMath(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IInvocationOperation)	replace	ad211bd57366b07c	1
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.FloatMath(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IInvocationOperation)	replace	b84bfd856c31e1d4	0
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.FloatMath(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IInvocationOperation)	replace	ad211bd57366b07c	0
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.FloatMath(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IInvocationOperation)	replace	b84c00856c31e6ed	0
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.FloatMath(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IInvocationOperation)	replace	ad211bd57366b07c	1
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.IntegerMath(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IInvocationOperation)	replace	6dcab756425d15c2	0
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.IntegerMath(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IInvocationOperation)	replace	7cfd0cf788ed5b67	0
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.EvaluateProperty(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)	replace	91a31054c7de54da	0
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.EvaluateProperty(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)	replace	fcbcba58d7ae7ad3	0
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.EvaluateArrayCreation(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IArrayCreationOperation)	replace	ac65e2ed22d2062f	0
+Facts/Engine/FactEvaluator.cs	UnnecessaryGuardGuard.Facts.Engine.FactEvaluator.EvaluateConditional(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IConditionalOperation)	replace	f7c756c89aa701df	0
+Facts/Engine/FactReduction.cs	UnnecessaryGuardGuard.Facts.Engine.FactReduction.Reduce(UnnecessaryGuardGuard.Facts.ValueFact)	replace	83fe71c90a2c5b42	0
+Facts/Engine/FactReduction.cs	UnnecessaryGuardGuard.Facts.Engine.FactReduction.Reduce(UnnecessaryGuardGuard.Facts.ValueFact)	replace	3c1c6e5c3418e86d	0
+Facts/Engine/FactReduction.cs	UnnecessaryGuardGuard.Facts.Engine.FactReduction.NarrowInterval(UnnecessaryGuardGuard.Facts.Interval, Microsoft.CodeAnalysis.Operations.BinaryOperatorKind, UnnecessaryGuardGuard.Facts.Interval)	replace	87f1754d799ae195	0
+Facts/Engine/FactReduction.cs	UnnecessaryGuardGuard.Facts.Engine.FactReduction.NarrowInteger(UnnecessaryGuardGuard.Facts.ValueFact, Microsoft.CodeAnalysis.Operations.BinaryOperatorKind, UnnecessaryGuardGuard.Facts.ValueFact, bool)	replace	121225d4ca265bf3	0
+Facts/Engine/FactRelations.cs	UnnecessaryGuardGuard.Facts.Engine.FactRelations.NarrowFloat(UnnecessaryGuardGuard.Facts.FloatClass, Microsoft.CodeAnalysis.Operations.BinaryOperatorKind, UnnecessaryGuardGuard.Facts.FloatClass, bool)	replace	34cbea1dc37c9fa8	0
+Facts/Engine/FactRelations.cs	UnnecessaryGuardGuard.Facts.Engine.FactRelations.Possible(int, Microsoft.CodeAnalysis.Operations.BinaryOperatorKind, UnnecessaryGuardGuard.Facts.FloatClass, bool)	replace	1f06b15e1f5b229f	0
+Facts/Engine/FactRelations.cs	UnnecessaryGuardGuard.Facts.Engine.FactRelations.Rank(int)	replace	eb634e84903175e4	0
+Facts/Engine/FactRelations.cs	UnnecessaryGuardGuard.Facts.Engine.FactRelations.CanBeTrue(int, Microsoft.CodeAnalysis.Operations.BinaryOperatorKind, int)	replace	3f230f594fc50cf8	0
+Facts/Engine/FactRelations.cs	UnnecessaryGuardGuard.Facts.Engine.FactRelations.CanBeTrue(int, Microsoft.CodeAnalysis.Operations.BinaryOperatorKind, int)	replace	87f1754d799ae195	0
+Facts/Engine/FactRelations.cs	UnnecessaryGuardGuard.Facts.Engine.FactRelations.CanBeFalse(int, Microsoft.CodeAnalysis.Operations.BinaryOperatorKind, int)	replace	3f230f594fc50cf8	0
+Facts/Engine/FactRelations.cs	UnnecessaryGuardGuard.Facts.Engine.FactRelations.CanBeFalse(int, Microsoft.CodeAnalysis.Operations.BinaryOperatorKind, int)	replace	87f1754d799ae195	0
+Facts/Engine/FactState.cs	UnnecessaryGuardGuard.Facts.Engine.FactState.With(UnnecessaryGuardGuard.Facts.Engine.TrackedValue, UnnecessaryGuardGuard.Facts.ValueFact)	replace	df5d3f1d28e11ec4	0
+Facts/Engine/FactState.cs	UnnecessaryGuardGuard.Facts.Engine.FactState.Assign(UnnecessaryGuardGuard.Facts.Engine.TrackedValue, UnnecessaryGuardGuard.Facts.ValueFact, UnnecessaryGuardGuard.Facts.Engine.FactDefinition?)	replace	6c7608717906b0f2	0
+Facts/Engine/FactState.cs	UnnecessaryGuardGuard.Facts.Engine.FactState.Assign(UnnecessaryGuardGuard.Facts.Engine.TrackedValue, UnnecessaryGuardGuard.Facts.ValueFact, UnnecessaryGuardGuard.Facts.Engine.FactDefinition?)	replace	bb1afb5d78f9fe05	0
+Facts/Engine/FactState.cs	UnnecessaryGuardGuard.Facts.Engine.FactState.KillWhere(System.Func<UnnecessaryGuardGuard.Facts.Engine.TrackedValue, bool>)	replace	ea0604b189a38f0d	0
+Facts/Engine/FactState.cs	UnnecessaryGuardGuard.Facts.Engine.FactState.SameAs(UnnecessaryGuardGuard.Facts.Engine.FactState)	reject	882ea9c1bbba0c8f	0
+Facts/Engine/FactState.cs	UnnecessaryGuardGuard.Facts.Engine.FactState.WidenInterval(UnnecessaryGuardGuard.Facts.Interval, UnnecessaryGuardGuard.Facts.Interval, UnnecessaryGuardGuard.Facts.Interval)	replace	9b0f1be4dcff10b7	0
+Facts/Engine/FactState.cs	UnnecessaryGuardGuard.Facts.Engine.FactState.WidenInterval(UnnecessaryGuardGuard.Facts.Interval, UnnecessaryGuardGuard.Facts.Interval, UnnecessaryGuardGuard.Facts.Interval)	replace	884d6bae6fb15f82	0
+Facts/Engine/FactState.cs	UnnecessaryGuardGuard.Facts.Engine.FactState.WidenInterval(UnnecessaryGuardGuard.Facts.Interval, UnnecessaryGuardGuard.Facts.Interval, UnnecessaryGuardGuard.Facts.Interval)	replace	a59f9e9fb648e686	0
+Facts/Engine/FactState.cs	UnnecessaryGuardGuard.Facts.Engine.FactState.WidenFloatRange(UnnecessaryGuardGuard.Facts.FloatInterval, UnnecessaryGuardGuard.Facts.FloatInterval)	replace	9b0f1be4dcff10b7	0
+Facts/Engine/FactState.cs	UnnecessaryGuardGuard.Facts.Engine.FactState.SameConstraints(UnnecessaryGuardGuard.Facts.Engine.FactState)	replace	687a56c71d06a8d9	0
+Facts/Engine/FactTransfer.cs	UnnecessaryGuardGuard.Facts.Engine.FactTransfer.IsStableNode(Microsoft.CodeAnalysis.IOperation)	replace	45a5f390a9fdf37b	0
+Facts/Engine/FactTransfer.cs	UnnecessaryGuardGuard.Facts.Engine.FactTransfer.Assign(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.IOperation, bool)	replace	e01dcba069f9c451	0
+Facts/Engine/FactTransfer.cs	UnnecessaryGuardGuard.Facts.Engine.FactTransfer.CompoundAssign(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.ICompoundAssignmentOperation, bool)	replace	e01dcba069f9c451	0
+Facts/Engine/FactTransfer.cs	UnnecessaryGuardGuard.Facts.Engine.FactTransfer.Increment(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IIncrementOrDecrementOperation, bool)	replace	e01dcba069f9c451	0
+Facts/Engine/FactTransfer.cs	UnnecessaryGuardGuard.Facts.Engine.FactTransfer.Increment(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IIncrementOrDecrementOperation, bool)	replace	b9aeb57f825c67a6	0
+Facts/Engine/FactTransfer.cs	UnnecessaryGuardGuard.Facts.Engine.FactTransfer.Declare(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.Operations.IVariableDeclaratorOperation, bool)	replace	e01dcba069f9c451	0
+Facts/Engine/FactTransfer.cs	UnnecessaryGuardGuard.Facts.Engine.FactTransfer.AfterCall(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.IOperation, System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.Operations.IArgumentOperation>)	replace	33461f3c34a9d088	0
+Facts/Engine/FactTransfer.cs	UnnecessaryGuardGuard.Facts.Engine.FactTransfer.KillTargets(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.IOperation)	replace	adbb783f7725292e	0
+Facts/Engine/FactTransfer.cs	UnnecessaryGuardGuard.Facts.Engine.FactTransfer.KillTarget(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.IOperation)	replace	e01dcba069f9c451	0
+Facts/Engine/FactTransfer.cs	UnnecessaryGuardGuard.Facts.Engine.FactTransfer.KillUntracked(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.IOperation)	replace	194f38d657267a1d	0
+Facts/Engine/FactTransfer.cs	UnnecessaryGuardGuard.Facts.Engine.FactTransfer.AfterArrayUse(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.IOperation)	replace	e01dcba069f9c451	0
+Facts/Engine/FactTransfer.cs	UnnecessaryGuardGuard.Facts.Engine.FactTransfer.AfterArrayUse(UnnecessaryGuardGuard.Facts.Engine.FactState, Microsoft.CodeAnalysis.IOperation)	replace	fb5686f3dafdae33	0
+Facts/Engine/FactTransfer.cs	UnnecessaryGuardGuard.Facts.Engine.FactTransfer.KeepsContract(UnnecessaryGuardGuard.Facts.Engine.TrackedValue, Microsoft.CodeAnalysis.IParameterSymbol)	reject	308aa34862f2a081	0
+Facts/Engine/FactTypes.cs	UnnecessaryGuardGuard.Facts.Engine.FactTypes.Unwrap(Microsoft.CodeAnalysis.ITypeSymbol)	replace	2b89e9fb7502f571	0
+Facts/Engine/FactTypes.cs	UnnecessaryGuardGuard.Facts.Engine.FactTypes.FamilyOf(Microsoft.CodeAnalysis.ITypeSymbol?)	replace	12ee16cc8db8c89c	0
+Facts/Engine/FactTypes.cs	UnnecessaryGuardGuard.Facts.Engine.FactTypes.FamilyOf(Microsoft.CodeAnalysis.ITypeSymbol?)	replace	4e308cc77b592d56	0
+Facts/Engine/FactTypes.cs	UnnecessaryGuardGuard.Facts.Engine.FactTypes.TryGetRange(Microsoft.CodeAnalysis.ITypeSymbol?, out UnnecessaryGuardGuard.Facts.Interval)	reject	12ee16cc8db8c89c	0
+Facts/Engine/FactTypes.cs	UnnecessaryGuardGuard.Facts.Engine.FactTypes.TryGetRange(Microsoft.CodeAnalysis.ITypeSymbol?, out UnnecessaryGuardGuard.Facts.Interval)	reject	4e308cc77b592d56	0
+Facts/Engine/FactTypes.cs	UnnecessaryGuardGuard.Facts.Engine.FactTypes.TopOf(Microsoft.CodeAnalysis.ITypeSymbol?)	replace	12ee16cc8db8c89c	0
+Facts/Engine/FactTypes.cs	UnnecessaryGuardGuard.Facts.Engine.FactTypes.Clip(UnnecessaryGuardGuard.Facts.Interval, Microsoft.CodeAnalysis.ITypeSymbol?, bool)	replace	7c1ee014d31a3eda	0
+Facts/Engine/FactTypes.cs	UnnecessaryGuardGuard.Facts.Engine.FactTypes.IsInSystemNamespace(Microsoft.CodeAnalysis.ISymbol)	replace	4767cd70156e61cb	0
+Facts/Engine/MethodFacts.cs	UnnecessaryGuardGuard.Facts.Engine.MethodFacts.Create(Microsoft.CodeAnalysis.IMethodSymbol, Microsoft.CodeAnalysis.IOperation, bool, UnnecessaryGuardGuard.Facts.Engine.ISymbolFacts)	reject	90d560f5a60814fe	0
+Facts/Engine/MethodFacts.cs	UnnecessaryGuardGuard.Facts.Engine.MethodFacts.FactsBefore(Microsoft.CodeAnalysis.IOperation)	reject	feec736f621d111f	0
+Facts/Engine/MethodFacts.cs	UnnecessaryGuardGuard.Facts.Engine.MethodFacts.FactsBefore(Microsoft.CodeAnalysis.IOperation)	replace	60c086132eabd556	0
+Facts/Engine/MethodFacts.cs	UnnecessaryGuardGuard.Facts.Engine.MethodFacts.CreateGraph(Microsoft.CodeAnalysis.IOperation)	reject	f77b1f94448a1ea7	0
+Facts/Engine/MethodFacts.cs	UnnecessaryGuardGuard.Facts.Engine.MethodFacts.FindNested(Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph, Microsoft.CodeAnalysis.IOperation)	replace	bce90de6fe4a1a47	0
+Facts/Engine/MethodFacts.cs	UnnecessaryGuardGuard.Facts.Engine.MethodFacts.FindNested(Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph, Microsoft.CodeAnalysis.IOperation)	replace	d6fa5ccaf3e30450	0
+Facts/Engine/MethodFacts.cs	UnnecessaryGuardGuard.Facts.Engine.MethodFacts.FindNested(Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph, Microsoft.CodeAnalysis.IOperation)	replace	07b9b6dd93efff88	0
+Facts/Engine/MethodFacts.cs	UnnecessaryGuardGuard.Facts.Engine.MethodFacts.FindNested(Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph, Microsoft.CodeAnalysis.IOperation)	replace	d6fa5ccaf3e30450	1
+Facts/Engine/MethodFacts.cs	UnnecessaryGuardGuard.Facts.Engine.MethodFacts.Locate(Microsoft.CodeAnalysis.SyntaxNode)	replace	8c94278ddf8dbf87	0
+Facts/Engine/MethodFacts.cs	UnnecessaryGuardGuard.Facts.Engine.MethodFacts.Locate(Microsoft.CodeAnalysis.SyntaxNode)	replace	e07b5fca5659397a	0
+Facts/Engine/MethodFacts.cs	UnnecessaryGuardGuard.Facts.Engine.MethodFacts.Locate(Microsoft.CodeAnalysis.SyntaxNode)	replace	a50ec619ddae9d67	0
+Facts/Engine/MethodFacts.cs	UnnecessaryGuardGuard.Facts.Engine.MethodFacts.Locate(Microsoft.CodeAnalysis.SyntaxNode)	replace	2f92f0992ee66c97	0
+Facts/Engine/MethodFacts.cs	UnnecessaryGuardGuard.Facts.Engine.MethodFacts.Solve()	skip	23b8dae2425e91d6	0
+Facts/Engine/MethodFacts.cs	UnnecessaryGuardGuard.Facts.Engine.MethodFacts.Process(Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock)	skip	a6731a26ffbd29e8	0
+Facts/Engine/MethodFacts.cs	UnnecessaryGuardGuard.Facts.Engine.MethodFacts.Process(Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock)	skip	e253bef3cac8fdf8	0
+Facts/Engine/MethodFacts.cs	UnnecessaryGuardGuard.Facts.Engine.MethodFacts.Propagate(Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock, Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowBranch?, UnnecessaryGuardGuard.Facts.Engine.FactState)	skip	b7148b6315f48823	0
+Facts/Engine/MethodFacts.cs	UnnecessaryGuardGuard.Facts.Engine.MethodFacts.Propagate(Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock, Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowBranch?, UnnecessaryGuardGuard.Facts.Engine.FactState)	replace	cddf936b691c8e82	0
+Facts/Engine/MethodFacts.cs	UnnecessaryGuardGuard.Facts.Engine.MethodFacts.HavocFinally(UnnecessaryGuardGuard.Facts.Engine.FactState, System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowRegion>)	replace	f3904c65f9eb50ba	0
+Facts/Engine/PredicateKey.cs	UnnecessaryGuardGuard.Facts.Engine.PredicateKey.ReadsAny(System.Func<UnnecessaryGuardGuard.Facts.Engine.TrackedValue, bool>)	replace	454d2270f771efc5	0
+Facts/Engine/PredicateKey.cs	UnnecessaryGuardGuard.Facts.Engine.PredicateKey.Equals(UnnecessaryGuardGuard.Facts.Engine.PredicateKey?)	reject	cbee58afa54f7475	0
+Facts/Engine/TrackedValue.cs	UnnecessaryGuardGuard.Facts.Engine.TrackedValue.BackingFieldOf(Microsoft.CodeAnalysis.IPropertySymbol)	reject	48944b9986bb03e2	0
+Facts/Engine/TrackedValue.cs	UnnecessaryGuardGuard.Facts.Engine.TrackedValue.BackingFieldOf(Microsoft.CodeAnalysis.IPropertySymbol)	replace	86850bb9db0da2ff	0
+Facts/Engine/TrackedValue.cs	UnnecessaryGuardGuard.Facts.Engine.TrackedValue.Equals(UnnecessaryGuardGuard.Facts.Engine.TrackedValue?)	reject	47cc2ffceccbf324	0
+Facts/Engine/UntrackedScanner.cs	UnnecessaryGuardGuard.Facts.Engine.UntrackedScanner.Scan(Microsoft.CodeAnalysis.IOperation)	skip	c42d5bb888ec9346	0
+Facts/Engine/UntrackedScanner.cs	UnnecessaryGuardGuard.Facts.Engine.UntrackedScanner.AddWrites(Microsoft.CodeAnalysis.IOperation, System.Collections.Generic.HashSet<Microsoft.CodeAnalysis.ISymbol>)	skip	c42d5bb888ec9346	0
+Facts/Engine/UntrackedScanner.cs	UnnecessaryGuardGuard.Facts.Engine.UntrackedScanner.AddReferences(Microsoft.CodeAnalysis.IOperation, System.Collections.Generic.HashSet<Microsoft.CodeAnalysis.ISymbol>)	skip	c42d5bb888ec9346	0
+Facts/FloatClass.cs	UnnecessaryGuardGuard.Facts.FloatClass.Of(double)	replace	012a3a1711e01d49	0
+Facts/FloatClass.cs	UnnecessaryGuardGuard.Facts.FloatClass.Of(double)	replace	98d50276bdf144d7	0
+Facts/FloatClass.cs	UnnecessaryGuardGuard.Facts.FloatClass.Of(double)	replace	c44dcb3257296f83	0
+Facts/FloatClass.cs	UnnecessaryGuardGuard.Facts.FloatClass.Of(double)	replace	a44e99e9b237b516	0
+Facts/FloatClass.cs	UnnecessaryGuardGuard.Facts.FloatClass.ToString()	replace	f4c4a57fb21da69e	0
+Facts/FloatClass.cs	UnnecessaryGuardGuard.Facts.FloatClass.ToString()	replace	51c2af568c07ff96	0
+Facts/FloatInterval.cs	UnnecessaryGuardGuard.Facts.FloatInterval.FromIntegers(UnnecessaryGuardGuard.Facts.Interval, bool)	replace	c208101af27b5b8d	0
+Facts/FloatInterval.cs	UnnecessaryGuardGuard.Facts.FloatInterval.ToSingle()	replace	f4c4a57fb21da69e	0
+Facts/FloatInterval.cs	UnnecessaryGuardGuard.Facts.FloatInterval.Add(UnnecessaryGuardGuard.Facts.FloatInterval, UnnecessaryGuardGuard.Facts.FloatInterval, bool)	replace	96f46f1e4a66376c	0
+Facts/FloatInterval.cs	UnnecessaryGuardGuard.Facts.FloatInterval.Multiply(UnnecessaryGuardGuard.Facts.FloatInterval, UnnecessaryGuardGuard.Facts.FloatInterval, bool)	replace	96f46f1e4a66376c	0
+Facts/FloatInterval.cs	UnnecessaryGuardGuard.Facts.FloatInterval.Divide(UnnecessaryGuardGuard.Facts.FloatInterval, UnnecessaryGuardGuard.Facts.FloatInterval, bool)	replace	96f46f1e4a66376c	0
+Facts/FloatInterval.cs	UnnecessaryGuardGuard.Facts.FloatInterval.Divide(UnnecessaryGuardGuard.Facts.FloatInterval, UnnecessaryGuardGuard.Facts.FloatInterval, bool)	replace	597b5e98280c1c19	0
+Facts/FloatInterval.cs	UnnecessaryGuardGuard.Facts.FloatInterval.Abs(UnnecessaryGuardGuard.Facts.FloatInterval)	replace	080d973299fc0ca4	0
+Facts/FloatInterval.cs	UnnecessaryGuardGuard.Facts.FloatInterval.Sqrt(UnnecessaryGuardGuard.Facts.FloatInterval, bool)	replace	382fc0a751ee2e3b	0
+Facts/FloatInterval.cs	UnnecessaryGuardGuard.Facts.FloatInterval.Sqrt(UnnecessaryGuardGuard.Facts.FloatInterval, bool)	clamp	65fdeda742ce6b96	0
+Facts/FloatInterval.cs	UnnecessaryGuardGuard.Facts.FloatInterval.Sqrt(UnnecessaryGuardGuard.Facts.FloatInterval, bool)	clamp	65fdeda742ce6b96	1
+Facts/FloatInterval.cs	UnnecessaryGuardGuard.Facts.FloatInterval.FromFour(UnnecessaryGuardGuard.Facts.FloatInterval, UnnecessaryGuardGuard.Facts.FloatInterval, bool, System.Func<double, double, double>, System.Func<double, double, double, bool>)	replace	10e1b298631d3887	0
+Facts/FloatInterval.cs	UnnecessaryGuardGuard.Facts.FloatInterval.Bound(double, bool, bool, bool)	replace	012a3a1711e01d49	0
+Facts/FloatInterval.cs	UnnecessaryGuardGuard.Facts.FloatInterval.Bound(double, bool, bool, bool)	replace	6b565ea96c87a029	0
+Facts/FloatInterval.cs	UnnecessaryGuardGuard.Facts.FloatInterval.Step(double, bool)	replace	7264db19d9f57018	0
+Facts/FloatInterval.cs	UnnecessaryGuardGuard.Facts.FloatInterval.Step(float, bool)	replace	3c65683ff5c2b548	0
+Facts/FloatInterval.cs	UnnecessaryGuardGuard.Facts.FloatInterval.Step(float, bool)	replace	7264db19d9f57018	0
+Facts/FloatInterval.cs	UnnecessaryGuardGuard.Facts.FloatInterval.ExactSum(double, double)	replace	e5cce7af9d7cf18a	0
+Facts/FloatInterval.cs	UnnecessaryGuardGuard.Facts.FloatInterval.ExactProduct(double, double, double)	reject	4ede704ba2d0e183	0
+Facts/FloatInterval.cs	UnnecessaryGuardGuard.Facts.FloatInterval.ExactQuotient(double, double, double)	replace	4309fb4527d06177	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.Lift(UnnecessaryGuardGuard.Facts.FloatClass, System.Func<int, int>)	replace	2a781904d09b7bcd	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.Lift(UnnecessaryGuardGuard.Facts.FloatClass, UnnecessaryGuardGuard.Facts.FloatClass, System.Func<int, int, int>)	skip	7d1f4d046e647d29	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.Lift(UnnecessaryGuardGuard.Facts.FloatClass, UnnecessaryGuardGuard.Facts.FloatClass, System.Func<int, int, int>)	replace	5cf8fc6313eaf449	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.AddPair(int, int)	replace	ebc1662d50506ff2	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.AddPair(int, int)	replace	e089732abd406e57	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.AddPair(int, int)	replace	4379c1e89722a4eb	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.AddPair(int, int)	replace	d660f46d21fbfa3e	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.AddPair(int, int)	replace	5edf147282cbdff1	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.AddPair(int, int)	replace	edc7f282c482b268	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.MultiplyPair(int, int)	replace	ebc1662d50506ff2	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.MultiplyPair(int, int)	replace	5d194bd3d5f2093d	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.MultiplyPair(int, int)	replace	dfe71a84a9ccdd36	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.DividePair(int, int)	replace	2c978957263d6a50	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.DividePair(int, int)	replace	ff3e2b382b5e4048	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.DividePair(int, int)	replace	5edf147282cbdff1	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.SqrtPair(int)	replace	eb634e84903175e4	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.LogPair(int)	replace	eb634e84903175e4	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.SinPair(int)	replace	eb634e84903175e4	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.CosPair(int)	replace	eb634e84903175e4	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.ExpPair(int)	replace	eb634e84903175e4	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.PowPair(int, int)	replace	9541b148c0d2d250	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.PowPair(int, int)	replace	a9448fb9e9d28503	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.PowPair(int, int)	replace	3575f1842924af3d	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.PowZeroBase(int)	replace	2c30088423b7b306	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.PowNegativeInfinityBase(int)	replace	2c30088423b7b306	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.PowNegativeBase(int)	replace	2c30088423b7b306	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.Order(int)	replace	eb634e84903175e4	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.MinPair(int, int)	replace	ebc1662d50506ff2	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.MaxPair(int, int)	replace	ebc1662d50506ff2	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.RemainderPair(int, int)	replace	f9b5d8f00b33595a	0
+Facts/FloatOps.cs	UnnecessaryGuardGuard.Facts.FloatOps.RemainderPair(int, int)	replace	e08290fce71d1cad	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.Join(UnnecessaryGuardGuard.Facts.Interval)	replace	f4c4a57fb21da69e	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.Join(UnnecessaryGuardGuard.Facts.Interval)	replace	54f6b96c15772cfa	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.Meet(UnnecessaryGuardGuard.Facts.Interval)	replace	526b78f222d652ff	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.Add(UnnecessaryGuardGuard.Facts.Interval)	replace	526b78f222d652ff	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.Negate()	replace	f4c4a57fb21da69e	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.Multiply(UnnecessaryGuardGuard.Facts.Interval)	replace	526b78f222d652ff	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.Multiply(UnnecessaryGuardGuard.Facts.Interval)	replace	4e2377dd49e5f50d	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.AssumeLess(UnnecessaryGuardGuard.Facts.Interval)	replace	526b78f222d652ff	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.AssumeLess(UnnecessaryGuardGuard.Facts.Interval)	replace	6f66120e4c78a300	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.AssumeLessOrEqual(UnnecessaryGuardGuard.Facts.Interval)	replace	526b78f222d652ff	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.AssumeGreater(UnnecessaryGuardGuard.Facts.Interval)	replace	526b78f222d652ff	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.AssumeGreater(UnnecessaryGuardGuard.Facts.Interval)	replace	12003b773358a2a0	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.AssumeGreaterOrEqual(UnnecessaryGuardGuard.Facts.Interval)	replace	526b78f222d652ff	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.AssumeNotEqual(UnnecessaryGuardGuard.Facts.Interval)	replace	526b78f222d652ff	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.AssumeNotEqual(UnnecessaryGuardGuard.Facts.Interval)	replace	23ce270633b06fa4	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.AssumeNotEqual(UnnecessaryGuardGuard.Facts.Interval)	replace	a2dec187312d649a	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.AssumeNotEqual(UnnecessaryGuardGuard.Facts.Interval)	replace	269c88c874d724de	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.AssumeNotEqual(UnnecessaryGuardGuard.Facts.Interval)	replace	1b2d2a108b550868	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.GetHashCode()	replace	f4c4a57fb21da69e	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.ToString()	replace	f4c4a57fb21da69e	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.Larger(long?, long?)	replace	37184327888bd1d7	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.Smaller(long?, long?)	replace	37184327888bd1d7	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.AddBound(long?, long?)	reject	1905875f78b1e94b	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.TryMultiply(long, long, out long)	replace	6af8e79d2bf34d06	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.TryMultiply(long, long, out long)	reject	3785a9f31d0f7711	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.MultiplyBounded(long, long, long, long)	replace	2ae06259772b3d53	0
+Facts/Interval.cs	UnnecessaryGuardGuard.Facts.Interval.MultiplyNonNegative(UnnecessaryGuardGuard.Facts.Interval)	replace	4f287f921127773c	0
+Facts/SmallSet.cs	UnnecessaryGuardGuard.Facts.SmallSet.Meet(UnnecessaryGuardGuard.Facts.SmallSet)	replace	8fc8721808b3787e	0
+Facts/SmallSet.cs	UnnecessaryGuardGuard.Facts.SmallSet.Meet(UnnecessaryGuardGuard.Facts.SmallSet)	replace	fdfa6e2ecaa9fd38	0
+Facts/SmallSet.cs	UnnecessaryGuardGuard.Facts.SmallSet.Join(UnnecessaryGuardGuard.Facts.SmallSet)	replace	836b1b0b3f4c0f73	0
+Facts/SmallSet.cs	UnnecessaryGuardGuard.Facts.SmallSet.AssumeNotEqual(long)	replace	0dec01be4ca33343	0
+Facts/SmallSet.cs	UnnecessaryGuardGuard.Facts.SmallSet.SameAs(UnnecessaryGuardGuard.Facts.SmallSet)	replace	836b1b0b3f4c0f73	0
+Facts/ValueFact.cs	UnnecessaryGuardGuard.Facts.ValueFact.ClassesIn(UnnecessaryGuardGuard.Facts.FloatInterval)	replace	6f29408c6db61f96	0
+Facts/ValueFact.cs	UnnecessaryGuardGuard.Facts.ValueFact.ClassesIn(UnnecessaryGuardGuard.Facts.FloatInterval)	replace	8a5ff3a665ad1703	0
+Facts/ValueFact.cs	UnnecessaryGuardGuard.Facts.ValueFact.ClassesIn(UnnecessaryGuardGuard.Facts.FloatInterval)	replace	2f22f6530eb9baa7	0
+Facts/ValueFact.cs	UnnecessaryGuardGuard.Facts.ValueFact.ClassesIn(UnnecessaryGuardGuard.Facts.FloatInterval)	replace	68312dc31da12df7	0
+Facts/ValueFact.cs	UnnecessaryGuardGuard.Facts.ValueFact.ClassesIn(UnnecessaryGuardGuard.Facts.FloatInterval)	replace	f9d49a100753ae8c	0
+Facts/ValueFact.cs	UnnecessaryGuardGuard.Facts.ValueFact.Reduce(UnnecessaryGuardGuard.Facts.FloatClass, UnnecessaryGuardGuard.Facts.FloatInterval)	replace	c208101af27b5b8d	0
+Facts/ValueFact.cs	UnnecessaryGuardGuard.Facts.ValueFact.Reduce(UnnecessaryGuardGuard.Facts.FloatClass, UnnecessaryGuardGuard.Facts.FloatInterval)	replace	429155e1f793505a	0
+Facts/ValueFact.cs	UnnecessaryGuardGuard.Facts.ValueFact.Reduce(UnnecessaryGuardGuard.Facts.FloatClass, UnnecessaryGuardGuard.Facts.FloatInterval)	clamp	098233c240d98a5b	0
+Facts/ValueFact.cs	UnnecessaryGuardGuard.Facts.ValueFact.Reduce(UnnecessaryGuardGuard.Facts.FloatClass, UnnecessaryGuardGuard.Facts.FloatInterval)	replace	80e7a6754d6e2dea	0
+Facts/ValueFact.cs	UnnecessaryGuardGuard.Facts.ValueFact.Reduce(UnnecessaryGuardGuard.Facts.FloatClass, UnnecessaryGuardGuard.Facts.FloatInterval)	clamp	08db46ec17a055ff	0
+Facts/ValueFact.cs	UnnecessaryGuardGuard.Facts.ValueFact.Reduce(UnnecessaryGuardGuard.Facts.FloatClass, UnnecessaryGuardGuard.Facts.FloatInterval)	replace	13de529928a2f0e7	0
+Facts/ValueFact.cs	UnnecessaryGuardGuard.Facts.ValueFact.Reduce(UnnecessaryGuardGuard.Facts.FloatClass, UnnecessaryGuardGuard.Facts.FloatInterval)	replace	ae42af5ab4e0edab	0
+Facts/ValueFact.cs	UnnecessaryGuardGuard.Facts.ValueFact.Reduce(UnnecessaryGuardGuard.Facts.FloatClass, UnnecessaryGuardGuard.Facts.FloatInterval)	replace	814a246c0ff5e895	0
+Guards/GuardArea.cs	UnnecessaryGuardGuard.Guards.GuardArea.AnalyzeBlocks(Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext, UnnecessaryGuardGuard.Analysis.UggCompilationState)	skip	e480ffd933359a43	0
+Guards/GuardFinder.cs	UnnecessaryGuardGuard.Guards.GuardFinder.TopLevelStatements(Microsoft.CodeAnalysis.IOperation)	replace	36e8e2f4ab488703	0
+Guards/GuardFinder.cs	UnnecessaryGuardGuard.Guards.GuardFinder.IsRefusalStatement(Microsoft.CodeAnalysis.IOperation, System.Collections.Immutable.ImmutableArray<UnnecessaryGuardGuard.Guards.GuardSite>)	replace	2b36d3155156c2d2	0
+Guards/GuardFinder.cs	UnnecessaryGuardGuard.Guards.GuardFinder.IsRefusalStatement(Microsoft.CodeAnalysis.IOperation, System.Collections.Immutable.ImmutableArray<UnnecessaryGuardGuard.Guards.GuardSite>)	reject	b9ea3ec2a786a6fc	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.IsClamp(Microsoft.CodeAnalysis.Operations.IInvocationOperation)	reject	5f5f28a471d28ee5	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.IsWrite(Microsoft.CodeAnalysis.IOperation)	reject	2ed994fb11c44cc4	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.IsWrite(Microsoft.CodeAnalysis.IOperation)	reject	a0bfe8d28ec770ea	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.FindReturn(Microsoft.CodeAnalysis.IOperation)	reject	32f7e25f102d6e75	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.FindReturn(Microsoft.CodeAnalysis.IOperation)	replace	9bddd95d82168f6a	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.FindReturn(Microsoft.CodeAnalysis.IOperation)	replace	aa7c20f543cb0203	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.ReadsElementOf(Microsoft.CodeAnalysis.IOperation, UnnecessaryGuardGuard.Guards.LoopContext)	replace	b4f177f9b6ee7224	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.Visit(Microsoft.CodeAnalysis.IOperation, System.Collections.Immutable.ImmutableArray<UnnecessaryGuardGuard.Guards.LoopContext>)	skip	42bb95d752d3a3a4	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.ExitOf(Microsoft.CodeAnalysis.IOperation?)	reject	42bb95d752d3a3a4	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.ExitOfReturn(Microsoft.CodeAnalysis.Operations.IReturnOperation)	replace	bc71758ddb8b88bf	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.VisitIf(Microsoft.CodeAnalysis.Operations.IConditionalOperation, Microsoft.CodeAnalysis.CSharp.Syntax.IfStatementSyntax, System.Collections.Immutable.ImmutableArray<UnnecessaryGuardGuard.Guards.LoopContext>)	skip	6160386e39736cc4	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.SubstitutesTestedValue(Microsoft.CodeAnalysis.Operations.IConditionalOperation)	reject	45a5f390a9fdf37b	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.SubstitutesTestedValue(Microsoft.CodeAnalysis.Operations.IConditionalOperation)	skip	f51af0d3b3f341a5	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.HoldsTypeTest(Microsoft.CodeAnalysis.IOperation?)	replace	01726a0b5bdfb159	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.IsLazyInit(Microsoft.CodeAnalysis.Operations.IConditionalOperation)	reject	f887a3e04efeaf00	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.LastEffectAssigns(Microsoft.CodeAnalysis.IOperation?, Microsoft.CodeAnalysis.ISymbol)	reject	42bb95d752d3a3a4	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.IsNegatedWithin(Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.IOperation)	replace	f25c74fe371fcac6	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.VisitValidityIf(Microsoft.CodeAnalysis.Operations.IConditionalOperation, Microsoft.CodeAnalysis.CSharp.Syntax.IfStatementSyntax, UnnecessaryGuardGuard.Guards.ExitInfo?, UnnecessaryGuardGuard.Guards.ExitInfo?)	skip	e87db4ab297f2024	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.VisitValidityIf(Microsoft.CodeAnalysis.Operations.IConditionalOperation, Microsoft.CodeAnalysis.CSharp.Syntax.IfStatementSyntax, UnnecessaryGuardGuard.Guards.ExitInfo?, UnnecessaryGuardGuard.Guards.ExitInfo?)	replace	738d5bfd942c4bdf	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.VisitValidityIf(Microsoft.CodeAnalysis.Operations.IConditionalOperation, Microsoft.CodeAnalysis.CSharp.Syntax.IfStatementSyntax, UnnecessaryGuardGuard.Guards.ExitInfo?, UnnecessaryGuardGuard.Guards.ExitInfo?)	skip	c1c6b284d1ae379f	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.IsMemoLookup(Microsoft.CodeAnalysis.Operations.IConditionalOperation, Microsoft.CodeAnalysis.Operations.IInvocationOperation, bool)	reject	9728bc528814db6a	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.IsMemoLookup(Microsoft.CodeAnalysis.Operations.IConditionalOperation, Microsoft.CodeAnalysis.Operations.IInvocationOperation, bool)	reject	4c0c2b6b8c704836	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.StatementsAfter(Microsoft.CodeAnalysis.IOperation)	replace	3251f81c562c1b7f	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.SymbolOf(Microsoft.CodeAnalysis.IOperation?)	reject	b4f177f9b6ee7224	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.StoresUnder(Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.IOperation)	skip	1142ab2af1e8fa8b	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.VisitConditionalExpression(Microsoft.CodeAnalysis.Operations.IConditionalOperation)	skip	61fc8968876d52ad	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.IsConditionalClamp(Microsoft.CodeAnalysis.Operations.IConditionalOperation, Microsoft.CodeAnalysis.IOperation?, Microsoft.CodeAnalysis.IOperation?)	reject	313657ce3dddef84	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.IsConditionalClamp(Microsoft.CodeAnalysis.Operations.IConditionalOperation, Microsoft.CodeAnalysis.IOperation?, Microsoft.CodeAnalysis.IOperation?)	reject	6b195fae5bd702bf	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.IsTypeArm(Microsoft.CodeAnalysis.Operations.IPatternOperation)	replace	e09f16461bce7f73	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.IsLoggingStatement(Microsoft.CodeAnalysis.IOperation)	reject	12b50ed9becb5755	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.ReadsSwitchedValue(Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.IOperation, System.Collections.Generic.IEnumerable<Microsoft.CodeAnalysis.Operations.IPatternOperation>)	skip	1142ab2af1e8fa8b	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.CollectCovered(Microsoft.CodeAnalysis.Operations.IPatternOperation, System.Collections.Generic.List<Microsoft.CodeAnalysis.ITypeSymbol>, System.Collections.Generic.List<object?>, ref bool)	skip	2d8fd2bda8e4ad83	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.IsClosed(Microsoft.CodeAnalysis.Operations.ISwitchOperation)	replace	0c90bcf5fa16ccef	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.IsClosed(Microsoft.CodeAnalysis.Operations.ISwitchOperation)	reject	622754f75d9c0e7f	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.IsClosed(Microsoft.CodeAnalysis.Operations.ISwitchOperation)	reject	dbef391af9c36699	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.IsClosed(Microsoft.CodeAnalysis.Operations.ISwitchOperation)	reject	283e16f1c0c8a17b	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.ExitOfDefault(System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.IOperation>)	replace	5534bc008d3bf364	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.ExitOfDefault(System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.IOperation>)	reject	43042314a4607b85	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.BodyWithoutClosingBreak(Microsoft.CodeAnalysis.Operations.ISwitchCaseOperation, Microsoft.CodeAnalysis.Operations.ISwitchOperation)	replace	187412f3282b28a6	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.BodyWithoutClosingBreak(Microsoft.CodeAnalysis.Operations.ISwitchCaseOperation, Microsoft.CodeAnalysis.Operations.ISwitchOperation)	replace	9c4346f86e8cc71c	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.VisitSwitch(Microsoft.CodeAnalysis.Operations.ISwitchOperation, System.Collections.Immutable.ImmutableArray<UnnecessaryGuardGuard.Guards.LoopContext>)	skip	7bd41ffb8a6fb435	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.VisitSwitch(Microsoft.CodeAnalysis.Operations.ISwitchOperation, System.Collections.Immutable.ImmutableArray<UnnecessaryGuardGuard.Guards.LoopContext>)	skip	89633a6b9c39ab58	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.VisitSwitch(Microsoft.CodeAnalysis.Operations.ISwitchOperation, System.Collections.Immutable.ImmutableArray<UnnecessaryGuardGuard.Guards.LoopContext>)	skip	f27514e073936af7	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.VisitSwitch(Microsoft.CodeAnalysis.Operations.ISwitchOperation, System.Collections.Immutable.ImmutableArray<UnnecessaryGuardGuard.Guards.LoopContext>)	skip	42b9ac46a1ea8c80	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.VisitSwitchExpression(Microsoft.CodeAnalysis.Operations.ISwitchExpressionOperation)	skip	2f94d1e5cec400c9	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.VisitTry(Microsoft.CodeAnalysis.Operations.ITryOperation)	skip	0bd5b54d18e22665	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.ExitOfCatch(Microsoft.CodeAnalysis.Operations.ICatchClauseOperation)	reject	9cf5fa448cfc15f7	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.ExitOfCatch(Microsoft.CodeAnalysis.Operations.ICatchClauseOperation)	replace	c55dbe2604e05158	0
+Guards/GuardWalker.cs	UnnecessaryGuardGuard.Guards.GuardWalker.ExitOfCatch(Microsoft.CodeAnalysis.Operations.ICatchClauseOperation)	replace	4ef8a52e2c97070d	0
+Guards/ValidityTests.cs	UnnecessaryGuardGuard.Guards.ValidityTests.IsNumeric(Microsoft.CodeAnalysis.ITypeSymbol?)	replace	f7bce59ec90c4ba3	0
+Guards/ValidityTests.cs	UnnecessaryGuardGuard.Guards.ValidityTests.IsNumeric(Microsoft.CodeAnalysis.ITypeSymbol?)	reject	9ce5aca20387756f	0
+Guards/ValidityTests.cs	UnnecessaryGuardGuard.Guards.ValidityTests.IsNumeric(Microsoft.CodeAnalysis.ITypeSymbol?)	skip	e6669dd85ce1afa9	0
+Guards/ValidityTests.cs	UnnecessaryGuardGuard.Guards.ValidityTests.IsNumeric(Microsoft.CodeAnalysis.ITypeSymbol?)	replace	8596c86eda28bc33	0
+Guards/ValidityTests.cs	UnnecessaryGuardGuard.Guards.ValidityTests.IsLeafValidityTest(Microsoft.CodeAnalysis.IOperation)	reject	42bb95d752d3a3a4	0
+Guards/ValidityTests.cs	UnnecessaryGuardGuard.Guards.ValidityTests.IsPatternValidityTest(Microsoft.CodeAnalysis.Operations.IPatternOperation)	reject	2d8fd2bda8e4ad83	0
+Guards/ValidityTests.cs	UnnecessaryGuardGuard.Guards.ValidityTests.IsValidityInvocation(Microsoft.CodeAnalysis.Operations.IInvocationOperation)	reject	83d0c3921194a0ea	0
+Limits/BoundPositions.cs	UnnecessaryGuardGuard.Limits.BoundPositions.Of(Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.IOperation, UnnecessaryGuardGuard.Limits.ValueFlow)	skip	42bb95d752d3a3a4	0
+Limits/BoundPositions.cs	UnnecessaryGuardGuard.Limits.BoundPositions.OfIndexedPredicate(Microsoft.CodeAnalysis.Operations.IInvocationOperation, System.Collections.Generic.List<UnnecessaryGuardGuard.Limits.BoundCandidate>)	replace	9bae889402b1ce8b	0
+Limits/BoundPositions.cs	UnnecessaryGuardGuard.Limits.BoundPositions.OfTruncation(Microsoft.CodeAnalysis.Operations.IInvocationOperation, string, System.Collections.Immutable.ImmutableArray<long>, System.Collections.Generic.List<UnnecessaryGuardGuard.Limits.BoundCandidate>)	skip	cfa553280b4ce5a2	0
+Limits/BoundPositions.cs	UnnecessaryGuardGuard.Limits.BoundPositions.IsOperandOfWhenAny(Microsoft.CodeAnalysis.Operations.IInvocationOperation, Microsoft.CodeAnalysis.IOperation)	reject	d56bd23fb0acdd20	0
+Limits/BoundPositions.cs	UnnecessaryGuardGuard.Limits.BoundPositions.OfAssignment(Microsoft.CodeAnalysis.Operations.ISimpleAssignmentOperation, System.Collections.Generic.List<UnnecessaryGuardGuard.Limits.BoundCandidate>)	skip	93ca92b7c72a0871	0
+Limits/BoundPositions.cs	UnnecessaryGuardGuard.Limits.BoundPositions.OfLoop(Microsoft.CodeAnalysis.Operations.ILoopOperation, UnnecessaryGuardGuard.Limits.ValueFlow, System.Collections.Generic.List<UnnecessaryGuardGuard.Limits.BoundCandidate>)	skip	175ec59c876ad17f	0
+Limits/BoundPositions.cs	UnnecessaryGuardGuard.Limits.BoundPositions.OfLoop(Microsoft.CodeAnalysis.Operations.ILoopOperation, UnnecessaryGuardGuard.Limits.ValueFlow, System.Collections.Generic.List<UnnecessaryGuardGuard.Limits.BoundCandidate>)	reject	417a465ae3de8c1d	0
+Limits/BoundPositions.cs	UnnecessaryGuardGuard.Limits.BoundPositions.OfLoop(Microsoft.CodeAnalysis.Operations.ILoopOperation, UnnecessaryGuardGuard.Limits.ValueFlow, System.Collections.Generic.List<UnnecessaryGuardGuard.Limits.BoundCandidate>)	skip	5e1afb7293f50793	0
+Limits/BoundPositions.cs	UnnecessaryGuardGuard.Limits.BoundPositions.OfLoop(Microsoft.CodeAnalysis.Operations.ILoopOperation, UnnecessaryGuardGuard.Limits.ValueFlow, System.Collections.Generic.List<UnnecessaryGuardGuard.Limits.BoundCandidate>)	skip	16868cf6fec3bb16	0
+Limits/BoundPositions.cs	UnnecessaryGuardGuard.Limits.BoundPositions.CountersOf(Microsoft.CodeAnalysis.Operations.ILoopOperation)	reject	b4f177f9b6ee7224	0
+Limits/BoundPositions.cs	UnnecessaryGuardGuard.Limits.BoundPositions.TryCounterAndBound(Microsoft.CodeAnalysis.Operations.IBinaryOperation, System.Collections.Generic.HashSet<Microsoft.CodeAnalysis.ILocalSymbol>, out Microsoft.CodeAnalysis.IOperation)	replace	032876698bf5431c	0
+Limits/BoundPositions.cs	UnnecessaryGuardGuard.Limits.BoundPositions.TryCounterAndBound(Microsoft.CodeAnalysis.Operations.IBinaryOperation, System.Collections.Generic.HashSet<Microsoft.CodeAnalysis.ILocalSymbol>, out Microsoft.CodeAnalysis.IOperation)	replace	e7ec0e89640fcf37	0
+Limits/BoundPositions.cs	UnnecessaryGuardGuard.Limits.BoundPositions.BodyUsage(Microsoft.CodeAnalysis.Operations.ILoopOperation, System.Collections.Generic.HashSet<Microsoft.CodeAnalysis.ILocalSymbol>, UnnecessaryGuardGuard.Limits.ValueFlow)	skip	42bb95d752d3a3a4	0
+Limits/ConfigurationTypes.cs	UnnecessaryGuardGuard.Limits.ConfigurationTypes.LoadedType(Microsoft.CodeAnalysis.Operations.IInvocationOperation)	replace	2d68b52832c4f9da	0
+Limits/ConfigurationTypes.cs	UnnecessaryGuardGuard.Limits.ConfigurationTypes.TypeOfArgument(Microsoft.CodeAnalysis.Operations.IInvocationOperation)	replace	f9c1026ca18eb254	0
+Limits/ConfigurationTypes.cs	UnnecessaryGuardGuard.Limits.ConfigurationTypes.OptionsBuilderType(Microsoft.CodeAnalysis.Operations.IInvocationOperation)	replace	d06da7ba982398d4	0
+Limits/ConfigurationTypes.cs	UnnecessaryGuardGuard.Limits.ConfigurationTypes.Visit(Microsoft.CodeAnalysis.ITypeSymbol, System.Collections.Generic.HashSet<Microsoft.CodeAnalysis.INamedTypeSymbol>)	skip	f9545a54f95071a3	0
+Limits/FixedShape.cs	UnnecessaryGuardGuard.Limits.FixedShape.BitWidth(Microsoft.CodeAnalysis.ITypeSymbol?)	replace	2ce81950602e8461	0
+Limits/FixedShape.cs	UnnecessaryGuardGuard.Limits.FixedShape.AddTypeSize(Microsoft.CodeAnalysis.ITypeSymbol?, System.Collections.Immutable.ImmutableArray<long>.Builder)	skip	12ee16cc8db8c89c	0
+Limits/FixedShape.cs	UnnecessaryGuardGuard.Limits.FixedShape.AddTypeSize(Microsoft.CodeAnalysis.ITypeSymbol?, System.Collections.Immutable.ImmutableArray<long>.Builder)	skip	f12fb23373c1aaa6	0
+Limits/LimitNames.cs	UnnecessaryGuardGuard.Limits.LimitNames.QualifiedName(Microsoft.CodeAnalysis.ITypeSymbol?)	replace	12ee16cc8db8c89c	0
+Limits/LimitResolver.cs	UnnecessaryGuardGuard.Limits.LimitResolver.FlowOf(UnnecessaryGuardGuard.Facts.CrossMethod.CallSite)	replace	c1aec7598d510fb9	0
+Limits/LimitResolver.cs	UnnecessaryGuardGuard.Limits.LimitResolver.Resolve(UnnecessaryGuardGuard.Limits.Provenance, int, bool)	replace	e9dc7dcec52794af	0
+Limits/LimitResolver.cs	UnnecessaryGuardGuard.Limits.LimitResolver.Copies(Microsoft.CodeAnalysis.IPropertySymbol, int, bool)	replace	c58c5ebe23f93320	0
+Limits/LimitResolver.cs	UnnecessaryGuardGuard.Limits.LimitResolver.FromCallers(Microsoft.CodeAnalysis.IParameterSymbol, int, bool)	replace	ab4f1eca0a4db83b	0
+Limits/LimitResolver.cs	UnnecessaryGuardGuard.Limits.LimitResolver.FromCallers(Microsoft.CodeAnalysis.IParameterSymbol, int, bool)	replace	c58c5ebe23f93320	0
+Limits/LimitResolver.cs	UnnecessaryGuardGuard.Limits.LimitResolver.CollectLiterals(Microsoft.CodeAnalysis.IParameterSymbol, int, System.Collections.Generic.List<UnnecessaryGuardGuard.Limits.CallerLiteral>)	skip	e3b431c4b8f48052	0
+Limits/LimitResolver.cs	UnnecessaryGuardGuard.Limits.LimitResolver.CollectLiterals(Microsoft.CodeAnalysis.IParameterSymbol, int, System.Collections.Generic.List<UnnecessaryGuardGuard.Limits.CallerLiteral>)	skip	d68a794908d0aec1	0
+Limits/LimitsCollector.cs	UnnecessaryGuardGuard.Limits.LimitsCollector.Collect(Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext)	skip	da8adb8dae4990ee	0
+Limits/LimitsCollector.cs	UnnecessaryGuardGuard.Limits.LimitsCollector.Comparisons(Microsoft.CodeAnalysis.IOperation)	skip	f4f69f3aefd95866	0
+Limits/LimitsCollector.cs	UnnecessaryGuardGuard.Limits.LimitsCollector.PatternConstants(Microsoft.CodeAnalysis.Operations.IPatternOperation)	skip	2d8fd2bda8e4ad83	0
+Limits/LimitsCollector.cs	UnnecessaryGuardGuard.Limits.LimitsCollector.Visit(Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.IOperation, UnnecessaryGuardGuard.Limits.ValueFlow)	skip	42bb95d752d3a3a4	0
+Limits/LimitsCollector.cs	UnnecessaryGuardGuard.Limits.LimitsCollector.Bound(UnnecessaryGuardGuard.Limits.BoundCandidate, UnnecessaryGuardGuard.Limits.ValueFlow)	skip	83c6c0164fea6e83	0
+Limits/LimitsCollector.cs	UnnecessaryGuardGuard.Limits.LimitsCollector.RecordPropertyWrite(Microsoft.CodeAnalysis.IOperation?, Microsoft.CodeAnalysis.IOperation?, UnnecessaryGuardGuard.Limits.ValueFlow)	skip	91f810cf8e0de54b	0
+Limits/LimitsCollector.cs	UnnecessaryGuardGuard.Limits.LimitsCollector.ConditionalFallback(Microsoft.CodeAnalysis.Operations.IConditionalOperation, UnnecessaryGuardGuard.Limits.ValueFlow)	skip	9ca65f4c95361c83	0
+Limits/LimitsCollector.cs	UnnecessaryGuardGuard.Limits.LimitsCollector.ConditionalFallback(Microsoft.CodeAnalysis.Operations.IConditionalOperation, UnnecessaryGuardGuard.Limits.ValueFlow)	skip	b0b392c389d66b6d	0
+Limits/LimitsCollector.cs	UnnecessaryGuardGuard.Limits.LimitsCollector.Clamp(UnnecessaryGuardGuard.Guards.GuardSite, UnnecessaryGuardGuard.Limits.ValueFlow)	skip	60063c8ce3f48dd7	0
+Limits/LimitsCollector.cs	UnnecessaryGuardGuard.Limits.LimitsCollector.IsLoopCounter(Microsoft.CodeAnalysis.ILocalSymbol, Microsoft.CodeAnalysis.IOperation)	reject	b4f177f9b6ee7224	0
+Limits/LimitsCollector.cs	UnnecessaryGuardGuard.Limits.LimitsCollector.IsLoopCounter(Microsoft.CodeAnalysis.ILocalSymbol, Microsoft.CodeAnalysis.IOperation)	replace	74eef594dde402c1	0
+Limits/LimitsCollector.cs	UnnecessaryGuardGuard.Limits.LimitsCollector.Compare(UnnecessaryGuardGuard.Guards.GuardSite, UnnecessaryGuardGuard.Limits.ValueFlow, bool)	skip	f5152f14ddc3f03f	0
+Limits/LimitsCollector.cs	UnnecessaryGuardGuard.Limits.LimitsCollector.Replace(UnnecessaryGuardGuard.Guards.GuardSite, UnnecessaryGuardGuard.Limits.ValueFlow)	skip	118043c442827968	0
+Limits/LimitsCollector.cs	UnnecessaryGuardGuard.Limits.LimitsCollector.Replace(UnnecessaryGuardGuard.Guards.GuardSite, UnnecessaryGuardGuard.Limits.ValueFlow)	skip	3cffe0c39b27638c	0
+Limits/LimitsCollector.cs	UnnecessaryGuardGuard.Limits.LimitsCollector.ReplacementLiteral(UnnecessaryGuardGuard.Guards.GuardSite, UnnecessaryGuardGuard.Limits.ValueFlow)	reject	7b67157f1c84fba0	0
+Limits/LimitsCollector.cs	UnnecessaryGuardGuard.Limits.LimitsCollector.ReplacementLiteral(UnnecessaryGuardGuard.Guards.GuardSite, UnnecessaryGuardGuard.Limits.ValueFlow)	reject	d0111f86fb407d9b	0
+Limits/LimitsReport.cs	UnnecessaryGuardGuard.Limits.LimitsReport.LiteralsPassedThroughParameters()	skip	fc0abdd14834c23b	0
+Limits/Literals.cs	UnnecessaryGuardGuard.Limits.Literals.IsQuantityType(Microsoft.CodeAnalysis.ITypeSymbol?)	reject	12ee16cc8db8c89c	0
+Limits/ValueFlow.cs	UnnecessaryGuardGuard.Limits.ValueFlow.Classify(Microsoft.CodeAnalysis.IOperation?)	replace	ee06b339a2c07dfb	0
+Limits/ValueFlow.cs	UnnecessaryGuardGuard.Limits.ValueFlow.Classify(Microsoft.CodeAnalysis.IOperation?)	replace	42bb95d752d3a3a4	0
+Limits/ValueFlow.cs	UnnecessaryGuardGuard.Limits.ValueFlow.Combine(Microsoft.CodeAnalysis.IOperation, UnnecessaryGuardGuard.Limits.Provenance[])	replace	5b6bbf2d05cab2fb	0
+Limits/ValueFlow.cs	UnnecessaryGuardGuard.Limits.ValueFlow.ClassifyLocal(Microsoft.CodeAnalysis.ILocalSymbol)	replace	0ae4191a984f7f15	0
+Limits/ValueFlow.cs	UnnecessaryGuardGuard.Limits.ValueFlow.ClassifyLocal(Microsoft.CodeAnalysis.ILocalSymbol)	replace	230d20287846f74e	0
+Limits/ValueFlow.cs	UnnecessaryGuardGuard.Limits.ValueFlow.Record(Microsoft.CodeAnalysis.IOperation)	skip	42bb95d752d3a3a4	0
+Limits/ValueFlow.cs	UnnecessaryGuardGuard.Limits.ValueFlow.RecordTarget(Microsoft.CodeAnalysis.IOperation?, Microsoft.CodeAnalysis.IOperation?)	skip	91f810cf8e0de54b	0
+NullSafety/ConstructorExitFlow.cs	UnnecessaryGuardGuard.NullSafety.ConstructorExitFlow.AssignedAtExit()	skip	8693b6d2df8250fd	0
+NullSafety/ConstructorExitFlow.cs	UnnecessaryGuardGuard.NullSafety.ConstructorExitFlow.Solve(int, int, System.Collections.Immutable.ImmutableHashSet<int>)	skip	34725b2981dfdf8b	0
+NullSafety/ConstructorExitFlow.cs	UnnecessaryGuardGuard.NullSafety.ConstructorExitFlow.Solve(int, int, System.Collections.Immutable.ImmutableHashSet<int>)	replace	2775142022aaa9f0	0
+NullSafety/ConstructorExitFlow.cs	UnnecessaryGuardGuard.NullSafety.ConstructorExitFlow.InState(Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock, int, int, System.Collections.Immutable.ImmutableHashSet<int>?[])	skip	18209ad59e61cfab	0
+NullSafety/ConstructorExitFlow.cs	UnnecessaryGuardGuard.NullSafety.ConstructorExitFlow.CatchEntryState(Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock, System.Collections.Immutable.ImmutableHashSet<int>?[])	replace	f7b0666815295df9	0
+NullSafety/ConstructorExitFlow.cs	UnnecessaryGuardGuard.NullSafety.ConstructorExitFlow.FindCaptures(Microsoft.CodeAnalysis.IOperation)	skip	6554941326dcca69	0
+NullSafety/ConstructorExitFlow.cs	UnnecessaryGuardGuard.NullSafety.ConstructorExitFlow.FindCaptures(Microsoft.CodeAnalysis.IOperation)	skip	8243e73cb5ad64df	0
+NullSafety/ConstructorExitFlow.cs	UnnecessaryGuardGuard.NullSafety.ConstructorExitFlow.CaptureMember(Microsoft.CodeAnalysis.FlowAnalysis.CaptureId, Microsoft.CodeAnalysis.ISymbol)	replace	4fd0ce076c398df2	0
+NullSafety/ConstructorExitFlow.cs	UnnecessaryGuardGuard.NullSafety.ConstructorExitFlow.Collect(Microsoft.CodeAnalysis.IOperation?, System.Collections.Immutable.ImmutableHashSet<int>.Builder)	skip	c4e31db431ea4754	0
+NullSafety/ConstructorExitFlow.cs	UnnecessaryGuardGuard.NullSafety.ConstructorExitFlow.Collect(Microsoft.CodeAnalysis.IOperation?, System.Collections.Immutable.ImmutableHashSet<int>.Builder)	skip	42bb95d752d3a3a4	0
+NullSafety/ConstructorExitFlow.cs	UnnecessaryGuardGuard.NullSafety.ConstructorExitFlow.AddTarget(Microsoft.CodeAnalysis.IOperation?, System.Collections.Immutable.ImmutableHashSet<int>.Builder)	skip	bd4abb4d6cb8f72e	0
+NullSafety/ConstructorExitFlow.cs	UnnecessaryGuardGuard.NullSafety.ConstructorExitFlow.AddNamed(string?, System.Collections.Immutable.ImmutableHashSet<int>.Builder)	skip	e78815a0d9c224fb	0
+NullSafety/ConstructorExitRules.cs	UnnecessaryGuardGuard.NullSafety.ConstructorExitRules.AnalyzeConstructor(Microsoft.CodeAnalysis.Diagnostics.SyntaxNodeAnalysisContext)	skip	8ec3f1f50325f77c	0
+NullSafety/ConstructorExitRules.cs	UnnecessaryGuardGuard.NullSafety.ConstructorExitRules.AnalyzeConstructor(Microsoft.CodeAnalysis.Diagnostics.SyntaxNodeAnalysisContext)	skip	bd0523052a01703a	0
+NullSafety/ConstructorExitRules.cs	UnnecessaryGuardGuard.NullSafety.ConstructorExitRules.AnalyzeConstructor(Microsoft.CodeAnalysis.Diagnostics.SyntaxNodeAnalysisContext)	skip	579a7b88e90e3d8c	0
+NullSafety/ConstructorExitRules.cs	UnnecessaryGuardGuard.NullSafety.ConstructorExitRules.AnalyzeType(Microsoft.CodeAnalysis.Diagnostics.SymbolAnalysisContext)	skip	d247e91342256654	0
+NullSafety/ConstructorExitRules.cs	UnnecessaryGuardGuard.NullSafety.ConstructorExitRules.AnalyzeType(Microsoft.CodeAnalysis.Diagnostics.SymbolAnalysisContext)	skip	0d933f2fb13a9c12	0
+NullSafety/ConstructorExitRules.cs	UnnecessaryGuardGuard.NullSafety.ConstructorExitRules.HasBodylessConstructor(Microsoft.CodeAnalysis.INamedTypeSymbol)	replace	e6f3121a6428b2f0	0
+NullSafety/ConstructorExitRules.cs	UnnecessaryGuardGuard.NullSafety.ConstructorExitRules.HasBodylessConstructor(Microsoft.CodeAnalysis.INamedTypeSymbol)	replace	6540ef76a56d371c	0
+NullSafety/ConstructorExitRules.cs	UnnecessaryGuardGuard.NullSafety.ConstructorExitRules.Report(System.Action<Microsoft.CodeAnalysis.Diagnostic>, Microsoft.CodeAnalysis.Location, System.Collections.Generic.List<string>)	skip	9223dff530ba0eef	0
+NullSafety/DereferenceRules.cs	UnnecessaryGuardGuard.NullSafety.DereferenceRules.AnalyzeInvocation(Microsoft.CodeAnalysis.Diagnostics.SyntaxNodeAnalysisContext)	skip	a499ddc356b4a633	0
+NullSafety/DereferenceRules.cs	UnnecessaryGuardGuard.NullSafety.DereferenceRules.CheckReceiver(Microsoft.CodeAnalysis.Diagnostics.SyntaxNodeAnalysisContext, Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax?)	skip	89871358104f789d	0
+NullSafety/NullFlow.cs	UnnecessaryGuardGuard.NullSafety.NullFlow.IsMaybeNullReference(Microsoft.CodeAnalysis.SemanticModel, Microsoft.CodeAnalysis.SyntaxNode?, System.Threading.CancellationToken)	reject	82041be0759d83ad	0
+NullSafety/NullFlow.cs	UnnecessaryGuardGuard.NullSafety.NullFlow.IsNonNullDeclaration(Microsoft.CodeAnalysis.ITypeSymbol, Microsoft.CodeAnalysis.NullableAnnotation)	replace	07d9903c6f187f82	0
+NullSafety/NullFlow.cs	UnnecessaryGuardGuard.NullSafety.NullFlow.HasAttribute(Microsoft.CodeAnalysis.ISymbol?, string)	reject	b68da2b6488dded0	0
+NullSafety/NullFlow.cs	UnnecessaryGuardGuard.NullSafety.NullFlow.HasAttribute(Microsoft.CodeAnalysis.ISymbol?, string)	replace	0027100e36e8757a	0
+NullSafety/NullTarget.cs	UnnecessaryGuardGuard.NullSafety.NullTarget.Of(Microsoft.CodeAnalysis.IOperation?)	reject	42bb95d752d3a3a4	0
+NullSafety/TrackedMembers.cs	UnnecessaryGuardGuard.NullSafety.TrackedMembers.IsTracked(Microsoft.CodeAnalysis.ISymbol)	reject	9e7a71396b93fced	0
+NullSafety/TrackedMembers.cs	UnnecessaryGuardGuard.NullSafety.TrackedMembers.IsAutoProperty(Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax)	reject	06597346e62acf3b	0
+NullSafety/TrackedMembers.cs	UnnecessaryGuardGuard.NullSafety.TrackedMembers.IsAutoProperty(Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax)	reject	4daa4c2d3c5997c3	0
+NullSafety/WriteRules.cs	UnnecessaryGuardGuard.NullSafety.WriteRules.Analyze(Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext)	skip	42bb95d752d3a3a4	0
+NullSafety/WriteRules.cs	UnnecessaryGuardGuard.NullSafety.WriteRules.AnalyzeArgument(Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext, Microsoft.CodeAnalysis.Operations.IArgumentOperation)	skip	d35fc684158ab35e	0
+NullSafety/WriteRules.cs	UnnecessaryGuardGuard.NullSafety.WriteRules.AnalyzeArgument(Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext, Microsoft.CodeAnalysis.Operations.IArgumentOperation)	skip	0897c843b1f97af7	0
+NullSafety/WriteRules.cs	UnnecessaryGuardGuard.NullSafety.WriteRules.ReturnTarget(Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext, Microsoft.CodeAnalysis.Operations.IReturnOperation)	reject	358f059b64793fa1	0
+NullSafety/WriteRules.cs	UnnecessaryGuardGuard.NullSafety.WriteRules.ReturnTarget(Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext, Microsoft.CodeAnalysis.Operations.IReturnOperation)	replace	86e30c1bb2731657	0
+NullSafety/WriteRules.cs	UnnecessaryGuardGuard.NullSafety.WriteRules.HasReturnAttribute(Microsoft.CodeAnalysis.IMethodSymbol, string)	replace	0027100e36e8757a	0
+NullSafety/WriteRules.cs	UnnecessaryGuardGuard.NullSafety.WriteRules.ReturnedMethod(Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext, Microsoft.CodeAnalysis.IOperation, out bool)	reject	ef67679285c923c7	0
+NullSafety/WriteRules.cs	UnnecessaryGuardGuard.NullSafety.WriteRules.ReturnedMethod(Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext, Microsoft.CodeAnalysis.IOperation, out bool)	skip	d56bd23fb0acdd20	0
+NullSafety/WriteRules.cs	UnnecessaryGuardGuard.NullSafety.WriteRules.AnalyzeCollectionExpression(Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext, Microsoft.CodeAnalysis.Operations.ICollectionExpressionOperation)	reject	1a9e6a2338b86407	0
+NullSafety/WriteRules.cs	UnnecessaryGuardGuard.NullSafety.WriteRules.AnalyzeArrayInitializer(Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext, Microsoft.CodeAnalysis.Operations.IArrayInitializerOperation)	skip	6d5cc68d228ca22f	0
+NullSafety/WriteRules.cs	UnnecessaryGuardGuard.NullSafety.WriteRules.Check(Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext, Microsoft.CodeAnalysis.IOperation?, UnnecessaryGuardGuard.NullSafety.NullTarget?, bool)	reject	01df2cb0a2fcc834	0
+Overrides/Finish.cs	UnnecessaryGuardGuard.Overrides.Finish.ProblemOf(UnnecessaryGuardGuard.Overrides.OverrideBlock, string)	replace	fafe3c9895f11fe8	0
+Overrides/OverrideIndex.cs	UnnecessaryGuardGuard.Overrides.OverrideIndex.TryCover(Microsoft.CodeAnalysis.Diagnostic)	reject	835b61fc9a94016f	0
+Overrides/OverrideIndex.cs	UnnecessaryGuardGuard.Overrides.OverrideIndex.TryCover(Microsoft.CodeAnalysis.Diagnostic)	reject	edc586623a7911b7	0
+Overrides/OverrideIndex.cs	UnnecessaryGuardGuard.Overrides.OverrideIndex.RequiredLines(Microsoft.CodeAnalysis.Diagnostic)	replace	62d64a20f84e0107	0
+Overrides/OverrideParser.cs	UnnecessaryGuardGuard.Overrides.OverrideParser.Parse(Microsoft.CodeAnalysis.SyntaxTree)	replace	874d97904ff1816b	0
+Overrides/OverrideParser.cs	UnnecessaryGuardGuard.Overrides.OverrideParser.InnermostTarget(Microsoft.CodeAnalysis.SyntaxNode, int)	replace	604022fa60b1d21c	0
+Overrides/OverrideParser.cs	UnnecessaryGuardGuard.Overrides.OverrideParser.InnermostTarget(Microsoft.CodeAnalysis.SyntaxNode, int)	replace	20dedff68fd6e759	0
+Overrides/OverrideParser.cs	UnnecessaryGuardGuard.Overrides.OverrideParser.TargetOfToken(Microsoft.CodeAnalysis.SyntaxToken)	replace	37e26ed9b4333a0d	0
+Typing/Carriers.cs	UnnecessaryGuardGuard.Typing.Carriers.Classify(Microsoft.CodeAnalysis.ITypeSymbol?)	replace	12ee16cc8db8c89c	0
+Typing/Carriers.cs	UnnecessaryGuardGuard.Typing.Carriers.Compute(Microsoft.CodeAnalysis.ITypeSymbol)	replace	aaf3876c251ed97f	0
+Typing/Carriers.cs	UnnecessaryGuardGuard.Typing.Carriers.FullName(Microsoft.CodeAnalysis.INamedTypeSymbol)	replace	6fc69d0b75a3e348	0
+Typing/ForeignSignatures.cs	UnnecessaryGuardGuard.Typing.ForeignSignatures.IsForeignParameter(Microsoft.CodeAnalysis.IOperation?)	reject	93fd90d000248408	0
+Typing/ForeignSignatures.cs	UnnecessaryGuardGuard.Typing.ForeignSignatures.IsForeignParameter(Microsoft.CodeAnalysis.IOperation?)	reject	e830f1e1e6da2102	0
+Typing/ForeignSignatures.cs	UnnecessaryGuardGuard.Typing.ForeignSignatures.IsFixedByInterface(Microsoft.CodeAnalysis.IMethodSymbol, int)	reject	12ee16cc8db8c89c	0
+Typing/ForeignSignatures.cs	UnnecessaryGuardGuard.Typing.ForeignSignatures.IsFixedByDelegate(Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.IMethodSymbol, int)	skip	068f8e6a5fbd3f4a	0
+Typing/ForeignSignatures.cs	UnnecessaryGuardGuard.Typing.ForeignSignatures.IsFixedByDelegate(Microsoft.CodeAnalysis.IOperation, Microsoft.CodeAnalysis.IMethodSymbol, int)	reject	ef67679285c923c7	0
+Typing/TypingSymbols.cs	UnnecessaryGuardGuard.Typing.TypingSymbols.IsDynamicMetaObject(Microsoft.CodeAnalysis.ITypeSymbol)	reject	64662a8cb772fa11	0
+Typing/TypingSymbols.cs	UnnecessaryGuardGuard.Typing.TypingSymbols.IsByteRead(Microsoft.CodeAnalysis.IMethodSymbol)	reject	cf028c6c51bcd8f9	0
+Typing/TypingSymbols.cs	UnnecessaryGuardGuard.Typing.TypingSymbols.IsSpanFromPointer(Microsoft.CodeAnalysis.IMethodSymbol?)	reject	39f7b8ab267187b7	0
+Typing/TypingSymbols.cs	UnnecessaryGuardGuard.Typing.TypingSymbols.IsSpanFromPointer(Microsoft.CodeAnalysis.IMethodSymbol?)	reject	d5f78441bf06bd6f	0
+Typing/TypingSymbols.cs	UnnecessaryGuardGuard.Typing.TypingSymbols.IsByteSequence(Microsoft.CodeAnalysis.ITypeSymbol)	replace	6e38e5d91f7f6653	0
+Typing/TypingSymbols.cs	UnnecessaryGuardGuard.Typing.TypingSymbols.AddReflection(Microsoft.CodeAnalysis.Compilation, string, string, System.Func<Microsoft.CodeAnalysis.IMethodSymbol, bool>?)	skip	12ee16cc8db8c89c	0
+Typing/UntypedReadRules.cs	UnnecessaryGuardGuard.Typing.UntypedReadRules.IsRead(Microsoft.CodeAnalysis.IOperation)	replace	b4f177f9b6ee7224	0
+Typing/UntypedReadRules.cs	UnnecessaryGuardGuard.Typing.UntypedReadRules.IsConversionRead(Microsoft.CodeAnalysis.Operations.IConversionOperation)	replace	873233da475b8908	0
+Typing/UntypedReadRules.cs	UnnecessaryGuardGuard.Typing.UntypedReadRules.IsConversionRead(Microsoft.CodeAnalysis.Operations.IConversionOperation)	reject	329dd360dd8df45b	0
+Typing/UntypedReadRules.cs	UnnecessaryGuardGuard.Typing.UntypedReadRules.ChangesMemoryView(Microsoft.CodeAnalysis.ITypeSymbol?, Microsoft.CodeAnalysis.IPointerTypeSymbol)	replace	932488da46619c6c	0

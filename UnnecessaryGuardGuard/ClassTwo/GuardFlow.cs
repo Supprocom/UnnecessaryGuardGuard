@@ -54,13 +54,8 @@ namespace UnnecessaryGuardGuard.ClassTwo
         /// <summary>The first reachable block that evaluates something written inside the span; null when none does.</summary>
         public int? BlockOf(TextSpan span)
         {
-            foreach (var block in _graph.Blocks)
+            foreach (var block in _graph.Blocks.Where(block => _reachable[block.Ordinal]))
             {
-                if (!_reachable[block.Ordinal])
-                {
-                    continue;
-                }
-
                 var operations = block.BranchValue is null ? block.Operations : block.Operations.Add(block.BranchValue);
                 if (operations.Any(operation => operation.DescendantsAndSelf().Any(node => !node.Syntax.Span.IsEmpty && span.Contains(node.Syntax.Span))))
                 {
@@ -160,6 +155,9 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 changed = false;
                 for (var b = 1; b < count; b++)
                 {
+                    // UGG override: UGG3002
+                    // Drop: the blocks that no path from the entry reaches are not given dominators
+                    // Trace: an unreachable block has no code that runs, so no finding can come from it; their dominator sets stay as initialised
                     if (!_reachable[b])
                     {
                         continue;

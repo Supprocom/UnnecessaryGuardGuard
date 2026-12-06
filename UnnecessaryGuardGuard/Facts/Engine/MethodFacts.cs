@@ -352,6 +352,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _inStates[0] = entry;
             _pending.Add(0);
             SeedHandlers(_graph.Root, entry);
+            // UGG override: UGG7001
+            // Why: a fixed step budget of the solver: a fixed format of the analysis, not a user limit.
             int steps = Math.Max(MinimumSteps, _graph.Blocks.Length * StepsPerBlock);
             while (_pending.Count > 0)
             {

@@ -89,6 +89,15 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             """));
 
         [Fact]
+        public Task LoopBoundOfZeroIsNotABoundAsync() => VerifyAsync(Method("""
+            var sum = 0;
+            for (var i = list.Count - 1; i >= 0; i--)
+            {
+                sum += list[i];
+            }
+            """));
+
+        [Fact]
         public Task YieldingLoopIsALoopOverDataAsync() => VerifyAsync("""
             public IEnumerable<int> Numbers()
             {

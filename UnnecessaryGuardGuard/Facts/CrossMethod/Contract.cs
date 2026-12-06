@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -79,8 +80,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         propagates = true;
                         break;
                     case "InRangeAttribute" when attribute.ConstructorArguments.Length == 2:
-                        minimum = AsDouble(attribute.ConstructorArguments[0]);
-                        maximum = AsDouble(attribute.ConstructorArguments[1]);
+                        minimum = ConstantReads.DoubleOf(attribute.ConstructorArguments[0]);
+                        maximum = ConstantReads.DoubleOf(attribute.ConstructorArguments[1]);
                         break;
                     default:
                         break;
@@ -208,18 +209,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             return result;
-        }
-
-        private static double? AsDouble(TypedConstant constant)
-        {
-            try
-            {
-                return constant.Value is null ? null : Convert.ToDouble(constant.Value, CultureInfo.InvariantCulture);
-            }
-            catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException)
-            {
-                return null;
-            }
         }
     }
 }

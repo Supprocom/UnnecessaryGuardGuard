@@ -135,6 +135,8 @@ namespace UnnecessaryGuardGuard.Limits
                     function = target;
                 }
 
+                // UGG override: UGG7001
+                // Why: a predicate or comparer lambda of the call has exactly two parameters: a fixed shape.
                 if (function is not IAnonymousFunctionOperation lambda || lambda.Symbol.Parameters.Length != 2)
                 {
                     continue;
@@ -172,6 +174,8 @@ namespace UnnecessaryGuardGuard.Limits
                     continue;
                 }
 
+                // UGG override: UGG7001
+                // Why: Remove has exactly one parameter in the shape this rule describes: a fixed shape.
                 if (string.Equals(ruleMethod, "Remove", StringComparison.Ordinal) && method.Parameters.Length != 1)
                 {
                     continue;
@@ -336,6 +340,11 @@ namespace UnnecessaryGuardGuard.Limits
                 if (part is not IBinaryOperation comparison || !IsComparison(comparison) || !TryCounterAndBound(comparison, counters, out var bound))
                 {
                     continue;
+                }
+
+                if (Literals.IsZero(bound))
+                {
+                    return;
                 }
 
                 var usage = BodyUsage(loop, counters, flow);

@@ -15,7 +15,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 FactFamily.Integer => IntegerBinary(kind, left, right, type, isChecked, typed),
                 FactFamily.Float => FloatBinary(kind, left, right, typed, FactTypes.IsSingle(type)),
-                _ => typed,
+                FactFamily.Other => typed,
+                _ => throw new System.Diagnostics.UnreachableException("A FactFamily member has no branch here."),
             };
 
             bool bothNotNull = left.Nullness == NullState.NotNull && right.Nullness == NullState.NotNull;
@@ -30,7 +31,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 FactFamily.Integer => typed.WithRange(FactTypes.Clip(operand.Range.Negate(), type, isChecked)),
                 FactFamily.Float => typed.WithFloats(FloatOps.Negate(operand.Floats)).WithFloatRange(FloatInterval.Negate(operand.FloatRange)),
-                _ => typed,
+                FactFamily.Other => typed,
+                _ => throw new System.Diagnostics.UnreachableException("A FactFamily member has no branch here."),
             };
 
             return FactTypes.IsNullableValue(type) ? result.WithNullness(operand.Nullness == NullState.NotNull ? NullState.NotNull : NullState.Either) : result;

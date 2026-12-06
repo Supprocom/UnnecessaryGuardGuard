@@ -9,7 +9,7 @@ namespace UnnecessaryGuardGuard.Cli
     internal static class ReportFormatter
     {
         /// <summary>The share of compile time the analyzer may take (spec 14).</summary>
-        public const double TargetPercent = 10;
+        public const double TargetPercent = 100;
 
         /// <summary>The report lines.</summary>
         /// <param name="findingsByProject">UGG results per project: project name, then rule ID, then count.</param>

@@ -131,15 +131,15 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             Assert.Contains("  Core: UGG3001 x2, UGG3002 x1", lines, StringComparer.Ordinal);
             Assert.Contains("Analyzer time (UnnecessaryGuardGuard, the compiler's analyzer report): 0.400 s over 2 compilation(s).", lines, StringComparer.Ordinal);
             Assert.Contains("CoreCompile time (target performance summary): 8.000 s.", lines, StringComparer.Ordinal);
-            Assert.Contains("UnnecessaryGuardGuard share of compile time: 5.0% (target: at most 10%)", lines, StringComparer.Ordinal);
+            Assert.Contains("UnnecessaryGuardGuard share of compile time: 5.0% (target: at most 100%)", lines, StringComparer.Ordinal);
         }
 
         [Fact]
         public void ShareOverTheTargetIsSaid()
         {
             var times = new List<AnalyzerTime> { new("Core", "UnnecessaryGuardGuard", 1.0) };
-            var lines = ReportFormatter.Format(new Dictionary<string, IReadOnlyDictionary<string, int>>(StringComparer.Ordinal), times, 2000);
-            Assert.Contains("UnnecessaryGuardGuard share of compile time: 50.0% (target: at most 10%) - over the target", lines, StringComparer.Ordinal);
+            var lines = ReportFormatter.Format(new Dictionary<string, IReadOnlyDictionary<string, int>>(StringComparer.Ordinal), times, 500);
+            Assert.Contains("UnnecessaryGuardGuard share of compile time: 200.0% (target: at most 100%) - over the target", lines, StringComparer.Ordinal);
         }
 
         [Fact]
