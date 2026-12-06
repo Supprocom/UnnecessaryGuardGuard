@@ -116,16 +116,9 @@ namespace UnnecessaryGuardGuard.Typing
                 return _carriers.Classify(operand.Type) == CarrierKind.ObjectLike;
             }
 
-            if (conversion.IsImplicit)
-            {
-                // An implicit conversion out of dynamic is a cast the compiler writes at run time.
-                return operand.Type?.TypeKind == TypeKind.Dynamic
-                    && conversion.Type is { } to
-                    && to.TypeKind != TypeKind.Dynamic
-                    && to.SpecialType != SpecialType.System_Object;
-            }
-
-            return _carriers.Classify(operand.Type) == CarrierKind.ObjectLike
+            // A conversion out of dynamic is a dynamic use, reported once as UGG4001.
+            return !conversion.IsImplicit
+                && _carriers.Classify(operand.Type) == CarrierKind.ObjectLike
                 && conversion.Conversion.Exists
                 && !conversion.Conversion.IsImplicit;
         }
@@ -166,11 +159,11 @@ namespace UnnecessaryGuardGuard.Typing
             return _carriers.Classify(unwrapped?.Type) == CarrierKind.Document && !_foreign.IsForeignParameter(unwrapped);
         }
 
-        /// <summary>Typed data viewed through another pointer type. Pointers to void or, from a typed pointer, to byte write data out.</summary>
+        /// <summary>Memory viewed through another typed pointer type. A pointer to void or byte keeps or writes bytes.</summary>
         private static bool ChangesMemoryView(ITypeSymbol? from, IPointerTypeSymbol to)
         {
             var target = to.PointedAtType;
-            if (target.SpecialType == SpecialType.System_Void)
+            if (target.SpecialType == SpecialType.System_Void || target.SpecialType == SpecialType.System_Byte)
             {
                 return false;
             }
@@ -183,8 +176,7 @@ namespace UnnecessaryGuardGuard.Typing
                     return false;
                 }
 
-                var originIsTyped = origin.SpecialType != SpecialType.System_Void && origin.SpecialType != SpecialType.System_Byte;
-                return !(target.SpecialType == SpecialType.System_Byte && originIsTyped);
+                return true;
             }
 
             return from is not null && from.SpecialType == SpecialType.System_IntPtr;

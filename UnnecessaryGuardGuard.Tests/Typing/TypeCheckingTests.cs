@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
@@ -13,7 +14,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         {
             var options = new HarnessOptions { Nullable = NullableContextOptions.Disable };
             var diagnostics = await AnalyzerHarness.RunAsync(options, null, "class C { }").ConfigureAwait(true);
-            var findings = diagnostics.Where(d => d.Id == DiagnosticIds.TypeCheckingOff).ToList();
+            var findings = diagnostics.Where(d => string.Equals(d.Id, DiagnosticIds.TypeCheckingOff, StringComparison.Ordinal)).ToList();
             var finding = Assert.Single(findings);
             Assert.Equal(LocationKind.None, finding.Location.Kind);
         }
@@ -22,7 +23,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         public async Task ProjectWithNullableEnableHasNoProjectFinding()
         {
             var diagnostics = await AnalyzerHarness.RunAsync("class C { }").ConfigureAwait(true);
-            Assert.Empty(diagnostics.Where(d => d.Id == DiagnosticIds.TypeCheckingOff).ToList());
+            Assert.Empty(diagnostics.Where(d => string.Equals(d.Id, DiagnosticIds.TypeCheckingOff, StringComparison.Ordinal)).ToList());
         }
 
         [Fact]
@@ -60,7 +61,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         {
             var options = new HarnessOptions { Nullable = NullableContextOptions.Warnings };
             var diagnostics = await AnalyzerHarness.RunAsync(options, null, "#nullable restore\nclass C { }").ConfigureAwait(true);
-            var findings = diagnostics.Where(d => d.Id == DiagnosticIds.TypeCheckingOff).ToList();
+            var findings = diagnostics.Where(d => string.Equals(d.Id, DiagnosticIds.TypeCheckingOff, StringComparison.Ordinal)).ToList();
             Assert.Equal(2, findings.Count);
             Assert.Single(findings.Where(d => d.Location.Kind == LocationKind.None).ToList());
             var directive = Assert.Single(findings.Where(d => d.Location.IsInSource).ToList());

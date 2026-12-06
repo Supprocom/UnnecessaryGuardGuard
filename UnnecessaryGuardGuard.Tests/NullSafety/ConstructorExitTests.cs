@@ -6,12 +6,12 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
 {
     public sealed class ConstructorExitTests
     {
-        private static Task Verify(string body) => AnalyzerHarness.VerifyAsync(NullSafetySources.Preamble + body);
+        private static Task CheckAsync(string body) => AnalyzerHarness.VerifyAsync(NullSafetySources.Preamble + body);
 
         [Fact]
         public async Task AMemberUnsetOnSomePathIsFlaggedAtTheConstructor()
         {
-            await Verify("""
+            await CheckAsync("""
                 class Branch
                 {
                     private string _a;
@@ -41,6 +41,13 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
                     }
                 }
 
+                """).ConfigureAwait(true);
+        }
+
+        [Fact]
+        public async Task LoopsFinallyAndImplicitConstructorsAreFlagged()
+        {
+            await CheckAsync("""
                 class Loop
                 {
                     private string _a;
@@ -55,17 +62,20 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
                     }
                 }
 
-                class CatchPath
+                class FinallyMisses
                 {
                     private string _a;
 
-                    public {|UGG5003:CatchPath|}()
+                    public {|UGG5003:FinallyMisses|}(bool flag)
                     {
                         try
                         {
-                            _a = "x";
+                            if (flag)
+                            {
+                                _a = "x";
+                            }
                         }
-                        catch (InvalidOperationException)
+                        finally
                         {
                         }
                     }
@@ -81,7 +91,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
         [Fact]
         public async Task MembersAssignedOnEveryPathAreNotFlagged()
         {
-            await Verify("""
+            await CheckAsync("""
                 class AllAssigned
                 {
                     private string _a;
@@ -102,6 +112,13 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
                     }
                 }
 
+                """).ConfigureAwait(true);
+        }
+
+        [Fact]
+        public async Task ThrowingFinallyAndOutPathsAreNotFlagged()
+        {
+            await CheckAsync("""
                 class Throwing
                 {
                     private string _a;
@@ -155,7 +172,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
         [Fact]
         public async Task RequiredInitializedAndNullableMembersAreNotFlagged()
         {
-            await Verify("""
+            await CheckAsync("""
                 class RequiredMembers
                 {
                     public required string A { get; set; }
@@ -191,9 +208,9 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
         }
 
         [Fact]
-        public async Task MemberNotNullHelpersCountAsAssignments()
+        public async Task OnlyMemberNotNullHelpersCountAsAssignments()
         {
-            await Verify("""
+            await CheckAsync("""
                 class Helper
                 {
                     private string _a;
@@ -214,7 +231,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
                 {
                     private string _a;
 
-                    public WhenHelper()
+                    public {|UGG5003:WhenHelper|}()
                     {
                         TryInit();
                     }
@@ -247,7 +264,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
         [Fact]
         public async Task ConstructorsThatChainToThisAreNotFlagged()
         {
-            await Verify("""
+            await CheckAsync("""
                 class Chained
                 {
                     private string _a;

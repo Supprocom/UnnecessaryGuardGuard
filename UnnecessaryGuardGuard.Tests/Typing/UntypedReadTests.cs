@@ -6,12 +6,12 @@ namespace UnnecessaryGuardGuard.Tests.Typing
 {
     public sealed class UntypedReadTests
     {
-        private static Task Verify(string body) => AnalyzerHarness.VerifyAsync(TypingSources.Preamble + body);
+        private static Task CheckAsync(string body) => AnalyzerHarness.VerifyAsync(TypingSources.Preamble + body);
 
         [Fact]
         public async Task ObjectLikeValueReadsAreFlagged()
         {
-            await Verify("""
+            await CheckAsync("""
                 class Reader
                 {
                     static int Unbox(object payload) => {|UGG4002:(int)payload|};
@@ -19,15 +19,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
                     static bool IsText(object payload) => {|UGG4002:payload is string|};
                     static bool IsNull(object payload) => {|UGG4002:payload is null|};
 
-                    static int Pattern(object payload)
-                    {
-                        if ({|UGG4002:payload is int i|})
-                        {
-                            return i;
-                        }
-
-                        return 0;
-                    }
+                    static bool Pattern(object payload) => {|UGG4002:payload is int i|} && i > 0;
 
                     static int Switch(object payload)
                     {
@@ -52,7 +44,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         [Fact]
         public async Task EveryObjectLikeCarrierIsRead()
         {
-            await Verify("""
+            await CheckAsync("""
                 class Carriers
                 {
                     static int[] ToInts(Array array) => {|UGG4002:(int[])array|};
@@ -70,7 +62,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         [Fact]
         public async Task ForeachThatConvertsUntypedElementsIsFlagged()
         {
-            await Verify("""
+            await CheckAsync("""
                 class Loops
                 {
                     static void Typed(ArrayList list)
@@ -95,7 +87,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         [Fact]
         public async Task AnyMemberAccessOnDocumentCarriersIsFlagged()
         {
-            await Verify("""
+            await CheckAsync("""
                 class Documents
                 {
                     static int Count(JsonElement element) => {|UGG4002:element.GetArrayLength()|};
@@ -138,7 +130,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         [Fact]
         public async Task CarryingIsNotReading()
         {
-            await Verify("""
+            await CheckAsync("""
                 class Carrying
                 {
                     private object? _stored;
@@ -168,7 +160,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         [Fact]
         public async Task BytesReadAsStructuredValuesAreFlagged()
         {
-            await Verify("""
+            await CheckAsync("""
                 unsafe class Bytes
                 {
                     static int Read(ReadOnlySpan<byte> bytes) => {|UGG4002:MemoryMarshal.Read<int>(bytes)|};
@@ -189,7 +181,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         [Fact]
         public async Task MemoryReinterpretationIsFlagged()
         {
-            await Verify("""
+            await CheckAsync("""
                 unsafe class Pointers
                 {
                     static int* FromBytePointer(byte* pointer) => {|UGG4002:(int*)pointer|};
@@ -207,7 +199,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         [Fact]
         public async Task TypedDataWrittenOutAsBytesIsNotFlagged()
         {
-            await Verify("""
+            await CheckAsync("""
                 unsafe class Writing
                 {
                     static ReadOnlySpan<byte> AsBytes(ReadOnlySpan<int> values) => MemoryMarshal.AsBytes(values);
@@ -220,6 +212,12 @@ namespace UnnecessaryGuardGuard.Tests.Typing
                     static void ToVoid(int* pointer) { void* untyped = (void*)pointer; }
                     static void ToByte(int* pointer) { byte* bytes = (byte*)pointer; }
                     static void ToSame(int* pointer) { int* same = (int*)pointer; }
+                    static void BytesFromVoid(void* pointer) { byte* bytes = (byte*)pointer; }
+                    static void BytesFromNative(nint address) { byte* bytes = (byte*)address; }
+                    static void BytesFromIntPtr(IntPtr address) { byte* bytes = (byte*)address; }
+                    static Span<byte> SpanOfBytes(void* pointer) => new Span<byte>(pointer, 4);
+                    static ReadOnlySpan<byte> ReadOnlySpanOfBytes(void* pointer) => new ReadOnlySpan<byte>(pointer, 4);
+                    static string Hex(byte[] bytes) => BitConverter.ToString(bytes);
                 }
                 """).ConfigureAwait(true);
         }
@@ -227,7 +225,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         [Fact]
         public async Task ReadsInsideABoundaryAreNotFlagged()
         {
-            await Verify("""
+            await CheckAsync("""
                 unsafe class Boundaries
                 {
                     [UnnecessaryGuardGuard.GuardBoundary]
@@ -262,7 +260,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         [Fact]
         public async Task TheSameReadsOutsideABoundaryAreFlagged()
         {
-            await Verify("""
+            await CheckAsync("""
                 class Outside
                 {
                     [UnnecessaryGuardGuard.GuardBoundary]

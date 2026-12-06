@@ -6,13 +6,13 @@ namespace UnnecessaryGuardGuard.Tests.Typing
 {
     public sealed class ForeignSignatureTests
     {
-        private static Task Verify(string body, HarnessOptions? options = null) =>
+        private static Task CheckAsync(string body, HarnessOptions? options = null) =>
             AnalyzerHarness.VerifyAsync(TypingSources.Preamble + body, options);
 
         [Fact]
         public async Task OverridesAndInterfaceImplementationsMayReadTheirForeignParameters()
         {
-            await Verify("""
+            await CheckAsync("""
                 class Order : IComparable
                 {
                     public int Id;
@@ -29,7 +29,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         [Fact]
         public async Task ReadingACopyOfAForeignParameterIsFlagged()
         {
-            await Verify("""
+            await CheckAsync("""
                 class Local
                 {
                     public int Id;
@@ -50,7 +50,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         [Fact]
         public async Task ATypeArgumentChosenByTheUserDoesNotFixTheParameter()
         {
-            await Verify("""
+            await CheckAsync("""
                 class Generic : IComparable<object>
                 {
                     public int CompareTo(object? other) => {|UGG4002:other is string|} ? 0 : 1;
@@ -61,7 +61,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         [Fact]
         public async Task LambdasConvertedToAForeignDelegateMayReadTheirParameters()
         {
-            await Verify("""
+            await CheckAsync("""
                 class Lambdas
                 {
                     delegate void Own(object state);
@@ -79,7 +79,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         [Fact]
         public async Task AForeignBaseClassMethodFixesTheReaderParameter()
         {
-            await Verify("""
+            await CheckAsync("""
                 class IntConverter : System.Text.Json.Serialization.JsonConverter<int>
                 {
                     public override int Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
@@ -115,7 +115,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
                 ProjectReferences = new[] { "Contracts" },
                 ExtraReferences = new[] { contracts },
             };
-            await Verify("""
+            await CheckAsync("""
                 class Handler : Lib.IHandler
                 {
                     public void Handle(object payload)
@@ -139,7 +139,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
                 }
                 """);
             var options = new HarnessOptions { ExtraReferences = new[] { contracts } };
-            await Verify("""
+            await CheckAsync("""
                 class Handler : Lib.IHandler
                 {
                     public void Handle(object payload)

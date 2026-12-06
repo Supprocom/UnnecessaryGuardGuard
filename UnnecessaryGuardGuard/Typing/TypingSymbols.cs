@@ -112,7 +112,8 @@ namespace UnnecessaryGuardGuard.Typing
 
             if (Same(owner, _bitConverter))
             {
-                return name.StartsWith("To", StringComparison.Ordinal);
+                // BitConverter.ToString renders bytes as text; it does not read them as a structured value.
+                return name.StartsWith("To", StringComparison.Ordinal) && !string.Equals(name, "ToString", StringComparison.Ordinal);
             }
 
             if (Same(owner, _binaryPrimitives))
@@ -137,7 +138,13 @@ namespace UnnecessaryGuardGuard.Typing
             }
 
             var owner = constructor.ContainingType?.OriginalDefinition;
-            return owner is not null && (Same(owner, _span) || Same(owner, _readOnlySpan));
+            if (owner is null || !(Same(owner, _span) || Same(owner, _readOnlySpan)))
+            {
+                return false;
+            }
+
+            // A span of bytes keeps the memory as bytes.
+            return constructor.ContainingType is { TypeArguments.Length: 1 } span && span.TypeArguments[0].SpecialType != SpecialType.System_Byte;
         }
 
         private static bool IsMemoryMarshalRead(IMethodSymbol method, string name)

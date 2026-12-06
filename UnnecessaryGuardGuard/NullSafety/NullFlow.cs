@@ -41,7 +41,7 @@ namespace UnnecessaryGuardGuard.NullSafety
             if (type is ITypeParameterSymbol parameter)
             {
                 return parameter.HasNotNullConstraint
-                    || (parameter.HasReferenceTypeConstructor && parameter.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.NotAnnotated);
+                    || (parameter.HasReferenceTypeConstraint && parameter.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.NotAnnotated);
             }
 
             return type.IsReferenceType;

@@ -14,18 +14,27 @@ namespace UnnecessaryGuardGuard.NullSafety
     internal sealed class ConstructorExitFlow
     {
         private const string MemberNotNull = "System.Diagnostics.CodeAnalysis.MemberNotNullAttribute";
-        private const string MemberNotNullWhen = "System.Diagnostics.CodeAnalysis.MemberNotNullWhenAttribute";
 
         private readonly ControlFlowGraph _graph;
         private readonly TrackedMembers _members;
         private readonly ImmutableHashSet<int>[] _written;
         private readonly Dictionary<int, ImmutableHashSet<int>> _finallyWrites = new();
+        private readonly HashSet<CaptureId> _capturedThis = new();
+        private readonly Dictionary<CaptureId, int> _capturedMembers = new();
 
         public ConstructorExitFlow(ControlFlowGraph graph, TrackedMembers members)
         {
             _graph = graph;
             _members = members;
             _written = new ImmutableHashSet<int>[graph.Blocks.Length];
+            foreach (var block in graph.Blocks)
+            {
+                foreach (var operation in block.Operations)
+                {
+                    FindCaptures(operation);
+                }
+            }
+
             for (var i = 0; i < _written.Length; i++)
             {
                 var builder = ImmutableHashSet.CreateBuilder<int>();
@@ -168,6 +177,39 @@ namespace UnnecessaryGuardGuard.NullSafety
             return writes;
         }
 
+        /// <summary>
+        /// When an assignment's right side has control flow, the graph captures the target (a field or property
+        /// reference on this) first and writes through the capture.
+        /// </summary>
+        private void FindCaptures(IOperation root)
+        {
+            foreach (var operation in root.DescendantsAndSelf())
+            {
+                if (operation is not IFlowCaptureOperation capture)
+                {
+                    continue;
+                }
+
+                if (IsThis(capture.Value))
+                {
+                    _capturedThis.Add(capture.Id);
+                }
+                else
+                {
+                    var index = capture.Value switch
+                    {
+                        IFieldReferenceOperation field when IsThis(field.Instance) => _members.IndexOf(field.Field),
+                        IPropertyReferenceOperation property when IsThis(property.Instance) => _members.IndexOf(property.Property),
+                        _ => -1,
+                    };
+                    if (index >= 0)
+                    {
+                        _capturedMembers[capture.Id] = index;
+                    }
+                }
+            }
+        }
+
         private void Collect(IOperation? root, ImmutableHashSet<int>.Builder writes)
         {
             if (root is null)
@@ -210,6 +252,9 @@ namespace UnnecessaryGuardGuard.NullSafety
                 case IPropertyReferenceOperation property when IsThis(property.Instance):
                     AddIndex(_members.IndexOf(property.Property), writes);
                     break;
+                case IFlowCaptureReferenceOperation capture when _capturedMembers.TryGetValue(capture.Id, out var captured):
+                    AddIndex(captured, writes);
+                    break;
                 case ITupleOperation tuple:
                     foreach (var element in tuple.Elements)
                     {
@@ -227,7 +272,7 @@ namespace UnnecessaryGuardGuard.NullSafety
             foreach (var attribute in method.GetAttributes())
             {
                 var name = attribute.AttributeClass?.ToDisplayString();
-                if (!string.Equals(name, MemberNotNull, StringComparison.Ordinal) && !string.Equals(name, MemberNotNullWhen, StringComparison.Ordinal))
+                if (!string.Equals(name, MemberNotNull, StringComparison.Ordinal))
                 {
                     continue;
                 }
@@ -270,7 +315,8 @@ namespace UnnecessaryGuardGuard.NullSafety
             }
         }
 
-        private static bool IsThis(IOperation? instance) =>
-            instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
+        private bool IsThis(IOperation? instance) =>
+            instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
+            || (instance is IFlowCaptureReferenceOperation reference && _capturedThis.Contains(reference.Id));
     }
 }

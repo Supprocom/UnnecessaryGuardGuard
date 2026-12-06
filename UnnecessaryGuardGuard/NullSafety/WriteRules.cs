@@ -15,6 +15,7 @@ namespace UnnecessaryGuardGuard.NullSafety
             OperationKind.CoalesceAssignment,
             OperationKind.Argument,
             OperationKind.Return,
+            OperationKind.YieldReturn,
             OperationKind.FieldInitializer,
             OperationKind.PropertyInitializer,
             OperationKind.ParameterInitializer,
@@ -84,8 +85,13 @@ namespace UnnecessaryGuardGuard.NullSafety
             switch (parameter.RefKind)
             {
                 case RefKind.Out:
-                    // The compiler's flow state of the argument after the call is what the callee wrote into it.
-                    Check(context, argument.Value, NullTarget.Of(argument.Value));
+                    // The flow state of an out argument expression is the state before the call, so the callee's
+                    // declared output annotation is what says whether null is written.
+                    if (parameter.NullableAnnotation == NullableAnnotation.Annotated || NullFlow.HasAttribute(parameter, NullFlow.MaybeNull))
+                    {
+                        Check(context, argument.Value, NullTarget.Of(argument.Value), requireMaybeNullState: false);
+                    }
+
                     break;
                 case RefKind.None:
                 case RefKind.In:
@@ -99,28 +105,51 @@ namespace UnnecessaryGuardGuard.NullSafety
 
         private void AnalyzeReturn(OperationAnalysisContext context, IReturnOperation returned)
         {
-            if (returned.ReturnedValue is not { } value || ReturnedMethod(context, returned) is not { } method)
+            if (returned.ReturnedValue is { } value)
             {
-                return;
+                Check(context, value, ReturnTarget(context, returned));
+            }
+        }
+
+        /// <summary>
+        /// What a return or yield return writes into: the declared return type of the member or local function, the
+        /// converted delegate's Invoke for a lambda, or the element type of an iterator's declared return type.
+        /// </summary>
+        private static NullTarget? ReturnTarget(OperationAnalysisContext context, IReturnOperation returned)
+        {
+            var method = ReturnedMethod(context, returned, out var isAsync);
+            if (method is null
+                || NullFlow.HasAttribute(method, NullFlow.MaybeNull)
+                || NullFlow.HasAttribute(method.AssociatedSymbol, NullFlow.MaybeNull)
+                || HasReturnAttribute(method, NullFlow.MaybeNull))
+            {
+                return null;
             }
 
             var type = method.ReturnType;
             var annotation = method.ReturnNullableAnnotation;
-            if (method.IsAsync && type is INamedTypeSymbol { TypeArguments.Length: 1 } task)
+            if (returned.Kind == OperationKind.YieldReturn)
+            {
+                return type is INamedTypeSymbol { TypeArguments.Length: 1 } sequence && IsGenericSequence(sequence)
+                    ? new NullTarget(sequence.TypeArguments[0], sequence.TypeArguments[0].NullableAnnotation, null)
+                    : null;
+            }
+
+            if (isAsync && type is INamedTypeSymbol { TypeArguments.Length: 1 } task)
             {
                 type = task.TypeArguments[0];
                 annotation = type.NullableAnnotation;
             }
 
-            if (NullFlow.HasAttribute(method, NullFlow.MaybeNull)
-                || NullFlow.HasAttribute(method.AssociatedSymbol, NullFlow.MaybeNull)
-                || HasReturnAttribute(method, NullFlow.MaybeNull))
-            {
-                return;
-            }
-
-            Check(context, value, new NullTarget(type, annotation, null));
+            return new NullTarget(type, annotation, null);
         }
+
+        private static bool IsGenericSequence(INamedTypeSymbol type) =>
+            type.ContainingNamespace is { Name: "Generic" }
+            && (string.Equals(type.Name, "IEnumerable", StringComparison.Ordinal)
+                || string.Equals(type.Name, "IEnumerator", StringComparison.Ordinal)
+                || string.Equals(type.Name, "IAsyncEnumerable", StringComparison.Ordinal)
+                || string.Equals(type.Name, "IAsyncEnumerator", StringComparison.Ordinal));
 
         private static bool HasReturnAttribute(IMethodSymbol method, string fullName)
         {
@@ -135,23 +164,33 @@ namespace UnnecessaryGuardGuard.NullSafety
             return false;
         }
 
-        /// <summary>The method a return belongs to: the nearest lambda or local function, else the member being analyzed.</summary>
-        private static IMethodSymbol? ReturnedMethod(OperationAnalysisContext context, IOperation returned)
+        /// <summary>The method whose return annotation a return is held to; for a lambda, the Invoke of its converted delegate.</summary>
+        private static IMethodSymbol? ReturnedMethod(OperationAnalysisContext context, IOperation returned, out bool isAsync)
         {
             for (var current = returned.Parent; current is not null; current = current.Parent)
             {
                 switch (current)
                 {
                     case IAnonymousFunctionOperation function:
-                        return function.Symbol;
+                        isAsync = function.Symbol.IsAsync;
+                        var delegateType = function.Parent switch
+                        {
+                            IDelegateCreationOperation creation => creation.Type,
+                            IConversionOperation conversion => conversion.Type,
+                            _ => null,
+                        };
+                        return (delegateType as INamedTypeSymbol)?.DelegateInvokeMethod;
                     case ILocalFunctionOperation local:
+                        isAsync = local.Symbol.IsAsync;
                         return local.Symbol;
                     default:
                         break;
                 }
             }
 
-            return context.ContainingSymbol as IMethodSymbol;
+            var member = context.ContainingSymbol as IMethodSymbol;
+            isAsync = member?.IsAsync ?? false;
+            return member;
         }
 
         private void AnalyzeFieldInitializer(OperationAnalysisContext context, IFieldInitializerOperation initializer)
@@ -211,7 +250,7 @@ namespace UnnecessaryGuardGuard.NullSafety
             }
         }
 
-        private bool Check(OperationAnalysisContext context, IOperation? value, NullTarget? target)
+        private bool Check(OperationAnalysisContext context, IOperation? value, NullTarget? target, bool requireMaybeNullState = true)
         {
             if (value is null || target is null || !target.RejectsNull)
             {
@@ -219,7 +258,7 @@ namespace UnnecessaryGuardGuard.NullSafety
             }
 
             var model = context.Compilation.GetSemanticModel(value.Syntax.SyntaxTree);
-            if (!NullFlow.IsMaybeNullState(model, value.Syntax, context.CancellationToken))
+            if (requireMaybeNullState && !NullFlow.IsMaybeNullState(model, value.Syntax, context.CancellationToken))
             {
                 return false;
             }

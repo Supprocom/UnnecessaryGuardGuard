@@ -6,12 +6,12 @@ namespace UnnecessaryGuardGuard.Tests.Typing
 {
     public sealed class DynamicDispatchTests
     {
-        private static Task Verify(string body) => AnalyzerHarness.VerifyAsync(TypingSources.Preamble + body);
+        private static Task CheckAsync(string body) => AnalyzerHarness.VerifyAsync(TypingSources.Preamble + body);
 
         [Fact]
         public async Task EveryFormOfDynamicIsFlagged()
         {
-            await Verify("""
+            await CheckAsync("""
                 class Dispatch
                 {
                     class Target
@@ -39,7 +39,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         [Fact]
         public async Task ExpandoObjectAndDynamicMetaObjectProvidersAreFlagged()
         {
-            await Verify("""
+            await CheckAsync("""
                 class Bag : DynamicObject
                 {
                 }
@@ -62,7 +62,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         [Fact]
         public async Task ReflectionThatPicksCodeAtRunTimeIsFlagged()
         {
-            await Verify("""
+            await CheckAsync("""
                 class Reflect
                 {
                     static void Run(MethodInfo method, ConstructorInfo constructor, PropertyInfo property, FieldInfo field, Delegate callback, Type type, Assembly assembly, object target)
@@ -89,7 +89,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         [Fact]
         public async Task ReflectionEmitIsFlagged()
         {
-            await Verify("""
+            await CheckAsync("""
                 class Emit
                 {
                     static void Run(System.Reflection.Emit.ILGenerator generator)
@@ -103,7 +103,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         [Fact]
         public async Task TypedReflectionIsNotFlagged()
         {
-            await Verify("""
+            await CheckAsync("""
                 class Typed
                 {
                     static object Make() => Activator.CreateInstance<Typed>();
@@ -118,7 +118,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         [Fact]
         public async Task DynamicInsideABoundaryIsStillFlagged()
         {
-            await Verify("""
+            await CheckAsync("""
                 class Inside
                 {
                     [UnnecessaryGuardGuard.GuardBoundary]

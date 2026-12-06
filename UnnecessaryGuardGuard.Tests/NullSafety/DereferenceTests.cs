@@ -6,12 +6,12 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
 {
     public sealed class DereferenceTests
     {
-        private static Task Verify(string body) => AnalyzerHarness.VerifyAsync(NullSafetySources.Preamble + body);
+        private static Task CheckAsync(string body) => AnalyzerHarness.VerifyAsync(NullSafetySources.Preamble + body);
 
         [Fact]
         public async Task EveryKindOfDereferenceOfAMaybeNullValueIsFlagged()
         {
-            await Verify("""
+            await CheckAsync("""
                 class Dereferences
                 {
                     static int Member(string? text) => {|UGG5001:text|}.Length;
@@ -63,7 +63,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
         [Fact]
         public async Task ValuesThatAreNotMaybeNullAreNotFlagged()
         {
-            await Verify("""
+            await CheckAsync("""
                 static class Extensions
                 {
                     public static int Size(this string? text) => 0;
