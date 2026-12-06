@@ -1,0 +1,278 @@
+using System.Collections.Immutable;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.FlowAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace UnnecessaryGuardGuard.Facts.Engine
+{
+    /// <summary>
+    /// The effect of an operation on a state: assignments, increments, declarations, by-reference arguments and
+    /// calls. Operations that evaluate conditionally do not occur: the control flow graph has already split them.
+    /// </summary>
+    internal sealed class FactTransfer
+    {
+        private readonly FactContext _context;
+        private readonly FactEvaluator _evaluator;
+
+        /// <summary>Builds a transfer function for one method.</summary>
+        public FactTransfer(FactContext context, FactEvaluator evaluator)
+        {
+            _context = context;
+            _evaluator = evaluator;
+        }
+
+        /// <summary>The state after the operation and everything inside it ran, in evaluation order.</summary>
+        public FactState Apply(FactState state, IOperation operation) => Walk(state, operation, havoc: false);
+
+        /// <summary>
+        /// The state after the operation ran in some unknown order and some unknown number of times: every value it
+        /// may write is forgotten instead of computed. Used for code of a <c>finally</c> block.
+        /// </summary>
+        public FactState Havoc(FactState state, IOperation operation) => Walk(state, operation, havoc: true);
+
+        private static bool HasLocalSideEffects(IOperation operation) =>
+            operation.DescendantsAndSelf().Any(node =>
+                node is ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation or IDeconstructionAssignmentOperation
+                || (node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out }));
+
+        private static bool IsStableNode(IOperation node) =>
+            node switch
+            {
+                IInvocationOperation invocation => FactCalls.IsOperationTable(invocation.TargetMethod),
+                IPropertyReferenceOperation property => FactCalls.NameIs(property.Property.Name, "Length")
+                    && (property.Instance?.Type is IArrayTypeSymbol || property.Property.ContainingType.SpecialType == SpecialType.System_String),
+                IObjectCreationOperation or IAwaitOperation or IEventReferenceOperation or IFlowCaptureOperation => false,
+                ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation => false,
+                _ => true,
+            };
+
+        private static IOperation Declared(IOperation operation) =>
+            operation is IDeclarationExpressionOperation declaration ? declaration.Expression : operation;
+
+        private FactState Walk(FactState state, IOperation operation, bool havoc)
+        {
+            if (state.IsBottom || operation.Kind is OperationKind.AnonymousFunction or OperationKind.LocalFunction or OperationKind.FlowAnonymousFunction)
+            {
+                return state;
+            }
+
+            FactState current = state;
+            foreach (IOperation child in operation.ChildOperations)
+            {
+                current = Walk(current, child, havoc);
+            }
+
+            return Effect(current, operation, havoc);
+        }
+
+        private FactState Effect(FactState state, IOperation operation, bool havoc)
+        {
+            switch (operation)
+            {
+                case ISimpleAssignmentOperation assignment:
+                    return assignment.IsRef ? KillTarget(state, assignment.Target) : Assign(state, assignment.Target, assignment.Value, havoc);
+                case ICompoundAssignmentOperation compound:
+                    return CompoundAssign(state, compound, havoc);
+                case IIncrementOrDecrementOperation increment:
+                    return Increment(state, increment, havoc);
+                case IDeconstructionAssignmentOperation deconstruction:
+                    return KillTargets(state, deconstruction.Target);
+                case IVariableDeclaratorOperation declarator:
+                    return Declare(state, declarator, havoc);
+                case IInvocationOperation invocation:
+                    return AfterCall(state, operation, invocation.Arguments);
+                case IObjectCreationOperation creation:
+                    return AfterCall(state, operation, creation.Arguments);
+                case IFlowCaptureOperation capture:
+                    return Capture(state, capture, havoc);
+                default:
+                    return FactCalls.IsKillingCall(operation) ? KillNonLocals(state) : state;
+            }
+        }
+
+        private FactState Assign(FactState state, IOperation target, IOperation value, bool havoc)
+        {
+            TrackedValue? key = _context.TryGetKey(target);
+            if (key is null)
+            {
+                return KillUntracked(state, target);
+            }
+
+            return Store(state, key, value, havoc);
+        }
+
+        private FactState Store(FactState state, TrackedValue key, IOperation value, bool havoc)
+        {
+            if (havoc || HasLocalSideEffects(value))
+            {
+                return Write(state, key, _context.DefaultFor(key), definition: null);
+            }
+
+            ValueFact fact = _evaluator.Evaluate(state, value);
+            FactState written = Write(state, key, fact, DefinitionFor(key, value));
+            return written.IsBottom ? written : CopyConstraints(written, key, value);
+        }
+
+        private FactState CopyConstraints(FactState state, TrackedValue key, IOperation value)
+        {
+            FactTarget? source = _context.TryGetTarget(value, FactFamily.Integer);
+            bool applies = source is { IsLength: false }
+                && FactTypes.FamilyOf(key.Type) == FactFamily.Integer
+                && !source.Key.Equals(key);
+            return applies && source is not null
+                ? state.WithConstraint(key, source.Key, 0).WithConstraint(source.Key, key, 0)
+                : state;
+        }
+
+        private FactDefinition? DefinitionFor(TrackedValue key, IOperation value)
+        {
+            if (FactTypes.FamilyOf(key.Type) == FactFamily.Other || value.ConstantValue.HasValue || !value.DescendantsAndSelf().All(IsStableNode))
+            {
+                return null;
+            }
+
+            ImmutableArray<TrackedValue> reads = _context.ReadsOf(value);
+            bool selfReference = reads.Any(read => read.Equals(key) || read.DependsOn(key));
+            return reads.IsEmpty || selfReference ? null : new FactDefinition(value, reads);
+        }
+
+        private static FactState Write(FactState state, TrackedValue key, ValueFact fact, FactDefinition? definition)
+        {
+            return KillElementsOfSameArray(state, key).Assign(key, fact, definition);
+        }
+
+        private FactState CompoundAssign(FactState state, ICompoundAssignmentOperation compound, bool havoc)
+        {
+            TrackedValue? key = _context.TryGetKey(compound.Target);
+            if (key is null)
+            {
+                return KillUntracked(state, compound.Target);
+            }
+
+            bool plain = compound.OperatorMethod is null
+                && (!compound.InConversion.Exists || compound.InConversion.IsIdentity)
+                && (!compound.OutConversion.Exists || compound.OutConversion.IsIdentity);
+            if (havoc || !plain || HasLocalSideEffects(compound.Value))
+            {
+                return Write(state, key, _context.DefaultFor(key), definition: null);
+            }
+
+            ValueFact right = _evaluator.Evaluate(state, compound.Value);
+            ValueFact result = FactArithmetic.Binary(compound.OperatorKind, state.Get(key), right, compound.Target.Type, compound.IsChecked);
+            return Write(state, key, result, definition: null);
+        }
+
+        private FactState Increment(FactState state, IIncrementOrDecrementOperation increment, bool havoc)
+        {
+            TrackedValue? key = _context.TryGetKey(increment.Target);
+            if (key is null)
+            {
+                return KillUntracked(state, increment.Target);
+            }
+
+            if (havoc || increment.OperatorMethod is not null)
+            {
+                return Write(state, key, _context.DefaultFor(key), definition: null);
+            }
+
+            ValueFact one = FactTypes.TopOf(increment.Target.Type).WithRange(Interval.Point(1)).WithFloats(FloatClass.Positive);
+            BinaryOperatorKind kind = increment.Kind == OperationKind.Increment ? BinaryOperatorKind.Add : BinaryOperatorKind.Subtract;
+            ValueFact result = FactArithmetic.Binary(kind, state.Get(key), one, increment.Target.Type, increment.IsChecked);
+            return Write(state, key, result, definition: null);
+        }
+
+        private FactState Declare(FactState state, IVariableDeclaratorOperation declarator, bool havoc)
+        {
+            TrackedValue? key = _context.KeyOfLocal(declarator.Symbol);
+            if (key is null)
+            {
+                return state;
+            }
+
+            return declarator.Initializer is { } initializer
+                ? Store(state, key, initializer.Value, havoc)
+                : Write(state, key, _context.DefaultFor(key), definition: null);
+        }
+
+        private FactState Capture(FactState state, IFlowCaptureOperation capture, bool havoc)
+        {
+            TrackedValue key = TrackedValue.ForCapture(capture.Id, capture.Value.Type);
+            if (havoc || HasLocalSideEffects(capture.Value))
+            {
+                return state.Assign(key, _context.DefaultFor(key), definition: null);
+            }
+
+            FactState assigned = state.Assign(key, _evaluator.Evaluate(state, capture.Value), definition: null);
+            TrackedValue? source = _context.TryGetKey(FactContext.Unwrap(capture.Value));
+            bool sameFamily = source is not null && FactTypes.FamilyOf(source.Type) == FactTypes.FamilyOf(key.Type);
+            return sameFamily && source is not null && source.Kind != TrackedKind.Capture ? assigned.WithAlias(capture.Id, source) : assigned;
+        }
+
+        private FactState AfterCall(FactState state, IOperation call, ImmutableArray<IArgumentOperation> arguments)
+        {
+            FactState current = state;
+            foreach (IArgumentOperation argument in arguments)
+            {
+                if (argument.Parameter is { RefKind: RefKind.Ref or RefKind.Out })
+                {
+                    current = KillTarget(current, Declared(argument.Value));
+                }
+            }
+
+            return FactCalls.IsKillingCall(call) ? KillNonLocals(current) : current;
+        }
+
+        private FactState KillTargets(FactState state, IOperation target)
+        {
+            if (target is ITupleOperation tuple)
+            {
+                FactState current = state;
+                foreach (IOperation element in tuple.Elements)
+                {
+                    current = KillTargets(current, element);
+                }
+
+                return current;
+            }
+
+            return KillTarget(state, Declared(target));
+        }
+
+        private FactState KillTarget(FactState state, IOperation target)
+        {
+            TrackedValue? key = _context.TryGetKey(target);
+            if (key is null)
+            {
+                return KillUntracked(state, target);
+            }
+
+            return KillElementsOfSameArray(state, key).Kill(key);
+        }
+
+        // A write to an element of a tracked array forgets every element of that array. A write the engine cannot
+        // place (the array is not a tracked local or parameter) forgets every element.
+        private static FactState KillElementsOfSameArray(FactState state, TrackedValue key) =>
+            key.Kind == TrackedKind.Element && key.Array is { } array
+                ? state.KillWhere(k => k.Kind == TrackedKind.Element && array.Equals(k.Array))
+                : state;
+
+        private static FactState KillUntracked(FactState state, IOperation target)
+        {
+            switch (FactContext.Unwrap(target))
+            {
+                case IArrayElementReferenceOperation:
+                    return state.KillWhere(static k => k.Kind == TrackedKind.Element);
+                case IFieldReferenceOperation field:
+                    return state.KillWhere(k => k.Kind == TrackedKind.Field && SymbolEqualityComparer.Default.Equals(k.Symbol, field.Field));
+                default:
+                    return state;
+            }
+        }
+
+        private static FactState KillNonLocals(FactState state) =>
+            state
+                .KillWhere(static k => k.IsNonLocal)
+                .MapFacts(static (key, fact) => key.Type is IArrayTypeSymbol || key.Type?.SpecialType == SpecialType.System_String ? fact : fact.WithLength(Interval.Top));
+    }
+}

@@ -1,0 +1,244 @@
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.FlowAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace UnnecessaryGuardGuard.Facts.Engine
+{
+    /// <summary>
+    /// What the engine knows about the method it analyses: its symbol, whether the project is packable, the outside
+    /// facts, the symbols it never tracks, and the keys it has met.
+    /// </summary>
+    internal sealed class FactContext
+    {
+        private readonly HashSet<ISymbol> _untracked;
+        private readonly Dictionary<TrackedValue, int> _ids = new();
+        private readonly List<TrackedValue> _keys = new();
+
+        /// <summary>Builds the context of one method body.</summary>
+        public FactContext(IMethodSymbol method, bool isPackable, ISymbolFacts symbolFacts, HashSet<ISymbol> untracked)
+        {
+            Method = method;
+            IsPackable = isPackable;
+            SymbolFacts = symbolFacts;
+            _untracked = untracked;
+        }
+
+        /// <summary>The method (or local function or lambda) whose body is analysed.</summary>
+        public IMethodSymbol Method { get; }
+
+        /// <summary>True when the project is a packable library.</summary>
+        public bool IsPackable { get; }
+
+        /// <summary>The facts that come from outside the method.</summary>
+        public ISymbolFacts SymbolFacts { get; }
+
+        /// <summary>Every key the engine has met so far.</summary>
+        public IReadOnlyList<TrackedValue> KnownKeys => _keys;
+
+        /// <summary>The number of a key in the difference constraints; 0 is reserved for the zero variable.</summary>
+        public int IdOf(TrackedValue key)
+        {
+            if (!_ids.TryGetValue(key, out int id))
+            {
+                id = _ids.Count + 1;
+                _ids.Add(key, id);
+                _keys.Add(key);
+            }
+
+            return id;
+        }
+
+        /// <summary>
+        /// What is known about a key when nothing else is: the declaration of a non-null reference, the type's range,
+        /// and what the outside facts say. A parameter of a public or protected member of a packable library may be null.
+        /// </summary>
+        public ValueFact DefaultFor(TrackedValue key)
+        {
+            ValueFact declared = FactTypes.TopOf(key.Type);
+            switch (key.Kind)
+            {
+                case TrackedKind.Parameter when key.Symbol is IParameterSymbol parameter:
+                    if (IsPackable && IsExternallyVisible(Method) && !parameter.Type.IsValueType)
+                    {
+                        declared = declared.WithNullness(NullState.Either);
+                    }
+
+                    return declared.Meet(SymbolFacts.FactOf(parameter));
+                case TrackedKind.Field when key.Symbol is IFieldSymbol field:
+                    return declared.Meet(SymbolFacts.FactOf(field));
+                case TrackedKind.Element:
+                case TrackedKind.Capture:
+                    return FactTypes.TopOfExpression(key.Type);
+                default:
+                    return declared;
+            }
+        }
+
+        /// <summary>
+        /// A value assigned to a declaration that is not nullable and about which nothing is known is not null: UGG
+        /// itself checks every write into a non-null declaration (spec section 7).
+        /// </summary>
+        public ValueFact Normalize(TrackedValue key, ValueFact fact)
+        {
+            bool declaredNotNull = key.Kind is TrackedKind.Local or TrackedKind.Parameter or TrackedKind.Field
+                && DefaultFor(key).Nullness == NullState.NotNull;
+            return declaredNotNull && fact.Nullness == NullState.Either ? fact.WithNullness(NullState.NotNull) : fact;
+        }
+
+        /// <summary>The key of the value an operation reads, or null when the engine does not track it.</summary>
+        public TrackedValue? TryGetKey(IOperation? operation)
+        {
+            switch (operation)
+            {
+                case ILocalReferenceOperation { Local: { } local }:
+                    return KeyOfLocal(local);
+                case IParameterReferenceOperation { Parameter: { } parameter }:
+                    return IsTrackedParameter(parameter) ? TrackedValue.ForParameter(parameter) : null;
+                case IFieldReferenceOperation field:
+                    return IsTrackedField(field) ? TrackedValue.ForField(field.Field) : null;
+                case IArrayElementReferenceOperation element:
+                    return TryGetElementKey(element);
+                case IFlowCaptureReferenceOperation capture:
+                    return TrackedValue.ForCapture(capture.Id, capture.Type);
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>The key of a local, or null when the engine does not track it.</summary>
+        public TrackedValue? KeyOfLocal(ILocalSymbol local) => IsTrackedLocal(local) ? TrackedValue.ForLocal(local) : null;
+
+        /// <summary>The operation without conversions that keep the value: identity, reference, nullable and widening.</summary>
+        public static IOperation Unwrap(IOperation operation)
+        {
+            IOperation current = operation;
+            while (current is IConversionOperation { IsTryCast: false } conversion && PreservesValue(conversion))
+            {
+                current = conversion.Operand;
+            }
+
+            return current;
+        }
+
+        /// <summary>
+        /// What a comparison or a predicate narrows: a tracked value, or the length of a tracked array, string or
+        /// collection (<c>x.Length</c>, <c>x.Count</c>), when the value belongs to the given family.
+        /// </summary>
+        public FactTarget? TryGetTarget(IOperation operation, FactFamily family)
+        {
+            IOperation core = Unwrap(operation);
+            if (family == FactFamily.Integer
+                && core is IPropertyReferenceOperation { Instance: { } instance, Property: { Name: "Length" or "Count" } property }
+                && FactTypes.IsInSystemNamespace(property)
+                && TryGetKey(Unwrap(instance)) is { } owner)
+            {
+                return new FactTarget(owner, isLength: true);
+            }
+
+            TrackedValue? key = TryGetKey(core);
+            bool fits = key is not null && (family == FactFamily.Other || FactTypes.FamilyOf(key.Type) == family);
+            return fits && key is not null ? new FactTarget(key, isLength: false) : null;
+        }
+
+        /// <summary>The tracked values an expression reads, with the arrays and indexes of the elements it reads.</summary>
+        public ImmutableArray<TrackedValue> ReadsOf(IOperation expression)
+        {
+            ImmutableArray<TrackedValue>.Builder reads = ImmutableArray.CreateBuilder<TrackedValue>();
+            foreach (IOperation node in expression.DescendantsAndSelf())
+            {
+                TrackedValue? key = TryGetKey(node);
+                if (key is null)
+                {
+                    continue;
+                }
+
+                reads.Add(key);
+                if (key.Array is not null && key.Index is not null)
+                {
+                    reads.Add(key.Array);
+                    reads.Add(key.Index);
+                }
+            }
+
+            return reads.ToImmutable();
+        }
+
+        private static bool PreservesValue(IConversionOperation conversion)
+        {
+            CommonConversion c = conversion.Conversion;
+            if (c.IsUserDefined || conversion.OperatorMethod is not null)
+            {
+                return false;
+            }
+
+            return c.IsIdentity || c.IsReference || c.IsNullable || (c.IsNumeric && c.IsImplicit);
+        }
+
+        private static bool IsExternallyVisible(IMethodSymbol method)
+        {
+            if (method.MethodKind is MethodKind.LocalFunction or MethodKind.AnonymousFunction)
+            {
+                return false;
+            }
+
+            ISymbol? current = method;
+            while (current is not null and not INamespaceSymbol)
+            {
+                bool visible = current.DeclaredAccessibility is Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal
+                    || (current is IMethodSymbol { ExplicitInterfaceImplementations.IsEmpty: false });
+                if (!visible)
+                {
+                    return false;
+                }
+
+                current = current.ContainingType;
+            }
+
+            return true;
+        }
+
+        private bool IsTrackedLocal(ILocalSymbol local) =>
+            !local.IsConst
+            && local.RefKind == RefKind.None
+            && !_untracked.Contains(local)
+            && SymbolEqualityComparer.Default.Equals(local.ContainingSymbol, Method);
+
+        private bool IsTrackedParameter(IParameterSymbol parameter) =>
+            parameter.RefKind == RefKind.None
+            && !_untracked.Contains(parameter)
+            && SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Method);
+
+        private bool IsTrackedField(IFieldReferenceOperation reference)
+        {
+            IFieldSymbol field = reference.Field;
+            if (field.IsConst || field.IsVolatile || _untracked.Contains(field))
+            {
+                return false;
+            }
+
+            return field.IsStatic
+                ? reference.Instance is null
+                : reference.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
+        }
+
+        private TrackedValue? TryGetElementKey(IArrayElementReferenceOperation element)
+        {
+            if (element.Indices.Length != 1)
+            {
+                return null;
+            }
+
+            TrackedValue? array = TryGetKey(Unwrap(element.ArrayReference));
+            TrackedValue? index = TryGetKey(Unwrap(element.Indices[0]));
+            bool simple = array is { Kind: TrackedKind.Local or TrackedKind.Parameter } && index is { Kind: TrackedKind.Local or TrackedKind.Parameter };
+            if (!simple || array is null || index is null || FactTypes.FamilyOf(index.Type) != FactFamily.Integer)
+            {
+                return null;
+            }
+
+            return TrackedValue.ForElement(array, index, element.Type);
+        }
+    }
+}
