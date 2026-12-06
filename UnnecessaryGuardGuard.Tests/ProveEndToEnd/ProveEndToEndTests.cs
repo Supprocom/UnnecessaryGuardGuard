@@ -12,6 +12,7 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
     /// test fails without it), one is redundant (its test passes without it). Run alone with --filter-trait "Lane=ProveEndToEnd"; the fast suite leaves it out with --filter-not-trait.
     /// </summary>
     [Trait("Lane", "ProveEndToEnd")]
+    [Trait("Slow", "true")]
     public sealed class ProveEndToEndTests
     {
         public ProveEndToEndTests() => MsBuildRegistration.EnsureRegistered();
