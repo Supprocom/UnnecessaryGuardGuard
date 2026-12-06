@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -17,27 +18,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// <summary>The source text of a node on one line.</summary>
         public static string Normalize(SyntaxNode node)
         {
-            string text = node.ToString();
-            var builder = new StringBuilder(text.Length);
-            bool space = false;
-            foreach (char c in text)
-            {
-                if (char.IsWhiteSpace(c))
-                {
-                    space = builder.Length > 0;
-                    continue;
-                }
-
-                if (space)
-                {
-                    builder.Append(' ');
-                    space = false;
-                }
-
-                builder.Append(c);
-            }
-
-            return builder.ToString();
+            return string.Join(" ", node.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         }
 
         /// <summary>The text of the negation of a part written as <paramref name="written"/>.</summary>
@@ -82,13 +63,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             var seen = new HashSet<TrackedValue>();
             foreach (FirePart part in parts)
             {
-                foreach (TrackedValue key in context.ReadsOf(part.Source))
+                foreach (TrackedValue key in context.ReadsOf(part.Source).Where(key => key.Kind != TrackedKind.Capture && seen.Add(key)))
                 {
-                    if (key.Kind == TrackedKind.Capture || !seen.Add(key))
-                    {
-                        continue;
-                    }
-
                     string brief = Brief(key.Type, state.Get(key));
                     if (brief.Length > 0)
                     {
@@ -97,6 +73,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
+            // UGG override: UGG7001
+            // Why: the proof text shows a fixed number of clauses: a display format.
             return clauses.Count == 0
                 ? "the facts at this point leave it no way to be true"
                 : string.Join("; ", clauses.Take(MostValuesShown + 1));

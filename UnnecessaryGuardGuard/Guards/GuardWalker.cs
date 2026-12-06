@@ -8,6 +8,7 @@ using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Text;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -170,37 +171,25 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool ReferencesAny(IOperation operation, LoopContext loop) =>
             operation.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(reference => loop.Declares(reference.Local));
 
-        private static bool ReadsLoopElement(IOperation condition, ImmutableArray<LoopContext> loops)
+        private static bool ReadsLoopElement(IOperation condition, ImmutableArray<LoopContext> loops) =>
+            condition.DescendantsAndSelf().Any(operation => loops.Any(loop => ReadsElementOf(operation, loop)));
+
+        private static bool ReadsElementOf(IOperation operation, LoopContext loop)
         {
-            foreach (var operation in condition.DescendantsAndSelf())
+            if (loop.IsForEach)
             {
-                foreach (var loop in loops)
-                {
-                    if (loop.IsForEach)
-                    {
-                        if (operation is ILocalReferenceOperation reference && loop.Declares(reference.Local))
-                        {
-                            return true;
-                        }
-                    }
-                    else if (operation is IArrayElementReferenceOperation element)
-                    {
-                        if (element.Indices.Any(index => ReferencesAny(index, loop)))
-                        {
-                            return true;
-                        }
-                    }
-                    else if (operation is IPropertyReferenceOperation { Property.IsIndexer: true } indexer
-                        && indexer.Arguments.Any(argument => ReferencesAny(argument.Value, loop)))
-                    {
-                        return true;
-                    }
-                }
+                return operation is ILocalReferenceOperation reference && loop.Declares(reference.Local);
             }
 
-            return false;
+            return operation switch
+            {
+                IArrayElementReferenceOperation element => element.Indices.Any(index => ReferencesAny(index, loop)),
+                IPropertyReferenceOperation { Property.IsIndexer: true } indexer => indexer.Arguments.Any(argument => ReferencesAny(argument.Value, loop)),
+                _ => false,
+            };
         }
 
+        [GuardBoundary]
         private static bool SameValue(object? first, object? second)
         {
             if (Equals(first, second))
@@ -213,6 +202,7 @@ namespace UnnecessaryGuardGuard.Guards
                     .Equals(Convert.ToDouble(second, System.Globalization.CultureInfo.InvariantCulture));
         }
 
+        [GuardBoundary]
         private static bool IsNumberValue(object? value) =>
             value is sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal;
 
@@ -318,9 +308,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return new ExitInfo(GuardKind.Skip, exceptionType: null);
             }
 
-            var returnsFalse = _returnType?.SpecialType == SpecialType.System_Boolean
-                && value.ConstantValue.HasValue
-                && value.ConstantValue.Value is false;
+            var returnsFalse = _returnType?.SpecialType == SpecialType.System_Boolean && ConstantReads.IsFalse(value);
             var returnsNothing = IsNullableType(_returnType) && (ValidityTests.IsNullConstant(value) || value is IDefaultValueOperation);
             return new ExitInfo(returnsFalse || returnsNothing ? GuardKind.Reject : GuardKind.Replace, exceptionType: null);
         }

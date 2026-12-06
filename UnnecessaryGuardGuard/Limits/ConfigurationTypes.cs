@@ -76,13 +76,8 @@ namespace UnnecessaryGuardGuard.Limits
                 changed = false;
                 foreach (var call in calls)
                 {
-                    for (var i = 0; i < call.TypeArguments.Length; i++)
+                    foreach (var i in Enumerable.Range(0, call.TypeArguments.Length).Where(i => loaderParameters.Contains((call.Definition, i))))
                     {
-                        if (!loaderParameters.Contains((call.Definition, i)))
-                        {
-                            continue;
-                        }
-
                         if (call.TypeArguments[i] is ITypeParameterSymbol { ContainingSymbol: IMethodSymbol outer } passed)
                         {
                             changed |= loaderParameters.Add((outer.OriginalDefinition, passed.Ordinal));

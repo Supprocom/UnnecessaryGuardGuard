@@ -73,8 +73,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case TrackedKind.Element:
                 case TrackedKind.Capture:
                     return FactTypes.TopOfExpression(key.Type);
-                default:
+                case TrackedKind.Local:
                     return declared;
+                default:
+                    throw new System.Diagnostics.UnreachableException("A TrackedKind member has no branch here.");
             }
         }
 

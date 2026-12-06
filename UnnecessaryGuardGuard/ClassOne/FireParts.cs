@@ -8,6 +8,7 @@ using UnnecessaryGuardGuard.Facts;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Facts.Engine;
 using UnnecessaryGuardGuard.Guards;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.ClassOne
 {
@@ -248,7 +249,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 if (attribute.AttributeClass is { } type
                     && string.Equals(type.ToDisplayString(), "System.Diagnostics.CodeAnalysis.DoesNotReturnIfAttribute", StringComparison.Ordinal)
                     && attribute.ConstructorArguments.Length == 1
-                    && attribute.ConstructorArguments[0].Value is bool value)
+                    && ConstantReads.BoolOf(attribute.ConstructorArguments[0]) is { } value)
                 {
                     return value;
                 }
@@ -290,6 +291,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return;
             }
 
+            // UGG override: UGG7001
+            // Why: Math.Clamp takes exactly three arguments: a fixed shape of the call.
             if (IsName(method, "Clamp") && arguments.Length == 3)
             {
                 IOperation value = arguments[0].Value;
@@ -299,6 +302,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             bool isMin = IsName(method, "Min");
+            // UGG override: UGG7001
+            // Why: Math.Min and Math.Max take exactly two arguments: a fixed shape of the call.
             if (!(isMin || IsName(method, "Max")) || arguments.Length != 2)
             {
                 return;

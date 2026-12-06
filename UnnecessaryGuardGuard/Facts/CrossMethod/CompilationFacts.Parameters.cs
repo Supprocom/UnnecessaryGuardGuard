@@ -133,18 +133,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private static bool IsInterfaceImplementation(IMethodSymbol method)
         {
             var owner = method.ContainingType;
-            foreach (var contract in owner.AllInterfaces)
-            {
-                foreach (var member in contract.GetMembers().OfType<IMethodSymbol>())
-                {
-                    if (SymbolEqualityComparer.Default.Equals(owner.FindImplementationForInterfaceMember(member), method))
-                    {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
+            return owner.AllInterfaces
+                .SelectMany(contract => contract.GetMembers().OfType<IMethodSymbol>())
+                .Any(member => SymbolEqualityComparer.Default.Equals(owner.FindImplementationForInterfaceMember(member), method));
         }
     }
 }

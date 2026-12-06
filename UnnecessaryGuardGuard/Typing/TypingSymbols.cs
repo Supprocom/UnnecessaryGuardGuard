@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
+using System.Linq;
 
 namespace UnnecessaryGuardGuard.Typing
 {
@@ -73,20 +74,8 @@ namespace UnnecessaryGuardGuard.Typing
 
             return _dynamicProviders.GetOrAdd(type, candidate =>
             {
-                if (SymbolEqualityComparer.Default.Equals(candidate, _dynamicMetaObjectProvider))
-                {
-                    return true;
-                }
-
-                foreach (var implemented in candidate.AllInterfaces)
-                {
-                    if (SymbolEqualityComparer.Default.Equals(implemented, _dynamicMetaObjectProvider))
-                    {
-                        return true;
-                    }
-                }
-
-                return false;
+                return SymbolEqualityComparer.Default.Equals(candidate, _dynamicMetaObjectProvider)
+                    || candidate.AllInterfaces.Any(implemented => SymbolEqualityComparer.Default.Equals(implemented, _dynamicMetaObjectProvider));
             });
         }
 
@@ -197,15 +186,7 @@ namespace UnnecessaryGuardGuard.Typing
             }
 
             // Read(byte[], int, int) and Read(Span<byte>) read bytes; Read() reads a character.
-            foreach (var parameter in method.Parameters)
-            {
-                if (IsByteSequence(parameter.Type))
-                {
-                    return false;
-                }
-            }
-
-            return true;
+            return !method.Parameters.Any(parameter => IsByteSequence(parameter.Type));
         }
 
         private static bool IsByteSequence(ITypeSymbol type) =>

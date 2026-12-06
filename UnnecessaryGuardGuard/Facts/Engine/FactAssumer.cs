@@ -56,8 +56,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case FactFamily.Float:
                     FloatClass allowed = FactRelations.NarrowFloat(_evaluator.Evaluate(state, operand).Floats, kind, other.Floats, truth);
                     return Refine(NarrowFloats(state, operand, allowed));
-                default:
+                case FactFamily.Other:
                     return state;
+                default:
+                    throw new System.Diagnostics.UnreachableException("A FactFamily member has no branch here.");
             }
         }
 
@@ -159,8 +161,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return AssumeInteger(state, left, truth ? kind : FactRelations.Negate(kind), right, lifted);
                 case FactFamily.Float:
                     return AssumeFloat(state, left, kind, right, truth);
-                default:
+                case FactFamily.Other:
                     return state;
+                default:
+                    throw new System.Diagnostics.UnreachableException("A FactFamily member has no branch here.");
             }
         }
 
@@ -391,6 +395,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return null;
                 }
 
+                // UGG override: UGG3002
+                // Drop: a constant argument gets no key; its value is kept in the constants list instead
+                // Trace: PredicateKey compares the constants list of both keys, so nothing is lost
                 if (argument.Value.ConstantValue.HasValue)
                 {
                     keys.Add(null);

@@ -206,11 +206,6 @@ namespace UnnecessaryGuardGuard.Facts
 
         private static double Step(double value, bool up)
         {
-            if (double.IsNaN(value) || (up && double.IsPositiveInfinity(value)) || (!up && double.IsNegativeInfinity(value)))
-            {
-                return value;
-            }
-
             if (value == 0)
             {
                 return up ? double.Epsilon : -double.Epsilon;
@@ -223,7 +218,7 @@ namespace UnnecessaryGuardGuard.Facts
 
         private static double Step(float value, bool up)
         {
-            if (float.IsNaN(value) || (up && float.IsPositiveInfinity(value)) || (!up && float.IsNegativeInfinity(value)))
+            if ((up && float.IsPositiveInfinity(value)) || (!up && float.IsNegativeInfinity(value)))
             {
                 return value;
             }
@@ -233,10 +228,16 @@ namespace UnnecessaryGuardGuard.Facts
                 return up ? float.Epsilon : -float.Epsilon;
             }
 
-            var bits = BitConverter.ToInt32(BitConverter.GetBytes(value), 0);
+            var bits = SingleBits(value);
             bits += (value > 0) == up ? 1 : -1;
-            return BitConverter.ToSingle(BitConverter.GetBytes(bits), 0);
+            return BitsSingle(bits);
         }
+
+        [GuardBoundary]
+        private static int SingleBits(float value) => BitConverter.ToInt32(BitConverter.GetBytes(value), 0);
+
+        [GuardBoundary]
+        private static float BitsSingle(int bits) => BitConverter.ToSingle(BitConverter.GetBytes(bits), 0);
 
         // Error-free transformations: the operation was exact when its rounding error is zero.
         private static bool ExactSum(double a, double b)

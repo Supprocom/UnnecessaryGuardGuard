@@ -71,6 +71,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static ValueFact NotNullOf(ITypeSymbol? type) => FactTypes.TopOfExpression(type).WithNullness(NullState.NotNull);
 
         /// <summary>The fact of a constant of the given type.</summary>
+        [GuardBoundary]
         internal static ValueFact FromConstant(ITypeSymbol? type, object? value)
         {
             ValueFact typed = FactTypes.TopOfExpression(type);
@@ -241,8 +242,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return typed.WithFloats(FloatMath(state, invocation)).WithFloatRange(FloatRangeMath(state, invocation));
                 case FactFamily.Integer:
                     return typed.WithRange(IntegerMath(state, invocation));
-                default:
+                case FactFamily.Other:
                     return typed;
+                default:
+                    throw new System.Diagnostics.UnreachableException("A FactFamily member has no branch here.");
             }
         }
 

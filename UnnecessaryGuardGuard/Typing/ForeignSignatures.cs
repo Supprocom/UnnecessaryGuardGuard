@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using System.Linq;
 
 namespace UnnecessaryGuardGuard.Typing
 {
@@ -56,12 +57,9 @@ namespace UnnecessaryGuardGuard.Typing
 
         private bool IsFixedByInterface(IMethodSymbol method, int ordinal)
         {
-            foreach (var explicitImplementation in method.ExplicitInterfaceImplementations)
+            if (method.ExplicitInterfaceImplementations.Any(explicitImplementation => IsForeign(explicitImplementation.ContainingAssembly) && FixesParameter(explicitImplementation, ordinal)))
             {
-                if (IsForeign(explicitImplementation.ContainingAssembly) && FixesParameter(explicitImplementation, ordinal))
-                {
-                    return true;
-                }
+                return true;
             }
 
             var type = method.ContainingType;
@@ -70,25 +68,11 @@ namespace UnnecessaryGuardGuard.Typing
                 return false;
             }
 
-            foreach (var contract in type.AllInterfaces)
-            {
-                if (!IsForeign(contract.ContainingAssembly))
-                {
-                    continue;
-                }
-
-                foreach (var member in contract.GetMembers())
-                {
-                    if (member is IMethodSymbol contractMethod
-                        && FixesParameter(contractMethod, ordinal)
-                        && SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(contractMethod), method))
-                    {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
+            return type.AllInterfaces
+                .Where(contract => IsForeign(contract.ContainingAssembly))
+                .SelectMany(contract => contract.GetMembers().OfType<IMethodSymbol>())
+                .Any(contractMethod => FixesParameter(contractMethod, ordinal)
+                    && SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(contractMethod), method));
         }
 
         private bool IsFixedByDelegate(IOperation reference, IMethodSymbol lambda, int ordinal)

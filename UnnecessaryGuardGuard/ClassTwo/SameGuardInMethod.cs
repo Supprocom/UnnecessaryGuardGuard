@@ -60,12 +60,19 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             var places = guards.Select(guard => flow.BlockOf(GuardBlock.ConditionSpan(guard))).ToList();
-            if (places.Any(place => place is null))
+            var stops = new HashSet<int>();
+            foreach (var place in places)
             {
-                return;
+                if (place is not { } block)
+                {
+                    return;
+                }
+
+                stops.Add(block);
             }
 
-            var stops = new HashSet<int>(places.Select(place => place!.Value));
+            // UGG override: UGG7001
+            // Why: two guards are the least that can repeat: the meaning of "same guard again".
             if (stops.Count < 2 || flow.NearestCommonDominator(stops.ToList()) is not { } dominator || stops.Contains(dominator)
                 || flow.CanFinishAvoiding(dominator, stops))
             {
