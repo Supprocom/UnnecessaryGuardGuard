@@ -1,0 +1,17 @@
+bin/
+obj/
+TestResults/
+*.user
+*.suo
+.vs/
+.idea/
+*.binlog
+*.sarif
+*.nupkg
+*.snupkg
+# Agent files and documentation are kept outside this repository.
+CLAUDE.md
+AGENTS.md
+.claude/
+.codex/
+.agents/

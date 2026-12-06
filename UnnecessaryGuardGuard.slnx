@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="UnnecessaryGuardGuard/UnnecessaryGuardGuard.csproj" />
+  <Project Path="UnnecessaryGuardGuard.Cli/UnnecessaryGuardGuard.Cli.csproj" />
+  <Project Path="UnnecessaryGuardGuard.Tests/UnnecessaryGuardGuard.Tests.csproj" />
+</Solution>

@@ -1,0 +1,3 @@
+T:System.Runtime.Serialization.Formatters.Binary.BinaryFormatter;Insecure and obsolete
+P:System.DateTime.Now;Use DateTime.UtcNow
+T:System.Random;Tests and tools must be deterministic; use a seeded generator passed in explicitly

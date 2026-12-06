@@ -1,0 +1,13 @@
+<Project>
+  <!-- Inputs the analyzer reads; see Analysis/BuildProperties.cs for the names. -->
+  <PropertyGroup>
+    <UnnecessaryGuardGuardTargets>0.1.0</UnnecessaryGuardGuardTargets>
+  </PropertyGroup>
+  <ItemGroup>
+    <CompilerVisibleProperty Include="UnnecessaryGuardGuardTargets" />
+    <CompilerVisibleProperty Include="IsPackable" />
+    <CompilerVisibleProperty Include="IsTestProject" />
+    <CompilerVisibleProperty Include="UnnecessaryGuardGuardProjectReferences" />
+    <CompilerVisibleItemMetadata Include="Compile" MetadataName="UnnecessaryGuardGuardSource" />
+  </ItemGroup>
+</Project>
