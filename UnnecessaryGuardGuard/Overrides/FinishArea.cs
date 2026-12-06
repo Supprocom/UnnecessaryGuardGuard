@@ -18,6 +18,9 @@ namespace UnnecessaryGuardGuard.Overrides
         /// <inheritdoc />
         public override void Register(CompilationStartAnalysisContext context, UggCompilationState state)
         {
+            // Everything happens in CompilationEnd, which UggAnalyzer calls in area order. RS1012 wants a start action
+            // to register something, so this is a deliberate no-op registration.
+            context.RegisterSymbolStartAction(_ => { }, SymbolKind.NamedType);
         }
 
         /// <inheritdoc />

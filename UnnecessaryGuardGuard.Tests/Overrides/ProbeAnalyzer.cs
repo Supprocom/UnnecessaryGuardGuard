@@ -9,7 +9,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Overrides;
 
-namespace UnnecessaryGuardGuard.Tests.Overrides
+namespace UnnecessaryGuardGuard.Tests.OverrideComments
 {
     /// <summary>
     /// Test-only analyzer. It wires the real override index, diagnostic sink and finishing area, and reports one chosen

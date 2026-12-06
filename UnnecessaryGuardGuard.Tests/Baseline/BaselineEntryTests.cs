@@ -33,8 +33,8 @@ namespace UnnecessaryGuardGuard.Tests.Baseline
         [Fact]
         public void TheHashIgnoresWhitespace()
         {
-            Assert.Equal(StableHash.OfCondition("x > 0 && y"), StableHash.OfCondition("x>0&&\n    y"));
-            Assert.NotEqual(StableHash.OfCondition("x > 0"), StableHash.OfCondition("x > 1"));
+            Assert.Equal(StableHash.OfCondition("x > 0 && y"), StableHash.OfCondition("x>0&&\n    y"), StringComparer.Ordinal);
+            Assert.NotEqual(StableHash.OfCondition("x > 0"), StableHash.OfCondition("x > 1"), StringComparer.Ordinal);
             Assert.Equal(16, StableHash.OfCondition("x").Length);
         }
     }

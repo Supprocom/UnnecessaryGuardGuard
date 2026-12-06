@@ -67,7 +67,7 @@ namespace UnnecessaryGuardGuard.Overrides
             return true;
         }
 
-        private static IEnumerable<string> RequiredLines(Diagnostic diagnostic)
+        private static string[] RequiredLines(Diagnostic diagnostic)
         {
             if (diagnostic.Properties.TryGetValue(DiagnosticProperties.RequiredLines, out var list) && list is not null)
             {
