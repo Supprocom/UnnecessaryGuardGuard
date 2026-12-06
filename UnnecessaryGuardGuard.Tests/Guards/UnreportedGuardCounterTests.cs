@@ -37,9 +37,39 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         }
 
         [Fact]
-        public void CoalesceAssignmentIsNotCounted()
+        public void CoalesceAssignmentIsCountedWithTheCoalesceDefaults()
         {
-            Assert.Equal(UnreportedGuards.None, Count("void A(ref string? s) { s ??= \"x\"; }"));
+            var counts = Count("void A(ref string? s) { s ??= \"x\"; } int B(int? n) => n ?? 0;");
+
+            Assert.Equal(2, counts.CoalesceDefaults);
+            Assert.Equal(2, counts.Replaces);
+        }
+
+        [Fact]
+        public void LazyInitializationIsCountedAsAReplace()
+        {
+            var counts = Count(
+                "string? _a; List<int>? _b; Node? _c;\n"
+                + "string A() { if (_a == null) _a = \"x\"; return _a; }\n"
+                + "List<int> B() { if (_b is null) { _b = new List<int>(); } return _b; }\n"
+                + "Node Third() { if (null == _c) { Console.Write(1); _c = new Node(); } return _c; }");
+
+            Assert.Equal(3, counts.LazyInits);
+            Assert.Equal(3, counts.Replaces);
+            Assert.Equal(0, counts.CoalesceDefaults);
+        }
+
+        [Fact]
+        public void AnIfThatIsNotALazyInitializationIsNotCounted()
+        {
+            var counts = Count(
+                "string? _a; string? _b;\n"
+                + "string A() { if (_a == null) _b = \"x\"; return _a ?? string.Empty; }\n"
+                + "string B() { if (_a == null) { _a = \"x\"; } else { _a = \"y\"; } return _a; }\n"
+                + "void D() { if (_a == null) throw new InvalidOperationException(); }");
+
+            Assert.Equal(0, counts.LazyInits);
+            Assert.Equal(1, counts.CoalesceDefaults);
         }
 
         [Fact]
@@ -89,10 +119,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Fact]
         public void CountsAddUp()
         {
-            var sum = new UnreportedGuards(1, 2, 3) + new UnreportedGuards(10, 20, 30);
+            var sum = new UnreportedGuards(1, 2, 3, 4) + new UnreportedGuards(10, 20, 30, 40);
 
-            Assert.Equal(new UnreportedGuards(11, 22, 33), sum);
-            Assert.Equal(66, sum.Total);
+            Assert.Equal(new UnreportedGuards(11, 22, 33, 44), sum);
+            Assert.Equal(110, sum.Total);
+            Assert.Equal(55, sum.Replaces);
+            Assert.Equal(55, sum.Skips);
         }
     }
 }

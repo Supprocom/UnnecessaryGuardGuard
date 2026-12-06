@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.FlowAnalysis;
@@ -84,7 +85,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case char character:
                     return Integer(typed, character);
                 case float or double:
-                    return typed.WithNullness(NullState.NotNull).WithFloats(FloatClass.Of(System.Convert.ToDouble(value, CultureInfo.InvariantCulture)));
+                    var number = System.Convert.ToDouble(value, CultureInfo.InvariantCulture);
+                    return typed.WithNullness(NullState.NotNull).WithFloats(FloatClass.Of(number)).WithFloatRange(FloatInterval.Point(number));
                 case sbyte or byte or short or ushort or int or uint or long:
                     return Integer(typed, System.Convert.ToInt64(value, CultureInfo.InvariantCulture));
                 case ulong big:
@@ -208,7 +210,26 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return EvaluateMath(state, invocation);
             }
 
-            return FactTypes.TopOfExpression(invocation.Type).Meet(_context.SymbolFacts.FactOf(method));
+            ValueFact result = FactTypes.TopOfExpression(invocation.Type).Meet(_context.SymbolFacts.FactOf(method));
+            return FactTypes.FamilyOf(invocation.Type) == FactFamily.Float && PropagatesNonFiniteArgument(state, invocation)
+                ? result.WithFloats(result.Floats.Intersect(FloatClass.NonFinite))
+                : result;
+        }
+
+        // A call of a method whose parameter is marked PropagatesNonFinite, with a value for it that cannot be finite.
+        private bool PropagatesNonFiniteArgument(FactState state, IInvocationOperation invocation)
+        {
+            foreach (IArgumentOperation argument in invocation.Arguments)
+            {
+                if (argument.Parameter is { } parameter
+                    && _context.SymbolFacts.PropagatesNonFinite(parameter)
+                    && Evaluate(state, argument.Value).Floats.Intersect(FloatClass.Finite).IsEmpty)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private ValueFact EvaluateMath(FactState state, IInvocationOperation invocation)
@@ -217,12 +238,44 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             switch (FactTypes.FamilyOf(invocation.TargetMethod.ReturnType))
             {
                 case FactFamily.Float:
-                    return typed.WithFloats(FloatMath(state, invocation));
+                    return typed.WithFloats(FloatMath(state, invocation)).WithFloatRange(FloatRangeMath(state, invocation));
                 case FactFamily.Integer:
                     return typed.WithRange(IntegerMath(state, invocation));
                 default:
                     return typed;
             }
+        }
+
+        // The range of Abs, Min, Max and Sqrt; every other function gives the whole range of its classes.
+        private FloatInterval FloatRangeMath(FactState state, IInvocationOperation invocation)
+        {
+            ImmutableArray<IArgumentOperation> arguments = invocation.Arguments;
+            string name = invocation.TargetMethod.Name;
+            bool single = FactTypes.IsSingle(invocation.Type);
+            if (arguments.Length == 1 && FactTypes.FamilyOf(arguments[0].Value.Type) == FactFamily.Float)
+            {
+                FloatInterval a = Evaluate(state, arguments[0].Value).FloatRange;
+                return name switch
+                {
+                    "Abs" => FloatInterval.Abs(a),
+                    "Sqrt" => FloatInterval.Sqrt(a, single),
+                    _ => FloatInterval.Top,
+                };
+            }
+
+            if (arguments.Length == 2 && arguments.All(argument => FactTypes.FamilyOf(argument.Value.Type) == FactFamily.Float))
+            {
+                FloatInterval a = Evaluate(state, arguments[0].Value).FloatRange;
+                FloatInterval b = Evaluate(state, arguments[1].Value).FloatRange;
+                return name switch
+                {
+                    "Min" => FloatInterval.Min(a, b),
+                    "Max" => FloatInterval.Max(a, b),
+                    _ => FloatInterval.Top,
+                };
+            }
+
+            return FloatInterval.Top;
         }
 
         private FloatClass FloatMath(FactState state, IInvocationOperation invocation)

@@ -296,7 +296,7 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
         [Fact]
         public void TheBudgetAndTheDepthAreReleaseConstants()
         {
-            Assert.Equal(100000, UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.StepBudget);
+            Assert.Equal(20000, UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.StepBudget);
             Assert.Equal(8, UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.MaxDepth);
         }
 

@@ -95,11 +95,13 @@ namespace UnnecessaryGuardGuard.Cli
             }
 
             var findings = await ReadFindingsAsync(sarifFiles, cancellationToken).ConfigureAwait(false);
+            var dialHits = await ReadDialHitsAsync(sarifFiles, cancellationToken).ConfigureAwait(false);
             var log2 = await File.ReadAllTextAsync(logFile, cancellationToken).ConfigureAwait(false);
             var lines = ReportFormatter.Format(
                 findings,
                 BuildLogParser.AnalyzerTimes(log2, AnalyzerAssemblyName),
-                BuildLogParser.CoreCompileMilliseconds(log2));
+                BuildLogParser.CoreCompileMilliseconds(log2),
+                dialHits);
             foreach (var line in lines)
             {
                 await output.WriteLineAsync(line).ConfigureAwait(false);
@@ -128,6 +130,20 @@ namespace UnnecessaryGuardGuard.Cli
             {
                 await output.WriteLineAsync("Guards by the principle that 0.1.0 does not report yet: not counted (" + problem.Message + ").").ConfigureAwait(false);
             }
+        }
+
+        private static async Task<IReadOnlyDictionary<string, string>> ReadDialHitsAsync(IEnumerable<string> sarifFiles, CancellationToken cancellationToken)
+        {
+            var hits = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var file in sarifFiles.OrderBy(f => f, StringComparer.Ordinal))
+            {
+                if (SarifReader.DialHits(await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false)) is { } text)
+                {
+                    hits[SarifReader.ProjectOf(file)] = text;
+                }
+            }
+
+            return hits;
         }
 
         private static async Task<IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>>> ReadFindingsAsync(

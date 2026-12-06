@@ -129,8 +129,21 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
         }
 
+        // A cut-off answer is the symbol's contract (or Top); a computed one is met with the contract (spec section 18).
         private ValueFact FactIn(Request request, ISymbol key) =>
-            Evaluate(request, KindFact, key, request.Facts, _sharedFacts, () => Compute(key), ValueFact.Top, cyclicIsCut: true);
+            Evaluate(request, KindFact, key, request.Facts, _sharedFacts, () => WithContract(Compute(key), key), ContractFactOf(key), cyclicIsCut: true);
+
+        private ValueFact WithContract(ValueFact computed, ISymbol key)
+        {
+            ValueFact contract = ContractFactOf(key);
+            if (ReferenceEquals(contract, ValueFact.Top))
+            {
+                return computed;
+            }
+
+            ValueFact met = computed.Meet(contract);
+            return met.IsEmpty ? contract : met;
+        }
 
         private bool PureIn(Request request, ISymbol key) =>
             Evaluate(request, KindPure, key, request.Pure, _sharedPure, () => ComputePurity((IMethodSymbol)key), false, cyclicIsCut: false);

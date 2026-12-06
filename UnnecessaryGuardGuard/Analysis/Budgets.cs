@@ -1,11 +1,10 @@
-using System.Threading;
-
 namespace UnnecessaryGuardGuard.Analysis
 {
     /// <summary>
     /// The work limits of the analyzer (spec 14). They are constants of a release, not settings: a setting would let a project
-    /// lower them to zero and switch Class 1 off. A limit that is reached never makes an error; the guard is then unproven
-    /// and needs its UGG3001 override. The counters tell how often that happened; they are read by tests and measurements only.
+    /// lower them to zero and switch Class 1 off. A limit that is reached never makes an error and is never silent: the guard is
+    /// then unproven and needs its UGG3001 override, and the hit is counted (<see cref="DialHits"/>) and printed in the UGG0001
+    /// summary and in <c>ugg report</c>.
     /// </summary>
     internal static class Budgets
     {
@@ -16,19 +15,21 @@ namespace UnnecessaryGuardGuard.Analysis
         public const int PathCap = 64;
 
         /// <summary>Steps one question to the cross-method facts may use (see <c>CompilationFacts</c>).</summary>
-        public const int CrossMethodSteps = 100000;
+        public const int CrossMethodSteps = 20000;
 
-        private static int _classOneExhausted;
-        private static int _pathCapHit;
+        /// <summary>
+        /// How deep the engine's refinement of a fact may nest before it stops refining (a backstop against runaway recursion).
+        /// Not used yet: the engine owner wires it in with its own hit count (<see cref="DialHits.AddRefinementDepth"/>).
+        /// </summary>
+        public const int RefinementDepth = 64;
 
-        /// <summary>Guards whose Class 1 proof ran out of steps, in this process.</summary>
-        public static int ClassOneExhausted => Volatile.Read(ref _classOneExhausted);
+        /// <summary>Counts a guard whose Class 1 proof ran out of steps, for the compilation being analyzed on this thread.</summary>
+        public static void CountClassOneExhausted() => DialHits.Current?.AddClassOne();
 
-        /// <summary>Discriminators with more arms than <see cref="PathCap"/>, in this process.</summary>
-        public static int PathCapHit => Volatile.Read(ref _pathCapHit);
+        /// <summary>Counts a discriminator with more arms than <see cref="PathCap"/>, for the compilation being analyzed on this thread.</summary>
+        public static void CountPathCapHit() => DialHits.Current?.AddPathCap();
 
-        public static void CountClassOneExhausted() => Interlocked.Increment(ref _classOneExhausted);
-
-        public static void CountPathCapHit() => Interlocked.Increment(ref _pathCapHit);
+        /// <summary>Counts a refinement that stopped at <see cref="RefinementDepth"/>, for the compilation being analyzed on this thread.</summary>
+        public static void CountRefinementDepth() => DialHits.Current?.AddRefinementDepth();
     }
 }

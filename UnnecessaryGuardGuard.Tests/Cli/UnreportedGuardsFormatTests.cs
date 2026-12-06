@@ -13,17 +13,17 @@ namespace UnnecessaryGuardGuard.Tests.Cli
         {
             var counts = new Dictionary<string, UnreportedGuards>(StringComparer.Ordinal)
             {
-                ["Zeta"] = new(1, 2, 3),
-                ["Alpha"] = new(10, 20, 30),
+                ["Zeta"] = new(1, 2, 3, 4),
+                ["Alpha"] = new(10, 20, 30, 40),
             };
 
             var lines = ReportFormatter.FormatUnreported(counts);
 
             Assert.Equal(4, lines.Count);
             Assert.Contains("0.1.0 does not report yet", lines[0], StringComparison.Ordinal);
-            Assert.Equal("  repository: ?? default (replace) 11, ?. (skip) 22, LINQ Where (skip) 33; replace 11, skip 55, total 66", lines[1]);
+            Assert.Equal("  repository: ?? and ??= default (replace) 11, lazy init (replace) 44, ?. (skip) 22, LINQ Where (skip) 33; replace 55, skip 55, total 110", lines[1]);
             Assert.StartsWith("  Alpha:", lines[2], StringComparison.Ordinal);
-            Assert.Equal("  Zeta: ?? default (replace) 1, ?. (skip) 2, LINQ Where (skip) 3; replace 1, skip 5, total 6", lines[3]);
+            Assert.Equal("  Zeta: ?? and ??= default (replace) 1, lazy init (replace) 4, ?. (skip) 2, LINQ Where (skip) 3; replace 5, skip 5, total 10", lines[3]);
         }
 
         [Fact]

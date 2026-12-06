@@ -68,6 +68,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return declared.Meet(SymbolFacts.FactOf(parameter));
                 case TrackedKind.Field when key.Symbol is IFieldSymbol field:
                     return declared.Meet(SymbolFacts.FactOf(field));
+                case TrackedKind.Element when key.Array is { Symbol: IParameterSymbol or IFieldSymbol } array && array.Symbol is not null:
+                    return FactTypes.TopOfExpression(key.Type).Meet(SymbolFacts.ElementFactOf(array.Symbol));
                 case TrackedKind.Element:
                 case TrackedKind.Capture:
                     return FactTypes.TopOfExpression(key.Type);
@@ -254,7 +256,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             TrackedValue? array = TryGetKey(Unwrap(element.ArrayReference));
             TrackedValue? index = TryGetKey(Unwrap(element.Indices[0]));
-            bool simple = array is { Kind: TrackedKind.Local or TrackedKind.Parameter } && index is { Kind: TrackedKind.Local or TrackedKind.Parameter };
+            bool simple = array is { Kind: TrackedKind.Local or TrackedKind.Parameter or TrackedKind.Field } && index is { Kind: TrackedKind.Local or TrackedKind.Parameter };
             if (!simple || array is null || index is null || FactTypes.FamilyOf(index.Type) != FactFamily.Integer)
             {
                 return null;

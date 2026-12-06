@@ -2,6 +2,7 @@ using System;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -28,7 +29,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static UnreportedGuards CountTree(SemanticModel model, SyntaxTree tree)
         {
-            int coalesce = 0, access = 0, where = 0;
+            int coalesce = 0, access = 0, where = 0, lazy = 0;
             foreach (var node in tree.GetRoot().DescendantNodes())
             {
                 switch (node)
@@ -36,8 +37,14 @@ namespace UnnecessaryGuardGuard.Guards
                     case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.CoalesceExpression) && binary.Right is not ThrowExpressionSyntax:
                         coalesce++;
                         break;
+                    case AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression):
+                        coalesce++;
+                        break;
                     case ConditionalAccessExpressionSyntax:
                         access++;
+                        break;
+                    case IfStatementSyntax ifStatement when IsLazyInit(model, ifStatement):
+                        lazy++;
                         break;
                     case InvocationExpressionSyntax invocation when IsWhere(model, invocation):
                         where++;
@@ -47,8 +54,15 @@ namespace UnnecessaryGuardGuard.Guards
                 }
             }
 
-            return new UnreportedGuards(coalesce, access, where);
+            return new UnreportedGuards(coalesce, access, where, lazy);
         }
+
+        // "if (x == null) x = Create();" is the shape of "x ??= Create();" (spec 2.2); the guard finder's own detection decides.
+        private static bool IsLazyInit(SemanticModel model, IfStatementSyntax ifStatement) =>
+            ifStatement.Else is null
+            && ifStatement.Condition is BinaryExpressionSyntax or IsPatternExpressionSyntax
+            && model.GetOperation(ifStatement) is IConditionalOperation conditional
+            && GuardWalker.IsLazyInit(conditional);
 
         private static bool IsWhere(SemanticModel model, InvocationExpressionSyntax invocation)
         {
