@@ -32,7 +32,6 @@ namespace UnnecessaryGuardGuard
 
         public const string StaleBaselineEntry = "UGG9001";
         public const string ToolInputsMissing = "UGG9002";
-        public const string SuppressionAttribute = "UGG9006";
 
         /// <summary>Prefix of the optional listing analyzer's IDs: UGGO followed by the overridden ID's number.</summary>
         public const string ListingPrefix = "UGGO";
