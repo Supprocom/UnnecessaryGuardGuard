@@ -1,0 +1,62 @@
+using System.Threading.Tasks;
+using Xunit;
+using static UnnecessaryGuardGuard.Tests.Guards.GuardTestSupport;
+
+namespace UnnecessaryGuardGuard.Tests.Guards
+{
+    public sealed class ValidityTestFamilyTests
+    {
+        private const string Parameters =
+            "double d, float f, Half h, int i, int j, int? n, string? s, object? o, int[] a, List<int> l, bool flag, DayOfWeek day, char c";
+
+        [Theory]
+        [InlineData("o == null")]
+        [InlineData("o != null")]
+        [InlineData("o is null")]
+        [InlineData("o is not null")]
+        [InlineData("n.HasValue")]
+        [InlineData("!n.HasValue")]
+        [InlineData("ReferenceEquals(o, null)")]
+        [InlineData("double.IsFinite(d)")]
+        [InlineData("!double.IsFinite(d)")]
+        [InlineData("double.IsNaN(d)")]
+        [InlineData("float.IsInfinity(f)")]
+        [InlineData("double.IsPositiveInfinity(d)")]
+        [InlineData("double.IsNegativeInfinity(d)")]
+        [InlineData("double.IsNormal(d)")]
+        [InlineData("double.IsSubnormal(d)")]
+        [InlineData("Half.IsNaN(h)")]
+        [InlineData("i < j")]
+        [InlineData("d >= 0")]
+        [InlineData("i == 0")]
+        [InlineData("i != j")]
+        [InlineData("i < a.Length")]
+        [InlineData("a.Length == 0")]
+        [InlineData("l.Count == 0")]
+        [InlineData("a.AsSpan().IsEmpty")]
+        [InlineData("string.IsNullOrEmpty(s)")]
+        [InlineData("string.IsNullOrWhiteSpace(s)")]
+        [InlineData("Enum.IsDefined(typeof(DayOfWeek), i)")]
+        [InlineData("o is string")]
+        [InlineData("o is string text")]
+        [InlineData("o is not string")]
+        [InlineData("(o as string) == null")]
+        [InlineData("!int.TryParse(s, out _)")]
+        [InlineData("flag && i < 0")]
+        [InlineData("flag || o == null")]
+        public Task ValidityTestMakesTheIfAGuardAsync(string condition) => VerifyAsync(
+            "public void M(" + Parameters + ")\n{\n    {|UGG3001:if (" + condition + ")|} throw new InvalidOperationException();\n}");
+
+        [Theory]
+        [InlineData("flag")]
+        [InlineData("!flag")]
+        [InlineData("flag && flag")]
+        [InlineData("s == \"x\"")]
+        [InlineData("day == DayOfWeek.Monday")]
+        [InlineData("c == 'a'")]
+        [InlineData("l.Contains(i)")]
+        [InlineData("s.StartsWith(\"x\", StringComparison.Ordinal)")]
+        public Task ConditionsWithoutAValidityTestAreNotGuardsAsync(string condition) => VerifyAsync(
+            "public void M(" + Parameters + ")\n{\n    if (" + condition + ") throw new InvalidOperationException();\n}");
+    }
+}
