@@ -21,6 +21,7 @@ namespace UnnecessaryGuardGuard.Overrides
             "4001", "4002", "4003",
             "5001", "5002", "5003",
             "6001", "6002", "6003",
+            "7001", "7002", "7003", "7004", "7005",
         };
 
         public static ImmutableArray<DiagnosticDescriptor> All { get; } = Build();
