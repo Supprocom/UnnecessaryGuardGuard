@@ -31,8 +31,15 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
             var trees = sources.Select((source, index) => CSharpSyntaxTree.ParseText(source, parseOptions, path: $"/src/File{index}.cs", encoding: Encoding.UTF8));
             var compilationOptions = new CSharpCompilationOptions(options.OutputKind, nullableContextOptions: options.Nullable, allowUnsafe: true)
-                .WithSpecificDiagnosticOptions(options.SpecificDiagnosticOptions);
+                .WithSpecificDiagnosticOptions(options.SpecificDiagnosticOptions)
+                .WithSyntaxTreeOptionsProvider(new TestSyntaxTreeOptions(ParseConfig(options).TreeOptions));
             return CSharpCompilation.Create(options.AssemblyName, trees, FrameworkReferences.Value.AddRange(options.ExtraReferences), compilationOptions);
+        }
+
+        private static AnalyzerConfigOptionsResult ParseConfig(HarnessOptions options)
+        {
+            var config = AnalyzerConfig.Parse("is_global = true\n" + options.AnalyzerConfig, "/src/.globalconfig");
+            return AnalyzerConfigSet.Create(new[] { config }).GlobalConfigOptions;
         }
 
         /// <summary>The compilation's own compiler errors, so a test can't pass on code that doesn't compile.</summary>
@@ -80,7 +87,7 @@ namespace UnnecessaryGuardGuard.Tests.Harness
 
             var trees = compilation.SyntaxTrees.ToList();
             var generated = new HashSet<SyntaxTree>(options.GeneratedTrees.Select(index => trees[index]));
-            var provider = new TestOptionsProvider(global.ToImmutable(), compileItem, generated);
+            var provider = new TestOptionsProvider(global.ToImmutable(), compileItem, generated, ParseConfig(options).AnalyzerOptions);
 
             var additional = ImmutableArray<AdditionalText>.Empty;
             if (options.Baseline is not null)

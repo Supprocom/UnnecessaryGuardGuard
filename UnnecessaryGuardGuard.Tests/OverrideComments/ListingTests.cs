@@ -42,17 +42,48 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             diagnostics.Where(d => d.Id.StartsWith("UGGO", StringComparison.Ordinal));
 
         [Fact]
-        public async Task NothingIsListedWithoutConfiguration()
+        public async Task WithoutConfigurationEveryListingDiagnosticIsHiddenAndABuildShowsNone()
         {
             var diagnostics = await RunListingAsync(HarnessOptions.Default).ConfigureAwait(true);
-            Assert.Empty(diagnostics);
+            Assert.Equal(2, diagnostics.Length);
+            Assert.All(diagnostics, d => Assert.Equal(DiagnosticSeverity.Hidden, d.Severity));
+            Assert.DoesNotContain(diagnostics, d => d.Severity is DiagnosticSeverity.Info or DiagnosticSeverity.Warning or DiagnosticSeverity.Error);
         }
 
         [Fact]
-        public async Task OneIdSwitchedOnIsListedAtTheHeaderWhileAnotherStaysOff()
+        public async Task AClassSwitchedOnThroughACategorySeverityRaisesItsIdsOnly()
+        {
+            const string source = """
+                class C
+                {
+                    void M(int x)
+                    {
+                        // UGG override: UGG1002, UGG3001
+                        // Why: reason one
+                        if (x > 0) { }
+                    }
+                }
+                """;
+            var options = new HarnessOptions { AnalyzerConfig = "dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.Overrides.Class1.severity = warning" };
+            var diagnostics = await RunListingAsync(options, source).ConfigureAwait(true);
+            Assert.Equal(DiagnosticSeverity.Warning, Assert.Single(diagnostics, d => string.Equals(d.Id, "UGGO1002", StringComparison.Ordinal)).Severity);
+            Assert.Equal(DiagnosticSeverity.Hidden, Assert.Single(diagnostics, d => string.Equals(d.Id, "UGGO3001", StringComparison.Ordinal)).Severity);
+        }
+
+        [Fact]
+        public async Task OneIdSwitchedOnThroughAnEditorconfigSeverityIsRaisedWhileAnotherStaysHidden()
+        {
+            var options = new HarnessOptions { AnalyzerConfig = "dotnet_diagnostic.UGGO1002.severity = warning" };
+            var diagnostics = await RunListingAsync(options).ConfigureAwait(true);
+            Assert.Equal(DiagnosticSeverity.Warning, Assert.Single(diagnostics, d => string.Equals(d.Id, "UGGO1002", StringComparison.Ordinal)).Severity);
+            Assert.Equal(DiagnosticSeverity.Hidden, Assert.Single(diagnostics, d => string.Equals(d.Id, "UGGO2001", StringComparison.Ordinal)).Severity);
+        }
+
+        [Fact]
+        public async Task OneIdSwitchedOnIsListedAtTheHeaderWhileAnotherStaysHidden()
         {
             var options = new HarnessOptions { SpecificDiagnosticOptions = OnlyUggo1002 };
-            var diagnostics = await RunListingAsync(options).ConfigureAwait(true);
+            var diagnostics = (await RunListingAsync(options).ConfigureAwait(true)).Where(d => d.Severity == DiagnosticSeverity.Warning).ToList();
             var listed = Assert.Single(diagnostics);
             Assert.Equal("UGGO1002", listed.Id);
             Assert.Equal(DiagnosticSeverity.Warning, listed.Severity);

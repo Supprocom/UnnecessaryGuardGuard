@@ -6,8 +6,8 @@ using Microsoft.CodeAnalysis;
 namespace UnnecessaryGuardGuard.Overrides
 {
     /// <summary>
-    /// Descriptors of the optional listing analyzer (spec section 8): one warning per overridable ID, disabled by
-    /// default and configurable (no NotConfigurable or Compiler tag, on purpose).
+    /// Descriptors of the optional listing analyzer (spec section 8): one diagnostic per overridable ID, Hidden by
+    /// default (it shows nowhere) and configurable to Warning (no NotConfigurable or Compiler tag, on purpose).
     /// </summary>
     internal static class ListingDescriptors
     {
@@ -55,8 +55,8 @@ namespace UnnecessaryGuardGuard.Overrides
                     "Override of UGG" + number,
                     "{0}",
                     CategoryPrefix + number.Substring(0, 1),
-                    DiagnosticSeverity.Warning,
-                    isEnabledByDefault: false,
+                    DiagnosticSeverity.Hidden,
+                    isEnabledByDefault: true,
                     description: string.Format(CultureInfo.InvariantCulture, "Lists an override of UGG{0}.", number)));
             }
 
