@@ -195,7 +195,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             CancellationToken cancellationToken)
         {
             var solutionInCopy = Path.Combine(copy, Path.GetRelativePath(solutionDirectory, solution));
-            var exit = await dotnet.RunAsync(copy, new[] { "build", solutionInCopy, "--configuration", options.Configuration }, cancellationToken).ConfigureAwait(false);
+            var exit = await dotnet.RunAsync(copy, new[] { "build", solutionInCopy, "--configuration", options.Configuration, "--disable-build-servers", "-nodeReuse:false" }, cancellationToken).ConfigureAwait(false);
             if (exit != 0)
             {
                 failures.Add("The build of the copy failed (dotnet build exit code " + exit.ToString(CultureInfo.InvariantCulture) + ").");
