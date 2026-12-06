@@ -1,0 +1,76 @@
+using System;
+using System.Globalization;
+using System.Threading;
+
+namespace UnnecessaryGuardGuard.Analysis
+{
+    /// <summary>
+    /// How often each dial of <see cref="Budgets"/> was reached while one compilation was analyzed. Counting sites that have no
+    /// access to the compilation's state find the right instance through <see cref="Current"/>, which an area sets on its thread
+    /// for the duration of its work (<see cref="Enter"/>).
+    /// </summary>
+    internal sealed class DialHits
+    {
+        [ThreadStatic]
+        private static DialHits? _current;
+
+        private int _classOne;
+        private int _pathCap;
+        private int _refinementDepth;
+
+        /// <summary>The instance of the compilation this thread is analyzing, or null.</summary>
+        public static DialHits? Current => _current;
+
+        public int ClassOne => Volatile.Read(ref _classOne);
+
+        public int PathCap => Volatile.Read(ref _pathCap);
+
+        public int RefinementDepth => Volatile.Read(ref _refinementDepth);
+
+        public void AddClassOne() => Interlocked.Increment(ref _classOne);
+
+        public void AddPathCap() => Interlocked.Increment(ref _pathCap);
+
+        public void AddRefinementDepth() => Interlocked.Increment(ref _refinementDepth);
+
+        /// <summary>Makes this instance the current one on this thread until the returned scope is disposed.</summary>
+        public Scope Enter()
+        {
+            var previous = _current;
+            _current = this;
+            return new Scope(previous);
+        }
+
+        /// <summary>
+        /// The text of the hits, <c>dial hits: class-1 steps N, path cap N, cross-method N, refinement depth N</c>, without the
+        /// dials that were not hit; empty when none was.
+        /// </summary>
+        public string Describe(int crossMethod)
+        {
+            var parts = new System.Collections.Generic.List<string>();
+            Add(parts, "class-1 steps", ClassOne);
+            Add(parts, "path cap", PathCap);
+            Add(parts, "cross-method", crossMethod);
+            Add(parts, "refinement depth", RefinementDepth);
+            return parts.Count == 0 ? string.Empty : "dial hits: " + string.Join(", ", parts);
+        }
+
+        private static void Add(System.Collections.Generic.List<string> parts, string name, int count)
+        {
+            if (count > 0)
+            {
+                parts.Add(name + " " + count.ToString(CultureInfo.InvariantCulture));
+            }
+        }
+
+        /// <summary>Restores the previous current instance.</summary>
+        public readonly struct Scope : IDisposable
+        {
+            private readonly DialHits? _previous;
+
+            public Scope(DialHits? previous) => _previous = previous;
+
+            public void Dispose() => _current = _previous;
+        }
+    }
+}

@@ -10,9 +10,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
     internal sealed partial class CompilationFacts
     {
-        private readonly Dictionary<IMethodSymbol, ConstructorExit> _exits = new(SymbolEqualityComparer.Default);
-
-        // Fact 6. A readonly field: what every constructor of its class leaves in it.
+                // Fact 6. A readonly field: what every constructor of its class leaves in it.
         private ValueFact FieldFact(IFieldSymbol field)
         {
             if (field.AssociatedSymbol is IPropertySymbol property)
@@ -96,18 +94,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         // What a constructor leaves in each field. Computed once per constructor, with the fields starting at their
         // initial value, or at what the constructor it chains to leaves.
-        private ConstructorExit ExitOf(IMethodSymbol constructor)
-        {
-            if (_exits.TryGetValue(constructor, out var known))
-            {
-                return known;
-            }
-
-            _exits[constructor] = ConstructorExit.Unknown;
-            var result = ComputeExit(constructor);
-            _exits[constructor] = result;
-            return result;
-        }
+        private ConstructorExit ExitOf(IMethodSymbol constructor) => ExitIn(_request!, constructor);
 
         private ConstructorExit ComputeExit(IMethodSymbol constructor)
         {
@@ -138,7 +125,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             var seeds = new SeededFacts(this, constructor.ContainingType, constructor.IsStatic, field => chained.Of(field, TrackedValue.ForField(field), InitialValue));
-            var facts = MethodFacts.Create(constructor, body.Root, _isPackable, seeds);
+            var facts = Charged(_request!, MethodFacts.Create(constructor, body.Root, _isPackable, seeds));
             if (facts is null || !facts.TryGetExitState(out var state))
             {
                 return ConstructorExit.Unknown;

@@ -29,6 +29,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return;
             }
 
+            using var dials = state.Dials.Enter();
             foreach (var block in context.OperationBlocks)
             {
                 if (!state.IsAnalyzed(block.Syntax.SyntaxTree) || block.SemanticModel is not { } model)
