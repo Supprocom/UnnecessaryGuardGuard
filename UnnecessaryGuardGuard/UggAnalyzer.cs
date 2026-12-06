@@ -18,6 +18,17 @@ namespace UnnecessaryGuardGuard
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class UggAnalyzer : DiagnosticAnalyzer
     {
+        private readonly System.TimeSpan _factsTimeCap;
+
+        /// <summary>The analyzer as the compiler loads it.</summary>
+        public UggAnalyzer()
+            : this(Facts.CrossMethod.CompilationFacts.TimeCap)
+        {
+        }
+
+        /// <summary>An analyzer whose cross-method facts get only this much wall time: a test of what a cut-off may change.</summary>
+        internal UggAnalyzer(System.TimeSpan factsTimeCap) => _factsTimeCap = factsTimeCap;
+
         /// <inheritdoc />
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => UggDescriptors.All;
 
@@ -26,7 +37,7 @@ namespace UnnecessaryGuardGuard
         {
             context.EnableConcurrentExecution();
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
-            context.RegisterCompilationStartAction(Start);
+            context.RegisterCompilationStartAction(start => Start(start, _factsTimeCap));
         }
 
         /// <summary>Areas in registration order. Each spec area adds one entry; Finish runs after all of them.</summary>
@@ -42,7 +53,7 @@ namespace UnnecessaryGuardGuard
             new ContractsArea(),
         };
 
-        private static void Start(CompilationStartAnalysisContext context)
+        private static void Start(CompilationStartAnalysisContext context, System.TimeSpan factsTimeCap)
         {
             var build = BuildProperties.Read(context.Options.AnalyzerConfigOptionsProvider);
             if (!build.TargetsImported)
@@ -66,7 +77,7 @@ namespace UnnecessaryGuardGuard
 
             var provider = context.Options.AnalyzerConfigOptionsProvider;
             var overrides = new OverrideIndex(context.Compilation.SyntaxTrees.Where(tree => BuildProperties.IsCompileItem(provider, tree)));
-            var state = new UggCompilationState(context.Compilation, context.Options, build, overrides);
+            var state = new UggCompilationState(context.Compilation, context.Options, build, overrides, factsTimeCap);
             var areas = CreateAreas();
             foreach (var area in areas)
             {

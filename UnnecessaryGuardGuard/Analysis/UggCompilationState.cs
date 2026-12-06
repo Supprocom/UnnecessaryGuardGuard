@@ -12,13 +12,19 @@ namespace UnnecessaryGuardGuard.Analysis
     internal sealed class UggCompilationState
     {
         public UggCompilationState(Compilation compilation, AnalyzerOptions options, BuildProperties build, IOverrideIndex overrides)
+            : this(compilation, options, build, overrides, CompilationFacts.TimeCap)
+        {
+        }
+
+        /// <summary>As the public form, with the wall time the cross-method facts may use (a test makes it tiny).</summary>
+        internal UggCompilationState(Compilation compilation, AnalyzerOptions options, BuildProperties build, IOverrideIndex overrides, System.TimeSpan factsTimeCap)
         {
             Compilation = compilation;
             Options = options;
             Build = build;
             Overrides = overrides;
             Sink = new UggDiagnosticSink(overrides);
-            Facts = new CompilationFacts(compilation, build.IsPackable);
+            Facts = new CompilationFacts(compilation, build.IsPackable, factsTimeCap);
         }
 
         public Compilation Compilation { get; }
