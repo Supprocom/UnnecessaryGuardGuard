@@ -44,10 +44,10 @@ namespace UnnecessaryGuardGuard.Tests.Prove
             var skip = Rewritten(
                 "public void M(int[] a, string? s)\n{\n    foreach (var x in a)\n    {\n" + Override("T.A", "        ") + "        if (s == null) continue;\n        Use();\n    }\n}\n",
                 SwitchMode.Switch);
-            var replace = Rewritten(Method("public void M(string? s)", "if (s == null) s = \"\";"), SwitchMode.Switch);
+            var replace = Rewritten(Method("public void M(string s)", "if (s.Length == 0) s = \"x\";"), SwitchMode.Switch);
 
             Assert.Contains("if(((s==null)&&!global::UggSwitch.Off(1)))continue;", skip, System.StringComparison.Ordinal);
-            Assert.Contains("if(((s==null)&&!global::UggSwitch.Off(1)))s=\"\";", replace, System.StringComparison.Ordinal);
+            Assert.Contains("if(((s.Length==0)&&!global::UggSwitch.Off(1)))s=\"x\";", replace, System.StringComparison.Ordinal);
         }
 
         [Fact]

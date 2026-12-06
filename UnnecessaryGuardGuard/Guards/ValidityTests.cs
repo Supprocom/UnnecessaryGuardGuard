@@ -30,7 +30,16 @@ namespace UnnecessaryGuardGuard.Guards
         };
 
         /// <summary>True when any part of the condition (through <c>&amp;&amp;</c>, <c>||</c>, <c>!</c> and parentheses) is a validity test.</summary>
-        public static bool HoldsValidityTest(IOperation? condition)
+        public static bool HoldsValidityTest(IOperation? condition) => HoldsValidityTest(condition, null, negated: false);
+
+        /// <summary>
+        /// As <see cref="HoldsValidityTest(IOperation?)"/>, but a <c>Try*</c> call for which <paramref name="isMemoLookup"/>
+        /// (the call, and whether it is read negated) answers true is a cache lookup, not a validity test (spec 2.1).
+        /// </summary>
+        public static bool HoldsValidityTest(IOperation? condition, Func<IInvocationOperation, bool, bool>? isMemoLookup) =>
+            HoldsValidityTest(condition, isMemoLookup, negated: false);
+
+        private static bool HoldsValidityTest(IOperation? condition, Func<IInvocationOperation, bool, bool>? isMemoLookup, bool negated)
         {
             var operation = StripConversions(condition);
             switch (operation)
@@ -38,13 +47,20 @@ namespace UnnecessaryGuardGuard.Guards
                 case null:
                     return false;
                 case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } negation:
-                    return HoldsValidityTest(negation.Operand);
+                    return HoldsValidityTest(negation.Operand, isMemoLookup, !negated);
                 case IBinaryOperation binary when IsLogical(binary):
-                    return HoldsValidityTest(binary.LeftOperand) || HoldsValidityTest(binary.RightOperand);
+                    var left = HoldsValidityTest(binary.LeftOperand, isMemoLookup, negated);
+                    var right = HoldsValidityTest(binary.RightOperand, isMemoLookup, negated);
+                    return left || right;
+                case IInvocationOperation invocation when isMemoLookup is not null && IsTryCall(invocation) && isMemoLookup(invocation, negated):
+                    return false;
                 default:
                     return IsLeafValidityTest(operation);
             }
         }
+
+        private static bool IsTryCall(IInvocationOperation invocation) =>
+            invocation.TargetMethod.Name.StartsWith("Try", StringComparison.Ordinal) && invocation.TargetMethod.ReturnType.SpecialType == SpecialType.System_Boolean;
 
         /// <summary>True when the condition part itself (possibly negated or in parentheses) is a validity test.</summary>
         public static bool IsValidityTest(IOperation? part)

@@ -27,12 +27,12 @@ namespace UnnecessaryGuardGuard.Tests.Typing
                         {
                             case int i:
                                 return i;
-                            default:
+                            {|UGG3001:default:|}
                                 return 0;
                         }
                     }
 
-                    static int SwitchExpression(object payload) => {|UGG4002:payload|} switch { int i => i, _ => 0 };
+                    static int SwitchExpression(object payload) => {|UGG4002:payload|} switch { int i => i, {|UGG3001:_ => 0|} };
 
                     static Type TypeOf(object payload) => {|UGG4002:payload.GetType()|};
 
