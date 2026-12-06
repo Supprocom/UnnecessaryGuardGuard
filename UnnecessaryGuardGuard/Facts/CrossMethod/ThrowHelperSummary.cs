@@ -39,6 +39,20 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// </summary>
         public bool CanFire(MethodFacts callerFacts, FactState callerState, IInvocationOperation call)
         {
+            for (int index = 0; index < Conditions.Length; index++)
+            {
+                if (CanFireCondition(index, callerFacts, callerState, call))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>As <see cref="CanFire"/>, for the one condition at <paramref name="index"/>.</summary>
+        public bool CanFireCondition(int index, MethodFacts callerFacts, FactState callerState, IInvocationOperation call)
+        {
             MethodFacts? helper = _facts.Value;
             if (helper is null || callerState.IsBottom)
             {
@@ -58,20 +72,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 state = state.With(key, value.Meet(state.Get(key)));
             }
 
-            if (state.IsBottom)
-            {
-                return false;
-            }
-
-            foreach (IOperation condition in Conditions)
-            {
-                if (!helper.Assume(state, condition, truth: true).IsBottom)
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return !state.IsBottom && !helper.Assume(state, Conditions[index], truth: true).IsBottom;
         }
     }
 }
