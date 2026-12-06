@@ -138,6 +138,42 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             """);
 
         [Fact]
+        public Task ThrowHelperRefusalCountsLikeAnIfAsync() => VerifyAsync(Reach + """
+            public void R1(Settings o)
+            {
+                {|UGG7005:{|UGG3001:ArgumentOutOfRangeException.ThrowIfGreaterThan(o.Max, 8)|}|};
+            }
+
+            public void R2(Settings o)
+            {
+                {|UGG7005:{|UGG3001:if (o.Max < 2)|}|} throw new InvalidOperationException();
+            }
+
+            public void R3(Settings o)
+            {
+                {|UGG7005:{|UGG3001:ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(o.Max, 1)|}|};
+            }
+
+            public void R4(Settings o)
+            {
+                {|UGG7005:{|UGG3001:if (o.Max >= 5)|}|} throw new InvalidOperationException();
+            }
+            """);
+
+        [Fact]
+        public Task ThrowIfNegativeAloneIsNoRefusalAgainstALiteralAsync() => VerifyAsync(Reach + """
+            public void R1(Settings o)
+            {
+                {|UGG3001:ArgumentOutOfRangeException.ThrowIfNegative(o.Max)|};
+            }
+
+            public void R2(Settings o)
+            {
+                {|UGG3001:ArgumentOutOfRangeException.ThrowIfGreaterThan(o.Max, 8)|};
+            }
+            """);
+
+        [Fact]
         public async Task RefusalMessageListsEverySiteWithItsValuesSortedAsync()
         {
             var diagnostics = await RunAsync(Reach + """

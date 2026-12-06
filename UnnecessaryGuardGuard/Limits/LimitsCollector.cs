@@ -76,6 +76,9 @@ namespace UnnecessaryGuardGuard.Limits
                     or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual or BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals:
                     yield return (binary.LeftOperand, binary.RightOperand);
                     break;
+                case IInvocationOperation { Arguments.Length: >= 2 } helper when IsComparingThrowHelper(helper.TargetMethod):
+                    yield return (helper.Arguments[0].Value, helper.Arguments[1].Value);
+                    break;
                 case IIsPatternOperation isPattern:
                     foreach (var constant in PatternConstants(isPattern.Pattern))
                     {
@@ -87,6 +90,12 @@ namespace UnnecessaryGuardGuard.Limits
                     break;
             }
         }
+
+        // ArgumentOutOfRangeException.ThrowIfGreaterThan(value, other) and its kin refuse a value against another. The one-argument
+        // ThrowIfNegative, ThrowIfZero and ThrowIfNegativeOrZero compare with zero, which E3 leaves out.
+        private static bool IsComparingThrowHelper(IMethodSymbol method) =>
+            string.Equals(LimitNames.QualifiedName(method.ContainingType), "System.ArgumentOutOfRangeException", StringComparison.Ordinal)
+            && method.Name is "ThrowIfGreaterThan" or "ThrowIfGreaterThanOrEqual" or "ThrowIfLessThan" or "ThrowIfLessThanOrEqual" or "ThrowIfEqual" or "ThrowIfNotEqual";
 
         private static IEnumerable<IOperation> PatternConstants(IPatternOperation pattern)
         {
