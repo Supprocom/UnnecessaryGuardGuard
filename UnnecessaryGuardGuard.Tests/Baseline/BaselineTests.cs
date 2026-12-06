@@ -97,9 +97,9 @@ namespace UnnecessaryGuardGuard.Tests.Baseline
 
             // Only ordinal 1 is listed, so the first (ordinal 0) is reported and the second is hidden.
             var second = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnGuards(Guards), Line("x > 0", "refuse", 1)).ConfigureAwait(false);
-            var reported = Assert.Single(second, d => d.Id == "UGG3001");
+            var reported = Assert.Single(second, d => string.Equals(d.Id, "UGG3001", StringComparison.Ordinal));
             Assert.Equal(source.IndexOf("x > 0", StringComparison.Ordinal), reported.Location.SourceSpan.Start);
-            Assert.DoesNotContain(second, d => d.Id == "UGG9001");
+            Assert.DoesNotContain(second, d => string.Equals(d.Id, "UGG9001", StringComparison.Ordinal));
         }
 
         [Fact]
@@ -116,7 +116,7 @@ namespace UnnecessaryGuardGuard.Tests.Baseline
                 """;
             var baseline = "\n" + Line("x > 0", "refuse", 0);
             var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnGuards(Guards), baseline).ConfigureAwait(false);
-            var stale = Assert.Single(diagnostics, d => d.Id == "UGG9001");
+            var stale = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG9001", StringComparison.Ordinal));
             var span = stale.Location.GetLineSpan();
             Assert.EndsWith(BuildProperties.BaselineFileName, span.Path, StringComparison.Ordinal);
             Assert.Equal(1, span.StartLinePosition.Line);

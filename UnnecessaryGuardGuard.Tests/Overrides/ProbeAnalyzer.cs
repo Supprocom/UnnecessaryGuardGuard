@@ -54,7 +54,7 @@ namespace UnnecessaryGuardGuard.Tests.Overrides
                 (statement, id) => ImmutableDictionary<string, string?>.Empty
                     .Add(DiagnosticProperties.RequiredLines, requiredLinesById[id])
                     .Add(DiagnosticProperties.BaselineMember, "C.M")
-                    .Add(DiagnosticProperties.BaselineKind, id == DiagnosticIds.DropWithoutOverride ? "drop" : "refuse")
+                    .Add(DiagnosticProperties.BaselineKind, string.Equals(id, DiagnosticIds.DropWithoutOverride, StringComparison.Ordinal) ? "drop" : "refuse")
                     .Add(DiagnosticProperties.BaselineConditionHash, StableHash.OfCondition(statement.Condition.ToString())));
 
         /// <summary>Reports <paramref name="id"/> at every <c>#nullable</c> directive.</summary>

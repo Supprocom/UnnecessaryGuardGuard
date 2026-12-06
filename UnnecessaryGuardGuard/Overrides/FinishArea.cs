@@ -58,7 +58,7 @@ namespace UnnecessaryGuardGuard.Overrides
                 if (entries.TryGetValue(key with { Ordinal = ordinal }, out var line))
                 {
                     matched[line] = true;
-                    if (diagnostic.Id == DiagnosticIds.DropWithoutOverride)
+                    if (string.Equals(diagnostic.Id, DiagnosticIds.DropWithoutOverride, StringComparison.Ordinal))
                     {
                         drops++;
                     }

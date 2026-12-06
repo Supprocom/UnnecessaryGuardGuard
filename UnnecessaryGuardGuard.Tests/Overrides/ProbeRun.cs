@@ -19,12 +19,12 @@ namespace UnnecessaryGuardGuard.Tests.Overrides
 
         /// <summary>The IDs reported, without the summary, in report order.</summary>
         public static IReadOnlyList<string> Ids(IEnumerable<Diagnostic> diagnostics) =>
-            diagnostics.Where(d => d.Id != DiagnosticIds.Summary).Select(d => d.Id).ToList();
+            diagnostics.Where(d => !string.Equals(d.Id, DiagnosticIds.Summary, System.StringComparison.Ordinal)).Select(d => d.Id).ToList();
 
         public static string Summary(IEnumerable<Diagnostic> diagnostics) =>
-            diagnostics.Single(d => d.Id == DiagnosticIds.Summary).GetMessage(CultureInfo.InvariantCulture);
+            diagnostics.Single(d => string.Equals(d.Id, DiagnosticIds.Summary, System.StringComparison.Ordinal)).GetMessage(CultureInfo.InvariantCulture);
 
         public static string MessageOf(IEnumerable<Diagnostic> diagnostics, string id) =>
-            diagnostics.Single(d => d.Id == id).GetMessage(CultureInfo.InvariantCulture);
+            diagnostics.Single(d => string.Equals(d.Id, id, System.StringComparison.Ordinal)).GetMessage(CultureInfo.InvariantCulture);
     }
 }
