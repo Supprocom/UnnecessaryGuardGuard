@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
@@ -16,7 +17,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Fact]
         public Task SourceGeneratorOutputIsNotAnalyzedAsync() =>
-            VerifyAsync(GuardedMembers, new HarnessOptions { GeneratedTrees = new[] { 0 } });
+            VerifyAsync(GuardedMembers, new HarnessOptions { GeneratedTrees = new List<int> { 0 } });
 
         [Fact]
         public Task TestProjectIsSkippedAsync() =>

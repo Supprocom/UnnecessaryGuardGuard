@@ -9,7 +9,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Fact]
         public Task ClampCallsAreGuardsAsync() => VerifyAsync("""
             public int A(int i) => {|UGG3001:Math.Clamp(i, 0, 5)|};
-            public float B(float f) => {|UGG3001:MathF.Clamp(f, 0f, 1f)|};
+            public float B(float f) => {|UGG3001:float.Clamp(f, 0f, 1f)|};
             public double C2(double d) => {|UGG3001:double.Clamp(d, 0, 1)|};
             """);
 

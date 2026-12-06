@@ -40,8 +40,5 @@ namespace UnnecessaryGuardGuard.Guards
         public ISymbol ContainingSymbol { get; }
 
         public bool InsideBoundary { get; }
-
-        /// <summary>Drops are never exempt.</summary>
-        public bool Exempt => false;
     }
 }

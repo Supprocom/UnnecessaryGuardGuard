@@ -538,7 +538,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return null;
             }
 
-            if (_model.AnalyzeControlFlow(block).EndPointIsReachable)
+            if (_model.AnalyzeControlFlow(block) is { EndPointIsReachable: true })
             {
                 return new ExitInfo(GuardKind.Swallow, exceptionType: null);
             }

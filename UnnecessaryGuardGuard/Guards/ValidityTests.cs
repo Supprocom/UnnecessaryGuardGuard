@@ -179,13 +179,15 @@ namespace UnnecessaryGuardGuard.Guards
                 return true;
             }
 
-            if (IsNumeric(left?.Type) && IsNumeric(right?.Type))
+            if (IsNumeric(TypeOf(left)) && IsNumeric(TypeOf(right)))
             {
                 return true;
             }
 
             return IsLengthOrCount(left) || IsLengthOrCount(right);
         }
+
+        private static ITypeSymbol? TypeOf(IOperation? operation) => operation?.Type;
 
         private static bool IsLengthOrCount(IOperation? operation) =>
             operation is IPropertyReferenceOperation { Property.Name: "Length" or "Count" or "LongLength" };
