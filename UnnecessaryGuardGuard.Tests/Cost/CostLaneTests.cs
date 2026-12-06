@@ -11,6 +11,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
     /// and writes the numbers to <c>cost-report.txt</c> beside the test assembly; it asserts no bound yet.
     /// </summary>
     [Trait("Lane", "Cost")]
+    [Trait("Slow", "true")]
     public sealed class CostLaneTests
     {
         private const ulong Seed = 0x5EEDC0DE5EEDC0DEUL;
