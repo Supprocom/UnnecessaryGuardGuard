@@ -1,3 +1,5 @@
+using System;
+
 namespace UnnecessaryGuardGuard.Facts
 {
     /// <summary>
@@ -122,6 +124,132 @@ namespace UnnecessaryGuardGuard.Facts
             }
 
             _closed = true;
+        }
+
+        /// <summary>An independent copy of the store.</summary>
+        public DifferenceConstraints Clone()
+        {
+            var copy = new DifferenceConstraints();
+            Array.Copy(_ids, copy._ids, _ids.Length);
+            Array.Copy(_bounds, copy._bounds, _bounds.Length);
+            copy._count = _count;
+            copy._closed = _closed;
+            copy._infeasible = _infeasible;
+            copy.HasDroppedConstraints = HasDroppedConstraints;
+            return copy;
+        }
+
+        /// <summary>
+        /// The constraints that hold in both stores (the weaker bound of each pair). An infeasible store holds
+        /// everything, so joining with one gives the other.
+        /// </summary>
+        public DifferenceConstraints Join(DifferenceConstraints other)
+        {
+            if (IsInfeasible)
+            {
+                return other.Clone();
+            }
+
+            if (other.IsInfeasible)
+            {
+                return Clone();
+            }
+
+            var result = new DifferenceConstraints { HasDroppedConstraints = HasDroppedConstraints || other.HasDroppedConstraints };
+            for (int i = 0; i < _count; i++)
+            {
+                if (other.IndexOf(_ids[i]) >= 0)
+                {
+                    result.Register(_ids[i]);
+                }
+            }
+
+            for (int i = 0; i < result._count; i++)
+            {
+                for (int k = 0; k < result._count; k++)
+                {
+                    result._bounds[(i * MaxVariables) + k] = WeakerBound(this, other, result._ids[i], result._ids[k]);
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>True when both stores hold the same constraints once closed.</summary>
+        public bool SameAs(DifferenceConstraints other)
+        {
+            if (IsInfeasible != other.IsInfeasible || _count != other._count)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < _count; i++)
+            {
+                int oi = other.IndexOf(_ids[i]);
+                if (oi < 0)
+                {
+                    return false;
+                }
+
+                for (int k = 0; k < _count; k++)
+                {
+                    int ok = other.IndexOf(_ids[k]);
+                    if (ok < 0 || _bounds[(i * MaxVariables) + k] != other._bounds[(oi * MaxVariables) + ok])
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>Forgets a variable and every constraint on it; constraints implied through it are kept.</summary>
+        public void Remove(int id)
+        {
+            Close();
+            int index = IndexOf(id);
+            if (index < 0)
+            {
+                return;
+            }
+
+            long[] old = (long[])_bounds.Clone();
+            for (int i = 0; i < _bounds.Length; i++)
+            {
+                _bounds[i] = Unknown;
+            }
+
+            int ni = 0;
+            for (int i = 0; i < _count; i++)
+            {
+                if (i == index)
+                {
+                    continue;
+                }
+
+                int nk = 0;
+                for (int k = 0; k < _count; k++)
+                {
+                    if (k != index)
+                    {
+                        _bounds[(ni * MaxVariables) + nk] = old[(i * MaxVariables) + k];
+                        nk++;
+                    }
+                }
+
+                _ids[ni] = _ids[i];
+                ni++;
+            }
+
+            _count--;
+        }
+
+        private static long WeakerBound(DifferenceConstraints a, DifferenceConstraints b, int x, int y)
+        {
+            long first = a._bounds[(a.IndexOf(x) * MaxVariables) + a.IndexOf(y)];
+            long second = b._bounds[(b.IndexOf(x) * MaxVariables) + b.IndexOf(y)];
+            return first == Unknown || second == Unknown ? Unknown : Math.Max(first, second);
         }
 
         private static long[] CreateBounds()

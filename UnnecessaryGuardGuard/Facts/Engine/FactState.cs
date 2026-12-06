@@ -1,0 +1,318 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using Microsoft.CodeAnalysis.FlowAnalysis;
+
+namespace UnnecessaryGuardGuard.Facts.Engine
+{
+    /// <summary>
+    /// What is known about each tracked value at one point of a method. Immutable: every change gives a new state.
+    /// A key with no entry has its default fact (<see cref="FactContext.DefaultFor"/>). A state can be unreachable,
+    /// which is the result of a contradiction.
+    /// </summary>
+    internal sealed class FactState
+    {
+        private readonly ImmutableDictionary<TrackedValue, ValueFact> _facts;
+        private readonly ImmutableDictionary<CaptureId, TrackedValue> _aliases;
+        private readonly ImmutableDictionary<TrackedValue, FactDefinition> _definitions;
+        private readonly DifferenceConstraints? _constraints;
+
+        private FactState(
+            FactContext context,
+            bool isBottom,
+            ImmutableDictionary<TrackedValue, ValueFact> facts,
+            ImmutableDictionary<CaptureId, TrackedValue> aliases,
+            ImmutableDictionary<TrackedValue, FactDefinition> definitions,
+            DifferenceConstraints? constraints)
+        {
+            Context = context;
+            IsBottom = isBottom;
+            _facts = facts;
+            _aliases = aliases;
+            _definitions = definitions;
+            _constraints = constraints;
+        }
+
+        /// <summary>The method the state belongs to.</summary>
+        public FactContext Context { get; }
+
+        /// <summary>True when no execution reaches this point.</summary>
+        public bool IsBottom { get; }
+
+        /// <summary>The definitions of the tracked values that have one.</summary>
+        public IEnumerable<KeyValuePair<TrackedValue, FactDefinition>> Definitions => _definitions;
+
+        /// <summary>The state at the start of a method: only declarations are known.</summary>
+        public static FactState Entry(FactContext context) => Create(context, isBottom: false);
+
+        /// <summary>The same context with no possible execution.</summary>
+        public FactState AsBottom() => IsBottom ? this : Create(Context, isBottom: true);
+
+        /// <summary>The fact of a key.</summary>
+        public ValueFact Get(TrackedValue key) => Lookup(_facts, key) ?? Context.DefaultFor(key);
+
+        /// <summary>The value a flow capture is a copy of, while that value has not changed.</summary>
+        public TrackedValue? AliasOf(CaptureId id) => Lookup(_aliases, id);
+
+        /// <summary>Sets the fact of a key (a narrowing). An empty fact makes the state unreachable.</summary>
+        public FactState With(TrackedValue key, ValueFact fact)
+        {
+            if (IsBottom)
+            {
+                return this;
+            }
+
+            if (fact.IsEmpty)
+            {
+                return AsBottom();
+            }
+
+            ImmutableDictionary<TrackedValue, ValueFact> facts = fact.SameAs(Context.DefaultFor(key)) ? _facts.Remove(key) : _facts.SetItem(key, fact);
+            return new FactState(Context, isBottom: false, facts, _aliases, _definitions, _constraints);
+        }
+
+        /// <summary>
+        /// Writes a value: forgets everything that depended on the old one (elements, constraints, aliases,
+        /// definitions that read it), then sets the fact and the definition.
+        /// </summary>
+        public FactState Assign(TrackedValue key, ValueFact fact, FactDefinition? definition)
+        {
+            FactState cleared = KillWhere(k => k.Equals(key) || k.DependsOn(key));
+            FactState written = cleared.With(key, Context.Normalize(key, fact));
+            if (written.IsBottom || definition is null)
+            {
+                return written;
+            }
+
+            return new FactState(Context, isBottom: false, written._facts, written._aliases, written._definitions.SetItem(key, definition), written._constraints);
+        }
+
+        /// <summary>Forgets a value: it goes back to its default fact.</summary>
+        public FactState Kill(TrackedValue key) => KillWhere(k => k.Equals(key) || k.DependsOn(key));
+
+        /// <summary>Forgets every value the predicate selects, with the constraints, aliases and definitions on them.</summary>
+        public FactState KillWhere(Func<TrackedValue, bool> predicate)
+        {
+            if (IsBottom)
+            {
+                return this;
+            }
+
+            ImmutableDictionary<TrackedValue, ValueFact> facts = _facts.RemoveRange(_facts.Keys.Where(predicate));
+            ImmutableDictionary<CaptureId, TrackedValue> aliases = _aliases.RemoveRange(_aliases.Where(pair => predicate(pair.Value) || predicate(TrackedValue.ForCapture(pair.Key, type: null))).Select(pair => pair.Key));
+            IEnumerable<TrackedValue> staleDefinitions = _definitions
+                .Where(pair => predicate(pair.Key) || pair.Value.Reads.Any(predicate))
+                .Select(pair => pair.Key);
+            ImmutableDictionary<TrackedValue, FactDefinition> definitions = _definitions.RemoveRange(staleDefinitions);
+            DifferenceConstraints? constraints = _constraints;
+            if (constraints is not null)
+            {
+                constraints = constraints.Clone();
+                foreach (TrackedValue key in Context.KnownKeys.Where(predicate))
+                {
+                    constraints.Remove(Context.IdOf(key));
+                }
+
+                constraints = constraints.VariableCount == 0 ? null : constraints;
+            }
+
+            return new FactState(Context, isBottom: false, facts, aliases, definitions, constraints);
+        }
+
+        /// <summary>Replaces the fact of every entry.</summary>
+        public FactState MapFacts(Func<TrackedValue, ValueFact, ValueFact> map)
+        {
+            if (IsBottom)
+            {
+                return this;
+            }
+
+            ImmutableDictionary<TrackedValue, ValueFact>.Builder facts = _facts.ToBuilder();
+            foreach (KeyValuePair<TrackedValue, ValueFact> pair in _facts)
+            {
+                ValueFact mapped = map(pair.Key, pair.Value);
+                if (mapped.SameAs(Context.DefaultFor(pair.Key)))
+                {
+                    facts.Remove(pair.Key);
+                }
+                else
+                {
+                    facts[pair.Key] = mapped;
+                }
+            }
+
+            return new FactState(Context, isBottom: false, facts.ToImmutable(), _aliases, _definitions, _constraints);
+        }
+
+        /// <summary>Records <c>x - y &lt;= c</c>. A contradiction makes the state unreachable.</summary>
+        public FactState WithConstraint(TrackedValue x, TrackedValue y, long c)
+        {
+            if (IsBottom)
+            {
+                return this;
+            }
+
+            DifferenceConstraints constraints = _constraints?.Clone() ?? new DifferenceConstraints();
+            constraints.Add(Context.IdOf(x), Context.IdOf(y), c);
+            return constraints.IsInfeasible
+                ? AsBottom()
+                : new FactState(Context, isBottom: false, _facts, _aliases, _definitions, constraints);
+        }
+
+        /// <summary>Records that a capture is a copy of a tracked value.</summary>
+        public FactState WithAlias(CaptureId id, TrackedValue target) =>
+            IsBottom ? this : new FactState(Context, isBottom: false, _facts, _aliases.SetItem(id, target), _definitions, _constraints);
+
+        /// <summary>What is known at a point where either state may hold.</summary>
+        public FactState Join(FactState other)
+        {
+            if (IsBottom)
+            {
+                return other;
+            }
+
+            if (other.IsBottom)
+            {
+                return this;
+            }
+
+            var keys = new HashSet<TrackedValue>(_facts.Keys);
+            keys.UnionWith(other._facts.Keys);
+            ImmutableDictionary<TrackedValue, ValueFact>.Builder facts = ImmutableDictionary.CreateBuilder<TrackedValue, ValueFact>();
+            foreach (TrackedValue key in keys)
+            {
+                ValueFact joined = Get(key).Join(other.Get(key));
+                if (!joined.SameAs(Context.DefaultFor(key)))
+                {
+                    facts[key] = joined;
+                }
+            }
+
+            ImmutableDictionary<CaptureId, TrackedValue> aliases = _aliases.Where(pair => Lookup(other._aliases, pair.Key) is { } t && t.Equals(pair.Value)).ToImmutableDictionary();
+            ImmutableDictionary<TrackedValue, FactDefinition> definitions = _definitions
+                .Where(pair => Lookup(other._definitions, pair.Key) is { } d && ReferenceEquals(d.Expression, pair.Value.Expression))
+                .ToImmutableDictionary();
+            DifferenceConstraints? constraints = _constraints is not null && other._constraints is not null ? _constraints.Join(other._constraints) : null;
+            return new FactState(Context, isBottom: false, facts.ToImmutable(), aliases, definitions, constraints?.VariableCount == 0 ? null : constraints);
+        }
+
+        /// <summary>
+        /// For a loop head after several visits: this state is the join of the previous state and a new one; every end
+        /// of an interval that moved since <paramref name="previous"/> goes to the end of the type's range.
+        /// </summary>
+        public FactState Widen(FactState previous)
+        {
+            if (IsBottom || previous.IsBottom)
+            {
+                return this;
+            }
+
+            FactState widened = MapFacts((key, fact) =>
+            {
+                ValueFact old = previous.Get(key);
+                FactTypes.TryGetRange(key.Type, out Interval typeRange);
+                SmallSet set = old.Set.SameAs(fact.Set) ? fact.Set : SmallSet.Top;
+                return fact
+                    .WithRange(WidenInterval(old.Range, fact.Range, typeRange))
+                    .WithLength(WidenInterval(old.Length, fact.Length, Interval.Range(0, int.MaxValue)))
+                    .WithSet(set);
+            });
+
+            bool constraintsMoved = _constraints is not null && (previous._constraints is null || !_constraints.SameAs(previous._constraints));
+            return constraintsMoved
+                ? new FactState(Context, isBottom: false, widened._facts, widened._aliases, widened._definitions, null)
+                : widened;
+        }
+
+        /// <summary>What is known when both states hold. Constraints, aliases and definitions are this state's.</summary>
+        public FactState Meet(FactState other)
+        {
+            if (IsBottom || other.IsBottom)
+            {
+                return AsBottom();
+            }
+
+            FactState result = this;
+            foreach (TrackedValue key in other._facts.Keys)
+            {
+                result = result.With(key, result.Get(key).Meet(other.Get(key)));
+            }
+
+            return result;
+        }
+
+        /// <summary>True when both states hold the same facts, constraints, aliases and definitions.</summary>
+        public bool SameAs(FactState other)
+        {
+            if (IsBottom || other.IsBottom)
+            {
+                return IsBottom && other.IsBottom;
+            }
+
+            if (_facts.Count != other._facts.Count || _aliases.Count != other._aliases.Count || _definitions.Count != other._definitions.Count)
+            {
+                return false;
+            }
+
+            bool sameFacts = _facts.All(pair => Lookup(other._facts, pair.Key) is { } fact && fact.SameAs(pair.Value));
+            bool sameAliases = _aliases.All(pair => Lookup(other._aliases, pair.Key) is { } target && target.Equals(pair.Value));
+            bool sameDefinitions = _definitions.All(pair => Lookup(other._definitions, pair.Key) is { } d && ReferenceEquals(d.Expression, pair.Value.Expression));
+            return sameFacts && sameAliases && sameDefinitions && SameConstraints(other);
+        }
+
+        /// <inheritdoc />
+        public override string ToString() =>
+            IsBottom
+                ? "unreachable"
+                : string.Join("; ", _facts.Select(pair => pair.Key + " = " + pair.Value))
+                    + (_constraints is null ? string.Empty : " [constraints on " + _constraints.VariableCount + " values]");
+
+        private static TValue? Lookup<TKey, TValue>(ImmutableDictionary<TKey, TValue> map, TKey key)
+            where TKey : notnull
+            where TValue : class =>
+            map.TryGetValue(key, out TValue? value) ? value : null;
+
+        private static FactState Create(FactContext context, bool isBottom) =>
+            new(
+                context,
+                isBottom,
+                ImmutableDictionary<TrackedValue, ValueFact>.Empty,
+                ImmutableDictionary<CaptureId, TrackedValue>.Empty,
+                ImmutableDictionary<TrackedValue, FactDefinition>.Empty,
+                constraints: null);
+
+        private static Interval WidenInterval(Interval previous, Interval current, Interval bound)
+        {
+            if (previous.IsEmpty || current.IsEmpty)
+            {
+                return current;
+            }
+
+            Interval result = Interval.Top;
+            long? lo = current.Lo == previous.Lo ? current.Lo : bound.Lo;
+            long? hi = current.Hi == previous.Hi ? current.Hi : bound.Hi;
+            if (lo is { } low)
+            {
+                result = result.Meet(Interval.AtLeast(low));
+            }
+
+            if (hi is { } high)
+            {
+                result = result.Meet(Interval.AtMost(high));
+            }
+
+            return result;
+        }
+
+        private bool SameConstraints(FactState other)
+        {
+            if (_constraints is null || other._constraints is null)
+            {
+                return _constraints is null && other._constraints is null;
+            }
+
+            return _constraints.SameAs(other._constraints);
+        }
+    }
+}
