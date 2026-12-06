@@ -342,7 +342,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return;
             }
 
-            if (loops.IsEmpty || !ReadsLoopElement(condition, loops))
+            if (loops.IsEmpty || !ReadsLoopElement(condition, loops) || ContainsMemoLookup(conditional))
             {
                 return;
             }
@@ -420,8 +420,78 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsDropExit(ExitInfo? exit) => exit is not null && exit.Kind != GuardKind.Refuse;
 
+        // Spec 2.2: "if (x == null) x = Create();" is the shape of "x ??= Create();", which is counted and not reported.
+        private static bool IsLazyInit(IConditionalOperation conditional)
+        {
+            var condition = ValidityTests.StripConversions(conditional.Condition);
+            IOperation? tested = condition switch
+            {
+                IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals } binary when ValidityTests.IsNullConstant(binary.RightOperand) => binary.LeftOperand,
+                IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals } binary when ValidityTests.IsNullConstant(binary.LeftOperand) => binary.RightOperand,
+                IIsPatternOperation { Pattern: IConstantPatternOperation constant } isPattern when ValidityTests.IsNullConstant(constant.Value) => isPattern.Value,
+                _ => null,
+            };
+            return tested is not null
+                && ReferencedSymbol(ValidityTests.StripConversions(tested)!) is { } symbol
+                && LastEffectAssigns(conditional.WhenTrue, symbol);
+        }
+
+        private static bool LastEffectAssigns(IOperation? operation, ISymbol symbol)
+        {
+            switch (operation)
+            {
+                case IBlockOperation block:
+                    return !block.Operations.IsEmpty && LastEffectAssigns(block.Operations[block.Operations.Length - 1], symbol);
+                case IExpressionStatementOperation statement:
+                    return LastEffectAssigns(statement.Operation, symbol);
+                case ILockOperation lockOperation:
+                    return LastEffectAssigns(lockOperation.Body, symbol);
+                case IConditionalOperation { WhenFalse: null } nested:
+                    return LastEffectAssigns(nested.WhenTrue, symbol);
+                case ISimpleAssignmentOperation assignment:
+                    return ReferencedSymbol(assignment.Target) is { } target && SymbolEqualityComparer.Default.Equals(target, symbol);
+                default:
+                    return false;
+            }
+        }
+
+        private static bool ContainsMemoLookup(IConditionalOperation conditional) =>
+            conditional.Condition.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call =>
+                call.TargetMethod.Name.StartsWith("Try", StringComparison.Ordinal)
+                && call.TargetMethod.ReturnType.SpecialType == SpecialType.System_Boolean
+                && IsMemoLookup(conditional, call, IsNegatedWithin(call, conditional.Condition)));
+
+        private static bool IsNegatedWithin(IOperation operation, IOperation root)
+        {
+            var negated = false;
+            if (ReferenceEquals(operation, root))
+            {
+                return false;
+            }
+
+            for (var parent = operation.Parent; parent is not null; parent = parent.Parent)
+            {
+                if (parent is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not })
+                {
+                    negated = !negated;
+                }
+
+                if (ReferenceEquals(parent, root))
+                {
+                    break;
+                }
+            }
+
+            return negated;
+        }
+
         private void VisitValidityIf(IConditionalOperation conditional, IfStatementSyntax ifStatement, ExitInfo? thenExit, ExitInfo? elseExit)
         {
+            if (thenExit is null && conditional.WhenFalse is null && IsLazyInit(conditional))
+            {
+                return;
+            }
+
             ExitInfo? firing = null;
             var firesWhenConditionFalse = false;
             if (thenExit is not null && elseExit is null)
@@ -658,7 +728,49 @@ namespace UnnecessaryGuardGuard.Guards
             var method = invocation.TargetMethod;
             var owner = method.ContainingType?.Name ?? string.Empty;
             return LoggingNames.Any(word => method.Name.Contains(word, StringComparison.OrdinalIgnoreCase) || owner.Contains(word, StringComparison.OrdinalIgnoreCase))
-                || string.Equals(method.ContainingType?.ToDisplayString(), "System.Console", StringComparison.Ordinal);
+                || string.Equals(method.ContainingType?.ToDisplayString(), "System.Console", StringComparison.Ordinal)
+                || HasAttribute(method, "Microsoft.Extensions.Logging.LoggerMessageAttribute");
+        }
+
+        private static System.Collections.Generic.IEnumerable<IPatternOperation> SwitchPatterns(ISwitchOperation switchStatement) =>
+            switchStatement.Cases.SelectMany(section => section.Clauses).OfType<IPatternCaseClauseOperation>().Select(clause => clause.Pattern);
+
+        private static ISymbol? ReferencedSymbol(IOperation node) => node is IPropertyReferenceOperation property ? property.Property : SymbolOf(node);
+
+        // Spec 2.1: a default that passes the switched value (or a value bound from it) on does work on it; one that
+        // does not is a placeholder.
+        private static bool ReadsSwitchedValue(IOperation expression, IOperation switched, System.Collections.Generic.IEnumerable<IPatternOperation> patterns)
+        {
+            var symbols = new System.Collections.Generic.List<ISymbol>();
+            foreach (var node in switched.DescendantsAndSelf())
+            {
+                if (ReferencedSymbol(node) is { } symbol)
+                {
+                    symbols.Add(symbol);
+                }
+            }
+
+            foreach (var pattern in patterns)
+            {
+                foreach (var node in pattern.DescendantsAndSelf())
+                {
+                    switch (node)
+                    {
+                        case IDeclarationPatternOperation { DeclaredSymbol: { } declared }:
+                            symbols.Add(declared);
+                            break;
+                        case IRecursivePatternOperation { DeclaredSymbol: { } recursiveDeclared }:
+                            symbols.Add(recursiveDeclared);
+                            break;
+                        default:
+                            break;
+                    }
+                }
+            }
+
+            return expression.DescendantsAndSelf().Any(node =>
+                (ReferencedSymbol(node) is { } read && symbols.Any(symbol => SymbolEqualityComparer.Default.Equals(symbol, read)))
+                || SyntaxFactory.AreEquivalent(node.Syntax, switched.Syntax, topLevel: false));
         }
 
         private static bool CoversAll(IPatternOperation pattern) => pattern is IDiscardPatternOperation
@@ -876,8 +988,9 @@ namespace UnnecessaryGuardGuard.Guards
                     return;
                 }
 
-                exit = ExitOfDefault(BodyWithoutClosingBreak(defaultSection, switchStatement));
-                if (exit is null)
+                var body = BodyWithoutClosingBreak(defaultSection, switchStatement);
+                exit = ExitOfDefault(body);
+                if (exit is null || (exit.Kind == GuardKind.Replace && body.Any(statement => ReadsSwitchedValue(statement, switchStatement.Value, SwitchPatterns(switchStatement)))))
                 {
                     return;
                 }
@@ -922,7 +1035,7 @@ namespace UnnecessaryGuardGuard.Guards
                         AddGuard(syntax, switchExpression, syntax.GetLocation(), text, GuardKind.Refuse, ImmutableArray<IOperation>.Empty, firesWhenConditionFalse: false, ThrownType(thrown));
                     }
                 }
-                else if (value is not null && !value.DescendantsAndSelf().Any(operation => operation is IInvocationOperation or IObjectCreationOperation))
+                else if (value is not null && !ReadsSwitchedValue(value, switchExpression.Value, switchExpression.Arms.Select(candidate => candidate.Pattern)))
                 {
                     var returnsNothing = value.ConstantValue.HasValue && value.ConstantValue.Value is null;
                     AddGuard(

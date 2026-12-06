@@ -306,11 +306,11 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
 
             public object Get()
             {
-                {|UGG3001:if (_instance == null)|}
+                if (_instance == null)
                 {
                     lock (_lock)
                     {
-                        {|UGG3001:if (_instance == null)|} _instance = new object();
+                        if (_instance == null) _instance = new object();
                     }
                 }
 

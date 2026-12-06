@@ -241,6 +241,87 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             """);
 
         [Fact]
+        public Task SwitchExpressionDefaultWithAnUnrelatedCallIsAPlaceholderAsync() => VerifyWithTypesAsync("""
+            private static string Fallback() => "x";
+            public string M(int i) => i switch { 1 => "a", {|UGG3001:_ => Fallback()|} };
+            """);
+
+        [Fact]
+        public Task SwitchExpressionDefaultWithAnUnrelatedNewIsAPlaceholderAsync() => VerifyWithTypesAsync("""
+            public string M(int i) => i switch { 1 => "a", {|UGG3001:_ => new string('x', 3)|} };
+            """);
+
+        [Fact]
+        public Task SwitchExpressionDefaultPassingTheValueOnIsDispatchAsync() => VerifyWithTypesAsync("""
+            public string M(int i) => i switch { 1 => "a", _ => new string('x', i) };
+            """);
+
+        [Fact]
+        public Task SwitchStatementDefaultReturningAPlaceholderIsAReplaceAsync() => VerifyWithTypesAsync("""
+            private static string Fallback() => "x";
+            public string M(int i)
+            {
+                switch (i)
+                {
+                    case 1: return "a";
+                    {|UGG3001:default:|} return Fallback();
+                }
+            }
+            """);
+
+        [Fact]
+        public Task SwitchStatementDefaultReturningAValueBuiltFromTheSwitchedOneIsDispatchAsync() => VerifyWithTypesAsync("""
+            public string M(int i)
+            {
+                switch (i)
+                {
+                    case 1: return "a";
+                    default: return i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+            }
+            """);
+
+        [Fact]
+        public Task LazyInitializationIsNotReportedAsync() => VerifyWithTypesAsync("""
+            private object? _x;
+            public object M()
+            {
+                if (_x == null) _x = new object();
+                return _x;
+            }
+            """);
+
+        [Fact]
+        public Task RangeTestWithASubstituteIsStillAReplaceAsync() => VerifyWithTypesAsync("""
+            public int M(int x)
+            {
+                {|UGG3001:if (x < 0)|} x = 0;
+                return x;
+            }
+            """);
+
+        [Fact]
+        public Task MemoizationHitThatContinuesIsNotADropAsync() => VerifyWithTypesAsync("""
+            private readonly Dictionary<int, string> _cache = new();
+            public int M(List<int> keys)
+            {
+                var total = 0;
+                foreach (var key in keys)
+                {
+                    if (_cache.TryGetValue(key, out var value))
+                    {
+                        total += value.Length;
+                        continue;
+                    }
+
+                    _cache[key] = "v";
+                }
+
+                return total;
+            }
+            """);
+
+        [Fact]
         public Task ReplaceAfterLoggingIsAGuardAsync() => VerifyWithTypesAsync("""
             public int M(object? value)
             {
