@@ -16,6 +16,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>True when the method is a pure predicate (spec section 3, item 8).</summary>
         bool IsPure(IMethodSymbol method);
 
+        /// <summary>What a contract attribute says about every element of an array, span or list (spec section 18).</summary>
+        ValueFact ElementFactOf(ISymbol symbol);
+
+        /// <summary>True when a non-finite value of the parameter always gives a non-finite result (spec section 18).</summary>
+        bool PropagatesNonFinite(IParameterSymbol parameter);
+
         /// <summary>
         /// The summary of a method of this compilation that throws whenever a condition on its parameters holds, or null
         /// when the method is not such a helper (spec section 15).

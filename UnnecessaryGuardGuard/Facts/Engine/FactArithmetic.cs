@@ -51,7 +51,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             if (fromFamily == FactFamily.Integer && toFamily == FactFamily.Float)
             {
-                return typed.WithFloats(ClassesOf(source.Range));
+                return typed.WithFloats(ClassesOf(source.Range)).WithRange(source.Range);
             }
 
             if (fromFamily == FactFamily.Float && toFamily == FactFamily.Integer && FactTypes.TryGetRange(to, out Interval targetRange))
@@ -62,7 +62,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (fromFamily == FactFamily.Float && toFamily == FactFamily.Float)
             {
                 bool narrows = FactTypes.IsSingle(to) && !FactTypes.IsSingle(from);
-                return typed.WithFloats(narrows ? NarrowToSingle(source.Floats) : source.Floats);
+                return typed.WithFloats(narrows ? NarrowToSingle(source.Floats) : source.Floats).WithRange(source.Range);
             }
 
             return typed;

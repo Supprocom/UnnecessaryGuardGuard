@@ -63,7 +63,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private ValueFact JoinOverConstructors(IFieldSymbol field)
         {
             var type = field.ContainingType;
-            if (type is not { TypeKind: TypeKind.Class, IsRecord: false } || type.DeclaringSyntaxReferences.IsEmpty)
+            if (type is not { TypeKind: TypeKind.Class, IsRecord: false } || !type.DeclaringSyntaxReferences.Any(r => _compilation.ContainsSyntaxTree(r.SyntaxTree)))
             {
                 return ValueFact.Top;
             }
@@ -263,6 +263,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             public bool IsPure(IMethodSymbol method) => _inner.IsPure(method);
+
+            public ValueFact ElementFactOf(ISymbol symbol) => _inner.ElementFactOf(symbol);
+
+            public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
 
             public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => _inner.ThrowHelperOf(method);
 

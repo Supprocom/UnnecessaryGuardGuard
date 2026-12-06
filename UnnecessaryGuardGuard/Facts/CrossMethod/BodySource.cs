@@ -42,7 +42,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             foreach (var reference in method.DeclaringSyntaxReferences)
             {
                 var node = reference.GetSyntax();
-                if (!HasBody(node))
+                if (!_compilation.ContainsSyntaxTree(node.SyntaxTree) || !HasBody(node))
                 {
                     continue;
                 }

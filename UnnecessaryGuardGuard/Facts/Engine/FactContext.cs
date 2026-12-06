@@ -68,6 +68,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return declared.Meet(SymbolFacts.FactOf(parameter));
                 case TrackedKind.Field when key.Symbol is IFieldSymbol field:
                     return declared.Meet(SymbolFacts.FactOf(field));
+                case TrackedKind.Element when key.Array is { Symbol: IParameterSymbol or IFieldSymbol } array && array.Symbol is not null:
+                    return FactTypes.TopOfExpression(key.Type).Meet(SymbolFacts.ElementFactOf(array.Symbol));
                 case TrackedKind.Element:
                 case TrackedKind.Capture:
                     return FactTypes.TopOfExpression(key.Type);

@@ -38,10 +38,10 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
         public INamedTypeSymbol Type => Compilation.GetTypeByMetadataName("C")!;
 
         /// <summary>Compiles the members of C (and any other types after the class, written in <paramref name="members"/>).</summary>
-        public static CrossProbe Create(string members, bool isPackable = false, TimeSpan? cap = null)
+        public static CrossProbe Create(string members, bool isPackable = false, TimeSpan? cap = null, string after = "", string usings = "")
         {
             var options = new HarnessOptions { IsPackable = isPackable };
-            var compilation = AnalyzerHarness.Compile(options, Prelude + members + "\n}\n");
+            var compilation = AnalyzerHarness.Compile(options, usings + Prelude + members + "\n}\n" + after);
             Assert.Empty(AnalyzerHarness.CompilerErrors(compilation));
             var facts = cap is { } limit ? new CompilationFacts(compilation, isPackable, limit) : new CompilationFacts(compilation, isPackable);
             return new CrossProbe(compilation, facts, isPackable);

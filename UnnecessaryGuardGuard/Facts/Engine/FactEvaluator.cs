@@ -84,7 +84,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case char character:
                     return Integer(typed, character);
                 case float or double:
-                    return typed.WithNullness(NullState.NotNull).WithFloats(FloatClass.Of(System.Convert.ToDouble(value, CultureInfo.InvariantCulture)));
+                    var number = System.Convert.ToDouble(value, CultureInfo.InvariantCulture);
+                    return typed.WithNullness(NullState.NotNull).WithFloats(FloatClass.Of(number)).WithRange(Enclosure(number));
                 case sbyte or byte or short or ushort or int or uint or long:
                     return Integer(typed, System.Convert.ToInt64(value, CultureInfo.InvariantCulture));
                 case ulong big:
@@ -92,6 +93,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 default:
                     return typed.WithNullness(NullState.NotNull);
             }
+        }
+
+        // The integers just outside a finite float constant: floats keep this enclosure in their range, for [InRange].
+        private static Interval Enclosure(double number)
+        {
+            if (double.IsNaN(number) || double.IsInfinity(number) || Math.Abs(number) > 9.0e18)
+            {
+                return Interval.Top;
+            }
+
+            return Interval.Range((long)Math.Floor(number), (long)Math.Ceiling(number));
         }
 
         private static ValueFact Integer(ValueFact typed, long value) =>
@@ -208,7 +220,26 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return EvaluateMath(state, invocation);
             }
 
-            return FactTypes.TopOfExpression(invocation.Type).Meet(_context.SymbolFacts.FactOf(method));
+            ValueFact result = FactTypes.TopOfExpression(invocation.Type).Meet(_context.SymbolFacts.FactOf(method));
+            return FactTypes.FamilyOf(invocation.Type) == FactFamily.Float && PropagatesNonFiniteArgument(state, invocation)
+                ? result.WithFloats(result.Floats.Intersect(FloatClass.NonFinite))
+                : result;
+        }
+
+        // A call of a method whose parameter is marked PropagatesNonFinite, with a value for it that cannot be finite.
+        private bool PropagatesNonFiniteArgument(FactState state, IInvocationOperation invocation)
+        {
+            foreach (IArgumentOperation argument in invocation.Arguments)
+            {
+                if (argument.Parameter is { } parameter
+                    && _context.SymbolFacts.PropagatesNonFinite(parameter)
+                    && Evaluate(state, argument.Value).Floats.Intersect(FloatClass.Finite).IsEmpty)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private ValueFact EvaluateMath(FactState state, IInvocationOperation invocation)
