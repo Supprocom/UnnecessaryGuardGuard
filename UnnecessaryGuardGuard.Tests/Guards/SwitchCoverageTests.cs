@@ -1,0 +1,271 @@
+using System.Threading.Tasks;
+using Xunit;
+using static UnnecessaryGuardGuard.Tests.Guards.GuardTestSupport;
+
+namespace UnnecessaryGuardGuard.Tests.Guards
+{
+    /// <summary>Spec 2.1, "A switch that doesn't cover every value is a skip", and the replace shape of spec 2.2.</summary>
+    public sealed class SwitchCoverageTests
+    {
+        private const string Types = """
+            public enum Kind { A, B, Unknown }
+            public interface IShape { }
+            public sealed class Circle : IShape { }
+            public sealed class Square : IShape { }
+            public abstract record Closed
+            {
+                private Closed() { }
+                public sealed record One : Closed;
+                public sealed record Two : Closed;
+            }
+            public abstract record Open { }
+            public sealed record OpenOne : Open;
+            public interface IOp { }
+            public interface IInvocationOp : IOp { }
+            public interface IConditionalOp : IOp { }
+            """;
+
+        private static Task VerifyWithTypesAsync(string members) => VerifyAsync(members + "\n" + Types);
+
+        [Fact]
+        public Task EnumSwitchListingEveryMemberWithoutADefaultIsASkipAsync() => VerifyWithTypesAsync("""
+            public void M(Kind k)
+            {
+                {|UGG3001:switch (k)|}
+                {
+                    case Kind.A: Use(); break;
+                    case Kind.B: Use(); break;
+                    case Kind.Unknown: Use(); break;
+                }
+            }
+            """);
+
+        [Fact]
+        public Task EnumSwitchWithAnUnreachableDefaultIsLoudAsync() => VerifyWithTypesAsync("""
+            public void M(Kind k)
+            {
+                switch (k)
+                {
+                    case Kind.A: Use(); break;
+                    case Kind.B: Use(); break;
+                    case Kind.Unknown: Use(); break;
+                    default: throw new System.Diagnostics.UnreachableException();
+                }
+            }
+            """);
+
+        [Fact]
+        public Task InterfaceSwitchWithoutADefaultIsASkipAsync() => VerifyWithTypesAsync("""
+            public void M(IShape s)
+            {
+                {|UGG3001:switch (s)|}
+                {
+                    case Circle c: Use(); break;
+                    case Square q: Use(); break;
+                }
+            }
+            """);
+
+        [Fact]
+        public Task OpenRecordHierarchyIsNeverClosedAsync() => VerifyWithTypesAsync("""
+            public void M(Open o)
+            {
+                {|UGG3001:switch (o)|}
+                {
+                    case OpenOne x: Use(); break;
+                }
+            }
+            """);
+
+        [Fact]
+        public Task SealedHierarchyFullyCoveredIsClosedAsync() => VerifyWithTypesAsync("""
+            public void M(Closed c)
+            {
+                switch (c)
+                {
+                    case Closed.One one: Use(); break;
+                    case Closed.Two two: Use(); break;
+                }
+            }
+            """);
+
+        [Fact]
+        public Task SealedHierarchyMissingAMemberIsASkipAsync() => VerifyWithTypesAsync("""
+            public void M(Closed c)
+            {
+                {|UGG3001:switch (c)|}
+                {
+                    case Closed.One one: Use(); break;
+                }
+            }
+            """);
+
+        [Fact]
+        public Task BoolCoveredBothWaysIsClosedAsync() => VerifyWithTypesAsync("""
+            public void M(bool b)
+            {
+                switch (b)
+                {
+                    case true: Use(); break;
+                    case false: Use(); break;
+                }
+            }
+            """);
+
+        [Fact]
+        public Task IntSwitchWithoutADefaultIsASkipAsync() => VerifyWithTypesAsync("""
+            public void M(int i)
+            {
+                {|UGG3001:switch (i)|}
+                {
+                    case 1: Use(); break;
+                }
+            }
+            """);
+
+        [Fact]
+        public Task DefaultThatDoesNothingIsASkipAsync() => VerifyWithTypesAsync("""
+            public void M(int i)
+            {
+                switch (i)
+                {
+                    case 1: Use(); break;
+                    {|UGG3001:default:|} break;
+                }
+            }
+            """);
+
+        [Fact]
+        public Task DefaultThatContinuesOverALoopElementIsADropAsync() => VerifyWithTypesAsync("""
+            public void M(List<string> items)
+            {
+                foreach (var item in items)
+                {
+                    switch (item.Length)
+                    {
+                        case 1: Use(); break;
+                        {|UGG3002:default:|} continue;
+                    }
+                }
+            }
+            """);
+
+        [Fact]
+        public Task DefaultThatOnlyLogsIsASkipAsync() => VerifyWithTypesAsync("""
+            public void M(int i)
+            {
+                switch (i)
+                {
+                    case 1: Use(); break;
+                    {|UGG3001:default:|} Console.WriteLine(i); break;
+                }
+            }
+            """);
+
+        [Fact]
+        public Task DefaultThatDoesRealWorkIsDispatchAsync() => VerifyWithTypesAsync("""
+            public void M(int i)
+            {
+                switch (i)
+                {
+                    case 1: Use(); break;
+                    default: Use(); Use(); break;
+                }
+            }
+            """);
+
+        [Fact]
+        public Task SwitchOverALoopElementWithoutADefaultIsADropAsync() => VerifyWithTypesAsync("""
+            public void M(List<int> items)
+            {
+                foreach (var item in items)
+                {
+                    {|UGG3002:switch (item)|}
+                    {
+                        case 1: Use(); break;
+                    }
+                }
+            }
+            """);
+
+        [Fact]
+        public Task SwitchOverTypesWithoutADefaultOnAnOperationTypeIsASkipAsync() => VerifyWithTypesAsync("""
+            public void M(IOp op)
+            {
+                {|UGG3001:switch (op)|}
+                {
+                    case IInvocationOp i: Use(); break;
+                    case IConditionalOp c: Use(); break;
+                }
+            }
+            """);
+
+        [Fact]
+        public Task SwitchExpressionWithoutADiscardArmIsLoudAsync() => VerifyWithTypesAsync("""
+            public int M(Kind k) => k switch { Kind.A => 1, Kind.B => 2, Kind.Unknown => 3 };
+            """);
+
+        [Fact]
+        public Task SwitchExpressionWithAThrowingSwitchExpressionExceptionDefaultIsLoudAsync() => VerifyWithTypesAsync("""
+            public int M(Kind k) => k switch { Kind.A => 1, _ => throw new System.Runtime.CompilerServices.SwitchExpressionException(k) };
+            """);
+
+        [Fact]
+        public Task SwitchExpressionWithAFallbackNumberIsAReplaceAsync() => VerifyWithTypesAsync("""
+            public int M(Kind k) => k switch { Kind.A => 1, {|UGG3001:_ => 0|} };
+            """);
+
+        [Fact]
+        public Task SwitchExpressionWithAFallbackUnknownMemberIsAReplaceAsync() => VerifyWithTypesAsync("""
+            public Kind M(int i) => i switch { 1 => Kind.A, {|UGG3001:_ => Kind.Unknown|} };
+            """);
+
+        [Fact]
+        public Task SwitchExpressionWithANullFallbackIsAGuardAsync() => VerifyWithTypesAsync("""
+            public string? M(int i) => i switch { 1 => "a", {|UGG3001:_ => null|} };
+            """);
+
+        [Fact]
+        public Task SwitchExpressionWithADefaultThatDoesWorkIsDispatchAsync() => VerifyWithTypesAsync("""
+            public string M(int i) => i switch { 1 => "a", _ => i.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+            """);
+
+        [Fact]
+        public Task SwitchExpressionOfBoolConstantsIsAMembershipPredicateAsync() => VerifyWithTypesAsync("""
+            public bool M(Kind k) => k switch { Kind.A or Kind.B => true, _ => false };
+            """);
+
+        [Fact]
+        public Task IsOrPatternIsAMembershipPredicateAsync() => VerifyWithTypesAsync("""
+            public bool M(Kind k) => k is Kind.A or Kind.B;
+            """);
+
+        [Fact]
+        public Task ReplaceAfterLoggingIsAGuardAsync() => VerifyWithTypesAsync("""
+            public int M(object? value)
+            {
+                {|UGG3001:if ({|UGG4002:value is not int n|})|} { Use(); n = 0; }
+                return n;
+            }
+            """);
+
+        [Fact]
+        public Task ReplaceAfterCountingIsAGuardAsync() => VerifyWithTypesAsync("""
+            public int M(int[] a, int i, ref int count)
+            {
+                int x = a[i];
+                {|UGG3001:if (x < 0)|} { count++; x = 0; }
+                return x;
+            }
+            """);
+
+        [Fact]
+        public Task ExtraWorkWithTheValueUnchangedIsNotAGuardAsync() => VerifyWithTypesAsync("""
+            public void M(IOp op)
+            {
+                if (op is not IInvocationOp) { Use(); }
+                Use();
+            }
+            """);
+    }
+}

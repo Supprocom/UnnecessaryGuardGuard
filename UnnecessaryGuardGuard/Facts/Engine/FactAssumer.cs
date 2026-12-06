@@ -92,6 +92,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return AssumeBinary(state, binary, truth);
                 case IIsPatternOperation isPattern:
                     return AssumePattern(state, isPattern.Value, isPattern.Pattern, truth);
+                case IIsTypeOperation isType:
+                    return AssumeType(state, isType.ValueOperand, isType.TypeOperand, truth != isType.IsNegated);
                 case IInvocationOperation invocation:
                     return AssumeInvocation(state, invocation, truth);
                 case IPropertyReferenceOperation property:
@@ -316,12 +318,73 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return AssumeComparison(state, value, relational.OperatorKind, relational.Value, truth);
                 case IBinaryPatternOperation binary:
                     return AssumeBinaryPattern(state, value, binary, truth);
-                case ITypePatternOperation:
-                case IDeclarationPatternOperation { MatchesNull: false }:
-                    return truth ? AssumeNull(state, value, wantNull: false) : state;
+                case ITypePatternOperation typePattern:
+                    return AssumeType(state, value, typePattern.MatchedType, truth);
+                case IDeclarationPatternOperation { MatchesNull: false } declaration:
+                    return declaration.MatchedType is { } matched ? AssumeType(state, value, matched, truth) : state;
                 default:
                     return state;
             }
+        }
+
+        // A type test whose result follows from the static types: the type is already (or derives from) the tested type, so
+        // only null fails it; or the types are sealed and unrelated, so it never matches.
+        private FactState AssumeType(FactState state, IOperation value, ITypeSymbol target, bool truth)
+        {
+            bool? always = StaticTypeMatch(value.Type, target);
+            if (always is false)
+            {
+                return truth ? state.AsBottom() : state;
+            }
+
+            if (truth)
+            {
+                return AssumeNull(state, value, wantNull: false);
+            }
+
+            if (always is true)
+            {
+                return value.Type is { IsValueType: true } and not INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }
+                    ? state.AsBottom()
+                    : AssumeNull(state, value, wantNull: true);
+            }
+
+            return state;
+        }
+
+        // True: every non-null value of the static type matches. False: none does. Null: not known.
+        private static bool? StaticTypeMatch(ITypeSymbol? source, ITypeSymbol target)
+        {
+            if (source is not INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct or TypeKind.Interface or TypeKind.Enum } from
+                || target is not INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct or TypeKind.Interface or TypeKind.Enum } to
+                || from.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+                || to.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+            {
+                return null;
+            }
+
+            for (ITypeSymbol? current = from; current is not null; current = current.BaseType)
+            {
+                if (SymbolEqualityComparer.Default.Equals(current, to))
+                {
+                    return true;
+                }
+            }
+
+            if (from.AllInterfaces.Any(candidate => SymbolEqualityComparer.Default.Equals(candidate, to)))
+            {
+                return true;
+            }
+
+            bool sourceClosed = from.IsSealed || from.IsValueType;
+            bool targetDerivesFromSource = false;
+            for (ITypeSymbol? current = to; current is not null; current = current.BaseType)
+            {
+                targetDerivesFromSource |= SymbolEqualityComparer.Default.Equals(current, from);
+            }
+
+            bool targetClosedAndUnrelated = (to.IsSealed || to.IsValueType) && from.TypeKind != TypeKind.Interface && !targetDerivesFromSource;
+            return sourceClosed || targetClosedAndUnrelated ? false : null;
         }
 
         private FactState AssumeBinaryPattern(FactState state, IOperation value, IBinaryPatternOperation pattern, bool truth)
