@@ -29,26 +29,47 @@ namespace UnnecessaryGuardGuard.NullSafety
         private void AnalyzeMemberAccess(SyntaxNodeAnalysisContext context)
         {
             var access = (MemberAccessExpressionSyntax)context.Node;
-            if (!_state.IsAnalyzed(access.SyntaxTree))
+            if (!_state.IsAnalyzed(access.SyntaxTree) || CannotBeNull(access.Expression))
             {
                 return;
             }
 
-            var symbol = context.SemanticModel.GetSymbolInfo(access, context.CancellationToken).Symbol;
-            if (symbol is IMethodSymbol { MethodKind: MethodKind.ReducedExtension } or IMethodSymbol { IsExtensionMethod: true })
-            {
-                // An extension method takes its receiver as an argument; null is the extension's business.
-                return;
-            }
-
+            // The flow state is read first; the symbol is looked up only for an access that would be reported.
             if (IsNullableValueRead(context, access))
             {
-                Report(context, access.Expression);
+                if (!IsExtensionCall(context, access))
+                {
+                    Report(context, access.Expression);
+                }
+
                 return;
             }
 
-            CheckReceiver(context, access.Expression);
+            if (NullFlow.IsMaybeNullReference(context.SemanticModel, access.Expression, context.CancellationToken) && !IsExtensionCall(context, access))
+            {
+                Report(context, access.Expression);
+            }
         }
+
+        /// <summary>An extension method takes its receiver as an argument; null is the extension's business.</summary>
+        private static bool IsExtensionCall(SyntaxNodeAnalysisContext context, MemberAccessExpressionSyntax access) =>
+            context.SemanticModel.GetSymbolInfo(access, context.CancellationToken).Symbol is IMethodSymbol { MethodKind: MethodKind.ReducedExtension } or IMethodSymbol { IsExtensionMethod: true };
+
+        /// <summary>Receivers whose value is never null by their syntax: the compiler's flow state for them is always not-null.</summary>
+        private static bool CannotBeNull(ExpressionSyntax receiver) =>
+            receiver.Kind() is SyntaxKind.ThisExpression
+                or SyntaxKind.BaseExpression
+                or SyntaxKind.ObjectCreationExpression
+                or SyntaxKind.ImplicitObjectCreationExpression
+                or SyntaxKind.ArrayCreationExpression
+                or SyntaxKind.ImplicitArrayCreationExpression
+                or SyntaxKind.InterpolatedStringExpression
+                or SyntaxKind.TypeOfExpression
+                or SyntaxKind.StringLiteralExpression
+                or SyntaxKind.NumericLiteralExpression
+                or SyntaxKind.CharacterLiteralExpression
+                or SyntaxKind.TrueLiteralExpression
+                or SyntaxKind.FalseLiteralExpression;
 
         private static bool IsNullableValueRead(SyntaxNodeAnalysisContext context, MemberAccessExpressionSyntax access)
         {

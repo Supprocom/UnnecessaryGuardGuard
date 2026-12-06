@@ -22,14 +22,17 @@ namespace UnnecessaryGuardGuard.ClassTwo
         {
             foreach (var block in context.OperationBlocks)
             {
-                if (!state.IsAnalyzed(block.Syntax.SyntaxTree)
-                    || block.SemanticModel is not { } model
-                    || !block.DescendantsAndSelf().Any(operation => operation is ILoopOperation))
+                if (!state.IsAnalyzed(block.Syntax.SyntaxTree) || block.SemanticModel is not { } model)
                 {
                     continue;
                 }
 
-                var (guards, _) = GuardFinder.Find(block, model, context.OwningSymbol, state.Build.IsPackable);
+                var (guards, _) = state.FindGuards(block, model, context.OwningSymbol);
+                if (guards.IsEmpty || !block.DescendantsAndSelf().Any(operation => operation is ILoopOperation))
+                {
+                    continue;
+                }
+
                 foreach (var guard in guards)
                 {
                     if (InnermostLoop(guard.Operation) is { } loop && IsInvariant(guard, loop))

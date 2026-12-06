@@ -34,6 +34,13 @@ namespace UnnecessaryGuardGuard.Tests.Cost
         public async Task MeasureUggAnalyzerTimeAgainstCompileTimeAsync()
         {
             var source = CostSourceGenerator.Generate(Seed, fileCount: 400, linesPerFile: 440);
+            var directory = Path.Combine(AppContext.BaseDirectory, "generated");
+            Directory.CreateDirectory(directory);
+            for (var i = 0; i < source.Files.Count; i++)
+            {
+                await File.WriteAllTextAsync(Path.Combine(directory, "Gen" + i.ToString(CultureInfo.InvariantCulture) + ".cs"), source.Files[i], TestContext.Current.CancellationToken).ConfigureAwait(true);
+            }
+
             var measurement = new CostMeasurement(source);
 
             var (report, errors, findings) = await measurement.RunAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);

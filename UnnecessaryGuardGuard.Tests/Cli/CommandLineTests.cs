@@ -111,9 +111,9 @@ namespace UnnecessaryGuardGuard.Tests.Cli
 
             public int ProveCode { get; init; }
 
-            public Task<int> ReportAsync(string path, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+            public Task<int> ReportAsync(string path, bool inject, TextWriter output, TextWriter error, CancellationToken cancellationToken)
             {
-                Calls.Add("report " + path);
+                Calls.Add("report " + path + (inject ? " inject" : string.Empty));
                 return Task.FromResult(ReportCode);
             }
 

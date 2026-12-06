@@ -21,13 +21,30 @@ namespace UnnecessaryGuardGuard.Overrides
         public static ImmutableArray<OverrideBlock> Parse(SyntaxTree tree)
         {
             var builder = ImmutableArray.CreateBuilder<OverrideBlock>();
-            var lines = new List<SyntaxTrivia>();
-            foreach (var token in tree.GetRoot().DescendantTokens())
+            var text = tree.GetText().ToString();
+            var found = text.IndexOf(HeaderPrefix, StringComparison.Ordinal);
+            if (found < 0)
             {
-                if (token.HasLeadingTrivia)
+                return builder.ToImmutable();
+            }
+
+            // A block can only start where the header text is: look at the tokens that own those positions instead of every token.
+            var root = tree.GetRoot();
+            var lines = new List<SyntaxTrivia>();
+            var last = default(SyntaxToken);
+            while (found >= 0)
+            {
+                var token = root.FindToken(found, findInsideTrivia: true);
+                if (token != last)
                 {
-                    ScanLeadingTrivia(tree, token, lines, builder);
+                    last = token;
+                    if (token.HasLeadingTrivia)
+                    {
+                        ScanLeadingTrivia(tree, token, lines, builder);
+                    }
                 }
+
+                found = text.IndexOf(HeaderPrefix, found + HeaderPrefix.Length, StringComparison.Ordinal);
             }
 
             return builder.ToImmutable();

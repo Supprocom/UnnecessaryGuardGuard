@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -44,11 +45,17 @@ namespace UnnecessaryGuardGuard.Typing
             }
 
             var projectEnabled = IsProjectNullableEnabled(_state.Compilation);
-            foreach (var trivia in context.Tree.GetRoot(context.CancellationToken).DescendantTrivia())
+            var root = context.Tree.GetCompilationUnitRoot(context.CancellationToken);
+            if (!root.ContainsDirectives)
             {
-                if (trivia.IsKind(SyntaxKind.NullableDirectiveTrivia) && trivia.GetStructure() is NullableDirectiveTriviaSyntax directive)
+                return;
+            }
+
+            for (var directive = root.GetFirstDirective(); directive is not null; directive = directive.GetNextDirective())
+            {
+                if (directive is NullableDirectiveTriviaSyntax nullable)
                 {
-                    AnalyzeDirective(context, directive, projectEnabled);
+                    AnalyzeDirective(context, nullable, projectEnabled);
                 }
             }
         }
