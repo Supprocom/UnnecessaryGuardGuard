@@ -1,12 +1,16 @@
+using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Overrides;
 
 namespace UnnecessaryGuardGuard.Analysis
 {
-    /// <summary>An override index that covers nothing. Used until the comment parser exists, and in tests.</summary>
+    /// <summary>An override index that covers nothing. Used in tests.</summary>
     internal sealed class NoOverrides : IOverrideIndex
     {
         public static readonly NoOverrides Instance = new();
 
         public bool TryCover(Diagnostic diagnostic) => false;
+
+        public IReadOnlyList<OverrideBlock> AllBlocks() => new List<OverrideBlock>();
     }
 }

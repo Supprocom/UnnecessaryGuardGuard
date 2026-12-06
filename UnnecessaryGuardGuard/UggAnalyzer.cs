@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Overrides;
 
 namespace UnnecessaryGuardGuard
 {
@@ -21,7 +23,7 @@ namespace UnnecessaryGuardGuard
             context.RegisterCompilationStartAction(Start);
         }
 
-        /// <summary>Areas in registration order. Each spec area adds one entry; the finishing area stays last.</summary>
+        /// <summary>Areas in registration order. Each spec area adds one entry; Finish runs after all of them.</summary>
         private static UggArea[] CreateAreas() => Array.Empty<UggArea>();
 
         private static void Start(CompilationStartAnalysisContext context)
@@ -46,7 +48,9 @@ namespace UnnecessaryGuardGuard
                 return;
             }
 
-            var state = new UggCompilationState(context.Compilation, context.Options, build, NoOverrides.Instance);
+            var provider = context.Options.AnalyzerConfigOptionsProvider;
+            var overrides = new OverrideIndex(context.Compilation.SyntaxTrees.Where(tree => BuildProperties.IsCompileItem(provider, tree)));
+            var state = new UggCompilationState(context.Compilation, context.Options, build, overrides);
             var areas = CreateAreas();
             foreach (var area in areas)
             {
@@ -59,6 +63,8 @@ namespace UnnecessaryGuardGuard
                 {
                     area.CompilationEnd(end, state);
                 }
+
+                Finish.Run(end, state);
             });
         }
     }
