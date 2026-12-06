@@ -48,7 +48,30 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public ITypeSymbol? Type { get; }
 
         /// <summary>True for values a call, <c>lock</c> or <c>await</c> can change: mutable fields and elements.</summary>
-        public bool IsNonLocal => Kind == TrackedKind.Element || (Kind == TrackedKind.Field && Symbol is IFieldSymbol { IsReadOnly: false });
+        public bool IsNonLocal =>
+            Kind == TrackedKind.Element || (Kind == TrackedKind.Field && Symbol is IFieldSymbol { IsReadOnly: false } mutable && !IsBackingOfWriteOnceProperty(mutable));
+
+        /// <summary>The compiler-generated backing field of a get-only or init-only auto-property, or null.</summary>
+        public static IFieldSymbol? BackingFieldOf(IPropertySymbol property)
+        {
+            if (property.GetMethod is null || (property.SetMethod is { IsInitOnly: false }) || property.IsAbstract || property.IsVirtual || property.IsOverride)
+            {
+                return null;
+            }
+
+            foreach (ISymbol member in property.ContainingType.GetMembers())
+            {
+                if (member is IFieldSymbol field && SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property))
+                {
+                    return field;
+                }
+            }
+
+            return null;
+        }
+
+        private static bool IsBackingOfWriteOnceProperty(IFieldSymbol field) =>
+            field.AssociatedSymbol is IPropertySymbol { SetMethod.IsInitOnly: true };
 
         /// <summary>A key for a local.</summary>
         public static TrackedValue ForLocal(ILocalSymbol local) => new(TrackedKind.Local, local, local.Type);

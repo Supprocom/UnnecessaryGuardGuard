@@ -44,7 +44,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Fact]
         public Task ClampAndSkipInsideABoundaryStillNeedAnOverrideAsync() => VerifyAsync("""
             [UnnecessaryGuardGuard.GuardBoundary]
-            public int M(int i) => {|UGG3001:Math.Clamp(i, 0, 5)|};
+            public int M(int i) => {|UGG3001:Math.Max(i, 0)|};
 
             [UnnecessaryGuardGuard.GuardBoundary]
             public void N(List<string?> list)

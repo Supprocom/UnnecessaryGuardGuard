@@ -69,7 +69,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private static ValueFact NotNullOf(ITypeSymbol? type) => FactTypes.TopOfExpression(type).WithNullness(NullState.NotNull);
 
-        private static ValueFact FromConstant(ITypeSymbol? type, object? value)
+        /// <summary>The fact of a constant of the given type.</summary>
+        internal static ValueFact FromConstant(ITypeSymbol? type, object? value)
         {
             ValueFact typed = FactTypes.TopOfExpression(type);
             switch (value)
@@ -96,8 +97,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static ValueFact Integer(ValueFact typed, long value) =>
             typed.WithNullness(NullState.NotNull).WithRange(Interval.Point(value)).WithSet(SmallSet.Of(value));
 
-        private ValueFact EvaluateReference(FactState state, IOperation operation) =>
-            _context.TryGetKey(operation) is { } key ? state.Get(key) : FactTypes.TopOfExpression(operation.Type);
+        private ValueFact EvaluateReference(FactState state, IOperation operation)
+        {
+            if (_context.TryGetKey(operation) is { } key)
+            {
+                return state.Get(key);
+            }
+
+            // A readonly field of another instance: what every constructor leaves in it.
+            return operation is IFieldReferenceOperation { Field.IsReadOnly: true } field
+                ? FactTypes.TopOfExpression(operation.Type).Meet(_context.SymbolFacts.FactOf(field.Field))
+                : FactTypes.TopOfExpression(operation.Type);
+        }
 
         private ValueFact ValueOfTarget(FactState state, IOperation target, ITypeSymbol? type) =>
             _context.TryGetKey(target) is { } key ? state.Get(key) : FactTypes.TopOfExpression(type);
@@ -277,6 +288,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private ValueFact EvaluateProperty(FactState state, IPropertyReferenceOperation reference)
         {
             IPropertySymbol property = reference.Property;
+            if (_context.TryGetKey(reference) is { } key)
+            {
+                return state.Get(key);
+            }
+
             ValueFact typed = FactTypes.TopOfExpression(property.Type);
             if (property.Type.SpecialType == SpecialType.System_Boolean && property.Name is "HasValue" or "IsEmpty")
             {
@@ -298,7 +314,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return Evaluate(state, instance).WithNullness(NullState.NotNull);
             }
 
-            return typed;
+            // A get-only or init-only auto-property of another instance: what every constructor leaves in it.
+            return property.Parameters.IsEmpty ? typed.Meet(_context.SymbolFacts.FactOf(property)) : typed;
         }
 
         private ValueFact EvaluateArrayCreation(FactState state, IArrayCreationOperation creation)

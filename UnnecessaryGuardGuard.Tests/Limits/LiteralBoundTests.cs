@@ -1,0 +1,222 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using UnnecessaryGuardGuard.Tests.Harness;
+using Xunit;
+using static UnnecessaryGuardGuard.Tests.Limits.LimitsTestSupport;
+
+namespace UnnecessaryGuardGuard.Tests.Limits
+{
+    /// <summary>UGG7001 and UGG7002: the literal forms (20.4), the fixed shapes that are not limits (20.3), one cause and one error.</summary>
+    public sealed class LiteralBoundTests
+    {
+        [Theory]
+        [InlineData("var r = seq.Take({|UGG7001:512 * 1024|});")]
+        [InlineData("var r = seq.Take({|UGG7001:1 << 20|});")]
+        [InlineData("var r = seq.Take((int){|UGG7001:Sizes.Big|});")]
+        [InlineData("var r = seq.Take({|UGG7001:Kb|});")]
+        [InlineData("var r = seq.Take({|UGG7001:Cap|});")]
+        [InlineData("cts.CancelAfter({|UGG7001:TimeSpan.FromSeconds(120)|});")]
+        [InlineData("cts.CancelAfter({|UGG7001:new TimeSpan(0, 2, 0)|});")]
+        [InlineData("cts.CancelAfter({|UGG7001:Timeout|});")]
+        [InlineData("var k = {|UGG7001:16|}; var r = seq.Take(k);")]
+        [InlineData("var k = {|UGG7001:16|}; var j = k; var r = seq.Take(j);")]
+        [InlineData("var k = {|UGG7001:16|}; k = 32; var r = seq.Take(k);")]
+        [InlineData("var k = 16; var j = {|UGG7001:k * 2|}; var r = seq.Take(j);")]
+        public Task LiteralFormsAreFlaggedAsync(string statement) => VerifyAsync("""
+            private const int Kb = 4;
+            private static readonly int Cap = 8;
+            private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
+
+            """ + Method(statement));
+
+        [Theory]
+        [InlineData("var k = 16; k++; var r = seq.Take(k);")]
+        [InlineData("var k = 16; var r = seq.Take(Cores + k);")]
+        [InlineData("var r = seq.Take(Cores);")]
+        [InlineData("var r = seq.Take(seq.Count() / 2);")]
+        [InlineData("var r = bytes.AsSpan(0, bytes.Length / 2);")]
+        [InlineData("var r = seq.First();")]
+        public Task NonLiteralValuesAreNotFlaggedAsync(string statement) => VerifyAsync("""
+            private static readonly int Cores = Environment.ProcessorCount;
+
+            """ + Method(statement));
+
+        [Fact]
+        public Task ArrayCreatedWithTheBoundsSizeIsTheDatasOwnSizeAsync() => VerifyAsync(Method("""
+            var v = new double[3];
+            for (var i = 0; i < 3; i++)
+            {
+                v[i] = 1.5;
+            }
+
+            var w = new int[] { 1, 2, 3 };
+            var r = w.Take(3);
+            """));
+
+        [Fact]
+        public Task SameLiteralOnADifferentCollectionIsFlaggedAsync() => VerifyAsync(Method("""
+            var r = a.Take({|UGG7001:3|});
+            """));
+
+        [Fact]
+        public Task FixedSizeTypesAreNotLimitsAsync() => VerifyAsync(Method("""
+            Vector3 v = default;
+            var sum = 0f;
+            for (var i = 0; i < 3; i++)
+            {
+                sum += v[i];
+            }
+
+            Four four = default;
+            for (var j = 0; j < 4; j++)
+            {
+                four[j] = j;
+            }
+            """));
+
+        [Fact]
+        public Task BitWidthOfTheWalkedIntegerIsNotALimitAsync() => VerifyAsync(Method("""
+            var x = 5;
+            for (var i = 0; i < 32; i++)
+            {
+                if (((x >> i) & 1) != 0)
+                {
+                    list.Add(i);
+                }
+            }
+
+            long y = 5;
+            for (var j = 0; j < 64; j++)
+            {
+                if (((y >> j) & 1) != 0)
+                {
+                    list.Add(j);
+                }
+            }
+            """));
+
+        [Fact]
+        public Task WrongBitWidthIsStillALimitAsync() => VerifyAsync(Method("""
+            var x = 5;
+            for (var i = 0; i < {|UGG7001:16|}; i++)
+            {
+                if (((x >> i) & 1) != 0)
+                {
+                    list.Add(i);
+                }
+            }
+            """));
+
+        [Fact]
+        public Task ComparisonAgainstZeroKeepsItsGuardErrorAsync() => VerifyAsync(Method("""
+            foreach (var x in seq)
+            {
+                {|UGG3001:if (x <= 0)|} continue;
+            }
+
+            foreach (var y in seq)
+            {
+                {|UGG3001:if (y == 0)|} break;
+            }
+
+            var r = {|UGG3001:Math.Min(0m, (decimal)a.Length)|};
+            """));
+
+        [Fact]
+        public Task AllocationsAndCapacitiesAreNotBoundPositionsAsync() => VerifyAsync(Method("""
+            var buffer = new byte[4096];
+            var items = new List<int>(1000);
+            Span<byte> stack = stackalloc byte[256];
+            """));
+
+        [Fact]
+        public Task DelayAloneAndStreamReadCountsAreNotBoundPositionsAsync() => VerifyAsync(Method("""
+            var wait = Task.Delay(1000);
+            var count = st.Read(bytes, 0, 4096);
+            """));
+
+        [Fact]
+        public Task OneRefusalOfAConfiguredValueAgainstALiteralIsOnlyItsGuardAsync() => VerifyAsync("""
+            public void Check(Settings o, IEnumerable<int> seq)
+            {
+                var r = seq.Take(o.Max);
+                {|UGG3001:if (o.Max > 8)|} throw new InvalidOperationException();
+            }
+            """);
+
+        [Fact]
+        public Task LiteralParameterDefaultUsedAsABoundIsFlaggedAtTheDefaultAsync() => VerifyAsync("""
+            public void Cut(IEnumerable<int> seq, int n = {|UGG7002:10|})
+            {
+                var r = seq.Take(n);
+            }
+
+            public void CutAssigned(IEnumerable<int> seq, int n = 10)
+            {
+                n = 5;
+                var r = seq.Take(n);
+            }
+
+            public void NotABound(IEnumerable<int> seq, int n = 10)
+            {
+                var r = n + 1;
+            }
+            """);
+
+        [Fact]
+        public Task LiteralClampAndLiteralSkipBoundGetTheLimitsErrorInsteadOfTheGuardErrorAsync() => VerifyAsync(Method("""
+            var r = Math.Min(a.Length, {|UGG7001:6|});
+            foreach (var x in seq)
+            {
+                list.Add(x);
+                if (list.Count >= {|UGG7001:200_000|}) break;
+            }
+            """));
+
+        [Fact]
+        public Task ClipWrittenAsAConditionalGetsTheLimitsErrorToAsync() => VerifyAsync("""
+            public int Clip(int x) => x > {|UGG7001:32|} ? 32 : x;
+
+            public int ClipBoth(int x) => Math.Clamp(x, 0, {|UGG7001:16|});
+            """);
+
+        [Fact]
+        public Task SkipAtAConfiguredBoundStillNeedsItsGuardExplanationAsync() => VerifyAsync(Method("""
+            foreach (var x in seq)
+            {
+                list.Add(x);
+                {|UGG3001:if (list.Count >= o.Max)|} break;
+            }
+            """));
+
+        [Fact]
+        public Task OverrideOfUggSevenThousandOneClearsItAsync() => VerifyAsync(Method("""
+            // UGG override: UGG7001
+            // Why: the format fixes the size.
+            var r = seq.Take(16);
+            """));
+
+        [Fact]
+        public Task OverrideOfTheLimitsErrorOnAClampAlsoClearsTheGuardErrorAsync() => VerifyAsync(Method("""
+            // UGG override: UGG7001
+            // Why: a device maximum.
+            var r = Math.Min(a.Length, 6);
+            """));
+
+        [Fact]
+        public Task TestProjectsAreSkippedAsync() => VerifyAsync(
+            Method("var r = seq.Take(16);"),
+            new HarnessOptions { IsTestProject = true });
+
+        [Fact]
+        public async Task MessageNamesThePositionAndTheLiteralAsync()
+        {
+            var diagnostics = await RunAsync(Method("var r = seq.Take(16);")).ConfigureAwait(true);
+            var finding = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal));
+            Assert.Equal(
+                "This Take bound is the literal 16. A limit must come from configuration, not from a literal in code.",
+                finding.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        }
+    }
+}

@@ -4,6 +4,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -20,14 +21,20 @@ namespace UnnecessaryGuardGuard.Guards
         /// <param name="model">The semantic model of the block's tree.</param>
         /// <param name="containingSymbol">The member that owns the block.</param>
         /// <param name="isPackable">True for a packable project (spec 2.5).</param>
+        /// <param name="symbolFacts">
+        /// The compilation's cross-method facts. With them a call of a user throw helper (a method of the compilation
+        /// whose body is only tests that throw, spec 15) is a guard of kind refuse; without them only <c>ThrowIf*</c> on
+        /// exception types and <c>[DoesNotReturnIf]</c> are.
+        /// </param>
         public static (ImmutableArray<GuardSite> Guards, ImmutableArray<DropSite> Drops) Find(
             IOperation body,
             SemanticModel model,
             ISymbol containingSymbol,
-            bool isPackable)
+            bool isPackable,
+            ISymbolFacts? symbolFacts = null)
         {
             var insideBoundary = Boundaries.IsInsideBoundary(containingSymbol);
-            var walker = new GuardWalker(model, containingSymbol, insideBoundary);
+            var walker = new GuardWalker(model, containingSymbol, insideBoundary, symbolFacts);
             walker.Walk(body);
             var found = walker.Guards;
             var statements = TopLevelStatements(body);

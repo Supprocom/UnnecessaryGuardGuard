@@ -1,0 +1,87 @@
+using System;
+using System.Collections.Immutable;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Guards;
+
+namespace UnnecessaryGuardGuard.Facts.CrossMethod
+{
+    internal sealed partial class CompilationFacts
+    {
+        // Spec 15. A void method whose body is only tests that throw, written over its parameters.
+        private ThrowHelperSummary? DetectThrowHelper(ISymbol symbol)
+        {
+            if (symbol is not IMethodSymbol { MethodKind: MethodKind.Ordinary, ReturnsVoid: true } method
+                || method.IsAbstract || method.IsVirtual || method.IsOverride || method.IsExtern || method.IsAsync
+                || method.Parameters.IsEmpty || method.Parameters.Any(p => p.RefKind != RefKind.None)
+                || !HasOnlyThrowingTests(method))
+            {
+                return null;
+            }
+
+            var body = _bodies.BodyOf(method);
+            if (body?.Root is not IMethodBodyOperation { BlockBody: { } block })
+            {
+                return null;
+            }
+
+            var conditions = ImmutableArray.CreateBuilder<IOperation>();
+            ITypeSymbol? exceptionType = null;
+            bool first = true;
+            foreach (var statement in block.Operations)
+            {
+                if (statement is not IConditionalOperation { WhenFalse: null } test || ThrowOf(test.WhenTrue) is not { } thrown)
+                {
+                    return null;
+                }
+
+                if (!test.Condition.DescendantsAndSelf().Any(o => o is IParameterReferenceOperation))
+                {
+                    return null;
+                }
+
+                var thrownType = GuardWalker.ThrownType(thrown);
+                exceptionType = first || SymbolEqualityComparer.Default.Equals(exceptionType, thrownType) ? thrownType : null;
+                first = false;
+                conditions.Add(test.Condition);
+            }
+
+            if (conditions.Count == 0)
+            {
+                return null;
+            }
+
+            return new ThrowHelperSummary(
+                method,
+                conditions.ToImmutable(),
+                exceptionType,
+                new Lazy<MethodFacts?>(() => MethodFacts.Create(method, body.Root, _isPackable, this)));
+        }
+
+        // A cheap syntactic test first, so most methods never reach the operation tree.
+        private static bool HasOnlyThrowingTests(IMethodSymbol method)
+        {
+            if (method.DeclaringSyntaxReferences.Length != 1
+                || method.DeclaringSyntaxReferences[0].GetSyntax() is not MethodDeclarationSyntax { Body: { } body })
+            {
+                return false;
+            }
+
+            return body.Statements.Count > 0 && body.Statements.All(static statement =>
+                statement is IfStatementSyntax { Else: null, Statement: { } inner }
+                && (inner is ThrowStatementSyntax || inner is BlockSyntax { Statements.Count: 1 } single && single.Statements[0] is ThrowStatementSyntax));
+        }
+
+        private static IThrowOperation? ThrowOf(IOperation operation) =>
+            operation switch
+            {
+                IThrowOperation thrown => thrown,
+                IExpressionStatementOperation { Operation: IThrowOperation thrown } => thrown,
+                IBlockOperation { Operations.Length: 1 } block => ThrowOf(block.Operations[0]),
+                _ => null,
+            };
+    }
+}

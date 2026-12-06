@@ -8,17 +8,21 @@ namespace UnnecessaryGuardGuard.Tests.Guards
     {
         [Fact]
         public Task ClampCallsAreGuardsAsync() => VerifyAsync("""
-            public int A(int i) => {|UGG3001:Math.Clamp(i, 0, 5)|};
-            public float B(float f) => {|UGG3001:float.Clamp(f, 0f, 1f)|};
-            public double C2(double d) => {|UGG3001:double.Clamp(d, 0, 1)|};
+            private static int Hi = 5;
+            private static float Hf = 1f;
+            private static double Hd = 1;
+
+            public int A(int i) => {|UGG3001:Math.Clamp(i, 0, Hi)|};
+            public float B(float f) => {|UGG3001:float.Clamp(f, 0f, Hf)|};
+            public double C2(double d) => {|UGG3001:double.Clamp(d, 0, Hd)|};
             """);
 
         [Fact]
         public Task MinAndMaxWithAConstantAreClampsAsync() => VerifyAsync("""
-            public int A(int i) => {|UGG3001:Math.Min(i, 10)|};
+            public int A(int i) => {|UGG3001:Math.Min(i, 0)|};
             public int B(int i) => {|UGG3001:Math.Max(0, i)|};
             public float C2(float f) => {|UGG3001:MathF.Max(f, 0f)|};
-            public double D(double d) => {|UGG3001:double.Min(d, 1)|};
+            public double D(double d) => {|UGG3001:double.Min(d, 0)|};
             """);
 
         [Fact]
@@ -31,12 +35,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Fact]
         public Task ConditionalClampsAndTheirMirrorFormsAreGuardsAsync() => VerifyAsync("""
             public int A(int x) => {|UGG3001:x < 0 ? 0 : x|};
-            public int B(int x) => {|UGG3001:x > 10 ? 10 : x|};
+            public int B(int x) => {|UGG3001:x > 0 ? 0 : x|};
             public int C2(int x) => {|UGG3001:x <= 0 ? 0 : x|};
-            public int D(int x) => {|UGG3001:x >= 10 ? 10 : x|};
+            public int D(int x) => {|UGG3001:x >= 0 ? 0 : x|};
             public int E(int x) => {|UGG3001:0 > x ? 0 : x|};
-            public int F(int x) => {|UGG3001:x >= 5 ? x : 5|};
-            public int G(int x) => {|UGG3001:x < 5 ? x : 5|};
+            public int F(int x) => {|UGG3001:x >= 0 ? x : 0|};
+            public int G(int x) => {|UGG3001:x < 0 ? x : 0|};
             """);
 
         [Fact]
@@ -48,9 +52,11 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Fact]
         public Task ClampOfComputedValueInsideAnIfConditionIsStillFoundAsync() => VerifyAsync("""
+            private static int Hi = 5;
+
             public bool A(int i)
             {
-                return {|UGG3001:Math.Clamp(i, 0, 5)|} == i;
+                return {|UGG3001:Math.Clamp(i, 0, Hi)|} == i;
             }
             """);
     }

@@ -277,12 +277,14 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
         [Fact]
         public Task ThrowHelperAndClampWithInvariantArgumentsAreFlaggedAsync() => VerifyAsync("""
+            private static int Hi = 5;
+
             public void M(string? s, int p, int n)
             {
                 for (int i = 0; i < n; i++)
                 {
                     {|UGG2001:{|UGG3001:ArgumentNullException.ThrowIfNull(s)|}|};
-                    var y = {|UGG2001:{|UGG3001:Math.Clamp(p, 0, 5)|}|};
+                    var y = {|UGG2001:{|UGG3001:Math.Clamp(p, 0, Hi)|}|};
                 }
             }
             """);

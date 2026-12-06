@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
 
 namespace UnnecessaryGuardGuard.Analysis
 {
@@ -14,6 +15,7 @@ namespace UnnecessaryGuardGuard.Analysis
             Build = build;
             Overrides = overrides;
             Sink = new UggDiagnosticSink(overrides);
+            Facts = new CompilationFacts(compilation, build.IsPackable);
         }
 
         public Compilation Compilation { get; }
@@ -26,8 +28,33 @@ namespace UnnecessaryGuardGuard.Analysis
 
         public UggDiagnosticSink Sink { get; }
 
+        /// <summary>
+        /// The facts that come from outside a method (callers, constructors, returns, pure predicates, throw helpers);
+        /// pass it to <c>MethodFacts.Create</c> and <c>GuardFinder.Find</c>.
+        /// </summary>
+        public CompilationFacts Facts { get; }
+
         /// <summary>Full names of the boundaries found, for the summary (spec 13).</summary>
         public ConcurrentDictionary<string, byte> Boundaries { get; } = new(System.StringComparer.Ordinal);
+
+        /// <summary>
+        /// Guards whose UGG3001 is dropped because the limits area reported UGG7001 or UGG7004 for the same cause (spec 20.5,
+        /// "one cause, one error"). The finishing step removes the deferred UGG3001 at these locations.
+        /// </summary>
+        public ConcurrentDictionary<(SyntaxTree Tree, Microsoft.CodeAnalysis.Text.TextSpan Span), byte> SubsumedGuardLocations { get; } = new();
+
+        /// <summary>Marks a guard's UGG3001 as covered by a limits error.</summary>
+        public void SubsumeGuard(Location location)
+        {
+            if (location.SourceTree is { } tree)
+            {
+                SubsumedGuardLocations.TryAdd((tree, location.SourceSpan), value: 0);
+            }
+        }
+
+        /// <summary>True when the diagnostic sits at a guard whose UGG3001 a limits error covers.</summary>
+        public bool IsSubsumedGuard(Diagnostic diagnostic) =>
+            diagnostic.Location.SourceTree is { } tree && SubsumedGuardLocations.ContainsKey((tree, diagnostic.Location.SourceSpan));
 
         /// <summary>True for a tree UGG analyzes: one of the project's Compile items (spec 2.7).</summary>
         public bool IsAnalyzed(SyntaxTree tree) => BuildProperties.IsCompileItem(Options.AnalyzerConfigOptionsProvider, tree);

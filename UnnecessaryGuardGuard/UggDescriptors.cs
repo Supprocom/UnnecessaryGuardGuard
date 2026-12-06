@@ -52,6 +52,12 @@ namespace UnnecessaryGuardGuard
         public static readonly DiagnosticDescriptor MemberContractUnproven = Error(DiagnosticIds.MemberContractUnproven, "A value is not proven to meet its member's contract", "{0}");
         public static readonly DiagnosticDescriptor PropagatesNonFiniteUnproven = Error(DiagnosticIds.PropagatesNonFiniteUnproven, "A PropagatesNonFinite parameter is not proven", "{0}");
 
+        public static readonly DiagnosticDescriptor LiteralBound = Error(DiagnosticIds.LiteralBound, "A bound is a literal", "{0}");
+        public static readonly DiagnosticDescriptor LiteralParameterDefaultBound = Error(DiagnosticIds.LiteralParameterDefaultBound, "A literal parameter default is used as a bound", "{0}");
+        public static readonly DiagnosticDescriptor LiteralWrittenIntoLimit = Error(DiagnosticIds.LiteralWrittenIntoLimit, "A literal is written into a limit property", "{0}");
+        public static readonly DiagnosticDescriptor ConfiguredValueNarrowed = Error(DiagnosticIds.ConfiguredValueNarrowed, "A configured value is narrowed or replaced by a literal", "{0}");
+        public static readonly DiagnosticDescriptor LimitRefusedAtSeveralSites = Error(DiagnosticIds.LimitRefusedAtSeveralSites, "A limit is refused against literals at more than one site", "{0}");
+
         public static readonly DiagnosticDescriptor StaleBaselineEntry = Error(DiagnosticIds.StaleBaselineEntry, "A baseline entry matches nothing", "{0}");
         public static readonly DiagnosticDescriptor ToolInputsMissing = Error(DiagnosticIds.ToolInputsMissing, "UnnecessaryGuardGuard's build inputs are missing", "{0}");
 

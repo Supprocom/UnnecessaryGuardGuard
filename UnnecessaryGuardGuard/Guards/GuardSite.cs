@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -17,8 +18,10 @@ namespace UnnecessaryGuardGuard.Guards
             ITypeSymbol? exceptionType,
             ISymbol containingSymbol,
             bool insideBoundary,
-            bool exempt)
+            bool exempt,
+            ThrowHelperSummary? throwHelper = null)
         {
+            ThrowHelper = throwHelper;
             Node = node;
             Operation = operation;
             Location = location;
@@ -64,11 +67,17 @@ namespace UnnecessaryGuardGuard.Guards
 
         public bool InsideBoundary { get; }
 
+        /// <summary>
+        /// For a call of a user throw helper, the helper's summary: its conditions are over the helper's parameters and
+        /// <see cref="ThrowHelperSummary.CanFire"/> substitutes the call's arguments. Null for every other guard.
+        /// </summary>
+        public ThrowHelperSummary? ThrowHelper { get; }
+
         /// <summary>True when UGG3001 is not raised for this guard (spec 5, "No override needed").</summary>
         public bool Exempt { get; }
 
         /// <summary>A copy with the exemption decision set.</summary>
         public GuardSite WithExemption(bool exempt) => new(
-            Node, Operation, Location, ConditionText, Kind, FireConditionParts, FiresWhenConditionFalse, ExceptionType, ContainingSymbol, InsideBoundary, exempt);
+            Node, Operation, Location, ConditionText, Kind, FireConditionParts, FiresWhenConditionFalse, ExceptionType, ContainingSymbol, InsideBoundary, exempt, ThrowHelper);
     }
 }

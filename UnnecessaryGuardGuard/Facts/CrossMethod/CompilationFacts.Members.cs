@@ -1,0 +1,273 @@
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
+
+namespace UnnecessaryGuardGuard.Facts.CrossMethod
+{
+    internal sealed partial class CompilationFacts
+    {
+        private readonly Dictionary<IMethodSymbol, ConstructorExit> _exits = new(SymbolEqualityComparer.Default);
+
+        // Fact 6. A readonly field: what every constructor of its class leaves in it.
+        private ValueFact FieldFact(IFieldSymbol field)
+        {
+            if (field.AssociatedSymbol is IPropertySymbol property)
+            {
+                return PropertyFact(property);
+            }
+
+            return field.IsReadOnly && !field.IsConst ? JoinOverConstructors(field) : ValueFact.Top;
+        }
+
+        // A get-only or init-only auto-property is its backing field. An init-only one can also be set by object
+        // initializers and <c>with</c>, which are not constructors: with any such write, or in a packable project where
+        // callers outside may write it, nothing is known.
+        private ValueFact PropertyFact(IPropertySymbol property)
+        {
+            var backing = TrackedValue.BackingFieldOf(property);
+            if (backing is null || !property.Parameters.IsEmpty || property.IsIndexer || !IsWrittenOnlyByConstructors(property))
+            {
+                return ValueFact.Top;
+            }
+
+            return JoinOverConstructors(backing);
+        }
+
+        private bool IsWrittenOnlyByConstructors(IPropertySymbol property)
+        {
+            if (property.SetMethod is null)
+            {
+                return true;
+            }
+
+            return !(_isPackable && IsExternallyVisible(property)) && !Index.HasForeignInitWrite(property);
+        }
+
+        private static bool IsExternallyVisible(ISymbol member)
+        {
+            for (var current = member; current is not null and not INamespaceSymbol; current = current.ContainingSymbol)
+            {
+                if (current.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private ValueFact JoinOverConstructors(IFieldSymbol field)
+        {
+            var type = field.ContainingType;
+            if (type is not { TypeKind: TypeKind.Class, IsRecord: false } || type.DeclaringSyntaxReferences.IsEmpty)
+            {
+                return ValueFact.Top;
+            }
+
+            var constructors = field.IsStatic ? type.StaticConstructors : type.InstanceConstructors;
+            if (constructors.IsEmpty)
+            {
+                return InitialValue(field);
+            }
+
+            ValueFact? joined = null;
+            var key = TrackedValue.ForField(field);
+            foreach (var constructor in constructors)
+            {
+                var exit = ExitOf(constructor);
+                if (exit.IsUnknown)
+                {
+                    return ValueFact.Top;
+                }
+
+                var fact = exit.Of(field, key, InitialValue);
+                if (fact is not null)
+                {
+                    joined = joined is null ? fact : joined.Join(fact);
+                }
+            }
+
+            return joined ?? ValueFact.Top;
+        }
+
+        // What a constructor leaves in each field. Computed once per constructor, with the fields starting at their
+        // initial value, or at what the constructor it chains to leaves.
+        private ConstructorExit ExitOf(IMethodSymbol constructor)
+        {
+            if (_exits.TryGetValue(constructor, out var known))
+            {
+                return known;
+            }
+
+            _exits[constructor] = ConstructorExit.Unknown;
+            var result = ComputeExit(constructor);
+            _exits[constructor] = result;
+            return result;
+        }
+
+        private ConstructorExit ComputeExit(IMethodSymbol constructor)
+        {
+            if (constructor.DeclaringSyntaxReferences.IsEmpty)
+            {
+                return constructor.IsImplicitlyDeclared ? ConstructorExit.Initial : ConstructorExit.Unknown;
+            }
+
+            var body = _bodies.BodyOf(constructor);
+            if (body is null || body.Declaration is not ConstructorDeclarationSyntax declaration)
+            {
+                return ConstructorExit.Unknown;
+            }
+
+            ConstructorExit chained = ConstructorExit.Initial;
+            if (declaration.Initializer is { } initializer && initializer.ThisOrBaseKeyword.IsKind(SyntaxKind.ThisKeyword))
+            {
+                if (body.Model.GetSymbolInfo(initializer).Symbol is not IMethodSymbol target)
+                {
+                    return ConstructorExit.Unknown;
+                }
+
+                chained = ExitOf(target.OriginalDefinition);
+                if (chained.IsUnknown)
+                {
+                    return ConstructorExit.Unknown;
+                }
+            }
+
+            var seeds = new SeededFacts(this, constructor.ContainingType, constructor.IsStatic, field => chained.Of(field, TrackedValue.ForField(field), InitialValue));
+            var facts = MethodFacts.Create(constructor, body.Root, _isPackable, seeds);
+            if (facts is null || !facts.TryGetExitState(out var state))
+            {
+                return ConstructorExit.Unknown;
+            }
+
+            return ConstructorExit.FromState(state);
+        }
+
+        // The value of a field before any constructor body runs: its initializer's constant, or the default of its type.
+        private ValueFact InitialValue(IFieldSymbol field)
+        {
+            var declared = FactTypes.TopOf(field.Type);
+            foreach (var reference in field.AssociatedSymbol?.DeclaringSyntaxReferences ?? field.DeclaringSyntaxReferences)
+            {
+                var syntax = reference.GetSyntax();
+                var initializer = syntax switch
+                {
+                    VariableDeclaratorSyntax declarator => declarator.Initializer,
+                    PropertyDeclarationSyntax property => property.Initializer,
+                    _ => null,
+                };
+                if (initializer is null)
+                {
+                    continue;
+                }
+
+                var operation = _bodies.ModelOf(syntax.SyntaxTree).GetOperation(initializer.Value);
+                return operation is { ConstantValue.HasValue: true }
+                    ? FactEvaluator.FromConstant(operation.Type, operation.ConstantValue.Value).Meet(declared)
+                    : declared;
+            }
+
+            return DefaultValue(field.Type, declared);
+        }
+
+        private static ValueFact DefaultValue(ITypeSymbol type, ValueFact declared)
+        {
+            if (type.IsReferenceType)
+            {
+                return declared.Nullness == NullState.NotNull ? declared : declared.WithNullness(NullState.Null);
+            }
+
+            if (FactTypes.IsNullableValue(type))
+            {
+                return declared.WithNullness(NullState.Null);
+            }
+
+            return FactTypes.FamilyOf(type) switch
+            {
+                FactFamily.Integer => declared.WithRange(Interval.Point(0)).WithSet(SmallSet.Of(0)),
+                FactFamily.Float => declared.WithFloats(FloatClass.Zero),
+                _ => declared,
+            };
+        }
+
+        /// <summary>What one constructor leaves in the fields: the state at its normal exits.</summary>
+        private sealed class ConstructorExit
+        {
+            private readonly FactState? _state;
+
+            private ConstructorExit(FactState? state, bool isUnknown, bool isInitial)
+            {
+                _state = state;
+                IsUnknown = isUnknown;
+                IsInitial = isInitial;
+            }
+
+            /// <summary>The constructor could not be analysed.</summary>
+            public static ConstructorExit Unknown { get; } = new(null, isUnknown: true, isInitial: false);
+
+            /// <summary>An implicit constructor: the fields keep their initial value.</summary>
+            public static ConstructorExit Initial { get; } = new(null, isUnknown: false, isInitial: true);
+
+            public bool IsUnknown { get; }
+
+            public bool IsInitial { get; }
+
+            public static ConstructorExit FromState(FactState? state) => new(state, isUnknown: false, isInitial: false);
+
+            /// <summary>The fact of a field at the exit; null when the constructor never returns normally.</summary>
+            public ValueFact? Of(IFieldSymbol field, TrackedValue key, System.Func<IFieldSymbol, ValueFact> initial)
+            {
+                if (IsInitial)
+                {
+                    return initial(field);
+                }
+
+                return _state?.Get(key);
+            }
+        }
+
+        /// <summary>
+        /// The outside facts of a constructor body: its own readonly fields start at the seed (their initial value, or what
+        /// the chained constructor left), everything else comes from the compilation.
+        /// </summary>
+        private sealed class SeededFacts : ISymbolFacts
+        {
+            private readonly CompilationFacts _inner;
+            private readonly INamedTypeSymbol _type;
+            private readonly bool _isStatic;
+            private readonly System.Func<IFieldSymbol, ValueFact?> _seed;
+
+            public SeededFacts(CompilationFacts inner, INamedTypeSymbol type, bool isStatic, System.Func<IFieldSymbol, ValueFact?> seed)
+            {
+                _inner = inner;
+                _type = type;
+                _isStatic = isStatic;
+                _seed = seed;
+            }
+
+            public ValueFact FactOf(ISymbol symbol)
+            {
+                if (symbol is IFieldSymbol field
+                    && field.IsStatic == _isStatic
+                    && SymbolEqualityComparer.Default.Equals(field.ContainingType, _type)
+                    && IsWriteOnce(field))
+                {
+                    return _seed(field) ?? ValueFact.Top;
+                }
+
+                return _inner.FactOf(symbol);
+            }
+
+            public bool IsPure(IMethodSymbol method) => _inner.IsPure(method);
+
+            public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => _inner.ThrowHelperOf(method);
+
+            private static bool IsWriteOnce(IFieldSymbol field) =>
+                (field.IsReadOnly && !field.IsConst) || field.AssociatedSymbol is IPropertySymbol { SetMethod: null or { IsInitOnly: true } };
+        }
+    }
+}
