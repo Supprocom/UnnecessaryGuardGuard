@@ -25,7 +25,38 @@ namespace UnnecessaryGuardGuard.Tests.SuppressionRoutes
             return data;
         }
 
+        public static System.Collections.Generic.IEnumerable<string> AllNames => All.Keys;
+
         public static RouteSetup Get(string name) => All[name];
+
+        /// <summary>The route aimed at another diagnostic: its ID, rule title and category replace UGG1001's.</summary>
+        public static RouteSetup For(string name, DiagnosticDescriptor descriptor)
+        {
+            var setup = All[name];
+            string Retarget(string text) => text
+                .Replace("UGG1001:A part of this guard never fires", descriptor.Id + ":" + descriptor.Title, System.StringComparison.Ordinal)
+                .Replace("category-UnnecessaryGuardGuard.", "category-" + descriptor.Category + ".", System.StringComparison.Ordinal)
+                .Replace("UGG1001", descriptor.Id, System.StringComparison.Ordinal);
+            System.Func<Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions, Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions>? options = null;
+            if (setup.Options is { } original)
+            {
+                options = compilation =>
+                {
+                    var result = original(compilation);
+                    var specific = result.SpecificDiagnosticOptions;
+                    return specific.TryGetValue(DiagnosticIds.NeverFires, out var value)
+                        ? result.WithSpecificDiagnosticOptions(specific.Remove(DiagnosticIds.NeverFires).Add(descriptor.Id, value))
+                        : result;
+                };
+            }
+
+            return new RouteSetup(
+                Retarget(setup.Source),
+                options,
+                setup.EditorConfig is null ? null : Retarget(setup.EditorConfig),
+                setup.GlobalConfig is null ? null : Retarget(setup.GlobalConfig),
+                setup.WithSuppressor);
+        }
 
         private static Dictionary<string, RouteSetup> Build()
         {

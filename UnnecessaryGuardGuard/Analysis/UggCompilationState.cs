@@ -59,6 +59,25 @@ namespace UnnecessaryGuardGuard.Analysis
             }
         }
 
+        private readonly ConcurrentDictionary<(SyntaxTree Tree, Microsoft.CodeAnalysis.Text.TextSpan Span), byte> _classOneGuards = new();
+
+        /// <summary>
+        /// Marks a guard that Class 1 reported: its narrowing diagnostic and the limits error at its bound are dropped
+        /// (one cause, one error).
+        /// </summary>
+        public void MarkClassOneGuard(Location location)
+        {
+            if (location.SourceTree is { } tree)
+            {
+                _classOneGuards.TryAdd((tree, location.SourceSpan), value: 0);
+                SubsumeGuard(location);
+            }
+        }
+
+        /// <summary>True when Class 1 reported the guard at this location.</summary>
+        public bool IsClassOneGuard(Location location) =>
+            location.SourceTree is { } tree && _classOneGuards.ContainsKey((tree, location.SourceSpan));
+
         /// <summary>True when the diagnostic sits at a guard whose UGG3101-UGG3106 a limits error covers.</summary>
         public bool IsSubsumedGuard(Diagnostic diagnostic) =>
             diagnostic.Location.SourceTree is { } tree && SubsumedGuardLocations.ContainsKey((tree, diagnostic.Location.SourceSpan));

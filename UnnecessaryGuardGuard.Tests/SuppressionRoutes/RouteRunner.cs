@@ -46,7 +46,7 @@ namespace UnnecessaryGuardGuard.Tests.SuppressionRoutes
             analyzers.Add(new ProbeAnalyzer(descriptor));
             if (setup.WithSuppressor)
             {
-                analyzers.Add(new ProbeSuppressor());
+                analyzers.Add(new ProbeSuppressor(descriptor.Id));
             }
 
             var analyzerOptions = new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty, new RouteConfigOptionsProvider(configSet));
@@ -57,10 +57,10 @@ namespace UnnecessaryGuardGuard.Tests.SuppressionRoutes
             var fromAnalyzers = await withAnalyzers.GetAnalyzerDiagnosticsAsync(CancellationToken.None).ConfigureAwait(false);
             var fromAll = await withAnalyzers.GetAllDiagnosticsAsync(CancellationToken.None).ConfigureAwait(false);
             var result = await withAnalyzers.GetAnalysisResultAsync(CancellationToken.None).ConfigureAwait(false);
-            return new RouteOutcome(Probe(fromAnalyzers), Probe(fromAll), Probe(result.GetAllDiagnostics()));
+            return new RouteOutcome(Probe(fromAnalyzers, descriptor.Id), Probe(fromAll, descriptor.Id), Probe(result.GetAllDiagnostics(), descriptor.Id));
         }
 
-        private static ImmutableArray<Diagnostic> Probe(ImmutableArray<Diagnostic> diagnostics) =>
-            diagnostics.Where(d => string.Equals(d.Id, DiagnosticIds.NeverFires, StringComparison.Ordinal)).ToImmutableArray();
+        private static ImmutableArray<Diagnostic> Probe(ImmutableArray<Diagnostic> diagnostics, string id) =>
+            diagnostics.Where(d => string.Equals(d.Id, id, StringComparison.Ordinal)).ToImmutableArray();
     }
 }

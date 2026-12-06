@@ -97,6 +97,10 @@ namespace UnnecessaryGuardGuard.ClassOne
                 if (!findings.IsEmpty)
                 {
                     reported.Add(function);
+                    if (guard.Kind == GuardKind.Clamp)
+                    {
+                        state.MarkClassOneGuard(guard.Location);
+                    }
                 }
             }
         }

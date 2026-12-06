@@ -193,7 +193,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             {
                 {|UGG3101:if (x > 5)|} throw new ArgumentException();
                 Use();
-                int y = {|UGG1001:Math.Min(x, {|UGG7001:10|})|};
+                int y = {|UGG1001:Math.Min(x, 10)|};
             }
             """);
 
