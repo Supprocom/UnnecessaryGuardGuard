@@ -5,7 +5,9 @@ using Microsoft.CodeAnalysis.Diagnostics;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.ClassTwo;
 using UnnecessaryGuardGuard.Guards;
+using UnnecessaryGuardGuard.NullSafety;
 using UnnecessaryGuardGuard.Overrides;
+using UnnecessaryGuardGuard.Typing;
 
 namespace UnnecessaryGuardGuard
 {
@@ -29,6 +31,8 @@ namespace UnnecessaryGuardGuard
         {
             new GuardArea(),
             new LoopInvariantArea(),
+            new TypingArea(),
+            new NullSafetyArea(),
         };
 
         private static void Start(CompilationStartAnalysisContext context)

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Guards;
@@ -28,7 +29,10 @@ namespace UnnecessaryGuardGuard.ClassTwo
         /// <summary>The element types of the arrays whose elements the condition reads.</summary>
         public IReadOnlyList<ITypeSymbol> ArrayElementTypes => _arrayElementTypes;
 
-        /// <summary>True when a field or property is read, so that a call in the loop could change what the condition sees.</summary>
+        /// <summary>
+        /// True when a field or property is read that a call in the loop could change: not a readonly field, and not a
+        /// get-only auto-property, which only a constructor can write.
+        /// </summary>
         public bool ReadsFieldOrProperty { get; private set; }
 
         /// <summary>
@@ -92,7 +96,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     break;
                 case IPropertyReferenceOperation property:
                     _symbols.Add(Normalize(property.Property));
-                    ReadsFieldOrProperty = true;
+                    ReadsFieldOrProperty |= !IsGetOnlyAutoProperty(property.Property);
                     break;
                 case IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol array }:
                     _arrayElementTypes.Add(array.ElementType);
@@ -131,8 +135,14 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             _symbols.Add(Normalize(field.Field));
-            ReadsFieldOrProperty = true;
+            ReadsFieldOrProperty |= !field.Field.IsReadOnly;
         }
+
+        // The backing field of a get-only auto-property is readonly: only a constructor can write it.
+        private static bool IsGetOnlyAutoProperty(IPropertySymbol property) =>
+            property.SetMethod is null
+            && property.ContainingType is { } owner
+            && owner.GetMembers().OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
 
         private static bool CallsAMethod(IOperation operation)
         {

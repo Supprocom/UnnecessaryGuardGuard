@@ -321,6 +321,77 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             """);
 
         [Fact]
+        public Task ReadonlyFieldIsInvariantDespiteAnUnknownCallAsync() => VerifyAsync("""
+            private readonly string? _r = "x";
+
+            public void M(int n)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    {|UGG2001:{|UGG3001:if (_r == null)|}|} throw new InvalidOperationException();
+                    Use();
+                }
+            }
+            """);
+
+        [Fact]
+        public Task GetOnlyAutoPropertyIsInvariantDespiteAnUnknownCallAsync() => VerifyAsync("""
+            public string? P { get; } = "x";
+
+            public void M(int n)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    {|UGG2001:{|UGG3001:if (P == null)|}|} throw new InvalidOperationException();
+                    Use();
+                }
+            }
+            """);
+
+        [Fact]
+        public Task ComputedGetOnlyPropertyIsNotInvariantWithAnUnknownCallAsync() => VerifyAsync("""
+            private string? _backing;
+            public string? P => _backing;
+
+            public void M(int n)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    {|UGG3001:if (P == null)|} throw new InvalidOperationException();
+                    Use();
+                }
+            }
+            """);
+
+        [Fact]
+        public Task IndexerWrittenThroughTheInterfaceIsAWriteOfTheListIndexerAsync() => VerifyAsync("""
+            public void M(List<int> l, IList<int> il, int n)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    {|UGG3001:if (l[0] < 0)|} throw new InvalidOperationException();
+                    il[1] = 2;
+                }
+            }
+            """);
+
+        [Fact]
+        public Task PropertyWrittenThroughTheInterfaceIsAWriteOfTheClassPropertyAsync() => VerifyAsync("""
+            public interface IHasName { string? Name { get; set; } }
+
+            public sealed class Named : IHasName { public string? Name { get; set; } }
+
+            public void M(Named a, IHasName b, int n)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    {|UGG3001:if (a.Name == null)|} throw new InvalidOperationException();
+                    b.Name = "x";
+                }
+            }
+            """);
+
+        [Fact]
         public async Task MessageNamesTheLoopsLineAsync()
         {
             const string Members = """

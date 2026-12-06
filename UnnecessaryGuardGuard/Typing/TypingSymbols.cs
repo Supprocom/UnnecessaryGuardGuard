@@ -1,0 +1,244 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using Microsoft.CodeAnalysis;
+
+namespace UnnecessaryGuardGuard.Typing
+{
+    /// <summary>The framework symbols Class 4 compares against, resolved once per compilation.</summary>
+    internal sealed class TypingSymbols
+    {
+        private readonly HashSet<ISymbol> _reflectionDispatch = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<ITypeSymbol, bool> _dynamicProviders = new(SymbolEqualityComparer.Default);
+        private readonly INamedTypeSymbol? _dynamicMetaObjectProvider;
+        private readonly INamedTypeSymbol? _memoryMarshal;
+        private readonly INamedTypeSymbol? _unsafe;
+        private readonly INamedTypeSymbol? _bitConverter;
+        private readonly INamedTypeSymbol? _binaryPrimitives;
+        private readonly INamedTypeSymbol? _binaryReader;
+        private readonly INamedTypeSymbol? _marshal;
+        private readonly INamedTypeSymbol? _span;
+        private readonly INamedTypeSymbol? _readOnlySpan;
+
+        public TypingSymbols(Compilation compilation)
+        {
+            _dynamicMetaObjectProvider = compilation.GetTypeByMetadataName("System.Dynamic.IDynamicMetaObjectProvider");
+            _memoryMarshal = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.MemoryMarshal");
+            _unsafe = compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.Unsafe");
+            _bitConverter = compilation.GetTypeByMetadataName("System.BitConverter");
+            _binaryPrimitives = compilation.GetTypeByMetadataName("System.Buffers.Binary.BinaryPrimitives");
+            _binaryReader = compilation.GetTypeByMetadataName("System.IO.BinaryReader");
+            _marshal = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.Marshal");
+            _span = compilation.GetTypeByMetadataName("System.Span`1");
+            _readOnlySpan = compilation.GetTypeByMetadataName("System.ReadOnlySpan`1");
+
+            AddReflection(compilation, "System.Reflection.MethodBase", "Invoke", null);
+            AddReflection(compilation, "System.Reflection.ConstructorInfo", "Invoke", null);
+            AddReflection(compilation, "System.Type", "InvokeMember", null);
+            AddReflection(compilation, "System.Delegate", "DynamicInvoke", null);
+            AddReflection(compilation, "System.Reflection.PropertyInfo", "GetValue", null);
+            AddReflection(compilation, "System.Reflection.PropertyInfo", "SetValue", null);
+            AddReflection(compilation, "System.Reflection.FieldInfo", "GetValue", null);
+            AddReflection(compilation, "System.Reflection.FieldInfo", "SetValue", null);
+            AddReflection(compilation, "System.Activator", "CreateInstance", NotGeneric);
+            AddReflection(compilation, "System.Type", "GetType", FirstParameterIsString);
+            AddReflection(compilation, "System.Reflection.Assembly", "GetType", FirstParameterIsString);
+            foreach (var name in new[] { "GetMethod", "GetProperty", "GetField", "GetMember", "GetEvent" })
+            {
+                AddReflection(compilation, "System.Type", name, FirstParameterIsString);
+            }
+        }
+
+        /// <summary>True for a call of one of the reflection members of spec 6 that picks code or a member at run time.</summary>
+        public bool IsReflectionDispatch(IMethodSymbol method)
+        {
+            for (var current = method.OriginalDefinition; current is not null; current = current.OverriddenMethod?.OriginalDefinition)
+            {
+                if (_reflectionDispatch.Contains(current))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>True when the type is, or implements, IDynamicMetaObjectProvider (ExpandoObject, DynamicObject and so on).</summary>
+        public bool IsDynamicMetaObject(ITypeSymbol type)
+        {
+            if (_dynamicMetaObjectProvider is null)
+            {
+                return false;
+            }
+
+            return _dynamicProviders.GetOrAdd(type, candidate =>
+            {
+                if (SymbolEqualityComparer.Default.Equals(candidate, _dynamicMetaObjectProvider))
+                {
+                    return true;
+                }
+
+                foreach (var implemented in candidate.AllInterfaces)
+                {
+                    if (SymbolEqualityComparer.Default.Equals(implemented, _dynamicMetaObjectProvider))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            });
+        }
+
+        /// <summary>True for a call that reads bytes as structured values (spec 6).</summary>
+        public bool IsByteRead(IMethodSymbol method)
+        {
+            var owner = method.ContainingType?.OriginalDefinition;
+            if (owner is null)
+            {
+                return false;
+            }
+
+            var name = method.Name;
+            if (Same(owner, _memoryMarshal))
+            {
+                return IsMemoryMarshalRead(method, name);
+            }
+
+            if (Same(owner, _unsafe))
+            {
+                return IsUnsafeRead(method, name);
+            }
+
+            if (Same(owner, _bitConverter))
+            {
+                // BitConverter.ToString renders bytes as text; it does not read them as a structured value.
+                return name.StartsWith("To", StringComparison.Ordinal) && !string.Equals(name, "ToString", StringComparison.Ordinal);
+            }
+
+            if (Same(owner, _binaryPrimitives))
+            {
+                return name.StartsWith("Read", StringComparison.Ordinal) || name.StartsWith("TryRead", StringComparison.Ordinal);
+            }
+
+            if (Same(owner, _binaryReader))
+            {
+                return IsBinaryReaderRead(method, name);
+            }
+
+            return Same(owner, _marshal) && string.Equals(name, "PtrToStructure", StringComparison.Ordinal);
+        }
+
+        /// <summary>True for a Span or ReadOnlySpan constructor that takes a pointer (<c>new Span&lt;T&gt;(void*, n)</c>).</summary>
+        public bool IsSpanFromPointer(IMethodSymbol? constructor)
+        {
+            if (constructor is null || constructor.Parameters.Length == 0 || constructor.Parameters[0].Type is not IPointerTypeSymbol)
+            {
+                return false;
+            }
+
+            var owner = constructor.ContainingType?.OriginalDefinition;
+            if (owner is null || !(Same(owner, _span) || Same(owner, _readOnlySpan)))
+            {
+                return false;
+            }
+
+            // A span of bytes keeps the memory as bytes.
+            return constructor.ContainingType is { TypeArguments.Length: 1 } span && span.TypeArguments[0].SpecialType != SpecialType.System_Byte;
+        }
+
+        private static bool IsMemoryMarshalRead(IMethodSymbol method, string name)
+        {
+            if (string.Equals(name, "Read", StringComparison.Ordinal)
+                || string.Equals(name, "TryRead", StringComparison.Ordinal)
+                || string.Equals(name, "AsRef", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            // Cast between different types. A cast whose target is byte writes typed data out as bytes: not a read.
+            return string.Equals(name, "Cast", StringComparison.Ordinal)
+                && method.TypeArguments.Length == 2
+                && !SymbolEqualityComparer.Default.Equals(method.TypeArguments[0], method.TypeArguments[1])
+                && method.TypeArguments[1].SpecialType != SpecialType.System_Byte;
+        }
+
+        private static bool IsUnsafeRead(IMethodSymbol method, string name)
+        {
+            if (string.Equals(name, "Read", StringComparison.Ordinal) || string.Equals(name, "ReadUnaligned", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (string.Equals(name, "As", StringComparison.Ordinal))
+            {
+                // As<T>(object) reads an object as T; As<TFrom, TTo> between different types.
+                return method.TypeArguments.Length == 1
+                    || (method.TypeArguments.Length == 2 && !SymbolEqualityComparer.Default.Equals(method.TypeArguments[0], method.TypeArguments[1]));
+            }
+
+            return string.Equals(name, "AsRef", StringComparison.Ordinal)
+                && method.Parameters.Length == 1
+                && method.Parameters[0].Type is IPointerTypeSymbol;
+        }
+
+        private static bool IsBinaryReaderRead(IMethodSymbol method, string name)
+        {
+            if (!name.StartsWith("Read", StringComparison.Ordinal)
+                || string.Equals(name, "ReadByte", StringComparison.Ordinal)
+                || string.Equals(name, "ReadBytes", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            if (!string.Equals(name, "Read", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            // Read(byte[], int, int) and Read(Span<byte>) read bytes; Read() reads a character.
+            foreach (var parameter in method.Parameters)
+            {
+                if (IsByteSequence(parameter.Type))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool IsByteSequence(ITypeSymbol type) =>
+            type switch
+            {
+                IArrayTypeSymbol array => array.ElementType.SpecialType == SpecialType.System_Byte,
+                INamedTypeSymbol { TypeArguments.Length: 1 } named => named.TypeArguments[0].SpecialType == SpecialType.System_Byte,
+                _ => false,
+            };
+
+        private static bool Same(INamedTypeSymbol owner, INamedTypeSymbol? expected) =>
+            expected is not null && SymbolEqualityComparer.Default.Equals(owner, expected);
+
+        private static bool NotGeneric(IMethodSymbol method) => !method.IsGenericMethod;
+
+        private static bool FirstParameterIsString(IMethodSymbol method) =>
+            method.Parameters.Length > 0 && method.Parameters[0].Type.SpecialType == SpecialType.System_String;
+
+        private void AddReflection(Compilation compilation, string typeName, string methodName, Func<IMethodSymbol, bool>? filter)
+        {
+            var type = compilation.GetTypeByMetadataName(typeName);
+            if (type is null)
+            {
+                return;
+            }
+
+            foreach (var member in type.GetMembers(methodName))
+            {
+                if (member is IMethodSymbol method && (filter is null || filter(method)))
+                {
+                    _reflectionDispatch.Add(method.OriginalDefinition);
+                }
+            }
+        }
+    }
+}

@@ -13,6 +13,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
     internal sealed class LoopWrites
     {
         private readonly HashSet<ISymbol> _symbols = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<string> _memberNames = new(System.StringComparer.Ordinal);
         private readonly HashSet<ITypeSymbol> _arrayElementTypes = new(SymbolEqualityComparer.Default);
 
         private LoopWrites()
@@ -30,13 +31,20 @@ namespace UnnecessaryGuardGuard.ClassTwo
             return writes;
         }
 
-        /// <summary>True when the loop writes the local, parameter, field or property (generic types by their definition).</summary>
-        public bool Writes(ISymbol symbol) => _symbols.Contains(Normalize(symbol));
+        /// <summary>
+        /// True when the loop writes the local, parameter or field (generic types by their definition), or writes any
+        /// property with the property's name, or any indexer when the symbol is an indexer: a write through an interface or
+        /// an overriding member is a write of every member of that name.
+        /// </summary>
+        public bool Writes(ISymbol symbol) =>
+            symbol is IPropertySymbol property ? _memberNames.Contains(PropertyKey(property)) : _symbols.Contains(Normalize(symbol));
 
         /// <summary>True when the loop writes an element of an array of this element type (arrays may alias, so only the type counts).</summary>
         public bool WritesArrayElementOf(ITypeSymbol elementType) => _arrayElementTypes.Contains(elementType);
 
-        private static ISymbol Normalize(ISymbol symbol) => symbol is IFieldSymbol or IPropertySymbol ? symbol.OriginalDefinition : symbol;
+        private static ISymbol Normalize(ISymbol symbol) => symbol is IFieldSymbol ? symbol.OriginalDefinition : symbol;
+
+        private static string PropertyKey(IPropertySymbol property) => property.IsIndexer ? "this[]" : property.Name;
 
         private void Visit(IOperation operation, bool insideThrow)
         {
@@ -144,7 +152,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     AddValueTypeInstance(field.Instance);
                     break;
                 case IPropertyReferenceOperation property:
-                    _symbols.Add(Normalize(property.Property));
+                    _memberNames.Add(PropertyKey(property.Property));
                     AddValueTypeInstance(property.Instance);
                     break;
                 case IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol array }:
