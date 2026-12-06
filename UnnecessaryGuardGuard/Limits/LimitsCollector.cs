@@ -135,6 +135,23 @@ namespace UnnecessaryGuardGuard.Limits
                     break;
                 case ISimpleAssignmentOperation assignment:
                     LiteralWrite(assignment, flow);
+                    RecordPropertyWrite(assignment.Target, assignment.Value, flow);
+                    break;
+                case IAssignmentOperation assignment:
+                    RecordPropertyWrite(assignment.Target, null, flow);
+                    break;
+                case IIncrementOrDecrementOperation increment:
+                    RecordPropertyWrite(increment.Target, null, flow);
+                    break;
+                case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
+                    RecordPropertyWrite(argument.Value, null, flow);
+                    break;
+                case IPropertyInitializerOperation initializer:
+                    foreach (var property in initializer.InitializedProperties)
+                    {
+                        _store.PropertyWrites.Add(new PropertyWriteSite(property.OriginalDefinition, initializer.Value, flow));
+                    }
+
                     break;
                 case ICoalesceOperation coalesce:
                     CoalesceFallback(coalesce, flow);
@@ -181,9 +198,15 @@ namespace UnnecessaryGuardGuard.Limits
         private void Bound(BoundCandidate candidate, ValueFlow flow)
         {
             var provenance = flow.Classify(candidate.Value);
+            if (!provenance.Parameters.IsEmpty)
+            {
+                _store.ParameterBounds.Add(new ParameterBoundSite(provenance, candidate.Position, candidate.FixedSizes));
+            }
+
             if (provenance.DefaultOf is { } parameter)
             {
                 _store.ParameterDefaults.Add(new ParameterDefaultSite(parameter, candidate.Position));
+                AddReached(provenance);
             }
             else if (provenance.IsLiteral && provenance.Origin is { } origin)
             {
@@ -199,7 +222,7 @@ namespace UnnecessaryGuardGuard.Limits
                     Literals.TextOf(origin),
                     candidate.Position,
                     provenance.PendingFields,
-                    ImmutableArray<IPropertySymbol>.Empty,
+                    Provenance.Unknown,
                     GuardLocation: null,
                     candidate.WrittenProperty));
             }
@@ -211,9 +234,30 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void AddReached(Provenance provenance)
         {
-            foreach (var property in provenance.Properties)
+            if (provenance.IsFromProperty)
             {
-                _store.ReachedProperties.Add(property);
+                _store.ReachedValues.Add(provenance);
+            }
+        }
+
+        // Every write of a property in the compilation, to tell which properties are copies of others (spec 20.4). A write that is
+        // not a plain value (compound assignment, increment, ref or out argument, deconstruction) is recorded without a value.
+        private void RecordPropertyWrite(IOperation? target, IOperation? value, ValueFlow flow)
+        {
+            switch (ValidityTests.StripConversions(target))
+            {
+                case IPropertyReferenceOperation { Property.IsIndexer: false } property:
+                    _store.PropertyWrites.Add(new PropertyWriteSite(property.Property.OriginalDefinition, value, flow));
+                    break;
+                case ITupleOperation tuple:
+                    foreach (var element in tuple.Elements)
+                    {
+                        RecordPropertyWrite(element, null, flow);
+                    }
+
+                    break;
+                default:
+                    break;
             }
         }
 
@@ -233,7 +277,7 @@ namespace UnnecessaryGuardGuard.Limits
             var from = flow.Classify(coalesce.Value);
             if (from.IsFromProperty && flow.Classify(coalesce.WhenNull) is { IsLiteral: true, Origin: { } origin } literal && IsNumberLike(coalesce.WhenNull))
             {
-                _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "?? fallback", literal.PendingFields, from.Properties));
+                _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "?? fallback", literal.PendingFields, from));
             }
         }
 
@@ -258,7 +302,7 @@ namespace UnnecessaryGuardGuard.Limits
 
                 if (ComparesWithZero(comparison, valueArm))
                 {
-                    _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "zero fallback", literal.PendingFields, value.Properties));
+                    _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "zero fallback", literal.PendingFields, value));
                     return;
                 }
             }
@@ -330,14 +374,14 @@ namespace UnnecessaryGuardGuard.Limits
                     break;
             }
 
-            var narrowedFrom = flow.Classify(value).Properties;
+            var narrowedFrom = flow.Classify(value);
             foreach (var bound in bounds)
             {
                 BoundOfGuard(guard, flow.Classify(bound), narrowedFrom, "clamp");
             }
         }
 
-        private void BoundOfGuard(GuardSite guard, Provenance bound, ImmutableArray<IPropertySymbol> narrowedFrom, string position)
+        private void BoundOfGuard(GuardSite guard, Provenance bound, Provenance narrowedFrom, string position)
         {
             if (bound.DefaultOf is { } parameter)
             {
@@ -472,11 +516,11 @@ namespace UnnecessaryGuardGuard.Limits
 
                         if (quantity)
                         {
-                            BoundOfGuard(guard, bound, valueProvenance.Properties, "skip");
+                            BoundOfGuard(guard, bound, valueProvenance, "skip");
                         }
                         else if (valueProvenance.IsFromProperty)
                         {
-                            _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "skip", bound.PendingFields, valueProvenance.Properties));
+                            _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "skip", bound.PendingFields, valueProvenance));
                         }
                     }
                     else if (quantity && bound.IsFromProperty)
@@ -505,7 +549,7 @@ namespace UnnecessaryGuardGuard.Limits
                         : bound.IsLiteral && bound.Origin is { } compared && !Literals.IsZero(compared) ? bound : null;
                     if (literal?.Origin is { } site)
                     {
-                        _store.Narrowings.Add(new NarrowingSite(site.Syntax.GetLocation(), Literals.TextOf(site), "replace", literal.PendingFields, valueProvenance.Properties));
+                        _store.Narrowings.Add(new NarrowingSite(site.Syntax.GetLocation(), Literals.TextOf(site), "replace", literal.PendingFields, valueProvenance));
                         return;
                     }
                 }
@@ -533,7 +577,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void Refusal(GuardSite guard, ValueFlow flow)
         {
-            var properties = ImmutableArray<IPropertySymbol>.Empty;
+            var froms = ImmutableArray.CreateBuilder<Provenance>();
             var pending = ImmutableArray<IFieldSymbol>.Empty;
             var literals = new List<string>();
             foreach (var part in guard.FireConditionParts.SelectMany(Flatten))
@@ -546,7 +590,7 @@ namespace UnnecessaryGuardGuard.Limits
                         && valueProvenance.IsFromProperty
                         && !Literals.IsZero(origin))
                     {
-                        properties = Provenance.Union(properties, valueProvenance.Properties);
+                        froms.Add(valueProvenance);
                         pending = Provenance.Union(pending, bound.PendingFields);
                         literals.Add(KnownText(bound));
                     }
@@ -555,7 +599,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             if (literals.Count > 0)
             {
-                _store.Refusals.Add(new RefusalSite(guard.Location, string.Join(", ", literals), pending, properties));
+                _store.Refusals.Add(new RefusalSite(guard.Location, string.Join(", ", literals), pending, froms.ToImmutable()));
             }
         }
 
