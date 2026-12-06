@@ -14,6 +14,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     {
         private const int RefineSteps = 32;
 
+        // Per thread, because one engine may be asked from several analysis threads.
+        [System.ThreadStatic]
+        private static int _assumeDepth;
+
+        [System.ThreadStatic]
+        private static int _refineDepth;
+
         private readonly FactContext _context;
         private readonly FactEvaluator _evaluator;
 
@@ -26,7 +33,26 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         /// <summary>The state when <paramref name="condition"/> evaluates to <paramref name="truth"/>.</summary>
-        public FactState Assume(FactState state, IOperation condition, bool truth) => Refine(AssumeCore(state, condition, truth));
+        public FactState Assume(FactState state, IOperation condition, bool truth)
+        {
+            // The backstop: conditions assumed inside one another without end (an evaluation that assumes, a refinement that
+            // evaluates, ...) answer "no narrowing" at the depth of the dial. Not narrowing is always sound.
+            if (_assumeDepth >= Analysis.Budgets.RefinementDepth)
+            {
+                Analysis.Budgets.CountRefinementCut();
+                return state;
+            }
+
+            _assumeDepth++;
+            try
+            {
+                return Refine(AssumeCore(state, condition, truth));
+            }
+            finally
+            {
+                _assumeDepth--;
+            }
+        }
 
         /// <summary>The state when <c>left op right</c> has the given truth.</summary>
         public FactState AssumeRelation(FactState state, IOperation left, BinaryOperatorKind kind, IOperation right, bool truth) =>
@@ -522,7 +548,29 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return narrowed.AliasOf(key.Capture) is { } source ? narrowed.With(source, narrowed.Get(source).Meet(fact)) : narrowed;
         }
 
+        // Re-evaluates the definitions of the tracked values against what the state now knows. Evaluating a definition
+        // can itself assume a condition (a boolean local defined from a comparison), and that assumption would refine
+        // the same definitions again, without end: a refinement inside a refinement is skipped, which only costs
+        // precision, because what it would add the outer refinement derives by its own rounds.
         private FactState Refine(FactState state)
+        {
+            if (_refineDepth > 0)
+            {
+                return state;
+            }
+
+            _refineDepth++;
+            try
+            {
+                return RefineDefinitions(state);
+            }
+            finally
+            {
+                _refineDepth--;
+            }
+        }
+
+        private FactState RefineDefinitions(FactState state)
         {
             FactState current = state;
             for (int round = 0; round < RefineSteps && !current.IsBottom; round++)

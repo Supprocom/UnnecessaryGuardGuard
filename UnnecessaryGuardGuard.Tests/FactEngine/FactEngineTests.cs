@@ -124,6 +124,15 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         }
 
         [Fact]
+        public void BooleanLocalsDefinedFromConditionsOnEachOtherTerminate()
+        {
+            var probe = FactProbe.Create(
+                "static void M(int x, int y) { bool a = x < y; bool b = a && x > 0; bool c = b || y > 5; if (a) { Probe(x); } if (c) { Probe(y); } }");
+            Assert.True(probe.Facts.Converged);
+            Assert.False(probe.IsUnreachable(0));
+        }
+
+        [Fact]
         public void LoopWithAnUnknownBoundTerminates()
         {
             var probe = FactProbe.Create("static void M(int n) { int s = 0; while (n > 0) { s += n; n--; } Probe(s); Probe(n); }");
