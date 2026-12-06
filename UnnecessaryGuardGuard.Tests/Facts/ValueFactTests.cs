@@ -3,7 +3,7 @@ using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.Facts
 {
-    internal sealed class ValueFactTests
+    public sealed class ValueFactTests
     {
         private static ValueFact Sample(NullState nullness, Interval range, FloatClass floats, SmallSet set, Interval length) =>
             new(nullness, range, floats, set, length);

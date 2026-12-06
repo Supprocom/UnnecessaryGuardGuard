@@ -3,7 +3,7 @@ using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.Facts
 {
-    internal sealed class NullStateTests
+    public sealed class NullStateTests
     {
         private static readonly NullState[] All =
         {

@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Runtime.InteropServices;
 
 namespace UnnecessaryGuardGuard.Facts
 {
@@ -8,6 +9,7 @@ namespace UnnecessaryGuardGuard.Facts
     /// value is the unbounded range. Arithmetic is on mathematical integers: an end that cannot be represented becomes
     /// unbounded, which only widens the range. Narrowing to the width of the program's integer type is the caller's.
     /// </summary>
+    [StructLayout(LayoutKind.Auto)]
     internal readonly struct Interval : IEquatable<Interval>
     {
         private Interval(long? lo, long? hi)

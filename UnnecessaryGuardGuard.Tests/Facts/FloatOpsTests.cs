@@ -6,7 +6,7 @@ using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.Facts
 {
-    internal sealed class FloatOpsTests
+    public sealed class FloatOpsTests
     {
         private static readonly double[] DoubleSamples =
         {

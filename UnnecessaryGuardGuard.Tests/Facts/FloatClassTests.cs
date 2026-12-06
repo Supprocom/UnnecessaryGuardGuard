@@ -3,7 +3,7 @@ using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.Facts
 {
-    internal sealed class FloatClassTests
+    public sealed class FloatClassTests
     {
         [Fact]
         public void DoublesAreClassified()

@@ -3,7 +3,7 @@ using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.Facts
 {
-    internal sealed class DifferenceConstraintsTests
+    public sealed class DifferenceConstraintsTests
     {
         private const int X = 1;
         private const int Y = 2;

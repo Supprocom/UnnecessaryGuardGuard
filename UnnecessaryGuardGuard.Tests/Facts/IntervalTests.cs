@@ -3,7 +3,7 @@ using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.Facts
 {
-    internal sealed class IntervalTests
+    public sealed class IntervalTests
     {
         private static readonly Interval[] Samples =
         {

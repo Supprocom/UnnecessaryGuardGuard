@@ -5,7 +5,7 @@ using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.Facts
 {
-    internal sealed class SmallSetTests
+    public sealed class SmallSetTests
     {
         private static readonly long[] OneTwoThree = { 3, 1, 2, 2 };
         private static readonly long[] TwoThreeFour = { 2, 3, 4 };
