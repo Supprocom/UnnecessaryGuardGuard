@@ -114,6 +114,16 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         }
 
         [Fact]
+        public void NestedLoopCountersKeepTheirLowerBound()
+        {
+            var probe = FactProbe.Create("static void M(int n, int m) { for (int i = 0; i < n; i++) { Probe(i); for (int j = 0; j < m; j++) { Probe(i); Probe(j); } Probe(i); } Probe(n); }");
+            Assert.True(probe.Facts.Converged);
+            Assert.Equal(Interval.Range(0, int.MaxValue - 1), probe.At(0).Range);
+            Assert.Equal(Interval.Range(0, int.MaxValue - 1), probe.At(1).Range);
+            Assert.Equal(Interval.Range(0, int.MaxValue - 1), probe.At(3).Range);
+        }
+
+        [Fact]
         public void LoopWithAnUnknownBoundTerminates()
         {
             var probe = FactProbe.Create("static void M(int n) { int s = 0; while (n > 0) { s += n; n--; } Probe(s); Probe(n); }");

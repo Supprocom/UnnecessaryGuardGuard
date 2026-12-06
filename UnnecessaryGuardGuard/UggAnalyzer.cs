@@ -3,6 +3,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.ClassOne;
 using UnnecessaryGuardGuard.ClassTwo;
 using UnnecessaryGuardGuard.Guards;
 using UnnecessaryGuardGuard.Limits;
@@ -31,6 +32,7 @@ namespace UnnecessaryGuardGuard
         private static UggArea[] CreateAreas() => new UggArea[]
         {
             new GuardArea(),
+            new ClassOneArea(),
             new LoopInvariantArea(),
             new PlacementArea(),
             new TypingArea(),
