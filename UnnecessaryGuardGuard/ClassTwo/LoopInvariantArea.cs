@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -20,6 +21,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
         private static void AnalyzeBlocks(OperationBlockAnalysisContext context, UggCompilationState state)
         {
+            using var p0 = Prof.Time("Loop.AnalyzeBlocks");
             foreach (var block in context.OperationBlocks)
             {
                 if (!state.IsAnalyzed(block.Syntax.SyntaxTree)
@@ -29,7 +31,11 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     continue;
                 }
 
-                var (guards, _) = GuardFinder.Find(block, model, context.OwningSymbol, state.Build.IsPackable);
+                ImmutableArray<GuardSite> guards;
+                using (Prof.Time("Loop.Find"))
+                {
+                    (guards, _) = state.FindGuards(block, model, context.OwningSymbol);
+                }
                 foreach (var guard in guards)
                 {
                     if (InnermostLoop(guard.Operation) is { } loop && IsInvariant(guard, loop))

@@ -28,27 +28,49 @@ namespace UnnecessaryGuardGuard.NullSafety
 
         private void AnalyzeMemberAccess(SyntaxNodeAnalysisContext context)
         {
+            using var p0 = Prof.Time("Deref.member.total");
             var access = (MemberAccessExpressionSyntax)context.Node;
-            if (!_state.IsAnalyzed(access.SyntaxTree))
+            if (!_state.IsAnalyzed(access.SyntaxTree) || CannotBeNull(access.Expression))
             {
                 return;
             }
 
-            var symbol = context.SemanticModel.GetSymbolInfo(access, context.CancellationToken).Symbol;
-            if (symbol is IMethodSymbol { MethodKind: MethodKind.ReducedExtension } or IMethodSymbol { IsExtensionMethod: true })
-            {
-                // An extension method takes its receiver as an argument; null is the extension's business.
-                return;
-            }
-
+            // The flow state is read first; the symbol is looked up only for an access that would be reported.
             if (IsNullableValueRead(context, access))
             {
-                Report(context, access.Expression);
+                if (!IsExtensionCall(context, access))
+                {
+                    Report(context, access.Expression);
+                }
+
                 return;
             }
 
-            CheckReceiver(context, access.Expression);
+            if (NullFlow.IsMaybeNullReference(context.SemanticModel, access.Expression, context.CancellationToken) && !IsExtensionCall(context, access))
+            {
+                Report(context, access.Expression);
+            }
         }
+
+        /// <summary>An extension method takes its receiver as an argument; null is the extension's business.</summary>
+        private static bool IsExtensionCall(SyntaxNodeAnalysisContext context, MemberAccessExpressionSyntax access) =>
+            context.SemanticModel.GetSymbolInfo(access, context.CancellationToken).Symbol is IMethodSymbol { MethodKind: MethodKind.ReducedExtension } or IMethodSymbol { IsExtensionMethod: true };
+
+        /// <summary>Receivers whose value is never null by their syntax: the compiler's flow state for them is always not-null.</summary>
+        private static bool CannotBeNull(ExpressionSyntax receiver) =>
+            receiver.Kind() is SyntaxKind.ThisExpression
+                or SyntaxKind.BaseExpression
+                or SyntaxKind.ObjectCreationExpression
+                or SyntaxKind.ImplicitObjectCreationExpression
+                or SyntaxKind.ArrayCreationExpression
+                or SyntaxKind.ImplicitArrayCreationExpression
+                or SyntaxKind.InterpolatedStringExpression
+                or SyntaxKind.TypeOfExpression
+                or SyntaxKind.StringLiteralExpression
+                or SyntaxKind.NumericLiteralExpression
+                or SyntaxKind.CharacterLiteralExpression
+                or SyntaxKind.TrueLiteralExpression
+                or SyntaxKind.FalseLiteralExpression;
 
         private static bool IsNullableValueRead(SyntaxNodeAnalysisContext context, MemberAccessExpressionSyntax access)
         {
@@ -57,6 +79,7 @@ namespace UnnecessaryGuardGuard.NullSafety
                 return false;
             }
 
+            using var p1 = Prof.Time("Deref.member.NullableValueRead.GetTypeInfo");
             var info = context.SemanticModel.GetTypeInfo(access.Expression, context.CancellationToken);
             return info.Nullability.FlowState == NullableFlowState.MaybeNull
                 && info.Type is { } type
@@ -65,6 +88,7 @@ namespace UnnecessaryGuardGuard.NullSafety
 
         private void AnalyzeInvocation(SyntaxNodeAnalysisContext context)
         {
+            using var p2 = Prof.Time("Deref.invocation.total");
             var invocation = (InvocationExpressionSyntax)context.Node;
             if (invocation.Expression is MemberBindingExpressionSyntax
                 || invocation.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Invoke" }
@@ -108,6 +132,7 @@ namespace UnnecessaryGuardGuard.NullSafety
                 return;
             }
 
+            using var p3 = Prof.TimeFirstOrLater("Deref.flow", (object?)receiver.FirstAncestorOrSelf<MemberDeclarationSyntax>() ?? receiver);
             if (NullFlow.IsMaybeNullReference(context.SemanticModel, receiver, context.CancellationToken))
             {
                 Report(context, receiver);

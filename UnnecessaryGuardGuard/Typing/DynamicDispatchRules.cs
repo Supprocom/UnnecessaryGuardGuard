@@ -45,6 +45,7 @@ namespace UnnecessaryGuardGuard.Typing
 
         private void AnalyzeIdentifier(SyntaxNodeAnalysisContext context)
         {
+            using var p0 = Prof.Time("Dyn.identifier");
             var name = (IdentifierNameSyntax)context.Node;
             if (!string.Equals(name.Identifier.ValueText, "dynamic", StringComparison.Ordinal) || !_state.IsAnalyzed(name.SyntaxTree))
             {
@@ -59,6 +60,7 @@ namespace UnnecessaryGuardGuard.Typing
 
         private void AnalyzeOperation(OperationAnalysisContext context)
         {
+            using var p1 = Prof.Time("Dyn.operation");
             var operation = context.Operation;
             if (!_state.IsAnalyzed(operation.Syntax.SyntaxTree))
             {

@@ -14,6 +14,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static void AnalyzeBlocks(OperationBlockAnalysisContext context, UggCompilationState state)
         {
+            using var p0 = Prof.Time("Guard.AnalyzeBlocks");
             var owner = context.OwningSymbol;
             foreach (var block in context.OperationBlocks)
             {
@@ -27,7 +28,12 @@ namespace UnnecessaryGuardGuard.Guards
                     state.Boundaries.TryAdd(method.ToDisplayString(), value: 0);
                 }
 
-                var (guards, drops) = GuardFinder.Find(block, model, owner, state.Build.IsPackable);
+                ImmutableArray<GuardSite> guards;
+                ImmutableArray<DropSite> drops;
+                using (Prof.Time("Guard.Find"))
+                {
+                    (guards, drops) = state.FindGuards(block, model, owner);
+                }
                 foreach (var guard in guards)
                 {
                     if (!guard.Exempt)

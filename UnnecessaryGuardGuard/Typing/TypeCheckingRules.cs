@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -38,18 +39,22 @@ namespace UnnecessaryGuardGuard.Typing
 
         private void AnalyzeTree(SyntaxTreeAnalysisContext context)
         {
+            using var p0 = Prof.Time("TypeCheck.tree");
             if (!_state.IsAnalyzed(context.Tree))
             {
                 return;
             }
 
             var projectEnabled = IsProjectNullableEnabled(_state.Compilation);
-            foreach (var trivia in context.Tree.GetRoot(context.CancellationToken).DescendantTrivia())
+            var root = context.Tree.GetRoot(context.CancellationToken);
+            if (!root.ContainsDirectives)
             {
-                if (trivia.IsKind(SyntaxKind.NullableDirectiveTrivia) && trivia.GetStructure() is NullableDirectiveTriviaSyntax directive)
-                {
-                    AnalyzeDirective(context, directive, projectEnabled);
-                }
+                return;
+            }
+
+            foreach (var directive in root.GetDirectives(d => d.IsKind(SyntaxKind.NullableDirectiveTrivia)).OfType<NullableDirectiveTriviaSyntax>())
+            {
+                AnalyzeDirective(context, directive, projectEnabled);
             }
         }
 
