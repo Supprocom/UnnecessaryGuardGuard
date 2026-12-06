@@ -420,7 +420,8 @@ namespace UnnecessaryGuardGuard.Guards
                 _ => null,
             };
             return tested is not null
-                && ReferencedSymbol(ValidityTests.StripConversions(tested)!) is { } symbol
+                && ValidityTests.StripConversions(tested) is { } stripped
+                && ReferencedSymbol(stripped) is { } symbol
                 && LastEffectAssigns(conditional.WhenTrue, symbol);
         }
 
@@ -1025,7 +1026,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
                 else if (value is not null && !ReadsSwitchedValue(value, switchExpression.Value, switchExpression.Arms.Select(candidate => candidate.Pattern)))
                 {
-                    var returnsNothing = value.ConstantValue.HasValue && value.ConstantValue.Value is null;
+                    var returnsNothing = ConstantReads.IsNull(value);
                     AddGuard(
                         syntax,
                         switchExpression,

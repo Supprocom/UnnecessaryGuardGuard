@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Cli;
 using Xunit;
@@ -17,7 +16,7 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
     /// </summary>
     [Trait("Lane", "SelfCheck")]
     [Trait("Slow", "true")]
-    public sealed partial class SelfCheckLaneTests
+    public sealed class SelfCheckLaneTests
     {
         private const string SolutionFile = "UnnecessaryGuardGuard.slnx";
         private const string SummaryId = "UGG0001";
@@ -53,16 +52,18 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
         internal static List<string> FindingIds(string report)
         {
             var ids = new List<string>();
-            foreach (Match match in IdLine().Matches(report))
+            foreach (var line in report.Split('\n'))
             {
-                ids.Add(match.Groups[1].Value);
+                var text = line.TrimEnd();
+                var colon = text.IndexOf(':', StringComparison.Ordinal);
+                if (text.StartsWith("  UGG", StringComparison.Ordinal) && colon == 9 && text.Skip(colon + 1).All(c => c == ' ' || char.IsAsciiDigit(c)))
+                {
+                    ids.Add(text.Substring(2, 7));
+                }
             }
 
             return ids;
         }
-
-        [GeneratedRegex(@"^  (UGG\d{4}): \d+\s*$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
-        private static partial Regex IdLine();
 
         internal static string RepositoryRoot()
         {
