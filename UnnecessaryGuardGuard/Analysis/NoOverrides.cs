@@ -7,6 +7,6 @@ namespace UnnecessaryGuardGuard.Analysis
     {
         public static readonly NoOverrides Instance = new();
 
-        public bool TryCover(string id, Location location) => false;
+        public bool TryCover(Diagnostic diagnostic) => false;
     }
 }

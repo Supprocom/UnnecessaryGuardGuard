@@ -20,7 +20,7 @@ namespace UnnecessaryGuardGuard.Analysis
 
         public void Report(Diagnostic diagnostic, Action<Diagnostic> report)
         {
-            if (IsOverridable(diagnostic.Id) && diagnostic.Location.IsInSource && _overrides.TryCover(diagnostic.Id, diagnostic.Location))
+            if (IsOverridable(diagnostic.Id) && diagnostic.Location.IsInSource && _overrides.TryCover(diagnostic))
             {
                 _overrideCounts.AddOrUpdate(diagnostic.Id, 1, (_, count) => count + 1);
                 return;

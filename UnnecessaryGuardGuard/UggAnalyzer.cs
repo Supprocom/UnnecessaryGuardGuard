@@ -9,11 +9,6 @@ namespace UnnecessaryGuardGuard
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class UggAnalyzer : DiagnosticAnalyzer
     {
-        /// <summary>Areas in registration order. Each spec area adds one entry.</summary>
-        private static readonly IUggArea[] Areas =
-        {
-        };
-
         /// <inheritdoc />
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => UggDescriptors.All;
 
@@ -24,6 +19,11 @@ namespace UnnecessaryGuardGuard
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
             context.RegisterCompilationStartAction(Start);
         }
+
+        /// <summary>Areas in registration order. Each spec area adds one entry; the finishing area stays last.</summary>
+        private static UggArea[] CreateAreas() => new UggArea[]
+        {
+        };
 
         private static void Start(CompilationStartAnalysisContext context)
         {
@@ -40,14 +40,27 @@ namespace UnnecessaryGuardGuard
             if (build.IsTestProject && !build.IsPackable)
             {
                 // A test project (spec 2.6). UGG9004 and UGG9005 come from the targets file.
+                context.RegisterCompilationEndAction(end => end.ReportDiagnostic(Diagnostic.Create(
+                    UggDescriptors.Summary,
+                    Location.None,
+                    "UnnecessaryGuardGuard: skipped as a test project.")));
                 return;
             }
 
             var state = new UggCompilationState(context.Compilation, context.Options, build, NoOverrides.Instance);
-            foreach (var area in Areas)
+            var areas = CreateAreas();
+            foreach (var area in areas)
             {
                 area.Register(context, state);
             }
+
+            context.RegisterCompilationEndAction(end =>
+            {
+                foreach (var area in areas)
+                {
+                    area.CompilationEnd(end, state);
+                }
+            });
         }
     }
 }

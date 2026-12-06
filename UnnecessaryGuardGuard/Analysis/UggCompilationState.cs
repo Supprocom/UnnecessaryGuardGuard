@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 
@@ -24,6 +25,9 @@ namespace UnnecessaryGuardGuard.Analysis
         public IOverrideIndex Overrides { get; }
 
         public UggDiagnosticSink Sink { get; }
+
+        /// <summary>Full names of the boundaries found, for the summary (spec 13).</summary>
+        public ConcurrentDictionary<string, byte> Boundaries { get; } = new(System.StringComparer.Ordinal);
 
         /// <summary>True for a tree UGG analyzes: one of the project's Compile items (spec 2.7).</summary>
         public bool IsAnalyzed(SyntaxTree tree) => BuildProperties.IsCompileItem(Options.AnalyzerConfigOptionsProvider, tree);
