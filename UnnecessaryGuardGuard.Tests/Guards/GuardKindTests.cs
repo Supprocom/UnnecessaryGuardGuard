@@ -17,7 +17,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 {
                     if (s == null) throw new InvalidOperationException();
                 }
-                """).ConfigureAwait(false);
+                """).ConfigureAwait(true);
             Assert.Equal(new[] { "refuse" }, kinds);
         }
 
@@ -29,7 +29,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 {
                     if (s == null) { Use(); Fail(); }
                 }
-                """).ConfigureAwait(false);
+                """).ConfigureAwait(true);
             Assert.Equal(new[] { "refuse" }, kinds);
         }
 
@@ -42,7 +42,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                     if (s == null) return false;
                     return true;
                 }
-                """).ConfigureAwait(false);
+                """).ConfigureAwait(true);
             Assert.Equal(new[] { "reject" }, kinds);
         }
 
@@ -61,7 +61,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                     if (i < 0) return default;
                     return i;
                 }
-                """).ConfigureAwait(false);
+                """).ConfigureAwait(true);
             Assert.Equal(new[] { "reject", "reject" }, kinds);
         }
 
@@ -86,7 +86,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                     if (s == null) return true;
                     return false;
                 }
-                """).ConfigureAwait(false);
+                """).ConfigureAwait(true);
             Assert.Equal(new[] { "replace", "replace", "replace" }, kinds);
         }
 
@@ -98,7 +98,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 {
                     if (i < 0) i = 0;
                 }
-                """).ConfigureAwait(false);
+                """).ConfigureAwait(true);
             Assert.Equal(new[] { "replace" }, kinds);
         }
 
@@ -115,7 +115,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                         if (s == null) return;
                     }
                 }
-                """).ConfigureAwait(false);
+                """).ConfigureAwait(true);
             Assert.Equal(new[] { "skip", "skip", "skip" }, kinds);
         }
 
@@ -133,7 +133,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
                     return true;
                 }
-                """).ConfigureAwait(false);
+                """).ConfigureAwait(true);
             Assert.Equal(new[] { "reject" }, kinds);
         }
 
@@ -146,7 +146,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                     if (i >= 0) { Use(); } else { return 1; }
                     return i;
                 }
-                """).ConfigureAwait(false);
+                """).ConfigureAwait(true);
             Assert.Equal(new[] { "replace" }, kinds);
         }
 
@@ -155,7 +155,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         {
             var kinds = await KindsAsync("""
                 public int M(int i) => Math.Clamp(i, 0, 5);
-                """).ConfigureAwait(false);
+                """).ConfigureAwait(true);
             Assert.Equal(new[] { "clamp" }, kinds);
         }
 
@@ -177,7 +177,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 {
                     try { Use(); return 1; } catch (InvalidOperationException) { return 0; }
                 }
-                """).ConfigureAwait(false);
+                """).ConfigureAwait(true);
             Assert.Equal(new[] { "swallow", "reject", "replace" }, kinds);
         }
 
@@ -195,7 +195,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 {
                     if (s == null) throw new InvalidOperationException();
                 }
-                """).ConfigureAwait(false);
+                """).ConfigureAwait(true);
 
             Assert.Equal(2, diagnostics.Length);
             var replace = diagnostics[0];

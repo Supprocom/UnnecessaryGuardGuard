@@ -118,7 +118,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                         if (row.IsPadding) continue;
                     }
                 }
-                """).ConfigureAwait(false);
+                """).ConfigureAwait(true);
             var drop = Assert.Single(diagnostics);
             Assert.Equal("UGG3002", drop.Id);
             Assert.Equal("Drop:;Trace:", drop.Properties[DiagnosticProperties.RequiredLines]);
