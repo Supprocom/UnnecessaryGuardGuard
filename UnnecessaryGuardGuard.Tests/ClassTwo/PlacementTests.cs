@@ -403,6 +403,59 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             }
             """);
 
+        [Fact]
+        public Task ACalleeWithAnotherNonQualifyingCallerIsNotFlaggedAsync() => VerifyAsync("""
+            static void F1(int x)
+            {
+                {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                Use();
+            }
+
+            static void F2(int x)
+            {
+                {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                Use();
+            }
+
+            public void Caller(int v)
+            {
+                F1(v);
+                F2(v);
+            }
+
+            public void Other(int w)
+            {
+                F1(w);
+            }
+            """);
+
+        [Fact]
+        public Task EveryCallerQualifyingFlagsTheCalleesAndNamesAllCallersAsync() => VerifyAsync("""
+            static void F1(int x)
+            {
+                {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                Use();
+            }
+
+            static void F2(int x)
+            {
+                {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                Use();
+            }
+
+            public void CallerA(int v)
+            {
+                F1(v);
+                F2(v);
+            }
+
+            public void CallerB(int w)
+            {
+                F2(w);
+                F1(w);
+            }
+            """);
+
         // UGG2003.
 
         private const string Widget = """
@@ -421,9 +474,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         public Task ClampAndRefuseOfABoundaryMadeMemberOutsideTheBoundaryAreFlaggedAsync() => VerifyAsync(Widget + """
 
 
-            public int A(Widget w)
+            public int A(Widget w, int lo, int hi)
             {
-                return {|UGG2003:{|UGG3001:Math.Clamp(w.Limit, 0, 10)|}|};
+                return {|UGG2003:{|UGG3001:Math.Clamp(w.Limit, lo, hi)|}|};
             }
 
             public void B(Widget w)
@@ -437,7 +490,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         {
             var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Widget + """
 
-                public int A(Widget w) => Math.Clamp(w.Limit, 0, 10);
+                public int A(Widget w, int lo, int hi) => Math.Clamp(w.Limit, lo, hi);
 
                 public void B(Widget w)
                 {
@@ -555,6 +608,61 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 // Not fixed there: Make is generated.
                 // Proof: Tests.B
                 if (w.Limit > 100) throw new InvalidOperationException();
+            }
+            """);
+
+        private const string Settings = """
+            public sealed class Settings
+            {
+                public int Limit { get; init; }
+            }
+            """;
+
+        [Fact]
+        public Task TypeLoadedOnlyByABoundaryLoaderIsFlaggedElsewhereAsync() => VerifyAsync(Settings + """
+
+
+            [UnnecessaryGuardGuard.GuardBoundary]
+            public static Settings? Load(string json) => System.Text.Json.JsonSerializer.Deserialize<Settings>(json);
+
+            public void B(Settings s, int max)
+            {
+                {|UGG2003:{|UGG3001:if (s.Limit > max)|}|} throw new InvalidOperationException();
+            }
+            """);
+
+        [Fact]
+        public Task TypeLoadedByALoaderOutsideABoundaryIsNotFlaggedAsync() => VerifyAsync(Settings + """
+
+
+            public static Settings? Load(string json) => System.Text.Json.JsonSerializer.Deserialize<Settings>(json);
+
+            [UnnecessaryGuardGuard.GuardBoundary]
+            public static Settings Make() => new Settings { Limit = 1 };
+
+            public void B(Settings s, int max)
+            {
+                {|UGG3001:if (s.Limit > max)|} throw new InvalidOperationException();
+            }
+            """);
+
+        [Fact]
+        public Task GenericNewOutsideABoundaryMakesTypesNotBoundaryOnlyAsync() => VerifyAsync("""
+            public sealed class Gadget
+            {
+                public int Limit { get; }
+
+                public Gadget() { Limit = 3; }
+
+                [UnnecessaryGuardGuard.GuardBoundary]
+                public static Gadget Make() => new Gadget();
+            }
+
+            public static T Build<T>() where T : new() => new T();
+
+            public void B(Gadget g, int max)
+            {
+                {|UGG3001:if (g.Limit > max)|} throw new InvalidOperationException();
             }
             """);
     }

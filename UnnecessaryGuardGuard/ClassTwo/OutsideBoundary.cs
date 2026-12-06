@@ -5,6 +5,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.ClassTwo
@@ -63,36 +64,101 @@ namespace UnnecessaryGuardGuard.ClassTwo
         {
             var inside = new Dictionary<ITypeSymbol, SortedSet<string>>(SymbolEqualityComparer.Default);
             var outside = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+            var anyOutside = false;
             foreach (var creation in state.Facts.GetCallIndex().Creations)
             {
-                var type = creation.Type.OriginalDefinition;
-                if (Boundaries.EnclosingMember(creation.Function) is { } member && Boundaries.IsBoundary(member))
+                var boundary = BoundaryOf(creation);
+                if (creation.Type is null)
                 {
-                    if (!inside.TryGetValue(type, out var names))
-                    {
-                        names = new SortedSet<string>(StringComparer.Ordinal);
-                        inside.Add(type, names);
-                    }
-
-                    names.Add(member.ToDisplayString());
+                    // A creation of a type nobody can name, outside a boundary, may make any type that can be built without arguments.
+                    anyOutside |= boundary is null;
+                    continue;
                 }
-                else
+
+                foreach (var type in MadeTypes(creation))
                 {
-                    // A value of a derived type is also a value of its base types.
-                    for (var current = type; current is not null; current = current.BaseType?.OriginalDefinition)
+                    if (boundary is not null)
                     {
-                        outside.Add(current);
+                        if (!inside.TryGetValue(type, out var names))
+                        {
+                            names = new SortedSet<string>(StringComparer.Ordinal);
+                            inside.Add(type, names);
+                        }
+
+                        names.Add(boundary.ToDisplayString());
+                    }
+                    else
+                    {
+                        // A value of a derived type is also a value of its base types.
+                        for (var current = type; current is not null; current = current.BaseType?.OriginalDefinition)
+                        {
+                            outside.Add(current);
+                        }
                     }
                 }
             }
 
             var only = new Dictionary<ITypeSymbol, List<string>>(SymbolEqualityComparer.Default);
-            foreach (var pair in inside.Where(pair => !outside.Contains(pair.Key)))
+            foreach (var pair in inside.Where(pair => !outside.Contains(pair.Key) && !(anyOutside && CanBeBuiltWithoutArguments(pair.Key))))
             {
                 only.Add(pair.Key, pair.Value.ToList());
             }
 
             return only;
+        }
+
+        private static IMethodSymbol? BoundaryOf(CreationSite creation)
+        {
+            var member = Boundaries.EnclosingMember(creation.Function);
+            return member is not null && Boundaries.IsBoundary(member) ? member : null;
+        }
+
+        private static bool CanBeBuiltWithoutArguments(ITypeSymbol type) =>
+            type is INamedTypeSymbol { TypeKind: TypeKind.Struct }
+            || (type is INamedTypeSymbol named && named.InstanceConstructors.Any(c => c.Parameters.IsEmpty && c.DeclaredAccessibility != Accessibility.Private));
+
+        // The types a creation makes: the type; for a loader also the types its properties and type arguments reach.
+        private static HashSet<ITypeSymbol> MadeTypes(CreationSite creation)
+        {
+            var found = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+            if (creation.Type is { } type)
+            {
+                Collect(type.OriginalDefinition, creation.IsLoader, found);
+            }
+
+            return found;
+        }
+
+        private static void Collect(ITypeSymbol type, bool deep, HashSet<ITypeSymbol> found)
+        {
+            switch (type)
+            {
+                case IArrayTypeSymbol array when deep:
+                    Collect(array.ElementType, deep, found);
+                    break;
+                case INamedTypeSymbol named:
+                    if (!found.Add(named.OriginalDefinition) || !deep)
+                    {
+                        break;
+                    }
+
+                    foreach (var argument in named.TypeArguments)
+                    {
+                        Collect(argument.OriginalDefinition, deep, found);
+                    }
+
+                    for (var current = named; current is not null && current.Locations.Any(l => l.IsInSource); current = current.BaseType)
+                    {
+                        foreach (var property in current.GetMembers().OfType<IPropertySymbol>())
+                        {
+                            Collect(property.Type.OriginalDefinition, deep, found);
+                        }
+                    }
+
+                    break;
+                default:
+                    break;
+            }
         }
 
         // The readonly fields and get-only or init-only properties the guard's condition reads from a value, with its type.

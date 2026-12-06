@@ -99,10 +99,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     break;
                 case IInvocationOperation invocation:
                     AddSite(invocation.TargetMethod, new CallSite(invocation, invocation.Arguments, function, root));
-                    if (invocation.TargetMethod.MethodKind == MethodKind.Constructor)
-                    {
-                        _creations.Add(new CreationSite(invocation.TargetMethod.ContainingType, function, isConstructorCall: true));
-                    }
+                    AddInvocationCreation(invocation, function);
 
                     break;
                 case IObjectCreationOperation creation:
@@ -116,6 +113,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         _creations.Add(new CreationSite(createdType, function, isConstructorCall: false));
                     }
 
+                    break;
+                case ITypeParameterObjectCreationOperation:
+                    _creations.Add(new CreationSite(null, function, isConstructorCall: false));
                     break;
                 case IWithOperation { Type: { } copiedType }:
                     _creations.Add(new CreationSite(copiedType, function, isConstructorCall: false));
@@ -137,6 +137,25 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             foreach (var child in operation.ChildOperations)
             {
                 Visit(child, function, root);
+            }
+        }
+
+        private void AddInvocationCreation(IInvocationOperation invocation, IMethodSymbol? function)
+        {
+            var method = invocation.TargetMethod;
+            if (method.MethodKind == MethodKind.Constructor)
+            {
+                _creations.Add(new CreationSite(method.ContainingType, function, isConstructorCall: true));
+            }
+            else if (UnnecessaryGuardGuard.Limits.ConfigurationTypes.LoadedType(invocation) is { } loaded)
+            {
+                // A loader makes a value of the type it loads; for a type parameter nobody knows which type.
+                _creations.Add(new CreationSite(loaded is ITypeParameterSymbol ? null : loaded, function, isConstructorCall: false, isLoader: true));
+            }
+            else if (string.Equals(method.Name, "CreateInstance", System.StringComparison.Ordinal)
+                && string.Equals(method.ContainingType.ToDisplayString(), "System.Activator", System.StringComparison.Ordinal))
+            {
+                _creations.Add(new CreationSite(null, function, isConstructorCall: false));
             }
         }
 
