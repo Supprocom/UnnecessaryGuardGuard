@@ -13,6 +13,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.ClassTwo;
 using UnnecessaryGuardGuard.Guards;
+using UnnecessaryGuardGuard.Limits;
 using UnnecessaryGuardGuard.NullSafety;
 using UnnecessaryGuardGuard.Tests.Harness;
 using UnnecessaryGuardGuard.Typing;
@@ -66,6 +67,8 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             {
                 ("GuardArea", () => new UggArea[] { new GuardArea() }, false),
                 ("LoopInvariantArea", () => new UggArea[] { new LoopInvariantArea() }, false),
+                ("PlacementArea", () => new UggArea[] { new PlacementArea() }, false),
+                ("LimitsArea", () => new UggArea[] { new LimitsArea() }, false),
                 ("TypingArea", () => new UggArea[] { new TypingArea() }, false),
                 ("NullSafetyArea", () => new UggArea[] { new NullSafetyArea() }, false),
                 ("Finish only", () => Array.Empty<UggArea>(), true),
