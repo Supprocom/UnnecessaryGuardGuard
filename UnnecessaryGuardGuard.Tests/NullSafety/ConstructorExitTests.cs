@@ -280,5 +280,66 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
                 }
                 """).ConfigureAwait(true);
         }
+
+        [Fact]
+        public async Task ACatchThatLeavesAMemberUnsetIsFlagged()
+        {
+            await CheckAsync("""
+                class CatchLeavesUnset
+                {
+                    private string _a;
+
+                    public {|UGG5003:CatchLeavesUnset|}()
+                    {
+                        // UGG override: UGG3001
+                        // Guard: swallows a failed load so the constructor still finishes.
+                        // From: the loader, which may throw for a missing resource.
+                        // Not fixed there: the loader belongs to another component.
+                        // Proof: ConstructorExitTests.CatchPath
+                        // Trace: none; the member keeps its default.
+                        try
+                        {
+                            _a = Load();
+                        }
+                        catch (InvalidOperationException)
+                        {
+                        }
+                    }
+
+                    private static string Load() => "x";
+                }
+                """).ConfigureAwait(true);
+        }
+
+        [Fact]
+        public async Task ACatchThatAssignsTheMemberIsNotFlagged()
+        {
+            await CheckAsync("""
+                class CatchAssigns
+                {
+                    private string _a;
+
+                    public CatchAssigns()
+                    {
+                        // UGG override: UGG3001
+                        // Guard: swallows a failed load so the constructor still finishes.
+                        // From: the loader, which may throw for a missing resource.
+                        // Not fixed there: the loader belongs to another component.
+                        // Proof: ConstructorExitTests.CatchPath
+                        // Trace: none; the member keeps its default.
+                        try
+                        {
+                            _a = Load();
+                        }
+                        catch (InvalidOperationException)
+                        {
+                            _a = "fallback";
+                        }
+                    }
+
+                    private static string Load() => "x";
+                }
+                """).ConfigureAwait(true);
+        }
     }
 }
