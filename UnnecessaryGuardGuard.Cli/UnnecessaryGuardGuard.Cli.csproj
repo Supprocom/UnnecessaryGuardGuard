@@ -6,8 +6,8 @@
     <AssemblyName>ugg</AssemblyName>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>ugg</ToolCommandName>
-    <!-- Packing waits for the tool's package name. -->
-    <IsPackable>false</IsPackable>
+    <IsPackable>true</IsPackable>
+    <PackageId>Supprocom.UnnecessaryGuardGuard.Tool</PackageId>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="UnnecessaryGuardGuard.Tests" />
