@@ -17,9 +17,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly HashSet<ISymbol> _escaped = new(SymbolEqualityComparer.Default);
         private readonly HashSet<ISymbol> _foreignInitWrites = new(SymbolEqualityComparer.Default);
 
+        private readonly List<CreationSite> _creations = new();
+
         private CallIndex()
         {
         }
+
+        /// <summary>Every object creation, <c>with</c> expression and constructor call, with the member that holds it.</summary>
+        public IReadOnlyList<CreationSite> Creations => _creations;
 
         public IReadOnlyList<CallSite> SitesOf(IMethodSymbol method) =>
             _sites.TryGetValue(method.OriginalDefinition, out var sites) ? sites : (IReadOnlyList<CallSite>)System.Array.Empty<CallSite>();
@@ -94,9 +99,26 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     break;
                 case IInvocationOperation invocation:
                     AddSite(invocation.TargetMethod, new CallSite(invocation, invocation.Arguments, function, root));
+                    AddInvocationCreation(invocation, function);
+
                     break;
-                case IObjectCreationOperation { Constructor: { } constructor } creation:
-                    AddSite(constructor, new CallSite(creation, creation.Arguments, function, root));
+                case IObjectCreationOperation creation:
+                    if (creation.Constructor is { } constructor)
+                    {
+                        AddSite(constructor, new CallSite(creation, creation.Arguments, function, root));
+                    }
+
+                    if (creation.Type is { } createdType)
+                    {
+                        _creations.Add(new CreationSite(createdType, function, isConstructorCall: false));
+                    }
+
+                    break;
+                case ITypeParameterObjectCreationOperation:
+                    _creations.Add(new CreationSite(null, function, isConstructorCall: false));
+                    break;
+                case IWithOperation { Type: { } copiedType }:
+                    _creations.Add(new CreationSite(copiedType, function, isConstructorCall: false));
                     break;
                 case IMethodReferenceOperation reference:
                     _escaped.Add(reference.Method.OriginalDefinition);
@@ -115,6 +137,25 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             foreach (var child in operation.ChildOperations)
             {
                 Visit(child, function, root);
+            }
+        }
+
+        private void AddInvocationCreation(IInvocationOperation invocation, IMethodSymbol? function)
+        {
+            var method = invocation.TargetMethod;
+            if (method.MethodKind == MethodKind.Constructor)
+            {
+                _creations.Add(new CreationSite(method.ContainingType, function, isConstructorCall: true));
+            }
+            else if (UnnecessaryGuardGuard.Limits.ConfigurationTypes.LoadedType(invocation) is { } loaded)
+            {
+                // A loader makes a value of the type it loads; for a type parameter nobody knows which type.
+                _creations.Add(new CreationSite(loaded is ITypeParameterSymbol ? null : loaded, function, isConstructorCall: false, isLoader: true));
+            }
+            else if (string.Equals(method.Name, "CreateInstance", System.StringComparison.Ordinal)
+                && string.Equals(method.ContainingType.ToDisplayString(), "System.Activator", System.StringComparison.Ordinal))
+            {
+                _creations.Add(new CreationSite(null, function, isConstructorCall: false));
             }
         }
 

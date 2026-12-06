@@ -32,6 +32,7 @@ namespace UnnecessaryGuardGuard
         {
             new GuardArea(),
             new LoopInvariantArea(),
+            new PlacementArea(),
             new TypingArea(),
             new NullSafetyArea(),
             new LimitsArea(),
