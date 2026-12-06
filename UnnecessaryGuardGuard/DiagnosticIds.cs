@@ -30,6 +30,12 @@ namespace UnnecessaryGuardGuard
         public const string MemberContractUnproven = "UGG6002";
         public const string PropagatesNonFiniteUnproven = "UGG6003";
 
+        public const string LiteralBound = "UGG7001";
+        public const string LiteralParameterDefaultBound = "UGG7002";
+        public const string LiteralWrittenIntoLimit = "UGG7003";
+        public const string ConfiguredValueNarrowed = "UGG7004";
+        public const string LimitRefusedAtSeveralSites = "UGG7005";
+
         public const string StaleBaselineEntry = "UGG9001";
         public const string ToolInputsMissing = "UGG9002";
 
