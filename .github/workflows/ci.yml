@@ -28,8 +28,10 @@ jobs:
           global-json-file: global.json
       - run: dotnet build UnnecessaryGuardGuard.slnx -c Release
       - name: Fast suite
-        run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build --filter-not-trait "Lane=ProveEndToEnd" --filter-not-trait "Lane=Cost"
+        run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build --filter-not-trait "Lane=ProveEndToEnd" --filter-not-trait "Lane=Cost" --filter-not-trait "Lane=Soundness"
       - name: Prove end-to-end lane
         run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build --filter-trait "Lane=ProveEndToEnd"
       - name: Cost lane
         run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build --filter-trait "Lane=Cost"
+      - name: Soundness lane
+        run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build --filter-trait "Lane=Soundness"
