@@ -318,5 +318,32 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
                 Unit(x);
             }
             """);
+
+        [Fact]
+        public Task AGuardThatRetestsAContractFactIsNeverTrueAsync() => VerifyAsync("""
+            static void Inner([InRange(0, 10)] int n, [Finite] float v)
+            {
+                {|UGG3001:if ({|UGG1001:n < 0|} || {|UGG1001:n > 10|})|} throw new InvalidOperationException();
+                GC.KeepAlive(n);
+            }
+
+            static void Floats([Finite] float v)
+            {
+                {|UGG3001:if ({|UGG1001:!float.IsFinite(v)|})|} throw new InvalidOperationException();
+                GC.KeepAlive(v);
+            }
+
+            static void Start() { Inner(3, 1f); Floats(1f); }
+            """);
+
+        [Fact]
+        public Task AGuardOnAPublicParameterOfAPackableProjectStaysAsync() => VerifyAsync(
+            """
+            public static void Inner([InRange(0, 10)] int n)
+            {
+                {|UGG3001:if (n < 0 || n > 10)|} throw new InvalidOperationException();
+            }
+            """,
+            new UnnecessaryGuardGuard.Tests.Harness.HarnessOptions { IsPackable = true });
     }
 }
