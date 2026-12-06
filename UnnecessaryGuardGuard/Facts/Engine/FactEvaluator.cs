@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.FlowAnalysis;
@@ -85,7 +86,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return Integer(typed, character);
                 case float or double:
                     var number = System.Convert.ToDouble(value, CultureInfo.InvariantCulture);
-                    return typed.WithNullness(NullState.NotNull).WithFloats(FloatClass.Of(number)).WithRange(Enclosure(number));
+                    return typed.WithNullness(NullState.NotNull).WithFloats(FloatClass.Of(number)).WithFloatRange(FloatInterval.Point(number));
                 case sbyte or byte or short or ushort or int or uint or long:
                     return Integer(typed, System.Convert.ToInt64(value, CultureInfo.InvariantCulture));
                 case ulong big:
@@ -93,17 +94,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 default:
                     return typed.WithNullness(NullState.NotNull);
             }
-        }
-
-        // The integers just outside a finite float constant: floats keep this enclosure in their range, for [InRange].
-        private static Interval Enclosure(double number)
-        {
-            if (double.IsNaN(number) || double.IsInfinity(number) || Math.Abs(number) > 9.0e18)
-            {
-                return Interval.Top;
-            }
-
-            return Interval.Range((long)Math.Floor(number), (long)Math.Ceiling(number));
         }
 
         private static ValueFact Integer(ValueFact typed, long value) =>
@@ -248,12 +238,44 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             switch (FactTypes.FamilyOf(invocation.TargetMethod.ReturnType))
             {
                 case FactFamily.Float:
-                    return typed.WithFloats(FloatMath(state, invocation));
+                    return typed.WithFloats(FloatMath(state, invocation)).WithFloatRange(FloatRangeMath(state, invocation));
                 case FactFamily.Integer:
                     return typed.WithRange(IntegerMath(state, invocation));
                 default:
                     return typed;
             }
+        }
+
+        // The range of Abs, Min, Max and Sqrt; every other function gives the whole range of its classes.
+        private FloatInterval FloatRangeMath(FactState state, IInvocationOperation invocation)
+        {
+            ImmutableArray<IArgumentOperation> arguments = invocation.Arguments;
+            string name = invocation.TargetMethod.Name;
+            bool single = FactTypes.IsSingle(invocation.Type);
+            if (arguments.Length == 1 && FactTypes.FamilyOf(arguments[0].Value.Type) == FactFamily.Float)
+            {
+                FloatInterval a = Evaluate(state, arguments[0].Value).FloatRange;
+                return name switch
+                {
+                    "Abs" => FloatInterval.Abs(a),
+                    "Sqrt" => FloatInterval.Sqrt(a, single),
+                    _ => FloatInterval.Top,
+                };
+            }
+
+            if (arguments.Length == 2 && arguments.All(argument => FactTypes.FamilyOf(argument.Value.Type) == FactFamily.Float))
+            {
+                FloatInterval a = Evaluate(state, arguments[0].Value).FloatRange;
+                FloatInterval b = Evaluate(state, arguments[1].Value).FloatRange;
+                return name switch
+                {
+                    "Min" => FloatInterval.Min(a, b),
+                    "Max" => FloatInterval.Max(a, b),
+                    _ => FloatInterval.Top,
+                };
+            }
+
+            return FloatInterval.Top;
         }
 
         private FloatClass FloatMath(FactState state, IInvocationOperation invocation)

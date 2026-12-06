@@ -86,6 +86,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return AfterCall(state, operation, creation.Arguments);
                 case IFlowCaptureOperation capture:
                     return Capture(state, capture, havoc);
+                case ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation when operation.Type is IArrayTypeSymbol:
+                    return AfterArrayUse(state, operation);
                 default:
                     return FactCalls.IsKillingCall(operation) ? KillNonLocals(state) : state;
             }
@@ -270,8 +272,55 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
         }
 
+        // An array used as a value, not just indexed or measured: whatever received it may write its elements.
+        private FactState AfterArrayUse(FactState state, IOperation reference)
+        {
+            TrackedValue? key = _context.TryGetKey(reference);
+            if (key is null)
+            {
+                return state;
+            }
+
+            IOperation child = reference;
+            IOperation? parent = reference.Parent;
+            while (parent is IConversionOperation)
+            {
+                child = parent;
+                parent = parent.Parent;
+            }
+
+            switch (parent)
+            {
+                case IArrayElementReferenceOperation element when ReferenceEquals(element.ArrayReference, child):
+                case IPropertyReferenceOperation { Property.Name: "Length" or "Count" } property when ReferenceEquals(property.Instance, child):
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals }:
+                case IIsPatternOperation:
+                case ISimpleAssignmentOperation assignment when ReferenceEquals(assignment.Target, child):
+                case ICompoundAssignmentOperation compound when ReferenceEquals(compound.Target, child):
+                    return state;
+                case IArgumentOperation { Parameter: { } parameter } when KeepsContract(key, parameter):
+                    // The callee only writes elements that meet the same contract; what else was known about them is gone.
+                    return state.KillWhere(k => k.Kind == TrackedKind.Element && key.Equals(k.Array));
+                default:
+                    return state.TaintArray(key);
+            }
+        }
+
+        private bool KeepsContract(TrackedValue array, IParameterSymbol parameter)
+        {
+            if (array.Symbol is not { } symbol)
+            {
+                return false;
+            }
+
+            ValueFact held = _context.SymbolFacts.ElementFactOf(symbol);
+            ValueFact promised = _context.SymbolFacts.ElementFactOf(parameter);
+            return !held.SameAs(ValueFact.Top) && !promised.SameAs(ValueFact.Top) && promised.Meet(held).SameAs(promised);
+        }
+
         private static FactState KillNonLocals(FactState state) =>
             state
+                .TaintFieldArrays()
                 .KillWhere(static k => k.IsNonLocal)
                 .MapFacts(static (key, fact) => key.Type is IArrayTypeSymbol || key.Type?.SpecialType == SpecialType.System_String ? fact : fact.WithLength(Interval.Top));
     }

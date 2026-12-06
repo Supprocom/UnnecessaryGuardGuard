@@ -256,7 +256,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             TrackedValue? array = TryGetKey(Unwrap(element.ArrayReference));
             TrackedValue? index = TryGetKey(Unwrap(element.Indices[0]));
-            bool simple = array is { Kind: TrackedKind.Local or TrackedKind.Parameter } && index is { Kind: TrackedKind.Local or TrackedKind.Parameter };
+            bool simple = array is { Kind: TrackedKind.Local or TrackedKind.Parameter or TrackedKind.Field } && index is { Kind: TrackedKind.Local or TrackedKind.Parameter };
             if (!simple || array is null || index is null || FactTypes.FamilyOf(index.Type) != FactFamily.Integer)
             {
                 return null;

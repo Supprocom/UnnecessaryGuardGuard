@@ -14,7 +14,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             ValueFact result = FactTypes.FamilyOf(type) switch
             {
                 FactFamily.Integer => IntegerBinary(kind, left, right, type, isChecked, typed),
-                FactFamily.Float => FloatBinary(kind, left, right, typed),
+                FactFamily.Float => FloatBinary(kind, left, right, typed, FactTypes.IsSingle(type)),
                 _ => typed,
             };
 
@@ -29,7 +29,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             ValueFact result = FactTypes.FamilyOf(type) switch
             {
                 FactFamily.Integer => typed.WithRange(FactTypes.Clip(operand.Range.Negate(), type, isChecked)),
-                FactFamily.Float => typed.WithFloats(FloatOps.Negate(operand.Floats)),
+                FactFamily.Float => typed.WithFloats(FloatOps.Negate(operand.Floats)).WithFloatRange(FloatInterval.Negate(operand.FloatRange)),
                 _ => typed,
             };
 
@@ -51,7 +51,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             if (fromFamily == FactFamily.Integer && toFamily == FactFamily.Float)
             {
-                return typed.WithFloats(ClassesOf(source.Range)).WithRange(source.Range);
+                return typed.WithFloats(ClassesOf(source.Range)).WithFloatRange(FloatInterval.FromIntegers(source.Range, FactTypes.IsSingle(to)));
             }
 
             if (fromFamily == FactFamily.Float && toFamily == FactFamily.Integer && FactTypes.TryGetRange(to, out Interval targetRange))
@@ -62,7 +62,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (fromFamily == FactFamily.Float && toFamily == FactFamily.Float)
             {
                 bool narrows = FactTypes.IsSingle(to) && !FactTypes.IsSingle(from);
-                return typed.WithFloats(narrows ? NarrowToSingle(source.Floats) : source.Floats).WithRange(source.Range);
+                ValueFact narrowed = typed.WithFloats(narrows ? NarrowToSingle(source.Floats) : source.Floats);
+                return narrowed.WithFloatRange(narrows ? source.FloatRange.ToSingle() : source.FloatRange);
             }
 
             return typed;
@@ -175,16 +176,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return result;
         }
 
-        private static ValueFact FloatBinary(BinaryOperatorKind kind, ValueFact left, ValueFact right, ValueFact typed)
+        private static ValueFact FloatBinary(BinaryOperatorKind kind, ValueFact left, ValueFact right, ValueFact typed, bool single)
         {
             FloatClass l = left.Floats;
             FloatClass r = right.Floats;
+            FloatInterval a = left.FloatRange;
+            FloatInterval b = right.FloatRange;
             return kind switch
             {
-                BinaryOperatorKind.Add => typed.WithFloats(FloatOps.Add(l, r)),
-                BinaryOperatorKind.Subtract => typed.WithFloats(FloatOps.Subtract(l, r)),
-                BinaryOperatorKind.Multiply => typed.WithFloats(FloatOps.Multiply(l, r)),
-                BinaryOperatorKind.Divide => typed.WithFloats(FloatOps.Divide(l, r)),
+                BinaryOperatorKind.Add => typed.WithFloats(FloatOps.Add(l, r)).WithFloatRange(FloatInterval.Add(a, b, single)),
+                BinaryOperatorKind.Subtract => typed.WithFloats(FloatOps.Subtract(l, r)).WithFloatRange(FloatInterval.Subtract(a, b, single)),
+                BinaryOperatorKind.Multiply => typed.WithFloats(FloatOps.Multiply(l, r)).WithFloatRange(FloatInterval.Multiply(a, b, single)),
+                BinaryOperatorKind.Divide => typed.WithFloats(FloatOps.Divide(l, r)).WithFloatRange(FloatInterval.Divide(a, b, single)),
                 BinaryOperatorKind.Remainder => typed.WithFloats(FloatOps.Remainder(l, r)),
                 _ => typed,
             };

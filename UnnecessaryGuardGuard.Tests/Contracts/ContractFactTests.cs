@@ -21,7 +21,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
             Assert.Equal(Interval.Range(2, 9), probe.At("M", 0).Range);
             var fact = probe.At("M", 1);
             Assert.Equal(FloatClass.Zero.Union(FloatClass.Positive), fact.Floats);
-            Assert.Equal(Interval.Range(0, 1), fact.Range);
+            Assert.Equal(new FloatInterval(0, 1), fact.FloatRange);
         }
 
         [Fact]
@@ -85,6 +85,102 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         {
             var probe = CrossProbe.Create("static void M(float p) { if (float.IsFinite(p)) return; Probe(p * 2f); }");
             Assert.Equal(FloatClass.NonFinite, probe.At("M", 0).Floats);
+        }
+
+        private const string Usings = "using UnnecessaryGuardGuard;\n";
+
+        [Fact]
+        public void FieldArrayElementsDieAfterACallThatReceivesTheArray()
+        {
+            var probe = CrossProbe.Create(
+                "[Finite] double[] _xs = new double[2]; static void Fill(double[] z) { } void M(int i) { Probe(_xs[i]); Fill(_xs); Probe(_xs[i]); }",
+                after: Attributes,
+                usings: Usings);
+            Assert.Equal(FloatClass.Finite, probe.At("M", 0).Floats);
+            Assert.Equal(FloatClass.All, probe.At("M", 1).Floats);
+        }
+
+        [Fact]
+        public void ParameterArrayElementsSurviveACallWhoseParameterHasTheSameContract()
+        {
+            var probe = CrossProbe.Create(
+                "static void Keep([Finite] double[] z) { } static void M([Finite] double[] v, int i) { Keep(v); Probe(v[i]); }",
+                after: Attributes,
+                usings: Usings);
+            Assert.Equal(FloatClass.Finite, probe.At("M", 0).Floats);
+        }
+
+        [Fact]
+        public void FieldArrayElementsDieAfterAnyCallAtAll()
+        {
+            var probe = CrossProbe.Create(
+                "[Finite] double[] _xs = new double[2]; static void Other() { } void M(int i) { Probe(_xs[i]); Other(); Probe(_xs[i]); }",
+                after: Attributes,
+                usings: Usings);
+            Assert.Equal(FloatClass.Finite, probe.At("M", 0).Floats);
+            Assert.Equal(FloatClass.All, probe.At("M", 1).Floats);
+        }
+
+        [Fact]
+        public void ParameterArrayElementsDieAfterACallAnAliasOrAReceiver()
+        {
+            var probe = CrossProbe.Create(
+                "static void Fill(double[] z) { } static void A([Finite] double[] v, int i) { Fill(v); Probe(v[i]); } static void B([Finite] double[] v, int i) { var b = v; Probe(v[i]); } static void D([Finite] double[] v, int i) { Probe(v[i]); Probe(v.Length); }",
+                after: Attributes,
+                usings: Usings);
+            Assert.Equal(FloatClass.All, probe.At("A", 0).Floats);
+            Assert.Equal(FloatClass.All, probe.At("B", 0).Floats);
+            Assert.Equal(FloatClass.Finite, probe.At("D", 0).Floats);
+        }
+
+        [Fact]
+        public void AWriteBeforeACallWithTheSameContractIsForgottenButTheContractStays()
+        {
+            var probe = CrossProbe.Create(
+                "static void Keep([Finite] double[] z) { } static void M([Finite] double[] v, int i) { v[i] = 0.5; Keep(v); Probe(v[i]); }",
+                after: Attributes,
+                usings: Usings);
+            var fact = probe.At("M", 0);
+            Assert.Equal(FloatClass.Finite, fact.Floats);
+            Assert.NotEqual(new FloatInterval(0.5, 0.5), fact.FloatRange);
+        }
+
+        [Fact]
+        public void AFloatRangeFollowsDivisionAndTheTestsOnTheValue()
+        {
+            var probe = CrossProbe.Create("static void M(float x) { if (x < 0f || x > 1f) return; Probe(x); Probe(x / 2f); }");
+            Assert.Equal(new FloatInterval(0, 1), probe.At("M", 0).FloatRange);
+            Assert.Equal(new FloatInterval(0, 0.5), probe.At("M", 1).FloatRange);
+        }
+
+        [Fact]
+        public void AnInexactResultIsRoundedOutwardAnExactOneIsNot()
+        {
+            var probe = CrossProbe.Create(
+                "static void M([InRange(0, 1)] double x) { Probe(x * 0.5); Probe(x / 3.0); Probe(x + 0.1); }",
+                after: Attributes,
+                usings: Usings);
+            Assert.Equal(new FloatInterval(0, 0.5), probe.At("M", 0).FloatRange);
+            var third = probe.At("M", 1).FloatRange;
+            Assert.True(third.Lo <= 0 && third.Hi > 1.0 / 3.0 && third.Hi < 0.3334);
+            var shifted = probe.At("M", 2).FloatRange;
+            Assert.True(shifted.Lo <= 0.1 && shifted.Lo > 0.0999 && shifted.Hi >= 1.1 && shifted.Hi < 1.1001);
+        }
+
+        [Fact]
+        public void AbsMinMaxAndSqrtGiveRanges()
+        {
+            var probe = CrossProbe.Create(
+                "static void M([InRange(-2, 1)] double x, [InRange(4, 9)] double y) { Probe(Math.Abs(x)); Probe(Math.Min(x, y)); Probe(Math.Max(x, y)); Probe(Math.Sqrt(y)); Probe(-x); Probe(x - y); Probe(x * y); }",
+                after: Attributes,
+                usings: Usings);
+            Assert.Equal(new FloatInterval(0, 2), probe.At("M", 0).FloatRange);
+            Assert.Equal(new FloatInterval(-2, 1), probe.At("M", 1).FloatRange);
+            Assert.Equal(new FloatInterval(4, 9), probe.At("M", 2).FloatRange);
+            Assert.Equal(new FloatInterval(2, 3), probe.At("M", 3).FloatRange);
+            Assert.Equal(new FloatInterval(-1, 2), probe.At("M", 4).FloatRange);
+            Assert.Equal(new FloatInterval(-11, -3), probe.At("M", 5).FloatRange);
+            Assert.Equal(new FloatInterval(-18, 9), probe.At("M", 6).FloatRange);
         }
     }
 }

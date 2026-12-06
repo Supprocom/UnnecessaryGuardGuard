@@ -290,5 +290,33 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
             static float {|UGG6003:Atan|}([PropagatesNonFinite] float p) => (float)Math.Atan(p);
             static int {|UGG6003:Cast|}([PropagatesNonFinite] float p) => (int)p;
             """);
+
+        [Fact]
+        public Task ARealFloatRangeProvesTheHalfOfAUnitValueAsync() => VerifyAsync("""
+            static void Take([InRange(0, 0.5)] float v) { }
+            static void Unit([InRange(0, 1)] float v) { }
+
+            public void A([InRange(0, 1)] float x)
+            {
+                float y = x / 2f;
+                Take(y);
+                Take(x / 3f);
+                Take({|UGG6001:x|});
+                Unit(x * 0.5f);
+                Unit({|UGG6001:x * 1.5f|});
+                Unit({|UGG6001:x + 0.1f|});
+            }
+            """);
+
+        [Fact]
+        public Task AFloatRangeComesFromTestsOnTheValueAsync() => VerifyAsync("""
+            static void Unit([InRange(0, 1)] float v) { }
+
+            public void A(float x)
+            {
+                {|UGG3001:if (!(x >= 0f && x <= 1f))|} return;
+                Unit(x);
+            }
+            """);
     }
 }

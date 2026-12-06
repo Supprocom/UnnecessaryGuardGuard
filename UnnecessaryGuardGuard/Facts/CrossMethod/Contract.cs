@@ -149,7 +149,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             var typed = FactTypes.TopOf(elementType);
             return FactTypes.FamilyOf(elementType) == FactFamily.Float
-                ? typed.WithFloats(FloatClass.Zero).WithRange(Interval.Point(0))
+                ? typed.WithFloats(FloatClass.Zero).WithFloatRange(FloatInterval.Point(0))
                 : typed.WithRange(Interval.Point(0)).WithSet(SmallSet.Of(0));
         }
 
@@ -158,8 +158,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             var typed = FactTypes.TopOfExpression(type);
             if (FactTypes.FamilyOf(type) == FactFamily.Float)
             {
-                var fact = typed.WithFloats(Finite || HasRange ? FloatClass.Finite.Intersect(ImpliedClasses()) : FloatClass.All);
-                return HasRange ? fact.WithRange(Enclosure()) : fact;
+                var finite = typed.WithFloats(FloatClass.Finite);
+                return HasRange && Minimum is { } low && Maximum is { } high ? finite.WithFloatRange(FloatInterval.Range(low, high)) : finite;
             }
 
             return HasRange && IntegerRange() is { } range ? typed.WithRange(typed.Range.Meet(range)) : typed;
@@ -169,12 +169,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             if (FactTypes.FamilyOf(type) == FactFamily.Float)
             {
-                if (!fact.Floats.Intersect(FloatClass.NonFinite).IsEmpty)
-                {
-                    return false;
-                }
-
-                return !HasRange || (ImpliedClasses().Contains(fact.Floats) && WithinEnclosure(fact.Range));
+                return fact.Floats.Intersect(FloatClass.NonFinite).IsEmpty
+                    && (!HasRange || (Minimum is { } low && Maximum is { } high && fact.FloatRange.IsWithin(low, high)));
             }
 
             if (!HasRange)
@@ -184,59 +180,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             return IntegerRange() is { } range && fact.Range.Meet(range) == fact.Range;
         }
-
-        // The classes a value in [minimum, maximum] can be in.
-        private FloatClass ImpliedClasses()
-        {
-            if (!HasRange)
-            {
-                return FloatClass.All;
-            }
-
-            var classes = FloatClass.Finite;
-            if (Minimum > 0)
-            {
-                classes = classes.Intersect(FloatClass.Positive);
-            }
-            else if (Minimum >= 0)
-            {
-                classes = classes.Intersect(FloatClass.Positive.Union(FloatClass.Zero));
-            }
-
-            if (Maximum < 0)
-            {
-                classes = classes.Intersect(FloatClass.Negative);
-            }
-            else if (Maximum <= 0)
-            {
-                classes = classes.Intersect(FloatClass.Negative.Union(FloatClass.Zero));
-            }
-
-            return classes;
-        }
-
-        // The integers around the range, rounded outward: a real value in the range is inside, and rounding to a
-        // narrower float type cannot leave it, because integers are exact in every float type.
-        private Interval Enclosure()
-        {
-            var low = Math.Floor(Minimum ?? double.NegativeInfinity);
-            var high = Math.Ceiling(Maximum ?? double.PositiveInfinity);
-            var result = Interval.Top;
-            if (low > -9.0e18)
-            {
-                result = result.Meet(Interval.AtLeast((long)low));
-            }
-
-            if (high < 9.0e18)
-            {
-                result = result.Meet(Interval.AtMost((long)high));
-            }
-
-            return result;
-        }
-
-        private bool WithinEnclosure(Interval range) =>
-            Minimum is { } min && Maximum is { } max && range.Lo is { } lo && range.Hi is { } hi && lo >= min && hi <= max;
 
         // The integers inside the range, rounded inward.
         private Interval? IntegerRange()
