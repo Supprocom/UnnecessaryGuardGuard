@@ -9,7 +9,7 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
 {
     /// <summary>
     /// Spec section 16, "real files and dotnet test": <c>ugg prove</c> on a tiny solution per framework. One guard is needed (its
-    /// test fails without it), one is redundant (its test passes without it). Run alone with the trait Lane=ProveEndToEnd.
+    /// test fails without it), one is redundant (its test passes without it). Run alone with --filter-trait "Lane=ProveEndToEnd"; the fast suite leaves it out with --filter-not-trait.
     /// </summary>
     [Trait("Lane", "ProveEndToEnd")]
     public sealed class ProveEndToEndTests
@@ -30,9 +30,6 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
 
         private static async Task ProveAsync(FrameworkSpec framework)
         {
-            Assert.SkipUnless(
-                string.Equals(Environment.GetEnvironmentVariable("UGG_E2E"), "1", StringComparison.Ordinal),
-                "The prove end-to-end lane builds and tests real projects; run it with UGG_E2E=1 and the filter Lane=ProveEndToEnd.");
             using var solution = new TinySolution(framework);
             using var log = new StringWriter();
             var runner = new RecordingRunner(log);
