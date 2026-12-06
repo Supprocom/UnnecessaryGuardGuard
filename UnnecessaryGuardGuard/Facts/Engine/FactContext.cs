@@ -98,6 +98,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return IsTrackedParameter(parameter) ? TrackedValue.ForParameter(parameter) : null;
                 case IFieldReferenceOperation field:
                     return IsTrackedField(field) ? TrackedValue.ForField(field.Field) : null;
+                case IPropertyReferenceOperation property:
+                    return TryGetBackingKey(property);
                 case IArrayElementReferenceOperation element:
                     return TryGetElementKey(element);
                 case IFlowCaptureReferenceOperation capture:
@@ -105,6 +107,25 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 default:
                     return null;
             }
+        }
+
+        /// <summary>
+        /// A get-only or init-only auto-property of this instance (or a static one) is tracked as its backing field: the
+        /// property can only be written by a constructor, so it behaves like a readonly field.
+        /// </summary>
+        private TrackedValue? TryGetBackingKey(IPropertyReferenceOperation reference)
+        {
+            IPropertySymbol property = reference.Property;
+            bool thisOrStatic = property.IsStatic
+                ? reference.Instance is null
+                : reference.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
+            if (!thisOrStatic || !property.Parameters.IsEmpty || FactTypes.IsInSystemNamespace(property))
+            {
+                return null;
+            }
+
+            IFieldSymbol? backing = TrackedValue.BackingFieldOf(property);
+            return backing is null || _untracked.Contains(backing) ? null : TrackedValue.ForField(backing);
         }
 
         /// <summary>The key of a local, or null when the engine does not track it.</summary>
@@ -176,7 +197,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return c.IsIdentity || c.IsReference || c.IsNullable || (c.IsNumeric && c.IsImplicit);
         }
 
-        private static bool IsExternallyVisible(IMethodSymbol method)
+        /// <summary>True when code outside the compilation may call the method (spec 2.5, section 3 item 5).</summary>
+        internal static bool IsExternallyVisible(IMethodSymbol method)
         {
             if (method.MethodKind is MethodKind.LocalFunction or MethodKind.AnonymousFunction)
             {

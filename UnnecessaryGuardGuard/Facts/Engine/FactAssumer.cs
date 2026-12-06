@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -256,6 +258,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private FactState AssumeInvocation(FactState state, IInvocationOperation invocation, bool truth)
         {
+            if (PredicateOf(invocation) is { } predicate)
+            {
+                bool? known = state.PredicateValue(predicate);
+                if (known is { } value)
+                {
+                    return value == truth ? state : state.AsBottom();
+                }
+
+                return state.WithPredicate(predicate, truth);
+            }
+
             IMethodSymbol method = invocation.TargetMethod;
             if (invocation.Arguments.Length != 1 || !method.IsStatic)
             {
@@ -273,6 +286,49 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 default:
                     return state;
             }
+        }
+
+        // A call of a pure predicate on constants and on tracked values of simple types, on this instance or none.
+        private PredicateKey? PredicateOf(IInvocationOperation invocation)
+        {
+            IMethodSymbol method = invocation.TargetMethod.OriginalDefinition;
+            bool plainReceiver = invocation.Instance is null
+                || invocation.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
+            if (!plainReceiver || method.ReturnType.SpecialType != SpecialType.System_Boolean || invocation.Arguments.IsEmpty
+                || !method.Locations.Any(static location => location.IsInSource) || !_context.SymbolFacts.IsPure(method))
+            {
+                return null;
+            }
+
+            ImmutableArray<TrackedValue?>.Builder keys = ImmutableArray.CreateBuilder<TrackedValue?>(invocation.Arguments.Length);
+            ImmutableArray<object?>.Builder constants = ImmutableArray.CreateBuilder<object?>(invocation.Arguments.Length);
+            foreach (IArgumentOperation argument in invocation.Arguments)
+            {
+                if (argument.Parameter is not { RefKind: RefKind.None })
+                {
+                    return null;
+                }
+
+                if (argument.Value.ConstantValue.HasValue)
+                {
+                    keys.Add(null);
+                    constants.Add(argument.Value.ConstantValue.Value);
+                    continue;
+                }
+
+                TrackedValue? key = _context.TryGetKey(FactContext.Unwrap(argument.Value));
+                bool simple = key is { Kind: TrackedKind.Local or TrackedKind.Parameter or TrackedKind.Field }
+                    && (FactTypes.FamilyOf(key.Type) != FactFamily.Other || key.Type?.SpecialType == SpecialType.System_String);
+                if (!simple)
+                {
+                    return null;
+                }
+
+                keys.Add(key);
+                constants.Add(null);
+            }
+
+            return new PredicateKey(method, keys.ToImmutable(), constants.ToImmutable());
         }
 
         private FactState AssumeFloatPredicate(FactState state, string name, IOperation argument, bool truth)

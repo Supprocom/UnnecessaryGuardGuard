@@ -28,7 +28,6 @@ namespace UnnecessaryGuardGuard.NullSafety
 
         private void AnalyzeMemberAccess(SyntaxNodeAnalysisContext context)
         {
-            using var p0 = Prof.Time("Deref.member.total");
             var access = (MemberAccessExpressionSyntax)context.Node;
             if (!_state.IsAnalyzed(access.SyntaxTree) || CannotBeNull(access.Expression))
             {
@@ -79,7 +78,6 @@ namespace UnnecessaryGuardGuard.NullSafety
                 return false;
             }
 
-            using var p1 = Prof.Time("Deref.member.NullableValueRead.GetTypeInfo");
             var info = context.SemanticModel.GetTypeInfo(access.Expression, context.CancellationToken);
             return info.Nullability.FlowState == NullableFlowState.MaybeNull
                 && info.Type is { } type
@@ -88,7 +86,6 @@ namespace UnnecessaryGuardGuard.NullSafety
 
         private void AnalyzeInvocation(SyntaxNodeAnalysisContext context)
         {
-            using var p2 = Prof.Time("Deref.invocation.total");
             var invocation = (InvocationExpressionSyntax)context.Node;
             if (invocation.Expression is MemberBindingExpressionSyntax
                 || invocation.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Invoke" }
@@ -132,7 +129,6 @@ namespace UnnecessaryGuardGuard.NullSafety
                 return;
             }
 
-            using var p3 = Prof.TimeFirstOrLater("Deref.flow", (object?)receiver.FirstAncestorOrSelf<MemberDeclarationSyntax>() ?? receiver);
             if (NullFlow.IsMaybeNullReference(context.SemanticModel, receiver, context.CancellationToken))
             {
                 Report(context, receiver);

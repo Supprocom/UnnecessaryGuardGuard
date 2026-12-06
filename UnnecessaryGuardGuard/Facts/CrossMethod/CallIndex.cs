@@ -1,0 +1,138 @@
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace UnnecessaryGuardGuard.Facts.CrossMethod
+{
+    /// <summary>
+    /// What the whole compilation does with each method: every call, every conversion of a method group to a delegate,
+    /// and every write of an init-only property outside its own constructors. Built once, on first use.
+    /// </summary>
+    internal sealed class CallIndex
+    {
+        private readonly Dictionary<ISymbol, List<CallSite>> _sites = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<ISymbol> _escaped = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<ISymbol> _foreignInitWrites = new(SymbolEqualityComparer.Default);
+
+        private CallIndex()
+        {
+        }
+
+        public IReadOnlyList<CallSite> SitesOf(IMethodSymbol method) =>
+            _sites.TryGetValue(method.OriginalDefinition, out var sites) ? sites : (IReadOnlyList<CallSite>)System.Array.Empty<CallSite>();
+
+        /// <summary>True when the method is used as a method group (converted to a delegate or function pointer).</summary>
+        public bool IsEscaped(IMethodSymbol method) => _escaped.Contains(method.OriginalDefinition);
+
+        /// <summary>True when an init-only property is written by an object initializer, a <c>with</c> or another type's code.</summary>
+        public bool HasForeignInitWrite(IPropertySymbol property) => _foreignInitWrites.Contains(property.OriginalDefinition);
+
+        public static CallIndex Build(Compilation compilation, BodySource bodies)
+        {
+            var index = new CallIndex();
+            foreach (var tree in compilation.SyntaxTrees)
+            {
+                var model = bodies.ModelOf(tree);
+                foreach (var node in tree.GetRoot().DescendantNodes())
+                {
+                    index.ScanDeclaration(model, node);
+                }
+            }
+
+            return index;
+        }
+
+        private void ScanDeclaration(SemanticModel model, SyntaxNode node)
+        {
+            switch (node)
+            {
+                case BaseMethodDeclarationSyntax { Body: not null } or BaseMethodDeclarationSyntax { ExpressionBody: not null }:
+                    ScanBody(model, node, model.GetDeclaredSymbol(node) as IMethodSymbol);
+                    break;
+                case AccessorDeclarationSyntax { Body: not null } or AccessorDeclarationSyntax { ExpressionBody: not null }:
+                    ScanBody(model, node, model.GetDeclaredSymbol(node) as IMethodSymbol);
+                    break;
+                case ArrowExpressionClauseSyntax { Parent: PropertyDeclarationSyntax or IndexerDeclarationSyntax } arrow:
+                    ScanBody(model, arrow, (model.GetDeclaredSymbol(arrow.Parent!) as IPropertySymbol)?.GetMethod);
+                    break;
+                case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Parent: FieldDeclarationSyntax } } }:
+                case EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax }:
+                case GlobalStatementSyntax:
+                case PrimaryConstructorBaseTypeSyntax:
+                    ScanBody(model, node, function: null);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void ScanBody(SemanticModel model, SyntaxNode syntax, IMethodSymbol? function)
+        {
+            var operation = model.GetOperation(syntax);
+            if (operation is null)
+            {
+                return;
+            }
+
+            Visit(operation, function, function is null ? null : operation);
+        }
+
+        private void Visit(IOperation operation, IMethodSymbol? function, IOperation? root)
+        {
+            switch (operation)
+            {
+                case IAnonymousFunctionOperation lambda:
+                    function = lambda.Symbol;
+                    root = lambda;
+                    break;
+                case ILocalFunctionOperation local:
+                    function = local.Symbol;
+                    root = local;
+                    break;
+                case IInvocationOperation invocation:
+                    AddSite(invocation.TargetMethod, new CallSite(invocation, invocation.Arguments, function, root));
+                    break;
+                case IObjectCreationOperation { Constructor: { } constructor } creation:
+                    AddSite(constructor, new CallSite(creation, creation.Arguments, function, root));
+                    break;
+                case IMethodReferenceOperation reference:
+                    _escaped.Add(reference.Method.OriginalDefinition);
+                    break;
+                case ISimpleAssignmentOperation { Target: IPropertyReferenceOperation { Property.SetMethod.IsInitOnly: true } target }:
+                    if (!IsOwnConstructorWrite(target, function))
+                    {
+                        _foreignInitWrites.Add(target.Property.OriginalDefinition);
+                    }
+
+                    break;
+                default:
+                    break;
+            }
+
+            foreach (var child in operation.ChildOperations)
+            {
+                Visit(child, function, root);
+            }
+        }
+
+        private static bool IsOwnConstructorWrite(IPropertyReferenceOperation target, IMethodSymbol? function) =>
+            function is { MethodKind: MethodKind.Constructor }
+            && SymbolEqualityComparer.Default.Equals(function.ContainingType, target.Property.ContainingType)
+            && target.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
+
+        private void AddSite(IMethodSymbol method, CallSite site)
+        {
+            var key = method.OriginalDefinition;
+            if (!_sites.TryGetValue(key, out var list))
+            {
+                list = new List<CallSite>();
+                _sites.Add(key, list);
+            }
+
+            list.Add(site);
+        }
+    }
+}

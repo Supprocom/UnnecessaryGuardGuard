@@ -38,13 +38,23 @@ namespace UnnecessaryGuardGuard.Cli
         /// The text of the targets file that gives each project its own SARIF file in <paramref name="directory"/>. One
         /// <c>-p:ErrorLog</c> for a whole solution would make every project overwrite the same file.
         /// </summary>
-        public static string ReportTargets(string directory) =>
-            "<Project><PropertyGroup><ErrorLog>"
+        public static string ReportTargets(string directory) => ReportTargets(directory, injectAnalyzerPath: null, injectTargetsPath: null);
+
+        /// <summary>
+        /// The same file for a code base that doesn't reference UGG: with the analyzer assembly and UGG's targets file given, it adds
+        /// the analyzer as an <c>Analyzer</c> item and imports the targets, as the package's assets would.
+        /// </summary>
+        public static string ReportTargets(string directory, string? injectAnalyzerPath, string? injectTargetsPath) =>
+            "<Project>"
+            + (injectAnalyzerPath is null || injectTargetsPath is null
+                ? string.Empty
+                : "<ItemGroup><Analyzer Include=\"" + SecurityElement.Escape(injectAnalyzerPath) + "\" /></ItemGroup><Import Project=\"" + SecurityElement.Escape(injectTargetsPath) + "\" />")
+            + "<PropertyGroup><ErrorLog>"
             + SecurityElement.Escape(directory.TrimEnd('/', '\\') + "/")
             + "$(MSBuildProjectName)" + SarifReader.FrameworkSeparator + "$(TargetFramework).sarif,version=2.1</ErrorLog></PropertyGroup></Project>";
 
         /// <summary>Runs the report and returns the exit code: 0 when the build ran, 1 when it produced no SARIF at all, 2 when the path doesn't exist.</summary>
-        public static async Task<int> RunAsync(string path, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        public static async Task<int> RunAsync(string path, bool inject, TextWriter output, TextWriter error, CancellationToken cancellationToken)
         {
             var full = Path.GetFullPath(path);
             if (!File.Exists(full) && !Directory.Exists(full))
@@ -57,7 +67,15 @@ namespace UnnecessaryGuardGuard.Cli
             Directory.CreateDirectory(work);
             var targetsFile = Path.Combine(work, "ugg-report.targets");
             var logFile = Path.Combine(work, "build.log");
-            await File.WriteAllTextAsync(targetsFile, ReportTargets(work), cancellationToken).ConfigureAwait(false);
+            var analyzerPath = Path.Combine(AppContext.BaseDirectory, "UnnecessaryGuardGuard.dll");
+            var uggTargets = Path.Combine(AppContext.BaseDirectory, "inject", "UnnecessaryGuardGuard.targets");
+            if (inject && !(File.Exists(analyzerPath) && File.Exists(uggTargets)))
+            {
+                await error.WriteLineAsync("ugg report --inject: the analyzer or its targets file is missing beside the tool: " + analyzerPath + ", " + uggTargets).ConfigureAwait(false);
+                return CommandLine.UsageError;
+            }
+
+            await File.WriteAllTextAsync(targetsFile, inject ? ReportTargets(work, analyzerPath, uggTargets) : ReportTargets(work), cancellationToken).ConfigureAwait(false);
 
             int exitCode;
             using (var log = new StreamWriter(logFile, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))

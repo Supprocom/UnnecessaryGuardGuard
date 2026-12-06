@@ -25,7 +25,6 @@ namespace UnnecessaryGuardGuard.NullSafety
 
         private void AnalyzeConstructor(SyntaxNodeAnalysisContext context)
         {
-            using var p0 = Prof.Time("CtorExit.constructor");
             var declaration = (ConstructorDeclarationSyntax)context.Node;
             if (!_state.IsAnalyzed(declaration.SyntaxTree)
                 || declaration.Modifiers.Any(SyntaxKind.StaticKeyword)
@@ -63,7 +62,6 @@ namespace UnnecessaryGuardGuard.NullSafety
 
         private void AnalyzeType(SymbolAnalysisContext context)
         {
-            using var p1 = Prof.Time("CtorExit.type");
             var type = (INamedTypeSymbol)context.Symbol;
             if (type.TypeKind != TypeKind.Class || type.DeclaringSyntaxReferences.IsEmpty)
             {

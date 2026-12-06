@@ -50,7 +50,6 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             var errors = diagnostics.Count(d => d.Severity == DiagnosticSeverity.Error);
 
             GC.Collect();
-            Prof.Reset();
             var whole = await TimeAnalyzerAsync(new UggAnalyzer(), cancellationToken).ConfigureAwait(false);
 
             var report = new StringBuilder();
@@ -58,7 +57,6 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             report.AppendLine(CultureInfo.InvariantCulture, $"UggAnalyzer wall (GetAnalyzerDiagnosticsAsync): {Ms(whole.Wall)} ms = {Percent(whole.Wall, compile.Elapsed)} of compile");
             report.AppendLine(CultureInfo.InvariantCulture, $"UggAnalyzer execution time (telemetry, summed over threads): {Ms(whole.Execution)} ms = {Percent(whole.Execution, compile.Elapsed)} of compile");
             report.AppendLine(CultureInfo.InvariantCulture, $"UggAnalyzer findings: {whole.Findings}");
-            report.Append(Prof.Dump());
             var lines = whole.List
                 .Select(d => string.Create(CultureInfo.InvariantCulture, $"{d.Id} {d.Location.SourceTree?.FilePath} {d.Location.SourceSpan.Start}-{d.Location.SourceSpan.End} {d.GetMessage(CultureInfo.InvariantCulture)}"))
                 .OrderBy(line => line, StringComparer.Ordinal);

@@ -17,6 +17,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly ImmutableDictionary<CaptureId, TrackedValue> _aliases;
         private readonly ImmutableDictionary<TrackedValue, FactDefinition> _definitions;
         private readonly DifferenceConstraints? _constraints;
+        private readonly ImmutableDictionary<PredicateKey, bool> _predicates;
 
         private FactState(
             FactContext context,
@@ -24,7 +25,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             ImmutableDictionary<TrackedValue, ValueFact> facts,
             ImmutableDictionary<CaptureId, TrackedValue> aliases,
             ImmutableDictionary<TrackedValue, FactDefinition> definitions,
-            DifferenceConstraints? constraints)
+            DifferenceConstraints? constraints,
+            ImmutableDictionary<PredicateKey, bool> predicates)
         {
             Context = context;
             IsBottom = isBottom;
@@ -32,6 +34,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _aliases = aliases;
             _definitions = definitions;
             _constraints = constraints;
+            _predicates = predicates;
         }
 
         /// <summary>The method the state belongs to.</summary>
@@ -69,7 +72,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             ImmutableDictionary<TrackedValue, ValueFact> facts = fact.SameAs(Context.DefaultFor(key)) ? _facts.Remove(key) : _facts.SetItem(key, fact);
-            return new FactState(Context, isBottom: false, facts, _aliases, _definitions, _constraints);
+            return new FactState(Context, isBottom: false, facts, _aliases, _definitions, _constraints, _predicates);
         }
 
         /// <summary>
@@ -85,7 +88,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return written;
             }
 
-            return new FactState(Context, isBottom: false, written._facts, written._aliases, written._definitions.SetItem(key, definition), written._constraints);
+            return new FactState(Context, isBottom: false, written._facts, written._aliases, written._definitions.SetItem(key, definition), written._constraints, written._predicates);
         }
 
         /// <summary>Forgets a value: it goes back to its default fact.</summary>
@@ -117,7 +120,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 constraints = constraints.VariableCount == 0 ? null : constraints;
             }
 
-            return new FactState(Context, isBottom: false, facts, aliases, definitions, constraints);
+            ImmutableDictionary<PredicateKey, bool> predicates = _predicates.RemoveRange(_predicates.Keys.Where(tag => tag.ReadsAny(predicate)));
+            return new FactState(Context, isBottom: false, facts, aliases, definitions, constraints, predicates);
         }
 
         /// <summary>Replaces the fact of every entry.</summary>
@@ -142,7 +146,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
             }
 
-            return new FactState(Context, isBottom: false, facts.ToImmutable(), _aliases, _definitions, _constraints);
+            return new FactState(Context, isBottom: false, facts.ToImmutable(), _aliases, _definitions, _constraints, _predicates);
         }
 
         /// <summary>Records <c>x - y &lt;= c</c>. A contradiction makes the state unreachable.</summary>
@@ -157,12 +161,19 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             constraints.Add(Context.IdOf(x), Context.IdOf(y), c);
             return constraints.IsInfeasible
                 ? AsBottom()
-                : new FactState(Context, isBottom: false, _facts, _aliases, _definitions, constraints);
+                : new FactState(Context, isBottom: false, _facts, _aliases, _definitions, constraints, _predicates);
         }
+
+        /// <summary>What an earlier test of a pure predicate showed, while its arguments have not changed; null when unknown.</summary>
+        public bool? PredicateValue(PredicateKey predicate) => _predicates.TryGetValue(predicate, out bool value) ? value : null;
+
+        /// <summary>Records that a pure predicate gave the value for these arguments.</summary>
+        public FactState WithPredicate(PredicateKey predicate, bool value) =>
+            IsBottom ? this : new FactState(Context, isBottom: false, _facts, _aliases, _definitions, _constraints, _predicates.SetItem(predicate, value));
 
         /// <summary>Records that a capture is a copy of a tracked value.</summary>
         public FactState WithAlias(CaptureId id, TrackedValue target) =>
-            IsBottom ? this : new FactState(Context, isBottom: false, _facts, _aliases.SetItem(id, target), _definitions, _constraints);
+            IsBottom ? this : new FactState(Context, isBottom: false, _facts, _aliases.SetItem(id, target), _definitions, _constraints, _predicates);
 
         /// <summary>What is known at a point where either state may hold.</summary>
         public FactState Join(FactState other)
@@ -194,7 +205,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 .Where(pair => Lookup(other._definitions, pair.Key) is { } d && ReferenceEquals(d.Expression, pair.Value.Expression))
                 .ToImmutableDictionary();
             DifferenceConstraints? constraints = _constraints is not null && other._constraints is not null ? _constraints.Join(other._constraints) : null;
-            return new FactState(Context, isBottom: false, facts.ToImmutable(), aliases, definitions, constraints?.VariableCount == 0 ? null : constraints);
+            ImmutableDictionary<PredicateKey, bool> predicates = _predicates
+                .Where(pair => other._predicates.TryGetValue(pair.Key, out bool value) && value == pair.Value)
+                .ToImmutableDictionary();
+            return new FactState(Context, isBottom: false, facts.ToImmutable(), aliases, definitions, constraints?.VariableCount == 0 ? null : constraints, predicates);
         }
 
         /// <summary>
@@ -221,7 +235,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             bool constraintsMoved = _constraints is not null && (previous._constraints is null || !_constraints.SameAs(previous._constraints));
             return constraintsMoved
-                ? new FactState(Context, isBottom: false, widened._facts, widened._aliases, widened._definitions, null)
+                ? new FactState(Context, isBottom: false, widened._facts, widened._aliases, widened._definitions, null, widened._predicates)
                 : widened;
         }
 
@@ -234,6 +248,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             FactState result = this;
+            foreach (KeyValuePair<PredicateKey, bool> tag in other._predicates)
+            {
+                result = result.WithPredicate(tag.Key, tag.Value);
+            }
+
             foreach (TrackedValue key in other._facts.Keys)
             {
                 result = result.With(key, result.Get(key).Meet(other.Get(key)));
@@ -258,7 +277,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             bool sameFacts = _facts.All(pair => Lookup(other._facts, pair.Key) is { } fact && fact.SameAs(pair.Value));
             bool sameAliases = _aliases.All(pair => Lookup(other._aliases, pair.Key) is { } target && target.Equals(pair.Value));
             bool sameDefinitions = _definitions.All(pair => Lookup(other._definitions, pair.Key) is { } d && ReferenceEquals(d.Expression, pair.Value.Expression));
-            return sameFacts && sameAliases && sameDefinitions && SameConstraints(other);
+            bool samePredicates = _predicates.Count == other._predicates.Count
+                && _predicates.All(pair => other._predicates.TryGetValue(pair.Key, out bool value) && value == pair.Value);
+            return sameFacts && sameAliases && sameDefinitions && samePredicates && SameConstraints(other);
         }
 
         /// <inheritdoc />
@@ -280,7 +301,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 ImmutableDictionary<TrackedValue, ValueFact>.Empty,
                 ImmutableDictionary<CaptureId, TrackedValue>.Empty,
                 ImmutableDictionary<TrackedValue, FactDefinition>.Empty,
-                constraints: null);
+                constraints: null,
+                ImmutableDictionary<PredicateKey, bool>.Empty);
 
         private static Interval WidenInterval(Interval previous, Interval current, Interval bound)
         {

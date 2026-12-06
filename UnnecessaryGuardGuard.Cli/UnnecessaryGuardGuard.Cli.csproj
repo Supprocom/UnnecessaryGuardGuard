@@ -10,6 +10,9 @@
     <PackageId>Supprocom.UnnecessaryGuardGuard.Tool</PackageId>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="../UnnecessaryGuardGuard/build/UnnecessaryGuardGuard.targets" Link="inject/UnnecessaryGuardGuard.targets" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="UnnecessaryGuardGuard.Tests" />
   </ItemGroup>
   <ItemGroup>

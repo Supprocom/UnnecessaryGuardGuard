@@ -46,7 +46,6 @@ namespace UnnecessaryGuardGuard.Typing
 
         private void AnalyzeOperation(OperationAnalysisContext context)
         {
-            using var p0 = Prof.Time("Untyped.operation");
             var operation = context.Operation;
             if (!_state.IsAnalyzed(operation.Syntax.SyntaxTree) || Boundaries.IsInsideBoundary(context.ContainingSymbol))
             {
@@ -61,7 +60,6 @@ namespace UnnecessaryGuardGuard.Typing
 
         private void AnalyzeForEach(SyntaxNodeAnalysisContext context)
         {
-            using var p1 = Prof.Time("Untyped.foreach");
             var loop = (ForEachStatementSyntax)context.Node;
             if (loop.Type.IsVar || !_state.IsAnalyzed(loop.SyntaxTree) || Boundaries.IsInsideBoundary(context.ContainingSymbol))
             {

@@ -32,7 +32,6 @@ namespace UnnecessaryGuardGuard.NullSafety
 
         private void Analyze(OperationAnalysisContext context)
         {
-            using var p0 = Prof.Time("Write.Analyze");
             var operation = context.Operation;
             if (!_state.IsAnalyzed(operation.Syntax.SyntaxTree))
             {

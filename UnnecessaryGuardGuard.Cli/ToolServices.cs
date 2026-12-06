@@ -9,8 +9,8 @@ namespace UnnecessaryGuardGuard.Cli
     internal sealed class ToolServices : IToolServices
     {
         /// <inheritdoc />
-        public Task<int> ReportAsync(string path, TextWriter output, TextWriter error, CancellationToken cancellationToken) =>
-            ReportCommand.RunAsync(path, output, error, cancellationToken);
+        public Task<int> ReportAsync(string path, bool inject, TextWriter output, TextWriter error, CancellationToken cancellationToken) =>
+            ReportCommand.RunAsync(path, inject, output, error, cancellationToken);
 
         /// <inheritdoc />
         public Task<int> BaselineAsync(string path, TextWriter output, TextWriter error, CancellationToken cancellationToken) =>

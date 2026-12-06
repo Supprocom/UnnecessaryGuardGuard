@@ -39,22 +39,24 @@ namespace UnnecessaryGuardGuard.Typing
 
         private void AnalyzeTree(SyntaxTreeAnalysisContext context)
         {
-            using var p0 = Prof.Time("TypeCheck.tree");
             if (!_state.IsAnalyzed(context.Tree))
             {
                 return;
             }
 
             var projectEnabled = IsProjectNullableEnabled(_state.Compilation);
-            var root = context.Tree.GetRoot(context.CancellationToken);
+            var root = context.Tree.GetCompilationUnitRoot(context.CancellationToken);
             if (!root.ContainsDirectives)
             {
                 return;
             }
 
-            foreach (var directive in root.GetDirectives(d => d.IsKind(SyntaxKind.NullableDirectiveTrivia)).OfType<NullableDirectiveTriviaSyntax>())
+            for (var directive = root.GetFirstDirective(); directive is not null; directive = directive.GetNextDirective())
             {
-                AnalyzeDirective(context, directive, projectEnabled);
+                if (directive is NullableDirectiveTriviaSyntax nullable)
+                {
+                    AnalyzeDirective(context, nullable, projectEnabled);
+                }
             }
         }
 

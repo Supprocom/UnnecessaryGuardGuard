@@ -46,6 +46,29 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// </summary>
         public bool Converged { get; private set; }
 
+        /// <summary>
+        /// The state where the method returns normally: the join over every normal exit (a <c>return</c> or the end of
+        /// the body). False when the iteration did not converge. The state is null when no normal exit is reachable.
+        /// </summary>
+        public bool TryGetExitState(out FactState? state)
+        {
+            state = null;
+            if (!Converged)
+            {
+                return false;
+            }
+
+            foreach (BasicBlock block in _graph.Blocks)
+            {
+                if (block.Kind == BasicBlockKind.Exit)
+                {
+                    state = _inStates[block.Ordinal];
+                }
+            }
+
+            return true;
+        }
+
         /// <summary>The state at the start of the method.</summary>
         public FactState EntryState => FactState.Entry(_context);
 
