@@ -11,13 +11,14 @@ namespace UnnecessaryGuardGuard.Tests.Harness
     {
         private readonly DictionaryOptions _global;
         private readonly DictionaryOptions _compileItem;
-        private readonly DictionaryOptions _empty = new(ImmutableDictionary<string, string>.Empty);
+        private readonly DictionaryOptions _empty;
         private readonly HashSet<SyntaxTree> _generated;
 
-        public TestOptionsProvider(ImmutableDictionary<string, string> global, ImmutableDictionary<string, string> compileItem, HashSet<SyntaxTree> generated)
+        public TestOptionsProvider(ImmutableDictionary<string, string> global, ImmutableDictionary<string, string> compileItem, HashSet<SyntaxTree> generated, ImmutableDictionary<string, string> config)
         {
-            _global = new DictionaryOptions(global);
-            _compileItem = new DictionaryOptions(compileItem);
+            _global = new DictionaryOptions(global.SetItems(config));
+            _compileItem = new DictionaryOptions(compileItem.SetItems(config));
+            _empty = new DictionaryOptions(config);
             _generated = generated;
         }
 
@@ -31,7 +32,7 @@ namespace UnnecessaryGuardGuard.Tests.Harness
         {
             private readonly ImmutableDictionary<string, string> _values;
 
-            public DictionaryOptions(ImmutableDictionary<string, string> values) => _values = values;
+            public DictionaryOptions(ImmutableDictionary<string, string> values) => _values = values.WithComparers(System.StringComparer.OrdinalIgnoreCase);
 
             public override bool TryGetValue(string key, [NotNullWhen(true)] out string? value) => _values.TryGetValue(key, out value);
         }

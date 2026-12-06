@@ -28,6 +28,15 @@ namespace UnnecessaryGuardGuard.Tests.Harness
         /// <summary>Indexes (into the source list) of trees treated as source-generator output, not Compile items.</summary>
         public IReadOnlyList<int> GeneratedTrees { get; init; } = new List<int>();
 
+        /// <summary>Severity options by diagnostic ID, as <c>SpecificDiagnosticOptions</c> of the compilation (a ruleset or <c>NoWarn</c>).</summary>
+        public IReadOnlyDictionary<string, ReportDiagnostic> SpecificDiagnosticOptions { get; init; } = new Dictionary<string, ReportDiagnostic>(System.StringComparer.Ordinal);
+
+        /// <summary>
+        /// Text of a global analyzer config (key = value lines, without the global marker), parsed by the compiler's own
+        /// analyzer-config API: per-ID severities reach the compilation, every other key reaches the analyzers' options.
+        /// </summary>
+        public string? AnalyzerConfig { get; init; }
+
         public string AssemblyName { get; init; } = "TestAssembly";
 
         public OutputKind OutputKind { get; init; } = OutputKind.DynamicallyLinkedLibrary;
