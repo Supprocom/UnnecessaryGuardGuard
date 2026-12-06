@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.Cli
 {
@@ -25,6 +26,43 @@ namespace UnnecessaryGuardGuard.Cli
             AddTiming(lines, analyzerTimes, coreCompileMilliseconds);
             return lines;
         }
+
+        /// <summary>
+        /// The lines for the guards by the principle that 0.1.0 does not report yet (spec 2.2), for the whole repository and per
+        /// project: the <c>??</c> default (replace), <c>?.</c> (skip) and LINQ <c>Where</c> (skip).
+        /// </summary>
+        public static IReadOnlyList<string> FormatUnreported(IReadOnlyDictionary<string, UnreportedGuards> byProject)
+        {
+            var total = UnreportedGuards.None;
+            foreach (var counts in byProject.Values)
+            {
+                total += counts;
+            }
+
+            var lines = new List<string>
+            {
+                "Guards by the principle that 0.1.0 does not report yet (spec 2.2), in the non-test projects:",
+                Describe("repository", total),
+            };
+            foreach (var pair in byProject.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                lines.Add(Describe(pair.Key, pair.Value));
+            }
+
+            return lines;
+        }
+
+        private static string Describe(string name, UnreportedGuards counts) =>
+            string.Format(
+                CultureInfo.InvariantCulture,
+                "  {0}: ?? default (replace) {1}, ?. (skip) {2}, LINQ Where (skip) {3}; replace {4}, skip {5}, total {6}",
+                name,
+                counts.CoalesceDefaults,
+                counts.ConditionalAccesses,
+                counts.WhereCalls,
+                counts.Replaces,
+                counts.Skips,
+                counts.Total);
 
         private static void AddFindings(List<string> lines, IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> findingsByProject)
         {

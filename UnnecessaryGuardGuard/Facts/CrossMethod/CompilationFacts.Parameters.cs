@@ -19,7 +19,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             ValueFact? joined = null;
             foreach (var site in sites)
             {
-                if (TimeIsUp)
+                if (OverBudget(_request!))
                 {
                     return ValueFact.Top;
                 }

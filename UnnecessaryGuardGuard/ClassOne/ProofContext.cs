@@ -9,14 +9,14 @@ using UnnecessaryGuardGuard.Facts.Engine;
 namespace UnnecessaryGuardGuard.ClassOne
 {
     /// <summary>
-    /// The engine calls of the proof of one guard, counted: a guard has a budget of 200 steps (spec section 3), one for
+    /// The engine calls of the proof of one guard, counted: a guard has a budget of <see cref="Budget"/> steps (spec section 3), one for
     /// every assumption, evaluation and transferred operation. When the budget runs out the proof of the guard is
     /// abandoned, and nothing is reported for the guard.
     /// </summary>
     internal sealed class ProofContext
     {
         /// <summary>Steps a guard may spend.</summary>
-        public const int Budget = 200;
+        public const int Budget = UnnecessaryGuardGuard.Analysis.Budgets.ClassOneSteps;
 
         private int _steps;
 

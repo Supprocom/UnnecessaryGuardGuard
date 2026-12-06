@@ -38,6 +38,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
             catch (ProofBudgetException)
             {
+                UnnecessaryGuardGuard.Analysis.Budgets.CountClassOneExhausted();
                 return ImmutableArray<ClassOneFinding>.Empty;
             }
 

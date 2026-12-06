@@ -285,18 +285,18 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
         }
 
         [Fact]
-        public void AfterTheTimeCapEveryAnswerIsTop()
+        public void AfterTheStepBudgetEveryAnswerIsTop()
         {
             const string Members = "static void Callee(int x) { } static void Caller() { Callee(5); }";
             Assert.Equal(Interval.Point(5), CrossProbe.Create(Members).Parameter("Callee").Range);
-            var capped = CrossProbe.Create(Members, cap: TimeSpan.Zero);
+            var capped = CrossProbe.Create(Members, stepBudget: 0);
             Assert.Equal(Unknown, capped.Parameter("Callee").Range);
         }
 
         [Fact]
-        public void TheCapIsAReleaseConstant()
+        public void TheBudgetAndTheDepthAreReleaseConstants()
         {
-            Assert.Equal(TimeSpan.FromSeconds(2), UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.TimeCap);
+            Assert.Equal(100000, UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.StepBudget);
             Assert.Equal(8, UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.MaxDepth);
         }
 
