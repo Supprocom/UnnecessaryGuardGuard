@@ -7,6 +7,7 @@
     <CompilerVisibleProperty Include="UnnecessaryGuardGuardTargets" />
     <CompilerVisibleProperty Include="IsPackable" />
     <CompilerVisibleProperty Include="IsTestProject" />
+    <CompilerVisibleProperty Include="UnnecessaryGuardGuardNarrowingLocked" />
     <CompilerVisibleProperty Include="UnnecessaryGuardGuardProjectReferences" />
     <CompilerVisibleItemMetadata Include="Compile" MetadataName="UnnecessaryGuardGuardSource" />
   </ItemGroup>

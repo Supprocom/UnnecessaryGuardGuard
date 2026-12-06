@@ -34,17 +34,16 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         /// <summary>The full source for a set of members of class <c>C</c>.</summary>
         public static string Wrap(string members) => Header + "public class C\n{\n" + members + "\n}\n" + Footer;
 
-        /// <summary>Checks the diagnostics of the members; marks are <c>{|UGG3001:text|}</c>.</summary>
+        /// <summary>Checks the diagnostics of the members; marks are <c>{|UGG3101-UGG3106:text|}</c>.</summary>
         public static Task VerifyAsync(string members, HarnessOptions? options = null) =>
             AnalyzerHarness.VerifyAsync(Wrap(members), options);
 
-        /// <summary>All UGG3001 and UGG3002 diagnostics of the members, in source order.</summary>
+        /// <summary>All narrowing diagnostics (UGG3101-UGG3106 and UGG3002) of the members, in source order.</summary>
         public static async Task<ImmutableArray<Diagnostic>> GuardDiagnosticsAsync(string members, HarnessOptions? options = null)
         {
             var all = await AnalyzerHarness.RunAsync(options ?? HarnessOptions.Default, null, Wrap(members)).ConfigureAwait(false);
             return all
-                .Where(d => string.Equals(d.Id, DiagnosticIds.GuardWithoutOverride, StringComparison.Ordinal)
-                    || string.Equals(d.Id, DiagnosticIds.DropWithoutOverride, StringComparison.Ordinal))
+                .Where(d => DiagnosticIds.IsNarrowing(d.Id))
                 .ToImmutableArray();
         }
 

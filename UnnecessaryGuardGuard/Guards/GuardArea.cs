@@ -5,7 +5,7 @@ using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Guards
 {
-    /// <summary>Reports UGG3001 for guards and UGG3002 for drops (spec 2.2, 2.3 and 5).</summary>
+    /// <summary>Reports UGG3101-UGG3106 for guards (by kind) and UGG3002 for drops (spec 2.2, 2.3 and 5).</summary>
     internal sealed class GuardArea : UggArea
     {
         /// <inheritdoc />
@@ -32,13 +32,13 @@ namespace UnnecessaryGuardGuard.Guards
                 {
                     if (!guard.Exempt)
                     {
-                        state.Sink.Report(CreateGuardDiagnostic(guard), context.ReportDiagnostic);
+                        state.Sink.Report(CreateGuardDiagnostic(guard, state.Build.NarrowingLocked), context.ReportDiagnostic);
                     }
                 }
 
                 foreach (var drop in drops)
                 {
-                    state.Sink.Report(CreateDropDiagnostic(drop), context.ReportDiagnostic);
+                    state.Sink.Report(CreateDropDiagnostic(drop, state.Build.NarrowingLocked), context.ReportDiagnostic);
                 }
             }
         }
@@ -46,7 +46,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static string MemberName(ISymbol symbol) =>
             ((symbol as IMethodSymbol)?.AssociatedSymbol ?? symbol).ToDisplayString();
 
-        private static Diagnostic CreateGuardDiagnostic(GuardSite guard)
+        private static Diagnostic CreateGuardDiagnostic(GuardSite guard, bool locked)
         {
             var kindName = GuardKinds.Name(guard.Kind);
             var lines = GuardKinds.NeedsTrace(guard.Kind) ? "Guard:, From:, Not fixed there:, Proof:, Trace:" : "Guard:, From:, Not fixed there:, Proof:";
@@ -55,14 +55,16 @@ namespace UnnecessaryGuardGuard.Guards
             properties[DiagnosticProperties.BaselineMember] = MemberName(guard.ContainingSymbol);
             properties[DiagnosticProperties.BaselineKind] = kindName;
             properties[DiagnosticProperties.BaselineConditionHash] = StableHash.OfCondition(guard.ConditionText);
+            var id = GuardKinds.DiagnosticId(guard.Kind);
+            var tier = DiagnosticIds.IsLoud(id) ? "[loud narrowing]" : "[silent narrowing]";
             return Diagnostic.Create(
-                UggDescriptors.GuardWithoutOverride,
+                UggDescriptors.ForNarrowing(id, locked),
                 guard.Location,
                 properties.ToImmutable(),
-                $"This {kindName} guard needs its explanation: '// UGG override: UGG3001' with {lines}.");
+                $"{tier} This {kindName} guard needs its explanation: '// UGG override: {id}' with {lines}.");
         }
 
-        private static Diagnostic CreateDropDiagnostic(DropSite drop)
+        private static Diagnostic CreateDropDiagnostic(DropSite drop, bool locked)
         {
             var properties = ImmutableDictionary.CreateBuilder<string, string?>(System.StringComparer.Ordinal);
             properties[DiagnosticProperties.RequiredLines] = "Drop:;Trace:";
@@ -70,10 +72,10 @@ namespace UnnecessaryGuardGuard.Guards
             properties[DiagnosticProperties.BaselineKind] = "drop";
             properties[DiagnosticProperties.BaselineConditionHash] = StableHash.OfCondition(drop.ConditionText);
             return Diagnostic.Create(
-                UggDescriptors.DropWithoutOverride,
+                UggDescriptors.ForNarrowing(DiagnosticIds.DropWithoutOverride, locked),
                 drop.Location,
                 properties.ToImmutable(),
-                "This drop needs its explanation: '// UGG override: UGG3002' with Drop: and Trace:.");
+                "[silent narrowing] This drop needs its explanation: '// UGG override: UGG3002' with Drop: and Trace:.");
         }
     }
 }

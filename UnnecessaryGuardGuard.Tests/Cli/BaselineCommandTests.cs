@@ -34,7 +34,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
                 public int N(int i)
                 {
                     if (i < 0) return 0;
-                    // UGG override: UGG3001
+                    // UGG override: UGG3103
                     // Guard: keeps the index non-negative.
                     // From: callers.
                     // Not fixed there: they are not ours.
@@ -101,7 +101,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
                 null,
                 Source).ConfigureAwait(true);
 
-            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG3001" or "UGG3002" or "UGG9001");
+            Assert.DoesNotContain(diagnostics, d => (DiagnosticIds.IsNarrowing(d.Id) || d.Id is "UGG9001"));
         }
 
         [Fact]

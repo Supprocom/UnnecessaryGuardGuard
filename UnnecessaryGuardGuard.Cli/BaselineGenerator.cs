@@ -11,7 +11,7 @@ using UnnecessaryGuardGuard.Baseline;
 
 namespace UnnecessaryGuardGuard.Cli
 {
-    /// <summary>Runs the analyzer over a compilation and makes the baseline lines from its UGG3001 and UGG3002 findings (spec 9).</summary>
+    /// <summary>Runs the analyzer over a compilation and makes the baseline lines from its narrowing findings (UGG3101-UGG3106 and UGG3002) (spec 9).</summary>
     internal static class BaselineGenerator
     {
         /// <summary>
@@ -33,12 +33,11 @@ namespace UnnecessaryGuardGuard.Cli
             return Lines(diagnostics, baselineFilePath);
         }
 
-        /// <summary>The baseline lines of the UGG3001 and UGG3002 diagnostics among <paramref name="diagnostics"/>.</summary>
+        /// <summary>The baseline lines of the narrowing diagnostics among <paramref name="diagnostics"/>.</summary>
         public static ImmutableArray<string> Lines(IEnumerable<Diagnostic> diagnostics, string baselineFilePath)
         {
             var sites = diagnostics
-                .Where(d => string.Equals(d.Id, DiagnosticIds.GuardWithoutOverride, StringComparison.Ordinal)
-                    || string.Equals(d.Id, DiagnosticIds.DropWithoutOverride, StringComparison.Ordinal))
+                .Where(d => DiagnosticIds.IsNarrowing(d.Id))
                 .OrderBy(d => d.Location.SourceTree?.FilePath ?? string.Empty, StringComparer.Ordinal)
                 .ThenBy(d => d.Location.SourceSpan.Start);
             var counters = new Dictionary<BaselineEntry, int>();

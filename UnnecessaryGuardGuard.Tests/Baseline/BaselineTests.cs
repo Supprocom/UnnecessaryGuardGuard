@@ -11,7 +11,7 @@ namespace UnnecessaryGuardGuard.Tests.Baseline
 {
     public sealed class BaselineTests
     {
-        private static readonly Dictionary<string, string> Guards = new(StringComparer.Ordinal) { ["UGG3001"] = "Guard:" };
+        private static readonly Dictionary<string, string> Guards = new(StringComparer.Ordinal) { ["UGG3101"] = "Guard:" };
 
         private static string Line(string condition, string kind, int ordinal) =>
             new BaselineEntry("File0.cs", "C.M", kind, StableHash.OfCondition(condition), ordinal).Format() + "\n";
@@ -30,7 +30,7 @@ namespace UnnecessaryGuardGuard.Tests.Baseline
                 """;
             var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnGuards(Guards), Line("x > 0", "refuse", 0)).ConfigureAwait(true);
             Assert.Empty(ProbeRun.Ids(diagnostics));
-            Assert.Contains("baseline 1 guard, 0 drops", ProbeRun.Summary(diagnostics), StringComparison.Ordinal);
+            Assert.Contains("baseline loud 1, silent 0", ProbeRun.Summary(diagnostics), StringComparison.Ordinal);
         }
 
         [Fact]
@@ -40,7 +40,7 @@ namespace UnnecessaryGuardGuard.Tests.Baseline
             {
                 void M(int x)
                 {
-                    if ({|UGG3001:x > 0|}) { }
+                    if ({|UGG3101:x > 0|}) { }
                 }
             }
             """,
@@ -59,7 +59,7 @@ namespace UnnecessaryGuardGuard.Tests.Baseline
                 }
                 """;
             var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnGuards(Guards), Line("x > 0", "refuse", 0)).ConfigureAwait(true);
-            ProbeRun.AssertIds(diagnostics, "UGG3001", "UGG9001");
+            ProbeRun.AssertIds(diagnostics, "UGG3101", "UGG9001");
         }
 
         [Fact]
@@ -97,7 +97,7 @@ namespace UnnecessaryGuardGuard.Tests.Baseline
 
             // Only ordinal 1 is listed, so the first (ordinal 0) is reported and the second is hidden.
             var second = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnGuards(Guards), Line("x > 0", "refuse", 1)).ConfigureAwait(true);
-            var reported = Assert.Single(second, d => string.Equals(d.Id, "UGG3001", StringComparison.Ordinal));
+            var reported = Assert.Single(second, d => string.Equals(d.Id, "UGG3101", StringComparison.Ordinal));
             Assert.Equal(source.IndexOf("x > 0", StringComparison.Ordinal), reported.Location.SourceSpan.Start);
             Assert.DoesNotContain(second, d => string.Equals(d.Id, "UGG9001", StringComparison.Ordinal));
         }
@@ -136,13 +136,13 @@ namespace UnnecessaryGuardGuard.Tests.Baseline
                     }
                 }
                 """;
-            var required = new Dictionary<string, string>(StringComparer.Ordinal) { ["UGG1002"] = "Why:", ["UGG3001"] = "Guard:", ["UGG3002"] = "Drop:;Trace:" };
+            var required = new Dictionary<string, string>(StringComparer.Ordinal) { ["UGG1002"] = "Why:", ["UGG3101"] = "Guard:", ["UGG3002"] = "Drop:;Trace:" };
             var probe = ProbeAnalyzer.OnGuards(required).WithBoundaries("B.Parse", "A.Load");
             var baseline = Line("x > 0", "refuse", 0) + Line("x > 0", "drop", 0);
             var options = new HarnessOptions { Baseline = baseline, GeneratedTrees = new[] { 1 } };
             var diagnostics = await AnalyzerHarness.RunAsync(options, probe, source, "class G { }").ConfigureAwait(true);
             Assert.Equal(
-                "UnnecessaryGuardGuard: baseline 1 guard, 1 drop; overrides UGG1002 x1; boundaries 2 (A.Load, B.Parse); generator files not analyzed 1.",
+                "UnnecessaryGuardGuard: narrowings: loud 0, silent 0; baseline loud 1, silent 1; overrides UGG1002 x1; boundaries 2 (A.Load, B.Parse); generator files not analyzed 1.",
                 ProbeRun.Summary(diagnostics));
         }
     }

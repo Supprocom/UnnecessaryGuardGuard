@@ -18,6 +18,9 @@ namespace UnnecessaryGuardGuard.Analysis
         public const string IsPackableKey = "build_property.IsPackable";
         public const string IsTestProjectKey = "build_property.IsTestProject";
 
+        /// <summary>When true, the silent narrowings are reported as locked, NotConfigurable warnings (spec 5). The targets file never sets it.</summary>
+        public const string NarrowingLockedKey = "build_property.UnnecessaryGuardGuardNarrowingLocked";
+
         /// <summary>Semicolon-separated assembly names of this build's project references.</summary>
         public const string ProjectReferenceAssembliesKey = "build_property.UnnecessaryGuardGuardProjectReferences";
 
@@ -26,8 +29,9 @@ namespace UnnecessaryGuardGuard.Analysis
 
         public const string BaselineFileName = "UnnecessaryGuardGuard.Baseline.txt";
 
-        private BuildProperties(bool targetsImported, bool isPackable, bool isTestProject, ImmutableHashSet<string> projectReferenceAssemblies)
+        private BuildProperties(bool targetsImported, bool isPackable, bool isTestProject, bool narrowingLocked, ImmutableHashSet<string> projectReferenceAssemblies)
         {
+            NarrowingLocked = narrowingLocked;
             TargetsImported = targetsImported;
             IsPackable = isPackable;
             IsTestProject = isTestProject;
@@ -39,6 +43,8 @@ namespace UnnecessaryGuardGuard.Analysis
         public bool IsPackable { get; }
 
         public bool IsTestProject { get; }
+
+        public bool NarrowingLocked { get; }
 
         public ImmutableHashSet<string> ProjectReferenceAssemblies { get; }
 
@@ -57,7 +63,7 @@ namespace UnnecessaryGuardGuard.Analysis
                 }
             }
 
-            return new BuildProperties(targetsImported, isPackable, isTestProject, references);
+            return new BuildProperties(targetsImported, isPackable, isTestProject, IsTrue(global, NarrowingLockedKey), references);
         }
 
         /// <summary>True for a tree that comes from the project's Compile items; false for source-generator output.</summary>

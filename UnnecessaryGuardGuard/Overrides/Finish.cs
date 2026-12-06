@@ -18,12 +18,12 @@ namespace UnnecessaryGuardGuard.Overrides
         /// <summary>Applies the baseline, reports override problems and prints the summary line.</summary>
         public static void Run(CompilationAnalysisContext context, UggCompilationState state)
         {
-            var (guards, drops) = ApplyBaseline(context, state);
+            var counts = ApplyBaseline(context, state);
             ReportOverrideProblems(context, state);
-            ReportSummary(context, state, guards, drops);
+            ReportSummary(context, state, counts);
         }
 
-        private static (int Guards, int Drops) ApplyBaseline(CompilationAnalysisContext context, UggCompilationState state)
+        private static NarrowingCounts ApplyBaseline(CompilationAnalysisContext context, UggCompilationState state)
         {
             var file = state.Options.AdditionalFiles.FirstOrDefault(IsBaselineFile);
             var text = file?.GetText(context.CancellationToken);
@@ -43,8 +43,7 @@ namespace UnnecessaryGuardGuard.Overrides
 
             var matched = new bool[lineCount];
             var counters = new Dictionary<BaselineEntry, int>();
-            var guards = 0;
-            var drops = 0;
+            var counts = new NarrowingCounts();
             foreach (var diagnostic in InSourceOrder(state.Sink.Deferred().Where(d => !IsSubsumed(d, state))))
             {
                 var key = KeyOf(diagnostic, file?.Path);
@@ -53,17 +52,11 @@ namespace UnnecessaryGuardGuard.Overrides
                 if (entries.TryGetValue(key with { Ordinal = ordinal }, out var line))
                 {
                     matched[line] = true;
-                    if (string.Equals(diagnostic.Id, DiagnosticIds.DropWithoutOverride, StringComparison.Ordinal))
-                    {
-                        drops++;
-                    }
-                    else
-                    {
-                        guards++;
-                    }
+                    counts.AddBaselined(diagnostic.Id);
                 }
                 else
                 {
+                    counts.AddReported(diagnostic.Id);
                     context.ReportDiagnostic(diagnostic);
                 }
             }
@@ -83,12 +76,12 @@ namespace UnnecessaryGuardGuard.Overrides
                 }
             }
 
-            return (guards, drops);
+            return counts;
         }
 
         // A guard whose bound is a literal gets the limits error instead (spec 20.5, one cause, one error).
         private static bool IsSubsumed(Diagnostic diagnostic, UggCompilationState state) =>
-            string.Equals(diagnostic.Id, DiagnosticIds.GuardWithoutOverride, StringComparison.Ordinal) && state.IsSubsumedGuard(diagnostic);
+            DiagnosticIds.IsGuardNarrowing(diagnostic.Id) && state.IsSubsumedGuard(diagnostic);
 
         private static bool IsBaselineFile(AdditionalText file)
         {
@@ -165,7 +158,43 @@ namespace UnnecessaryGuardGuard.Overrides
                 : string.Format(CultureInfo.InvariantCulture, "The override names {0}, but no {0} is reported at this statement.", id);
         }
 
-        private static void ReportSummary(CompilationAnalysisContext context, UggCompilationState state, int guards, int drops)
+        /// <summary>The narrowings of a project by tier: reported, and matched by the baseline (spec 13).</summary>
+        private sealed class NarrowingCounts
+        {
+            public int ReportedLoud { get; private set; }
+
+            public int ReportedSilent { get; private set; }
+
+            public int BaselinedLoud { get; private set; }
+
+            public int BaselinedSilent { get; private set; }
+
+            public void AddReported(string id)
+            {
+                if (DiagnosticIds.IsLoud(id))
+                {
+                    ReportedLoud++;
+                }
+                else
+                {
+                    ReportedSilent++;
+                }
+            }
+
+            public void AddBaselined(string id)
+            {
+                if (DiagnosticIds.IsLoud(id))
+                {
+                    BaselinedLoud++;
+                }
+                else
+                {
+                    BaselinedSilent++;
+                }
+            }
+        }
+
+        private static void ReportSummary(CompilationAnalysisContext context, UggCompilationState state, NarrowingCounts counts)
         {
             var overrides = state.Sink.OverrideCounts
                 .OrderBy(pair => pair.Key, StringComparer.Ordinal)
@@ -175,11 +204,11 @@ namespace UnnecessaryGuardGuard.Overrides
             var notAnalyzed = state.Compilation.SyntaxTrees.Count(tree => !state.IsAnalyzed(tree));
             var message = string.Format(
                 CultureInfo.InvariantCulture,
-                "UnnecessaryGuardGuard: baseline {0} {1}, {2} {3}; overrides {4}; boundaries {5}{6}; generator files not analyzed {7}.",
-                guards,
-                guards == 1 ? "guard" : "guards",
-                drops,
-                drops == 1 ? "drop" : "drops",
+                "UnnecessaryGuardGuard: narrowings: loud {0}, silent {1}; baseline loud {2}, silent {3}; overrides {4}; boundaries {5}{6}; generator files not analyzed {7}.",
+                counts.ReportedLoud,
+                counts.ReportedSilent,
+                counts.BaselinedLoud,
+                counts.BaselinedSilent,
                 overrides.Count == 0 ? "none" : string.Join(", ", overrides),
                 boundaries.Count,
                 boundaries.Count == 0 ? string.Empty : " (" + string.Join(", ", boundaries) + ")",

@@ -15,7 +15,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG2001:{|UGG3001:if (s == null)|}|} throw new InvalidOperationException();
+                    {|UGG2001:{|UGG3101:if (s == null)|}|} throw new InvalidOperationException();
                     Use();
                 }
             }
@@ -27,7 +27,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 foreach (var item in list)
                 {
-                    {|UGG2001:{|UGG3001:if (s == null)|}|} throw new InvalidOperationException();
+                    {|UGG2001:{|UGG3101:if (s == null)|}|} throw new InvalidOperationException();
                 }
             }
 
@@ -35,7 +35,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 while (more)
                 {
-                    {|UGG2001:{|UGG3001:if (s == null)|}|} throw new InvalidOperationException();
+                    {|UGG2001:{|UGG3101:if (s == null)|}|} throw new InvalidOperationException();
                     more = false;
                 }
             }
@@ -44,7 +44,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 do
                 {
-                    {|UGG2001:{|UGG3001:if (s == null)|}|} throw new InvalidOperationException();
+                    {|UGG2001:{|UGG3101:if (s == null)|}|} throw new InvalidOperationException();
                     more = false;
                 }
                 while (more);
@@ -57,7 +57,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG3001:if (i > 5)|} throw new InvalidOperationException();
+                    {|UGG3101:if (i > 5)|} throw new InvalidOperationException();
                 }
             }
             """);
@@ -69,7 +69,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 var k = 0;
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG3001:if (k < 0)|} throw new InvalidOperationException();
+                    {|UGG3101:if (k < 0)|} throw new InvalidOperationException();
                     k++;
                 }
             }
@@ -82,7 +82,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 for (int i = 0; i < n; i++)
                 {
                     var t = s;
-                    {|UGG3001:if (t == null)|} throw new InvalidOperationException();
+                    {|UGG3101:if (t == null)|} throw new InvalidOperationException();
                 }
             }
             """);
@@ -94,7 +94,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 var k = 0;
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG3001:if (k < 0)|} throw new InvalidOperationException();
+                    {|UGG3101:if (k < 0)|} throw new InvalidOperationException();
                     Fill(out k);
                 }
             }
@@ -107,7 +107,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 var k = 0;
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG3001:if (k < 0)|} throw new InvalidOperationException();
+                    {|UGG3101:if (k < 0)|} throw new InvalidOperationException();
                     Action bump = () => k++;
                     bump();
                 }
@@ -122,7 +122,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG3001:if (_f == null)|} throw new InvalidOperationException();
+                    {|UGG3101:if (_f == null)|} throw new InvalidOperationException();
                     Use();
                 }
             }
@@ -136,7 +136,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG2001:{|UGG3001:if (_f == null)|}|} throw new InvalidOperationException();
+                    {|UGG2001:{|UGG3101:if (_f == null)|}|} throw new InvalidOperationException();
                     var nan = double.IsNaN(d);
                     var abs = Math.Abs(d);
                 }
@@ -151,7 +151,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG3001:if (_count > 5)|} throw new InvalidOperationException();
+                    {|UGG3101:if (_count > 5)|} throw new InvalidOperationException();
                     _count++;
                 }
             }
@@ -165,7 +165,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG3001:if (_v == null)|} throw new InvalidOperationException();
+                    {|UGG3101:if (_v == null)|} throw new InvalidOperationException();
                 }
             }
             """);
@@ -176,7 +176,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG2001:{|UGG3001:if (a.Length == 0)|}|} throw new InvalidOperationException();
+                    {|UGG2001:{|UGG3101:if (a.Length == 0)|}|} throw new InvalidOperationException();
                 }
             }
             """);
@@ -187,7 +187,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG3001:if (a[0] < 0)|} throw new InvalidOperationException();
+                    {|UGG3101:if (a[0] < 0)|} throw new InvalidOperationException();
                     a[i] = 1;
                 }
             }
@@ -199,7 +199,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG3001:if (s?.Trim() == null)|} throw new InvalidOperationException();
+                    {|UGG3101:if (s?.Trim() == null)|} throw new InvalidOperationException();
                 }
             }
             """);
@@ -210,7 +210,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG3001:if (!int.TryParse(s, out var v))|} throw new InvalidOperationException();
+                    {|UGG3101:if (!int.TryParse(s, out var v))|} throw new InvalidOperationException();
                 }
             }
             """);
@@ -223,7 +223,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 {
                     for (int j = 0; j < m; j++)
                     {
-                        {|UGG2001:{|UGG3001:if (i > 5)|}|} throw new InvalidOperationException();
+                        {|UGG2001:{|UGG3101:if (i > 5)|}|} throw new InvalidOperationException();
                     }
                 }
             }
@@ -235,7 +235,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 while (count > 0)
                 {
-                    {|UGG3001:if (count == 5)|} throw new InvalidOperationException();
+                    {|UGG3101:if (count == 5)|} throw new InvalidOperationException();
                     count--;
                 }
             }
@@ -247,7 +247,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 foreach (var item in list)
                 {
-                    {|UGG3001:if (item == null)|} throw new InvalidOperationException();
+                    {|UGG3101:if (item == null)|} throw new InvalidOperationException();
                 }
             }
             """);
@@ -256,7 +256,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         public Task GuardOutsideAnyLoopIsNotReportedAsync() => VerifyAsync("""
             public void M(string? s)
             {
-                {|UGG3001:if (s == null)|} throw new InvalidOperationException();
+                {|UGG3101:if (s == null)|} throw new InvalidOperationException();
             }
             """);
 
@@ -268,7 +268,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 {
                     Action check = () =>
                     {
-                        {|UGG3001:if (s == null)|} throw new InvalidOperationException();
+                        {|UGG3101:if (s == null)|} throw new InvalidOperationException();
                     };
                     check();
                 }
@@ -283,8 +283,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG2001:{|UGG3001:ArgumentNullException.ThrowIfNull(s)|}|};
-                    var y = {|UGG2001:{|UGG3001:Math.Clamp(p, 0, Hi)|}|};
+                    {|UGG2001:{|UGG3101:ArgumentNullException.ThrowIfNull(s)|}|};
+                    var y = {|UGG2001:{|UGG3104:Math.Clamp(p, 0, Hi)|}|};
                 }
             }
             """);
@@ -295,7 +295,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    // UGG override: UGG2001, UGG3001
+                    // UGG override: UGG2001, UGG3101
                     // Why: the check stays next to the use it protects.
                     // Guard: the caller may pass null.
                     // From: callers outside the library.
@@ -312,7 +312,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    // UGG override: UGG3001
+                    // UGG override: UGG3101
                     // Guard: the caller may pass null.
                     // From: callers outside the library.
                     // Not fixed there: the callers are not ours.
@@ -332,7 +332,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG2001:{|UGG3001:if (_r == null)|}|} throw new InvalidOperationException();
+                    {|UGG2001:{|UGG3101:if (_r == null)|}|} throw new InvalidOperationException();
                     Use();
                 }
             }
@@ -348,7 +348,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG2001:{|UGG3001:if (P == null)|}|} throw new InvalidOperationException();
+                    {|UGG2001:{|UGG3101:if (P == null)|}|} throw new InvalidOperationException();
                     Use();
                 }
             }
@@ -363,7 +363,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG3001:if (P == null)|} throw new InvalidOperationException();
+                    {|UGG3101:if (P == null)|} throw new InvalidOperationException();
                     Use();
                 }
             }
@@ -375,7 +375,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG3001:if (l[0] < 0)|} throw new InvalidOperationException();
+                    {|UGG3101:if (l[0] < 0)|} throw new InvalidOperationException();
                     il[1] = 2;
                 }
             }
@@ -391,7 +391,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG3001:if (a.Name == null)|} throw new InvalidOperationException();
+                    {|UGG3101:if (a.Name == null)|} throw new InvalidOperationException();
                     b.Name = "x";
                 }
             }

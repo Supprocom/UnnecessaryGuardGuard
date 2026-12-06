@@ -11,7 +11,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
     internal static class CostSourceGenerator
     {
         private const string OverrideBlock =
-            "        // UGG override: UGG3001\n"
+            "        // UGG override: UGG3103\n"
             + "        // Guard: refuses null.\n"
             + "        // From: callers.\n"
             + "        // Not fixed there: unknown callers.\n"

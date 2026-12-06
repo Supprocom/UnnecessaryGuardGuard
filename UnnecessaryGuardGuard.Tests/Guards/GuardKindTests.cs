@@ -205,13 +205,13 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Equal("C.M(int)", replace.Properties[DiagnosticProperties.BaselineMember]);
             Assert.Equal(StableHash.OfCondition("i < 0"), replace.Properties[DiagnosticProperties.BaselineConditionHash]);
             Assert.Equal(
-                "This replace guard needs its explanation: '// UGG override: UGG3001' with Guard:, From:, Not fixed there:, Proof:, Trace:.",
+                "[silent narrowing] This replace guard needs its explanation: '// UGG override: UGG3103' with Guard:, From:, Not fixed there:, Proof:, Trace:.",
                 replace.GetMessage(CultureInfo.InvariantCulture));
 
             var refuse = diagnostics[1];
             Assert.Equal("Guard:;From:;Not fixed there:;Proof:", refuse.Properties[DiagnosticProperties.RequiredLines]);
             Assert.Equal(
-                "This refuse guard needs its explanation: '// UGG override: UGG3001' with Guard:, From:, Not fixed there:, Proof:.",
+                "[loud narrowing] This refuse guard needs its explanation: '// UGG override: UGG3101' with Guard:, From:, Not fixed there:, Proof:.",
                 refuse.GetMessage(CultureInfo.InvariantCulture));
         }
 

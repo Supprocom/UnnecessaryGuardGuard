@@ -17,7 +17,7 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
             {
                 public static int Needed(string? s)
                 {
-                    // UGG override: UGG3001
+                    // UGG override: UGG3101
                     // Guard: refuses null.
                     // From: callers.
                     // Not fixed there: unknown callers.
@@ -28,7 +28,7 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
 
                 public static int Redundant(string? s)
                 {
-                    // UGG override: UGG3001
+                    // UGG override: UGG3101
                     // Guard: refuses null.
                     // From: callers.
                     // Not fixed there: unknown callers.
@@ -48,7 +48,7 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
             {
                 public static int Needed(string? s)
                 {
-                    // UGG override: UGG3001
+                    // UGG override: UGG3101
                     // Guard: refuses null.
                     // From: callers.
                     // Not fixed there: unknown callers.

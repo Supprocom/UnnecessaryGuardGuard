@@ -112,15 +112,15 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         public Task ComparisonAgainstZeroKeepsItsGuardErrorAsync() => VerifyAsync(Method("""
             foreach (var x in seq)
             {
-                {|UGG3001:if (x <= 0)|} continue;
+                {|UGG3105:if (x <= 0)|} continue;
             }
 
             foreach (var y in seq)
             {
-                {|UGG3001:if (y == 0)|} break;
+                {|UGG3105:if (y == 0)|} break;
             }
 
-            var r = {|UGG3001:Math.Min(0m, (decimal)a.Length)|};
+            var r = {|UGG3104:Math.Min(0m, (decimal)a.Length)|};
             """));
 
         [Fact]
@@ -141,7 +141,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             public void Check(Settings o, IEnumerable<int> seq)
             {
                 var r = seq.Take(o.Max);
-                {|UGG3001:if (o.Max > 8)|} throw new InvalidOperationException();
+                {|UGG3101:if (o.Max > 8)|} throw new InvalidOperationException();
             }
             """);
 
@@ -186,7 +186,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             foreach (var x in seq)
             {
                 list.Add(x);
-                {|UGG3001:if (list.Count >= o.Max)|} break;
+                {|UGG3105:if (list.Count >= o.Max)|} break;
             }
             """));
 

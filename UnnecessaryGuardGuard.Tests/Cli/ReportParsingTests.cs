@@ -14,14 +14,14 @@ namespace UnnecessaryGuardGuard.Tests.Cli
               "runs": [
                 {
                   "results": [
-                    { "ruleId": "UGG3001", "level": "error", "message": { "text": "a" } },
-                    { "ruleId": "UGG3001", "level": "error", "message": { "text": "b" } },
+                    { "ruleId": "UGG3101", "level": "error", "message": { "text": "a" } },
+                    { "ruleId": "UGG3101", "level": "error", "message": { "text": "b" } },
                     { "ruleId": "UGG3002", "level": "error", "message": { "text": "c" } },
                     { "ruleId": "CA1062", "level": "warning", "message": { "text": "d" } },
                     { "ruleId": "UGG0001", "level": "note", "message": { "text": "e" } }
                   ]
                 },
-                { "results": [ { "ruleId": "UGG3001", "level": "error", "message": { "text": "f" } } ] },
+                { "results": [ { "ruleId": "UGG3101", "level": "error", "message": { "text": "f" } } ] },
                 { "tool": { "driver": { "name": "no results here" } } }
               ]
             }
@@ -38,7 +38,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
 
             Time (s)    %   Analyzer
                 0,300   60   UnnecessaryGuardGuard, Version=0.1.0.0, Culture=neutral, PublicKeyToken=null
-                0,250   50      UnnecessaryGuardGuard.UggAnalyzer (UGG1001, UGG3001)
+                0,250   50      UnnecessaryGuardGuard.UggAnalyzer (UGG1001, UGG3101)
                 0,200   40   Microsoft.CodeAnalysis.CSharp.CodeStyle, Version=5.9.15.2412, Culture=neutral, PublicKeyToken=31bf3856ad364e35
                 0,100   20      Microsoft.CodeAnalysis.CSharp.UseCollectionInitializer.CSharpUseCollectionInitializerDiagnosticAnalyzer (IDE0028)
             Compilation request App (net10.0), PathToTool=/usr/share/dotnet/sdk/10.0.403/Roslyn/bincore/csc
@@ -46,7 +46,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
 
             Time (s)    %   Analyzer
                 0.100  <1   UnnecessaryGuardGuard, Version=0.1.0.0, Culture=neutral, PublicKeyToken=null
-                0.001  <1      UnnecessaryGuardGuard.UggAnalyzer (UGG3001)
+                0.001  <1      UnnecessaryGuardGuard.UggAnalyzer (UGG3101)
                 0.800   72   Meziantou.Analyzer, Version=3.0.290.0, Culture=neutral, PublicKeyToken=4c6c3d1b6f0e2e8b
             """;
 
@@ -71,7 +71,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
         {
             var counts = SarifReader.CountUggFindings(Sarif);
             Assert.Equal(3, counts.Count);
-            Assert.Equal(3, counts["UGG3001"]);
+            Assert.Equal(3, counts["UGG3101"]);
             Assert.Equal(1, counts["UGG3002"]);
             Assert.Equal(1, counts["UGG0001"]);
         }
@@ -118,17 +118,17 @@ namespace UnnecessaryGuardGuard.Tests.Cli
         {
             var byProject = new Dictionary<string, IReadOnlyDictionary<string, int>>(StringComparer.Ordinal)
             {
-                ["Core"] = new Dictionary<string, int>(StringComparer.Ordinal) { ["UGG3001"] = 2, ["UGG3002"] = 1 },
-                ["App"] = new Dictionary<string, int>(StringComparer.Ordinal) { ["UGG3001"] = 1 },
+                ["Core"] = new Dictionary<string, int>(StringComparer.Ordinal) { ["UGG3101"] = 2, ["UGG3002"] = 1 },
+                ["App"] = new Dictionary<string, int>(StringComparer.Ordinal) { ["UGG3101"] = 1 },
             };
             var times = new List<AnalyzerTime> { new("Core", "UnnecessaryGuardGuard", 0.3), new("App", "UnnecessaryGuardGuard", 0.1) };
 
             var lines = ReportFormatter.Format(byProject, times, 8000);
 
-            Assert.Contains("  UGG3001: 3", lines, StringComparer.Ordinal);
+            Assert.Contains("  UGG3101: 3", lines, StringComparer.Ordinal);
             Assert.Contains("  UGG3002: 1", lines, StringComparer.Ordinal);
-            Assert.Contains("  App: UGG3001 x1", lines, StringComparer.Ordinal);
-            Assert.Contains("  Core: UGG3001 x2, UGG3002 x1", lines, StringComparer.Ordinal);
+            Assert.Contains("  App: UGG3101 x1", lines, StringComparer.Ordinal);
+            Assert.Contains("  Core: UGG3002 x1, UGG3101 x2", lines, StringComparer.Ordinal);
             Assert.Contains("Analyzer time (UnnecessaryGuardGuard, the compiler's analyzer report): 0.400 s over 2 compilation(s).", lines, StringComparer.Ordinal);
             Assert.Contains("CoreCompile time (target performance summary): 8.000 s.", lines, StringComparer.Ordinal);
             Assert.Contains("UnnecessaryGuardGuard share of compile time: 5.0% (target: at most 10%)", lines, StringComparer.Ordinal);

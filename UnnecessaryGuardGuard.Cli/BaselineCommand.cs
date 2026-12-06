@@ -6,7 +6,7 @@ using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Cli
 {
-    /// <summary><c>ugg baseline</c> (spec 10.2): writes the baseline file from a project's current UGG3001 and UGG3002 sites.</summary>
+    /// <summary><c>ugg baseline</c> (spec 10.2): writes the baseline file from a project's current narrowing sites (UGG3101-UGG3106 and UGG3002).</summary>
     internal static class BaselineCommand
     {
         /// <summary>The baseline file's path for a project file: in the project's folder.</summary>

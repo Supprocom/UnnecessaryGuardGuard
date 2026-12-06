@@ -58,7 +58,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                 {
                     void M(int x)
                     {
-                        // UGG override: UGG1002, UGG3001
+                        // UGG override: UGG1002, UGG3103
                         // Why: reason one
                         if (x > 0) { }
                     }
@@ -67,7 +67,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             var options = new HarnessOptions { AnalyzerConfig = "dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.Overrides.Class1.severity = warning" };
             var diagnostics = await RunListingAsync(options, source).ConfigureAwait(true);
             Assert.Equal(DiagnosticSeverity.Warning, Assert.Single(diagnostics, d => string.Equals(d.Id, "UGGO1002", StringComparison.Ordinal)).Severity);
-            Assert.Equal(DiagnosticSeverity.Hidden, Assert.Single(diagnostics, d => string.Equals(d.Id, "UGGO3001", StringComparison.Ordinal)).Severity);
+            Assert.Equal(DiagnosticSeverity.Hidden, Assert.Single(diagnostics, d => string.Equals(d.Id, "UGGO3103", StringComparison.Ordinal)).Severity);
         }
 
         [Fact]

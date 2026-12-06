@@ -45,7 +45,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("flag && i < 0")]
         [InlineData("flag || o == null")]
         public Task ValidityTestMakesTheIfAGuardAsync(string condition) => VerifyAsync(
-            "public void M(" + Parameters + ")\n{\n    {|UGG3001:if (" + condition + ")|} throw new InvalidOperationException();\n}");
+            "public void M(" + Parameters + ")\n{\n    {|UGG3101:if (" + condition + ")|} throw new InvalidOperationException();\n}");
 
         [Theory]
         [InlineData("flag")]
