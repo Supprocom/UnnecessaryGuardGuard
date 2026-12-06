@@ -65,7 +65,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 if (TimeIsUp)
                 {
-                    return ValueFact.Top;
+                    return ContractFactOf(key);
                 }
 
                 if (_facts.TryGetValue(key, out ValueFact? cached))
@@ -75,14 +75,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
                 if (_depth >= MaxDepth)
                 {
-                    return ValueFact.Top;
+                    return ContractFactOf(key);
                 }
 
                 if (!_active.Add(key))
                 {
                     // A symbol that needs itself: the whole cycle is Top, so the one that asked first gets no fact either.
                     _cyclic.Add(key);
-                    return ValueFact.Top;
+                    return ContractFactOf(key);
                 }
 
                 ValueFact result = ValueFact.Top;
@@ -100,6 +100,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 if (_cyclic.Remove(key))
                 {
                     result = ValueFact.Top;
+                }
+
+                var contract = ContractFactOf(key);
+                if (!ReferenceEquals(contract, ValueFact.Top))
+                {
+                    var met = result.Meet(contract);
+                    result = met.IsEmpty ? contract : met;
                 }
 
                 _facts[key] = result;

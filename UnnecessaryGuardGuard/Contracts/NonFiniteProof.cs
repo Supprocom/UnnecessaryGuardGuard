@@ -1,0 +1,125 @@
+using System;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
+using UnnecessaryGuardGuard.Facts.Engine;
+
+namespace UnnecessaryGuardGuard.Contracts
+{
+    /// <summary>
+    /// UGG6003: a <c>PropagatesNonFinite</c> parameter of a method with a body. The parameter is assumed non-finite and the
+    /// others as declared; every return must then be non-finite, through the operation table.
+    /// </summary>
+    internal static class NonFiniteProof
+    {
+        public static void Run(UggCompilationState state, IMethodSymbol method, IOperation block, Action<Diagnostic> report)
+        {
+            if (method.IsExtern || method.IsAbstract)
+            {
+                return;
+            }
+
+            foreach (var parameter in method.Parameters)
+            {
+                if (Contract.Of(parameter) is not { PropagatesNonFinite: true } || WhyNotProven(state, method, block, parameter) is not { } reason)
+                {
+                    continue;
+                }
+
+                var message = $"'{parameter.Name}' is marked PropagatesNonFinite, but the body of '{method.Name}' does not prove that a non-finite '{parameter.Name}' gives a non-finite result ({reason}).";
+                state.Sink.Report(Diagnostic.Create(UggDescriptors.PropagatesNonFiniteUnproven, method.Locations[0], message), report);
+            }
+        }
+
+        private static string? WhyNotProven(UggCompilationState state, IMethodSymbol method, IOperation block, IParameterSymbol parameter)
+        {
+            if (FactTypes.FamilyOf(method.ReturnType) != FactFamily.Float)
+            {
+                return "the result is not a float";
+            }
+
+            var root = block;
+            while (root.Parent is { } parent)
+            {
+                root = parent;
+            }
+
+            var seeds = new AssumedParameter(state.Facts, method, parameter);
+            var facts = MethodFacts.Create(method, root, state.Build.IsPackable, seeds);
+            if (facts is null)
+            {
+                return "no flow graph";
+            }
+
+            foreach (var returned in block.DescendantsAndSelf().OfType<IReturnOperation>())
+            {
+                if (returned.Kind != OperationKind.Return || returned.ReturnedValue is not { } value || IsInsideFunction(returned))
+                {
+                    continue;
+                }
+
+                var before = facts.FactsBefore(value);
+                if (before is null)
+                {
+                    return "a return is not in the flow graph";
+                }
+
+                if (!before.IsBottom && facts.Evaluate(before, value).Floats is var floats && !floats.Intersect(FloatClass.Finite).IsEmpty)
+                {
+                    return "a return can be " + floats;
+                }
+            }
+
+            return null;
+        }
+
+        private static bool IsInsideFunction(IOperation operation)
+        {
+            for (var parent = operation.Parent; parent is not null; parent = parent.Parent)
+            {
+                if (parent is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>The facts for the proof: the parameter is non-finite, the method's other parameters are as declared.</summary>
+        private sealed class AssumedParameter : ISymbolFacts
+        {
+            private readonly ISymbolFacts _inner;
+            private readonly IMethodSymbol _method;
+            private readonly IParameterSymbol _assumed;
+
+            public AssumedParameter(ISymbolFacts inner, IMethodSymbol method, IParameterSymbol assumed)
+            {
+                _inner = inner;
+                _method = method;
+                _assumed = assumed;
+            }
+
+            public ValueFact FactOf(ISymbol symbol)
+            {
+                if (symbol is IParameterSymbol parameter && SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, _method))
+                {
+                    return SymbolEqualityComparer.Default.Equals(parameter, _assumed) ? ValueFact.Top.WithFloats(FloatClass.NonFinite) : ValueFact.Top;
+                }
+
+                return _inner.FactOf(symbol);
+            }
+
+            public bool IsPure(IMethodSymbol method) => _inner.IsPure(method);
+
+            public ValueFact ElementFactOf(ISymbol symbol) => _inner.ElementFactOf(symbol);
+
+            public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
+
+            public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => _inner.ThrowHelperOf(method);
+        }
+    }
+}

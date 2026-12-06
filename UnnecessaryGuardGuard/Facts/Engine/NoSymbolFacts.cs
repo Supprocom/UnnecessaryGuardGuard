@@ -20,6 +20,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public bool IsPure(IMethodSymbol method) => false;
 
         /// <inheritdoc />
+        public ValueFact ElementFactOf(ISymbol symbol) => ValueFact.Top;
+
+        /// <inheritdoc />
+        public bool PropagatesNonFinite(IParameterSymbol parameter) => false;
+
+        /// <inheritdoc />
         public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => null;
     }
 }

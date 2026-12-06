@@ -665,5 +665,25 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 {|UGG3001:if (g.Limit > max)|} throw new InvalidOperationException();
             }
             """);
+
+        [Fact]
+        public Task ActivatorOutsideABoundaryMakesTypesNotBoundaryOnlyAsync() => VerifyAsync("""
+            public sealed class Gadget
+            {
+                public int Limit { get; }
+
+                public Gadget() { Limit = 3; }
+
+                [UnnecessaryGuardGuard.GuardBoundary]
+                public static Gadget Make() => new Gadget();
+            }
+
+            public static object? Build(Type t) => {|UGG4001:Activator.CreateInstance(t)|};
+
+            public void B(Gadget g, int max)
+            {
+                {|UGG3001:if (g.Limit > max)|} throw new InvalidOperationException();
+            }
+            """);
     }
 }

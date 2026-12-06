@@ -1,0 +1,276 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
+using UnnecessaryGuardGuard.Facts.Engine;
+
+namespace UnnecessaryGuardGuard.Contracts
+{
+    /// <summary>
+    /// Checks one operation block against the contract attributes it meets: arguments (UGG6001), returns and writes (UGG6002).
+    /// A value is proven by the facts the engine has at the place; an array or span is proven element by element (spec 18).
+    /// </summary>
+    internal sealed class ContractChecker
+    {
+        private readonly UggCompilationState _state;
+        private readonly ISymbol _owner;
+        private readonly IOperation _block;
+        private readonly Action<Diagnostic> _report;
+        private readonly Dictionary<IOperation, MethodFacts?> _nested = new();
+        private readonly IOperation _root;
+        private MethodFacts? _facts;
+
+        public ContractChecker(UggCompilationState state, ISymbol owner, IOperation block, Action<Diagnostic> report)
+        {
+            _state = state;
+            _owner = owner;
+            _block = block;
+            _report = report;
+            _root = block;
+            while (_root.Parent is { } parent)
+            {
+                _root = parent;
+            }
+        }
+
+        public void Run()
+        {
+            if (_owner is IMethodSymbol method)
+            {
+                _facts = MethodFacts.Create(method, _root, _state.Build.IsPackable, _state.Facts);
+            }
+
+            Visit(_block, _owner as IMethodSymbol, _facts, _root);
+        }
+
+        private void Visit(IOperation operation, IMethodSymbol? function, MethodFacts? facts, IOperation functionRoot)
+        {
+            switch (operation)
+            {
+                case IAnonymousFunctionOperation lambda:
+                    VisitNested(lambda, lambda.Symbol);
+                    return;
+                case ILocalFunctionOperation local:
+                    VisitNested(local, local.Symbol);
+                    return;
+                case IInvocationOperation invocation:
+                    CheckArguments(invocation.Arguments, facts, functionRoot);
+                    break;
+                case IObjectCreationOperation creation:
+                    CheckArguments(creation.Arguments, facts, functionRoot);
+                    break;
+                case IReturnOperation { Kind: OperationKind.Return } returned when function is not null && SymbolEqualityComparer.Default.Equals(function, _owner):
+                    CheckReturn(returned, function, facts, functionRoot);
+                    break;
+                case ISimpleAssignmentOperation assignment when !assignment.IsRef:
+                    CheckWrite(assignment.Target, assignment.Value, assignment, facts, functionRoot);
+                    break;
+                case ICompoundAssignmentOperation compound:
+                    CheckWrite(compound.Target, null, compound, facts, functionRoot);
+                    break;
+                case IIncrementOrDecrementOperation increment:
+                    CheckWrite(increment.Target, null, increment, facts, functionRoot);
+                    break;
+                case IFieldInitializerOperation fieldInitializer:
+                    foreach (var field in fieldInitializer.InitializedFields)
+                    {
+                        CheckMember(field.AssociatedSymbol ?? field, field.Type, fieldInitializer.Value, fieldInitializer.Value, facts, functionRoot);
+                    }
+
+                    break;
+                case IPropertyInitializerOperation propertyInitializer:
+                    foreach (var property in propertyInitializer.InitializedProperties)
+                    {
+                        CheckMember(property, property.Type, propertyInitializer.Value, propertyInitializer.Value, facts, functionRoot);
+                    }
+
+                    break;
+                default:
+                    break;
+            }
+
+            foreach (var child in operation.ChildOperations)
+            {
+                Visit(child, function, facts, functionRoot);
+            }
+        }
+
+        private void VisitNested(IOperation function, IMethodSymbol symbol)
+        {
+            if (!_nested.TryGetValue(function, out var facts))
+            {
+                facts = MethodFacts.Create(symbol, function, _state.Build.IsPackable, _state.Facts);
+                _nested[function] = facts;
+            }
+
+            foreach (var child in function.ChildOperations)
+            {
+                Visit(child, symbol, facts, function);
+            }
+        }
+
+        private void CheckArguments(ImmutableArray<IArgumentOperation> arguments, MethodFacts? facts, IOperation functionRoot)
+        {
+            foreach (var argument in arguments)
+            {
+                if (argument.Parameter is not { RefKind: RefKind.None or RefKind.In } parameter)
+                {
+                    continue;
+                }
+
+                var original = parameter.OriginalDefinition;
+                if (Contract.Of(original) is { HasClaim: true } contract
+                    && _state.Facts.ContractVisible(original)
+                    && !Proven(contract, original.Type, argument.Value, facts, functionRoot))
+                {
+                    var message = $"The argument for '{original.Name}' of '{original.ContainingSymbol.Name}' must meet {Describe(contract)}, and UGG can't prove it. Make the value meet it where it comes from.";
+                    _state.Sink.Report(Diagnostic.Create(UggDescriptors.ArgumentContractUnproven, argument.Value.Syntax.GetLocation(), message), _report);
+                }
+            }
+        }
+
+        private void CheckReturn(IReturnOperation returned, IMethodSymbol method, MethodFacts? facts, IOperation functionRoot)
+        {
+            if (returned.ReturnedValue is not { } value || method.IsAsync || method.RefKind != RefKind.None)
+            {
+                return;
+            }
+
+            foreach (var contract in ReturnContracts(method))
+            {
+                if (!Proven(contract, method.ReturnType, value, facts, functionRoot))
+                {
+                    var message = $"This return of '{method.Name}' must meet {Describe(contract)}, and UGG can't prove it.";
+                    _state.Sink.Report(Diagnostic.Create(UggDescriptors.MemberContractUnproven, returned.Syntax.GetLocation(), message), _report);
+                    return;
+                }
+            }
+        }
+
+        private void CheckWrite(IOperation target, IOperation? value, IOperation site, MethodFacts? facts, IOperation functionRoot)
+        {
+            ISymbol? member = target switch
+            {
+                IFieldReferenceOperation field => field.Field,
+                IPropertyReferenceOperation { Property.IsIndexer: false } property => property.Property,
+                _ => null,
+            };
+            if (member is null)
+            {
+                return;
+            }
+
+            CheckMember(member, TypeOf(member), value, site, facts, functionRoot);
+        }
+
+        // The write is of a value the engine can't see (an operator on the member): unproven when the member has a claim.
+        private void CheckMember(ISymbol member, ITypeSymbol? type, IOperation? value, IOperation site, MethodFacts? facts, IOperation functionRoot)
+        {
+            var symbol = (member is IFieldSymbol { AssociatedSymbol: { } associated } ? associated : member).OriginalDefinition;
+            if (type is null || Contract.Of(symbol) is not { HasClaim: true } contract || !_state.Facts.ContractVisible(symbol))
+            {
+                return;
+            }
+
+            if (value is null || !Proven(contract, type, value, facts, functionRoot))
+            {
+                var message = $"This write into '{symbol.Name}' must meet {Describe(contract)}, and UGG can't prove it.";
+                _state.Sink.Report(Diagnostic.Create(UggDescriptors.MemberContractUnproven, site.Syntax.GetLocation(), message), _report);
+            }
+        }
+
+        private static ITypeSymbol? TypeOf(ISymbol member) =>
+            member switch
+            {
+                IFieldSymbol field => field.Type,
+                IPropertySymbol property => property.Type,
+                _ => null,
+            };
+
+        // The method's own contract on its return value, and that of every member it overrides or implements.
+        private static IEnumerable<Contract> ReturnContracts(IMethodSymbol method)
+        {
+            var members = new List<IMethodSymbol> { method.OriginalDefinition };
+            for (var current = method.OverriddenMethod; current is not null; current = current.OverriddenMethod)
+            {
+                members.Add(current.OriginalDefinition);
+            }
+
+            foreach (var contract in method.ContainingType.AllInterfaces)
+            {
+                foreach (var member in contract.GetMembers().OfType<IMethodSymbol>())
+                {
+                    if (SymbolEqualityComparer.Default.Equals(method.ContainingType.FindImplementationForInterfaceMember(member), method))
+                    {
+                        members.Add(member.OriginalDefinition);
+                    }
+                }
+            }
+
+            return members.Select(member => Contract.Of(member)).Where(contract => contract is { HasClaim: true }).Select(contract => contract!);
+        }
+
+        private static string Describe(Contract contract)
+        {
+            var parts = new List<string>();
+            if (contract.Finite)
+            {
+                parts.Add("[Finite]");
+            }
+
+            if (contract.HasRange)
+            {
+                parts.Add(string.Format(CultureInfo.InvariantCulture, "[InRange({0}, {1})]", contract.Minimum, contract.Maximum));
+            }
+
+            if (contract.NotEmpty)
+            {
+                parts.Add("[NotEmpty]");
+            }
+
+            return string.Join(" and ", parts);
+        }
+
+        private bool Proven(Contract contract, ITypeSymbol type, IOperation value, MethodFacts? facts, IOperation functionRoot)
+        {
+            if ((contract.NotEmpty || contract.ClaimsValue(type)) && !ValueProven(contract, type, value, facts))
+            {
+                return false;
+            }
+
+            return !contract.ClaimsElements(type)
+                || (Contract.ElementTypeOf(type) is { } element && new ElementProof(_state, contract, element, facts, functionRoot).Proven(value));
+        }
+
+        private static bool ValueProven(Contract contract, ITypeSymbol type, IOperation value, MethodFacts? facts)
+        {
+            var fact = FactAt(value, facts, out var unreachable);
+            return unreachable || (fact is not null && contract.ValueProven(type, fact));
+        }
+
+        /// <summary>The fact of a value at its place; null when unknown. Constants are known without a method.</summary>
+        internal static ValueFact? FactAt(IOperation value, MethodFacts? facts, out bool unreachable)
+        {
+            unreachable = false;
+            if (facts is null)
+            {
+                return value.ConstantValue.HasValue ? FactEvaluator.FromConstant(value.Type, value.ConstantValue.Value) : null;
+            }
+
+            var state = facts.FactsBefore(value);
+            if (state is null)
+            {
+                return null;
+            }
+
+            unreachable = state.IsBottom;
+            return unreachable ? null : facts.Evaluate(state, value);
+        }
+    }
+}

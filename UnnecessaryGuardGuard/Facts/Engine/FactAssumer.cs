@@ -228,7 +228,46 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             FloatClass newLeft = FactRelations.NarrowFloat(leftClasses, kind, rightClasses, truth);
             FloatClass newRight = FactRelations.NarrowFloat(rightClasses, FactRelations.Mirror(kind), leftClasses, truth);
             FactState narrowed = NarrowFloats(state, left, newLeft);
-            return NarrowFloats(narrowed, right, newRight);
+            narrowed = NarrowFloats(narrowed, right, newRight);
+            BinaryOperatorKind effective = truth ? kind : FactRelations.Negate(kind);
+            FloatInterval leftRange = _evaluator.Evaluate(state, left).FloatRange;
+            FloatInterval rightRange = _evaluator.Evaluate(state, right).FloatRange;
+            narrowed = NarrowFloatRange(narrowed, left, RangeAllowed(effective, rightRange));
+            return NarrowFloatRange(narrowed, right, RangeAllowed(FactRelations.Mirror(effective), leftRange));
+        }
+
+        // The values a comparison with a value in the other range allows; NaN is the classes' business.
+        private static FloatInterval RangeAllowed(BinaryOperatorKind kind, FloatInterval other)
+        {
+            if (other.IsEmpty)
+            {
+                return FloatInterval.Top;
+            }
+
+            return kind switch
+            {
+                BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual => new FloatInterval(double.NegativeInfinity, other.Hi),
+                BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual => new FloatInterval(other.Lo, double.PositiveInfinity),
+                BinaryOperatorKind.Equals => other,
+                _ => FloatInterval.Top,
+            };
+        }
+
+        private FactState NarrowFloatRange(FactState state, IOperation operand, FloatInterval allowed)
+        {
+            if (state.IsBottom || allowed.IsTop)
+            {
+                return state;
+            }
+
+            FactTarget? target = _context.TryGetTarget(operand, FactFamily.Float);
+            if (target is null || target.IsLength)
+            {
+                return state;
+            }
+
+            ValueFact current = state.Get(target.Key);
+            return Narrow(state, target.Key, current.WithFloatRange(current.FloatRange.Meet(allowed)));
         }
 
         private FactState NarrowFloats(FactState state, IOperation operand, FloatClass allowed)
