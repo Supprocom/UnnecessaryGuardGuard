@@ -1,0 +1,117 @@
+using System;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.FlowAnalysis;
+
+namespace UnnecessaryGuardGuard.Facts.Engine
+{
+    /// <summary>The key of a value the engine tracks.</summary>
+    internal sealed class TrackedValue : IEquatable<TrackedValue>
+    {
+        private TrackedValue(TrackedKind kind, ISymbol symbol, ITypeSymbol type)
+        {
+            Kind = kind;
+            Symbol = symbol;
+            Type = type;
+        }
+
+        private TrackedValue(TrackedValue array, TrackedValue index, ITypeSymbol? type)
+        {
+            Kind = TrackedKind.Element;
+            Array = array;
+            Index = index;
+            Type = type;
+        }
+
+        private TrackedValue(CaptureId capture, ITypeSymbol? type)
+        {
+            Kind = TrackedKind.Capture;
+            Capture = capture;
+            Type = type;
+        }
+
+        /// <summary>What the key stands for.</summary>
+        public TrackedKind Kind { get; }
+
+        /// <summary>The local, parameter or field; null for elements and captures.</summary>
+        public ISymbol? Symbol { get; }
+
+        /// <summary>The array of an element key.</summary>
+        public TrackedValue? Array { get; }
+
+        /// <summary>The index of an element key.</summary>
+        public TrackedValue? Index { get; }
+
+        /// <summary>The capture ID of a capture key.</summary>
+        public CaptureId Capture { get; }
+
+        /// <summary>The declared type of the value.</summary>
+        public ITypeSymbol? Type { get; }
+
+        /// <summary>True for values a call, <c>lock</c> or <c>await</c> can change: mutable fields and elements.</summary>
+        public bool IsNonLocal => Kind == TrackedKind.Element || (Kind == TrackedKind.Field && Symbol is IFieldSymbol { IsReadOnly: false });
+
+        /// <summary>A key for a local.</summary>
+        public static TrackedValue ForLocal(ILocalSymbol local) => new(TrackedKind.Local, local, local.Type);
+
+        /// <summary>A key for a parameter.</summary>
+        public static TrackedValue ForParameter(IParameterSymbol parameter) => new(TrackedKind.Parameter, parameter, parameter.Type);
+
+        /// <summary>A key for a field.</summary>
+        public static TrackedValue ForField(IFieldSymbol field) => new(TrackedKind.Field, field, field.Type);
+
+        /// <summary>A key for <c>array[index]</c>.</summary>
+        public static TrackedValue ForElement(TrackedValue array, TrackedValue index, ITypeSymbol? elementType) => new(array, index, elementType);
+
+        /// <summary>A key for a flow capture.</summary>
+        public static TrackedValue ForCapture(CaptureId id, ITypeSymbol? type) => new(id, type);
+
+        /// <summary>True when this is an element key built on <paramref name="other"/>.</summary>
+        public bool DependsOn(TrackedValue other) =>
+            (Array is not null && Array.Equals(other)) || (Index is not null && Index.Equals(other));
+
+        /// <inheritdoc />
+        public bool Equals(TrackedValue? other)
+        {
+            if (other is null)
+            {
+                return false;
+            }
+
+            if (ReferenceEquals(this, other))
+            {
+                return true;
+            }
+
+            return Kind == other.Kind
+                && SymbolEqualityComparer.Default.Equals(Symbol, other.Symbol)
+                && Capture.Equals(other.Capture)
+                && Equals(Array, other.Array)
+                && Equals(Index, other.Index);
+        }
+
+        /// <inheritdoc />
+        public override bool Equals(object? obj) => obj is TrackedValue other && Equals(other);
+
+        /// <inheritdoc />
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int hash = (int)Kind;
+                hash = (hash * 31) + (Symbol is null ? 0 : SymbolEqualityComparer.Default.GetHashCode(Symbol));
+                hash = (hash * 31) + Capture.GetHashCode();
+                hash = (hash * 31) + (Array?.GetHashCode() ?? 0);
+                return (hash * 31) + (Index?.GetHashCode() ?? 0);
+            }
+        }
+
+        /// <inheritdoc />
+        public override string ToString() =>
+            Kind switch
+            {
+                TrackedKind.Element => Array + "[" + Index + "]",
+                TrackedKind.Capture => "capture",
+                _ => Symbol?.Name ?? "?",
+            };
+    }
+}

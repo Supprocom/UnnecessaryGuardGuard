@@ -1,0 +1,264 @@
+using System;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace UnnecessaryGuardGuard.Facts.Engine
+{
+    /// <summary>Arithmetic and conversions on facts.</summary>
+    internal static class FactArithmetic
+    {
+        /// <summary>The fact of <c>left op right</c> for a result of the given type.</summary>
+        public static ValueFact Binary(BinaryOperatorKind kind, ValueFact left, ValueFact right, ITypeSymbol? type, bool isChecked)
+        {
+            ValueFact typed = FactTypes.TopOfExpression(type);
+            ValueFact result = FactTypes.FamilyOf(type) switch
+            {
+                FactFamily.Integer => IntegerBinary(kind, left, right, type, isChecked, typed),
+                FactFamily.Float => FloatBinary(kind, left, right, typed),
+                _ => typed,
+            };
+
+            bool bothNotNull = left.Nullness == NullState.NotNull && right.Nullness == NullState.NotNull;
+            return FactTypes.IsNullableValue(type) ? result.WithNullness(bothNotNull ? NullState.NotNull : NullState.Either) : result;
+        }
+
+        /// <summary>The fact of <c>-operand</c>.</summary>
+        public static ValueFact Negate(ValueFact operand, ITypeSymbol? type, bool isChecked)
+        {
+            ValueFact typed = FactTypes.TopOfExpression(type);
+            ValueFact result = FactTypes.FamilyOf(type) switch
+            {
+                FactFamily.Integer => typed.WithRange(FactTypes.Clip(operand.Range.Negate(), type, isChecked)),
+                FactFamily.Float => typed.WithFloats(FloatOps.Negate(operand.Floats)),
+                _ => typed,
+            };
+
+            return FactTypes.IsNullableValue(type) ? result.WithNullness(operand.Nullness == NullState.NotNull ? NullState.NotNull : NullState.Either) : result;
+        }
+
+        /// <summary>The fact of a numeric conversion from one type to another (nullability is the caller's).</summary>
+        public static ValueFact Convert(ValueFact source, ITypeSymbol from, ITypeSymbol to, bool isChecked)
+        {
+            FactFamily fromFamily = FactTypes.FamilyOf(from);
+            FactFamily toFamily = FactTypes.FamilyOf(to);
+            ValueFact typed = FactTypes.TopOfExpression(to);
+            if (fromFamily == FactFamily.Integer && toFamily == FactFamily.Integer)
+            {
+                Interval clipped = FactTypes.Clip(source.Range, to, isChecked);
+                ValueFact converted = typed.WithRange(clipped);
+                return clipped == source.Range ? converted.WithSet(source.Set) : converted;
+            }
+
+            if (fromFamily == FactFamily.Integer && toFamily == FactFamily.Float)
+            {
+                return typed.WithFloats(ClassesOf(source.Range));
+            }
+
+            if (fromFamily == FactFamily.Float && toFamily == FactFamily.Integer && FactTypes.TryGetRange(to, out Interval targetRange))
+            {
+                return typed.WithRange(FloatOps.CastToInteger(source.Floats, targetRange));
+            }
+
+            if (fromFamily == FactFamily.Float && toFamily == FactFamily.Float)
+            {
+                bool narrows = FactTypes.IsSingle(to) && !FactTypes.IsSingle(from);
+                return typed.WithFloats(narrows ? NarrowToSingle(source.Floats) : source.Floats);
+            }
+
+            return typed;
+        }
+
+        /// <summary>The float classes of the integers in a range.</summary>
+        public static FloatClass ClassesOf(Interval range)
+        {
+            if (range.IsEmpty)
+            {
+                return FloatClass.Empty;
+            }
+
+            FloatClass result = FloatClass.Empty;
+            if (range.Lo is not { } lo || lo < 0)
+            {
+                result = result.Union(FloatClass.Negative);
+            }
+
+            if (range.Contains(0))
+            {
+                result = result.Union(FloatClass.Zero);
+            }
+
+            if (range.Hi is not { } hi || hi > 0)
+            {
+                result = result.Union(FloatClass.Positive);
+            }
+
+            return result;
+        }
+
+        /// <summary>The integer range of <c>Min(a, b)</c>.</summary>
+        public static Interval MinRange(Interval a, Interval b)
+        {
+            if (a.IsEmpty || b.IsEmpty)
+            {
+                return Interval.Empty;
+            }
+
+            Interval lower = a.Lo is { } al && b.Lo is { } bl ? Interval.AtLeast(Math.Min(al, bl)) : Interval.Top;
+            Interval upper = (a.Hi, b.Hi) switch
+            {
+                ({ } ah, { } bh) => Interval.AtMost(Math.Min(ah, bh)),
+                ({ } ah, null) => Interval.AtMost(ah),
+                (null, { } bh) => Interval.AtMost(bh),
+                _ => Interval.Top,
+            };
+            return lower.Meet(upper);
+        }
+
+        /// <summary>The integer range of <c>Max(a, b)</c>.</summary>
+        public static Interval MaxRange(Interval a, Interval b)
+        {
+            if (a.IsEmpty || b.IsEmpty)
+            {
+                return Interval.Empty;
+            }
+
+            Interval upper = a.Hi is { } ah && b.Hi is { } bh ? Interval.AtMost(Math.Max(ah, bh)) : Interval.Top;
+            Interval lower = (a.Lo, b.Lo) switch
+            {
+                ({ } al, { } bl) => Interval.AtLeast(Math.Max(al, bl)),
+                ({ } al, null) => Interval.AtLeast(al),
+                (null, { } bl) => Interval.AtLeast(bl),
+                _ => Interval.Top,
+            };
+            return lower.Meet(upper);
+        }
+
+        /// <summary>The integer range of <c>Abs(a)</c>; an overflow throws, so it is not a result.</summary>
+        public static Interval AbsRange(Interval a)
+        {
+            if (a.IsEmpty)
+            {
+                return Interval.Empty;
+            }
+
+            if (a.Lo is >= 0)
+            {
+                return a;
+            }
+
+            if (a.Hi is <= 0)
+            {
+                return a.Negate().Meet(Interval.AtLeast(0));
+            }
+
+            if (a.Lo is { } lo && a.Hi is { } hi && lo != long.MinValue)
+            {
+                return Interval.Range(0, Math.Max(-lo, hi));
+            }
+
+            return Interval.AtLeast(0);
+        }
+
+        private static FloatClass NarrowToSingle(FloatClass source)
+        {
+            FloatClass result = source.Intersect(FloatClass.NonFinite.Union(FloatClass.Zero));
+            if (source.Contains(FloatClass.Negative))
+            {
+                result = result.Union(FloatClass.Negative).Union(FloatClass.Zero).Union(FloatClass.NegativeInfinity);
+            }
+
+            if (source.Contains(FloatClass.Positive))
+            {
+                result = result.Union(FloatClass.Positive).Union(FloatClass.Zero).Union(FloatClass.PositiveInfinity);
+            }
+
+            return result;
+        }
+
+        private static ValueFact FloatBinary(BinaryOperatorKind kind, ValueFact left, ValueFact right, ValueFact typed)
+        {
+            FloatClass l = left.Floats;
+            FloatClass r = right.Floats;
+            return kind switch
+            {
+                BinaryOperatorKind.Add => typed.WithFloats(FloatOps.Add(l, r)),
+                BinaryOperatorKind.Subtract => typed.WithFloats(FloatOps.Subtract(l, r)),
+                BinaryOperatorKind.Multiply => typed.WithFloats(FloatOps.Multiply(l, r)),
+                BinaryOperatorKind.Divide => typed.WithFloats(FloatOps.Divide(l, r)),
+                BinaryOperatorKind.Remainder => typed.WithFloats(FloatOps.Remainder(l, r)),
+                _ => typed,
+            };
+        }
+
+        private static ValueFact IntegerBinary(BinaryOperatorKind kind, ValueFact left, ValueFact right, ITypeSymbol? type, bool isChecked, ValueFact typed)
+        {
+            Interval a = left.Range;
+            Interval b = right.Range;
+            Interval? mathematical = kind switch
+            {
+                BinaryOperatorKind.Add => a.Add(b),
+                BinaryOperatorKind.Subtract => a.Subtract(b),
+                BinaryOperatorKind.Multiply => a.Multiply(b),
+                BinaryOperatorKind.Divide => DivideRange(a, b),
+                BinaryOperatorKind.Remainder => RemainderRange(a, b),
+                BinaryOperatorKind.And => AndRange(a, b),
+                _ => null,
+            };
+
+            return mathematical is { } range ? typed.WithRange(FactTypes.Clip(range, type, isChecked)) : typed;
+        }
+
+        private static Interval DivideRange(Interval a, Interval b)
+        {
+            if (a.Lo is not { } lo || a.Hi is not { } hi || lo == long.MinValue || b.IsEmpty)
+            {
+                return Interval.Top;
+            }
+
+            long magnitude = Math.Max(Math.Abs(lo), Math.Abs(hi));
+            return lo >= 0 && b.Lo is >= 1 ? Interval.Range(0, magnitude) : Interval.Range(-magnitude, magnitude);
+        }
+
+        private static Interval RemainderRange(Interval a, Interval b)
+        {
+            if (b.Lo is not { } blo || b.Hi is not { } bhi || blo == long.MinValue || bhi == long.MinValue)
+            {
+                return a.Lo is >= 0 && a.Hi is not null ? Interval.Range(0, a.Hi.Value) : Interval.Top;
+            }
+
+            long limit = Math.Max(Math.Abs(blo), Math.Abs(bhi)) - 1;
+            if (limit < 0)
+            {
+                return Interval.Top;
+            }
+
+            if (a.Lo is >= 0)
+            {
+                return Interval.Range(0, a.Hi is { } ahi ? Math.Min(ahi, limit) : limit);
+            }
+
+            if (a.Hi is <= 0)
+            {
+                return Interval.Range(a.Lo is { } alo ? Math.Max(alo, -limit) : -limit, 0);
+            }
+
+            return Interval.Range(-limit, limit);
+        }
+
+        private static Interval AndRange(Interval a, Interval b)
+        {
+            long? bound = null;
+            if (a.Lo is >= 0 && a.Hi is { } ah)
+            {
+                bound = ah;
+            }
+
+            if (b.Lo is >= 0 && b.Hi is { } bh)
+            {
+                bound = bound is { } existing ? Math.Min(existing, bh) : bh;
+            }
+
+            return bound is { } top ? Interval.Range(0, top) : Interval.Top;
+        }
+    }
+}

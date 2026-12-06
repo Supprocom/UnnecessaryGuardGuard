@@ -168,5 +168,76 @@ namespace UnnecessaryGuardGuard.Tests.Facts
             Assert.Null(large.GetBound(X, Z));
             Assert.False(large.IsInfeasible);
         }
+
+        [Fact]
+        public void CloneIsIndependent()
+        {
+            var store = new DifferenceConstraints();
+            store.Add(X, Y, 1);
+            DifferenceConstraints copy = store.Clone();
+            copy.Add(Y, X, -5);
+            Assert.True(copy.IsInfeasible);
+            Assert.False(store.IsInfeasible);
+            Assert.Null(store.GetBound(Y, X));
+        }
+
+        [Fact]
+        public void JoinKeepsOnlyWhatBothStoresImply()
+        {
+            var left = new DifferenceConstraints();
+            left.Add(X, Y, 1);
+            left.Add(Y, Z, 2);
+            var right = new DifferenceConstraints();
+            right.Add(X, Y, 4);
+
+            DifferenceConstraints joined = left.Join(right);
+            Assert.Equal(4, joined.GetBound(X, Y));
+            Assert.Null(joined.GetBound(Y, Z));
+            Assert.Null(joined.GetBound(X, Z));
+            Assert.False(joined.IsInfeasible);
+        }
+
+        [Fact]
+        public void JoinWithAnInfeasibleStoreGivesTheOther()
+        {
+            var feasible = new DifferenceConstraints();
+            feasible.Add(X, Y, 1);
+            var impossible = new DifferenceConstraints();
+            impossible.Add(X, Y, -1);
+            impossible.Add(Y, X, -1);
+
+            Assert.True(feasible.Join(impossible).SameAs(feasible));
+            Assert.True(impossible.Join(feasible).SameAs(feasible));
+        }
+
+        [Fact]
+        public void RemoveForgetsAVariableButKeepsWhatItImplied()
+        {
+            var store = new DifferenceConstraints();
+            store.Add(X, Y, 1);
+            store.Add(Y, Z, 2);
+            store.Remove(Y);
+            Assert.Equal(2, store.VariableCount);
+            Assert.Equal(3, store.GetBound(X, Z));
+            Assert.Null(store.GetBound(X, Y));
+            store.Remove(99);
+            Assert.Equal(2, store.VariableCount);
+        }
+
+        [Fact]
+        public void SameAsComparesClosedConstraints()
+        {
+            var first = new DifferenceConstraints();
+            first.Add(X, Y, 1);
+            first.Add(Y, Z, 2);
+            var second = new DifferenceConstraints();
+            second.Add(Y, Z, 2);
+            second.Add(X, Y, 1);
+            second.Add(X, Z, 3);
+            Assert.True(first.SameAs(second));
+
+            second.Add(X, Z, 2);
+            Assert.False(first.SameAs(second));
+        }
     }
 }

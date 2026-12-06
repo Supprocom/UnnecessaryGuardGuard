@@ -92,5 +92,32 @@ namespace UnnecessaryGuardGuard.Tests.Facts
                 }
             }
         }
+
+        [Fact]
+        public void JoinIsComponentWise()
+        {
+            ValueFact a = Sample(NullState.Null, Interval.Range(0, 3), FloatClass.Zero, SmallSet.Of(1), Interval.Point(0));
+            ValueFact b = Sample(NullState.NotNull, Interval.Range(5, 9), FloatClass.Positive, SmallSet.Of(2), Interval.Point(4));
+            ValueFact joined = a.Join(b);
+            Assert.Equal(NullState.Either, joined.Nullness);
+            Assert.Equal(Interval.Range(0, 9), joined.Range);
+            Assert.Equal(FloatClass.Zero.Union(FloatClass.Positive), joined.Floats);
+            Assert.Equal(Interval.Range(0, 4), joined.Length);
+            Assert.True(Same(a, a.Join(a)));
+            Assert.True(Same(joined, b.Join(a)));
+        }
+
+        [Fact]
+        public void WithMethodsChangeOneComponent()
+        {
+            ValueFact top = ValueFact.Top;
+            Assert.Equal(NullState.Null, top.WithNullness(NullState.Null).Nullness);
+            Assert.Equal(Interval.Point(3), top.WithRange(Interval.Point(3)).Range);
+            Assert.Equal(FloatClass.NaN, top.WithFloats(FloatClass.NaN).Floats);
+            Assert.True(top.WithSet(SmallSet.Of(4)).Set.SameAs(SmallSet.Of(4)));
+            Assert.Equal(Interval.Point(2), top.WithLength(Interval.Point(2)).Length);
+            Assert.True(top.SameAs(ValueFact.Top));
+            Assert.False(top.SameAs(top.WithRange(Interval.Point(3))));
+        }
     }
 }

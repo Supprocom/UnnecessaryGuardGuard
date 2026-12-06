@@ -1,0 +1,422 @@
+using System.Collections.Generic;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace UnnecessaryGuardGuard.Facts.Engine
+{
+    /// <summary>
+    /// Narrows a state by a condition being true or false. The result is unreachable when the condition cannot have
+    /// that truth. A condition the engine does not understand narrows nothing.
+    /// </summary>
+    internal sealed class FactAssumer
+    {
+        private const int RefineSteps = 32;
+
+        private readonly FactContext _context;
+        private readonly FactEvaluator _evaluator;
+
+        /// <summary>Builds an assumer and connects it to its evaluator.</summary>
+        public FactAssumer(FactContext context, FactEvaluator evaluator)
+        {
+            _context = context;
+            _evaluator = evaluator;
+            evaluator.Attach(this);
+        }
+
+        /// <summary>The state when <paramref name="condition"/> evaluates to <paramref name="truth"/>.</summary>
+        public FactState Assume(FactState state, IOperation condition, bool truth) => Refine(AssumeCore(state, condition, truth));
+
+        private FactState AssumeCore(FactState state, IOperation condition, bool truth)
+        {
+            if (state.IsBottom)
+            {
+                return state;
+            }
+
+            if (condition.ConstantValue is { HasValue: true, Value: bool constant })
+            {
+                return constant == truth ? state : state.AsBottom();
+            }
+
+            switch (condition)
+            {
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not:
+                    return AssumeCore(state, not.Operand, !truth);
+                case IBinaryOperation binary:
+                    return AssumeBinary(state, binary, truth);
+                case IIsPatternOperation isPattern:
+                    return AssumePattern(state, isPattern.Value, isPattern.Pattern, truth);
+                case IInvocationOperation invocation:
+                    return AssumeInvocation(state, invocation, truth);
+                case IPropertyReferenceOperation property:
+                    return AssumeProperty(state, property, truth);
+                case IConversionOperation { Conversion.IsIdentity: true } conversion:
+                    return AssumeCore(state, conversion.Operand, truth);
+                default:
+                    return AssumeBooleanValue(state, condition, truth);
+            }
+        }
+
+        private FactState AssumeBinary(FactState state, IBinaryOperation binary, bool truth)
+        {
+            if (binary.OperatorMethod is { } method && !FactCalls.IsOperationTable(method))
+            {
+                return state;
+            }
+
+            switch (binary.OperatorKind)
+            {
+                case BinaryOperatorKind.ConditionalAnd:
+                case BinaryOperatorKind.And when binary.Type?.SpecialType == SpecialType.System_Boolean:
+                    return truth
+                        ? AssumeCore(AssumeCore(state, binary.LeftOperand, truth: true), binary.RightOperand, truth: true)
+                        : AssumeCore(state, binary.LeftOperand, truth: false)
+                            .Join(AssumeCore(AssumeCore(state, binary.LeftOperand, truth: true), binary.RightOperand, truth: false));
+                case BinaryOperatorKind.ConditionalOr:
+                case BinaryOperatorKind.Or when binary.Type?.SpecialType == SpecialType.System_Boolean:
+                    return truth
+                        ? AssumeCore(state, binary.LeftOperand, truth: true)
+                            .Join(AssumeCore(AssumeCore(state, binary.LeftOperand, truth: false), binary.RightOperand, truth: true))
+                        : AssumeCore(AssumeCore(state, binary.LeftOperand, truth: false), binary.RightOperand, truth: false);
+                default:
+                    return FactRelations.IsComparison(binary.OperatorKind)
+                        ? AssumeComparison(state, binary.LeftOperand, binary.OperatorKind, binary.RightOperand, truth)
+                        : state;
+            }
+        }
+
+        private FactState AssumeComparison(FactState state, IOperation left, BinaryOperatorKind kind, IOperation right, bool truth)
+        {
+            bool leftNull = IsNullConstant(left);
+            bool rightNull = IsNullConstant(right);
+            if (kind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals && (leftNull || rightNull))
+            {
+                IOperation operand = rightNull ? left : right;
+                return AssumeNull(state, operand, wantNull: (kind == BinaryOperatorKind.Equals) == truth);
+            }
+
+            bool lifted = FactTypes.IsNullableValue(left.Type) || FactTypes.IsNullableValue(right.Type);
+            if (lifted && !truth && FactRelations.IsOrdering(kind))
+            {
+                return state;
+            }
+
+            FactFamily family = FactTypes.FamilyOf(left.Type);
+            if (family != FactTypes.FamilyOf(right.Type))
+            {
+                return state;
+            }
+
+            switch (family)
+            {
+                case FactFamily.Integer:
+                    return AssumeInteger(state, left, truth ? kind : FactRelations.Negate(kind), right, lifted);
+                case FactFamily.Float:
+                    return AssumeFloat(state, left, kind, right, truth);
+                default:
+                    return state;
+            }
+        }
+
+        private FactState AssumeInteger(FactState state, IOperation left, BinaryOperatorKind kind, IOperation right, bool lifted)
+        {
+            FactState narrowed = NarrowInteger(state, left, kind, right, lifted);
+            if (narrowed.IsBottom)
+            {
+                return narrowed;
+            }
+
+            narrowed = NarrowInteger(narrowed, right, FactRelations.Mirror(kind), left, lifted);
+            return narrowed.IsBottom ? narrowed : AddConstraint(narrowed, left, kind, right);
+        }
+
+        private FactState NarrowInteger(FactState state, IOperation operand, BinaryOperatorKind kind, IOperation other, bool lifted)
+        {
+            ValueFact otherFact = _evaluator.Evaluate(state, other);
+            FactTarget? target = _context.TryGetTarget(operand, FactFamily.Integer);
+            if (target is null)
+            {
+                bool possible = !FactReduction.NarrowInteger(_evaluator.Evaluate(state, operand), kind, otherFact, lifted).IsEmpty;
+                return possible ? state : state.AsBottom();
+            }
+
+            ValueFact current = state.Get(target.Key);
+            if (target.IsLength)
+            {
+                Interval length = FactReduction.NarrowInterval(current.Length, kind, otherFact.Range);
+                return Narrow(state, target.Key, current.WithLength(length));
+            }
+
+            return Narrow(state, target.Key, FactReduction.NarrowInteger(current, kind, otherFact, lifted));
+        }
+
+        private FactState AddConstraint(FactState state, IOperation left, BinaryOperatorKind kind, IOperation right)
+        {
+            FactTarget? x = _context.TryGetTarget(left, FactFamily.Integer);
+            FactTarget? y = _context.TryGetTarget(right, FactFamily.Integer);
+            if (x is null || y is null || x.IsLength || y.IsLength || x.Key.Equals(y.Key))
+            {
+                return state;
+            }
+
+            switch (kind)
+            {
+                case BinaryOperatorKind.LessThan:
+                    return state.WithConstraint(x.Key, y.Key, -1);
+                case BinaryOperatorKind.LessThanOrEqual:
+                    return state.WithConstraint(x.Key, y.Key, 0);
+                case BinaryOperatorKind.GreaterThan:
+                    return state.WithConstraint(y.Key, x.Key, -1);
+                case BinaryOperatorKind.GreaterThanOrEqual:
+                    return state.WithConstraint(y.Key, x.Key, 0);
+                case BinaryOperatorKind.Equals:
+                    return state.WithConstraint(x.Key, y.Key, 0).WithConstraint(y.Key, x.Key, 0);
+                default:
+                    return state;
+            }
+        }
+
+        private FactState AssumeFloat(FactState state, IOperation left, BinaryOperatorKind kind, IOperation right, bool truth)
+        {
+            FloatClass leftClasses = _evaluator.Evaluate(state, left).Floats;
+            FloatClass rightClasses = _evaluator.Evaluate(state, right).Floats;
+            FloatClass newLeft = FactRelations.NarrowFloat(leftClasses, kind, rightClasses, truth);
+            FloatClass newRight = FactRelations.NarrowFloat(rightClasses, FactRelations.Mirror(kind), leftClasses, truth);
+            FactState narrowed = NarrowFloats(state, left, newLeft);
+            return NarrowFloats(narrowed, right, newRight);
+        }
+
+        private FactState NarrowFloats(FactState state, IOperation operand, FloatClass allowed)
+        {
+            if (state.IsBottom)
+            {
+                return state;
+            }
+
+            FactTarget? target = _context.TryGetTarget(operand, FactFamily.Float);
+            if (target is null || target.IsLength)
+            {
+                bool possible = !_evaluator.Evaluate(state, operand).Floats.Intersect(allowed).IsEmpty;
+                return possible ? state : state.AsBottom();
+            }
+
+            ValueFact current = state.Get(target.Key);
+            return Narrow(state, target.Key, current.WithFloats(current.Floats.Intersect(allowed)));
+        }
+
+        private FactState AssumeNull(FactState state, IOperation operand, bool wantNull)
+        {
+            NullState wanted = wantNull ? NullState.Null : NullState.NotNull;
+            FactTarget? target = _context.TryGetTarget(operand, FactFamily.Other);
+            if (target is null || target.IsLength)
+            {
+                bool possible = !_evaluator.Evaluate(state, operand).Nullness.Meet(wanted).IsEmpty();
+                return possible ? state : state.AsBottom();
+            }
+
+            ValueFact current = state.Get(target.Key);
+            return Narrow(state, target.Key, current.WithNullness(current.Nullness.Meet(wanted)));
+        }
+
+        private FactState AssumePattern(FactState state, IOperation value, IPatternOperation pattern, bool truth)
+        {
+            switch (pattern)
+            {
+                case IConstantPatternOperation constant when IsNullConstant(constant.Value):
+                    return AssumeNull(state, value, wantNull: truth);
+                case IConstantPatternOperation constant:
+                    return AssumeComparison(state, value, BinaryOperatorKind.Equals, constant.Value, truth);
+                case INegatedPatternOperation negated:
+                    return AssumePattern(state, value, negated.Pattern, !truth);
+                case IRelationalPatternOperation relational:
+                    return AssumeComparison(state, value, relational.OperatorKind, relational.Value, truth);
+                case IBinaryPatternOperation binary:
+                    return AssumeBinaryPattern(state, value, binary, truth);
+                case ITypePatternOperation:
+                case IDeclarationPatternOperation { MatchesNull: false }:
+                    return truth ? AssumeNull(state, value, wantNull: false) : state;
+                default:
+                    return state;
+            }
+        }
+
+        private FactState AssumeBinaryPattern(FactState state, IOperation value, IBinaryPatternOperation pattern, bool truth)
+        {
+            bool isAnd = pattern.OperatorKind == BinaryOperatorKind.And;
+            if (isAnd == truth)
+            {
+                FactState first = AssumePattern(state, value, pattern.LeftPattern, truth);
+                return AssumePattern(first, value, pattern.RightPattern, truth);
+            }
+
+            FactState left = AssumePattern(state, value, pattern.LeftPattern, truth);
+            FactState afterLeft = AssumePattern(state, value, pattern.LeftPattern, !truth);
+            return left.Join(AssumePattern(afterLeft, value, pattern.RightPattern, truth));
+        }
+
+        private FactState AssumeInvocation(FactState state, IInvocationOperation invocation, bool truth)
+        {
+            IMethodSymbol method = invocation.TargetMethod;
+            if (invocation.Arguments.Length != 1 || !method.IsStatic)
+            {
+                return state;
+            }
+
+            IOperation argument = invocation.Arguments[0].Value;
+            switch (method.ContainingType.SpecialType)
+            {
+                case SpecialType.System_Single:
+                case SpecialType.System_Double:
+                    return AssumeFloatPredicate(state, method.Name, argument, truth);
+                case SpecialType.System_String:
+                    return AssumeStringPredicate(state, method.Name, argument, truth);
+                default:
+                    return state;
+            }
+        }
+
+        private FactState AssumeFloatPredicate(FactState state, string name, IOperation argument, bool truth)
+        {
+            FloatClass classes;
+            switch (name)
+            {
+                case "IsFinite":
+                    classes = FloatClass.Finite;
+                    break;
+                case "IsNaN":
+                    classes = FloatClass.NaN;
+                    break;
+                case "IsInfinity":
+                    classes = FloatClass.NegativeInfinity.Union(FloatClass.PositiveInfinity);
+                    break;
+                case "IsPositiveInfinity":
+                    classes = FloatClass.PositiveInfinity;
+                    break;
+                case "IsNegativeInfinity":
+                    classes = FloatClass.NegativeInfinity;
+                    break;
+                default:
+                    return state;
+            }
+
+            FloatClass allowed = truth ? classes : Complement(classes);
+            return NarrowFloats(state, argument, allowed);
+        }
+
+        private FactState AssumeStringPredicate(FactState state, string name, IOperation argument, bool truth)
+        {
+            bool isEmptyTest = FactCalls.NameIs(name, "IsNullOrEmpty");
+            if (!isEmptyTest && !FactCalls.NameIs(name, "IsNullOrWhiteSpace"))
+            {
+                return state;
+            }
+
+            FactTarget? target = _context.TryGetTarget(argument, FactFamily.Other);
+            if (target is null || target.IsLength)
+            {
+                return state;
+            }
+
+            ValueFact current = state.Get(target.Key);
+            if (truth)
+            {
+                // A null string is also "null or empty", so only a string known to be non-null has its length narrowed.
+                bool nonNull = current.Nullness == NullState.NotNull;
+                return isEmptyTest && nonNull ? Narrow(state, target.Key, current.WithLength(current.Length.Meet(Interval.Point(0)))) : state;
+            }
+
+            ValueFact notNull = current.WithNullness(current.Nullness.Meet(NullState.NotNull)).WithLength(current.Length.Meet(Interval.AtLeast(1)));
+            return Narrow(state, target.Key, notNull);
+        }
+
+        private FactState AssumeProperty(FactState state, IPropertyReferenceOperation reference, bool truth)
+        {
+            IPropertySymbol property = reference.Property;
+            if (reference.Instance is not { } instance || !FactTypes.IsInSystemNamespace(property))
+            {
+                return state;
+            }
+
+            if (FactCalls.NameIs(property.Name, "HasValue") && FactTypes.IsNullableValue(instance.Type))
+            {
+                return AssumeNull(state, instance, wantNull: !truth);
+            }
+
+            if (!FactCalls.NameIs(property.Name, "IsEmpty"))
+            {
+                return state;
+            }
+
+            FactTarget? target = _context.TryGetTarget(instance, FactFamily.Other);
+            if (target is null || target.IsLength)
+            {
+                return state;
+            }
+
+            ValueFact current = state.Get(target.Key);
+            Interval length = current.Length.Meet(truth ? Interval.Point(0) : Interval.AtLeast(1));
+            return Narrow(state, target.Key, current.WithLength(length));
+        }
+
+        private FactState AssumeBooleanValue(FactState state, IOperation condition, bool truth)
+        {
+            FactTarget? target = _context.TryGetTarget(condition, FactFamily.Integer);
+            if (target is null || target.IsLength)
+            {
+                return state;
+            }
+
+            long value = truth ? 1 : 0;
+            ValueFact current = state.Get(target.Key);
+            ValueFact narrowed = current.WithRange(current.Range.Meet(Interval.Point(value))).WithSet(current.Set.AssumeEqual(value));
+            return Narrow(state, target.Key, FactReduction.Reduce(narrowed));
+        }
+
+        // Narrows a key; a flow capture is a copy of a tracked value, so what holds for the copy holds for the value.
+        private static FactState Narrow(FactState state, TrackedValue key, ValueFact fact)
+        {
+            FactState narrowed = state.With(key, fact);
+            if (narrowed.IsBottom || key.Kind != TrackedKind.Capture)
+            {
+                return narrowed;
+            }
+
+            return narrowed.AliasOf(key.Capture) is { } source ? narrowed.With(source, narrowed.Get(source).Meet(fact)) : narrowed;
+        }
+
+        private FactState Refine(FactState state)
+        {
+            FactState current = state;
+            for (int round = 0; round < RefineSteps && !current.IsBottom; round++)
+            {
+                bool changed = false;
+                foreach (KeyValuePair<TrackedValue, FactDefinition> pair in current.Definitions)
+                {
+                    ValueFact stored = current.Get(pair.Key);
+                    ValueFact derived = FactReduction.Reduce(stored.Meet(_evaluator.Evaluate(current, pair.Value.Expression)));
+                    if (derived.SameAs(stored))
+                    {
+                        continue;
+                    }
+
+                    current = current.With(pair.Key, derived);
+                    changed = true;
+                    break;
+                }
+
+                if (!changed)
+                {
+                    break;
+                }
+            }
+
+            return current;
+        }
+
+        private static FloatClass Complement(FloatClass classes) =>
+            FloatClass.FromBits(FloatClass.AllBits & ~classes.Bits);
+
+        private static bool IsNullConstant(IOperation operation) =>
+            operation.ConstantValue is { HasValue: true, Value: null };
+    }
+}

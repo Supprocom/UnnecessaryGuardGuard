@@ -1,0 +1,50 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Threading.Tasks;
+using Xunit;
+
+namespace UnnecessaryGuardGuard.Tests.Cost
+{
+    /// <summary>
+    /// Spec section 14: UGG's analyzer time against the compile time on a generated 200,000-line compilation. Part 1 measures
+    /// and writes the numbers to <c>cost-report.txt</c> beside the test assembly; it asserts no bound yet.
+    /// </summary>
+    [Trait("Lane", "Cost")]
+    public sealed class CostLaneTests
+    {
+        private const ulong Seed = 0x5EEDC0DE5EEDC0DEUL;
+
+        [Fact]
+        public void TheGeneratorIsDeterministicAndShapedAsDocumented()
+        {
+            var first = CostSourceGenerator.Generate(Seed, fileCount: 400, linesPerFile: 440);
+            var second = CostSourceGenerator.Generate(Seed, fileCount: 400, linesPerFile: 440);
+
+            Assert.Equal(400, first.Files.Count);
+            Assert.InRange(first.Lines, 190_000, 215_000);
+            Assert.InRange(first.Lines / (double)first.Guards, 45.0, 75.0);
+            Assert.Equal(first.Lines, second.Lines);
+            Assert.Equal(first.Guards, second.Guards);
+            Assert.True(first.Files.Count == second.Files.Count && string.Equals(first.Files[123], second.Files[123], StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task MeasureUggAnalyzerTimeAgainstCompileTimeAsync()
+        {
+            var source = CostSourceGenerator.Generate(Seed, fileCount: 400, linesPerFile: 440);
+            var measurement = new CostMeasurement(source);
+
+            var (report, errors, findings) = await measurement.RunAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+            var header = string.Create(
+                CultureInfo.InvariantCulture,
+                $"--- {DateTime.UtcNow:O}: {source.Files.Count} files, {source.Lines} lines, {source.Guards} guards ({source.Lines / (double)source.Guards:F1} lines per guard), {source.Overrides} overrides, {source.Methods} methods, {Environment.ProcessorCount} cores\n");
+            await File.AppendAllTextAsync(Path.Combine(AppContext.BaseDirectory, "cost-report.txt"), header + report, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            TestContext.Current.SendDiagnosticMessage(header + report);
+
+            Assert.Equal(0, errors);
+            Assert.True(findings >= 0);
+        }
+    }
+}

@@ -1,0 +1,59 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace UnnecessaryGuardGuard.Cli.Prove
+{
+    /// <summary>Starts the <c>dotnet</c> executable as a child process and waits for it.</summary>
+    internal sealed class ProcessDotnetRunner : IDotnetRunner
+    {
+        private readonly TextWriter? _log;
+        private readonly System.Threading.Lock _gate = new();
+
+        /// <summary>Where the child's output and the command line go (null leaves them to the console).</summary>
+        public ProcessDotnetRunner(TextWriter? log = null) => _log = log;
+
+        public async Task<int> RunAsync(string workingDirectory, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+        {
+            var info = new ProcessStartInfo("dotnet") { WorkingDirectory = workingDirectory, UseShellExecute = false };
+            if (_log is not null)
+            {
+                info.RedirectStandardOutput = true;
+                info.RedirectStandardError = true;
+            }
+
+            foreach (var argument in arguments)
+            {
+                info.ArgumentList.Add(argument);
+            }
+
+            using var process = Process.Start(info) ?? throw new System.InvalidOperationException("dotnet did not start.");
+            if (_log is not null)
+            {
+                Write("$ dotnet " + string.Join(' ', arguments));
+                process.OutputDataReceived += (_, e) => Write(e.Data);
+                process.ErrorDataReceived += (_, e) => Write(e.Data);
+                process.BeginOutputReadLine();
+                process.BeginErrorReadLine();
+            }
+
+            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            return process.ExitCode;
+        }
+
+        private void Write(string? line)
+        {
+            if (line is null)
+            {
+                return;
+            }
+
+            lock (_gate)
+            {
+                _log!.WriteLine(line);
+            }
+        }
+    }
+}

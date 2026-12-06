@@ -17,11 +17,16 @@ namespace UnnecessaryGuardGuard.Cli
         /// <summary>Exit code: the arguments are wrong.</summary>
         public const int UsageError = 2;
 
-        public const string Usage = "usage: ugg report <solution|project> | ugg baseline <project> | ugg prove <solution>";
+        public const string Usage = "usage: ugg report <solution|project> | ugg baseline <project> | ugg prove <solution> [--delete <project glob>]";
 
         /// <summary>Reads the arguments. Null when they are not exactly a known command and one path.</summary>
         public static ParsedCommand? Parse(string[] args)
         {
+            if (args.Length == 4 && string.Equals(args[0], "prove", StringComparison.Ordinal) && string.Equals(args[2], "--delete", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(args[1]) && !string.IsNullOrWhiteSpace(args[3]))
+            {
+                return new ParsedCommand(CommandKind.Prove, args[1], args[3]);
+            }
+
             if (args.Length != 2 || string.IsNullOrWhiteSpace(args[1]))
             {
                 return null;
@@ -53,8 +58,7 @@ namespace UnnecessaryGuardGuard.Cli
                 case CommandKind.Baseline:
                     return await services.BaselineAsync(command.Path, output, error, cancellationToken).ConfigureAwait(false);
                 default:
-                    await error.WriteLineAsync("ugg prove: not implemented yet").ConfigureAwait(false);
-                    return UsageError;
+                    return await services.ProveAsync(command.Path, command.DeleteGlob, output, error, cancellationToken).ConfigureAwait(false);
             }
         }
     }

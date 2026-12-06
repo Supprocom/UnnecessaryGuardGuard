@@ -47,5 +47,41 @@ namespace UnnecessaryGuardGuard.Facts
                 Floats.Intersect(other.Floats),
                 Set.Meet(other.Set),
                 Length.Meet(other.Length));
+
+        /// <summary>What is known when either fact may hold.</summary>
+        public ValueFact Join(ValueFact other) =>
+            new(
+                Nullness.Join(other.Nullness),
+                Range.Join(other.Range),
+                Floats.Union(other.Floats),
+                Set.Join(other.Set),
+                Length.Join(other.Length));
+
+        /// <summary>The same fact with another null state.</summary>
+        public ValueFact WithNullness(NullState nullness) => new(nullness, Range, Floats, Set, Length);
+
+        /// <summary>The same fact with another integer range.</summary>
+        public ValueFact WithRange(Interval range) => new(Nullness, range, Floats, Set, Length);
+
+        /// <summary>The same fact with other float classes.</summary>
+        public ValueFact WithFloats(FloatClass floats) => new(Nullness, Range, floats, Set, Length);
+
+        /// <summary>The same fact with another small set.</summary>
+        public ValueFact WithSet(SmallSet set) => new(Nullness, Range, Floats, set, Length);
+
+        /// <summary>The same fact with another length range.</summary>
+        public ValueFact WithLength(Interval length) => new(Nullness, Range, Floats, Set, length);
+
+        /// <summary>True when both facts hold the same components.</summary>
+        public bool SameAs(ValueFact other) =>
+            Nullness == other.Nullness
+            && Range == other.Range
+            && Floats == other.Floats
+            && Set.SameAs(other.Set)
+            && Length == other.Length;
+
+        /// <inheritdoc />
+        public override string ToString() =>
+            "{null: " + Nullness + ", range: " + Range + ", floats: " + Floats + ", set: " + Set + ", length: " + Length + "}";
     }
 }
