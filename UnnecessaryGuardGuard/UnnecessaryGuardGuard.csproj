@@ -15,6 +15,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="UnnecessaryGuardGuard.Tests" />
+    <InternalsVisibleTo Include="UnnecessaryGuardGuard.Cli" />
     <InternalsVisibleTo Include="ugg" />
   </ItemGroup>
   <ItemGroup>

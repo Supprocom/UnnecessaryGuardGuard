@@ -58,7 +58,8 @@ namespace UnnecessaryGuardGuard.Guards
             return false;
         }
 
-        private static bool IsThrowHelper(IMethodSymbol method) =>
+        /// <summary>True for a static <c>ThrowIf*</c> method of an exception type.</summary>
+        public static bool IsThrowHelper(IMethodSymbol method) =>
             method.IsStatic
             && method.Name.StartsWith("ThrowIf", StringComparison.Ordinal)
             && DerivesFromException(method.ContainingType);
