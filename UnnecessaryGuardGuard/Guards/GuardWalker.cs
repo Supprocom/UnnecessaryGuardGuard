@@ -6,12 +6,15 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Text;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Guards
 {
     /// <summary>Walks one member body and collects its guards and drops (spec 2.2 and 2.3).</summary>
     internal sealed class GuardWalker
     {
+        private readonly ISymbolFacts? _symbolFacts;
         private readonly SemanticModel _model;
         private readonly ISymbol _containing;
         private readonly bool _insideBoundary;
@@ -19,8 +22,9 @@ namespace UnnecessaryGuardGuard.Guards
         private readonly ImmutableArray<GuardSite>.Builder _guards = ImmutableArray.CreateBuilder<GuardSite>();
         private readonly ImmutableArray<DropSite>.Builder _drops = ImmutableArray.CreateBuilder<DropSite>();
 
-        public GuardWalker(SemanticModel model, ISymbol containing, bool insideBoundary)
+        public GuardWalker(SemanticModel model, ISymbol containing, bool insideBoundary, ISymbolFacts? symbolFacts = null)
         {
+            _symbolFacts = symbolFacts;
             _model = model;
             _containing = containing;
             _insideBoundary = insideBoundary;
@@ -265,8 +269,9 @@ namespace UnnecessaryGuardGuard.Guards
             GuardKind kind,
             ImmutableArray<IOperation> parts,
             bool firesWhenConditionFalse,
-            ITypeSymbol? exceptionType) =>
-            _guards.Add(new GuardSite(node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false));
+            ITypeSymbol? exceptionType,
+            ThrowHelperSummary? helper = null) =>
+            _guards.Add(new GuardSite(node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false, helper));
 
         private ExitInfo? ExitOf(IOperation? operation)
         {
@@ -494,6 +499,19 @@ namespace UnnecessaryGuardGuard.Guards
                     ImmutableArray.Create<IOperation>(invocation),
                     firesWhenConditionFalse: false,
                     IsThrowHelper(method) ? method.ContainingType : null);
+            }
+            else if (_symbolFacts?.ThrowHelperOf(method) is { } helper)
+            {
+                AddGuard(
+                    invocation.Syntax,
+                    invocation,
+                    invocation.Syntax.GetLocation(),
+                    invocation.Syntax.ToString(),
+                    GuardKind.Refuse,
+                    ImmutableArray.Create<IOperation>(invocation),
+                    firesWhenConditionFalse: false,
+                    helper.ExceptionType,
+                    helper);
             }
             else if (IsClamp(invocation))
             {
