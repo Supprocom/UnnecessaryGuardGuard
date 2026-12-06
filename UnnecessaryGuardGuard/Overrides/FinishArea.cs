@@ -36,7 +36,8 @@ namespace UnnecessaryGuardGuard.Overrides
             var lineCount = text?.Lines.Count ?? 0;
             for (var i = 0; i < lineCount; i++)
             {
-                if (text is not null && BaselineEntry.TryParse(text.Lines[i].ToString(), out var entry))
+                var entry = text is null ? null : BaselineEntry.Parse(text.Lines[i].ToString());
+                if (entry is not null)
                 {
                     if (!entries.ContainsKey(entry))
                     {

@@ -1,0 +1,149 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Baseline;
+using UnnecessaryGuardGuard.Tests.Harness;
+using UnnecessaryGuardGuard.Tests.Overrides;
+using Xunit;
+
+namespace UnnecessaryGuardGuard.Tests.Baseline
+{
+    public sealed class BaselineTests
+    {
+        private static readonly Dictionary<string, string> Guards = new() { ["UGG3001"] = "Guard:" };
+
+        private static string Line(string condition, string kind, int ordinal) =>
+            new BaselineEntry("File0.cs", "C.M", kind, StableHash.OfCondition(condition), ordinal).Format() + "\n";
+
+        [Fact]
+        public async Task AMatchingLineHidesTheDiagnostic()
+        {
+            const string source = """
+                class C
+                {
+                    void M(int x)
+                    {
+                        if (x > 0) { }
+                    }
+                }
+                """;
+            var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnGuards(Guards), Line("x > 0", "refuse", 0)).ConfigureAwait(false);
+            Assert.Empty(ProbeRun.Ids(diagnostics));
+            Assert.Contains("baseline 1 guard, 0 drops", ProbeRun.Summary(diagnostics), StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public Task WithoutABaselineFileTheDiagnosticIsReported() => ProbeRun.VerifyAsync(
+            """
+            class C
+            {
+                void M(int x)
+                {
+                    if ({|UGG3001:x > 0|}) { }
+                }
+            }
+            """,
+            ProbeAnalyzer.OnGuards(Guards));
+
+        [Fact]
+        public async Task AnEditedConditionDoesNotMatchItsOldLine()
+        {
+            const string source = """
+                class C
+                {
+                    void M(int x)
+                    {
+                        if (x > 1) { }
+                    }
+                }
+                """;
+            var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnGuards(Guards), Line("x > 0", "refuse", 0)).ConfigureAwait(false);
+            Assert.Equal(new[] { "UGG3001", "UGG9001" }, ProbeRun.Ids(diagnostics));
+        }
+
+        [Fact]
+        public async Task WhitespaceInTheConditionDoesNotChangeTheMatch()
+        {
+            const string source = """
+                class C
+                {
+                    void M(int x)
+                    {
+                        if (x   >   0) { }
+                    }
+                }
+                """;
+            var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnGuards(Guards), Line("x > 0", "refuse", 0)).ConfigureAwait(false);
+            Assert.Empty(ProbeRun.Ids(diagnostics));
+        }
+
+        [Fact]
+        public async Task OrdinalsSeparateEqualEntries()
+        {
+            const string source = """
+                class C
+                {
+                    void M(int x)
+                    {
+                        if (x > 0) { }
+                        if (x > 0) { }
+                    }
+                }
+                """;
+            var both = Line("x > 0", "refuse", 0) + Line("x > 0", "refuse", 1);
+            var bothHidden = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnGuards(Guards), both).ConfigureAwait(false);
+            Assert.Empty(ProbeRun.Ids(bothHidden));
+
+            // Only ordinal 1 is listed, so the first (ordinal 0) is reported and the second is hidden.
+            var second = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnGuards(Guards), Line("x > 0", "refuse", 1)).ConfigureAwait(false);
+            var reported = Assert.Single(second, d => d.Id == "UGG3001");
+            Assert.Equal(source.IndexOf("x > 0", StringComparison.Ordinal), reported.Location.SourceSpan.Start);
+            Assert.DoesNotContain(second, d => d.Id == "UGG9001");
+        }
+
+        [Fact]
+        public async Task AnUnmatchedLineGivesUgg9001AtThatLine()
+        {
+            const string source = """
+                class C
+                {
+                    void M(int x)
+                    {
+                        int y = x;
+                    }
+                }
+                """;
+            var baseline = "\n" + Line("x > 0", "refuse", 0);
+            var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnGuards(Guards), baseline).ConfigureAwait(false);
+            var stale = Assert.Single(diagnostics, d => d.Id == "UGG9001");
+            var span = stale.Location.GetLineSpan();
+            Assert.EndsWith(BuildProperties.BaselineFileName, span.Path, StringComparison.Ordinal);
+            Assert.Equal(1, span.StartLinePosition.Line);
+        }
+
+        [Fact]
+        public async Task TheSummaryCountsTheBaselineByKindOverridesBoundariesAndGeneratorFiles()
+        {
+            const string source = """
+                class C
+                {
+                    void M(int x)
+                    {
+                        // UGG override: UGG1002
+                        // Why: fast-math build
+                        if (x > 0) { }
+                    }
+                }
+                """;
+            var required = new Dictionary<string, string> { ["UGG1002"] = "Why:", ["UGG3001"] = "Guard:", ["UGG3002"] = "Drop:;Trace:" };
+            var probe = ProbeAnalyzer.OnGuards(required).WithBoundaries("B.Parse", "A.Load");
+            var baseline = Line("x > 0", "refuse", 0) + Line("x > 0", "drop", 0);
+            var options = new HarnessOptions { Baseline = baseline, GeneratedTrees = new[] { 1 } };
+            var diagnostics = await AnalyzerHarness.RunAsync(options, probe, source, "class G { }").ConfigureAwait(false);
+            Assert.Equal(
+                "UnnecessaryGuardGuard: baseline 1 guard, 1 drop; overrides UGG1002 x1; boundaries 2 (A.Load, B.Parse); generator files not analyzed 1.",
+                ProbeRun.Summary(diagnostics));
+        }
+    }
+}

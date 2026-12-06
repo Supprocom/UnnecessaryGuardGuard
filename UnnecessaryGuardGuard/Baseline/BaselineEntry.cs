@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 namespace UnnecessaryGuardGuard.Baseline
@@ -18,18 +17,16 @@ namespace UnnecessaryGuardGuard.Baseline
         public string Format() =>
             string.Join(Separator.ToString(), Path, Member, Kind, ConditionHash, Ordinal.ToString(CultureInfo.InvariantCulture));
 
-        /// <summary>Reads one baseline line. False when the line has not five tab-separated fields with a numeric ordinal.</summary>
-        public static bool TryParse(string line, [NotNullWhen(true)] out BaselineEntry? entry)
+        /// <summary>Reads one baseline line. Null when the line has not five tab-separated fields with a numeric ordinal.</summary>
+        public static BaselineEntry? Parse(string line)
         {
-            entry = null;
             var parts = line.Split(SeparatorArray);
             if (parts.Length != 5 || !int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out var ordinal))
             {
-                return false;
+                return null;
             }
 
-            entry = new BaselineEntry(parts[0], parts[1], parts[2], parts[3], ordinal);
-            return true;
+            return new BaselineEntry(parts[0], parts[1], parts[2], parts[3], ordinal);
         }
 
         /// <summary>
