@@ -292,6 +292,65 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             """);
 
         [Fact]
+        public Task LazyInitializationWithBracesIsNotReportedAsync() => VerifyWithTypesAsync("""
+            private object? _x;
+            public object M()
+            {
+                if (_x == null) { _x = new object(); }
+                return _x;
+            }
+            """);
+
+        [Fact]
+        public Task LazyInitializationInsideALockIsNotReportedAsync() => VerifyWithTypesAsync("""
+            private object? _x;
+            private readonly object _gate = new();
+            public object M()
+            {
+                if (_x == null)
+                {
+                    lock (_gate)
+                    {
+                        if (_x == null) _x = new object();
+                    }
+                }
+
+                return _x;
+            }
+            """);
+
+        [Fact]
+        public Task LogThenAssignIsAReplaceAsync() => VerifyWithTypesAsync("""
+            private object? _x;
+            public object M()
+            {
+                {|UGG3001:if (_x == null)|} { Use(); _x = new object(); }
+                return _x;
+            }
+            """);
+
+        [Fact]
+        public Task AssigningAnotherVariableIsAReplaceAsync() => VerifyWithTypesAsync("""
+            private object? _x;
+            private object? _y;
+            public object M()
+            {
+                {|UGG3001:if (_x == null)|} _y = new object();
+                return _y!;
+            }
+            """.Replace("_y!", "_y ?? new object()", System.StringComparison.Ordinal));
+
+        [Fact]
+        public Task AssignPlusOtherWorkIsAReplaceAsync() => VerifyWithTypesAsync("""
+            private object? _x;
+            public object M()
+            {
+                {|UGG3001:if (_x == null)|} { _x = new object(); Use(); }
+                return _x;
+            }
+            """);
+
+        [Fact]
         public Task RangeTestWithASubstituteIsStillAReplaceAsync() => VerifyWithTypesAsync("""
             public int M(int x)
             {

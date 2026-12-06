@@ -420,9 +420,18 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsDropExit(ExitInfo? exit) => exit is not null && exit.Kind != GuardKind.Refuse;
 
-        // Spec 2.2: "if (x == null) x = Create();" is the shape of "x ??= Create();", which is counted and not reported.
-        private static bool IsLazyInit(IConditionalOperation conditional)
+        // Spec 2.2 and 19: only the exact form of "x ??= Create();" is unreported: a pure null test, no else, and a
+        // then-branch holding the single assignment to the tested variable or field. The outer test of double-checked
+        // locking is that form when its branch is a lock whose body is the exact form.
+        private static bool IsLazyInit(IConditionalOperation conditional) => IsExactLazyForm(conditional, required: null);
+
+        private static bool IsExactLazyForm(IConditionalOperation conditional, ISymbol? required)
         {
+            if (conditional.WhenFalse is not null)
+            {
+                return false;
+            }
+
             var condition = ValidityTests.StripConversions(conditional.Condition);
             IOperation? tested = condition switch
             {
@@ -433,23 +442,23 @@ namespace UnnecessaryGuardGuard.Guards
             };
             return tested is not null
                 && ReferencedSymbol(ValidityTests.StripConversions(tested)!) is { } symbol
-                && LastEffectAssigns(conditional.WhenTrue, symbol);
+                && (required is null || SymbolEqualityComparer.Default.Equals(required, symbol))
+                && IsSingleAssignment(conditional.WhenTrue, symbol);
         }
 
-        private static bool LastEffectAssigns(IOperation? operation, ISymbol symbol)
+        private static bool IsSingleAssignment(IOperation? operation, ISymbol symbol)
         {
             switch (operation)
             {
-                case IBlockOperation block:
-                    return !block.Operations.IsEmpty && LastEffectAssigns(block.Operations[block.Operations.Length - 1], symbol);
+                case IBlockOperation { Operations.Length: 1 } block:
+                    return IsSingleAssignment(block.Operations[0], symbol);
                 case IExpressionStatementOperation statement:
-                    return LastEffectAssigns(statement.Operation, symbol);
+                    return statement.Operation is ISimpleAssignmentOperation assignment
+                        && ReferencedSymbol(assignment.Target) is { } target
+                        && SymbolEqualityComparer.Default.Equals(target, symbol);
                 case ILockOperation lockOperation:
-                    return LastEffectAssigns(lockOperation.Body, symbol);
-                case IConditionalOperation { WhenFalse: null } nested:
-                    return LastEffectAssigns(nested.WhenTrue, symbol);
-                case ISimpleAssignmentOperation assignment:
-                    return ReferencedSymbol(assignment.Target) is { } target && SymbolEqualityComparer.Default.Equals(target, symbol);
+                    var body = lockOperation.Body is IBlockOperation { Operations.Length: 1 } single ? single.Operations[0] : lockOperation.Body;
+                    return body is IConditionalOperation inner && IsExactLazyForm(inner, symbol);
                 default:
                     return false;
             }
