@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
 {
@@ -11,5 +12,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     {
         /// <summary>The fact known about a parameter, a readonly field or a method's return value.</summary>
         ValueFact FactOf(ISymbol symbol);
+
+        /// <summary>True when the method is a pure predicate (spec section 3, item 8).</summary>
+        bool IsPure(IMethodSymbol method);
+
+        /// <summary>
+        /// The summary of a method of this compilation that throws whenever a condition on its parameters holds, or null
+        /// when the method is not such a helper (spec section 15).
+        /// </summary>
+        ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method);
     }
 }

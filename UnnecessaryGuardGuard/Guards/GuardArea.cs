@@ -27,7 +27,7 @@ namespace UnnecessaryGuardGuard.Guards
                     state.Boundaries.TryAdd(method.ToDisplayString(), value: 0);
                 }
 
-                var (guards, drops) = GuardFinder.Find(block, model, owner, state.Build.IsPackable);
+                var (guards, drops) = GuardFinder.Find(block, model, owner, state.Build.IsPackable, state.Facts);
                 foreach (var guard in guards)
                 {
                     if (!guard.Exempt)

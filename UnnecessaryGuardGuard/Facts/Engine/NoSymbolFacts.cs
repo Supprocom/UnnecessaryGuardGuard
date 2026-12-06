@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
 {
@@ -14,5 +15,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         /// <inheritdoc />
         public ValueFact FactOf(ISymbol symbol) => ValueFact.Top;
+
+        /// <inheritdoc />
+        public bool IsPure(IMethodSymbol method) => false;
+
+        /// <inheritdoc />
+        public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => null;
     }
 }
