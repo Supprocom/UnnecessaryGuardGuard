@@ -142,14 +142,11 @@ namespace UnnecessaryGuardGuard.Contracts
                 return;
             }
 
-            foreach (var contract in ReturnContracts(method))
+            var unproven = ReturnContracts(method).FirstOrDefault(contract => !Proven(contract, method.ReturnType, value, facts, functionRoot));
+            if (unproven is not null)
             {
-                if (!Proven(contract, method.ReturnType, value, facts, functionRoot))
-                {
-                    var message = $"This return of '{method.Name}' must meet {Describe(contract)}, and UGG can't prove it.";
-                    _state.Sink.Report(Diagnostic.Create(UggDescriptors.MemberContractUnproven, returned.Syntax.GetLocation(), message), _report);
-                    return;
-                }
+                var message = $"This return of '{method.Name}' must meet {Describe(unproven)}, and UGG can't prove it.";
+                _state.Sink.Report(Diagnostic.Create(UggDescriptors.MemberContractUnproven, returned.Syntax.GetLocation(), message), _report);
             }
         }
 
@@ -213,7 +210,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 }
             }
 
-            return members.Select(member => Contract.Of(member)).Where(contract => contract is { HasClaim: true }).Select(contract => contract!);
+            return members.Select(member => Contract.Of(member)).OfType<Contract>().Where(contract => contract.HasClaim);
         }
 
         private static string Describe(Contract contract)

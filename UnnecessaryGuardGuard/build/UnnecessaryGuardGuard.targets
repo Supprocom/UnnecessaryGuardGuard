@@ -11,6 +11,12 @@
     <CompilerVisibleItemMetadata Include="Compile" MetadataName="UnnecessaryGuardGuardSource" />
   </ItemGroup>
 
+  <!-- The baseline file (spec 10.2) beside the project file is given to the analyzer as an additional file; one the project already lists is not listed twice. -->
+  <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)/UnnecessaryGuardGuard.Baseline.txt')">
+    <AdditionalFiles Remove="$(MSBuildProjectDirectory)/UnnecessaryGuardGuard.Baseline.txt" />
+    <AdditionalFiles Include="$(MSBuildProjectDirectory)/UnnecessaryGuardGuard.Baseline.txt" />
+  </ItemGroup>
+
   <!-- The analyzed-assembly marker (spec section 18). The SDK writes AssemblyMetadata items into its generated assembly information. -->
   <ItemGroup>
     <AssemblyMetadata Include="UnnecessaryGuardGuard.Analyzed" Value="$(UnnecessaryGuardGuardTargets)" />

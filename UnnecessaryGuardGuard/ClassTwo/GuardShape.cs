@@ -5,6 +5,7 @@ using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Guards;
+using System.Linq;
 
 namespace UnnecessaryGuardGuard.ClassTwo
 {
@@ -25,17 +26,17 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
             var text = new StringBuilder();
             text.Append(GuardKinds.Name(guard.Kind)).Append('|').Append(guard.ExceptionType?.ToDisplayString()).Append('|').Append(guard.FiresWhenConditionFalse).Append('|');
-            foreach (var part in guard.FireConditionParts)
+            var spelled = guard.FireConditionParts.All(part =>
             {
                 if (!Append(text, part, name))
                 {
-                    return null;
+                    return false;
                 }
 
                 text.Append(';');
-            }
-
-            return text.ToString();
+                return true;
+            });
+            return spelled ? text.ToString() : null;
         }
 
         private static bool Append(StringBuilder text, IOperation? operation, Func<ISymbol, string?> name)
@@ -103,30 +104,20 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
         private static bool AppendIndices(StringBuilder text, IArrayElementReferenceOperation element, Func<ISymbol, string?> name)
         {
-            foreach (var index in element.Indices)
+            return element.Indices.All(index =>
             {
                 text.Append(',');
-                if (!Append(text, index, name))
-                {
-                    return false;
-                }
-            }
-
-            return true;
+                return Append(text, index, name);
+            });
         }
 
         private static bool AppendArguments(StringBuilder text, ImmutableArray<IArgumentOperation> arguments, Func<ISymbol, string?> name)
         {
-            foreach (var argument in arguments)
+            return arguments.All(argument =>
             {
                 text.Append(',');
-                if (!Append(text, argument.Value, name))
-                {
-                    return false;
-                }
-            }
-
-            return true;
+                return Append(text, argument.Value, name);
+            });
         }
 
         private static bool Symbol(StringBuilder text, ISymbol symbol, Func<ISymbol, string?> name)

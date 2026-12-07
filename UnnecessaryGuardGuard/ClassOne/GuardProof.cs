@@ -38,6 +38,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
             catch (ProofBudgetException)
             {
+                UnnecessaryGuardGuard.Analysis.Budgets.CountClassOneExhausted();
                 return ImmutableArray<ClassOneFinding>.Empty;
             }
 
@@ -54,13 +55,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             FactState others = whenTrue;
-            foreach (FirePart other in remaining)
+            foreach (FirePart other in remaining.Where(other => !ReferenceEquals(other, part)))
             {
-                if (ReferenceEquals(other, part))
-                {
-                    continue;
-                }
-
                 others = other.Assume(context, others, truth: false);
                 if (others.IsBottom)
                 {
@@ -87,8 +83,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                         "'" + part.Text + "' is never true here: " + ProofText.Describe(start, context.Facts.Context, new[] { part }) + ".");
                 case ProofStatus.Needed:
                     return ArmAnalysis.Check(context, scope, part, remaining);
-                default:
+                case ProofStatus.CoveredByParts:
+                case ProofStatus.CoveredByGuard:
                     return new ClassOneFinding(DiagnosticIds.CoveredByLaterCheck, part.Syntax, CoveredMessage(part, result, scope.Parts, context.Facts.Context));
+                default:
+                    throw new System.Diagnostics.UnreachableException("A ProofStatus member has no branch here.");
             }
         }
 
@@ -216,17 +215,8 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static List<IOperation> RanOperations(GuardScope scope, FirePart part)
         {
-            var ran = new List<IOperation>();
-            foreach (FirePart earlier in scope.Parts)
-            {
-                ran.AddRange(earlier.Source.DescendantsAndSelf());
-                if (ReferenceEquals(earlier, part))
-                {
-                    break;
-                }
-            }
-
-            return ran;
+            int before = scope.Parts.TakeWhile(earlier => !ReferenceEquals(earlier, part)).Count();
+            return scope.Parts.Take(before + 1).SelectMany(earlier => earlier.Source.DescendantsAndSelf()).ToList();
         }
     }
 }

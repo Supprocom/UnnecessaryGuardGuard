@@ -300,6 +300,9 @@ namespace UnnecessaryGuardGuard.Limits
                     continue;
                 }
 
+                // UGG override: UGG3002
+                // Drop: the arms of a conditional that are not a zero fallback of a property are not reported as narrowings
+                // Trace: a zero fallback is the only conditional arm shape E3 turns into a narrowing site; the other arms are replacements reported at their own literal
                 if (ComparesWithZero(comparison, valueArm))
                 {
                     _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "zero fallback", literal.PendingFields, value));
@@ -333,8 +336,11 @@ namespace UnnecessaryGuardGuard.Limits
                 case GuardKind.Refuse:
                     Refusal(guard, flow);
                     break;
-                default:
+                case GuardKind.Reject:
+                case GuardKind.Swallow:
                     break;
+                default:
+                    throw new System.Diagnostics.UnreachableException("A GuardKind member has no branch here.");
             }
         }
 
@@ -615,7 +621,8 @@ namespace UnnecessaryGuardGuard.Limits
         /// <summary>Records <c>static readonly</c> fields initialized from a literal (spec 20.4), from a field declaration.</summary>
         public void CollectField(SyntaxNodeAnalysisContext context)
         {
-            if (!_state.IsAnalyzed(context.Node.SyntaxTree) || context.Node is not FieldDeclarationSyntax declaration)
+            var declaration = (FieldDeclarationSyntax)context.Node;
+            if (!_state.IsAnalyzed(declaration.SyntaxTree))
             {
                 return;
             }

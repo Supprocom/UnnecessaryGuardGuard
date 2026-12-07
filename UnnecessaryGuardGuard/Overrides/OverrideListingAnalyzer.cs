@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Overrides;
+using System.Linq;
 
 namespace UnnecessaryGuardGuard
 {
@@ -54,18 +55,9 @@ namespace UnnecessaryGuardGuard
 
         private static string ReasonOf(OverrideBlock block)
         {
-            foreach (var line in block.Lines)
-            {
-                foreach (var key in ReasonKeys)
-                {
-                    if (line.StartsWith(key, StringComparison.Ordinal))
-                    {
-                        return line.Substring(key.Length).Trim();
-                    }
-                }
-            }
-
-            return NoReason;
+            return block.Lines
+                .SelectMany(line => ReasonKeys.Where(key => line.StartsWith(key, StringComparison.Ordinal)).Select(key => line.Substring(key.Length).Trim()))
+                .FirstOrDefault() ?? NoReason;
         }
     }
 }

@@ -12,7 +12,7 @@ using static UnnecessaryGuardGuard.Tests.Guards.GuardTestSupport;
 namespace UnnecessaryGuardGuard.Tests.ClassOne
 {
     /// <summary>
-    /// A cut-off (here the wall time of the cross-method facts, set to nothing) may only lose precision: every Class 1
+    /// A cut-off (here the step budget of each cross-method question, set to nothing) may only lose precision: every Class 1
     /// report made with the cut must also be made without it, and the cut loses some.
     /// </summary>
     public sealed class CutOffTests
@@ -36,8 +36,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             int cut = 0;
             foreach (string source in Corpus())
             {
-                var withBudget = await ReportsAsync(source, TimeSpan.FromSeconds(60)).ConfigureAwait(true);
-                var withoutBudget = await ReportsAsync(source, TimeSpan.Zero).ConfigureAwait(true);
+                var withBudget = await ReportsAsync(source, null).ConfigureAwait(true);
+                var withoutBudget = await ReportsAsync(source, 0).ConfigureAwait(true);
                 Assert.True(
                     withoutBudget.IsSubsetOf(withBudget),
                     "Reports only the cut-off run makes: " + string.Join(", ", withoutBudget.Except(withBudget, StringComparer.Ordinal)) + "\n" + source);
@@ -62,10 +62,10 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             }
         }
 
-        private static async Task<HashSet<string>> ReportsAsync(string source, TimeSpan cap)
+        private static async Task<HashSet<string>> ReportsAsync(string source, int? crossMethodSteps)
         {
             CSharpCompilation compilation = AnalyzerHarness.Compile(HarnessOptions.Default, source);
-            var diagnostics = await AnalyzerHarness.RunOnAsync(compilation, HarnessOptions.Default, new UggAnalyzer(cap)).ConfigureAwait(true);
+            var diagnostics = await AnalyzerHarness.RunOnAsync(compilation, HarnessOptions.Default, crossMethodSteps is { } steps ? new UggAnalyzer(steps) : new UggAnalyzer()).ConfigureAwait(true);
             return diagnostics
                 .Where(d => d.Id is "UGG1001" or "UGG1002" or "UGG1003")
                 .Select(d => d.Id + "@" + d.Location.SourceSpan.Start)

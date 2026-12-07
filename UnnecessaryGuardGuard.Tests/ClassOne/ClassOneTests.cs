@@ -51,7 +51,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                         26 => a[i] + b[i],
                         47 => a[i] * b[i],
                         9 => a[i] / b[i],
-                        _ => throw new ArgumentException("opcode"),
+                        {|UGG3001:_ => throw new ArgumentException("opcode")|},
                     };
                     result[i] = value;
                     {|UGG3001:if ({|UGG1002:!float.IsFinite(a[i])|} || {|UGG1003:!float.IsFinite(b[i])|} || !float.IsFinite(value))|} valid = 0;
@@ -310,7 +310,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 {
                     lock (_lock)
                     {
-                        {|UGG3001:if (_instance == null)|} _instance = new object();
+                        if (_instance == null) _instance = new object();
                     }
                 }
 

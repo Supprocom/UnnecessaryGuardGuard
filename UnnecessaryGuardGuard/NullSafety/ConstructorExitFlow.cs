@@ -4,6 +4,8 @@ using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
+using System.Linq;
 
 namespace UnnecessaryGuardGuard.NullSafety
 {
@@ -57,13 +59,8 @@ namespace UnnecessaryGuardGuard.NullSafety
             var blocks = _graph.Blocks;
             var states = Solve(0, blocks.Length - 1, ImmutableHashSet<int>.Empty);
             ImmutableHashSet<int>? result = null;
-            foreach (var branch in blocks[blocks.Length - 1].Predecessors)
+            foreach (var branch in blocks[blocks.Length - 1].Predecessors.Where(branch => branch.Semantics is ControlFlowBranchSemantics.Regular or ControlFlowBranchSemantics.Return))
             {
-                if (branch.Semantics != ControlFlowBranchSemantics.Regular && branch.Semantics != ControlFlowBranchSemantics.Return)
-                {
-                    continue;
-                }
-
                 var source = states[branch.Source.Ordinal];
                 if (source is null)
                 {
@@ -88,6 +85,9 @@ namespace UnnecessaryGuardGuard.NullSafety
                 changed = false;
                 for (var ordinal = first + 1; ordinal <= last; ordinal++)
                 {
+                    // UGG override: UGG3002
+                    // Drop: an unreachable block gets no in-state
+                    // Trace: no code in an unreachable block runs, so it contributes nothing to what is assigned at the exit; its slot in the state array stays null
                     if (!blocks[ordinal].IsReachable)
                     {
                         continue;
@@ -196,17 +196,25 @@ namespace UnnecessaryGuardGuard.NullSafety
                 }
                 else
                 {
-                    var index = capture.Value switch
+                    switch (capture.Value)
                     {
-                        IFieldReferenceOperation field when IsThis(field.Instance) => _members.IndexOf(field.Field),
-                        IPropertyReferenceOperation property when IsThis(property.Instance) => _members.IndexOf(property.Property),
-                        _ => -1,
-                    };
-                    if (index >= 0)
-                    {
-                        _capturedMembers[capture.Id] = index;
+                        case IFieldReferenceOperation field when IsThis(field.Instance):
+                            CaptureMember(capture.Id, field.Field);
+                            break;
+                        case IPropertyReferenceOperation property when IsThis(property.Instance):
+                            CaptureMember(capture.Id, property.Property);
+                            break;
                     }
                 }
+            }
+        }
+
+        private void CaptureMember(CaptureId captureId, ISymbol member)
+        {
+            var index = _members.IndexOf(member);
+            if (index >= 0)
+            {
+                _capturedMembers[captureId] = index;
             }
         }
 
@@ -283,12 +291,12 @@ namespace UnnecessaryGuardGuard.NullSafety
                     {
                         foreach (var value in argument.Values)
                         {
-                            AddNamed(value.Value as string, writes);
+                            AddNamed(ConstantReads.StringOf(value), writes);
                         }
                     }
                     else
                     {
-                        AddNamed(argument.Value as string, writes);
+                        AddNamed(ConstantReads.StringOf(argument), writes);
                     }
                 }
             }

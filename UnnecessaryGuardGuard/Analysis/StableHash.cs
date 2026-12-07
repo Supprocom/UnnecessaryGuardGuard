@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Linq;
 
 namespace UnnecessaryGuardGuard.Analysis
 {
@@ -12,13 +13,8 @@ namespace UnnecessaryGuardGuard.Analysis
             const ulong offset = 14695981039346656037UL;
             const ulong prime = 1099511628211UL;
             var hash = offset;
-            foreach (var c in conditionText)
+            foreach (var c in conditionText.Where(c => !char.IsWhiteSpace(c)))
             {
-                if (char.IsWhiteSpace(c))
-                {
-                    continue;
-                }
-
                 hash ^= c;
                 hash *= prime;
             }
