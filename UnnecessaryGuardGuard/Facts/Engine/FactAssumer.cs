@@ -26,6 +26,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         [System.ThreadStatic]
         private static int _refineDepth;
 
+        // The truth of each boolean expression, per state, while one engine is asked one question on this thread. Assuming a
+        // comparison evaluates its operands, and a boolean operand is evaluated by assuming it both ways, so nested boolean
+        // comparisons would otherwise be assumed again for every way their parent is assumed: exponential in the nesting.
+        [System.ThreadStatic]
+        private static Dictionary<TruthKey, ValueFact>? _truths;
+
         private readonly FactContext _context;
         private readonly FactEvaluator _evaluator;
 
@@ -59,6 +65,33 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 _assumeDepth--;
             }
+        }
+
+        /// <summary>The fact of a boolean expression: 1 when it cannot be false, 0 when it cannot be true.</summary>
+        public ValueFact TruthOf(FactState state, IOperation operation)
+        {
+            using var scope = EngineScope.Enter(this);
+            var key = new TruthKey(state, operation, _assumeDepth, _refineDepth > 0);
+            Dictionary<TruthKey, ValueFact> truths = _truths ??= new Dictionary<TruthKey, ValueFact>();
+            if (truths.TryGetValue(key, out ValueFact? known))
+            {
+                return known;
+            }
+
+            bool canBeTrue = !Assume(state, operation, truth: true).IsBottom;
+            bool canBeFalse = !Assume(state, operation, truth: false).IsBottom;
+            ValueFact result = FactTypes.TopOfExpression(operation.Type);
+            if (canBeTrue && !canBeFalse)
+            {
+                result = result.WithRange(Interval.Point(1)).WithSet(SmallSet.Of(1));
+            }
+            else if (canBeFalse && !canBeTrue)
+            {
+                result = result.WithRange(Interval.Point(0)).WithSet(SmallSet.Of(0));
+            }
+
+            truths[key] = result;
+            return result;
         }
 
         /// <summary>The state when <c>left op right</c> has the given truth.</summary>
@@ -690,13 +723,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             private readonly FactAssumer? _previousOwner;
             private readonly int _previousAssumeDepth;
             private readonly int _previousRefineDepth;
+            private readonly Dictionary<TruthKey, ValueFact>? _previousTruths;
 
-            private EngineScope(FactAssumer? previousOwner, int previousAssumeDepth, int previousRefineDepth)
+            private EngineScope(FactAssumer? previousOwner, int previousAssumeDepth, int previousRefineDepth, Dictionary<TruthKey, ValueFact>? previousTruths)
             {
                 _entered = true;
                 _previousOwner = previousOwner;
                 _previousAssumeDepth = previousAssumeDepth;
                 _previousRefineDepth = previousRefineDepth;
+                _previousTruths = previousTruths;
             }
 
             public static EngineScope Enter(FactAssumer engine)
@@ -706,10 +741,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return default;
                 }
 
-                var scope = new EngineScope(_owner, _assumeDepth, _refineDepth);
+                var scope = new EngineScope(_owner, _assumeDepth, _refineDepth, _truths);
                 _owner = engine;
                 _assumeDepth = 0;
                 _refineDepth = 0;
+                _truths = null;
                 return scope;
             }
 
@@ -720,6 +756,39 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     _owner = _previousOwner;
                     _assumeDepth = _previousAssumeDepth;
                     _refineDepth = _previousRefineDepth;
+                    _truths = _previousTruths;
+                }
+            }
+        }
+
+        /// <summary>A boolean expression in one state, at one nesting: the state and the expression by reference.</summary>
+        private readonly struct TruthKey : System.IEquatable<TruthKey>
+        {
+            private readonly FactState _state;
+            private readonly IOperation _operation;
+            private readonly int _depth;
+            private readonly bool _refining;
+
+            public TruthKey(FactState state, IOperation operation, int depth, bool refining)
+            {
+                _state = state;
+                _operation = operation;
+                _depth = depth;
+                _refining = refining;
+            }
+
+            public bool Equals(TruthKey other) =>
+                ReferenceEquals(_state, other._state) && ReferenceEquals(_operation, other._operation) && _depth == other._depth && _refining == other._refining;
+
+            public override bool Equals(object? obj) => obj is TruthKey other && Equals(other);
+
+            public override int GetHashCode()
+            {
+                unchecked
+                {
+                    int hash = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_state);
+                    hash = (hash * 397) ^ System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_operation);
+                    return (hash * 397) ^ ((_depth << 1) | (_refining ? 1 : 0));
                 }
             }
         }

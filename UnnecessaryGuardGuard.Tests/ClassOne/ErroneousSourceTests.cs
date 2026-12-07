@@ -36,6 +36,23 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         }
 
         [Fact]
+        public async Task LongAndCyclicCallChainsInCodeThatDoesNotCompileDoNotCrashTheAnalyzerAsync()
+        {
+            const int Methods = 400;
+            var source = new System.Text.StringBuilder("public class C { public void Start(Missing m) { M0(Missing.Value, m); bool b = M0Check(3); }\n");
+            for (int index = 0; index < Methods; index++)
+            {
+                int next = (index + 1) % Methods;
+                source.Append("private static void M").Append(index).Append("(int x, Missing m) { if (x < 0 || m.Size > x) throw new Unknown(); M")
+                    .Append(next).Append("(x - 1, m); }\n");
+                source.Append("private static bool M").Append(index).Append("Check(int x) => x > 0 && M").Append(next).Append("Check(x + Missing.Step);\n");
+            }
+
+            source.Append('}');
+            await AssertNoAnalyzerFailureAsync(new[] { source.ToString() }).ConfigureAwait(true);
+        }
+
+        [Fact]
         public async Task TheToolsOwnSourceWithoutItsReferencesDoesNotCrashTheAnalyzerAsync()
         {
             string? directory = AppContext.BaseDirectory;
