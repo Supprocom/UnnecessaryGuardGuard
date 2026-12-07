@@ -17,6 +17,12 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>Steps one question to the cross-method facts may use (see <c>CompilationFacts</c>).</summary>
         public const int CrossMethodSteps = 20000;
 
+        /// <summary>The steps the solver of one method may take for each basic block of it (default 64).</summary>
+        public const int StepsPerBlock = 64;
+
+        /// <summary>The fewest steps the solver of one method may take, however small the method (default 1000).</summary>
+        public const int MinimumSteps = 1000;
+
         /// <summary>
         /// How deep the engine's refinement of a fact may nest before it stops refining (a backstop against runaway recursion).
         /// Not used yet: the engine owner wires it in with its own hit count (<see cref="DialHits.AddRefinementDepth"/>).
