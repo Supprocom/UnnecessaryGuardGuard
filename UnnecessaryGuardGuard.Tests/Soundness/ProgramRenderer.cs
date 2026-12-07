@@ -21,6 +21,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
 
             public static class Generated
             {
+                private static readonly int[] Digits = { 3, 1, 4, 1, 5, 9, 2, 6 };
+
                 private static string Fmt(float[] values, int valid)
                 {
                     var text = new StringBuilder();

@@ -16,7 +16,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         private static readonly string[] Actions = { "valid = 0;", "continue;", "throw new InvalidOperationException();" };
         private static readonly string[] Constants = { "-1", "0", "3", "7" };
         private static readonly string[] Sizes = { "0", "2", "5" };
-        private static readonly string[] ConstructorValues = { "3", "-2", "a < 0 ? -1 : 5", "a", "FIX(a)", "a > 3 ? a : 3", "0" };
+        private static readonly string[] ConstructorValues = { "3", "-2", "a < 0 ? -1 : 5", "a", "FIX(a)", "a > 3 ? a : 3", "0", "Array.IndexOf(Digits, a)", "a < 0 ? -1 : Array.IndexOf(Digits, a)" };
         private static readonly string[] CallArguments = { "3", "7", "0", "k[i]", "(k[i] & 3)", "(k[i] > 0 ? 2 : 4)" };
 
         private readonly SoundnessRandom _random;
@@ -88,7 +88,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             {
                 new RawItem("int h = " + name + "_H1(k[i]);"),
                 new RawItem("int g = " + name + "_H2(k[i]);"),
-                Guard("h < -1", "h > 10", "h < 0", "h == 5", "h > 9", "g < 1", "g > 7", "g == 7", "g < 0", "h > g"),
+                new RawItem("int f = Array.IndexOf(Digits, k[i]);"),
+                Guard("h < -1", "h > 10", "h < 0", "h == 5", "h > 9", "g < 1", "g > 7", "g == 7", "g < 0", "h > g", "f < 0", "f > 9", "f < -1"),
                 Store(type, "h + g"),
                 Guard("h < 0", "g > 2", "g == 2", "h == -1"),
             };
