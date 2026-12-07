@@ -14,6 +14,8 @@ namespace UnnecessaryGuardGuard.Tests.Cost
     [Trait("Slow", "true")]
     public sealed class CostLaneTests
     {
+        private const double MaxAddedOverCompile = 5.0;
+
         private const ulong Seed = 0x5EEDC0DE5EEDC0DEUL;
 
         [Fact]
@@ -43,7 +45,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
 
             var measurement = new CostMeasurement(source);
 
-            var (report, errors, findings) = await measurement.RunAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+            var (report, errors, findings, addedOverCompile) = await measurement.RunAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
 
             var header = string.Create(
                 CultureInfo.InvariantCulture,
@@ -53,6 +55,11 @@ namespace UnnecessaryGuardGuard.Tests.Cost
 
             Assert.Equal(0, errors);
             Assert.True(findings >= 0);
+
+            // A regression guard, not the target: the generated compilation has no other analyzers in its compile time and half the
+            // member accesses of real code, so it overstates the share (spec 14). The analyzer may add at most five times the
+            // compile-only wall time.
+            Assert.True(addedOverCompile <= MaxAddedOverCompile, $"the analyzer added {addedOverCompile:F2}x the compile-only wall time; the bound is {MaxAddedOverCompile}x\n{report}");
         }
     }
 }

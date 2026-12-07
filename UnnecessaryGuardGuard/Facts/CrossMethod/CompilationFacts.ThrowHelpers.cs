@@ -58,7 +58,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 method,
                 conditions.ToImmutable(),
                 exceptionType,
-                new Lazy<MethodFacts?>(() => MethodFacts.Create(method, body.Root, _isPackable, this)));
+                new Lazy<MethodFacts?>(() => Detached(() => MethodFacts.Create(method, body.Root, _isPackable, this))));
         }
 
         // A cheap syntactic test first, so most methods never reach the operation tree.

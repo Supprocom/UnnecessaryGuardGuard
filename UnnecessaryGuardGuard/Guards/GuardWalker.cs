@@ -411,7 +411,7 @@ namespace UnnecessaryGuardGuard.Guards
         // Spec 2.2 and 19: only the exact form of "x ??= Create();" is unreported: a pure null test, no else, and a
         // then-branch holding the single assignment to the tested variable or field. The outer test of double-checked
         // locking is that form when its branch is a lock whose body is the exact form.
-        private static bool IsLazyInit(IConditionalOperation conditional) => IsExactLazyForm(conditional, required: null);
+        internal static bool IsLazyInit(IConditionalOperation conditional) => IsExactLazyForm(conditional, required: null);
 
         private static bool IsExactLazyForm(IConditionalOperation conditional, ISymbol? required)
         {

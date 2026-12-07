@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.Cli
 {
@@ -15,15 +16,70 @@ namespace UnnecessaryGuardGuard.Cli
         /// <param name="findingsByProject">UGG results per project: project name, then rule ID, then count.</param>
         /// <param name="analyzerTimes">The compiler's reported time of the UGG assembly, one entry per compilation.</param>
         /// <param name="coreCompileMilliseconds">The summed CoreCompile target time, or null when the log had none.</param>
+        /// <param name="dialHits">Per project, the <c>dial hits: ...</c> text of its UGG0001 summary; projects that hit no dial are absent.</param>
         public static IReadOnlyList<string> Format(
             IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> findingsByProject,
             IReadOnlyList<AnalyzerTime> analyzerTimes,
-            long? coreCompileMilliseconds)
+            long? coreCompileMilliseconds,
+            IReadOnlyDictionary<string, string>? dialHits = null)
         {
             var lines = new List<string> { "UnnecessaryGuardGuard report" };
             AddFindings(lines, findingsByProject);
+            AddDialHits(lines, dialHits);
             AddTiming(lines, analyzerTimes, coreCompileMilliseconds);
             return lines;
+        }
+
+        /// <summary>
+        /// The lines for the guards by the principle that 0.1.0 does not report yet (spec 2.2), for the whole repository and per
+        /// project: the <c>??</c> default (replace), <c>?.</c> (skip) and LINQ <c>Where</c> (skip).
+        /// </summary>
+        public static IReadOnlyList<string> FormatUnreported(IReadOnlyDictionary<string, UnreportedGuards> byProject)
+        {
+            var total = UnreportedGuards.None;
+            foreach (var counts in byProject.Values)
+            {
+                total += counts;
+            }
+
+            var lines = new List<string>
+            {
+                "Guards by the principle that 0.1.0 does not report yet (spec 2.2), in the non-test projects:",
+                Describe("repository", total),
+            };
+            foreach (var pair in byProject.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                lines.Add(Describe(pair.Key, pair.Value));
+            }
+
+            return lines;
+        }
+
+        private static string Describe(string name, UnreportedGuards counts) =>
+            string.Format(
+                CultureInfo.InvariantCulture,
+                "  {0}: ?? and ??= default (replace) {1}, lazy init (replace) {2}, ?. (skip) {3}, LINQ Where (skip) {4}; replace {5}, skip {6}, total {7}",
+                name,
+                counts.CoalesceDefaults,
+                counts.LazyInits,
+                counts.ConditionalAccesses,
+                counts.WhereCalls,
+                counts.Replaces,
+                counts.Skips,
+                counts.Total);
+
+        private static void AddDialHits(List<string> lines, IReadOnlyDictionary<string, string>? dialHits)
+        {
+            if (dialHits is null || dialHits.Count == 0)
+            {
+                return;
+            }
+
+            lines.Add("Dials reached (those guards are unproven and need their override; spec 14):");
+            foreach (var pair in dialHits.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                lines.Add("  " + pair.Key + ": " + pair.Value);
+            }
         }
 
         private static void AddFindings(List<string> lines, IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> findingsByProject)
