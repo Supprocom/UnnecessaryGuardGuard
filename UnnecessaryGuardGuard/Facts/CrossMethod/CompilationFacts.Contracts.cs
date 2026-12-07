@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -94,6 +95,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             assembly.GetAttributes().Any(attribute =>
                 string.Equals(attribute.AttributeClass?.ToDisplayString(), "System.Reflection.AssemblyMetadataAttribute", System.StringComparison.Ordinal)
                 && attribute.ConstructorArguments.Length > 0
-                && string.Equals(attribute.ConstructorArguments[0].Value as string, AnalyzedMarkerKey, System.StringComparison.Ordinal));
+                && string.Equals(ConstantReads.StringOf(attribute.ConstructorArguments[0]), AnalyzedMarkerKey, System.StringComparison.Ordinal));
     }
 }

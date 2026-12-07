@@ -60,8 +60,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 case AccessorDeclarationSyntax { Body: not null } or AccessorDeclarationSyntax { ExpressionBody: not null }:
                     ScanBody(model, node, model.GetDeclaredSymbol(node) as IMethodSymbol);
                     break;
-                case ArrowExpressionClauseSyntax { Parent: PropertyDeclarationSyntax or IndexerDeclarationSyntax } arrow:
-                    ScanBody(model, arrow, (model.GetDeclaredSymbol(arrow.Parent!) as IPropertySymbol)?.GetMethod);
+                case ArrowExpressionClauseSyntax { Parent: (PropertyDeclarationSyntax or IndexerDeclarationSyntax) and { } owner } arrow:
+                    ScanBody(model, arrow, (model.GetDeclaredSymbol(owner) as IPropertySymbol)?.GetMethod);
                     break;
                 case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Parent: FieldDeclarationSyntax } } }:
                 case EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax }:

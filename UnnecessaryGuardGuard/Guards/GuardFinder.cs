@@ -104,20 +104,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsAtStart(GuardSite site, ImmutableArray<GuardSite> all, ImmutableArray<IOperation> statements)
         {
-            for (var index = 0; index < statements.Length; index++)
-            {
-                if (!IsRefusalStatement(statements[index], all))
-                {
-                    return false;
-                }
-
-                if (statements[index].Syntax.Span.Contains(site.Node.Span))
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            var decisive = statements.FirstOrDefault(statement => !IsRefusalStatement(statement, all) || statement.Syntax.Span.Contains(site.Node.Span));
+            return decisive is not null && IsRefusalStatement(decisive, all);
         }
 
         private static bool IsAllowedRefusal(GuardSite site) =>

@@ -1,0 +1,44 @@
+BaselineCommand.cs	UnnecessaryGuardGuard.Cli.BaselineCommand.RunAsync(string, UnnecessaryGuardGuard.Cli.IBaselineFiles, UnnecessaryGuardGuard.Cli.IProjectLoader, System.IO.TextWriter, System.IO.TextWriter, System.Threading.CancellationToken)	replace	ac59cbd75ce3ae22	0
+BuildLogParser.cs	UnnecessaryGuardGuard.Cli.BuildLogParser.CoreCompileMilliseconds(string)	replace	4cd63f0b4316076b	0
+BuildLogParser.cs	UnnecessaryGuardGuard.Cli.BuildLogParser.AssemblyLine(string)	reject	170026f069f16c4a	0
+BuildLogParser.cs	UnnecessaryGuardGuard.Cli.BuildLogParser.AssemblyLine(string)	reject	125b9a050bec9c5d	0
+CommandLine.cs	UnnecessaryGuardGuard.Cli.CommandLine.Parse(string[])	replace	bb7bb16a2d53a98b	0
+CommandLine.cs	UnnecessaryGuardGuard.Cli.CommandLine.Parse(string[])	replace	731af6e42d6ddb88	0
+CommandLine.cs	UnnecessaryGuardGuard.Cli.CommandLine.Parse(string[])	reject	102f03c7e103b30d	0
+CommandLine.cs	UnnecessaryGuardGuard.Cli.CommandLine.Parse(string[])	reject	fffa0222b73f04ec	0
+CommandLine.cs	UnnecessaryGuardGuard.Cli.CommandLine.RunAsync(string[], System.IO.TextWriter, System.IO.TextWriter, UnnecessaryGuardGuard.Cli.IToolServices, System.Threading.CancellationToken)	replace	6080bf3576020487	0
+MsBuildProjectLoader.cs	UnnecessaryGuardGuard.Cli.MsBuildProjectLoader.LoadRegisteredAsync(string, System.Threading.CancellationToken)	replace	86ef5b5dc46ad839	0
+ProjectPropertyParser.cs	UnnecessaryGuardGuard.Cli.ProjectPropertyParser.Parse(string)	replace	e5f29ccfea85836f	0
+Prove/ProcessDotnetRunner.cs	UnnecessaryGuardGuard.Cli.Prove.ProcessDotnetRunner.RunAsync(string, System.Collections.Generic.IReadOnlyList<string>, System.Threading.CancellationToken)	replace	24dd0bed0d04ec9c	0
+Prove/ProcessDotnetRunner.cs	UnnecessaryGuardGuard.Cli.Prove.ProcessDotnetRunner.RunAsync(string, System.Collections.Generic.IReadOnlyList<string>, System.Threading.CancellationToken)	refuse	3cf646a64cca7ec0	0
+Prove/ProcessDotnetRunner.cs	UnnecessaryGuardGuard.Cli.Prove.ProcessDotnetRunner.Write(string?)	skip	cd6ee546aa99877e	0
+Prove/ProofDiscovery.cs	UnnecessaryGuardGuard.Cli.Prove.ProofDiscovery.Find(Microsoft.CodeAnalysis.Compilation)	skip	a4b2f8353ad45204	0
+Prove/ProofDiscovery.cs	UnnecessaryGuardGuard.Cli.Prove.ProofDiscovery.Find(Microsoft.CodeAnalysis.Compilation)	skip	75e841a811642577	0
+Prove/ProofDiscovery.cs	UnnecessaryGuardGuard.Cli.Prove.ProofDiscovery.Find(Microsoft.CodeAnalysis.Compilation)	skip	abb1aa848ee9e3da	0
+Prove/ProofNames.cs	UnnecessaryGuardGuard.Cli.Prove.ProofNames.HasProofLine(System.Collections.Generic.IEnumerable<string>)	drop	beb79bfc52e217a1	0
+Prove/ProofNames.cs	UnnecessaryGuardGuard.Cli.Prove.ProofNames.Parse(System.Collections.Generic.IEnumerable<string>)	drop	45fd83cf07991f96	0
+Prove/ProveCommand.cs	UnnecessaryGuardGuard.Cli.Prove.ProveCommand.RunAsync(string, UnnecessaryGuardGuard.Cli.Prove.ProveOptions, System.IO.TextWriter, UnnecessaryGuardGuard.Cli.Prove.IDotnetRunner?, System.Threading.CancellationToken)	replace	f198922bbaae159e	0
+Prove/ProveCommand.cs	UnnecessaryGuardGuard.Cli.Prove.ProveCommand.Plan(System.Collections.Generic.IReadOnlyList<UnnecessaryGuardGuard.Cli.Prove.LoadedProject>, string, UnnecessaryGuardGuard.Cli.Prove.ProveOptions, System.Collections.Generic.List<string>)	skip	1e0bc6844a9359b2	0
+Prove/ProveCommand.cs	UnnecessaryGuardGuard.Cli.Prove.ProveCommand.Plan(System.Collections.Generic.IReadOnlyList<UnnecessaryGuardGuard.Cli.Prove.LoadedProject>, string, UnnecessaryGuardGuard.Cli.Prove.ProveOptions, System.Collections.Generic.List<string>)	skip	ec3e6846f2f57b2e	0
+Prove/ProveCommand.cs	UnnecessaryGuardGuard.Cli.Prove.ProveCommand.ExpectVerdictAsync(UnnecessaryGuardGuard.Cli.Prove.ProofPlan, UnnecessaryGuardGuard.Cli.Prove.ProofTarget, UnnecessaryGuardGuard.Cli.Prove.TestClassRunner, string, string, int?, UnnecessaryGuardGuard.Cli.Prove.TestVerdict, string, System.Collections.Generic.List<string>, System.Threading.CancellationToken)	skip	e159aac2e12be87d	0
+Prove/ProveCommand.cs	UnnecessaryGuardGuard.Cli.Prove.ProveCommand.TryDelete(string)	swallow	deac4b41a892d4b8	0
+Prove/ProveCommand.cs	UnnecessaryGuardGuard.Cli.Prove.ProveCommand.TryDelete(string)	swallow	42aafad0473530e4	0
+Prove/SolutionLoader.cs	UnnecessaryGuardGuard.Cli.Prove.SolutionLoader.LoadRegisteredAsync(string, System.Threading.CancellationToken)	skip	468047f65ba88d02	0
+Prove/SwitchRewriter.cs	UnnecessaryGuardGuard.Cli.Prove.SwitchRewriter.VisitIfStatement(Microsoft.CodeAnalysis.CSharp.Syntax.IfStatementSyntax)	replace	9c3fc8b236271658	0
+Prove/SwitchRewriter.cs	UnnecessaryGuardGuard.Cli.Prove.SwitchRewriter.VisitConditionalExpression(Microsoft.CodeAnalysis.CSharp.Syntax.ConditionalExpressionSyntax)	replace	9c3fc8b236271658	0
+Prove/SwitchRewriter.cs	UnnecessaryGuardGuard.Cli.Prove.SwitchRewriter.VisitConditionalExpression(Microsoft.CodeAnalysis.CSharp.Syntax.ConditionalExpressionSyntax)	replace	3ac3d02b3ec95b6e	0
+Prove/SwitchRewriter.cs	UnnecessaryGuardGuard.Cli.Prove.SwitchRewriter.VisitConditionalExpression(Microsoft.CodeAnalysis.CSharp.Syntax.ConditionalExpressionSyntax)	replace	46a2cb9e0e6ccf75	0
+Prove/SwitchRewriter.cs	UnnecessaryGuardGuard.Cli.Prove.SwitchRewriter.VisitBinaryExpression(Microsoft.CodeAnalysis.CSharp.Syntax.BinaryExpressionSyntax)	replace	13501462b0071dd2	0
+Prove/SwitchRewriter.cs	UnnecessaryGuardGuard.Cli.Prove.SwitchRewriter.VisitExpressionStatement(Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionStatementSyntax)	replace	3f1f39884611689f	0
+Prove/SwitchRewriter.cs	UnnecessaryGuardGuard.Cli.Prove.SwitchRewriter.VisitCatchClause(Microsoft.CodeAnalysis.CSharp.Syntax.CatchClauseSyntax)	replace	9c3fc8b236271658	0
+Prove/SwitchRewriter.cs	UnnecessaryGuardGuard.Cli.Prove.SwitchRewriter.ClampReplacement(Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax, Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax, UnnecessaryGuardGuard.Cli.Prove.SwitchSpec)	replace	0e283e585a8f2800	0
+Prove/SwitchSpecs.cs	UnnecessaryGuardGuard.Cli.Prove.SwitchSpecs.For(UnnecessaryGuardGuard.Cli.Prove.ProofGuard, int, UnnecessaryGuardGuard.Cli.Prove.SwitchMode)	replace	aabb37e0779e36f0	0
+Prove/SwitchSpecs.cs	UnnecessaryGuardGuard.Cli.Prove.SwitchSpecs.ClampInput(Microsoft.CodeAnalysis.IOperation)	reject	e85a18284eff6e64	0
+Prove/SwitchSpecs.cs	UnnecessaryGuardGuard.Cli.Prove.SwitchSpecs.ClampInput(Microsoft.CodeAnalysis.IOperation)	reject	42bb95d752d3a3a4	0
+Prove/TestClassRunner.cs	UnnecessaryGuardGuard.Cli.Prove.TestClassRunner.RunAsync(string, UnnecessaryGuardGuard.Cli.Prove.TestPlatform, string, int?, System.Threading.CancellationToken)	replace	5fbf9e1069c7efa0	0
+Prove/TestCommandLine.cs	UnnecessaryGuardGuard.Cli.Prove.TestCommandLine.ClassFilter(UnnecessaryGuardGuard.Cli.Prove.TestPlatform, string)	replace	3193d2e866025318	0
+Prove/TrxParser.cs	UnnecessaryGuardGuard.Cli.Prove.TrxParser.Parse(string)	skip	e66a6a538828a415	0
+ReportCommand.cs	UnnecessaryGuardGuard.Cli.ReportCommand.RunAsync(string, bool, System.IO.TextWriter, System.IO.TextWriter, System.Threading.CancellationToken)	replace	3258251add914641	0
+SarifReader.cs	UnnecessaryGuardGuard.Cli.SarifReader.CountUggFindings(string)	replace	773d3038145ed73c	0
+SarifReader.cs	UnnecessaryGuardGuard.Cli.SarifReader.CountUggFindings(string)	skip	f995d8d1b3c7ae62	0
+SarifReader.cs	UnnecessaryGuardGuard.Cli.SarifReader.CountUggFindings(string)	replace	b26f006155177df9	0

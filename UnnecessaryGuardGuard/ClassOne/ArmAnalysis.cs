@@ -19,7 +19,7 @@ namespace UnnecessaryGuardGuard.ClassOne
     /// </summary>
     internal static class ArmAnalysis
     {
-        private const int MostArms = 16;
+        private const int MostArms = UnnecessaryGuardGuard.Analysis.Budgets.PathCap;
 
         /// <summary>The finding for a part that the plain proof could not cover, or null.</summary>
         public static ClassOneFinding? Check(ProofContext context, GuardScope scope, FirePart part, IReadOnlyList<FirePart> remaining)
@@ -177,6 +177,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             ImmutableArray<ISwitchExpressionArmOperation> all = expression.Arms;
             if (all.Length > MostArms)
             {
+                UnnecessaryGuardGuard.Analysis.Budgets.CountPathCapHit();
                 return null;
             }
 
@@ -244,6 +245,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                 if (!Throws(current.WhenFalse))
                 {
                     arms.Add(new Arm("none of the tests holds", current.WhenFalse, (context, state) => NarrowChain(context, state, all, test: null)));
+                }
+
+                if (arms.Count > MostArms)
+                {
+                    UnnecessaryGuardGuard.Analysis.Budgets.CountPathCapHit();
                 }
 
                 return arms.Count == 0 || arms.Count > MostArms ? null : new ArmSet(string.Empty, arms);

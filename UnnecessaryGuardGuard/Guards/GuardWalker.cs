@@ -8,6 +8,7 @@ using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Text;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -170,37 +171,25 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool ReferencesAny(IOperation operation, LoopContext loop) =>
             operation.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(reference => loop.Declares(reference.Local));
 
-        private static bool ReadsLoopElement(IOperation condition, ImmutableArray<LoopContext> loops)
+        private static bool ReadsLoopElement(IOperation condition, ImmutableArray<LoopContext> loops) =>
+            condition.DescendantsAndSelf().Any(operation => loops.Any(loop => ReadsElementOf(operation, loop)));
+
+        private static bool ReadsElementOf(IOperation operation, LoopContext loop)
         {
-            foreach (var operation in condition.DescendantsAndSelf())
+            if (loop.IsForEach)
             {
-                foreach (var loop in loops)
-                {
-                    if (loop.IsForEach)
-                    {
-                        if (operation is ILocalReferenceOperation reference && loop.Declares(reference.Local))
-                        {
-                            return true;
-                        }
-                    }
-                    else if (operation is IArrayElementReferenceOperation element)
-                    {
-                        if (element.Indices.Any(index => ReferencesAny(index, loop)))
-                        {
-                            return true;
-                        }
-                    }
-                    else if (operation is IPropertyReferenceOperation { Property.IsIndexer: true } indexer
-                        && indexer.Arguments.Any(argument => ReferencesAny(argument.Value, loop)))
-                    {
-                        return true;
-                    }
-                }
+                return operation is ILocalReferenceOperation reference && loop.Declares(reference.Local);
             }
 
-            return false;
+            return operation switch
+            {
+                IArrayElementReferenceOperation element => element.Indices.Any(index => ReferencesAny(index, loop)),
+                IPropertyReferenceOperation { Property.IsIndexer: true } indexer => indexer.Arguments.Any(argument => ReferencesAny(argument.Value, loop)),
+                _ => false,
+            };
         }
 
+        [GuardBoundary]
         private static bool SameValue(object? first, object? second)
         {
             if (Equals(first, second))
@@ -213,6 +202,7 @@ namespace UnnecessaryGuardGuard.Guards
                     .Equals(Convert.ToDouble(second, System.Globalization.CultureInfo.InvariantCulture));
         }
 
+        [GuardBoundary]
         private static bool IsNumberValue(object? value) =>
             value is sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal;
 
@@ -324,9 +314,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return new ExitInfo(GuardKind.Skip, exceptionType: null);
             }
 
-            var returnsFalse = _returnType?.SpecialType == SpecialType.System_Boolean
-                && value.ConstantValue.HasValue
-                && value.ConstantValue.Value is false;
+            var returnsFalse = _returnType?.SpecialType == SpecialType.System_Boolean && ConstantReads.IsFalse(value);
             var returnsNothing = IsNullableType(_returnType) && (ValidityTests.IsNullConstant(value) || value is IDefaultValueOperation);
             return new ExitInfo(returnsFalse || returnsNothing ? GuardKind.Reject : GuardKind.Replace, exceptionType: null);
         }
@@ -423,7 +411,7 @@ namespace UnnecessaryGuardGuard.Guards
         // Spec 2.2 and 19: only the exact form of "x ??= Create();" is unreported: a pure null test, no else, and a
         // then-branch holding the single assignment to the tested variable or field. The outer test of double-checked
         // locking is that form when its branch is a lock whose body is the exact form.
-        private static bool IsLazyInit(IConditionalOperation conditional) => IsExactLazyForm(conditional, required: null);
+        internal static bool IsLazyInit(IConditionalOperation conditional) => IsExactLazyForm(conditional, required: null);
 
         private static bool IsExactLazyForm(IConditionalOperation conditional, ISymbol? required)
         {
@@ -441,7 +429,8 @@ namespace UnnecessaryGuardGuard.Guards
                 _ => null,
             };
             return tested is not null
-                && ReferencedSymbol(ValidityTests.StripConversions(tested)!) is { } symbol
+                && ValidityTests.StripConversions(tested) is { } stripped
+                && ReferencedSymbol(stripped) is { } symbol
                 && (required is null || SymbolEqualityComparer.Default.Equals(required, symbol))
                 && IsSingleAssignment(conditional.WhenTrue, symbol);
         }
@@ -1046,7 +1035,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
                 else if (value is not null && !ReadsSwitchedValue(value, switchExpression.Value, switchExpression.Arms.Select(candidate => candidate.Pattern)))
                 {
-                    var returnsNothing = value.ConstantValue.HasValue && value.ConstantValue.Value is null;
+                    var returnsNothing = ConstantReads.IsNull(value);
                     AddGuard(
                         syntax,
                         switchExpression,

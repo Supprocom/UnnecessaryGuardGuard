@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -98,7 +99,7 @@ namespace UnnecessaryGuardGuard.Guards
         public static bool IsNullConstant(IOperation? operation)
         {
             var stripped = StripConversions(operation);
-            return stripped is not null && stripped.ConstantValue.HasValue && stripped.ConstantValue.Value is null;
+            return stripped is not null && ConstantReads.IsNull(stripped);
         }
 
         /// <summary>True for a numeric type: the built-in numbers, Half, Int128, BigInteger, and generic number types.</summary>

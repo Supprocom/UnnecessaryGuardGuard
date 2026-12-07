@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using System.Linq;
 
 namespace UnnecessaryGuardGuard.NullSafety
 {
@@ -195,24 +196,12 @@ namespace UnnecessaryGuardGuard.NullSafety
 
         private void AnalyzeFieldInitializer(OperationAnalysisContext context, IFieldInitializerOperation initializer)
         {
-            foreach (var field in initializer.InitializedFields)
-            {
-                if (Check(context, initializer.Value, NullTarget.Of(field)))
-                {
-                    return;
-                }
-            }
+            _ = initializer.InitializedFields.Any(field => Check(context, initializer.Value, NullTarget.Of(field)));
         }
 
         private void AnalyzePropertyInitializer(OperationAnalysisContext context, IPropertyInitializerOperation initializer)
         {
-            foreach (var property in initializer.InitializedProperties)
-            {
-                if (Check(context, initializer.Value, NullTarget.Of(property)))
-                {
-                    return;
-                }
-            }
+            _ = initializer.InitializedProperties.Any(property => Check(context, initializer.Value, NullTarget.Of(property)));
         }
 
         private void AnalyzeCollectionExpression(OperationAnalysisContext context, ICollectionExpressionOperation collection)
