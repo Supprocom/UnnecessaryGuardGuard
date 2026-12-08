@@ -31,7 +31,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task EnumSwitchListingEveryMemberWithoutADefaultIsASkipAsync() => VerifyWithTypesAsync("""
             public void M(Kind k)
             {
-                {|UGG3001:switch (k)|}
+                {|UGG3105:switch (k)|}
                 {
                     case Kind.A: Use(); break;
                     case Kind.B: Use(); break;
@@ -58,7 +58,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task InterfaceSwitchWithoutADefaultIsASkipAsync() => VerifyWithTypesAsync("""
             public void M(IShape s)
             {
-                {|UGG3001:switch (s)|}
+                {|UGG3105:switch (s)|}
                 {
                     case Circle c: Use(); break;
                     case Square q: Use(); break;
@@ -70,7 +70,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task OpenRecordHierarchyIsNeverClosedAsync() => VerifyWithTypesAsync("""
             public void M(Open o)
             {
-                {|UGG3001:switch (o)|}
+                {|UGG3105:switch (o)|}
                 {
                     case OpenOne x: Use(); break;
                 }
@@ -93,7 +93,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task SealedHierarchyMissingAMemberIsASkipAsync() => VerifyWithTypesAsync("""
             public void M(Closed c)
             {
-                {|UGG3001:switch (c)|}
+                {|UGG3105:switch (c)|}
                 {
                     case Closed.One one: Use(); break;
                 }
@@ -116,7 +116,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task IntSwitchWithoutADefaultIsASkipAsync() => VerifyWithTypesAsync("""
             public void M(int i)
             {
-                {|UGG3001:switch (i)|}
+                {|UGG3105:switch (i)|}
                 {
                     case 1: Use(); break;
                 }
@@ -130,7 +130,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 switch (i)
                 {
                     case 1: Use(); break;
-                    {|UGG3001:default:|} break;
+                    {|UGG3105:default:|} break;
                 }
             }
             """);
@@ -157,7 +157,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 switch (i)
                 {
                     case 1: Use(); break;
-                    {|UGG3001:default:|} Console.WriteLine(i); break;
+                    {|UGG3105:default:|} Console.WriteLine(i); break;
                 }
             }
             """);
@@ -192,7 +192,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task SwitchOverTypesWithoutADefaultOnAnOperationTypeIsASkipAsync() => VerifyWithTypesAsync("""
             public void M(IOp op)
             {
-                {|UGG3001:switch (op)|}
+                {|UGG3105:switch (op)|}
                 {
                     case IInvocationOp i: Use(); break;
                     case IConditionalOp c: Use(); break;
@@ -212,17 +212,17 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Fact]
         public Task SwitchExpressionWithAFallbackNumberIsAReplaceAsync() => VerifyWithTypesAsync("""
-            public int M(Kind k) => k switch { Kind.A => 1, {|UGG3001:_ => 0|} };
+            public int M(Kind k) => k switch { Kind.A => 1, {|UGG3103:_ => 0|} };
             """);
 
         [Fact]
         public Task SwitchExpressionWithAFallbackUnknownMemberIsAReplaceAsync() => VerifyWithTypesAsync("""
-            public Kind M(int i) => i switch { 1 => Kind.A, {|UGG3001:_ => Kind.Unknown|} };
+            public Kind M(int i) => i switch { 1 => Kind.A, {|UGG3103:_ => Kind.Unknown|} };
             """);
 
         [Fact]
         public Task SwitchExpressionWithANullFallbackIsAGuardAsync() => VerifyWithTypesAsync("""
-            public string? M(int i) => i switch { 1 => "a", {|UGG3001:_ => null|} };
+            public string? M(int i) => i switch { 1 => "a", {|UGG3102:_ => null|} };
             """);
 
         [Fact]
@@ -243,12 +243,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Fact]
         public Task SwitchExpressionDefaultWithAnUnrelatedCallIsAPlaceholderAsync() => VerifyWithTypesAsync("""
             private static string Fallback() => "x";
-            public string M(int i) => i switch { 1 => "a", {|UGG3001:_ => Fallback()|} };
+            public string M(int i) => i switch { 1 => "a", {|UGG3103:_ => Fallback()|} };
             """);
 
         [Fact]
         public Task SwitchExpressionDefaultWithAnUnrelatedNewIsAPlaceholderAsync() => VerifyWithTypesAsync("""
-            public string M(int i) => i switch { 1 => "a", {|UGG3001:_ => new string('x', 3)|} };
+            public string M(int i) => i switch { 1 => "a", {|UGG3103:_ => new string('x', 3)|} };
             """);
 
         [Fact]
@@ -264,7 +264,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 switch (i)
                 {
                     case 1: return "a";
-                    {|UGG3001:default:|} return Fallback();
+                    {|UGG3103:default:|} return Fallback();
                 }
             }
             """);
@@ -324,7 +324,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             private object? _x;
             public object M()
             {
-                {|UGG3001:if (_x == null)|} { Use(); _x = new object(); }
+                {|UGG3103:if (_x == null)|} { Use(); _x = new object(); }
                 return _x;
             }
             """);
@@ -335,7 +335,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             private object? _y;
             public object M()
             {
-                {|UGG3001:if (_x == null)|} _y = new object();
+                {|UGG3103:if (_x == null)|} _y = new object();
                 return _y!;
             }
             """.Replace("_y!", "_y ?? new object()", System.StringComparison.Ordinal));
@@ -345,7 +345,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             private object? _x;
             public object M()
             {
-                {|UGG3001:if (_x == null)|} { _x = new object(); Use(); }
+                {|UGG3103:if (_x == null)|} { _x = new object(); Use(); }
                 return _x;
             }
             """);
@@ -354,7 +354,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task RangeTestWithASubstituteIsStillAReplaceAsync() => VerifyWithTypesAsync("""
             public int M(int x)
             {
-                {|UGG3001:if (x < 0)|} x = 0;
+                {|UGG3103:if (x < 0)|} x = 0;
                 return x;
             }
             """);
@@ -384,7 +384,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task ReplaceAfterLoggingIsAGuardAsync() => VerifyWithTypesAsync("""
             public int M(object? value)
             {
-                {|UGG3001:if ({|UGG4002:value is not int n|})|} { Use(); n = 0; }
+                {|UGG3103:if ({|UGG4002:value is not int n|})|} { Use(); n = 0; }
                 return n;
             }
             """);
@@ -394,7 +394,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             public int M(int[] a, int i, ref int count)
             {
                 int x = a[i];
-                {|UGG3001:if (x < 0)|} { count++; x = 0; }
+                {|UGG3103:if (x < 0)|} { count++; x = 0; }
                 return x;
             }
             """);

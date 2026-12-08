@@ -12,7 +12,7 @@ namespace UnnecessaryGuardGuard.Limits
     /// <param name="Position">Where the literal is: <c>Take</c>, <c>timeout</c>, <c>clamp</c> and the like.</param>
     /// <param name="PendingFields">The <c>static readonly</c> fields the literal depends on.</param>
     /// <param name="NarrowedFrom">For the bound of a guard (B5), the properties the guarded value is read from.</param>
-    /// <param name="GuardLocation">For the bound of a guard (B5), the guard's UGG3001 location, which the limits error replaces.</param>
+    /// <param name="GuardLocation">For the bound of a guard (B5), the guard's UGG3101-UGG3106 location, which the limits error replaces.</param>
     /// <param name="WrittenProperty">For a literal assigned to a property, that property.</param>
     internal sealed record LiteralBoundSite(
         Location At,

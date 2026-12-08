@@ -17,8 +17,16 @@ namespace UnnecessaryGuardGuard.Tests.Harness
 
         public NullableContextOptions Nullable { get; init; } = NullableContextOptions.Enable;
 
-        /// <summary>Contents of UnnecessaryGuardGuard.Baseline.txt, or null for no baseline file.</summary>
-        public string? Baseline { get; init; }
+        /// <summary>When true, the build sets <c>UnnecessaryGuardGuardNarrowingLocked</c> (spec 5, locked mode).</summary>
+        public bool NarrowingLocked { get; init; }
+
+        /// <summary>The build's <c>TreatWarningsAsErrors</c>.</summary>
+        public bool TreatWarningsAsErrors { get; init; }
+
+        /// <summary>The build's <c>WarningsAsErrors</c> and <c>WarningsNotAsErrors</c>, as MSBuild passes them (semicolon-separated).</summary>
+        public string WarningsAsErrors { get; init; } = string.Empty;
+
+        public string WarningsNotAsErrors { get; init; } = string.Empty;
 
         /// <summary>Assembly names passed as this build's project references.</summary>
         public IReadOnlyList<string> ProjectReferences { get; init; } = new List<string>();

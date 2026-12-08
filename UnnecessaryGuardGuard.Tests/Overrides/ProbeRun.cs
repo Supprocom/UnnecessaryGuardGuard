@@ -13,11 +13,11 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
     /// <summary>Small helpers to run a <see cref="ProbeAnalyzer"/> over test sources.</summary>
     internal static class ProbeRun
     {
-        public static Task VerifyAsync(string markup, ProbeAnalyzer analyzer, string? baseline = null) =>
-            AnalyzerHarness.VerifyAsync(markup, new HarnessOptions { Baseline = baseline }, analyzer);
+        public static Task VerifyAsync(string markup, ProbeAnalyzer analyzer) =>
+            AnalyzerHarness.VerifyAsync(markup, HarnessOptions.Default, analyzer);
 
-        public static Task<ImmutableArray<Diagnostic>> RunAsync(string source, ProbeAnalyzer analyzer, string? baseline = null) =>
-            AnalyzerHarness.RunAsync(new HarnessOptions { Baseline = baseline }, analyzer, source);
+        public static Task<ImmutableArray<Diagnostic>> RunAsync(string source, ProbeAnalyzer analyzer) =>
+            AnalyzerHarness.RunAsync(HarnessOptions.Default, analyzer, source);
 
         /// <summary>The IDs reported, without the summary, in report order.</summary>
         public static IReadOnlyList<string> Ids(IEnumerable<Diagnostic> diagnostics) =>

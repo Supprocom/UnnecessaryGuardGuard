@@ -104,11 +104,11 @@ namespace UnnecessaryGuardGuard.Tests.Cost
         {
             const string Sarif = """
                 {"runs":[{"results":[
-                  {"ruleId":"UGG3001","message":{"text":"a guard"}},
-                  {"ruleId":"UGG0001","message":{"text":"UnnecessaryGuardGuard: baseline 1 guard, 0 drops; overrides none; boundaries 0; generator files not analyzed 0; dial hits: class-1 steps 2, cross-method 7."}}]}]}
+                  {"ruleId":"UGG3101","message":{"text":"a guard"}},
+                  {"ruleId":"UGG0001","message":{"text":"UnnecessaryGuardGuard: narrowings: loud 1, silent 0; overrides none; boundaries 0; generator files not analyzed 0; dial hits: class-1 steps 2, cross-method 7."}}]}]}
                 """;
             const string Quiet = """
-                {"runs":[{"results":[{"ruleId":"UGG0001","message":{"text":"UnnecessaryGuardGuard: baseline 1 guard, 0 drops; overrides none; boundaries 0; generator files not analyzed 0."}}]}]}
+                {"runs":[{"results":[{"ruleId":"UGG0001","message":{"text":"UnnecessaryGuardGuard: narrowings: loud 1, silent 0; overrides none; boundaries 0; generator files not analyzed 0."}}]}]}
                 """;
 
             Assert.Equal("dial hits: class-1 steps 2, cross-method 7", SarifReader.DialHits(Sarif));

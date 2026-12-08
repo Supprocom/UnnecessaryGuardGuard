@@ -3,7 +3,7 @@ namespace UnnecessaryGuardGuard.Analysis
     /// <summary>
     /// The work limits of the analyzer (spec 14). They are constants of a release, not settings: a setting would let a project
     /// lower them to zero and switch Class 1 off. A limit that is reached never makes an error and is never silent: the guard is
-    /// then unproven and needs its UGG3001 override, and the hit is counted (<see cref="DialHits"/>) and printed in the UGG0001
+    /// then unproven and needs its narrowing override, and the hit is counted (<see cref="DialHits"/>) and printed in the UGG0001
     /// summary and in <c>ugg report</c>.
     /// </summary>
     internal static class Budgets
@@ -17,9 +17,15 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>Steps one question to the cross-method facts may use (see <c>CompilationFacts</c>).</summary>
         public const int CrossMethodSteps = 20000;
 
+        /// <summary>The steps the solver of one method may take for each basic block of it (default 64).</summary>
+        public const int StepsPerBlock = 64;
+
+        /// <summary>The fewest steps the solver of one method may take, however small the method (default 1000).</summary>
+        public const int MinimumSteps = 1000;
+
         /// <summary>
-        /// How deep the engine's refinement of a fact may nest before it stops refining (a backstop against runaway recursion).
-        /// Not used yet: the engine owner wires it in with its own hit count (<see cref="DialHits.AddRefinementDepth"/>).
+        /// How deep conditions may be assumed inside one another in one engine before the innermost one narrows nothing (a
+        /// backstop against runaway recursion; narrowing nothing is sound).
         /// </summary>
         public const int RefinementDepth = 64;
 

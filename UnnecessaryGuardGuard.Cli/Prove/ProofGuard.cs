@@ -5,7 +5,7 @@ using UnnecessaryGuardGuard.Overrides;
 
 namespace UnnecessaryGuardGuard.Cli.Prove
 {
-    /// <summary>A guard whose UGG3001 override has a <c>Proof:</c> line.</summary>
+    /// <summary>A guard whose narrowing override has a <c>Proof:</c> line.</summary>
     /// <param name="Tree">The guard's syntax tree.</param>
     /// <param name="Site">The guard as the analyzer's finder sees it.</param>
     /// <param name="Block">The override block above it.</param>

@@ -54,9 +54,9 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                 false,
                 (statement, id) => ImmutableDictionary<string, string?>.Empty
                     .Add(DiagnosticProperties.RequiredLines, requiredLinesById[id])
-                    .Add(DiagnosticProperties.BaselineMember, "C.M")
-                    .Add(DiagnosticProperties.BaselineKind, string.Equals(id, DiagnosticIds.DropWithoutOverride, StringComparison.Ordinal) ? "drop" : "refuse")
-                    .Add(DiagnosticProperties.BaselineConditionHash, StableHash.OfCondition(statement.Condition.ToString())));
+                    .Add(DiagnosticProperties.SiteMember, "C.M")
+                    .Add(DiagnosticProperties.SiteKind, string.Equals(id, DiagnosticIds.DropWithoutOverride, StringComparison.Ordinal) ? "drop" : "refuse")
+                    .Add(DiagnosticProperties.SiteConditionHash, StableHash.OfCondition(statement.Condition.ToString())));
 
         /// <summary>Reports <paramref name="id"/> at every <c>#nullable</c> directive.</summary>
         public static ProbeAnalyzer OnNullableDirectives(string id) => new(new[] { id }, true, null);

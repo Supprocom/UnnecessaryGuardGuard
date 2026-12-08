@@ -34,25 +34,24 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         /// <summary>The full source for a set of members of class <c>C</c>.</summary>
         public static string Wrap(string members) => Header + "public class C\n{\n" + members + "\n}\n" + Footer;
 
-        /// <summary>Checks the diagnostics of the members; marks are <c>{|UGG3001:text|}</c>.</summary>
+        /// <summary>Checks the diagnostics of the members; marks are <c>{|UGG3101-UGG3106:text|}</c>.</summary>
         public static Task VerifyAsync(string members, HarnessOptions? options = null) =>
             AnalyzerHarness.VerifyAsync(Wrap(members), options);
 
-        /// <summary>All UGG3001 and UGG3002 diagnostics of the members, in source order.</summary>
+        /// <summary>All narrowing diagnostics (UGG3101-UGG3106 and UGG3002) of the members, in source order.</summary>
         public static async Task<ImmutableArray<Diagnostic>> GuardDiagnosticsAsync(string members, HarnessOptions? options = null)
         {
             var all = await AnalyzerHarness.RunAsync(options ?? HarnessOptions.Default, null, Wrap(members)).ConfigureAwait(false);
             return all
-                .Where(d => string.Equals(d.Id, DiagnosticIds.GuardWithoutOverride, StringComparison.Ordinal)
-                    || string.Equals(d.Id, DiagnosticIds.DropWithoutOverride, StringComparison.Ordinal))
+                .Where(d => DiagnosticIds.IsNarrowing(d.Id))
                 .ToImmutableArray();
         }
 
-        /// <summary>The baseline kinds of all guard and drop diagnostics, in source order.</summary>
+        /// <summary>The site kinds of all guard and drop diagnostics, in source order.</summary>
         public static async Task<IReadOnlyList<string>> KindsAsync(string members, HarnessOptions? options = null)
         {
             var diagnostics = await GuardDiagnosticsAsync(members, options).ConfigureAwait(false);
-            return diagnostics.Select(d => d.Properties[DiagnosticProperties.BaselineKind] ?? string.Empty).ToList();
+            return diagnostics.Select(d => d.Properties[DiagnosticProperties.SiteKind] ?? string.Empty).ToList();
         }
     }
 }

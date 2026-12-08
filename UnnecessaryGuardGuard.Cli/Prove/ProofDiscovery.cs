@@ -9,7 +9,7 @@ using UnnecessaryGuardGuard.Overrides;
 
 namespace UnnecessaryGuardGuard.Cli.Prove
 {
-    /// <summary>Finds the guards whose UGG3001 override carries a <c>Proof:</c> line (spec 10.3).</summary>
+    /// <summary>Finds the guards whose narrowing override carries a <c>Proof:</c> line (spec 10.3).</summary>
     internal static class ProofDiscovery
     {
         public static ImmutableArray<ProofGuard> Find(Compilation compilation)
@@ -20,7 +20,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 var blocks = new Dictionary<TargetKey, OverrideBlock>();
                 foreach (var block in OverrideParser.Parse(tree))
                 {
-                    if (block.Target is { } target && block.Names(DiagnosticIds.GuardWithoutOverride) && ProofNames.HasProofLine(block.Lines) && !blocks.ContainsKey(target))
+                    if (block.Target is { } target && block.Ids.Any(DiagnosticIds.IsGuardNarrowing) && ProofNames.HasProofLine(block.Lines) && !blocks.ContainsKey(target))
                     {
                         blocks.Add(target, block);
                     }

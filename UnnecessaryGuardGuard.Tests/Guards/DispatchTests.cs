@@ -69,7 +69,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task TypeSwitchWithoutADefaultOverAnOpenHierarchyIsASkipAsync() => VerifyWithTypesAsync("""
             public void M(Animal a)
             {
-                {|UGG3001:switch (a)|}
+                {|UGG3105:switch (a)|}
                 {
                     case Dog d: Use(); break;
                     case Cat c: Use(); break;
@@ -79,7 +79,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Fact]
         public Task TypeSwitchExpressionWithAFallbackArmIsAReplaceAsync() => VerifyWithTypesAsync("""
-            public int M(Animal a) => a switch { Dog d => 1, Cat c => 2, {|UGG3001:_ => 3|} };
+            public int M(Animal a) => a switch { Dog d => 1, Cat c => 2, {|UGG3103:_ => 3|} };
             """);
 
         // Flagged: ending early, or refusing.
@@ -88,7 +88,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task IsNotTThenReturnIsASkipGuardAsync() => VerifyWithTypesAsync("""
             public void M(Animal a)
             {
-                {|UGG3001:if (a is not Dog)|} return;
+                {|UGG3105:if (a is not Dog)|} return;
                 Use();
             }
             """);
@@ -100,7 +100,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 foreach (var a in animals)
                 {
                     var d = a as Dog;
-                    {|UGG3001:if (d == null)|} continue;
+                    {|UGG3105:if (d == null)|} continue;
                     Use();
                 }
             }
@@ -114,7 +114,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 {
                     case Dog d: Use(); break;
                     case Cat c: Use(); break;
-                    {|UGG3001:default:|} break;
+                    {|UGG3105:default:|} break;
                 }
             }
             """);
@@ -126,14 +126,14 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 switch (a)
                 {
                     case Dog d: Use(); break;
-                    {|UGG3001:default:|} return;
+                    {|UGG3105:default:|} return;
                 }
             }
             """);
 
         [Fact]
         public Task TypeSwitchExpressionWithAThrowingDefaultIsAGuardAsync() => VerifyWithTypesAsync("""
-            public int M(Animal a) => a switch { Dog d => 1, Cat c => 2, {|UGG3001:_ => throw new InvalidOperationException()|} };
+            public int M(Animal a) => a switch { Dog d => 1, Cat c => 2, {|UGG3101:_ => throw new InvalidOperationException()|} };
             """);
 
         [Fact]
@@ -141,7 +141,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             public void M(Animal a)
             {
                 if (a is Dog) Use();
-                else {|UGG3001:if (a is Cat)|} Use();
+                else {|UGG3105:if (a is Cat)|} Use();
                 else return;
             }
             """);
@@ -150,7 +150,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task ChainEndingInAnEmptyElseIsASkipGuardAsync() => VerifyWithTypesAsync("""
             public void M(Animal a)
             {
-                {|UGG3001:if (a is Dog d)|} { Use(); }
+                {|UGG3105:if (a is Dog d)|} { Use(); }
                 else { }
             }
             """);
@@ -159,7 +159,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task TypeTestWhoseFailureThrowsIsARefusalAsync() => VerifyWithTypesAsync("""
             public void M(Animal a)
             {
-                {|UGG3001:if (a is not Dog)|} throw new InvalidOperationException();
+                {|UGG3101:if (a is not Dog)|} throw new InvalidOperationException();
                 Use();
             }
             """);
@@ -168,7 +168,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task TypeTestThatReturnsFalseIsARejectAsync() => VerifyWithTypesAsync("""
             public bool TryM(Animal a)
             {
-                {|UGG3001:if (a is not Dog)|} return false;
+                {|UGG3102:if (a is not Dog)|} return false;
                 return true;
             }
             """);
@@ -179,7 +179,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task CarrierTypeTestStaysUnderClassFourAsync() => VerifyWithTypesAsync("""
             public void M(object? o)
             {
-                {|UGG3001:if ({|UGG4002:o is not string|})|} return;
+                {|UGG3105:if ({|UGG4002:o is not string|})|} return;
             }
             """);
 
@@ -187,7 +187,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task IsNullStaysANullTestAsync() => VerifyWithTypesAsync("""
             public void M(Animal? a)
             {
-                {|UGG3001:if (a is null)|} return;
+                {|UGG3105:if (a is null)|} return;
             }
             """);
 
@@ -195,7 +195,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task IsNotNullStaysANullTestAsync() => VerifyWithTypesAsync("""
             public void M(Animal? a)
             {
-                {|UGG3001:if (a is not null)|} return;
+                {|UGG3105:if (a is not null)|} return;
             }
             """);
 
@@ -203,7 +203,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task IsEmptyPropertyPatternStaysANullTestAsync() => VerifyWithTypesAsync("""
             public void M(Animal? a)
             {
-                {|UGG3001:if (a is not { })|} return;
+                {|UGG3105:if (a is not { })|} return;
             }
             """);
 
@@ -211,7 +211,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task LengthPartOfAPropertyPatternStaysAValidityTestAsync() => VerifyWithTypesAsync("""
             public void M(string s)
             {
-                {|UGG3001:if (s is not string { Length: > 0 })|} return;
+                {|UGG3105:if (s is not string { Length: > 0 })|} return;
             }
             """);
 
@@ -219,7 +219,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task StaticallyKnownTypeTestIsReportedByClassOneAsync() => VerifyWithTypesAsync("""
             public void M(string s)
             {
-                {|UGG3001:if ({|UGG1001:s is not string|})|} return;
+                {|UGG3105:if ({|UGG1001:s is not string|})|} return;
                 Use();
             }
             """);
@@ -228,7 +228,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task SealedUnrelatedTypeTestIsReportedByClassOneAsync() => VerifyWithTypesAsync("""
             public void M(Leaf leaf)
             {
-                {|UGG3001:if ({|UGG1001:leaf is Stone|})|} return;
+                {|UGG3105:if ({|UGG1001:leaf is Stone|})|} return;
                 Use();
             }
             """);

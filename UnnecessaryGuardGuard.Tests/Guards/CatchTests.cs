@@ -10,12 +10,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task CatchThatCompletesNormallyIsASwallowAsync() => VerifyAsync("""
             public void A()
             {
-                try { Use(); } {|UGG3001:catch (InvalidOperationException ex)|} { Use(); }
+                try { Use(); } {|UGG3106:catch (InvalidOperationException ex)|} { Use(); }
             }
 
             public void B()
             {
-                try { Use(); } {|UGG3001:catch|} { }
+                try { Use(); } {|UGG3106:catch|} { }
             }
             """);
 
@@ -23,12 +23,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task CatchThatReturnsIsAGuardAsync() => VerifyAsync("""
             public bool A()
             {
-                try { Use(); return true; } {|UGG3001:catch (InvalidOperationException)|} { return false; }
+                try { Use(); return true; } {|UGG3102:catch (InvalidOperationException)|} { return false; }
             }
 
             public int B()
             {
-                try { Use(); return 1; } {|UGG3001:catch|} { return 0; }
+                try { Use(); return 1; } {|UGG3103:catch|} { return 0; }
             }
             """);
 
@@ -49,7 +49,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task CatchWithAFilterIsReportedAtTheDeclarationAsync() => VerifyAsync("""
             public void A(bool flag)
             {
-                try { Use(); } {|UGG3001:catch (InvalidOperationException)|} when (flag) { }
+                try { Use(); } {|UGG3106:catch (InvalidOperationException)|} when (flag) { }
             }
             """);
 
@@ -59,7 +59,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             {
                 foreach (var i in list)
                 {
-                    try { Use(); } {|UGG3001:catch (InvalidOperationException)|} { continue; }
+                    try { Use(); } {|UGG3105:catch (InvalidOperationException)|} { continue; }
                 }
             }
             """);

@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
 {
@@ -16,8 +18,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     {
         private const int WidenAfterVisits = 3;
         private const int WidenEverywhereAfterVisits = 40;
-        private const int StepsPerBlock = 64;
-        private const int MinimumSteps = 1000;
 
         private readonly ControlFlowGraph _graph;
         private readonly FactContext _context;
@@ -96,6 +96,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             var context = new FactContext(method, isPackable, symbolFacts, UntrackedScanner.Scan(root));
+            RegisterThisCaptures(graph, context);
             var facts = new MethodFacts(graph, context);
             facts.IndexOperations();
             facts.Solve();
@@ -180,6 +181,45 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return state;
+        }
+
+        private static void RegisterThisCaptures(ControlFlowGraph graph, FactContext context)
+        {
+            var captured = new Dictionary<CaptureId, IOperation>();
+            var written = new HashSet<CaptureId>();
+            foreach (BasicBlock block in graph.Blocks)
+            {
+                IEnumerable<IOperation> roots = block.BranchValue is { } branch ? block.Operations.Add(branch) : block.Operations;
+                foreach (IOperation node in roots.SelectMany(root => root.DescendantsAndSelf()))
+                {
+                    switch (node)
+                    {
+                        case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } capture:
+                            context.RegisterThisCapture(capture.Id);
+                            captured[capture.Id] = capture.Value;
+                            break;
+                        case IFlowCaptureOperation other:
+                            captured[other.Id] = other.Value;
+                            break;
+                        case IAssignmentOperation { Target: IFlowCaptureReferenceOperation target }:
+                            written.Add(target.Id);
+                            break;
+                        case IIncrementOrDecrementOperation { Target: IFlowCaptureReferenceOperation incremented }:
+                            written.Add(incremented.Id);
+                            break;
+                        default:
+                            break;
+                    }
+                }
+            }
+
+            foreach (CaptureId id in written)
+            {
+                if (captured.TryGetValue(id, out IOperation? location))
+                {
+                    context.RegisterLocationCapture(id, location);
+                }
+            }
         }
 
         private static ControlFlowGraph? CreateGraph(IOperation root)
@@ -356,8 +396,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _pending.Add(0);
             SeedHandlers(_graph.Root, entry);
             // UGG override: UGG7001
-            // Why: a fixed step budget of the solver: a fixed format of the analysis, not a user limit.
-            int steps = Math.Max(MinimumSteps, _graph.Blocks.Length * StepsPerBlock);
+            // Why: release constant (spec 14): a setting would let a project lower it and switch the proof off
+            int steps = Math.Max(Budgets.MinimumSteps, _graph.Blocks.Length * Budgets.StepsPerBlock);
             while (_pending.Count > 0)
             {
                 if (--steps < 0)

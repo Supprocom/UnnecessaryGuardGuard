@@ -92,6 +92,12 @@ namespace UnnecessaryGuardGuard.Limits
         {
             foreach (var site in _store.LiteralBounds.Where(site => Resolved(site.PendingFields)).OrderBy(site => Order(site.At)))
             {
+                if (site.GuardLocation is { } clamp && _state.IsClassOneGuard(clamp))
+                {
+                    // Class 1 already reported this guard as useless: one cause, one error.
+                    continue;
+                }
+
                 if (site.WrittenProperty is { } written && _limitProperties.Contains(written))
                 {
                     Emit(

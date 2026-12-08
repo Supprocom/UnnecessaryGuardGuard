@@ -291,7 +291,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
 
                     public {|UGG5003:CatchLeavesUnset|}()
                     {
-                        // UGG override: UGG3001
+                        // UGG override: UGG3106
                         // Guard: swallows a failed load so the constructor still finishes.
                         // From: the loader, which may throw for a missing resource.
                         // Not fixed there: the loader belongs to another component.
@@ -321,7 +321,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
 
                     public CatchAssigns()
                     {
-                        // UGG override: UGG3001
+                        // UGG override: UGG3106
                         // Guard: swallows a failed load so the constructor still finishes.
                         // From: the loader, which may throw for a missing resource.
                         // Not fixed there: the loader belongs to another component.

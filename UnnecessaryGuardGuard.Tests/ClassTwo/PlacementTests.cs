@@ -10,7 +10,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
     public sealed class PlacementTests
     {
         private const string Override = """
-            // UGG override: UGG2002, UGG3001
+            // UGG override: UGG2002, UGG3101
             // Why: each branch keeps its own check.
             // Guard: the caller may pass a negative value.
             // From: callers outside the library.
@@ -26,12 +26,12 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 if (c)
                 {
-                    {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                    {|UGG2002:{|UGG3101:if (x < 0)|}|} throw new InvalidOperationException();
                     Use();
                 }
                 else
                 {
-                    {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                    {|UGG2002:{|UGG3101:if (x < 0)|}|} throw new InvalidOperationException();
                     Use();
                 }
             }
@@ -66,7 +66,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 if (c)
                 {
-                    {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                    {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
                     Use();
                 }
                 else
@@ -82,11 +82,11 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 if (c)
                 {
-                    {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                    {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
                 }
                 else
                 {
-                    {|UGG3001:if (x < 1)|} throw new InvalidOperationException();
+                    {|UGG3101:if (x < 1)|} throw new InvalidOperationException();
                 }
             }
             """);
@@ -97,11 +97,11 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 if (c)
                 {
-                    {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                    {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
                 }
                 else
                 {
-                    {|UGG3001:if (y < 0)|} throw new InvalidOperationException();
+                    {|UGG3101:if (y < 0)|} throw new InvalidOperationException();
                 }
             }
             """);
@@ -112,12 +112,12 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 if (c)
                 {
-                    {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                    {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
                 }
 
                 if (d)
                 {
-                    {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                    {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
                 }
             }
             """);
@@ -129,11 +129,11 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 if (c)
                 {
                     if (early) return;
-                    {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                    {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
                 }
                 else
                 {
-                    {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                    {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
                 }
             }
             """);
@@ -144,12 +144,12 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 if (c)
                 {
-                    {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                    {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
                 }
                 else
                 {
                     x = Math.Abs(x) - 5;
-                    {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                    {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
                 }
             }
             """);
@@ -161,10 +161,10 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 switch (k)
                 {
                     case 0:
-                        {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                        {|UGG2002:{|UGG3101:if (x < 0)|}|} throw new InvalidOperationException();
                         break;
                     default:
-                        {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                        {|UGG2002:{|UGG3101:if (x < 0)|}|} throw new InvalidOperationException();
                         break;
                 }
             }
@@ -193,7 +193,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 if (c)
                 {
-                    // UGG override: UGG3001
+                    // UGG override: UGG3101
                     // Guard: the caller may pass a negative value.
                     // From: callers outside the library.
                     // Not fixed there: the callers are not ours.
@@ -202,7 +202,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 }
                 else
                 {
-                    {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                    {|UGG2002:{|UGG3101:if (x < 0)|}|} throw new InvalidOperationException();
                 }
             }
             """);
@@ -212,19 +212,19 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         private const string ThreeCallees = """
             static void F1(int x)
             {
-                {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                {|UGG2002:{|UGG3101:if (x < 0)|}|} throw new InvalidOperationException();
                 Use();
             }
 
             static void F2(int x)
             {
-                {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                {|UGG2002:{|UGG3101:if (x < 0)|}|} throw new InvalidOperationException();
                 Use();
             }
 
             static void F3(int x)
             {
-                {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                {|UGG2002:{|UGG3101:if (x < 0)|}|} throw new InvalidOperationException();
                 Use();
             }
             """;
@@ -250,19 +250,19 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         public Task CallerThatSkipsTheCalleesOnOnePathIsNotFlaggedAsync() => VerifyAsync("""
             static void F1(int x)
             {
-                {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
                 Use();
             }
 
             static void F2(int x)
             {
-                {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
                 Use();
             }
 
             static void F3(int x)
             {
-                {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
                 Use();
             }
 
@@ -281,13 +281,13 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         public Task DifferentArgumentsAreNotTheSameValueAsync() => VerifyAsync("""
             static void F1(int x)
             {
-                {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
                 Use();
             }
 
             static void F2(int x)
             {
-                {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
                 Use();
             }
 
@@ -302,13 +302,13 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         public Task CalleesWithDifferentConditionsAreNotTheSameGuardAsync() => VerifyAsync("""
             static void F1(int x)
             {
-                {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
                 Use();
             }
 
             static void F2(int x)
             {
-                {|UGG3001:if (x < 5)|} throw new InvalidOperationException();
+                {|UGG3101:if (x < 5)|} throw new InvalidOperationException();
                 Use();
             }
 
@@ -324,13 +324,13 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             """
             public static void F1(int x)
             {
-                {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
                 Use();
             }
 
             public static void F2(int x)
             {
-                {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
                 Use();
             }
 
@@ -346,13 +346,13 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         public Task PublicCalleesOfAnOrdinaryProjectAreFlaggedAsync() => VerifyAsync("""
             public static void F1(int x)
             {
-                {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                {|UGG2002:{|UGG3101:if (x < 0)|}|} throw new InvalidOperationException();
                 Use();
             }
 
             public static void F2(int x)
             {
-                {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                {|UGG2002:{|UGG3101:if (x < 0)|}|} throw new InvalidOperationException();
                 Use();
             }
 
@@ -407,13 +407,13 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         public Task ACalleeWithAnotherNonQualifyingCallerIsNotFlaggedAsync() => VerifyAsync("""
             static void F1(int x)
             {
-                {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
                 Use();
             }
 
             static void F2(int x)
             {
-                {|UGG3001:if (x < 0)|} throw new InvalidOperationException();
+                {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
                 Use();
             }
 
@@ -433,13 +433,13 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         public Task EveryCallerQualifyingFlagsTheCalleesAndNamesAllCallersAsync() => VerifyAsync("""
             static void F1(int x)
             {
-                {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                {|UGG2002:{|UGG3101:if (x < 0)|}|} throw new InvalidOperationException();
                 Use();
             }
 
             static void F2(int x)
             {
-                {|UGG2002:{|UGG3001:if (x < 0)|}|} throw new InvalidOperationException();
+                {|UGG2002:{|UGG3101:if (x < 0)|}|} throw new InvalidOperationException();
                 Use();
             }
 
@@ -476,12 +476,12 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public int A(Widget w, int lo, int hi)
             {
-                return {|UGG2003:{|UGG3001:Math.Clamp(w.Limit, lo, hi)|}|};
+                return {|UGG2003:{|UGG3104:Math.Clamp(w.Limit, lo, hi)|}|};
             }
 
             public void B(Widget w)
             {
-                {|UGG2003:{|UGG3001:if (w.Limit > 100)|}|} throw new InvalidOperationException();
+                {|UGG2003:{|UGG3101:if (w.Limit > 100)|}|} throw new InvalidOperationException();
             }
             """);
 
@@ -513,7 +513,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void B(Widget w)
             {
-                {|UGG3001:if (w.Limit > 100)|} throw new InvalidOperationException();
+                {|UGG3101:if (w.Limit > 100)|} throw new InvalidOperationException();
             }
             """);
 
@@ -541,7 +541,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void B(Box b)
             {
-                {|UGG3001:if (b.Size > 100)|} throw new InvalidOperationException();
+                {|UGG3101:if (b.Size > 100)|} throw new InvalidOperationException();
             }
             """);
 
@@ -557,7 +557,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void B(Pair p)
             {
-                {|UGG3001:if (p.Limit > 100)|} throw new InvalidOperationException();
+                {|UGG3101:if (p.Limit > 100)|} throw new InvalidOperationException();
             }
             """);
 
@@ -575,7 +575,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void B(Cfg c)
             {
-                {|UGG3001:if (c.Limit > 100)|} throw new InvalidOperationException();
+                {|UGG3101:if (c.Limit > 100)|} throw new InvalidOperationException();
             }
             """);
 
@@ -591,7 +591,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void B(Cfg c)
             {
-                {|UGG2003:{|UGG3001:if (c.Limit > 100)|}|} throw new InvalidOperationException();
+                {|UGG2003:{|UGG3101:if (c.Limit > 100)|}|} throw new InvalidOperationException();
             }
             """);
 
@@ -601,7 +601,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void B(Widget w)
             {
-                // UGG override: UGG2003, UGG3001
+                // UGG override: UGG2003, UGG3101
                 // Why: the bound is checked here because Make is generated.
                 // Guard: a widget may be too large.
                 // From: Make.
@@ -627,7 +627,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void B(Settings s, int max)
             {
-                {|UGG2003:{|UGG3001:if (s.Limit > max)|}|} throw new InvalidOperationException();
+                {|UGG2003:{|UGG3101:if (s.Limit > max)|}|} throw new InvalidOperationException();
             }
             """);
 
@@ -642,7 +642,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void B(Settings s, int max)
             {
-                {|UGG3001:if (s.Limit > max)|} throw new InvalidOperationException();
+                {|UGG3101:if (s.Limit > max)|} throw new InvalidOperationException();
             }
             """);
 
@@ -662,7 +662,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void B(Gadget g, int max)
             {
-                {|UGG3001:if (g.Limit > max)|} throw new InvalidOperationException();
+                {|UGG3101:if (g.Limit > max)|} throw new InvalidOperationException();
             }
             """);
 
@@ -682,7 +682,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void B(Gadget g, int max)
             {
-                {|UGG3001:if (g.Limit > max)|} throw new InvalidOperationException();
+                {|UGG3101:if (g.Limit > max)|} throw new InvalidOperationException();
             }
             """);
     }

@@ -36,7 +36,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             [UnnecessaryGuardGuard.GuardBoundary]
             public int M(int i)
             {
-                {|UGG3001:if (i < 0)|} return 0;
+                {|UGG3103:if (i < 0)|} return 0;
                 return i;
             }
             """);
@@ -44,14 +44,14 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Fact]
         public Task ClampAndSkipInsideABoundaryStillNeedAnOverrideAsync() => VerifyAsync("""
             [UnnecessaryGuardGuard.GuardBoundary]
-            public int M(int i) => {|UGG3001:Math.Max(i, 0)|};
+            public int M(int i) => {|UGG3104:Math.Max(i, 0)|};
 
             [UnnecessaryGuardGuard.GuardBoundary]
             public void N(List<string?> list)
             {
                 foreach (var s in list)
                 {
-                    {|UGG3001:if (s == null)|} continue;
+                    {|UGG3105:if (s == null)|} continue;
                 }
             }
             """);
@@ -73,7 +73,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task RefuseOutsideABoundaryNeedsAnOverrideAsync() => VerifyAsync("""
             public void M(string? s)
             {
-                {|UGG3001:if (s == null)|} throw new InvalidOperationException();
+                {|UGG3101:if (s == null)|} throw new InvalidOperationException();
             }
             """);
 
@@ -106,7 +106,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             public void M(string? s)
             {
                 Use();
-                {|UGG3001:if (s == null)|} throw new ArgumentNullException(nameof(s));
+                {|UGG3101:if (s == null)|} throw new ArgumentNullException(nameof(s));
             }
             """,
             Packable);
@@ -118,7 +118,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             {
                 if (s == null) throw new ArgumentNullException(nameof(s));
                 Use();
-                {|UGG3001:if (t == null)|} throw new ArgumentNullException(nameof(t));
+                {|UGG3101:if (t == null)|} throw new ArgumentNullException(nameof(t));
             }
             """,
             Packable);
@@ -127,7 +127,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task SameRefusalInANonPackableProjectNeedsAnOverrideAsync() => VerifyAsync("""
             public void M(string? s)
             {
-                {|UGG3001:if (s == null)|} throw new ArgumentNullException(nameof(s));
+                {|UGG3101:if (s == null)|} throw new ArgumentNullException(nameof(s));
             }
             """);
 
@@ -136,7 +136,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             """
             public void M(string? s)
             {
-                {|UGG3001:if (s == null)|} throw new InvalidOperationException();
+                {|UGG3101:if (s == null)|} throw new InvalidOperationException();
             }
             """,
             Packable);
@@ -146,7 +146,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             """
             private void M(string? s)
             {
-                {|UGG3001:if (s == null)|} throw new ArgumentNullException(nameof(s));
+                {|UGG3101:if (s == null)|} throw new ArgumentNullException(nameof(s));
             }
             """,
             Packable);
@@ -158,7 +158,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             {
                 public void M(string? s)
                 {
-                    {|UGG3001:if (s == null)|} throw new ArgumentNullException(nameof(s));
+                    {|UGG3101:if (s == null)|} throw new ArgumentNullException(nameof(s));
                 }
             }
             """,
@@ -200,7 +200,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             {
                 if (flag)
                 {
-                    {|UGG3001:if (s == null)|} throw new ArgumentNullException(nameof(s));
+                    {|UGG3101:if (s == null)|} throw new ArgumentNullException(nameof(s));
                 }
             }
             """,
@@ -211,7 +211,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             """
             public bool M(string? s)
             {
-                {|UGG3001:if (s == null)|} return false;
+                {|UGG3102:if (s == null)|} return false;
                 return true;
             }
             """,
