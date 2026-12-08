@@ -50,6 +50,20 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         }
 
         [Fact]
+        public async Task WarningsAsErrorsAndLockedModeNeverRaiseListingSuggestionsToErrors()
+        {
+            var options = new HarnessOptions
+            {
+                TreatWarningsAsErrors = true,
+                NarrowingLocked = true,
+                GeneralDiagnosticOption = ReportDiagnostic.Error,
+            };
+            var diagnostics = await RunListingAsync(options).ConfigureAwait(true);
+            Assert.Equal(2, diagnostics.Length);
+            Assert.All(diagnostics, d => Assert.Equal(DiagnosticSeverity.Info, d.Severity));
+        }
+
+        [Fact]
         public void EveryListingDescriptorIsAConfigurableSuggestionThatIsEnabled()
         {
             Assert.All(ListingDescriptors.All, d =>
