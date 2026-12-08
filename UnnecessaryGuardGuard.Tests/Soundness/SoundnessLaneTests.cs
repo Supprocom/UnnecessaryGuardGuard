@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
@@ -16,7 +15,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
     /// program as written and with the reported part removed (for UGG1003, only for the named arms) are compiled in memory,
     /// loaded in collectible contexts and run on edge and random inputs. They must give identical output, or throw the
     /// same exception type. A difference is a defect of the proof. Run alone with <c>--filter-trait "Lane=Soundness"</c>;
-    /// the fast suite leaves it out with <c>--filter-not-trait</c>. The summary goes to <c>soundness-report.txt</c> beside the test assembly. The environment variables
+    /// the fast suite leaves it out with <c>--filter-not-trait</c>. The summary goes to the test's diagnostic messages. The environment variables
     /// <c>UGG_SOUNDNESS_PROGRAMS</c> and <c>UGG_SOUNDNESS_SEED</c> change the size and the seed.
     /// </summary>
     [Trait("Lane", "Soundness")]
@@ -63,7 +62,6 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 CultureInfo.InvariantCulture,
                 $"Soundness lane: {tally.Programs} programs, reports checked {string.Join(", ", tally.CheckedByCode.Select(pair => pair.Key + "=" + pair.Value))}, {tally.Executions} paired executions, {tally.Failures.Count} failures, {watch.Elapsed.TotalSeconds:F1} s.\nPrograms by shape: {string.Join(", ", tally.ProgramsByShape.Select(pair => pair.Key + "=" + pair.Value))}\nReports by shape: {string.Join(", ", tally.ReportsByShape.Select(pair => pair.Key + "=" + pair.Value))}");
             TestContext.Current.SendDiagnosticMessage(summary);
-            await File.WriteAllTextAsync(Path.Combine(AppContext.BaseDirectory, "soundness-report.txt"), summary, TestContext.Current.CancellationToken).ConfigureAwait(true);
             Assert.True(tally.Failures.Count == 0, summary + "\n\n" + string.Join("\n\n----\n\n", tally.Failures.Take(3)));
         }
 

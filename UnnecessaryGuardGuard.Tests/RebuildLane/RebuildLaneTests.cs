@@ -1,10 +1,9 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using UnnecessaryGuardGuard.Tests.Harness;
 using UnnecessaryGuardGuard.Tests.Targets;
 using Xunit;
 
@@ -20,20 +19,20 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
     [Trait("Slow", "true")]
     public sealed class RebuildLaneTests
     {
-        private const int TimedRebuilds = 5;
+        private const int TimedRebuilds = 6;
 
         [Fact]
         public async Task AnUnchangedRebuildSkipsCoreCompileEverywhereAndCostsNothingAsync()
         {
+            MsBuildRegistration.EnsureRegistered();
             var cancellation = TestContext.Current.CancellationToken;
-            var medians = new Dictionary<bool, double>();
-            foreach (var withUgg in new[] { false, true })
+            using var without = new RebuildSolution(withUgg: false);
+            using var with = new RebuildSolution(withUgg: true);
+            foreach (var solution in new[] { without, with })
             {
-                using var solution = new RebuildSolution(withUgg);
                 await solution.RestoreAsync(cancellation).ConfigureAwait(true);
                 await solution.BuildAsync(null, cancellation).ConfigureAwait(true);
-
-                if (withUgg)
+                if (solution.WithUgg)
                 {
                     // The targets file took effect: the analyzer's build inputs are in every project's generated editorconfig.
                     foreach (var project in RebuildSolution.ProjectNames)
@@ -48,29 +47,25 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 var outcome = CoreCompileLog.Read(log);
                 foreach (var project in RebuildSolution.ProjectNames)
                 {
-                    Assert.True(outcome.SkippedAsUpToDate(project), $"{project} (UGG: {withUgg}) did not skip CoreCompile: {outcome}\n{solution.Log}");
+                    Assert.True(outcome.SkippedAsUpToDate(project), $"{project} (UGG: {solution.WithUgg}) did not skip CoreCompile: {outcome}\n{solution.Log}");
                 }
-
-                var times = new List<double>();
-                for (var i = 0; i < TimedRebuilds; i++)
-                {
-                    var watch = Stopwatch.StartNew();
-                    await solution.BuildAsync(null, cancellation).ConfigureAwait(true);
-                    times.Add(watch.Elapsed.TotalSeconds);
-                }
-
-                medians[withUgg] = Median(times);
             }
 
-            // Judged by the median of five no-change builds of each solution: with UGG may not exceed without UGG by more
-            // than 25 percent plus one second (the noise of process start and the build's evaluation).
-            var without = medians[false];
-            var with = medians[true];
-            await File.WriteAllTextAsync(
-                Path.Combine(AppContext.BaseDirectory, "rebuild-report.txt"),
-                $"unchanged rebuild medians of {TimedRebuilds}: {with:F2}s with UGG, {without:F2}s without\n",
-                cancellation).ConfigureAwait(true);
-            Assert.True(with <= (without * 1.25) + 1.0, $"unchanged rebuild: {with:F2}s with UGG against {without:F2}s without");
+            // No-change builds of the two solutions in rotation (without, with, without, with, ...), compared pair by pair.
+            var pairs = new TimedPairs();
+            for (var i = 0; i < TimedRebuilds; i++)
+            {
+                var (withoutWall, withoutCpu) = await TimeBuildAsync(without, cancellation).ConfigureAwait(true);
+                var (withWall, withCpu) = await TimeBuildAsync(with, cancellation).ConfigureAwait(true);
+                pairs.Add(withoutWall, withWall, withoutCpu, withCpu);
+            }
+
+            // Judged pair by pair: with UGG may not exceed without UGG by more than 25 percent plus one second (the noise of
+            // process start and the build's evaluation); the median of the per-pair excess must be within that.
+            var report = pairs.Describe("without UGG", "with UGG");
+            TestContext.Current.SendDiagnosticMessage(report);
+            var excess = pairs.MedianOf((withoutWall, withWall) => withWall - ((withoutWall * 1.25) + 1.0));
+            Assert.True(excess <= 0, "unchanged rebuild: the median pair exceeds the bound by " + excess.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " s\n" + report);
         }
 
         [Fact]
@@ -115,10 +110,15 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             return CoreCompileLog.Read(log);
         }
 
-        private static double Median(IReadOnlyList<double> values)
+        // Wall time and the CPU time of the build process (the build runs in one process: -m:1, no build servers).
+        private static async Task<(double Wall, double? Cpu)> TimeBuildAsync(RebuildSolution solution, CancellationToken cancellation)
         {
-            var sorted = values.OrderBy(v => v).ToList();
-            return sorted[sorted.Count / 2];
+            var cpuBefore = TimedPairs.ChildCpuSeconds();
+            var watch = Stopwatch.StartNew();
+            await solution.BuildAsync(null, cancellation).ConfigureAwait(true);
+            var wall = watch.Elapsed.TotalSeconds;
+            var cpuAfter = TimedPairs.ChildCpuSeconds();
+            return (wall, cpuAfter - cpuBefore);
         }
     }
 }

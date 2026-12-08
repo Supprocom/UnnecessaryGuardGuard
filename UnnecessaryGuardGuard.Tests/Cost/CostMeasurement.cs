@@ -20,9 +20,11 @@ using UnnecessaryGuardGuard.Typing;
 
 namespace UnnecessaryGuardGuard.Tests.Cost
 {
-    /// <summary>Times the compiler alone and UggAnalyzer (whole and area by area) on one generated code base, in one process, after a warm-up.</summary>
+    /// <summary>Times the compiler alone and UggAnalyzer in rotated rounds, and each area once, on one generated code base, in one process, after a warm-up.</summary>
     internal sealed class CostMeasurement
     {
+        private const int Rounds = 5;
+
         private readonly ImmutableArray<SyntaxTree> _trees;
         private readonly ImmutableArray<MetadataReference> _references;
         private readonly CSharpCompilationOptions _options;
@@ -44,26 +46,41 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             Fresh().GetDiagnostics(cancellationToken);
             await TimeAnalyzerAsync(new UggAnalyzer(), cancellationToken).ConfigureAwait(false);
 
-            GC.Collect();
-            var compile = Stopwatch.StartNew();
-            var diagnostics = Fresh().GetDiagnostics(cancellationToken);
-            compile.Stop();
-            var errors = diagnostics.Count(d => d.Severity == DiagnosticSeverity.Error);
+            // Compile only (A) and the analyzer run (B, which compiles too) in rotation, compared pair by pair.
+            var pairs = new TimedPairs();
+            var errors = 0;
+            (TimeSpan Wall, TimeSpan Execution, int Findings, ImmutableArray<Diagnostic> List) whole = default;
+            for (var round = 0; round < Rounds; round++)
+            {
+                GC.Collect();
+                var cpuBefore = TimedPairs.OwnCpuSeconds();
+                var compile = Stopwatch.StartNew();
+                var diagnostics = Fresh().GetDiagnostics(cancellationToken);
+                compile.Stop();
+                var compileCpu = TimedPairs.OwnCpuSeconds() - cpuBefore;
+                errors = diagnostics.Count(d => d.Severity == DiagnosticSeverity.Error);
 
-            GC.Collect();
-            var whole = await TimeAnalyzerAsync(new UggAnalyzer(), cancellationToken).ConfigureAwait(false);
+                GC.Collect();
+                cpuBefore = TimedPairs.OwnCpuSeconds();
+                whole = await TimeAnalyzerAsync(new UggAnalyzer(), cancellationToken).ConfigureAwait(false);
+                var analyzerCpu = TimedPairs.OwnCpuSeconds() - cpuBefore;
+                pairs.Add(compile.Elapsed.TotalSeconds, whole.Wall.TotalSeconds, compileCpu, analyzerCpu);
+            }
 
+            var addedOverCompile = pairs.MedianOf((compileWall, analyzerWall) => (analyzerWall - compileWall) / compileWall);
             var report = new StringBuilder();
-            report.AppendLine(CultureInfo.InvariantCulture, $"compile only (GetDiagnostics, no analyzer): {Ms(compile.Elapsed)} ms, {errors} compiler errors");
-            report.AppendLine(CultureInfo.InvariantCulture, $"UggAnalyzer wall (GetAnalyzerDiagnosticsAsync): {Ms(whole.Wall)} ms = {Percent(whole.Wall, compile.Elapsed)} of compile");
-            report.AppendLine(CultureInfo.InvariantCulture, $"UggAnalyzer added wall time (analyzer wall minus compile only): {Ms(whole.Wall - compile.Elapsed)} ms = {(whole.Wall - compile.Elapsed).TotalMilliseconds / compile.Elapsed.TotalMilliseconds:F2}x compile");
-            report.AppendLine(CultureInfo.InvariantCulture, $"UggAnalyzer execution time (telemetry, summed over threads): {Ms(whole.Execution)} ms = {Percent(whole.Execution, compile.Elapsed)} of compile");
+            report.Append(pairs.Describe("compile only (GetDiagnostics, no analyzer)", "with UggAnalyzer (GetAnalyzerDiagnosticsAsync)"));
+            report.AppendLine(CultureInfo.InvariantCulture, $"UggAnalyzer added wall time over compile only, median of per-pair (with - compile) / compile: {addedOverCompile:F2}x; {errors} compiler errors");
+            report.AppendLine(CultureInfo.InvariantCulture, $"UggAnalyzer execution time of the last round (telemetry, summed over threads): {Ms(whole.Execution)} ms");
             report.AppendLine(CultureInfo.InvariantCulture, $"UggAnalyzer findings: {whole.Findings}");
-            var lines = whole.List
-                .Select(d => string.Create(CultureInfo.InvariantCulture, $"{d.Id} {d.Location.SourceTree?.FilePath} {d.Location.SourceSpan.Start}-{d.Location.SourceSpan.End} {d.GetMessage(CultureInfo.InvariantCulture)}"))
-                .OrderBy(line => line, StringComparer.Ordinal);
-            await System.IO.File.WriteAllLinesAsync(System.IO.Path.Combine(AppContext.BaseDirectory, "cost-findings.txt"), lines, cancellationToken).ConfigureAwait(false);
+            var compileWallMinimum = TimeSpan.FromSeconds(pairs.MinimumA);
 
+            await TimeAreasAsync(report, compileWallMinimum, cancellationToken).ConfigureAwait(false);
+            return (report.ToString(), errors, whole.Findings, addedOverCompile);
+        }
+
+        private async Task TimeAreasAsync(StringBuilder report, TimeSpan compileWallMinimum, CancellationToken cancellationToken)
+        {
             var areas = new (string Name, Func<UggArea[]> Create, bool Finish)[]
             {
                 ("GuardArea", () => new UggArea[] { new GuardArea() }, false),
@@ -88,10 +105,8 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             {
                 GC.Collect();
                 var alone = await TimeAnalyzerAsync(new AreaProbeAnalyzer(create, finish), cancellationToken).ConfigureAwait(false);
-                report.AppendLine(CultureInfo.InvariantCulture, $"  area {name}: wall {Ms(alone.Wall)} ms ({Percent(alone.Wall, compile.Elapsed)}), execution {Ms(alone.Execution)} ms ({Percent(alone.Execution, compile.Elapsed)}), findings {alone.Findings}");
+                report.AppendLine(CultureInfo.InvariantCulture, $"  area {name}, one run: wall {Ms(alone.Wall)} ms ({Percent(alone.Wall, compileWallMinimum)} of the minimum compile-only wall), execution {Ms(alone.Execution)} ms, findings {alone.Findings}");
             }
-
-            return (report.ToString(), errors, whole.Findings, (whole.Wall - compile.Elapsed).TotalMilliseconds / compile.Elapsed.TotalMilliseconds);
         }
 
         private static UggArea[] Rule(Action<CompilationStartAnalysisContext, UggCompilationState> register) => new UggArea[] { new DelegateArea(register) };
