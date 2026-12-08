@@ -102,8 +102,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return new FactState(Context, isBottom: false, written._facts, written._aliases, written._definitions.SetItem(key, definition), written._constraints, written._predicates, written._taint);
         }
 
-        /// <summary>Forgets a value: it goes back to its default fact.</summary>
-        public FactState Kill(TrackedValue key) => KillWhere(k => k.Equals(key) || k.DependsOn(key));
+        /// <summary>Forgets a value: what is left is what its declaration says, not what callers or constructors left in it.</summary>
+        public FactState Kill(TrackedValue key)
+        {
+            FactState cleared = KillWhere(k => k.Equals(key) || k.DependsOn(key));
+            ValueFact unknown = Context.UnknownFor(key);
+            return unknown.SameAs(Context.DefaultFor(key)) ? cleared : cleared.With(key, unknown);
+        }
 
         /// <summary>Forgets every value the predicate selects, with the constraints, aliases and definitions on them.</summary>
         public FactState KillWhere(Func<TrackedValue, bool> predicate)

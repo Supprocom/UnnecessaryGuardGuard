@@ -12,8 +12,17 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             using System;
             using System.Text;
 
+            namespace UnnecessaryGuardGuard
+            {
+                [AttributeUsage(AttributeTargets.All)] public sealed class GuardBoundaryAttribute : Attribute { }
+
+                [AttributeUsage(AttributeTargets.All)] public sealed class InRangeAttribute : Attribute { public InRangeAttribute(double lo, double hi) { } }
+            }
+
             public static class Generated
             {
+                private static readonly int[] Digits = { 3, 1, 4, 1, 5, 9, 2, 6 };
+
                 private static string Fmt(float[] values, int valid)
                 {
                     var text = new StringBuilder();
@@ -57,52 +66,103 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         private static void Render(StringBuilder text, ProgramSpec program, ProgramEdit? edit, List<PartSpan>? spans)
         {
             string type = program.ElementType;
+            var state = new RenderState(program, edit, spans);
+            text.Append(program.Members);
+            foreach (HelperSpec helper in program.Helpers)
+            {
+                text.Append("    ").Append(helper.Header).Append("\n    {\n");
+                RenderItems(text, helper.Items, "        ", state);
+                text.Append("    }\n\n");
+            }
+
+            if (program.Attribute is { } attribute)
+            {
+                text.Append("    ").Append(attribute).Append('\n');
+            }
+
             text.Append("    public static string ").Append(program.Name).Append('(').Append(type).Append("[] a, ").Append(type).Append("[] b, int[] k, int op)\n    {\n");
             text.Append("        int valid = 1;\n        ").Append(type).Append("[] result = new ").Append(type).Append("[a.Length];\n");
             text.Append("        for (int i = 0; i < a.Length; i++)\n        {\n");
-            int guardIndex = 0;
-            foreach (ProgramItem item in program.Items)
+            RenderItems(text, program.Items, "            ", state);
+            text.Append("        }\n\n        return Fmt(result, valid);\n    }\n\n");
+        }
+
+        private static void RenderItems(StringBuilder text, IReadOnlyList<ProgramItem> items, string indent, RenderState state)
+        {
+            string type = state.Program.ElementType;
+            foreach (ProgramItem item in items)
             {
                 switch (item)
                 {
                     case DeclareItem declare:
-                        text.Append("            ").Append(type).Append(' ').Append(declare.Name).Append(" = ").Append(declare.Expression).Append(";\n");
+                        text.Append(indent).Append(type).Append(' ').Append(declare.Name).Append(" = ").Append(declare.Expression).Append(";\n");
                         break;
                     case OpcodeItem opcode:
-                        RenderOpcode(text, type, opcode);
+                        RenderOpcode(text, type, opcode, indent);
+                        break;
+                    case ClampItem clamp:
+                        RenderClamp(text, clamp, indent, state);
+                        state.ClampIndex++;
                         break;
                     case StoreItem store:
-                        text.Append("            result[i] = ").Append(store.Name).Append(";\n");
+                        text.Append(indent).Append("result[i] = ").Append(store.Name).Append(";\n");
+                        break;
+                    case RawItem raw:
+                        text.Append(indent).Append(raw.Text).Append('\n');
+                        break;
+                    case NestedItem nested:
+                        text.Append(indent).Append(nested.Header).Append('\n').Append(indent).Append("{\n");
+                        RenderItems(text, nested.Items, indent + "    ", state);
+                        text.Append(indent).Append('}').Append(nested.Footer).Append('\n');
                         break;
                     case GuardItem guard:
-                        RenderGuard(text, program, guard, guardIndex, edit, spans);
-                        guardIndex++;
+                        RenderGuard(text, guard, indent, state);
+                        state.GuardIndex++;
                         break;
                     default:
                         break;
                 }
             }
-
-            text.Append("        }\n\n        return Fmt(result, valid);\n    }\n\n");
         }
 
-        private static void RenderOpcode(StringBuilder text, string type, OpcodeItem item)
+        private static void RenderClamp(StringBuilder text, ClampItem clamp, string indent, RenderState state)
         {
-            text.Append("            ").Append(type).Append(' ').Append(item.Name).Append(" = op switch\n            {\n");
-            for (int arm = 0; arm < item.Opcodes.Count; arm++)
+            text.Append(indent).Append(clamp.DeclaredType).Append(' ').Append(clamp.Name).Append(" = ");
+            if (state.Edit?.RemovedClamp == state.ClampIndex)
             {
-                text.Append("                ").Append(item.Opcodes[arm].ToString(CultureInfo.InvariantCulture)).Append(" => ").Append(item.Expressions[arm]).Append(",\n");
+                text.Append(state.Edit.RemovedClampSide switch
+                {
+                    ClampSide.Lower => clamp.WithoutLower,
+                    ClampSide.Upper => clamp.WithoutUpper,
+                    _ => clamp.OperandText,
+                });
+            }
+            else
+            {
+                state.Spans?.Add(new PartSpan(state.Program, -1, state.ClampIndex, text.Length, clamp.ClampText.Length));
+                text.Append(clamp.ClampText);
             }
 
-            text.Append("                _ => throw new ArgumentException(\"op\"),\n            };\n");
+            text.Append(";\n");
         }
 
-        private static void RenderGuard(StringBuilder text, ProgramSpec program, GuardItem guard, int guardIndex, ProgramEdit? edit, List<PartSpan>? spans)
+        private static void RenderOpcode(StringBuilder text, string type, OpcodeItem item, string indent)
         {
-            bool edited = edit is not null && edit.GuardIndex == guardIndex;
-            if (!edited || edit is null)
+            text.Append(indent).Append(type).Append(' ').Append(item.Name).Append(" = op switch\n").Append(indent).Append("{\n");
+            for (int arm = 0; arm < item.Opcodes.Count; arm++)
             {
-                RenderCondition(text, program, guard, guardIndex, spans, kept: null);
+                text.Append(indent).Append("    ").Append(item.Opcodes[arm].ToString(CultureInfo.InvariantCulture)).Append(" => ").Append(item.Expressions[arm]).Append(",\n");
+            }
+
+            text.Append(indent).Append("    _ => throw new ArgumentException(\"op\"),\n").Append(indent).Append("};\n");
+        }
+
+        private static void RenderGuard(StringBuilder text, GuardItem guard, string indent, RenderState state)
+        {
+            ProgramEdit? edit = state.Edit;
+            if (edit is null || edit.GuardIndex != state.GuardIndex)
+            {
+                RenderCondition(text, guard, indent, state, kept: null);
                 return;
             }
 
@@ -111,7 +171,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             {
                 if (kept.Count > 0)
                 {
-                    RenderCondition(text, program, guard, guardIndex, spans, kept);
+                    RenderCondition(text, guard, indent, state, kept);
                 }
 
                 return;
@@ -122,12 +182,12 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             string condition = kept.Count == 0
                 ? "!(" + edit.OnlyWhen + ") && (" + all + ")"
                 : "(" + edit.OnlyWhen + ") ? (" + rest + ") : (" + all + ")";
-            text.Append("            if (").Append(condition).Append(") ").Append(guard.Action).Append('\n');
+            text.Append(indent).Append("if (").Append(condition).Append(") ").Append(guard.Action).Append('\n');
         }
 
-        private static void RenderCondition(StringBuilder text, ProgramSpec program, GuardItem guard, int guardIndex, List<PartSpan>? spans, List<int>? kept)
+        private static void RenderCondition(StringBuilder text, GuardItem guard, string indent, RenderState state, List<int>? kept)
         {
-            text.Append("            if (");
+            text.Append(indent).Append("if (");
             IEnumerable<int> indexes = kept ?? Enumerable.Range(0, guard.Parts.Count).ToList();
             bool first = true;
             foreach (int index in indexes)
@@ -138,11 +198,31 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 }
 
                 first = false;
-                spans?.Add(new PartSpan(program, guardIndex, index, text.Length, guard.Parts[index].Length));
+                state.Spans?.Add(new PartSpan(state.Program, state.GuardIndex, index, text.Length, guard.Parts[index].Length));
                 text.Append(guard.Parts[index]);
             }
 
             text.Append(") ").Append(guard.Action).Append('\n');
+        }
+
+        private sealed class RenderState
+        {
+            public RenderState(ProgramSpec program, ProgramEdit? edit, List<PartSpan>? spans)
+            {
+                Program = program;
+                Edit = edit;
+                Spans = spans;
+            }
+
+            public ProgramSpec Program { get; }
+
+            public ProgramEdit? Edit { get; }
+
+            public List<PartSpan>? Spans { get; }
+
+            public int GuardIndex { get; set; }
+
+            public int ClampIndex { get; set; }
         }
     }
 }

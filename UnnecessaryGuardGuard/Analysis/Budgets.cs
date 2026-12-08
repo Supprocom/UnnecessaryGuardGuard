@@ -24,8 +24,8 @@ namespace UnnecessaryGuardGuard.Analysis
         public const int MinimumSteps = 1000;
 
         /// <summary>
-        /// How deep the engine's refinement of a fact may nest before it stops refining (a backstop against runaway recursion).
-        /// Not used yet: the engine owner wires it in with its own hit count (<see cref="DialHits.AddRefinementDepth"/>).
+        /// How deep conditions may be assumed inside one another in one engine before the innermost one narrows nothing (a
+        /// backstop against runaway recursion; narrowing nothing is sound).
         /// </summary>
         public const int RefinementDepth = 64;
 

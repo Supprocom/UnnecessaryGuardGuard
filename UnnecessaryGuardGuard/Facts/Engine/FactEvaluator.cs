@@ -52,18 +52,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         /// <summary>The fact of a boolean expression: 1 when it cannot be false, 0 when it cannot be true.</summary>
-        public ValueFact EvaluateBool(FactState state, IOperation operation)
-        {
-            bool canBeTrue = !Assumer.Assume(state, operation, truth: true).IsBottom;
-            bool canBeFalse = !Assumer.Assume(state, operation, truth: false).IsBottom;
-            ValueFact result = FactTypes.TopOfExpression(operation.Type);
-            if (canBeTrue && !canBeFalse)
-            {
-                return result.WithRange(Interval.Point(1)).WithSet(SmallSet.Of(1));
-            }
-
-            return canBeFalse && !canBeTrue ? result.WithRange(Interval.Point(0)).WithSet(SmallSet.Of(0)) : result;
-        }
+        public ValueFact EvaluateBool(FactState state, IOperation operation) => Assumer.TruthOf(state, operation);
 
         /// <summary>Connects the assumer, which evaluates the operands of comparisons.</summary>
         internal void Attach(FactAssumer assumer) => _assumer = assumer;
