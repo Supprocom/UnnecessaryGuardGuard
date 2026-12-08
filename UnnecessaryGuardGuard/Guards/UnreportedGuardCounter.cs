@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -8,53 +9,74 @@ namespace UnnecessaryGuardGuard.Guards
 {
     /// <summary>
     /// Finds the guards by the principle that 0.1.0 does not report yet (spec 2.2), for <c>ugg report</c>. It reports nothing and
-    /// raises no diagnostic; it only counts.
+    /// raises no diagnostic; it counts them and lists them.
     /// </summary>
     internal static class UnreportedGuardCounter
     {
         /// <summary>Counts them in every tree of the compilation that <paramref name="isAnalyzed"/> accepts (the project's Compile items).</summary>
         public static UnreportedGuards Count(Compilation compilation, Func<SyntaxTree, bool> isAnalyzed)
         {
-            var total = UnreportedGuards.None;
-            foreach (var tree in compilation.SyntaxTrees)
-            {
-                if (isAnalyzed(tree))
-                {
-                    total += CountTree(compilation.GetSemanticModel(tree), tree);
-                }
-            }
-
-            return total;
-        }
-
-        private static UnreportedGuards CountTree(SemanticModel model, SyntaxTree tree)
-        {
             int coalesce = 0, access = 0, where = 0, lazy = 0;
-            foreach (var node in tree.GetRoot().DescendantNodes())
+            foreach (var site in Sites(compilation, isAnalyzed))
             {
-                switch (node)
+                switch (site.Form)
                 {
-                    case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.CoalesceExpression) && binary.Right is not ThrowExpressionSyntax:
+                    case UnreportedForm.Coalesce:
+                    case UnreportedForm.CoalesceAssignment:
                         coalesce++;
                         break;
-                    case AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression):
-                        coalesce++;
-                        break;
-                    case ConditionalAccessExpressionSyntax:
+                    case UnreportedForm.ConditionalAccess:
                         access++;
                         break;
-                    case IfStatementSyntax ifStatement when IsLazyInit(model, ifStatement):
-                        lazy++;
-                        break;
-                    case InvocationExpressionSyntax invocation when IsWhere(model, invocation):
+                    case UnreportedForm.Where:
                         where++;
                         break;
-                    default:
+                    case UnreportedForm.LazyInit:
+                        lazy++;
                         break;
+                    default:
+                        throw new System.Diagnostics.UnreachableException("An UnreportedForm member has no branch here.");
                 }
             }
 
             return new UnreportedGuards(coalesce, access, where, lazy);
+        }
+
+        /// <summary>The sites themselves, tree by tree in the compilation's order and in source order within a tree.</summary>
+        public static IEnumerable<UnreportedSite> Sites(Compilation compilation, Func<SyntaxTree, bool> isAnalyzed)
+        {
+            foreach (var tree in compilation.SyntaxTrees)
+            {
+                if (!isAnalyzed(tree))
+                {
+                    continue;
+                }
+
+                var model = compilation.GetSemanticModel(tree);
+                foreach (var node in tree.GetRoot().DescendantNodes())
+                {
+                    switch (node)
+                    {
+                        case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.CoalesceExpression) && binary.Right is not ThrowExpressionSyntax:
+                            yield return new UnreportedSite(node, UnreportedForm.Coalesce, binary.Right);
+                            break;
+                        case AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression):
+                            yield return new UnreportedSite(node, UnreportedForm.CoalesceAssignment, assignment.Right);
+                            break;
+                        case ConditionalAccessExpressionSyntax access:
+                            yield return new UnreportedSite(node, UnreportedForm.ConditionalAccess, access.WhenNotNull);
+                            break;
+                        case IfStatementSyntax ifStatement when IsLazyInit(model, ifStatement):
+                            yield return new UnreportedSite(node, UnreportedForm.LazyInit, ifStatement.Statement);
+                            break;
+                        case InvocationExpressionSyntax invocation when IsWhere(model, invocation):
+                            yield return new UnreportedSite(node, UnreportedForm.Where, invocation.ArgumentList);
+                            break;
+                        default:
+                            break;
+                    }
+                }
+            }
         }
 
         // "if (x == null) x = Create();" is the shape of "x ??= Create();" (spec 2.2); the guard finder's own detection decides.

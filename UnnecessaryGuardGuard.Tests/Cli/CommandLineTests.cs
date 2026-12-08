@@ -59,6 +59,24 @@ namespace UnnecessaryGuardGuard.Tests.Cli
         }
 
         [Fact]
+        public async Task SitesAreDispatchedWithTheEarlierListingAsync()
+        {
+            var services = new FakeServices();
+            using var output = new StringWriter();
+            using var error = new StringWriter();
+            await CommandLine.RunAsync(A("report", "My.slnx", "--sites"), output, error, services, CancellationToken.None).ConfigureAwait(true);
+            await CommandLine.RunAsync(A("report", "My.slnx", "--sites", "--diff", "old.txt"), output, error, services, CancellationToken.None).ConfigureAwait(true);
+            Assert.Equal(new[] { "sites My.slnx ", "sites My.slnx old.txt" }, services.Calls);
+        }
+
+        [Theory]
+        [InlineData("report", "My.slnx", "--sites", "--diff")]
+        [InlineData("report", "My.slnx", "--sites", "--other", "x")]
+        [InlineData("report", "My.slnx", "--sites", "--diff", " ")]
+        [InlineData("prove", "My.slnx", "--sites")]
+        public void SitesAreOnlyForReportWithAnOptionalEarlierListing(params string[] arguments) => Assert.Null(CommandLine.Parse(arguments));
+
+        [Fact]
         public void BaselineIsNoLongerACommand() => Assert.Null(CommandLine.Parse(A("baseline", "App.csproj")));
 
         [Fact]
@@ -103,6 +121,12 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             public Task<int> ReportAsync(string path, bool inject, TextWriter output, TextWriter error, CancellationToken cancellationToken)
             {
                 Calls.Add("report " + path + (inject ? " inject" : string.Empty));
+                return Task.FromResult(ReportCode);
+            }
+
+            public Task<int> SitesAsync(string path, string? diffPath, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+            {
+                Calls.Add("sites " + path + " " + diffPath);
                 return Task.FromResult(ReportCode);
             }
 

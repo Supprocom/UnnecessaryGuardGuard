@@ -14,5 +14,8 @@ namespace UnnecessaryGuardGuard.Analysis
 
         /// <summary>For the narrowing IDs: <see cref="StableHash.OfCondition(string)"/> of the condition's text.</summary>
         public const string SiteConditionHash = "UggSiteConditionHash";
+
+        /// <summary>For the narrowing IDs: the code that runs instead of the normal path (what substitutes or drops the value), as a short snippet.</summary>
+        public const string SiteCode = "UggSiteCode";
     }
 }

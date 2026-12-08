@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Guards;
@@ -11,8 +12,9 @@ namespace UnnecessaryGuardGuard.Analysis
     /// <summary>Shared state for one compilation, created at compilation start.</summary>
     internal sealed class UggCompilationState
     {
-        public UggCompilationState(Compilation compilation, AnalyzerOptions options, BuildProperties build, IOverrideIndex overrides, int? crossMethodSteps = null)
+        public UggCompilationState(Compilation compilation, AnalyzerOptions options, BuildProperties build, IOverrideIndex overrides, int? crossMethodSteps = null, Action<NarrowingSite>? siteObserver = null)
         {
+            SiteObserver = siteObserver;
             Compilation = compilation;
             Options = options;
             Build = build;
@@ -30,6 +32,9 @@ namespace UnnecessaryGuardGuard.Analysis
         public IOverrideIndex Overrides { get; }
 
         public UggDiagnosticSink Sink { get; }
+
+        /// <summary>Told of every narrowing and what became of it, at the end of the compilation (for <c>ugg report --sites</c>); null in a build.</summary>
+        public Action<NarrowingSite>? SiteObserver { get; }
 
         /// <summary>How often each dial was reached in this compilation (spec 14).</summary>
         public DialHits Dials { get; } = new();

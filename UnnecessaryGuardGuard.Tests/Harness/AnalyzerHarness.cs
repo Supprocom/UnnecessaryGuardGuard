@@ -67,7 +67,8 @@ namespace UnnecessaryGuardGuard.Tests.Harness
         public static Task<ImmutableArray<Diagnostic>> RunOnAsync(Compilation compilation, HarnessOptions options, DiagnosticAnalyzer analyzer) =>
             RunOnAsync(compilation, options, ImmutableArray.Create(analyzer));
 
-        public static async Task<ImmutableArray<Diagnostic>> RunOnAsync(Compilation compilation, HarnessOptions options, ImmutableArray<DiagnosticAnalyzer> analyzers)
+        /// <summary>The analyzer inputs a build with these options would give the compilation (build properties, Compile-item marks, configuration).</summary>
+        public static AnalyzerOptions AnalyzerOptionsFor(Compilation compilation, HarnessOptions options)
         {
             var global = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
             if (options.TargetsImported)
@@ -94,7 +95,12 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             var provider = new TestOptionsProvider(global.ToImmutable(), compileItem, generated, ParseConfig(options).AnalyzerOptions);
 
             var additional = ImmutableArray<AdditionalText>.Empty;
-            var analyzerOptions = new AnalyzerOptions(additional, provider);
+            return new AnalyzerOptions(additional, provider);
+        }
+
+        public static async Task<ImmutableArray<Diagnostic>> RunOnAsync(Compilation compilation, HarnessOptions options, ImmutableArray<DiagnosticAnalyzer> analyzers)
+        {
+            var analyzerOptions = AnalyzerOptionsFor(compilation, options);
             var withAnalyzers = compilation.WithAnalyzers(analyzers, analyzerOptions);
             var diagnostics = await withAnalyzers.GetAnalyzerDiagnosticsAsync(CancellationToken.None).ConfigureAwait(false);
             return diagnostics

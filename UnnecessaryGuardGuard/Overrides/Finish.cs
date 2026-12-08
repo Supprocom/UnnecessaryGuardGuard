@@ -25,10 +25,27 @@ namespace UnnecessaryGuardGuard.Overrides
         private static NarrowingCounts ReportNarrowings(CompilationAnalysisContext context, UggCompilationState state)
         {
             var counts = new NarrowingCounts();
-            foreach (var diagnostic in InSourceOrder(state.Sink.Deferred().Where(d => !IsSubsumed(d, state))))
+            foreach (var diagnostic in InSourceOrder(state.Sink.Deferred()))
             {
+                if (IsSubsumed(diagnostic, state))
+                {
+                    state.SiteObserver?.Invoke(new NarrowingSite(
+                        diagnostic,
+                        state.IsClassOneGuard(diagnostic.Location) ? "not reported: Class 1 reports this guard" : "not reported: a limits error stands for it"));
+                    continue;
+                }
+
                 counts.Add(diagnostic.Id);
-                state.Sink.ReportDeferred(diagnostic, context.ReportDiagnostic);
+                var reported = state.Sink.ReportDeferred(diagnostic, context.ReportDiagnostic);
+                state.SiteObserver?.Invoke(new NarrowingSite(diagnostic, "reported as " + SeverityWord(reported.Severity)));
+            }
+
+            if (state.SiteObserver is { } observer)
+            {
+                foreach (var diagnostic in InSourceOrder(state.Sink.Overridden()))
+                {
+                    observer(new NarrowingSite(diagnostic, "overridden"));
+                }
             }
 
             return counts;
@@ -38,6 +55,13 @@ namespace UnnecessaryGuardGuard.Overrides
         // (spec 20.5, one cause, one error).
         private static bool IsSubsumed(Diagnostic diagnostic, UggCompilationState state) =>
             DiagnosticIds.IsGuardNarrowing(diagnostic.Id) && state.IsSubsumedGuard(diagnostic);
+
+        private static string SeverityWord(DiagnosticSeverity severity) => severity switch
+        {
+            DiagnosticSeverity.Error => "error",
+            DiagnosticSeverity.Warning => "warning",
+            _ => "suggestion",
+        };
 
         private static IEnumerable<Diagnostic> InSourceOrder(IEnumerable<Diagnostic> diagnostics) =>
             diagnostics

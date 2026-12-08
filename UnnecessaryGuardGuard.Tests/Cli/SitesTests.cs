@@ -1,0 +1,98 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Cli;
+using UnnecessaryGuardGuard.Guards;
+using UnnecessaryGuardGuard.Tests.Harness;
+using Xunit;
+using static UnnecessaryGuardGuard.Tests.Guards.GuardTestSupport;
+
+namespace UnnecessaryGuardGuard.Tests.Cli
+{
+    /// <summary><c>ugg report --sites</c> (spec 2.2, 5): every silent-kind site, overridden or not, deterministic, with a diff form.</summary>
+    public sealed class SitesTests
+    {
+        private const string Members =
+            "public int Replace(int x) { if (x < 0) { return 0; } return x; }\n"
+            + "public void Skip(int[] values)\n{\n    foreach (var v in values)\n    {\n        // UGG override: UGG3105\n        // Guard: skips negative values.\n        // From: the caller's data.\n        // Not fixed there: the data is foreign.\n        // Proof: T.M\n        // Trace: none.\n        if (v < 0) continue;\n        Use();\n    }\n}\n"
+            + "public int Clamp(int x) => Math.Min(x, 10);\n"
+            + "public string Coalesce(string? s) => s ?? \"none\";\n"
+            + "public int? Access(string? s) => s?.Length;\n"
+            + "public int Count(List<int> values) => System.Linq.Enumerable.Count(System.Linq.Enumerable.Where(values, v => v > 0));\n"
+            + "private List<int>? _cache;\n"
+            + "public List<int> Lazy() { if (_cache == null) _cache = new List<int>(); return _cache; }\n"
+            + "public void Refuse(int x) { if (x < 0) throw new ArgumentException(); Use(); }\n";
+
+        [Fact]
+        public async Task EverySilentSiteIsListedWithWhatBecameOfItAsync()
+        {
+            var rows = await RowsAsync(Wrap(Members)).ConfigureAwait(true);
+            string Describe(SiteRow row) => row.Id + " " + row.Kind + " " + row.Form + " | " + row.Status + " | " + row.Code;
+            var described = rows.OrderBy(row => row.Line).Select(Describe).ToList();
+
+            Assert.Contains("UGG3103 replace guard | reported as warning | { return 0; }", described);
+            Assert.Contains("UGG3105 skip guard | overridden | continue;", described);
+            Assert.Contains("UGG3104 clamp guard | not reported: a limits error stands for it | Math.Min(x, 10)", described);
+            Assert.Contains("- replace ?? | counted, not reported in 0.1.0 | \"none\"", described);
+            Assert.Contains("- skip ?. | counted, not reported in 0.1.0 | .Length", described);
+            Assert.Contains("- skip Where | counted, not reported in 0.1.0 | (values, v => v > 0)", described);
+            Assert.Contains("- replace if (x == null) x = ... | counted, not reported in 0.1.0 | _cache = new List<int>();", described);
+            Assert.DoesNotContain(rows, row => string.Equals(row.Id, "UGG3101", StringComparison.Ordinal));
+            Assert.Equal(7, rows.Count);
+        }
+
+        [Fact]
+        public async Task TheListingIsTheSameOnEveryRunAsync()
+        {
+            var first = SitesFormatter.Format(await RowsAsync(Wrap(Members)).ConfigureAwait(true), previous: null);
+            var second = SitesFormatter.Format(await RowsAsync(Wrap(Members)).ConfigureAwait(true), previous: null);
+            Assert.Equal(first, second);
+        }
+
+        [Fact]
+        public async Task ASiteThatOnlyMovedIsUnchangedAndTheOthersAreMarkedAsync()
+        {
+            var before = await RowsAsync(Wrap(Members)).ConfigureAwait(true);
+            var edited = Members
+                .Replace("public int Replace(int x)", "public int Unrelated() => 1;\npublic int Replace(int x)", StringComparison.Ordinal)
+                .Replace("s ?? \"none\"", "s ?? \"empty\"", StringComparison.Ordinal)
+                .Replace("public int? Access(string? s) => s?.Length;\n", string.Empty, StringComparison.Ordinal)
+                .Replace("// UGG override: UGG3105", "// not an override", StringComparison.Ordinal)
+                + "public string Other(string? s) => s ?? \"x\";\n";
+            var after = await RowsAsync(Wrap(edited)).ConfigureAwait(true);
+
+            var lines = SitesFormatter.Format(after, before);
+            string MarkOf(string code) => lines.Single(line => line.EndsWith("\t" + code, StringComparison.Ordinal)).Split('\t')[1];
+
+            Assert.Equal("unchanged", MarkOf("{ return 0; }"));
+            Assert.Equal("changed", MarkOf("continue;"));
+            Assert.Equal("new", MarkOf("\"empty\""));
+            Assert.Equal("new", MarkOf("\"x\""));
+            Assert.Equal("removed", MarkOf(".Length"));
+            Assert.Equal("removed", MarkOf("\"none\""));
+            Assert.Contains("Against the earlier listing: 2 new, 1 changed, 4 unchanged, 2 removed.", lines);
+        }
+
+        [Fact]
+        public void ASiteLineReadsBackAsTheSameSite()
+        {
+            var row = new SiteRow("src/A.cs", 12, 5, "UGG3105", "skip", "guard", "C.M(int)", "abc123", 2, "overridden", "continue;");
+            Assert.Equal(row, SiteRow.Parse(row.Format("listed")));
+            Assert.Null(SiteRow.Parse(row.Format("removed")));
+            Assert.Null(SiteRow.Parse("Silent-kind sites (spec 2.2, 5), reported, overridden or counted: 3"));
+        }
+
+        private static async Task<IReadOnlyList<SiteRow>> RowsAsync(string source)
+        {
+            var narrowings = new ConcurrentQueue<NarrowingSite>();
+            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, source);
+            await AnalyzerHarness.RunOnAsync(compilation, HarnessOptions.Default, new UggAnalyzer(narrowings.Enqueue)).ConfigureAwait(true);
+            var counted = UnreportedGuardCounter.Sites(compilation, _ => true);
+            return SiteRows.From(compilation, narrowings, counted, "/src");
+        }
+    }
+}

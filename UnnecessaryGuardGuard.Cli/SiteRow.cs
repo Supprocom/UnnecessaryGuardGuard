@@ -1,0 +1,69 @@
+using System;
+using System.Globalization;
+
+namespace UnnecessaryGuardGuard.Cli
+{
+    /// <summary>
+    /// One silent-kind site in <c>ugg report --sites</c> (spec 2.2, 5): a narrowing UGG reports or would report (replace,
+    /// clamp, skip, swallow, drop), or a guard by the principle that 0.1.0 only counts (<c>??</c>, <c>??=</c> and its
+    /// <c>if</c> form, <c>?.</c>, <c>Where</c>).
+    /// </summary>
+    /// <param name="Path">The file, relative to the solution's folder, with <c>/</c> separators.</param>
+    /// <param name="Line">The 1-based line.</param>
+    /// <param name="Column">The 1-based column.</param>
+    /// <param name="Id">The diagnostic ID, or <c>-</c> for a site 0.1.0 only counts.</param>
+    /// <param name="Kind">replace, clamp, skip, swallow or drop.</param>
+    /// <param name="Form">guard or drop for a narrowing, else the counted form (<c>??</c>, <c>??=</c>, ...).</param>
+    /// <param name="Member">The member that holds the site.</param>
+    /// <param name="Hash">The stable hash of the site's condition or expression text.</param>
+    /// <param name="Ordinal">Which of the sites with the same file, member, kind, form and hash, in source order (0-based).</param>
+    /// <param name="Status">What became of the site: reported (and how), overridden, not reported (and why), or counted.</param>
+    /// <param name="Code">The code that substitutes or drops the value.</param>
+    internal sealed record SiteRow(string Path, int Line, int Column, string Id, string Kind, string Form, string Member, string Hash, int Ordinal, string Status, string Code)
+    {
+        private const string Prefix = "site";
+        private const int FieldCount = 10;
+
+        /// <summary>What identifies a site from one run to the next: not its line, which moves when code above it changes.</summary>
+        public string Identity => string.Join("|", Path, Member, Kind, Form, Hash, Ordinal.ToString(CultureInfo.InvariantCulture));
+
+        /// <summary>The site's line of the listing, marked (listed, new, changed, unchanged or removed).</summary>
+        public string Format(string mark) => string.Join(
+            "\t",
+            Prefix,
+            mark,
+            Path + ":" + Line.ToString(CultureInfo.InvariantCulture) + ":" + Column.ToString(CultureInfo.InvariantCulture),
+            Id,
+            Kind,
+            Form,
+            Clean(Member),
+            Hash + "#" + Ordinal.ToString(CultureInfo.InvariantCulture),
+            Clean(Status),
+            Clean(Code));
+
+        /// <summary>A site line of an earlier listing, or null for any other line (the listing's other text, a removed site).</summary>
+        public static SiteRow? Parse(string line)
+        {
+            var fields = line.Split('\t');
+            if (fields.Length != FieldCount || !string.Equals(fields[0], Prefix, StringComparison.Ordinal) || string.Equals(fields[1], "removed", StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            var location = fields[2].Split(':');
+            var identity = fields[7].Split('#');
+            if (location.Length < 3 || identity.Length != 2
+                || !int.TryParse(location[location.Length - 2], NumberStyles.None, CultureInfo.InvariantCulture, out var lineNumber)
+                || !int.TryParse(location[location.Length - 1], NumberStyles.None, CultureInfo.InvariantCulture, out var column)
+                || !int.TryParse(identity[1], NumberStyles.None, CultureInfo.InvariantCulture, out var ordinal))
+            {
+                return null;
+            }
+
+            var path = string.Join(":", location, 0, location.Length - 2);
+            return new SiteRow(path, lineNumber, column, fields[3], fields[4], fields[5], fields[6], identity[0], ordinal, fields[8], fields[9]);
+        }
+
+        private static string Clean(string text) => text.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+    }
+}

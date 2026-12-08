@@ -166,5 +166,13 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             var targets = ReportCommand.ReportTargets("/tmp/a&b");
             Assert.Contains("/tmp/a&amp;b/$(MSBuildProjectName)@$(TargetFramework).sarif,version=2.1", targets, StringComparison.Ordinal);
         }
+
+        [Fact]
+        public void ProjectPropertiesAreReadFromMsBuildJson()
+        {
+            Assert.Equal((true, false), ProjectPropertyParser.Parse("{ \"Properties\": { \"IsPackable\": \"true\", \"IsTestProject\": \"\" } }"));
+            Assert.Equal((false, true), ProjectPropertyParser.Parse("{ \"Properties\": { \"IsPackable\": \"false\", \"IsTestProject\": \"True\" } }"));
+            Assert.Equal((false, false), ProjectPropertyParser.Parse("{ }"));
+        }
     }
 }
