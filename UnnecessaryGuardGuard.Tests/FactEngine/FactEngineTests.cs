@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts;
@@ -121,6 +122,33 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             Assert.Equal(Interval.Range(0, int.MaxValue - 1), probe.At(0).Range);
             Assert.Equal(Interval.Range(0, int.MaxValue - 1), probe.At(1).Range);
             Assert.Equal(Interval.Range(0, int.MaxValue - 1), probe.At(3).Range);
+        }
+
+        [Fact]
+        public void BooleanLocalsDefinedFromConditionsOnEachOtherTerminate()
+        {
+            var probe = FactProbe.Create(
+                "static void M(int x, int y) { bool a = x < y; bool b = a && x > 0; bool c = b || y > 5; if (a) { Probe(x); } if (c) { Probe(y); } }");
+            Assert.True(probe.Facts.Converged);
+            Assert.False(probe.IsUnreachable(0));
+        }
+
+        /// <summary>
+        /// Each boolean comparison of the nest is assumed both ways by its parent; without the per-state truth of each
+        /// expression the work doubles with every level (20 levels took minutes), with it the nest is linear.
+        /// </summary>
+        [Fact(Timeout = 60000)]
+        public async Task SixtyNestedBooleanComparisonsAreAnalyzedInLinearWorkAsync()
+        {
+            string expression = "(x < 0)";
+            for (int level = 1; level < 60; level++)
+            {
+                expression = "(" + expression + " == (x < " + level + "))";
+            }
+
+            var probe = await Task.Run(() => FactProbe.Create("static void M(int x) { bool r = " + expression + "; if (r) { Probe(x); } }"), TestContext.Current.CancellationToken).ConfigureAwait(true);
+            Assert.True(probe.Facts.Converged);
+            Assert.False(probe.IsUnreachable(0));
         }
 
         [Fact]

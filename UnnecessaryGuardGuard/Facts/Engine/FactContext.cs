@@ -15,6 +15,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly HashSet<ISymbol> _untracked;
         private readonly Dictionary<TrackedValue, int> _ids = new();
         private readonly List<TrackedValue> _keys = new();
+        private readonly HashSet<CaptureId> _thisCaptures = new();
+        private readonly Dictionary<CaptureId, IOperation> _locations = new();
 
         /// <summary>Builds the context of one method body.</summary>
         public FactContext(IMethodSymbol method, bool isPackable, ISymbolFacts symbolFacts, HashSet<ISymbol> untracked)
@@ -35,19 +37,59 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public ISymbolFacts SymbolFacts { get; }
 
         /// <summary>Every key the engine has met so far.</summary>
-        public IReadOnlyList<TrackedValue> KnownKeys => _keys;
+        public IReadOnlyList<TrackedValue> KnownKeys
+        {
+            get
+            {
+                lock (_ids)
+                {
+                    return _keys.ToArray();
+                }
+            }
+        }
+
+        /// <summary>Notes that a flow capture holds <c>this</c>: a member read or written through it is a member of this instance.</summary>
+        public void RegisterThisCapture(CaptureId id) => _thisCaptures.Add(id);
+
+        /// <summary>
+        /// Notes that a flow capture holds a location that is written through: <c>x.F = c ? a : b</c> captures the
+        /// reference <c>x.F</c> first and assigns to the capture. The capture then stands for the location itself.
+        /// </summary>
+        public void RegisterLocationCapture(CaptureId id, IOperation location) => _locations[id] = location;
+
+        /// <summary>True when the flow capture stands for a location that is written through.</summary>
+        public bool IsLocationCapture(CaptureId id) => _locations.ContainsKey(id);
+
+        /// <summary>The location a write goes to: a capture of a location is replaced by the location it holds.</summary>
+        public IOperation ResolveTarget(IOperation target)
+        {
+            IOperation current = target;
+            while (current is IFlowCaptureReferenceOperation capture && _locations.TryGetValue(capture.Id, out IOperation? location))
+            {
+                current = location;
+            }
+
+            return current;
+        }
+
+        private bool IsThisInstance(IOperation? instance) =>
+            instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
+            || (instance is IFlowCaptureReferenceOperation capture && _thisCaptures.Contains(capture.Id));
 
         /// <summary>The number of a key in the difference constraints; 0 is reserved for the zero variable.</summary>
         public int IdOf(TrackedValue key)
         {
-            if (!_ids.TryGetValue(key, out int id))
+            lock (_ids)
             {
-                id = _ids.Count + 1;
-                _ids.Add(key, id);
-                _keys.Add(key);
-            }
+                if (!_ids.TryGetValue(key, out int id))
+                {
+                    id = _ids.Count + 1;
+                    _ids.Add(key, id);
+                    _keys.Add(key);
+                }
 
-            return id;
+                return id;
+            }
         }
 
         /// <summary>
@@ -56,24 +98,36 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// </summary>
         public ValueFact DefaultFor(TrackedValue key)
         {
+            ValueFact unknown = UnknownFor(key);
+            switch (key.Kind)
+            {
+                case TrackedKind.Parameter when key.Symbol is IParameterSymbol parameter:
+                    return unknown.Meet(SymbolFacts.FactOf(parameter));
+                case TrackedKind.Field when key.Symbol is IFieldSymbol field:
+                    return unknown.Meet(SymbolFacts.FactOf(field));
+                case TrackedKind.Element when key.Array is { Symbol: IParameterSymbol or IFieldSymbol } array && array.Symbol is not null:
+                    return unknown.Meet(SymbolFacts.ElementFactOf(array.Symbol));
+                default:
+                    return unknown;
+            }
+        }
+
+        /// <summary>
+        /// What is known about a key when a value of unknown content was written into it: the declaration only. The
+        /// outside facts (callers, constructors) are about the value the key held before, not about a new one.
+        /// </summary>
+        public ValueFact UnknownFor(TrackedValue key)
+        {
             ValueFact declared = FactTypes.TopOf(key.Type);
             switch (key.Kind)
             {
                 case TrackedKind.Parameter when key.Symbol is IParameterSymbol parameter:
-                    if (IsPackable && IsExternallyVisible(Method) && !parameter.Type.IsValueType)
-                    {
-                        declared = declared.WithNullness(NullState.Either);
-                    }
-
-                    return declared.Meet(SymbolFacts.FactOf(parameter));
-                case TrackedKind.Field when key.Symbol is IFieldSymbol field:
-                    return declared.Meet(SymbolFacts.FactOf(field));
-                case TrackedKind.Element when key.Array is { Symbol: IParameterSymbol or IFieldSymbol } array && array.Symbol is not null:
-                    return FactTypes.TopOfExpression(key.Type).Meet(SymbolFacts.ElementFactOf(array.Symbol));
+                    return IsPackable && IsExternallyVisible(Method) && !parameter.Type.IsValueType ? declared.WithNullness(NullState.Either) : declared;
                 case TrackedKind.Element:
                 case TrackedKind.Capture:
                     return FactTypes.TopOfExpression(key.Type);
                 case TrackedKind.Local:
+                case TrackedKind.Field:
                     return declared;
                 default:
                     throw new System.Diagnostics.UnreachableException("A TrackedKind member has no branch here.");
@@ -107,7 +161,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case IArrayElementReferenceOperation element:
                     return TryGetElementKey(element);
                 case IFlowCaptureReferenceOperation capture:
-                    return TrackedValue.ForCapture(capture.Id, capture.Type);
+                    return _locations.TryGetValue(capture.Id, out IOperation? location)
+                        ? TryGetKey(location)
+                        : TrackedValue.ForCapture(capture.Id, capture.Type);
                 default:
                     return null;
             }
@@ -122,7 +178,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             IPropertySymbol property = reference.Property;
             bool thisOrStatic = property.IsStatic
                 ? reference.Instance is null
-                : reference.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
+                : IsThisInstance(reference.Instance);
             if (!thisOrStatic || !property.Parameters.IsEmpty || FactTypes.IsInSystemNamespace(property))
             {
                 return null;

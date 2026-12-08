@@ -23,6 +23,7 @@ namespace UnnecessaryGuardGuard.Contracts
 
         private void Analyze(OperationBlockAnalysisContext context, UggCompilationState state)
         {
+            using var dials = state.Dials.Enter();
             foreach (var block in context.OperationBlocks.Where(block => state.IsAnalyzed(block.Syntax.SyntaxTree)))
             {
                 var checker = new ContractChecker(state, context.OwningSymbol, block, context.ReportDiagnostic);

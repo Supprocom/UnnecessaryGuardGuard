@@ -14,6 +14,24 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     {
         private const int RefineSteps = 32;
 
+        // The nesting of Assume and Refine, per thread (one engine may be asked from several analysis threads) and per
+        // engine: an engine built while another one is assuming (a cross-method summary computed on demand) starts at depth
+        // zero, so what it computes, and caches, never depends on which caller asked for it first.
+        [System.ThreadStatic]
+        private static FactAssumer? _owner;
+
+        [System.ThreadStatic]
+        private static int _assumeDepth;
+
+        [System.ThreadStatic]
+        private static int _refineDepth;
+
+        // The truth of each boolean expression, per state, while one engine is asked one question on this thread. Assuming a
+        // comparison evaluates its operands, and a boolean operand is evaluated by assuming it both ways, so nested boolean
+        // comparisons would otherwise be assumed again for every way their parent is assumed: exponential in the nesting.
+        [System.ThreadStatic]
+        private static Dictionary<TruthKey, ValueFact>? _truths;
+
         private readonly FactContext _context;
         private readonly FactEvaluator _evaluator;
 
@@ -26,7 +44,55 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         /// <summary>The state when <paramref name="condition"/> evaluates to <paramref name="truth"/>.</summary>
-        public FactState Assume(FactState state, IOperation condition, bool truth) => Refine(AssumeCore(state, condition, truth));
+        public FactState Assume(FactState state, IOperation condition, bool truth)
+        {
+            using var scope = EngineScope.Enter(this);
+
+            // The backstop: conditions assumed inside one another without end (an evaluation that assumes, a refinement that
+            // evaluates, ...) answer "no narrowing" at the depth of the dial. Not narrowing is always sound.
+            if (_assumeDepth >= Analysis.Budgets.RefinementDepth)
+            {
+                Analysis.Budgets.CountRefinementDepth();
+                return state;
+            }
+
+            _assumeDepth++;
+            try
+            {
+                return Refine(AssumeCore(state, condition, truth));
+            }
+            finally
+            {
+                _assumeDepth--;
+            }
+        }
+
+        /// <summary>The fact of a boolean expression: 1 when it cannot be false, 0 when it cannot be true.</summary>
+        public ValueFact TruthOf(FactState state, IOperation operation)
+        {
+            using var scope = EngineScope.Enter(this);
+            var key = new TruthKey(state, operation, _assumeDepth, _refineDepth > 0);
+            Dictionary<TruthKey, ValueFact> truths = _truths ??= new Dictionary<TruthKey, ValueFact>();
+            if (truths.TryGetValue(key, out ValueFact? known))
+            {
+                return known;
+            }
+
+            bool canBeTrue = !Assume(state, operation, truth: true).IsBottom;
+            bool canBeFalse = !Assume(state, operation, truth: false).IsBottom;
+            ValueFact result = FactTypes.TopOfExpression(operation.Type);
+            if (canBeTrue && !canBeFalse)
+            {
+                result = result.WithRange(Interval.Point(1)).WithSet(SmallSet.Of(1));
+            }
+            else if (canBeFalse && !canBeTrue)
+            {
+                result = result.WithRange(Interval.Point(0)).WithSet(SmallSet.Of(0));
+            }
+
+            truths[key] = result;
+            return result;
+        }
 
         /// <summary>The state when <c>left op right</c> has the given truth.</summary>
         public FactState AssumeRelation(FactState state, IOperation left, BinaryOperatorKind kind, IOperation right, bool truth) =>
@@ -592,7 +658,30 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return narrowed.AliasOf(key.Capture) is { } source ? narrowed.With(source, narrowed.Get(source).Meet(fact)) : narrowed;
         }
 
+        // Re-evaluates the definitions of the tracked values against what the state now knows. Evaluating a definition
+        // can itself assume a condition (a boolean local defined from a comparison), and that assumption would refine
+        // the same definitions again, without end: a refinement inside a refinement is skipped, which only costs
+        // precision, because what it would add the outer refinement derives by its own rounds.
         private FactState Refine(FactState state)
+        {
+            using var scope = EngineScope.Enter(this);
+            if (_refineDepth > 0)
+            {
+                return state;
+            }
+
+            _refineDepth++;
+            try
+            {
+                return RefineDefinitions(state);
+            }
+            finally
+            {
+                _refineDepth--;
+            }
+        }
+
+        private FactState RefineDefinitions(FactState state)
         {
             FactState current = state;
             for (int round = 0; round < RefineSteps && !current.IsBottom; round++)
@@ -626,5 +715,82 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private static bool IsNullConstant(IOperation operation) =>
             operation.ConstantValue is { HasValue: true, Value: null };
+
+        /// <summary>Makes an engine the owner of this thread's depths for a while, starting them at zero when it was not.</summary>
+        private readonly struct EngineScope : System.IDisposable
+        {
+            private readonly bool _entered;
+            private readonly FactAssumer? _previousOwner;
+            private readonly int _previousAssumeDepth;
+            private readonly int _previousRefineDepth;
+            private readonly Dictionary<TruthKey, ValueFact>? _previousTruths;
+
+            private EngineScope(FactAssumer? previousOwner, int previousAssumeDepth, int previousRefineDepth, Dictionary<TruthKey, ValueFact>? previousTruths)
+            {
+                _entered = true;
+                _previousOwner = previousOwner;
+                _previousAssumeDepth = previousAssumeDepth;
+                _previousRefineDepth = previousRefineDepth;
+                _previousTruths = previousTruths;
+            }
+
+            public static EngineScope Enter(FactAssumer engine)
+            {
+                if (ReferenceEquals(_owner, engine))
+                {
+                    return default;
+                }
+
+                var scope = new EngineScope(_owner, _assumeDepth, _refineDepth, _truths);
+                _owner = engine;
+                _assumeDepth = 0;
+                _refineDepth = 0;
+                _truths = null;
+                return scope;
+            }
+
+            public void Dispose()
+            {
+                if (_entered)
+                {
+                    _owner = _previousOwner;
+                    _assumeDepth = _previousAssumeDepth;
+                    _refineDepth = _previousRefineDepth;
+                    _truths = _previousTruths;
+                }
+            }
+        }
+
+        /// <summary>A boolean expression in one state, at one nesting: the state and the expression by reference.</summary>
+        private readonly struct TruthKey : System.IEquatable<TruthKey>
+        {
+            private readonly FactState _state;
+            private readonly IOperation _operation;
+            private readonly int _depth;
+            private readonly bool _refining;
+
+            public TruthKey(FactState state, IOperation operation, int depth, bool refining)
+            {
+                _state = state;
+                _operation = operation;
+                _depth = depth;
+                _refining = refining;
+            }
+
+            public bool Equals(TruthKey other) =>
+                ReferenceEquals(_state, other._state) && ReferenceEquals(_operation, other._operation) && _depth == other._depth && _refining == other._refining;
+
+            public override bool Equals(object? obj) => obj is TruthKey other && Equals(other);
+
+            public override int GetHashCode()
+            {
+                unchecked
+                {
+                    int hash = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_state);
+                    hash = (hash * 397) ^ System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_operation);
+                    return (hash * 397) ^ ((_depth << 1) | (_refining ? 1 : 0));
+                }
+            }
+        }
     }
 }
