@@ -6,17 +6,30 @@ using Microsoft.CodeAnalysis;
 namespace UnnecessaryGuardGuard.Analysis
 {
     /// <summary>
-    /// The one way an area reports a diagnostic. It applies overrides (spec section 5): a covered diagnostic is counted,
-    /// not reported. UGG3003 and UGG3004 are about override blocks themselves and are never covered. An uncovered UGG3001
-    /// or UGG3002 is kept back for the baseline (spec section 9), which the finishing area applies.
+    /// The one way an area reports a diagnostic. It applies overrides (spec section 5): a covered diagnostic is counted, not
+    /// reported. UGG3003 and UGG3004 are about override blocks themselves and are never covered. Every finding is then
+    /// reported at the severity the project chose (spec 5a, <see cref="SeverityPolicy"/>). A narrowing no override covers is
+    /// kept back until the end of the compilation, where the finishing step drops those a limits or Class 1 error already
+    /// stands for (one cause, one error) and reports the rest.
     /// </summary>
     internal sealed class UggDiagnosticSink
     {
         private readonly IOverrideIndex _overrides;
+        private readonly SeverityPolicy? _policy;
         private readonly ConcurrentDictionary<string, int> _overrideCounts = new(StringComparer.Ordinal);
         private readonly ConcurrentQueue<Diagnostic> _deferred = new();
 
-        public UggDiagnosticSink(IOverrideIndex overrides) => _overrides = overrides;
+        /// <summary>A sink that reports every finding at its default severity (for tests of the override rules).</summary>
+        public UggDiagnosticSink(IOverrideIndex overrides)
+            : this(overrides, policy: null)
+        {
+        }
+
+        public UggDiagnosticSink(IOverrideIndex overrides, SeverityPolicy? policy)
+        {
+            _overrides = overrides;
+            _policy = policy;
+        }
 
         /// <summary>Overrides applied so far, by overridden ID.</summary>
         public ConcurrentDictionary<string, int> OverrideCounts => _overrideCounts;
@@ -29,27 +42,27 @@ namespace UnnecessaryGuardGuard.Analysis
                 return;
             }
 
-            if (IsBaselineable(diagnostic.Id))
+            if (DiagnosticIds.IsNarrowing(diagnostic.Id))
             {
                 _deferred.Enqueue(diagnostic);
                 return;
             }
 
-            report(diagnostic);
+            report(WithChosenSeverity(diagnostic));
         }
 
-        /// <summary>The UGG3001 and UGG3002 diagnostics no override covered, in the order they arrived.</summary>
+        /// <summary>Reports a kept-back narrowing (see <see cref="Deferred"/>) at the severity the project chose.</summary>
+        public void ReportDeferred(Diagnostic diagnostic, Action<Diagnostic> report) => report(WithChosenSeverity(diagnostic));
+
+        /// <summary>The narrowings no override covered, in the order they arrived.</summary>
         public IReadOnlyList<Diagnostic> Deferred() => _deferred.ToArray();
 
         public static bool IsOverridable(string id) =>
             !string.Equals(id, DiagnosticIds.Summary, StringComparison.Ordinal)
             && !string.Equals(id, DiagnosticIds.OverrideMissingLine, StringComparison.Ordinal)
             && !string.Equals(id, DiagnosticIds.StaleOverride, StringComparison.Ordinal)
-            && !string.Equals(id, DiagnosticIds.StaleBaselineEntry, StringComparison.Ordinal)
             && !string.Equals(id, DiagnosticIds.ToolInputsMissing, StringComparison.Ordinal);
 
-        private static bool IsBaselineable(string id) =>
-            string.Equals(id, DiagnosticIds.GuardWithoutOverride, StringComparison.Ordinal)
-            || string.Equals(id, DiagnosticIds.DropWithoutOverride, StringComparison.Ordinal);
+        private Diagnostic WithChosenSeverity(Diagnostic diagnostic) => _policy is null ? diagnostic : _policy.Apply(diagnostic);
     }
 }

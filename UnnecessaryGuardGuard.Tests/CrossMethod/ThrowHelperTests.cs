@@ -11,12 +11,12 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
             """
             static void NotNegative(int x)
             {
-                {|UGG3001:if (x < 0)|} throw new ArgumentOutOfRangeException(nameof(x));
+                {|UGG3101:if (x < 0)|} throw new ArgumentOutOfRangeException(nameof(x));
             }
 
             public void M(int v)
             {
-                {|UGG3001:NotNegative(v)|};
+                {|UGG3101:NotNegative(v)|};
             }
             """);
 
@@ -30,7 +30,7 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
 
             public void M(int v)
             {
-                {|UGG3001:Check(v > 0)|};
+                {|UGG3101:Check(v > 0)|};
             }
             """);
 

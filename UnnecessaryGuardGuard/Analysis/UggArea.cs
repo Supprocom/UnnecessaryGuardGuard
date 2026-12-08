@@ -13,7 +13,7 @@ namespace UnnecessaryGuardGuard.Analysis
 
         /// <summary>
         /// Runs at the end of the compilation, after every other action, in the order of the analyzer's area list.
-        /// The area that reports stale overrides, the baseline and the summary is last.
+        /// The step that reports the narrowings, stale overrides and the summary is last.
         /// </summary>
         public virtual void CompilationEnd(CompilationAnalysisContext context, UggCompilationState state)
         {

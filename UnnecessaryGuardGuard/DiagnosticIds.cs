@@ -13,7 +13,12 @@ namespace UnnecessaryGuardGuard
         public const string SameGuardOnEveryPath = "UGG2002";
         public const string OutsideItsBoundary = "UGG2003";
 
-        public const string GuardWithoutOverride = "UGG3001";
+        public const string RefuseWithoutOverride = "UGG3101";
+        public const string RejectWithoutOverride = "UGG3102";
+        public const string ReplaceWithoutOverride = "UGG3103";
+        public const string ClampWithoutOverride = "UGG3104";
+        public const string SkipWithoutOverride = "UGG3105";
+        public const string SwallowWithoutOverride = "UGG3106";
         public const string DropWithoutOverride = "UGG3002";
         public const string OverrideMissingLine = "UGG3003";
         public const string StaleOverride = "UGG3004";
@@ -36,8 +41,22 @@ namespace UnnecessaryGuardGuard
         public const string ConfiguredValueNarrowed = "UGG7004";
         public const string LimitRefusedAtSeveralSites = "UGG7005";
 
-        public const string StaleBaselineEntry = "UGG9001";
         public const string ToolInputsMissing = "UGG9002";
+
+        /// <summary>True for Class 1 and Class 2 (UGG1001-UGG1003, UGG2001-UGG2003): errors whatever a project asks (spec 5a).</summary>
+        public static bool IsAlwaysError(string id) =>
+            id.Length == 7 && id.StartsWith("UGG", System.StringComparison.Ordinal) && (id[3] == '1' || id[3] == '2');
+
+        /// <summary>True for UGG3101-UGG3106, the narrowing guards.</summary>
+        public static bool IsGuardNarrowing(string id) =>
+            id.Length == 7 && id.StartsWith("UGG31", System.StringComparison.Ordinal) && id[5] == '0' && id[6] >= '1' && id[6] <= '6';
+
+        /// <summary>True for a narrowing diagnostic: UGG3101-UGG3106 and UGG3002 (spec 5).</summary>
+        public static bool IsNarrowing(string id) => IsGuardNarrowing(id) || string.Equals(id, DropWithoutOverride, System.StringComparison.Ordinal);
+
+        /// <summary>True for the loud tier: refuse (UGG3101) and reject (UGG3102).</summary>
+        public static bool IsLoud(string id) =>
+            string.Equals(id, RefuseWithoutOverride, System.StringComparison.Ordinal) || string.Equals(id, RejectWithoutOverride, System.StringComparison.Ordinal);
 
         /// <summary>Prefix of the optional listing analyzer's IDs: UGGO followed by the overridden ID's number.</summary>
         public const string ListingPrefix = "UGGO";

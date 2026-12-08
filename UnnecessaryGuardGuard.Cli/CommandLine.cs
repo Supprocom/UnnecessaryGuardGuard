@@ -17,7 +17,7 @@ namespace UnnecessaryGuardGuard.Cli
         /// <summary>Exit code: the arguments are wrong.</summary>
         public const int UsageError = 2;
 
-        public const string Usage = "usage: ugg report <solution|project> [--inject] | ugg baseline <project> | ugg prove <solution> [--delete <project glob>]";
+        public const string Usage = "usage: ugg report <solution|project> [--inject] | ugg prove <solution> [--delete <project glob>]";
 
         /// <summary>Reads the arguments. Null when they are not exactly a known command and one path.</summary>
         public static ParsedCommand? Parse(string[] args)
@@ -40,7 +40,6 @@ namespace UnnecessaryGuardGuard.Cli
             return args[0] switch
             {
                 "report" => new ParsedCommand(CommandKind.Report, args[1]),
-                "baseline" => new ParsedCommand(CommandKind.Baseline, args[1]),
                 "prove" => new ParsedCommand(CommandKind.Prove, args[1]),
                 _ => null,
             };
@@ -60,8 +59,6 @@ namespace UnnecessaryGuardGuard.Cli
             {
                 case CommandKind.Report:
                     return await services.ReportAsync(command.Path, command.Inject, output, error, cancellationToken).ConfigureAwait(false);
-                case CommandKind.Baseline:
-                    return await services.BaselineAsync(command.Path, output, error, cancellationToken).ConfigureAwait(false);
                 default:
                     return await services.ProveAsync(command.Path, command.DeleteGlob, output, error, cancellationToken).ConfigureAwait(false);
             }

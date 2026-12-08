@@ -10,7 +10,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
 {
     /// <summary>
     /// UGG2001 (spec 4): a guard inside a loop body whose condition reads nothing the loop changes and has no side effect
-    /// belongs before the loop. It reports in addition to UGG3001; an override of UGG3001 does not cover it.
+    /// belongs before the loop. It reports in addition to UGG3101-UGG3106; an override of UGG3101-UGG3106 does not cover it.
     /// </summary>
     internal sealed class LoopInvariantArea : UggArea
     {

@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 namespace UnnecessaryGuardGuard.Cli
 {
-    /// <summary>The ugg command: report, baseline, prove.</summary>
+    /// <summary>The ugg command: report, prove.</summary>
     internal static class Program
     {
         private static async Task<int> Main(string[] args)

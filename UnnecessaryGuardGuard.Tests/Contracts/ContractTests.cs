@@ -27,7 +27,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
 
             public void A(float x)
             {
-                {|UGG3001:if (!float.IsFinite(x))|} return;
+                {|UGG3105:if (!float.IsFinite(x))|} return;
                 Take(x);
             }
             """);
@@ -314,7 +314,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
 
             public void A(float x)
             {
-                {|UGG3001:if (!(x >= 0f && x <= 1f))|} return;
+                {|UGG3105:if (!(x >= 0f && x <= 1f))|} return;
                 Unit(x);
             }
             """);
@@ -323,13 +323,13 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         public Task AGuardThatRetestsAContractFactIsNeverTrueAsync() => VerifyAsync("""
             static void Inner([InRange(0, 10)] int n, [Finite] float v)
             {
-                {|UGG3001:if ({|UGG1001:n < 0|} || {|UGG1001:n > 10|})|} throw new InvalidOperationException();
+                {|UGG3101:if ({|UGG1001:n < 0|} || {|UGG1001:n > 10|})|} throw new InvalidOperationException();
                 GC.KeepAlive(n);
             }
 
             static void Floats([Finite] float v)
             {
-                {|UGG3001:if ({|UGG1001:!float.IsFinite(v)|})|} throw new InvalidOperationException();
+                {|UGG3101:if ({|UGG1001:!float.IsFinite(v)|})|} throw new InvalidOperationException();
                 GC.KeepAlive(v);
             }
 
@@ -341,7 +341,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
             """
             public static void Inner([InRange(0, 10)] int n)
             {
-                {|UGG3001:if (n < 0 || n > 10)|} throw new InvalidOperationException();
+                {|UGG3101:if (n < 0 || n > 10)|} throw new InvalidOperationException();
             }
             """,
             new UnnecessaryGuardGuard.Tests.Harness.HarnessOptions { IsPackable = true });

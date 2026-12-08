@@ -3,7 +3,7 @@ namespace UnnecessaryGuardGuard.Analysis
     /// <summary>
     /// The work limits of the analyzer (spec 14). They are constants of a release, not settings: a setting would let a project
     /// lower them to zero and switch Class 1 off. A limit that is reached never makes an error and is never silent: the guard is
-    /// then unproven and needs its UGG3001 override, and the hit is counted (<see cref="DialHits"/>) and printed in the UGG0001
+    /// then unproven and needs its narrowing override, and the hit is counted (<see cref="DialHits"/>) and printed in the UGG0001
     /// summary and in <c>ugg report</c>.
     /// </summary>
     internal static class Budgets

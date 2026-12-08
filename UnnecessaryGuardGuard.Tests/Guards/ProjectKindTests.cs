@@ -28,7 +28,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             """
             public void M(string? s)
             {
-                {|UGG3001:if (s == null)|} throw new InvalidOperationException();
+                {|UGG3101:if (s == null)|} throw new InvalidOperationException();
             }
             """,
             new HarnessOptions { IsTestProject = true, IsPackable = true });
@@ -38,7 +38,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             """
             public void M(string? s)
             {
-                {|UGG3001:if (s == null)|} throw new InvalidOperationException();
+                {|UGG3101:if (s == null)|} throw new InvalidOperationException();
             }
             """);
     }

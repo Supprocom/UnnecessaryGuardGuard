@@ -5,7 +5,7 @@ using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Guards
 {
-    /// <summary>Reports UGG3001 for guards and UGG3002 for drops (spec 2.2, 2.3 and 5).</summary>
+    /// <summary>Reports UGG3101-UGG3106 for guards (by kind) and UGG3002 for drops (spec 2.2, 2.3 and 5).</summary>
     internal sealed class GuardArea : UggArea
     {
         /// <inheritdoc />
@@ -52,28 +52,30 @@ namespace UnnecessaryGuardGuard.Guards
             var lines = GuardKinds.NeedsTrace(guard.Kind) ? "Guard:, From:, Not fixed there:, Proof:, Trace:" : "Guard:, From:, Not fixed there:, Proof:";
             var properties = ImmutableDictionary.CreateBuilder<string, string?>(System.StringComparer.Ordinal);
             properties[DiagnosticProperties.RequiredLines] = GuardKinds.RequiredLines(guard.Kind);
-            properties[DiagnosticProperties.BaselineMember] = MemberName(guard.ContainingSymbol);
-            properties[DiagnosticProperties.BaselineKind] = kindName;
-            properties[DiagnosticProperties.BaselineConditionHash] = StableHash.OfCondition(guard.ConditionText);
+            properties[DiagnosticProperties.SiteMember] = MemberName(guard.ContainingSymbol);
+            properties[DiagnosticProperties.SiteKind] = kindName;
+            properties[DiagnosticProperties.SiteConditionHash] = StableHash.OfCondition(guard.ConditionText);
+            var id = GuardKinds.DiagnosticId(guard.Kind);
+            var tier = DiagnosticIds.IsLoud(id) ? "[loud narrowing]" : "[silent narrowing]";
             return Diagnostic.Create(
-                UggDescriptors.GuardWithoutOverride,
+                UggDescriptors.Find(id) ?? throw new System.Diagnostics.UnreachableException("Every narrowing ID has a descriptor."),
                 guard.Location,
                 properties.ToImmutable(),
-                $"This {kindName} guard needs its explanation: '// UGG override: UGG3001' with {lines}.");
+                $"{tier} This {kindName} guard needs its explanation: '// UGG override: {id}' with {lines}.");
         }
 
         private static Diagnostic CreateDropDiagnostic(DropSite drop)
         {
             var properties = ImmutableDictionary.CreateBuilder<string, string?>(System.StringComparer.Ordinal);
             properties[DiagnosticProperties.RequiredLines] = "Drop:;Trace:";
-            properties[DiagnosticProperties.BaselineMember] = MemberName(drop.ContainingSymbol);
-            properties[DiagnosticProperties.BaselineKind] = "drop";
-            properties[DiagnosticProperties.BaselineConditionHash] = StableHash.OfCondition(drop.ConditionText);
+            properties[DiagnosticProperties.SiteMember] = MemberName(drop.ContainingSymbol);
+            properties[DiagnosticProperties.SiteKind] = "drop";
+            properties[DiagnosticProperties.SiteConditionHash] = StableHash.OfCondition(drop.ConditionText);
             return Diagnostic.Create(
                 UggDescriptors.DropWithoutOverride,
                 drop.Location,
                 properties.ToImmutable(),
-                "This drop needs its explanation: '// UGG override: UGG3002' with Drop: and Trace:.");
+                "[silent narrowing] This drop needs its explanation: '// UGG override: UGG3002' with Drop: and Trace:.");
         }
     }
 }

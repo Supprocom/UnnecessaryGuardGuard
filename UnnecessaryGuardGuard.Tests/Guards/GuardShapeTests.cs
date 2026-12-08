@@ -10,7 +10,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task IfThatThrowsWithoutElseIsAGuardAsync() => VerifyAsync("""
             public void M(string? s)
             {
-                {|UGG3001:if (s == null)|} throw new InvalidOperationException();
+                {|UGG3101:if (s == null)|} throw new InvalidOperationException();
             }
             """);
 
@@ -18,7 +18,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task IfWhoseElseExitsFiresOnTheFalseSideAsync() => VerifyAsync("""
             public void M(string? s)
             {
-                {|UGG3001:if (s != null)|}
+                {|UGG3101:if (s != null)|}
                 {
                     Use();
                 }
@@ -33,7 +33,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task IfWhoseThenExitsAndElseContinuesIsAGuardAsync() => VerifyAsync("""
             public void M(string? s)
             {
-                {|UGG3001:if (s == null)|}
+                {|UGG3101:if (s == null)|}
                 {
                     throw new InvalidOperationException();
                 }
@@ -71,7 +71,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task ValidityTestInsideAnOrPartMakesAGuardAsync() => VerifyAsync("""
             public void M(string? s, bool flag)
             {
-                {|UGG3001:if (s == null || flag)|} throw new InvalidOperationException();
+                {|UGG3101:if (s == null || flag)|} throw new InvalidOperationException();
             }
             """);
 
@@ -79,7 +79,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task ValidityTestUnderANegationMakesAGuardAsync() => VerifyAsync("""
             public void M(string? s)
             {
-                {|UGG3001:if (!(s != null))|} throw new InvalidOperationException();
+                {|UGG3101:if (!(s != null))|} throw new InvalidOperationException();
             }
             """);
 
@@ -87,8 +87,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task AssignmentOnlyThenBranchIsAReplaceGuardAsync() => VerifyAsync("""
             public void M(int i)
             {
-                {|UGG3001:if (i < 0)|} i = 0;
-                {|UGG3001:if (i > 9)|} { i += 1; i++; }
+                {|UGG3103:if (i < 0)|} i = 0;
+                {|UGG3103:if (i > 9)|} { i += 1; i++; }
             }
             """);
 
@@ -96,7 +96,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task RefOrOutCallThenBranchIsAReplaceGuardAsync() => VerifyAsync("""
             public void M(int i)
             {
-                {|UGG3001:if (i < 0)|} Fill(out i);
+                {|UGG3103:if (i < 0)|} Fill(out i);
             }
             """);
 
@@ -118,7 +118,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Fact]
         public Task CoalesceThrowIsAGuardAsync() => VerifyAsync("""
-            public string M(string? s) => s ?? {|UGG3001:throw new ArgumentNullException(nameof(s))|};
+            public string M(string? s) => s ?? {|UGG3101:throw new ArgumentNullException(nameof(s))|};
             """);
 
         [Fact]
@@ -133,8 +133,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Fact]
         public Task ConditionalWithAThrowingArmIsAGuardAsync() => VerifyAsync("""
-            public int M(int? n) => n.HasValue ? n.Value : {|UGG3001:throw new InvalidOperationException()|};
-            public int M2(int? n) => n == null ? {|UGG3001:throw new InvalidOperationException()|} : n.Value;
+            public int M(int? n) => n.HasValue ? n.Value : {|UGG3101:throw new InvalidOperationException()|};
+            public int M2(int? n) => n == null ? {|UGG3101:throw new InvalidOperationException()|} : n.Value;
             """);
 
         [Fact]
@@ -146,9 +146,9 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task ThrowHelpersAreGuardsAsync() => VerifyAsync("""
             public void M(string? s, bool disposed)
             {
-                {|UGG3001:ArgumentNullException.ThrowIfNull(s)|};
-                {|UGG3001:ObjectDisposedException.ThrowIf(disposed, this)|};
-                {|UGG3001:Require(s != null)|};
+                {|UGG3101:ArgumentNullException.ThrowIfNull(s)|};
+                {|UGG3101:ObjectDisposedException.ThrowIf(disposed, this)|};
+                {|UGG3101:Require(s != null)|};
             }
             """);
 
@@ -174,12 +174,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             {
                 void Local(string? s)
                 {
-                    {|UGG3001:if (s == null)|} throw new InvalidOperationException();
+                    {|UGG3101:if (s == null)|} throw new InvalidOperationException();
                 }
 
                 Action<string?> action = s =>
                 {
-                    {|UGG3001:if (s == null)|} throw new InvalidOperationException();
+                    {|UGG3101:if (s == null)|} throw new InvalidOperationException();
                 };
                 Local(null);
                 action(null);
@@ -189,7 +189,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Fact]
         public Task ExpressionBodiedPropertyAccessorIsAnalyzedAsync() => VerifyAsync("""
             private string? _name;
-            public string Name => _name ?? {|UGG3001:throw new InvalidOperationException()|};
+            public string Name => _name ?? {|UGG3101:throw new InvalidOperationException()|};
             """);
     }
 }

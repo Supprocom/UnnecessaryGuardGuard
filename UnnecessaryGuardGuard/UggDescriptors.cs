@@ -6,17 +6,28 @@ using Microsoft.CodeAnalysis;
 namespace UnnecessaryGuardGuard
 {
     /// <summary>
-    /// Descriptors of the main analyzer. Every error is enabled, NotConfigurable and Compiler-tagged: NotConfigurable
-    /// blocks pragmas, NoWarn, rulesets, editorconfig severities and suppressors; the Compiler tag keeps
-    /// SuppressMessage attributes from applying.
+    /// Descriptors of the main analyzer. Every descriptor is enabled, NotConfigurable and Compiler-tagged: NotConfigurable
+    /// blocks pragmas, NoWarn, rulesets, editorconfig severities and suppressors; the Compiler tag keeps SuppressMessage
+    /// attributes from applying (spec 5a and 12). The severity a project chooses is applied by UGG itself
+    /// (<see cref="Analysis.SeverityPolicy"/>), which reports each finding through the descriptor of that severity: every
+    /// finding ID has one descriptor per severity (error, warning, suggestion). The static fields are the descriptors of
+    /// each ID's default severity.
     /// </summary>
     internal static class UggDescriptors
     {
         public const string Category = "UnnecessaryGuardGuard";
 
+        /// <summary>Category of the loud narrowings (refuse, reject). Public: documentation quotes it.</summary>
+        public const string LoudCategory = "UnnecessaryGuardGuard.Narrowing.Loud";
+
+        /// <summary>Category of the silent narrowings (replace, clamp, skip, swallow, drop). Public: documentation quotes it.</summary>
+        public const string SilentCategory = "UnnecessaryGuardGuard.Narrowing.Silent";
+
         private static readonly string[] ErrorTags = { WellKnownDiagnosticTags.NotConfigurable, WellKnownDiagnosticTags.Compiler };
 
         private static readonly Dictionary<string, DiagnosticDescriptor> ById = new(StringComparer.Ordinal);
+
+        private static readonly Dictionary<(string Id, DiagnosticSeverity Severity), DiagnosticDescriptor> BySeverity = new();
 
         public static readonly DiagnosticDescriptor Summary = new(
             DiagnosticIds.Summary,
@@ -35,8 +46,13 @@ namespace UnnecessaryGuardGuard
         public static readonly DiagnosticDescriptor SameGuardOnEveryPath = Error(DiagnosticIds.SameGuardOnEveryPath, "The same guard stands on every path from one point", "{0}");
         public static readonly DiagnosticDescriptor OutsideItsBoundary = Error(DiagnosticIds.OutsideItsBoundary, "This value is checked outside the boundary that makes it", "{0}");
 
-        public static readonly DiagnosticDescriptor GuardWithoutOverride = Error(DiagnosticIds.GuardWithoutOverride, "A guard needs its explanation", "{0}");
-        public static readonly DiagnosticDescriptor DropWithoutOverride = Error(DiagnosticIds.DropWithoutOverride, "A drop needs its explanation", "{0}");
+        public static readonly DiagnosticDescriptor RefuseWithoutOverride = Narrowing(DiagnosticIds.RefuseWithoutOverride, "A refuse needs its explanation", loud: true);
+        public static readonly DiagnosticDescriptor RejectWithoutOverride = Narrowing(DiagnosticIds.RejectWithoutOverride, "A reject needs its explanation", loud: true);
+        public static readonly DiagnosticDescriptor ReplaceWithoutOverride = Narrowing(DiagnosticIds.ReplaceWithoutOverride, "A replace needs its explanation", loud: false);
+        public static readonly DiagnosticDescriptor ClampWithoutOverride = Narrowing(DiagnosticIds.ClampWithoutOverride, "A clamp needs its explanation", loud: false);
+        public static readonly DiagnosticDescriptor SkipWithoutOverride = Narrowing(DiagnosticIds.SkipWithoutOverride, "A skip needs its explanation", loud: false);
+        public static readonly DiagnosticDescriptor SwallowWithoutOverride = Narrowing(DiagnosticIds.SwallowWithoutOverride, "A swallow needs its explanation", loud: false);
+        public static readonly DiagnosticDescriptor DropWithoutOverride = Narrowing(DiagnosticIds.DropWithoutOverride, "A drop needs its explanation", loud: false);
         public static readonly DiagnosticDescriptor OverrideMissingLine = Error(DiagnosticIds.OverrideMissingLine, "An override is missing a line its ID requires", "{0}");
         public static readonly DiagnosticDescriptor StaleOverride = Error(DiagnosticIds.StaleOverride, "An override matches no error at its statement", "{0}");
 
@@ -58,17 +74,30 @@ namespace UnnecessaryGuardGuard
         public static readonly DiagnosticDescriptor ConfiguredValueNarrowed = Error(DiagnosticIds.ConfiguredValueNarrowed, "A configured value is narrowed or replaced by a literal", "{0}");
         public static readonly DiagnosticDescriptor LimitRefusedAtSeveralSites = Error(DiagnosticIds.LimitRefusedAtSeveralSites, "A limit is refused against literals at more than one site", "{0}");
 
-        public static readonly DiagnosticDescriptor StaleBaselineEntry = Error(DiagnosticIds.StaleBaselineEntry, "A baseline entry matches nothing", "{0}");
         public static readonly DiagnosticDescriptor ToolInputsMissing = Error(DiagnosticIds.ToolInputsMissing, "UnnecessaryGuardGuard's build inputs are missing", "{0}");
 
         public static ImmutableArray<DiagnosticDescriptor> All { get; } = BuildAll();
 
-        /// <summary>The descriptor for an ID, or null when the ID is not one of the main analyzer's.</summary>
+        /// <summary>The descriptor of a finding ID at the given severity (error, warning or info).</summary>
+        public static DiagnosticDescriptor For(string id, DiagnosticSeverity severity) => BySeverity[(id, severity)];
+
+        /// <summary>The default descriptor for an ID, or null when the ID is not one of the main analyzer's.</summary>
         public static DiagnosticDescriptor? Find(string id) => ById.TryGetValue(id, out var descriptor) ? descriptor : null;
 
-        private static DiagnosticDescriptor Error(string id, string title, string message)
+        private static DiagnosticDescriptor Narrowing(string id, string title, bool loud) =>
+            Finding(id, title, "{0}", loud ? LoudCategory : SilentCategory, DiagnosticSeverity.Warning);
+
+        private static DiagnosticDescriptor Error(string id, string title, string message) =>
+            Finding(id, title, message, Category, DiagnosticSeverity.Error);
+
+        private static DiagnosticDescriptor Finding(string id, string title, string message, string category, DiagnosticSeverity defaultSeverity)
         {
-            var descriptor = new DiagnosticDescriptor(id, title, message, Category, DiagnosticSeverity.Error, isEnabledByDefault: true, customTags: ErrorTags);
+            foreach (var severity in new[] { DiagnosticSeverity.Error, DiagnosticSeverity.Warning, DiagnosticSeverity.Info })
+            {
+                BySeverity[(id, severity)] = new DiagnosticDescriptor(id, title, message, category, severity, isEnabledByDefault: true, customTags: ErrorTags);
+            }
+
+            var descriptor = BySeverity[(id, defaultSeverity)];
             ById[id] = descriptor;
             return descriptor;
         }
@@ -76,12 +105,9 @@ namespace UnnecessaryGuardGuard
         private static ImmutableArray<DiagnosticDescriptor> BuildAll()
         {
             ById[Summary.Id] = Summary;
-            var builder = ImmutableArray.CreateBuilder<DiagnosticDescriptor>(ById.Count);
-            foreach (var descriptor in ById.Values)
-            {
-                builder.Add(descriptor);
-            }
-
+            var builder = ImmutableArray.CreateBuilder<DiagnosticDescriptor>(BySeverity.Count + 1);
+            builder.Add(Summary);
+            builder.AddRange(BySeverity.Values);
             return builder.ToImmutable();
         }
     }

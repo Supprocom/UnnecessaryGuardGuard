@@ -8,12 +8,12 @@ using UnnecessaryGuardGuard.Tests.Harness;
 
 namespace UnnecessaryGuardGuard.Tests.Prove
 {
-    /// <summary>Builds small sources whose guards carry UGG3001 overrides with a <c>Proof:</c> line, and rewrites them.</summary>
+    /// <summary>Builds small sources whose guards carry UGG3101-UGG3106 overrides with a <c>Proof:</c> line, and rewrites them.</summary>
     internal static class ProveTestSource
     {
-        /// <summary>An override block for UGG3001 with the given text after <c>Proof:</c>.</summary>
+        /// <summary>An override block for UGG3101-UGG3106 with the given text after <c>Proof:</c>.</summary>
         public static string Override(string proof, string indent = "") =>
-            indent + "// UGG override: UGG3001\n"
+            indent + "// UGG override: UGG3103\n"
             + indent + "// Guard: g\n"
             + indent + "// From: f\n"
             + indent + "// Not fixed there: n\n"

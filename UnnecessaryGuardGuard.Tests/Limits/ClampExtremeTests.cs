@@ -13,6 +13,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public int A(int x) => Math.Min(x, int.MaxValue);")]
         [InlineData("public int A(int x) => Math.Max(x, int.MinValue);")]
         [InlineData("public long A(long x) => Math.Min(x, long.MaxValue);")]
+        [InlineData("public long A(int x) => Math.Min(x, long.MaxValue);")]
         [InlineData("public byte A(byte x) => Math.Min(x, byte.MaxValue);")]
         [InlineData("public double A(double d) => Math.Min(d, double.PositiveInfinity);")]
         [InlineData("public double A(double d) => Math.Max(d, double.NegativeInfinity);")]
@@ -25,6 +26,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             Assert.Contains("UGG1001", ids, StringComparison.Ordinal);
             Assert.DoesNotContain("UGG7001", ids, StringComparison.Ordinal);
+            Assert.DoesNotContain("UGG3104", ids, StringComparison.Ordinal);
         }
 
         [Theory]
@@ -36,7 +38,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         {
             string ids = await IdsAsync(member).ConfigureAwait(true);
 
-            Assert.Equal("UGG3001", ids);
+            Assert.Equal("UGG3104", ids);
         }
 
         [Theory]
@@ -64,7 +66,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         private static async Task<string> IdsAsync(string member)
         {
             var diagnostics = await RunAsync(member).ConfigureAwait(true);
-            return string.Join(" ", diagnostics.Select(d => d.Id).Where(id => id is "UGG1001" or "UGG1002" or "UGG3001" or "UGG7001").OrderBy(id => id, StringComparer.Ordinal));
+            return string.Join(" ", diagnostics.Select(d => d.Id).Where(id => id is "UGG1001" or "UGG1002" or "UGG3104" or "UGG7001").OrderBy(id => id, StringComparer.Ordinal));
         }
     }
 }

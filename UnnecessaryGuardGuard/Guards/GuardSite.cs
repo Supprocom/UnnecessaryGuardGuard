@@ -41,10 +41,10 @@ namespace UnnecessaryGuardGuard.Guards
         /// <summary>The guard's operation (the <c>if</c>, the coalesce, the conditional, the invocation or the catch clause).</summary>
         public IOperation Operation { get; }
 
-        /// <summary>Where UGG3001 is reported.</summary>
+        /// <summary>Where UGG3101-UGG3106 is reported.</summary>
         public Location Location { get; }
 
-        /// <summary>The text the baseline hash is made from.</summary>
+        /// <summary>The text the site hash is made from (the site's identity in <c>ugg report --sites</c>).</summary>
         public string ConditionText { get; }
 
         public GuardKind Kind { get; }
@@ -73,7 +73,7 @@ namespace UnnecessaryGuardGuard.Guards
         /// </summary>
         public ThrowHelperSummary? ThrowHelper { get; }
 
-        /// <summary>True when UGG3001 is not raised for this guard (spec 5, "No override needed").</summary>
+        /// <summary>True when UGG3101-UGG3106 is not raised for this guard (spec 5, "No override needed").</summary>
         public bool Exempt { get; }
 
         /// <summary>A copy with the exemption decision set.</summary>

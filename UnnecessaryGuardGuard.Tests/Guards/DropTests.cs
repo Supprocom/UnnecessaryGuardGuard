@@ -83,7 +83,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             {
                 foreach (var s in list)
                 {
-                    {|UGG3001:if (s == null)|} continue;
+                    {|UGG3105:if (s == null)|} continue;
                 }
             }
             """);
@@ -122,10 +122,10 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             var drop = Assert.Single(diagnostics);
             Assert.Equal("UGG3002", drop.Id);
             Assert.Equal("Drop:;Trace:", drop.Properties[DiagnosticProperties.RequiredLines]);
-            Assert.Equal("drop", drop.Properties[DiagnosticProperties.BaselineKind]);
-            Assert.Equal(StableHash.OfCondition("row.IsPadding"), drop.Properties[DiagnosticProperties.BaselineConditionHash]);
+            Assert.Equal("drop", drop.Properties[DiagnosticProperties.SiteKind]);
+            Assert.Equal(StableHash.OfCondition("row.IsPadding"), drop.Properties[DiagnosticProperties.SiteConditionHash]);
             Assert.Equal(
-                "This drop needs its explanation: '// UGG override: UGG3002' with Drop: and Trace:.",
+                "[silent narrowing] This drop needs its explanation: '// UGG override: UGG3002' with Drop: and Trace:.",
                 drop.GetMessage(CultureInfo.InvariantCulture));
         }
     }

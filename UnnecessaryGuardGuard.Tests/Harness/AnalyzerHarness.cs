@@ -31,6 +31,8 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
             var trees = sources.Select((source, index) => CSharpSyntaxTree.ParseText(source, parseOptions, path: $"/src/File{index}.cs", encoding: Encoding.UTF8));
             var compilationOptions = new CSharpCompilationOptions(options.OutputKind, nullableContextOptions: options.Nullable, allowUnsafe: true)
+                .WithGeneralDiagnosticOption(options.GeneralDiagnosticOption)
+                .WithWarningLevel(options.WarningLevel)
                 .WithSpecificDiagnosticOptions(options.SpecificDiagnosticOptions)
                 .WithSyntaxTreeOptionsProvider(new TestSyntaxTreeOptions(ParseConfig(options).TreeOptions));
             return CSharpCompilation.Create(options.AssemblyName, trees, FrameworkReferences.Value.AddRange(options.ExtraReferences), compilationOptions);
@@ -78,6 +80,10 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             global[BuildProperties.IsPackableKey] = options.IsPackable ? "true" : "false";
             global[BuildProperties.IsTestProjectKey] = options.IsTestProject ? "true" : "false";
             global[BuildProperties.ProjectReferenceAssembliesKey] = string.Join(";", options.ProjectReferences);
+            global[BuildProperties.NarrowingLockedKey] = options.NarrowingLocked ? "true" : "false";
+            global[BuildProperties.TreatWarningsAsErrorsKey] = options.TreatWarningsAsErrors ? "true" : "false";
+            global[BuildProperties.WarningsAsErrorsKey] = options.WarningsAsErrors;
+            global[BuildProperties.WarningsNotAsErrorsKey] = options.WarningsNotAsErrors;
 
             var compileItem = ImmutableDictionary<string, string>.Empty;
             if (options.TargetsImported)
@@ -90,11 +96,6 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             var provider = new TestOptionsProvider(global.ToImmutable(), compileItem, generated, ParseConfig(options).AnalyzerOptions);
 
             var additional = ImmutableArray<AdditionalText>.Empty;
-            if (options.Baseline is not null)
-            {
-                additional = additional.Add(new InMemoryText("/src/" + BuildProperties.BaselineFileName, options.Baseline));
-            }
-
             var analyzerOptions = new AnalyzerOptions(additional, provider);
             var withAnalyzers = compilation.WithAnalyzers(analyzers, analyzerOptions);
             var diagnostics = await withAnalyzers.GetAnalyzerDiagnosticsAsync(CancellationToken.None).ConfigureAwait(false);

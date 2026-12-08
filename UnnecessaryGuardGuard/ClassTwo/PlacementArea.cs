@@ -12,7 +12,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
     /// <summary>
     /// UGG2002 and UGG2003 (spec 4): a guard that stands on every path from one point belongs at that point, and a check
     /// of a value that only a boundary makes belongs in the boundary. Both are decided at the end of the compilation from
-    /// the guards every operation block holds; they report in addition to UGG3001.
+    /// the guards every operation block holds; they report in addition to UGG3101-UGG3106.
     /// </summary>
     internal sealed class PlacementArea : UggArea
     {

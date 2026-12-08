@@ -7,8 +7,8 @@ using System.Linq;
 namespace UnnecessaryGuardGuard.Overrides
 {
     /// <summary>
-    /// Descriptors of the optional listing analyzer (spec section 8): one diagnostic per overridable ID, Hidden by
-    /// default (it shows nowhere) and configurable to Warning (no NotConfigurable or Compiler tag, on purpose).
+    /// Descriptors of the optional listing analyzer (spec section 8): one diagnostic per overridable ID, Info (a suggestion)
+    /// by default and configurable (no NotConfigurable or Compiler tag, on purpose).
     /// </summary>
     internal static class ListingDescriptors
     {
@@ -18,7 +18,7 @@ namespace UnnecessaryGuardGuard.Overrides
         {
             "1001", "1002", "1003",
             "2001", "2002", "2003",
-            "3001", "3002",
+            "3002", "3101", "3102", "3103", "3104", "3105", "3106",
             "4001", "4002", "4003",
             "5001", "5002", "5003",
             "6001", "6002", "6003",
@@ -51,7 +51,7 @@ namespace UnnecessaryGuardGuard.Overrides
                     "Override of UGG" + number,
                     "{0}",
                     CategoryPrefix + number.Substring(0, 1),
-                    DiagnosticSeverity.Hidden,
+                    DiagnosticSeverity.Info,
                     isEnabledByDefault: true,
                     description: string.Format(CultureInfo.InvariantCulture, "Lists an override of UGG{0}.", number)));
             }

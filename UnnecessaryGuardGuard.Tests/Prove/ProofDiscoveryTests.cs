@@ -32,14 +32,14 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         {
             var guards = Find(
                 "public void M(string? s)\n{\n"
-                + "    // UGG override: UGG3001\n    // Guard: g\n    // From: f\n    // Not fixed there: n\n"
+                + "    // UGG override: UGG3101\n    // Guard: g\n    // From: f\n    // Not fixed there: n\n"
                 + "    if (s == null) throw new InvalidOperationException();\n}\n");
 
             Assert.Empty(guards);
         }
 
         [Fact]
-        public void IgnoresOverridesThatDoNotNameUgg3001()
+        public void IgnoresOverridesThatDoNotNameAGuardNarrowing()
         {
             var guards = Find(
                 "public void M(string? s)\n{\n"

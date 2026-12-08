@@ -75,7 +75,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             for (var attempt = 0; attempt < {|UGG7001:5|}; attempt++)
             {
                 try { list.Add(attempt); break; }
-                {|UGG3001:catch (InvalidOperationException)|} { }
+                {|UGG3106:catch (InvalidOperationException)|} { }
             }
             """));
 
@@ -84,7 +84,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             for (var attempt = 0; attempt < o.Max; attempt++)
             {
                 try { list.Add(attempt); break; }
-                {|UGG3001:catch (InvalidOperationException)|} { }
+                {|UGG3106:catch (InvalidOperationException)|} { }
             }
             """));
 
