@@ -6,9 +6,12 @@ using Microsoft.CodeAnalysis;
 namespace UnnecessaryGuardGuard
 {
     /// <summary>
-    /// Descriptors of the main analyzer. Every error is enabled, NotConfigurable and Compiler-tagged: NotConfigurable
-    /// blocks pragmas, NoWarn, rulesets, editorconfig severities and suppressors; the Compiler tag keeps
-    /// SuppressMessage attributes from applying.
+    /// Descriptors of the main analyzer. Every descriptor is enabled, NotConfigurable and Compiler-tagged: NotConfigurable
+    /// blocks pragmas, NoWarn, rulesets, editorconfig severities and suppressors; the Compiler tag keeps SuppressMessage
+    /// attributes from applying (spec 5a and 12). The severity a project chooses is applied by UGG itself
+    /// (<see cref="Analysis.SeverityPolicy"/>), which reports each finding through the descriptor of that severity: every
+    /// finding ID has one descriptor per severity (error, warning, suggestion). The static fields are the descriptors of
+    /// each ID's default severity.
     /// </summary>
     internal static class UggDescriptors
     {
@@ -24,7 +27,7 @@ namespace UnnecessaryGuardGuard
 
         private static readonly Dictionary<string, DiagnosticDescriptor> ById = new(StringComparer.Ordinal);
 
-        private static readonly Dictionary<string, DiagnosticDescriptor> LockedById = new(StringComparer.Ordinal);
+        private static readonly Dictionary<(string Id, DiagnosticSeverity Severity), DiagnosticDescriptor> BySeverity = new();
 
         public static readonly DiagnosticDescriptor Summary = new(
             DiagnosticIds.Summary,
@@ -71,36 +74,30 @@ namespace UnnecessaryGuardGuard
         public static readonly DiagnosticDescriptor ConfiguredValueNarrowed = Error(DiagnosticIds.ConfiguredValueNarrowed, "A configured value is narrowed or replaced by a literal", "{0}");
         public static readonly DiagnosticDescriptor LimitRefusedAtSeveralSites = Error(DiagnosticIds.LimitRefusedAtSeveralSites, "A limit is refused against literals at more than one site", "{0}");
 
-        public static readonly DiagnosticDescriptor StaleBaselineEntry = Error(DiagnosticIds.StaleBaselineEntry, "A baseline entry matches nothing", "{0}");
         public static readonly DiagnosticDescriptor ToolInputsMissing = Error(DiagnosticIds.ToolInputsMissing, "UnnecessaryGuardGuard's build inputs are missing", "{0}");
 
         public static ImmutableArray<DiagnosticDescriptor> All { get; } = BuildAll();
 
-        /// <summary>
-        /// The descriptor of a narrowing ID: a configurable Info (suggestion). With <paramref name="locked"/> (spec 5, locked mode) a silent narrowing
-        /// is a Warning that is NotConfigurable and Compiler-tagged; the loud ones keep their configurable Info descriptors.
-        /// </summary>
-        public static DiagnosticDescriptor ForNarrowing(string id, bool locked) => locked && LockedById.TryGetValue(id, out var descriptor) ? descriptor : ById[id];
+        /// <summary>The descriptor of a finding ID at the given severity (error, warning or info).</summary>
+        public static DiagnosticDescriptor For(string id, DiagnosticSeverity severity) => BySeverity[(id, severity)];
 
-        /// <summary>The descriptor for an ID, or null when the ID is not one of the main analyzer's.</summary>
+        /// <summary>The default descriptor for an ID, or null when the ID is not one of the main analyzer's.</summary>
         public static DiagnosticDescriptor? Find(string id) => ById.TryGetValue(id, out var descriptor) ? descriptor : null;
 
-        private static DiagnosticDescriptor Narrowing(string id, string title, bool loud)
+        private static DiagnosticDescriptor Narrowing(string id, string title, bool loud) =>
+            Finding(id, title, "{0}", loud ? LoudCategory : SilentCategory, DiagnosticSeverity.Warning);
+
+        private static DiagnosticDescriptor Error(string id, string title, string message) =>
+            Finding(id, title, message, Category, DiagnosticSeverity.Error);
+
+        private static DiagnosticDescriptor Finding(string id, string title, string message, string category, DiagnosticSeverity defaultSeverity)
         {
-            var category = loud ? LoudCategory : SilentCategory;
-            if (!loud)
+            foreach (var severity in new[] { DiagnosticSeverity.Error, DiagnosticSeverity.Warning, DiagnosticSeverity.Info })
             {
-                LockedById[id] = new DiagnosticDescriptor(id, title, "{0}", category, DiagnosticSeverity.Warning, isEnabledByDefault: true, customTags: ErrorTags);
+                BySeverity[(id, severity)] = new DiagnosticDescriptor(id, title, message, category, severity, isEnabledByDefault: true, customTags: ErrorTags);
             }
 
-            var descriptor = new DiagnosticDescriptor(id, title, "{0}", category, DiagnosticSeverity.Info, isEnabledByDefault: true);
-            ById[id] = descriptor;
-            return descriptor;
-        }
-
-        private static DiagnosticDescriptor Error(string id, string title, string message)
-        {
-            var descriptor = new DiagnosticDescriptor(id, title, message, Category, DiagnosticSeverity.Error, isEnabledByDefault: true, customTags: ErrorTags);
+            var descriptor = BySeverity[(id, defaultSeverity)];
             ById[id] = descriptor;
             return descriptor;
         }
@@ -108,14 +105,9 @@ namespace UnnecessaryGuardGuard
         private static ImmutableArray<DiagnosticDescriptor> BuildAll()
         {
             ById[Summary.Id] = Summary;
-            var builder = ImmutableArray.CreateBuilder<DiagnosticDescriptor>(ById.Count + LockedById.Count);
-            foreach (var descriptor in ById.Values)
-            {
-                builder.Add(descriptor);
-            }
-
-            builder.AddRange(LockedById.Values);
-
+            var builder = ImmutableArray.CreateBuilder<DiagnosticDescriptor>(BySeverity.Count + 1);
+            builder.Add(Summary);
+            builder.AddRange(BySeverity.Values);
             return builder.ToImmutable();
         }
     }

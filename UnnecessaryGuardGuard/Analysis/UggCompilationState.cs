@@ -17,7 +17,7 @@ namespace UnnecessaryGuardGuard.Analysis
             Options = options;
             Build = build;
             Overrides = overrides;
-            Sink = new UggDiagnosticSink(overrides);
+            Sink = new UggDiagnosticSink(overrides, new SeverityPolicy(compilation, options.AnalyzerConfigOptionsProvider, build));
             Facts = new CompilationFacts(compilation, build.IsPackable, crossMethodSteps ?? Budgets.CrossMethodSteps);
         }
 

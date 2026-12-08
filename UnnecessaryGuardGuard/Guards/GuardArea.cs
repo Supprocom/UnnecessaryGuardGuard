@@ -32,13 +32,13 @@ namespace UnnecessaryGuardGuard.Guards
                 {
                     if (!guard.Exempt)
                     {
-                        state.Sink.Report(CreateGuardDiagnostic(guard, state.Build.NarrowingLocked), context.ReportDiagnostic);
+                        state.Sink.Report(CreateGuardDiagnostic(guard), context.ReportDiagnostic);
                     }
                 }
 
                 foreach (var drop in drops)
                 {
-                    state.Sink.Report(CreateDropDiagnostic(drop, state.Build.NarrowingLocked), context.ReportDiagnostic);
+                    state.Sink.Report(CreateDropDiagnostic(drop), context.ReportDiagnostic);
                 }
             }
         }
@@ -46,33 +46,33 @@ namespace UnnecessaryGuardGuard.Guards
         private static string MemberName(ISymbol symbol) =>
             ((symbol as IMethodSymbol)?.AssociatedSymbol ?? symbol).ToDisplayString();
 
-        private static Diagnostic CreateGuardDiagnostic(GuardSite guard, bool locked)
+        private static Diagnostic CreateGuardDiagnostic(GuardSite guard)
         {
             var kindName = GuardKinds.Name(guard.Kind);
             var lines = GuardKinds.NeedsTrace(guard.Kind) ? "Guard:, From:, Not fixed there:, Proof:, Trace:" : "Guard:, From:, Not fixed there:, Proof:";
             var properties = ImmutableDictionary.CreateBuilder<string, string?>(System.StringComparer.Ordinal);
             properties[DiagnosticProperties.RequiredLines] = GuardKinds.RequiredLines(guard.Kind);
-            properties[DiagnosticProperties.BaselineMember] = MemberName(guard.ContainingSymbol);
-            properties[DiagnosticProperties.BaselineKind] = kindName;
-            properties[DiagnosticProperties.BaselineConditionHash] = StableHash.OfCondition(guard.ConditionText);
+            properties[DiagnosticProperties.SiteMember] = MemberName(guard.ContainingSymbol);
+            properties[DiagnosticProperties.SiteKind] = kindName;
+            properties[DiagnosticProperties.SiteConditionHash] = StableHash.OfCondition(guard.ConditionText);
             var id = GuardKinds.DiagnosticId(guard.Kind);
             var tier = DiagnosticIds.IsLoud(id) ? "[loud narrowing]" : "[silent narrowing]";
             return Diagnostic.Create(
-                UggDescriptors.ForNarrowing(id, locked),
+                UggDescriptors.Find(id) ?? throw new System.Diagnostics.UnreachableException("Every narrowing ID has a descriptor."),
                 guard.Location,
                 properties.ToImmutable(),
                 $"{tier} This {kindName} guard needs its explanation: '// UGG override: {id}' with {lines}.");
         }
 
-        private static Diagnostic CreateDropDiagnostic(DropSite drop, bool locked)
+        private static Diagnostic CreateDropDiagnostic(DropSite drop)
         {
             var properties = ImmutableDictionary.CreateBuilder<string, string?>(System.StringComparer.Ordinal);
             properties[DiagnosticProperties.RequiredLines] = "Drop:;Trace:";
-            properties[DiagnosticProperties.BaselineMember] = MemberName(drop.ContainingSymbol);
-            properties[DiagnosticProperties.BaselineKind] = "drop";
-            properties[DiagnosticProperties.BaselineConditionHash] = StableHash.OfCondition(drop.ConditionText);
+            properties[DiagnosticProperties.SiteMember] = MemberName(drop.ContainingSymbol);
+            properties[DiagnosticProperties.SiteKind] = "drop";
+            properties[DiagnosticProperties.SiteConditionHash] = StableHash.OfCondition(drop.ConditionText);
             return Diagnostic.Create(
-                UggDescriptors.ForNarrowing(DiagnosticIds.DropWithoutOverride, locked),
+                UggDescriptors.DropWithoutOverride,
                 drop.Location,
                 properties.ToImmutable(),
                 "[silent narrowing] This drop needs its explanation: '// UGG override: UGG3002' with Drop: and Trace:.");

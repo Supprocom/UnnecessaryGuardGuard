@@ -98,7 +98,10 @@ namespace UnnecessaryGuardGuard.ClassOne
                 if (!findings.IsEmpty)
                 {
                     reported.Add(function);
-                    if (guard.Kind == GuardKind.Clamp)
+                    // A clamp every side of which Class 1 reported changes no value: that is its one error, so its narrowing
+                    // and a limits error at its bound are not reported (one cause, one error). A clamp with a side that
+                    // still narrows keeps the errors of that side.
+                    if (guard.Kind == GuardKind.Clamp && findings.Length == FireParts.Build(guard).Length)
                     {
                         state.MarkClassOneGuard(guard.Location);
                     }

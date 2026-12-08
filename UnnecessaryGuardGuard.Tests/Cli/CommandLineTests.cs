@@ -11,7 +11,6 @@ namespace UnnecessaryGuardGuard.Tests.Cli
     {
         [Theory]
         [InlineData("report", "Report")]
-        [InlineData("baseline", "Baseline")]
         [InlineData("prove", "Prove")]
         public void KnownCommandWithOnePathParses(string name, string expected)
         {
@@ -60,15 +59,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
         }
 
         [Fact]
-        public async Task BaselineIsDispatchedAndItsFailureCodeIsPassedOnAsync()
-        {
-            var services = new FakeServices { BaselineCode = 1 };
-            using var output = new StringWriter();
-            using var error = new StringWriter();
-            var code = await CommandLine.RunAsync(A("baseline", "App.csproj"), output, error, services, CancellationToken.None).ConfigureAwait(true);
-            Assert.Equal(1, code);
-            Assert.Equal("baseline App.csproj", Assert.Single(services.Calls));
-        }
+        public void BaselineIsNoLongerACommand() => Assert.Null(CommandLine.Parse(A("baseline", "App.csproj")));
 
         [Fact]
         public async Task ProveIsDispatchedWithItsPathAsync()
@@ -107,20 +98,12 @@ namespace UnnecessaryGuardGuard.Tests.Cli
 
             public int ReportCode { get; init; }
 
-            public int BaselineCode { get; init; }
-
             public int ProveCode { get; init; }
 
             public Task<int> ReportAsync(string path, bool inject, TextWriter output, TextWriter error, CancellationToken cancellationToken)
             {
                 Calls.Add("report " + path + (inject ? " inject" : string.Empty));
                 return Task.FromResult(ReportCode);
-            }
-
-            public Task<int> BaselineAsync(string path, TextWriter output, TextWriter error, CancellationToken cancellationToken)
-            {
-                Calls.Add("baseline " + path);
-                return Task.FromResult(BaselineCode);
             }
 
             public Task<int> ProveAsync(string path, string? deleteGlob, TextWriter output, TextWriter error, CancellationToken cancellationToken)

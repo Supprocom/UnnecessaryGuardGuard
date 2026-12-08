@@ -20,7 +20,6 @@ namespace UnnecessaryGuardGuard.Tests.Cli
         }
 
         [Theory]
-        [InlineData("baseline", "App.csproj", "--inject")]
         [InlineData("prove", "My.slnx", "--inject")]
         [InlineData("report", "My.slnx", "--other")]
         [InlineData("report", " ", "--inject")]

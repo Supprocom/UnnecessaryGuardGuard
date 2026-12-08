@@ -8,24 +8,15 @@ namespace UnnecessaryGuardGuard.Tests.SuppressionRoutes
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     internal sealed class ProbeSuppressor : DiagnosticSuppressor
     {
-        private readonly SuppressionDescriptor _descriptor;
+        public static readonly SuppressionDescriptor Descriptor = new("TESTSUP1", DiagnosticIds.NeverFires, "test suppression");
 
-        public ProbeSuppressor()
-            : this(DiagnosticIds.NeverFires)
-        {
-        }
-
-        public ProbeSuppressor(string suppressedId) => _descriptor = new SuppressionDescriptor("TESTSUP1", suppressedId, "test suppression");
-
-        public static SuppressionDescriptor Descriptor { get; } = new("TESTSUP1", DiagnosticIds.NeverFires, "test suppression");
-
-        public override ImmutableArray<SuppressionDescriptor> SupportedSuppressions => ImmutableArray.Create(_descriptor);
+        public override ImmutableArray<SuppressionDescriptor> SupportedSuppressions => ImmutableArray.Create(Descriptor);
 
         public override void ReportSuppressions(SuppressionAnalysisContext context)
         {
             foreach (var diagnostic in context.ReportedDiagnostics)
             {
-                context.ReportSuppression(Suppression.Create(_descriptor, diagnostic));
+                context.ReportSuppression(Suppression.Create(Descriptor, diagnostic));
             }
         }
     }

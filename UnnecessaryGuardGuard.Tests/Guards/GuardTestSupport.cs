@@ -47,11 +47,11 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 .ToImmutableArray();
         }
 
-        /// <summary>The baseline kinds of all guard and drop diagnostics, in source order.</summary>
+        /// <summary>The site kinds of all guard and drop diagnostics, in source order.</summary>
         public static async Task<IReadOnlyList<string>> KindsAsync(string members, HarnessOptions? options = null)
         {
             var diagnostics = await GuardDiagnosticsAsync(members, options).ConfigureAwait(false);
-            return diagnostics.Select(d => d.Properties[DiagnosticProperties.BaselineKind] ?? string.Empty).ToList();
+            return diagnostics.Select(d => d.Properties[DiagnosticProperties.SiteKind] ?? string.Empty).ToList();
         }
     }
 }

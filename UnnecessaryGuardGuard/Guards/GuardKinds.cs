@@ -20,7 +20,7 @@ namespace UnnecessaryGuardGuard.Guards
             _ => DiagnosticIds.SwallowWithoutOverride,
         };
 
-        /// <summary>The lower-case name the baseline and the message use.</summary>
+        /// <summary>The lower-case name the message uses.</summary>
         public static string Name(GuardKind kind) => Names[(int)kind];
 
         /// <summary>The line keys an override of this kind of guard needs, semicolon-separated.</summary>

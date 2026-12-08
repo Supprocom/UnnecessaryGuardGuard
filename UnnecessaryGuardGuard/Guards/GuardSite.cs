@@ -44,7 +44,7 @@ namespace UnnecessaryGuardGuard.Guards
         /// <summary>Where UGG3101-UGG3106 is reported.</summary>
         public Location Location { get; }
 
-        /// <summary>The text the baseline hash is made from.</summary>
+        /// <summary>The text the site hash is made from (the site's identity in <c>ugg report --sites</c>).</summary>
         public string ConditionText { get; }
 
         public GuardKind Kind { get; }

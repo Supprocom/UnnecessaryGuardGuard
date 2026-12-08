@@ -267,8 +267,8 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                 {
                     void M(int x)
                     {
-                        // UGG override: UGG9001
-                        // Why: a stale baseline line
+                        // UGG override: UGG9002
+                        // Why: switch the tool's input check off
                         int y = x;
                     }
                 }

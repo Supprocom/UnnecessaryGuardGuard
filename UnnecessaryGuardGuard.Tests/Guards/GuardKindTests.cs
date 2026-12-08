@@ -202,8 +202,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Equal(2, diagnostics.Length);
             var replace = diagnostics[0];
             Assert.Equal("Guard:;From:;Not fixed there:;Proof:;Trace:", replace.Properties[DiagnosticProperties.RequiredLines]);
-            Assert.Equal("C.M(int)", replace.Properties[DiagnosticProperties.BaselineMember]);
-            Assert.Equal(StableHash.OfCondition("i < 0"), replace.Properties[DiagnosticProperties.BaselineConditionHash]);
+            Assert.Equal("C.M(int)", replace.Properties[DiagnosticProperties.SiteMember]);
+            Assert.Equal(StableHash.OfCondition("i < 0"), replace.Properties[DiagnosticProperties.SiteConditionHash]);
             Assert.Equal(
                 "[silent narrowing] This replace guard needs its explanation: '// UGG override: UGG3103' with Guard:, From:, Not fixed there:, Proof:, Trace:.",
                 replace.GetMessage(CultureInfo.InvariantCulture));

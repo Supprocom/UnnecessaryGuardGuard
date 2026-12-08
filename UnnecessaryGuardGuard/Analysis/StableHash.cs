@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace UnnecessaryGuardGuard.Analysis
 {
-    /// <summary>A hash that is the same on every machine and run (the baseline file depends on it).</summary>
+    /// <summary>A hash that is the same on every machine and run (a site's identity depends on it).</summary>
     internal static class StableHash
     {
         /// <summary>FNV-1a 64 over the UTF-16 code units of the text with all whitespace removed, as 16 hex digits.</summary>

@@ -41,8 +41,11 @@ namespace UnnecessaryGuardGuard
         public const string ConfiguredValueNarrowed = "UGG7004";
         public const string LimitRefusedAtSeveralSites = "UGG7005";
 
-        public const string StaleBaselineEntry = "UGG9001";
         public const string ToolInputsMissing = "UGG9002";
+
+        /// <summary>True for Class 1 and Class 2 (UGG1001-UGG1003, UGG2001-UGG2003): errors whatever a project asks (spec 5a).</summary>
+        public static bool IsAlwaysError(string id) =>
+            id.Length == 7 && id.StartsWith("UGG", System.StringComparison.Ordinal) && (id[3] == '1' || id[3] == '2');
 
         /// <summary>True for UGG3101-UGG3106, the narrowing guards.</summary>
         public static bool IsGuardNarrowing(string id) =>

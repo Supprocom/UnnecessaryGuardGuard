@@ -11,8 +11,7 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
 {
     /// <summary>
     /// UGG runs on its own source: a fresh copy of the repository's source is built with UGG injected, and no project may
-    /// report anything but the UGG0001 summary. Run alone with --filter-trait "Lane=SelfCheck". The packing step also runs
-    /// <c>Lane=Packing</c>, which fails on a non-empty self-baseline (the baseline is for development only).
+    /// report anything but the UGG0001 summary. Run alone with --filter-trait "Lane=SelfCheck".
     /// </summary>
     [Trait("Lane", "SelfCheck")]
     [Trait("Slow", "true")]
