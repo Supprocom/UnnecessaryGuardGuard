@@ -80,7 +80,7 @@ namespace UnnecessaryGuardGuard.Analysis
 
         private static ImmutableHashSet<string> ListOf(AnalyzerConfigOptions options, string key, StringComparer comparer)
         {
-            var items = ImmutableHashSet.Create(comparer);
+            var items = ImmutableHashSet.Create<string>(comparer);
             if (options.TryGetValue(key, out var list) && list is not null)
             {
                 foreach (var name in list.Split(ListSeparators, StringSplitOptions.RemoveEmptyEntries))

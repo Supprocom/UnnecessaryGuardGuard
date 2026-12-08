@@ -8,7 +8,7 @@ using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 using static UnnecessaryGuardGuard.Tests.Guards.GuardTestSupport;
 
-namespace UnnecessaryGuardGuard.Tests.Overrides
+namespace UnnecessaryGuardGuard.Tests.OverrideComments
 {
     /// <summary>
     /// Spec 5a: a project chooses a finding's severity (error, warning, suggestion) and no setting hides it; warnings-as-errors
@@ -21,7 +21,7 @@ namespace UnnecessaryGuardGuard.Tests.Overrides
             "public void Skip(int x) { if (x < 0) return; Use(); }\n"
             + "public void Refuse(int x) { if (x < 0) throw new ArgumentException(); Use(); }\n"
             + "public string? Read(object o) => o.ToString();\n"
-            + "public void Twice(int x) { if (x < 0) throw new ArgumentException(); if (x < 0) throw new ArgumentException(); Use(); }\n";
+            + "public void Twice(int x) { if (x < 0) throw new ArgumentException(); Use(); if (x < 0) throw new ArgumentException(); }\n";
 
         public static TheoryData<string, string, DiagnosticSeverity> Requests() => new()
         {
@@ -160,7 +160,7 @@ namespace UnnecessaryGuardGuard.Tests.Overrides
         public async Task TheSummaryCountsTheNarrowingsByTierAsync()
         {
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Members)).ConfigureAwait(true);
-            Assert.Contains("narrowings: loud 2, silent 1;", Message(diagnostics, DiagnosticIds.Summary), StringComparison.Ordinal);
+            Assert.Contains("narrowings: loud 3, silent 1;", Message(diagnostics, DiagnosticIds.Summary), StringComparison.Ordinal);
         }
 
         private static string Message(IEnumerable<Diagnostic> diagnostics, string id) =>

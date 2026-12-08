@@ -56,8 +56,8 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             {
                 Assert.Equal(DiagnosticSeverity.Info, d.DefaultSeverity);
                 Assert.True(d.IsEnabledByDefault);
-                Assert.DoesNotContain(WellKnownDiagnosticTags.NotConfigurable, d.CustomTags);
-                Assert.DoesNotContain(WellKnownDiagnosticTags.Compiler, d.CustomTags);
+                Assert.DoesNotContain(WellKnownDiagnosticTags.NotConfigurable, d.CustomTags, StringComparer.Ordinal);
+                Assert.DoesNotContain(WellKnownDiagnosticTags.Compiler, d.CustomTags, StringComparer.Ordinal);
             });
         }
 
