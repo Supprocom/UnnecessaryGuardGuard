@@ -154,12 +154,12 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 }
 
                 return ClampCannotThrow(guard.Operation, loop, factsProvider)
-                    || (RunsBeforeAnyExitOrThrow(guard, loop, factsProvider) && LoopEntersAtLeastOnce(loop, factsProvider));
+                    || (RunsBeforeAnyExitOrThrow(guard, loop, factsProvider) && SafeOnZeroTrips(guard, loop, factsProvider));
             }
 
             return DivertingActionIsHoistable(guard, loop, writes)
                 && RunsBeforeAnyExitOrThrow(guard, loop, factsProvider)
-                && LoopEntersAtLeastOnce(loop, factsProvider);
+                && SafeOnZeroTrips(guard, loop, factsProvider);
         }
 
         private static bool IsInsideProtectedRegionOfLoop(SyntaxNode guardNode, SyntaxNode loopBodySyntax) =>
@@ -469,6 +469,99 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             return true;
+        }
+
+        private static bool SafeOnZeroTrips(GuardSite guard, ILoopOperation loop, Func<MethodFacts?> factsProvider) =>
+            LoopEntersAtLeastOnce(loop, factsProvider) || GuardCannotFireOnZeroTrip(guard, loop, factsProvider);
+
+        private static bool GuardCannotFireOnZeroTrip(GuardSite guard, ILoopOperation loop, Func<MethodFacts?> factsProvider)
+        {
+            if (factsProvider() is not { } facts || ZeroTripStateOf(loop, facts, factsProvider) is not { } zeroTrip)
+            {
+                return false;
+            }
+
+            if (zeroTrip.IsBottom)
+            {
+                return true;
+            }
+
+            foreach (IOperation partOp in guard.FireConditionParts)
+            {
+                foreach (IOperation node in partOp.DescendantsAndSelf())
+                {
+                    if (ReferenceEquals(node, guard.Operation) && node is IInvocationOperation)
+                    {
+                        continue;
+                    }
+
+                    if (NodeCanThrow(node, () => (facts, zeroTrip)))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            ImmutableArray<FirePart> parts = FireParts.Build(guard);
+            if (parts.IsEmpty)
+            {
+                return false;
+            }
+
+            var context = new ProofContext(facts);
+            try
+            {
+                return parts.All(part => part.Assume(context, zeroTrip, truth: true).IsBottom);
+            }
+            catch (ProofBudgetException)
+            {
+                Budgets.CountClassOneExhausted();
+                return false;
+            }
+        }
+
+        private static FactState? ZeroTripStateOf(ILoopOperation loop, MethodFacts facts, Func<MethodFacts?> factsProvider)
+        {
+            switch (loop)
+            {
+                case IWhileLoopOperation { ConditionIsTop: false }:
+                    return facts.EntryState.AsBottom();
+                case IWhileLoopOperation { ConditionIsTop: true, Condition: { } whileCond }:
+                    return facts.PreHeaderFacts(whileCond) is { IsBottom: false } preWhile
+                        && !whileCond.DescendantsAndSelf().Any(node => NodeCanThrow(node, () => (facts, preWhile)))
+                            ? facts.Assume(preWhile, whileCond, truth: false)
+                            : null;
+                case IForLoopOperation { Condition: { } forCond } forLoop when ForBeforeCannotThrow(forLoop, factsProvider):
+                    return facts.PreHeaderFacts(forCond) is { IsBottom: false } preFor
+                        && !forCond.DescendantsAndSelf().Any(node => NodeCanThrow(node, () => (facts, preFor)))
+                            ? facts.Assume(preFor, forCond, truth: false)
+                            : null;
+                case IForEachLoopOperation forEach:
+                    return ZeroTripForEachState(forEach, facts);
+                default:
+                    return null;
+            }
+        }
+
+        private static FactState? ZeroTripForEachState(IForEachLoopOperation forEach, MethodFacts facts)
+        {
+            ITypeSymbol? collectionType = forEach.Collection.Type;
+            bool knownSequence = collectionType is not null
+                && (collectionType is IArrayTypeSymbol
+                    || collectionType.SpecialType == SpecialType.System_String
+                    || FactTypes.IsInSystemNamespace(collectionType));
+            if (!knownSequence || collectionType is null || facts.PreHeaderFacts(forEach.Collection) is not { IsBottom: false } preState)
+            {
+                return null;
+            }
+
+            if (forEach.Collection.DescendantsAndSelf().Any(node => NodeCanThrow(node, () => (facts, preState))))
+            {
+                return null;
+            }
+
+            ValueFact collectionFact = facts.Evaluate(preState, forEach.Collection);
+            return collectionType.IsValueType || collectionFact.Nullness == NullState.NotNull ? preState : null;
         }
 
         private static bool LoopEntersAtLeastOnce(ILoopOperation loop, Func<MethodFacts?> factsProvider)

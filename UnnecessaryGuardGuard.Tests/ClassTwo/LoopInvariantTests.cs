@@ -81,6 +81,18 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             """);
 
         [Fact]
+        public Task InvariantGuardThatCannotFireWhenLoopSkipsIsFlaggedAsync() => VerifyAsync("""
+            public void M(int n, int max)
+            {
+                {|UGG3105:if (max <= 0)|} return;
+                for (int i = 0; i < n; i++)
+                {
+                    {|UGG2001:{|UGG3101:if (n > max)|}|} throw new InvalidOperationException();
+                }
+            }
+            """);
+
+        [Fact]
         public Task ContinueBreakAndBypassedGuardsInALoopAreNotFlaggedAsync() => VerifyAsync("""
             public void A(int x)
             {
