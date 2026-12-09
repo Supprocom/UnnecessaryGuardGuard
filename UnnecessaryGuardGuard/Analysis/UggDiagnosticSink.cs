@@ -18,6 +18,7 @@ namespace UnnecessaryGuardGuard.Analysis
         private readonly SeverityPolicy? _policy;
         private readonly ConcurrentDictionary<string, int> _overrideCounts = new(StringComparer.Ordinal);
         private readonly ConcurrentQueue<Diagnostic> _deferred = new();
+        private readonly ConcurrentQueue<Diagnostic> _overridden = new();
 
         /// <summary>A sink that reports every finding at its default severity (for tests of the override rules).</summary>
         public UggDiagnosticSink(IOverrideIndex overrides)
@@ -39,6 +40,11 @@ namespace UnnecessaryGuardGuard.Analysis
             if (IsOverridable(diagnostic.Id) && diagnostic.Location.IsInSource && _overrides.TryCover(diagnostic))
             {
                 _overrideCounts.AddOrUpdate(diagnostic.Id, 1, (_, count) => count + 1);
+                if (DiagnosticIds.IsNarrowing(diagnostic.Id))
+                {
+                    _overridden.Enqueue(diagnostic);
+                }
+
                 return;
             }
 
@@ -51,8 +57,16 @@ namespace UnnecessaryGuardGuard.Analysis
             report(WithChosenSeverity(diagnostic));
         }
 
-        /// <summary>Reports a kept-back narrowing (see <see cref="Deferred"/>) at the severity the project chose.</summary>
-        public void ReportDeferred(Diagnostic diagnostic, Action<Diagnostic> report) => report(WithChosenSeverity(diagnostic));
+        /// <summary>Reports a kept-back narrowing (see <see cref="Deferred"/>) at the severity the project chose, and returns what it reported.</summary>
+        public Diagnostic ReportDeferred(Diagnostic diagnostic, Action<Diagnostic> report)
+        {
+            var reported = WithChosenSeverity(diagnostic);
+            report(reported);
+            return reported;
+        }
+
+        /// <summary>The narrowings an override covered, in the order they arrived.</summary>
+        public IReadOnlyList<Diagnostic> Overridden() => _overridden.ToArray();
 
         /// <summary>The narrowings no override covered, in the order they arrived.</summary>
         public IReadOnlyList<Diagnostic> Deferred() => _deferred.ToArray();

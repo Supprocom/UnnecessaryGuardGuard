@@ -13,6 +13,10 @@ namespace UnnecessaryGuardGuard.Cli
             ReportCommand.RunAsync(path, inject, output, error, cancellationToken);
 
         /// <inheritdoc />
+        public Task<int> SitesAsync(string path, string? diffPath, TextWriter output, TextWriter error, CancellationToken cancellationToken) =>
+            SitesReport.RunAsync(path, diffPath, output, error, cancellationToken);
+
+        /// <inheritdoc />
         public Task<int> ProveAsync(string path, string? deleteGlob, TextWriter output, TextWriter error, CancellationToken cancellationToken) =>
             ProveCommand.RunAsync(path, new ProveOptions(DeleteProjectGlob: deleteGlob), output, null, cancellationToken);
     }

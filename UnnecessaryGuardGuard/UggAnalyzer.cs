@@ -22,6 +22,8 @@ namespace UnnecessaryGuardGuard
         private readonly int? _crossMethodSteps;
         private readonly int? _refinementDepth;
 
+        private readonly Action<Analysis.NarrowingSite>? _siteObserver;
+
         /// <summary>The analyzer as the compiler loads it.</summary>
         public UggAnalyzer()
         {
@@ -37,6 +39,9 @@ namespace UnnecessaryGuardGuard
             _refinementDepth = refinementDepth;
         }
 
+        /// <summary>An analyzer that also tells <paramref name="siteObserver"/> of every narrowing and what became of it (<c>ugg report --sites</c>).</summary>
+        internal UggAnalyzer(Action<Analysis.NarrowingSite> siteObserver) => _siteObserver = siteObserver;
+
         /// <inheritdoc />
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => UggDescriptors.All;
 
@@ -45,7 +50,7 @@ namespace UnnecessaryGuardGuard
         {
             context.EnableConcurrentExecution();
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
-            context.RegisterCompilationStartAction(start => Start(start, _crossMethodSteps, _refinementDepth));
+            context.RegisterCompilationStartAction(start => Start(start, _crossMethodSteps, _refinementDepth, _siteObserver));
         }
 
         /// <summary>Areas in registration order. Each spec area adds one entry; Finish runs after all of them.</summary>
@@ -61,7 +66,11 @@ namespace UnnecessaryGuardGuard
             new ContractsArea(),
         };
 
-        private static void Start(CompilationStartAnalysisContext context, int? crossMethodSteps, int? refinementDepth)
+        private static void Start(
+            CompilationStartAnalysisContext context,
+            int? crossMethodSteps,
+            int? refinementDepth,
+            Action<Analysis.NarrowingSite>? siteObserver)
         {
             var build = BuildProperties.Read(context.Options.AnalyzerConfigOptionsProvider);
             if (!build.TargetsImported)
@@ -85,7 +94,7 @@ namespace UnnecessaryGuardGuard
 
             var provider = context.Options.AnalyzerConfigOptionsProvider;
             var overrides = new OverrideIndex(context.Compilation.SyntaxTrees.Where(tree => BuildProperties.IsCompileItem(provider, tree)));
-            var state = new UggCompilationState(context.Compilation, context.Options, build, overrides, crossMethodSteps, refinementDepth);
+            var state = new UggCompilationState(context.Compilation, context.Options, build, overrides, crossMethodSteps, refinementDepth, siteObserver);
             var areas = CreateAreas();
             foreach (var area in areas)
             {

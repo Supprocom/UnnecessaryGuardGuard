@@ -43,6 +43,16 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
+        // The code that runs instead of the normal path: the exiting or writing branch of an if, a catch's header, or the
+        // guard's own expression (a coalesce, a conditional, a clamp, a throw helper call).
+        private static string DivertingCode(SyntaxNode node, bool divertsWhenFalse) => node switch
+        {
+            Microsoft.CodeAnalysis.CSharp.Syntax.IfStatementSyntax statement =>
+                SyntaxSnippet.Of(divertsWhenFalse && statement.Else is { } otherwise ? otherwise.Statement : statement.Statement),
+            Microsoft.CodeAnalysis.CSharp.Syntax.CatchClauseSyntax clause => clause.Declaration is { } declaration ? "catch (" + declaration.Type + ")" : "catch",
+            _ => SyntaxSnippet.Of(node),
+        };
+
         private static string MemberName(ISymbol symbol) =>
             ((symbol as IMethodSymbol)?.AssociatedSymbol ?? symbol).ToDisplayString();
 
@@ -55,6 +65,7 @@ namespace UnnecessaryGuardGuard.Guards
             properties[DiagnosticProperties.SiteMember] = MemberName(guard.ContainingSymbol);
             properties[DiagnosticProperties.SiteKind] = kindName;
             properties[DiagnosticProperties.SiteConditionHash] = StableHash.OfCondition(guard.ConditionText);
+            properties[DiagnosticProperties.SiteCode] = DivertingCode(guard.Node, guard.FiresWhenConditionFalse);
             var id = GuardKinds.DiagnosticId(guard.Kind);
             var tier = DiagnosticIds.IsLoud(id) ? "[loud narrowing]" : "[silent narrowing]";
             return Diagnostic.Create(
@@ -71,6 +82,7 @@ namespace UnnecessaryGuardGuard.Guards
             properties[DiagnosticProperties.SiteMember] = MemberName(drop.ContainingSymbol);
             properties[DiagnosticProperties.SiteKind] = "drop";
             properties[DiagnosticProperties.SiteConditionHash] = StableHash.OfCondition(drop.ConditionText);
+            properties[DiagnosticProperties.SiteCode] = DivertingCode(drop.Node, divertsWhenFalse: false);
             return Diagnostic.Create(
                 UggDescriptors.DropWithoutOverride,
                 drop.Location,

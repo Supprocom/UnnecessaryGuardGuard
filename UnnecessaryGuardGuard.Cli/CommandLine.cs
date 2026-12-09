@@ -17,7 +17,7 @@ namespace UnnecessaryGuardGuard.Cli
         /// <summary>Exit code: the arguments are wrong.</summary>
         public const int UsageError = 2;
 
-        public const string Usage = "usage: ugg report <solution|project> [--inject] | ugg prove <solution> [--delete <project glob>]";
+        public const string Usage = "usage: ugg report <solution|project> [--inject] | ugg report <solution|project> --sites [--diff <earlier listing>] | ugg prove <solution> [--delete <project glob>]";
 
         /// <summary>Reads the arguments. Null when they are not exactly a known command and one path.</summary>
         public static ParsedCommand? Parse(string[] args)
@@ -25,6 +25,18 @@ namespace UnnecessaryGuardGuard.Cli
             if (args.Length == 4 && string.Equals(args[0], "prove", StringComparison.Ordinal) && string.Equals(args[2], "--delete", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(args[1]) && !string.IsNullOrWhiteSpace(args[3]))
             {
                 return new ParsedCommand(CommandKind.Prove, args[1], args[3]);
+            }
+
+            if (args.Length >= 3 && string.Equals(args[0], "report", StringComparison.Ordinal) && string.Equals(args[2], "--sites", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(args[1]))
+            {
+                if (args.Length == 3)
+                {
+                    return new ParsedCommand(CommandKind.Report, args[1], Sites: true);
+                }
+
+                return args.Length == 5 && string.Equals(args[3], "--diff", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(args[4])
+                    ? new ParsedCommand(CommandKind.Report, args[1], Sites: true, DiffPath: args[4])
+                    : null;
             }
 
             if (args.Length == 3 && string.Equals(args[0], "report", StringComparison.Ordinal) && string.Equals(args[2], "--inject", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(args[1]))
@@ -57,6 +69,8 @@ namespace UnnecessaryGuardGuard.Cli
 
             switch (command.Kind)
             {
+                case CommandKind.Report when command.Sites:
+                    return await services.SitesAsync(command.Path, command.DiffPath, output, error, cancellationToken).ConfigureAwait(false);
                 case CommandKind.Report:
                     return await services.ReportAsync(command.Path, command.Inject, output, error, cancellationToken).ConfigureAwait(false);
                 default:

@@ -149,33 +149,25 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
         private static bool ThrownArgumentsAllowed(GuardSite guard, Func<ISymbol, string?> name)
         {
-            IOperation? root = guard.Operation switch
+            IOperation root;
+            if (guard.Operation is IConditionalOperation conditional && guard.Node is IfStatementSyntax)
             {
-                IConditionalOperation conditional when guard.Node is IfStatementSyntax =>
-                    guard.FiresWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue,
-                _ => guard.Operation,
-            };
-            if (root is null)
+                IOperation? branch = guard.FiresWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
+                if (branch is null)
+                {
+                    return false;
+                }
+
+                root = branch;
+            }
+            else
             {
-                return false;
+                root = guard.Operation;
             }
 
             foreach (var node in root.DescendantsAndSelf())
             {
-                if (node.ConstantValue.HasValue)
-                {
-                    continue;
-                }
-
-                ISymbol? referenced = node switch
-                {
-                    ILocalReferenceOperation local => local.Local,
-                    IParameterReferenceOperation parameter => parameter.Parameter,
-                    IFieldReferenceOperation field => field.Field.OriginalDefinition,
-                    IPropertyReferenceOperation property => property.Property.OriginalDefinition,
-                    _ => null,
-                };
-                if (referenced is not null && name(referenced) is null)
+                if (!node.ConstantValue.HasValue && HasDisallowedSymbol(node, name))
                 {
                     return false;
                 }
@@ -183,6 +175,16 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
             return true;
         }
+
+        private static bool HasDisallowedSymbol(IOperation node, Func<ISymbol, string?> name) =>
+            node switch
+            {
+                ILocalReferenceOperation local => name(local.Local) is null,
+                IParameterReferenceOperation parameter => name(parameter.Parameter) is null,
+                IFieldReferenceOperation field => name(field.Field.OriginalDefinition) is null,
+                IPropertyReferenceOperation property => name(property.Property.OriginalDefinition) is null,
+                _ => false,
+            };
 
         private static bool IsPureExpression(IOperation? operation)
         {
