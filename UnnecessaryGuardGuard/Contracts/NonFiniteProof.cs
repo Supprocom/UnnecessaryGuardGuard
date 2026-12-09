@@ -48,7 +48,7 @@ namespace UnnecessaryGuardGuard.Contracts
             }
 
             var seeds = new AssumedParameter(state.Facts, method, parameter);
-            var facts = MethodFacts.Create(method, root, state.Build.IsPackable, seeds);
+            var facts = MethodFacts.Create(method, root, state.Build.IsPackable, seeds, state.RefinementDepth);
             if (facts is null)
             {
                 return "no flow graph";
@@ -69,7 +69,8 @@ namespace UnnecessaryGuardGuard.Contracts
 
                 if (!before.IsBottom && facts.Evaluate(before, value).Floats is var floats && !floats.Intersect(FloatClass.Finite).IsEmpty)
                 {
-                    return "a return can be " + floats;
+                    string cutSuffix = facts.Cuts == DialCuts.None ? string.Empty : "; " + DialCutNames.Describe(facts.Cuts);
+                    return "a return can be " + floats + cutSuffix;
                 }
             }
 
@@ -113,7 +114,14 @@ namespace UnnecessaryGuardGuard.Contracts
                 return _inner.FactOf(symbol);
             }
 
+            public DialCuts CutsOfFact(ISymbol symbol) =>
+                symbol is IParameterSymbol parameter && SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, _method)
+                    ? DialCuts.None
+                    : _inner.CutsOfFact(symbol);
+
             public bool IsPure(IMethodSymbol method) => _inner.IsPure(method);
+
+            public DialCuts CutsOfPure(IMethodSymbol method) => _inner.CutsOfPure(method);
 
             public ValueFact ElementFactOf(ISymbol symbol) => _inner.ElementFactOf(symbol);
 

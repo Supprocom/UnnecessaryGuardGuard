@@ -43,7 +43,7 @@ namespace UnnecessaryGuardGuard.Contracts
         {
             if (_owner is IMethodSymbol method)
             {
-                _facts = MethodFacts.Create(method, _root, _state.Build.IsPackable, _state.Facts);
+                _facts = MethodFacts.Create(method, _root, _state.Build.IsPackable, _state.Facts, _state.RefinementDepth);
             }
 
             Visit(_block, _owner as IMethodSymbol, _facts, _root);
@@ -105,7 +105,7 @@ namespace UnnecessaryGuardGuard.Contracts
         {
             if (!_nested.TryGetValue(function, out var facts))
             {
-                facts = MethodFacts.Create(symbol, function, _state.Build.IsPackable, _state.Facts);
+                facts = MethodFacts.Create(symbol, function, _state.Build.IsPackable, _state.Facts, _state.RefinementDepth);
                 _nested[function] = facts;
             }
 
@@ -129,7 +129,8 @@ namespace UnnecessaryGuardGuard.Contracts
                     && _state.Facts.ContractVisible(original)
                     && !Proven(contract, original.Type, argument.Value, facts, functionRoot))
                 {
-                    var message = $"The argument for '{original.Name}' of '{original.ContainingSymbol.Name}' must meet {Describe(contract)}, and UGG can't prove it. Make the value meet it where it comes from.";
+                    string reasonSuffix = CutReasonSuffix(facts);
+                    var message = $"The argument for '{original.Name}' of '{original.ContainingSymbol.Name}' must meet {Describe(contract)}, and UGG can't prove it{reasonSuffix}. Make the value meet it where it comes from.";
                     _state.Sink.Report(Diagnostic.Create(UggDescriptors.ArgumentContractUnproven, argument.Value.Syntax.GetLocation(), message), _report);
                 }
             }
@@ -145,7 +146,8 @@ namespace UnnecessaryGuardGuard.Contracts
             var unproven = ReturnContracts(method).FirstOrDefault(contract => !Proven(contract, method.ReturnType, value, facts, functionRoot));
             if (unproven is not null)
             {
-                var message = $"This return of '{method.Name}' must meet {Describe(unproven)}, and UGG can't prove it.";
+                string reasonSuffix = CutReasonSuffix(facts);
+                var message = $"This return of '{method.Name}' must meet {Describe(unproven)}, and UGG can't prove it{reasonSuffix}.";
                 _state.Sink.Report(Diagnostic.Create(UggDescriptors.MemberContractUnproven, returned.Syntax.GetLocation(), message), _report);
             }
         }
@@ -177,10 +179,14 @@ namespace UnnecessaryGuardGuard.Contracts
 
             if (value is null || !Proven(contract, type, value, facts, functionRoot))
             {
-                var message = $"This write into '{symbol.Name}' must meet {Describe(contract)}, and UGG can't prove it.";
+                string reasonSuffix = CutReasonSuffix(facts);
+                var message = $"This write into '{symbol.Name}' must meet {Describe(contract)}, and UGG can't prove it{reasonSuffix}.";
                 _state.Sink.Report(Diagnostic.Create(UggDescriptors.MemberContractUnproven, site.Syntax.GetLocation(), message), _report);
             }
         }
+
+        private static string CutReasonSuffix(MethodFacts? facts) =>
+            facts is { Cuts: not DialCuts.None } ? " (" + DialCutNames.Describe(facts.Cuts) + ")" : string.Empty;
 
         private static ITypeSymbol? TypeOf(ISymbol member) =>
             member switch
