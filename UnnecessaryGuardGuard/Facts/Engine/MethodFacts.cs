@@ -21,6 +21,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private readonly ControlFlowGraph _graph;
         private readonly FactContext _context;
+        private readonly RecordedSymbolFacts _recordedFacts;
         private readonly FactEvaluator _evaluator;
         private readonly FactAssumer _assumer;
         private readonly FactTransfer _transfer;
@@ -30,12 +31,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly Dictionary<SyntaxNode, BlockPosition> _positions = new();
         private readonly SortedSet<int> _pending = new();
 
-        private MethodFacts(ControlFlowGraph graph, FactContext context)
+        private MethodFacts(ControlFlowGraph graph, FactContext context, RecordedSymbolFacts recordedFacts, int refinementDepth)
         {
             _graph = graph;
             _context = context;
+            _recordedFacts = recordedFacts;
             _evaluator = new FactEvaluator(context);
-            _assumer = new FactAssumer(context, _evaluator);
+            _assumer = new FactAssumer(context, _evaluator, refinementDepth);
             _transfer = new FactTransfer(context, _evaluator);
             _inStates = new FactState?[graph.Blocks.Length];
             _visits = new int[graph.Blocks.Length];
@@ -50,6 +52,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         /// <summary>The blocks the iteration processed: the work of this run, counted exactly.</summary>
         public int Steps { get; private set; }
+
+        /// <summary>The dials that cut this engine run or any cross-method fact it queried.</summary>
+        public DialCuts Cuts => (_assumer.RefinementDepthHit ? DialCuts.RefinementDepth : DialCuts.None) | _recordedFacts.Cuts;
 
         /// <summary>
         /// The state where the method returns normally: the join over every normal exit (a <c>return</c> or the end of
@@ -87,7 +92,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             Create(method, root, isPackable, NoSymbolFacts.Instance);
 
         /// <summary>As <see cref="Create(IMethodSymbol, IOperation, bool)"/>, with facts from outside the method.</summary>
-        public static MethodFacts? Create(IMethodSymbol method, IOperation root, bool isPackable, ISymbolFacts symbolFacts)
+        public static MethodFacts? Create(IMethodSymbol method, IOperation root, bool isPackable, ISymbolFacts symbolFacts, int refinementDepth = Budgets.RefinementDepth)
         {
             ControlFlowGraph? graph = CreateGraph(root);
             if (graph is null)
@@ -95,9 +100,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
-            var context = new FactContext(method, isPackable, symbolFacts, UntrackedScanner.Scan(root));
+            var recordedFacts = new RecordedSymbolFacts(symbolFacts);
+            var context = new FactContext(method, isPackable, recordedFacts, UntrackedScanner.Scan(root));
             RegisterThisCaptures(graph, context);
-            var facts = new MethodFacts(graph, context);
+            var facts = new MethodFacts(graph, context, recordedFacts, refinementDepth);
             facts.IndexOperations();
             facts.Solve();
             return facts;
@@ -594,6 +600,39 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             public int Index { get; }
 
             public bool IsBefore(BlockPosition other) => Block < other.Block || (Block == other.Block && Index < other.Index);
+        }
+
+        private sealed class RecordedSymbolFacts : ISymbolFacts
+        {
+            private readonly ISymbolFacts _inner;
+
+            public RecordedSymbolFacts(ISymbolFacts inner) => _inner = inner;
+
+            public DialCuts Cuts { get; private set; }
+
+            public ValueFact FactOf(ISymbol symbol)
+            {
+                ValueFact fact = _inner.FactOf(symbol);
+                Cuts |= _inner.CutsOfFact(symbol);
+                return fact;
+            }
+
+            public DialCuts CutsOfFact(ISymbol symbol) => _inner.CutsOfFact(symbol);
+
+            public bool IsPure(IMethodSymbol method)
+            {
+                bool pure = _inner.IsPure(method);
+                Cuts |= _inner.CutsOfPure(method);
+                return pure;
+            }
+
+            public DialCuts CutsOfPure(IMethodSymbol method) => _inner.CutsOfPure(method);
+
+            public ValueFact ElementFactOf(ISymbol symbol) => _inner.ElementFactOf(symbol);
+
+            public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
+
+            public CrossMethod.ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => _inner.ThrowHelperOf(method);
         }
     }
 }

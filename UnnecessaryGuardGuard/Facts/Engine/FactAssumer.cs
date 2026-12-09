@@ -34,14 +34,19 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private readonly FactContext _context;
         private readonly FactEvaluator _evaluator;
+        private readonly int _refinementDepth;
 
         /// <summary>Builds an assumer and connects it to its evaluator.</summary>
-        public FactAssumer(FactContext context, FactEvaluator evaluator)
+        public FactAssumer(FactContext context, FactEvaluator evaluator, int refinementDepth = Analysis.Budgets.RefinementDepth)
         {
             _context = context;
             _evaluator = evaluator;
+            _refinementDepth = refinementDepth;
             evaluator.Attach(this);
         }
+
+        /// <summary>True when a condition assumption in this engine stopped at the refinement depth dial.</summary>
+        public bool RefinementDepthHit { get; private set; }
 
         /// <summary>The state when <paramref name="condition"/> evaluates to <paramref name="truth"/>.</summary>
         public FactState Assume(FactState state, IOperation condition, bool truth)
@@ -50,8 +55,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             // The backstop: conditions assumed inside one another without end (an evaluation that assumes, a refinement that
             // evaluates, ...) answer "no narrowing" at the depth of the dial. Not narrowing is always sound.
-            if (_assumeDepth >= Analysis.Budgets.RefinementDepth)
+            if (_assumeDepth >= _refinementDepth)
             {
+                RefinementDepthHit = true;
                 Analysis.Budgets.CountRefinementDepth();
                 return state;
             }

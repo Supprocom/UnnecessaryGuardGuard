@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
 using static UnnecessaryGuardGuard.Tests.Contracts.ContractTestSupport;
@@ -345,5 +346,157 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
             }
             """,
             new UnnecessaryGuardGuard.Tests.Harness.HarnessOptions { IsPackable = true });
+
+        [Fact]
+        public async Task CrossMethodBudgetCutKeepsAllThreeContractErrorsAndNamesTheDialAsync()
+        {
+            var source = Wrap("""
+                [InRange(0, 10)] private int _stored = 5;
+                static void Take([InRange(0, 10)] int v) { }
+                static int Five() => 5;
+                static float BadFloat() => float.NaN;
+
+                public void UseArg() => Take(Five());
+
+                [return: InRange(0, 10)]
+                public int UseReturn() => Five();
+
+                public void UseWrite() { _stored = Five(); }
+
+                static float Propagate([PropagatesNonFinite] float p, bool pick) => pick ? p : BadFloat();
+                """);
+            var compilation = UnnecessaryGuardGuard.Tests.Harness.AnalyzerHarness.Compile(UnnecessaryGuardGuard.Tests.Harness.HarnessOptions.Default, source);
+
+            var uncut = await UnnecessaryGuardGuard.Tests.Harness.AnalyzerHarness.RunOnAsync(
+                compilation,
+                UnnecessaryGuardGuard.Tests.Harness.HarnessOptions.Default,
+                new UggAnalyzer()).ConfigureAwait(true);
+            Assert.Empty(uncut.Where(d => !string.Equals(d.Id, "UGG0001", System.StringComparison.Ordinal)));
+
+            var cut = await UnnecessaryGuardGuard.Tests.Harness.AnalyzerHarness.RunOnAsync(
+                compilation,
+                UnnecessaryGuardGuard.Tests.Harness.HarnessOptions.Default,
+                new UggAnalyzer(crossMethodSteps: 0, refinementDepth: null)).ConfigureAwait(true);
+            var ugg6001 = Assert.Single(cut, d => string.Equals(d.Id, "UGG6001", System.StringComparison.Ordinal));
+            var ugg6002 = System.Linq.Enumerable.Where(cut, d => string.Equals(d.Id, "UGG6002", System.StringComparison.Ordinal)).ToList();
+            var ugg6003 = Assert.Single(cut, d => string.Equals(d.Id, "UGG6003", System.StringComparison.Ordinal));
+            Assert.Equal(2, ugg6002.Count);
+            Assert.Contains("cut by cross-method budget", ugg6001.GetMessage(System.Globalization.CultureInfo.InvariantCulture), System.StringComparison.Ordinal);
+            Assert.All(ugg6002, d => Assert.Contains("cut by cross-method budget", d.GetMessage(System.Globalization.CultureInfo.InvariantCulture), System.StringComparison.Ordinal));
+            Assert.Contains("cut by cross-method budget", ugg6003.GetMessage(System.Globalization.CultureInfo.InvariantCulture), System.StringComparison.Ordinal);
+            var summary = Assert.Single(cut, d => string.Equals(d.Id, "UGG0001", System.StringComparison.Ordinal));
+            Assert.Contains("cross-method ", summary.GetMessage(System.Globalization.CultureInfo.InvariantCulture), System.StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task RefinementDepthCutKeepsAllThreeContractErrorsAndNamesTheDialAsync()
+        {
+            var source = Wrap("""
+                [InRange(0, 10)] private int _stored = 5;
+                static void Take([InRange(0, 10)] int v) { }
+
+                public void UseArg(int x)
+                {
+                    int five = 5;
+                    if ((five < 0) == true)
+                    {
+                        Take(x);
+                    }
+                }
+
+                [return: InRange(0, 10)]
+                public int UseReturn(int x)
+                {
+                    int five = 5;
+                    return ((five < 0) == true) ? x : five;
+                }
+
+                public void UseWrite(int x)
+                {
+                    int five = 5;
+                    _stored = ((five < 0) == true) ? x : five;
+                }
+
+                static float Propagate([PropagatesNonFinite] float p, float other)
+                {
+                    int five = 5;
+                    return ((five < 0) == true) ? other : p;
+                }
+                """);
+            var compilation = UnnecessaryGuardGuard.Tests.Harness.AnalyzerHarness.Compile(UnnecessaryGuardGuard.Tests.Harness.HarnessOptions.Default, source);
+
+            var uncut = await UnnecessaryGuardGuard.Tests.Harness.AnalyzerHarness.RunOnAsync(
+                compilation,
+                UnnecessaryGuardGuard.Tests.Harness.HarnessOptions.Default,
+                new UggAnalyzer()).ConfigureAwait(true);
+            Assert.Empty(uncut.Where(d => !string.Equals(d.Id, "UGG0001", System.StringComparison.Ordinal)));
+
+            var cut = await UnnecessaryGuardGuard.Tests.Harness.AnalyzerHarness.RunOnAsync(
+                compilation,
+                UnnecessaryGuardGuard.Tests.Harness.HarnessOptions.Default,
+                new UggAnalyzer(crossMethodSteps: null, refinementDepth: 1)).ConfigureAwait(true);
+            var ugg6001 = Assert.Single(cut, d => string.Equals(d.Id, "UGG6001", System.StringComparison.Ordinal));
+            var ugg6002 = System.Linq.Enumerable.Where(cut, d => string.Equals(d.Id, "UGG6002", System.StringComparison.Ordinal)).ToList();
+            var ugg6003 = Assert.Single(cut, d => string.Equals(d.Id, "UGG6003", System.StringComparison.Ordinal));
+            Assert.Equal(2, ugg6002.Count);
+            Assert.Contains("cut by refinement depth", ugg6001.GetMessage(System.Globalization.CultureInfo.InvariantCulture), System.StringComparison.Ordinal);
+            Assert.All(ugg6002, d => Assert.Contains("cut by refinement depth", d.GetMessage(System.Globalization.CultureInfo.InvariantCulture), System.StringComparison.Ordinal));
+            Assert.Contains("cut by refinement depth", ugg6003.GetMessage(System.Globalization.CultureInfo.InvariantCulture), System.StringComparison.Ordinal);
+            var summary = Assert.Single(cut, d => string.Equals(d.Id, "UGG0001", System.StringComparison.Ordinal));
+            Assert.Contains("refinement depth ", summary.GetMessage(System.Globalization.CultureInfo.InvariantCulture), System.StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task BothDialsAndConcurrentTreeCachingNameTheDialsDeterministicallyAsync()
+        {
+            var tree0 = Wrap("""
+                static int Five() => 5;
+                static void Take([InRange(0, 10)] int v) { }
+
+                public void ClassOneReader()
+                {
+                    if (Five() < 0) throw new InvalidOperationException();
+                }
+
+                public void BothDials(int x)
+                {
+                    int five = 5;
+                    int fromCall = Five();
+                    Take(((five < 0) == true) ? x : fromCall);
+                }
+                """);
+            const string Tree1 = """
+                public class OtherFile
+                {
+                    public void ContractReader()
+                    {
+                        C.BothDialsStatic();
+                    }
+                }
+                """;
+            var withStatic = tree0.Replace("public void BothDials(int x)", "public static void BothDialsStatic() => Take(Five());\n\n    public void BothDials(int x)", System.StringComparison.Ordinal);
+            var compilation = UnnecessaryGuardGuard.Tests.Harness.AnalyzerHarness.Compile(
+                UnnecessaryGuardGuard.Tests.Harness.HarnessOptions.Default,
+                withStatic,
+                Tree1);
+
+            string? baseline = null;
+            for (int run = 0; run < 5; run++)
+            {
+                var cut = await UnnecessaryGuardGuard.Tests.Harness.AnalyzerHarness.RunOnAsync(
+                    compilation,
+                    UnnecessaryGuardGuard.Tests.Harness.HarnessOptions.Default,
+                    new UggAnalyzer(crossMethodSteps: 0, refinementDepth: 1)).ConfigureAwait(true);
+                var rendered = string.Join(
+                    "\n",
+                    cut.Where(d => string.Equals(d.Id, "UGG6001", System.StringComparison.Ordinal))
+                        .OrderBy(d => d.Location.SourceSpan.Start)
+                        .Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)));
+                Assert.Contains("cut by cross-method budget and refinement depth", rendered, System.StringComparison.Ordinal);
+                Assert.Contains("cut by cross-method budget)", rendered, System.StringComparison.Ordinal);
+                baseline ??= rendered;
+                Assert.Equal(baseline, rendered);
+            }
+        }
     }
 }

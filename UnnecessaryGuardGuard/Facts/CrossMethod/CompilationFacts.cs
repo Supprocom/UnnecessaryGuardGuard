@@ -28,20 +28,22 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly Compilation _compilation;
         private readonly bool _isPackable;
         private readonly int _stepBudget;
+        private readonly int _refinementDepth;
         private readonly BodySource _bodies;
         private readonly ConcurrentDictionary<ISymbol, ThrowHelperSummary?> _helpers = new(SymbolEqualityComparer.Default);
         private CallIndex? _index;
 
         public CompilationFacts(Compilation compilation, bool isPackable)
-            : this(compilation, isPackable, StepBudget)
+            : this(compilation, isPackable, StepBudget, UnnecessaryGuardGuard.Analysis.Budgets.RefinementDepth)
         {
         }
 
-        internal CompilationFacts(Compilation compilation, bool isPackable, int stepBudget)
+        internal CompilationFacts(Compilation compilation, bool isPackable, int stepBudget, int refinementDepth = UnnecessaryGuardGuard.Analysis.Budgets.RefinementDepth)
         {
             _compilation = compilation;
             _isPackable = isPackable;
             _stepBudget = stepBudget;
+            _refinementDepth = refinementDepth;
             _bodies = new BodySource(compilation);
         }
 
