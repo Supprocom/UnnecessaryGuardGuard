@@ -183,6 +183,72 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return state;
         }
 
+        /// <summary>
+        /// The state on first reaching an operation at the head of a loop from outside the loop, excluding loop back-edges.
+        /// </summary>
+        public FactState? PreHeaderFacts(IOperation operation)
+        {
+            BlockPosition? position = Locate(operation.Syntax);
+            if (position is null)
+            {
+                return null;
+            }
+
+            if (!Converged)
+            {
+                return EntryState;
+            }
+
+            if (position.Index > 0)
+            {
+                return FactsBefore(operation);
+            }
+
+            if (position.Block == 0)
+            {
+                return _inStates[0];
+            }
+
+            FactState joined = EntryState.AsBottom();
+            BasicBlock target = _graph.Blocks[position.Block];
+            foreach (ControlFlowBranch predecessor in target.Predecessors)
+            {
+                if (predecessor.Source.Ordinal < position.Block && OutgoingEdgeState(predecessor.Source, predecessor) is { } edge)
+                {
+                    joined = joined.Join(edge);
+                }
+            }
+
+            return joined;
+        }
+
+        private FactState? OutgoingEdgeState(BasicBlock source, ControlFlowBranch branch)
+        {
+            FactState? incoming = _inStates[source.Ordinal];
+            if (incoming is null)
+            {
+                return null;
+            }
+
+            FactState state = incoming;
+            foreach (IOperation operation in source.Operations)
+            {
+                state = _transfer.Apply(state, operation);
+            }
+
+            IOperation? branchValue = source.BranchValue;
+            FactState afterOperations = branchValue is null ? state : _transfer.Apply(state, branchValue);
+            FactState edge = afterOperations;
+            if (branchValue is not null && source.ConditionKind != ControlFlowConditionKind.None)
+            {
+                bool whenTrue = source.ConditionKind == ControlFlowConditionKind.WhenTrue;
+                bool isConditional = ReferenceEquals(branch, source.ConditionalSuccessor);
+                edge = _assumer.Assume(afterOperations, branchValue, isConditional ? whenTrue : !whenTrue);
+            }
+
+            return branch.FinallyRegions.IsEmpty ? edge : HavocFinally(edge, branch.FinallyRegions);
+        }
+
         private static void RegisterThisCaptures(ControlFlowGraph graph, FactContext context)
         {
             var captured = new Dictionary<CaptureId, IOperation>();

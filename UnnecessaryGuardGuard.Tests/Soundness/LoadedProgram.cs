@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -16,11 +17,17 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
     {
         private readonly CollectibleContext _context;
         private readonly Type _type;
+        private readonly FieldInfo _traceField;
+        private readonly FieldInfo _firedField;
 
         private LoadedProgram(CollectibleContext context, Type type)
         {
             _context = context;
             _type = type;
+            _traceField = type.GetField("Trace", BindingFlags.Public | BindingFlags.Static)
+                ?? throw new InvalidOperationException("No Trace field.");
+            _firedField = type.GetField("GuardFired", BindingFlags.Public | BindingFlags.Static)
+                ?? throw new InvalidOperationException("No GuardFired field.");
         }
 
         public static LoadedProgram Load(string source)
@@ -40,17 +47,28 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         /// <summary>The output of the program, or "throws TypeName".</summary>
         public string Run(ProgramSpec program, ProgramInput input)
         {
+            RunOutcome outcome = RunDetailed(program, input);
+            return outcome.ExceptionType is null ? outcome.ReturnValue : "throws " + outcome.ExceptionType;
+        }
+
+        /// <summary>The return value or thrown exception type, with the recorded side-effect trace and guard-fired flag.</summary>
+        public RunOutcome RunDetailed(ProgramSpec program, ProgramInput input)
+        {
+            var trace = (List<string>)(_traceField.GetValue(null) ?? throw new InvalidOperationException("Trace is null."));
+            trace.Clear();
+            _firedField.SetValue(null, false);
             MethodInfo method = _type.GetMethod(program.Name) ?? throw new InvalidOperationException("No method " + program.Name);
             object[] arguments = string.Equals(program.ElementType, "float", StringComparison.Ordinal)
                 ? new object[] { input.A.Select(value => (float)value).ToArray(), input.B.Select(value => (float)value).ToArray(), input.K, input.Op }
                 : new object[] { input.A, input.B, input.K, input.Op };
             try
             {
-                return (string?)method.Invoke(null, arguments) ?? string.Empty;
+                string output = (string?)method.Invoke(null, arguments) ?? string.Empty;
+                return new RunOutcome(exceptionType: null, output, trace.ToArray(), (bool)(_firedField.GetValue(null) ?? false));
             }
             catch (TargetInvocationException exception)
             {
-                return "throws " + exception.InnerException?.GetType().FullName;
+                return new RunOutcome(exception.InnerException?.GetType().FullName ?? "UnknownException", string.Empty, trace.ToArray(), (bool)(_firedField.GetValue(null) ?? false));
             }
         }
 

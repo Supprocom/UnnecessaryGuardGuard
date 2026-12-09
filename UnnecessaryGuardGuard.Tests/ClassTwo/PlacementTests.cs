@@ -685,5 +685,156 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 {|UGG3101:if (g.Limit > max)|} throw new InvalidOperationException();
             }
             """);
+
+        [Fact]
+        public Task GuardsWithDifferentReplacementReturnsOrTryCatchAreNotTheSameGuardAsync() => VerifyAsync("""
+            public int DifferentReturns(bool c, int x)
+            {
+                if (c)
+                {
+                    {|UGG3103:if (x < 0)|} return -1;
+                    return x;
+                }
+                else
+                {
+                    {|UGG3103:if (x < 0)|} return -2;
+                    return x + 1;
+                }
+            }
+
+            public void CaughtOnOneBranch(bool c, int x)
+            {
+                if (c)
+                {
+                    try { {|UGG3101:if (x < 0)|} throw new InvalidOperationException(); }
+                    {|UGG3105:catch (InvalidOperationException)|} { return; }
+                }
+                else
+                {
+                    {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
+                }
+            }
+
+            public void PrecededByAnotherThrow(bool c, bool other, int x)
+            {
+                if (c)
+                {
+                    if (other) throw new ArgumentException();
+                    {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
+                }
+                else
+                {
+                    {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
+                }
+            }
+            """);
+
+        [Fact]
+        public async Task DominatorPointIsAfterLocalDeclarationsInTheDominatingBlockAsync()
+        {
+            var source = Wrap("""
+                public void M(bool c, int raw)
+                {
+                    Use();
+                    int x = raw + 1;
+                    if (c)
+                    {
+                        if (x < 0) throw new InvalidOperationException();
+                    }
+                    else
+                    {
+                        if (x < 0) throw new InvalidOperationException();
+                    }
+                }
+                """);
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
+            var finding = all.First(d => string.Equals(d.Id, "UGG2002", StringComparison.Ordinal));
+            int ifLine = source.Substring(0, source.IndexOf("if (c)", StringComparison.Ordinal)).Count(ch => ch == '\n') + 1;
+            Assert.Contains("File0.cs:" + ifLine.ToString(System.Globalization.CultureInfo.InvariantCulture), finding.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public Task NonThrowingCrossCallGuardsAndCaughtCallsAreNotFlaggedAsync() => VerifyAsync("""
+            static int F1(int x)
+            {
+                {|UGG3103:if (x < 0)|} return -1;
+                return x + 1;
+            }
+
+            static int F2(int x)
+            {
+                {|UGG3103:if (x < 0)|} return -1;
+                return x + 2;
+            }
+
+            public int Caller(int v) => F1(v) + F2(v);
+
+            static void G1(int x)
+            {
+                {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
+                Use();
+            }
+
+            static void G2(int x)
+            {
+                {|UGG3101:if (x < 0)|} throw new InvalidOperationException();
+                Use();
+            }
+
+            public void CaughtCaller(int v)
+            {
+                try
+                {
+                    G1(v);
+                    G2(v);
+                }
+                {|UGG3106:catch (InvalidOperationException)|}
+                {
+                }
+            }
+            """);
+
+        [Fact]
+        public Task DefaultStructArrayStructAndComputedMutablePropertyAreNotBoundaryOnlyAsync() => VerifyAsync("""
+            public readonly struct Token
+            {
+                public readonly int Limit;
+                public Token(int limit) { Limit = limit; }
+
+                [UnnecessaryGuardGuard.GuardBoundary]
+                public static Token Make(int limit) => new Token(limit);
+            }
+
+            public readonly struct Slot
+            {
+                public readonly int Limit;
+                public Slot(int limit) { Limit = limit; }
+
+                [UnnecessaryGuardGuard.GuardBoundary]
+                public static Slot Make(int limit) => new Slot(limit);
+            }
+
+            public sealed class Meter
+            {
+                public int Limit { get; }
+                public int Used { get; set; }
+                public int Remaining => Limit - Used;
+                public Meter(int limit) { Limit = limit; }
+
+                [UnnecessaryGuardGuard.GuardBoundary]
+                public static Meter Make(int limit) => new Meter(limit);
+            }
+
+            public Token DefaultToken() => default;
+
+            public Slot[] SlotArray() => new Slot[2];
+
+            public void Check(Token t, Slot s, Meter m)
+            {
+                {|UGG3101:if (t.Limit <= 0)|} throw new InvalidOperationException();
+                {|UGG3101:if (s.Limit <= 0)|} throw new InvalidOperationException();
+                {|UGG3101:if (m.Remaining <= 0)|} throw new InvalidOperationException();
+            }
+            """);
     }
 }

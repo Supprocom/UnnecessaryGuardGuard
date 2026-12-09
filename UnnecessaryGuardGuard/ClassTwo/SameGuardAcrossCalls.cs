@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.ClassOne;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Facts.Engine;
 using UnnecessaryGuardGuard.Guards;
@@ -12,8 +14,8 @@ using UnnecessaryGuardGuard.Guards;
 namespace UnnecessaryGuardGuard.ClassTwo
 {
     /// <summary>
-    /// UGG2002 across calls: callees that each start with the same test of one parameter, and a caller that passes the
-    /// same value to them so that every path through the caller calls at least one. Callees with unknown callers don't count.
+    /// UGG2002 across calls: callees that each start with the same refusing test of one parameter, and a caller that
+    /// passes the same value to them so that every path through the caller calls at least one. Callees with unknown callers don't count.
     /// </summary>
     internal static class SameGuardAcrossCalls
     {
@@ -127,7 +129,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             return sites.Count > 0 && sites.All(site => covered.Contains(site.Call));
         }
 
-        // Two or more callees get the same unwritten value, and every normal-exit path of the caller calls one of them.
+        // Two or more callees get the same unwritten value outside any try handler, and every path of the caller calls one of them.
         private static bool Qualifies(ISymbol value, List<(GuardSite Guard, IMethodSymbol Callee, IInvocationOperation Call)> uses, CallIndex index)
         {
             if (uses.Select(use => use.Callee).Distinct(SymbolEqualityComparer.Default).Count() < 2)
@@ -137,6 +139,11 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
             var root = index.SitesOf(uses[0].Callee).First(site => ReferenceEquals(site.Call, uses[0].Call)).FunctionRoot;
             if (root is null || WrittenSymbols.Of(root).Contains(value) || GuardFlow.Create(root) is not { } flow)
+            {
+                return false;
+            }
+
+            if (uses.Any(use => SameGuardInMethod.ProtectedRegionOf(use.Call.Syntax) is not null))
             {
                 return false;
             }
@@ -153,7 +160,45 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 stops.Add(block);
             }
 
-            return stops.Contains(0) || !flow.CanFinishAvoiding(0, stops);
+            if (!stops.Contains(0) && flow.CanFinishAvoiding(0, stops))
+            {
+                return false;
+            }
+
+            if (value is ILocalSymbol local)
+            {
+                if (IsDeclaredInsideLoop(local)
+                    || flow.NearestCommonDominator(stops.ToList()) is not { } dominator
+                    || !SameGuardInMethod.LocalIsInScopeAt(local, stops.Contains(dominator) ? flow.StartOf(dominator) : flow.BranchPointOf(dominator)))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool IsDeclaredInsideLoop(ILocalSymbol local)
+        {
+            if (local.DeclaringSyntaxReferences.Length == 0)
+            {
+                return true;
+            }
+
+            for (SyntaxNode? node = local.DeclaringSyntaxReferences[0].GetSyntax().Parent; node is not null; node = node.Parent)
+            {
+                if (node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax)
+                {
+                    return false;
+                }
+
+                if (node is ForStatementSyntax or ForEachStatementSyntax or CommonForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         // The argument of the call for the parameter, when it is a local or parameter of the caller.
@@ -168,9 +213,14 @@ namespace UnnecessaryGuardGuard.ClassTwo
             };
         }
 
-        // A guard that reads one by-value parameter and constants, and nothing else.
+        // A refusing guard that reads one by-value parameter and constants, and nothing else.
         private static (IParameterSymbol Parameter, string Shape)? OneParameterShape(GuardSite guard)
         {
+            if (guard.Kind != GuardKind.Refuse || !SameGuardInMethod.IsStatementGuard(guard))
+            {
+                return null;
+            }
+
             var reads = ConditionReads.Of(guard);
             if (!reads.IsPure || reads.ReadsFieldOrProperty || reads.ArrayElementTypes.Count != 0 || reads.Symbols.Count == 0
                 || reads.Symbols[0] is not IParameterSymbol { RefKind: RefKind.None } parameter
@@ -183,7 +233,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             return shape is null ? null : (parameter, shape);
         }
 
-        // The guards in the run of guard statements that opens the method body.
+        // The top-level refusing guards that open the method body without another statement or different exception ahead of them.
         private static IEnumerable<GuardSite> StartGuards(GuardBlock block)
         {
             var statements = block.Block switch
@@ -197,18 +247,31 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 yield break;
             }
 
+            ITypeSymbol? firstException = null;
+            var hasFirst = false;
             foreach (var statement in statements)
             {
-                var inside = block.Guards.Where(guard => !GuardBlock.IsNested(guard) && statement.Syntax.Span.Contains(guard.Node.Span)).ToList();
-                if (inside.Count == 0)
+                GuardSite? direct = block.Guards.FirstOrDefault(guard =>
+                    !GuardBlock.IsNested(guard)
+                    && (ReferenceEquals(guard.Node, statement.Syntax)
+                        || (statement.Syntax is ExpressionStatementSyntax expression && ReferenceEquals(guard.Node, expression.Expression))));
+                if (direct is null || direct.Kind != GuardKind.Refuse || !GuardActions.ContinuesImmediately(direct))
                 {
                     yield break;
                 }
 
-                foreach (var guard in inside)
+                if (hasFirst && (firstException is null || direct.ExceptionType is null || !SymbolEqualityComparer.Default.Equals(firstException, direct.ExceptionType)))
                 {
-                    yield return guard;
+                    yield break;
                 }
+
+                if (!hasFirst)
+                {
+                    firstException = direct.ExceptionType;
+                    hasFirst = true;
+                }
+
+                yield return direct;
             }
         }
     }
