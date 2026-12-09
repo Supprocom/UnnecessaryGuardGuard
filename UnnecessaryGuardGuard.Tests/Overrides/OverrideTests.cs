@@ -196,7 +196,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             ProbeAnalyzer.OnIfConditions("UGG1002"));
 
         [Fact]
-        public async Task AMissingTraceLineOfUgg3001GivesUgg3003()
+        public async Task AMissingTraceLineGivesUgg3003()
         {
             const string source = """
                 class C
@@ -257,6 +257,28 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnIfConditions("UGG1001")).ConfigureAwait(true);
             ProbeRun.AssertIds(diagnostics, "UGG3004");
             Assert.Contains("unknown ID", ProbeRun.MessageOf(diagnostics, "UGG3004"), System.StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task ARetiredUgg3001IdGivesUgg3004()
+        {
+            const string source = """
+                class C
+                {
+                    void M(int x)
+                    {
+                        // UGG override: UGG3001
+                        // Guard: g
+                        // From: f
+                        // Not fixed there: n
+                        // Proof: P.T
+                        if (x < 0) throw new System.ArgumentException();
+                    }
+                }
+                """;
+            var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnIfConditions("UGG3101")).ConfigureAwait(true);
+            ProbeRun.AssertIds(diagnostics, "UGG3004", "UGG3101");
+            Assert.Contains("unknown ID ('UGG3001')", ProbeRun.MessageOf(diagnostics, "UGG3004"), System.StringComparison.Ordinal);
         }
 
         [Fact]

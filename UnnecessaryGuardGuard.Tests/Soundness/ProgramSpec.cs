@@ -19,7 +19,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
 
         public IReadOnlyList<ProgramItem> Items { get; }
 
-        /// <summary>The fact source the program is about (for the coverage table).</summary>
+        /// <summary>The fact source or Class 2 case the program is about (for the coverage table).</summary>
         public string Shape { get; init; } = "operations";
 
         /// <summary>Members of the class the program needs: nested types, fields, static methods without guards.</summary>
@@ -30,5 +30,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
 
         /// <summary>An attribute line for the program's method, such as the boundary mark.</summary>
         public string? Attribute { get; init; }
+
+        /// <summary>When set, replaces the default array loop body of the generated method.</summary>
+        public string? CustomBody { get; init; }
     }
 }

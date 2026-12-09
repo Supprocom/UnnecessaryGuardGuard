@@ -6,10 +6,10 @@ using System.Linq;
 namespace UnnecessaryGuardGuard.Tests.Soundness
 {
     /// <summary>
-    /// Programs built around one fact source each: constants, <c>new</c> and <c>.Length</c>, method results, parameters
-    /// from callers, fields and properties set in constructors, pure predicates, out parameters, loop and pattern
-    /// variables, values captured by lambdas, struct and record values, arrays and elements, boundary refusals and
-    /// contracts. The guards test values the fact covers and values it does not, so a wrong fact shows as a difference.
+    /// Programs built around one fact source or Class 2 case each: constants, <c>new</c> and <c>.Length</c>, method
+    /// results, parameters from callers, fields and properties set in constructors, pure predicates, out parameters,
+    /// loop and pattern variables, values captured by lambdas, struct and record values, arrays and elements, boundary
+    /// refusals, contracts, and the six Class 2 placement shapes.
     /// </summary>
     internal sealed class ShapeGenerator
     {
@@ -18,15 +18,23 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         private static readonly string[] Sizes = { "0", "2", "5" };
         private static readonly string[] ConstructorValues = { "3", "-2", "a < 0 ? -1 : 5", "a", "FIX(a)", "a > 3 ? a : 3", "0", "Array.IndexOf(Digits, a)", "a < 0 ? -1 : Array.IndexOf(Digits, a)" };
         private static readonly string[] CallArguments = { "3", "7", "0", "k[i]", "(k[i] & 3)", "(k[i] > 0 ? 2 : 4)" };
+        private static readonly string[] LambdaFloorParts = { "q < 1" };
 
         private readonly SoundnessRandom _random;
+        private readonly ClassTwoShapeGenerator _classTwo;
 
-        public ShapeGenerator(SoundnessRandom random) => _random = random;
+        public ShapeGenerator(SoundnessRandom random)
+        {
+            _random = random;
+            _classTwo = new ClassTwoShapeGenerator(random);
+        }
 
         public IReadOnlyList<string> Names { get; } = new[]
         {
             "constants-new-length", "method-result", "caller-parameters", "constructor-fields", "pure-predicate", "out-parameter",
             "loop-pattern-variables", "lambda-capture", "struct-record", "array-elements", "boundary-refusal", "contract",
+            "class2-loop-zero-and-nonempty", "class2-loop-condition-mutated", "class2-same-guard-in-method",
+            "class2-same-guard-across-calls", "class2-boundary-only", "class2-boundary-and-outside",
         };
 
         public ProgramSpec Next(string name, string type, int shape) =>
@@ -43,7 +51,13 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 8 => StructRecord(name, type),
                 9 => ArrayElements(name, type),
                 10 => BoundaryRefusal(name, type),
-                _ => Contract(name, type),
+                11 => Contract(name, type),
+                12 => _classTwo.LoopZeroAndNonEmpty(name, type),
+                13 => _classTwo.LoopConditionMutated(name, type),
+                14 => _classTwo.SameGuardInMethod(name, type),
+                15 => _classTwo.SameGuardAcrossCalls(name, type),
+                16 => _classTwo.BoundaryOnly(name, type),
+                _ => _classTwo.BoundaryAndOutside(name, type),
             };
 
         private static RawItem Store(string type, string expression) => new("result[i] = (" + type + ")(" + expression + ");");
@@ -220,7 +234,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                     "Func<int, int> f = q =>",
                     new List<ProgramItem>
                     {
-                        GuardDoing("return -1;", "cap < 0", "cap > 3", "q < 0", "q > cap", "cap == 4", "q == cap"),
+                        new GuardItem(LambdaFloorParts, "return -1;"),
+                        GuardDoing("return -1;", "cap < 0", "cap > 3", "q < 0", "q == 0", "q > cap", "cap == 4", "q == cap"),
                         new RawItem("return q + cap;"),
                     },
                     ";"),
@@ -236,15 +251,17 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
 
         private ProgramSpec StructRecord(string name, string type)
         {
-            string members = "    public readonly struct " + name + "_Pt { public readonly int X; public " + name + "_Pt(int x) { X = x < 0 ? 0 : x; } }\n"
+            string members = "    public readonly struct " + name + "_Pt { public readonly int X; public " + name + "_Pt(int x) { X = x < 0 ? 0 : x; } public int NonNeg() => X < 0 ? 0 : X; }\n"
                 + "    public sealed record " + name + "_Rec(int X);\n\n";
+            string withExpr = _random.Chance(0.4) ? "r with { X = k[i] }" : "r with { X = 3 }";
             var items = new List<ProgramItem>
             {
                 new RawItem("var p = new " + name + "_Pt(k[i]);"),
+                new RawItem("int px = p.NonNeg();"),
                 new RawItem("var r = new " + name + "_Rec(k[i]);"),
-                new RawItem("var r2 = r with { X = 3 };"),
-                Guard("p.X < 0", "p.X > 100", "r.X < 0", "r2.X < 3", "r2.X == 3", "r2.X > 3", "p.X == k[i]"),
-                Store(type, "p.X + r2.X"),
+                new RawItem("var r2 = " + withExpr + ";"),
+                Guard("px < 0", "p.X < 0", "p.X > 100", "r == null", "r2 == null", "r.X < 0", "r2.X < 3", "r2.X == 3", "r2.X > 3"),
+                Store(type, "px + r2.X"),
             };
             return new ProgramSpec(name, type, items) { Shape = "struct-record", Members = members };
         }

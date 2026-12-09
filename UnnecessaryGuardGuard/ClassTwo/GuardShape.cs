@@ -1,18 +1,20 @@
 using System;
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using Microsoft.CodeAnalysis.Text;
 using UnnecessaryGuardGuard.Guards;
-using System.Linq;
 
 namespace UnnecessaryGuardGuard.ClassTwo
 {
     /// <summary>
-    /// A string that two guards share exactly when they test the same condition on the same values: the operators, the
-    /// constants and the values read. A name function decides how a local, a parameter, a field or a property is spelled,
-    /// or refuses it by returning null.
+    /// A string that two guards share exactly when they test the same condition on the same values and take the same
+    /// action: the operators, the constants, the values read and the target of the diverting branch. A name function
+    /// decides how a local, a parameter, a field or a property is spelled, or refuses it by returning null.
     /// </summary>
     internal static class GuardShape
     {
@@ -26,6 +28,12 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
             var text = new StringBuilder();
             text.Append(GuardKinds.Name(guard.Kind)).Append('|').Append(guard.ExceptionType?.ToDisplayString()).Append('|').Append(guard.FiresWhenConditionFalse).Append('|');
+            if (!AppendAction(text, guard, name))
+            {
+                return null;
+            }
+
+            text.Append('|');
             var spelled = guard.FireConditionParts.All(part =>
             {
                 if (!Append(text, part, name))
@@ -37,6 +45,170 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 return true;
             });
             return spelled ? text.ToString() : null;
+        }
+
+        /// <summary>For a <c>break</c> or <c>continue</c> guard, the span of the innermost loop or switch it leaves.</summary>
+        public static TextSpan? BranchTargetSpan(GuardSite guard)
+        {
+            if (DivertingStatement(guard) is not IBranchOperation { BranchKind: BranchKind.Break or BranchKind.Continue } branch)
+            {
+                return null;
+            }
+
+            for (var parent = guard.Operation.Parent; parent is not null; parent = parent.Parent)
+            {
+                if (parent is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    return null;
+                }
+
+                if (parent is ILoopOperation || (branch.BranchKind == BranchKind.Break && parent is ISwitchOperation))
+                {
+                    return parent.Syntax.Span;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>The single diverting statement of an <c>if</c> guard, unwrapped from a one-statement block.</summary>
+        public static IOperation? DivertingStatement(GuardSite guard)
+        {
+            if (guard.Operation is not IConditionalOperation conditional || guard.Node is not IfStatementSyntax)
+            {
+                return null;
+            }
+
+            IOperation? branch = guard.FiresWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
+            return branch switch
+            {
+                IBlockOperation { Operations.Length: 1 } block => block.Operations[0],
+                IBlockOperation => null,
+                _ => branch,
+            };
+        }
+
+        private static bool AppendAction(StringBuilder text, GuardSite guard, Func<ISymbol, string?> name)
+        {
+            switch (guard.Kind)
+            {
+                case GuardKind.Refuse:
+                    return guard.Operation is IInvocationOperation
+                        || (guard.ExceptionType is not null && ThrownArgumentsAllowed(guard, name));
+                case GuardKind.Clamp:
+                    return guard.Operation switch
+                    {
+                        IInvocationOperation => true,
+                        IConditionalOperation conditional =>
+                            Tag(text, "clamp:")
+                            && Append(text, ValidityTests.StripConversions(conditional.WhenTrue), name)
+                            && Tag(text, ":")
+                            && Append(text, ValidityTests.StripConversions(conditional.WhenFalse), name),
+                        _ => false,
+                    };
+                case GuardKind.Reject:
+                case GuardKind.Replace:
+                case GuardKind.Skip:
+                    return AppendBranchAction(text, guard, name);
+                default:
+                    return false;
+            }
+        }
+
+        private static bool AppendBranchAction(StringBuilder text, GuardSite guard, Func<ISymbol, string?> name)
+        {
+            switch (DivertingStatement(guard))
+            {
+                case IReturnOperation { Kind: OperationKind.Return, ReturnedValue: null }:
+                    return Tag(text, "ret:void");
+                case IReturnOperation { Kind: OperationKind.Return, ReturnedValue: { } returned }:
+                    IOperation? stripped = ValidityTests.StripConversions(returned);
+                    return stripped is IDefaultValueOperation
+                        ? Tag(text, "ret:default:") && Tag(text, stripped.Type?.ToDisplayString() ?? string.Empty)
+                        : IsPureExpression(stripped) && Tag(text, "ret:") && Append(text, stripped, name);
+                case IBranchOperation { BranchKind: BranchKind.Break or BranchKind.Continue } branch:
+                    return BranchTargetSpan(guard) is { } span
+                        && Tag(text, "br:")
+                        && Tag(text, branch.BranchKind.ToString())
+                        && Tag(text, ":")
+                        && Tag(text, span.Start.ToString(CultureInfo.InvariantCulture))
+                        && Tag(text, ":")
+                        && Tag(text, span.Length.ToString(CultureInfo.InvariantCulture));
+                case IExpressionStatementOperation { Operation: ISimpleAssignmentOperation assignment }
+                    when guard.Kind == GuardKind.Replace
+                        && assignment.Target is ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation
+                        && IsPureExpression(assignment.Value):
+                    return Tag(text, "set:")
+                        && Append(text, assignment.Target, name)
+                        && Tag(text, "=")
+                        && Append(text, ValidityTests.StripConversions(assignment.Value), name);
+                default:
+                    return false;
+            }
+        }
+
+        private static bool ThrownArgumentsAllowed(GuardSite guard, Func<ISymbol, string?> name)
+        {
+            IOperation? root = guard.Operation switch
+            {
+                IConditionalOperation conditional when guard.Node is IfStatementSyntax =>
+                    guard.FiresWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue,
+                _ => guard.Operation,
+            };
+            if (root is null)
+            {
+                return false;
+            }
+
+            foreach (var node in root.DescendantsAndSelf())
+            {
+                if (node.ConstantValue.HasValue)
+                {
+                    continue;
+                }
+
+                ISymbol? referenced = node switch
+                {
+                    ILocalReferenceOperation local => local.Local,
+                    IParameterReferenceOperation parameter => parameter.Parameter,
+                    IFieldReferenceOperation field => field.Field.OriginalDefinition,
+                    IPropertyReferenceOperation property => property.Property.OriginalDefinition,
+                    _ => null,
+                };
+                if (referenced is not null && name(referenced) is null)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool IsPureExpression(IOperation? operation)
+        {
+            if (operation is null)
+            {
+                return false;
+            }
+
+            foreach (var node in operation.DescendantsAndSelf())
+            {
+                bool impure = node switch
+                {
+                    IInvocationOperation invocation => !PureCalls.IsAllowed(invocation),
+                    IAssignmentOperation or IIncrementOrDecrementOperation or IAwaitOperation or IObjectCreationOperation
+                        or IAnonymousFunctionOperation or IDynamicInvocationOperation or IDynamicObjectCreationOperation => true,
+                    IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } => true,
+                    IFieldReferenceOperation { Field.IsVolatile: true } => true,
+                    _ => false,
+                };
+                if (impure)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private static bool Append(StringBuilder text, IOperation? operation, Func<ISymbol, string?> name)
@@ -129,6 +301,12 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             text.Append(spelled);
+            return true;
+        }
+
+        private static bool Tag(StringBuilder text, string value)
+        {
+            text.Append(value);
             return true;
         }
 

@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
@@ -17,7 +18,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public ValueFact FactOf(ISymbol symbol) => ValueFact.Top;
 
         /// <inheritdoc />
+        public DialCuts CutsOfFact(ISymbol symbol) => DialCuts.None;
+
+        /// <inheritdoc />
         public bool IsPure(IMethodSymbol method) => false;
+
+        /// <inheritdoc />
+        public DialCuts CutsOfPure(IMethodSymbol method) => DialCuts.None;
 
         /// <inheritdoc />
         public ValueFact ElementFactOf(ISymbol symbol) => ValueFact.Top;

@@ -125,7 +125,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             var seeds = new SeededFacts(this, constructor.ContainingType, constructor.IsStatic, field => chained.Of(field, TrackedValue.ForField(field), InitialValue));
-            var facts = Charged(_request!, MethodFacts.Create(constructor, body.Root, _isPackable, seeds));
+            var facts = Charged(_request!, MethodFacts.Create(constructor, body.Root, _isPackable, seeds, _refinementDepth));
             if (facts is null || !facts.TryGetExitState(out var state))
             {
                 return ConstructorExit.Unknown;
@@ -250,7 +250,22 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return _inner.FactOf(symbol);
             }
 
+            public UnnecessaryGuardGuard.Analysis.DialCuts CutsOfFact(ISymbol symbol)
+            {
+                if (symbol is IFieldSymbol field
+                    && field.IsStatic == _isStatic
+                    && SymbolEqualityComparer.Default.Equals(field.ContainingType, _type)
+                    && IsWriteOnce(field))
+                {
+                    return UnnecessaryGuardGuard.Analysis.DialCuts.None;
+                }
+
+                return _inner.CutsOfFact(symbol);
+            }
+
             public bool IsPure(IMethodSymbol method) => _inner.IsPure(method);
+
+            public UnnecessaryGuardGuard.Analysis.DialCuts CutsOfPure(IMethodSymbol method) => _inner.CutsOfPure(method);
 
             public ValueFact ElementFactOf(ISymbol symbol) => _inner.ElementFactOf(symbol);
 

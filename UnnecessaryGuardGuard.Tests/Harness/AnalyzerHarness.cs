@@ -31,6 +31,8 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
             var trees = sources.Select((source, index) => CSharpSyntaxTree.ParseText(source, parseOptions, path: $"/src/File{index}.cs", encoding: Encoding.UTF8));
             var compilationOptions = new CSharpCompilationOptions(options.OutputKind, nullableContextOptions: options.Nullable, allowUnsafe: true)
+                .WithGeneralDiagnosticOption(options.GeneralDiagnosticOption)
+                .WithWarningLevel(options.WarningLevel)
                 .WithSpecificDiagnosticOptions(options.SpecificDiagnosticOptions)
                 .WithSyntaxTreeOptionsProvider(new TestSyntaxTreeOptions(ParseConfig(options).TreeOptions));
             return CSharpCompilation.Create(options.AssemblyName, trees, FrameworkReferences.Value.AddRange(options.ExtraReferences), compilationOptions);

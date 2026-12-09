@@ -73,7 +73,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             return common.Count == 0 ? null : common.OrderByDescending(b => _dominators[b].Count(d => d)).First();
         }
 
-        /// <summary>True when the body can end normally from the block without entering any of the stop blocks.</summary>
+        /// <summary>True when the body can leave or loop back from the block without entering any of the stop blocks.</summary>
         public bool CanFinishAvoiding(int from, ISet<int> stops)
         {
             var seen = new HashSet<int> { from };
@@ -82,13 +82,18 @@ namespace UnnecessaryGuardGuard.ClassTwo
             while (pending.Count > 0)
             {
                 var block = _graph.Blocks[pending.Pop()];
-                if (block.Kind == BasicBlockKind.Exit)
+                if (block.Kind == BasicBlockKind.Exit || !Successors(block).Any())
                 {
                     return true;
                 }
 
                 foreach (var next in Successors(block))
                 {
+                    if (!stops.Contains(next) && next <= from)
+                    {
+                        return true;
+                    }
+
                     if (!stops.Contains(next) && seen.Add(next))
                     {
                         pending.Push(next);
@@ -97,6 +102,36 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             return false;
+        }
+
+        /// <summary>The syntax where the block branches (after any straight-line declarations in the block), for naming the dominating point.</summary>
+        public SyntaxNode BranchPointOf(int ordinal)
+        {
+            var block = _graph.Blocks[ordinal];
+            if (block.BranchValue?.Syntax is { } branchSyntax)
+            {
+                var lastSetupEnd = 0;
+                foreach (var operation in block.Operations)
+                {
+                    if (operation is not IFlowCaptureOperation && !branchSyntax.Span.Contains(operation.Syntax.Span))
+                    {
+                        lastSetupEnd = Math.Max(lastSetupEnd, operation.Syntax.Span.End);
+                    }
+                }
+
+                for (var node = branchSyntax; node is not null; node = node.Parent)
+                {
+                    if (node is Microsoft.CodeAnalysis.CSharp.Syntax.IfStatementSyntax or Microsoft.CodeAnalysis.CSharp.Syntax.SwitchStatementSyntax
+                        && node.SpanStart >= lastSetupEnd)
+                    {
+                        return node;
+                    }
+                }
+
+                return branchSyntax;
+            }
+
+            return StartOf(ordinal);
         }
 
         /// <summary>The syntax where the block starts, for naming the dominating point.</summary>

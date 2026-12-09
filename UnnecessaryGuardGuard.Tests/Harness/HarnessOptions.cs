@@ -39,6 +39,10 @@ namespace UnnecessaryGuardGuard.Tests.Harness
         /// <summary>Severity options by diagnostic ID, as <c>SpecificDiagnosticOptions</c> of the compilation (a ruleset or <c>NoWarn</c>).</summary>
         public IReadOnlyDictionary<string, ReportDiagnostic> SpecificDiagnosticOptions { get; init; } = new Dictionary<string, ReportDiagnostic>(System.StringComparer.Ordinal);
 
+        public ReportDiagnostic GeneralDiagnosticOption { get; init; } = ReportDiagnostic.Default;
+
+        public int WarningLevel { get; init; } = 4;
+
         /// <summary>
         /// Text of a global analyzer config (key = value lines, without the global marker), parsed by the compiler's own
         /// analyzer-config API: per-ID severities reach the compilation, every other key reaches the analyzers' options.

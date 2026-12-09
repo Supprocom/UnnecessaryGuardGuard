@@ -12,18 +12,28 @@ namespace UnnecessaryGuardGuard.Analysis
     /// <summary>Shared state for one compilation, created at compilation start.</summary>
     internal sealed class UggCompilationState
     {
-        public UggCompilationState(Compilation compilation, AnalyzerOptions options, BuildProperties build, IOverrideIndex overrides, int? crossMethodSteps = null, Action<NarrowingSite>? siteObserver = null)
+        public UggCompilationState(
+            Compilation compilation,
+            AnalyzerOptions options,
+            BuildProperties build,
+            IOverrideIndex overrides,
+            int? crossMethodSteps = null,
+            int? refinementDepth = null,
+            Action<NarrowingSite>? siteObserver = null)
         {
             SiteObserver = siteObserver;
             Compilation = compilation;
             Options = options;
             Build = build;
             Overrides = overrides;
+            RefinementDepth = refinementDepth ?? Budgets.RefinementDepth;
             Sink = new UggDiagnosticSink(overrides, new SeverityPolicy(compilation, options.AnalyzerConfigOptionsProvider, build));
-            Facts = new CompilationFacts(compilation, build.IsPackable, crossMethodSteps ?? Budgets.CrossMethodSteps);
+            Facts = new CompilationFacts(compilation, build.IsPackable, crossMethodSteps ?? Budgets.CrossMethodSteps, RefinementDepth);
         }
 
         public Compilation Compilation { get; }
+
+        public int RefinementDepth { get; }
 
         public AnalyzerOptions Options { get; }
 

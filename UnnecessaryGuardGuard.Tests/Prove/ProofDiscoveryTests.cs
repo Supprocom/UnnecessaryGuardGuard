@@ -39,7 +39,7 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         }
 
         [Fact]
-        public void IgnoresOverridesThatDoNotNameUgg3001()
+        public void IgnoresOverridesThatDoNotNameAGuardNarrowing()
         {
             var guards = Find(
                 "public void M(string? s)\n{\n"

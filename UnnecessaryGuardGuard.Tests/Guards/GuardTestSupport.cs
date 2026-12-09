@@ -29,7 +29,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             + "    public static void Fill(out int value) { value = 0; }\n"
             + "    public static void ThrowIfBad(int value) { }\n"
             + "}\n"
-            + "namespace UnnecessaryGuardGuard { [AttributeUsage(AttributeTargets.All)] public sealed class GuardBoundaryAttribute : Attribute { } }\n";
+            + "namespace UnnecessaryGuardGuard { [AttributeUsage(AttributeTargets.All)] public sealed class GuardBoundaryAttribute : Attribute { } [AttributeUsage(AttributeTargets.All)] public sealed class NotEmptyAttribute : Attribute { } [AttributeUsage(AttributeTargets.All)] public sealed class InRangeAttribute : Attribute { public InRangeAttribute(double lo, double hi) { } } }\n";
 
         /// <summary>The full source for a set of members of class <c>C</c>.</summary>
         public static string Wrap(string members) => Header + "public class C\n{\n" + members + "\n}\n" + Footer;

@@ -4,34 +4,65 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace UnnecessaryGuardGuard.ClassTwo
 {
-    /// <summary>The locals, parameters, fields and properties a body may write: assignment targets, increments, <c>ref</c>/<c>out</c> arguments, addresses.</summary>
+    /// <summary>The locals, parameters, fields and properties a body may write: assignment targets, increments, <c>ref</c>/<c>out</c> arguments, addresses and per-iteration bindings.</summary>
     internal static class WrittenSymbols
     {
-        public static HashSet<ISymbol> Of(IOperation root)
+        public static HashSet<ISymbol> Of(IOperation root, ISet<IOperation>? ignored = null)
         {
             var written = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-            foreach (var node in root.DescendantsAndSelf())
+            Visit(root, ignored, written);
+            return written;
+        }
+
+        private static void Visit(IOperation operation, ISet<IOperation>? ignored, HashSet<ISymbol> written)
+        {
+            if (ignored is not null && ignored.Contains(operation))
             {
-                switch (node)
-                {
-                    case IAssignmentOperation assignment:
-                        AddReads(assignment.Target, written);
-                        break;
-                    case IIncrementOrDecrementOperation increment:
-                        AddReads(increment.Target, written);
-                        break;
-                    case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
-                        AddReads(argument.Value, written);
-                        break;
-                    case IAddressOfOperation address:
-                        AddReads(address.Reference, written);
-                        break;
-                    default:
-                        break;
-                }
+                return;
             }
 
-            return written;
+            switch (operation)
+            {
+                case IAssignmentOperation assignment:
+                    AddReads(assignment.Target, written);
+                    break;
+                case IIncrementOrDecrementOperation increment:
+                    AddReads(increment.Target, written);
+                    break;
+                case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
+                    AddReads(argument.Value, written);
+                    break;
+                case IAddressOfOperation address:
+                    AddReads(address.Reference, written);
+                    break;
+                case IForEachLoopOperation forEach:
+                    foreach (var local in forEach.Locals)
+                    {
+                        written.Add(local);
+                    }
+
+                    break;
+                case ICatchClauseOperation catchClause:
+                    foreach (var local in catchClause.Locals)
+                    {
+                        written.Add(local);
+                    }
+
+                    break;
+                case IDeclarationPatternOperation { DeclaredSymbol: { } declared }:
+                    written.Add(declared);
+                    break;
+                case IRecursivePatternOperation { DeclaredSymbol: { } recursiveDeclared }:
+                    written.Add(recursiveDeclared);
+                    break;
+                default:
+                    break;
+            }
+
+            foreach (var child in operation.ChildOperations)
+            {
+                Visit(child, ignored, written);
+            }
         }
 
         private static void AddReads(IOperation target, HashSet<ISymbol> written)

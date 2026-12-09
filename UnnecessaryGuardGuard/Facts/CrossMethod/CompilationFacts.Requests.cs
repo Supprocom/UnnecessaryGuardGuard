@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
@@ -12,8 +13,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
     /// threads ask, not of the clock, and not of what earlier requests happened to cache.
     /// </summary>
     /// <remarks>
-    /// A result is shared between requests only when no cut-off (depth, budget, cycle) shaped it. Such a result equals the
-    /// unrestricted answer, so it is the same whether it was cached or computed; a request that reuses it is charged the
+    /// A result is shared between requests only when no cut-off (depth, budget, cycle, refinement depth) shaped it. Such a result
+    /// equals the unrestricted answer, so it is the same whether it was cached or computed; a request that reuses it is charged the
     /// steps, depth and budget checks its computation used, and does not reuse it when computing it afresh would have been cut.
     /// </remarks>
     internal sealed partial class CompilationFacts
@@ -23,8 +24,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private const int KindMethodFacts = 2;
         private const int KindExit = 3;
 
-        private readonly Dictionary<ISymbol, ValueFact> _topFacts = new(SymbolEqualityComparer.Default);
-        private readonly Dictionary<ISymbol, bool> _topPure = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<ISymbol, (ValueFact Fact, DialCuts Cuts)> _topFacts = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<ISymbol, (bool IsPure, DialCuts Cuts)> _topPure = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<ISymbol, Shared<ValueFact>> _sharedFacts = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<ISymbol, Shared<bool>> _sharedPure = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<SyntaxNode, Shared<MethodFacts?>> _sharedMethodFacts = new();
@@ -60,14 +61,40 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return FactIn(running, key);
                 }
 
-                if (_topFacts.TryGetValue(key, out ValueFact? known))
+                if (_topFacts.TryGetValue(key, out (ValueFact Fact, DialCuts Cuts) known))
                 {
-                    return known;
+                    return known.Fact;
                 }
 
-                ValueFact result = RunRequest(request => FactIn(request, key));
-                _topFacts[key] = result;
+                DialCuts cuts = DialCuts.None;
+                ValueFact result = RunRequest(request =>
+                {
+                    ValueFact computed = FactIn(request, key);
+                    cuts = request.Cuts;
+                    return computed;
+                });
+                _topFacts[key] = (result, cuts);
                 return result;
+            }
+        }
+
+        /// <inheritdoc />
+        public DialCuts CutsOfFact(ISymbol symbol)
+        {
+            ISymbol key = symbol.OriginalDefinition;
+            if (key is not (IParameterSymbol or IFieldSymbol or IPropertySymbol or IMethodSymbol))
+            {
+                return DialCuts.None;
+            }
+
+            lock (_gate)
+            {
+                if (_request is { } running)
+                {
+                    return running.Facts.TryGetValue(key, out Entry<ValueFact>? entry) ? entry.Cuts : running.Cuts;
+                }
+
+                return _topFacts.TryGetValue(key, out (ValueFact Fact, DialCuts Cuts) known) ? known.Cuts : DialCuts.None;
             }
         }
 
@@ -82,14 +109,35 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return PureIn(running, key);
                 }
 
-                if (_topPure.TryGetValue(key, out bool known))
+                if (_topPure.TryGetValue(key, out (bool IsPure, DialCuts Cuts) known))
                 {
-                    return known;
+                    return known.IsPure;
                 }
 
-                bool result = RunRequest(request => PureIn(request, key));
-                _topPure[key] = result;
+                DialCuts cuts = DialCuts.None;
+                bool result = RunRequest(request =>
+                {
+                    bool computed = PureIn(request, key);
+                    cuts = request.Cuts;
+                    return computed;
+                });
+                _topPure[key] = (result, cuts);
                 return result;
+            }
+        }
+
+        /// <inheritdoc />
+        public DialCuts CutsOfPure(IMethodSymbol method)
+        {
+            ISymbol key = method.OriginalDefinition;
+            lock (_gate)
+            {
+                if (_request is { } running)
+                {
+                    return running.Pure.TryGetValue(key, out Entry<bool>? entry) ? entry.Cuts : running.Cuts;
+                }
+
+                return _topPure.TryGetValue(key, out (bool IsPure, DialCuts Cuts) known) ? known.Cuts : DialCuts.None;
             }
         }
 
@@ -158,7 +206,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 root.Syntax,
                 request.Methods,
                 _sharedMethodFacts,
-                () => Charged(request, MethodFacts.Create(method, root, _isPackable, this)),
+                () => Charged(request, MethodFacts.Create(method, root, _isPackable, this, _refinementDepth)),
                 null,
                 cyclicIsCut: false);
         }
@@ -166,12 +214,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private ConstructorExit ExitIn(Request request, IMethodSymbol constructor) =>
             Evaluate(request, KindExit, constructor, request.Exits, _sharedExits, () => ComputeExit(constructor), ConstructorExit.Unknown, cyclicIsCut: false);
 
-        /// <summary>Charges the steps an engine run took to the running request.</summary>
+        /// <summary>Charges the steps and dial cuts an engine run took to the running request.</summary>
         private static MethodFacts? Charged(Request request, MethodFacts? facts)
         {
             if (facts is not null)
             {
                 request.Steps += facts.Steps;
+                request.Cuts |= facts.Cuts;
             }
 
             return facts;
@@ -198,14 +247,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             var id = (kind, (object)key);
             if (local.TryGetValue(key, out Entry<T>? seen))
             {
-                request.Seen(seen.Tainted, seen.Closure);
+                request.Seen(seen.Tainted, seen.Cuts, seen.Closure);
                 return seen.Value;
             }
 
             if (shared.TryGetValue(key, out Shared<T>? cached) && request.CanReuse(cached))
             {
                 request.Reuse(cached);
-                local[key] = new Entry<T>(cached.Value, false, cached.Closure);
+                local[key] = new Entry<T>(cached.Value, Tainted: false, DialCuts.None, cached.Closure);
                 return cached.Value;
             }
 
@@ -229,8 +278,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 result = cut;
             }
 
-            request.End(frame, out bool tainted, out long cost, out int height, out long peak);
-            local[key] = new Entry<T>(result, tainted, frame.Visited);
+            request.End(frame, out bool tainted, out DialCuts subCuts, out long cost, out int height, out long peak);
+            local[key] = new Entry<T>(result, tainted, subCuts, frame.Visited);
             if (tainted)
             {
                 request.Tainted.Add(id);
@@ -246,10 +295,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>The bookkeeping of one computation in progress.</summary>
         private readonly struct Frame
         {
-            public Frame(long stepsBefore, int cutoffs, long outerPeak, int outerDeepest, HashSet<(int, object)> outerVisited, HashSet<(int, object)> visited, int startDepth)
+            public Frame(long stepsBefore, int cutoffs, DialCuts outerCuts, long outerPeak, int outerDeepest, HashSet<(int, object)> outerVisited, HashSet<(int, object)> visited, int startDepth)
             {
                 StepsBefore = stepsBefore;
                 Cutoffs = cutoffs;
+                OuterCuts = outerCuts;
                 OuterPeak = outerPeak;
                 OuterDeepest = outerDeepest;
                 OuterVisited = outerVisited;
@@ -260,6 +310,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             public long StepsBefore { get; }
 
             public int Cutoffs { get; }
+
+            public DialCuts OuterCuts { get; }
 
             public long OuterPeak { get; }
 
@@ -282,6 +334,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             public long Steps { get; set; }
 
             public int Cutoffs { get; set; }
+
+            public DialCuts Cuts { get; set; }
 
             public int Depth { get; set; }
 
@@ -308,13 +362,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             public Dictionary<IMethodSymbol, Entry<ConstructorExit>> Exits { get; } = new(SymbolEqualityComparer.Default);
 
             /// <summary>Notes a use of an answer already computed in this request.</summary>
-            public void Seen(bool tainted, HashSet<(int, object)> closure)
+            public void Seen(bool tainted, DialCuts cuts, HashSet<(int, object)> closure)
             {
                 if (tainted)
                 {
                     Cutoffs++;
                 }
 
+                Cuts |= cuts;
                 Visited.UnionWith(closure);
             }
 
@@ -345,7 +400,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
 
                 var visited = new HashSet<(int, object)> { id };
-                frame = new Frame(Steps, Cutoffs, Peak, Deepest, Visited, visited, Depth);
+                frame = new Frame(Steps, Cutoffs, Cuts, Peak, Deepest, Visited, visited, Depth);
+                Cuts = DialCuts.None;
                 Visited = visited;
                 Peak = Steps;
                 Depth++;
@@ -355,10 +411,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             /// <summary>Ends a computation: merges what it visited and reached into the enclosing one.</summary>
-            public void End(Frame frame, out bool tainted, out long cost, out int height, out long peak)
+            public void End(Frame frame, out bool tainted, out DialCuts subCuts, out long cost, out int height, out long peak)
             {
                 Depth--;
-                tainted = Cutoffs != frame.Cutoffs;
+                subCuts = Cuts;
+                Cuts = frame.OuterCuts | subCuts;
+                tainted = Cutoffs != frame.Cutoffs || subCuts != DialCuts.None;
                 cost = Steps - frame.StepsBefore;
                 height = Deepest - frame.StartDepth;
                 peak = Peak - frame.StepsBefore;
@@ -379,6 +437,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
                 Cutoffs++;
                 BudgetHit = true;
+                Cuts |= DialCuts.CrossMethodBudget;
                 return true;
             }
 
@@ -400,7 +459,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         /// <summary>An answer inside one request; <c>Tainted</c> when a cut-off shaped it.</summary>
-        private sealed record Entry<T>(T Value, bool Tainted, HashSet<(int, object)> Closure);
+        private sealed record Entry<T>(T Value, bool Tainted, DialCuts Cuts, HashSet<(int, object)> Closure);
 
         /// <summary>An answer no cut-off shaped, with what computing it used.</summary>
         private sealed record Shared<T>(T Value, long Cost, int Height, long Peak, HashSet<(int, object)> Closure);

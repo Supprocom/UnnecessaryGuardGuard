@@ -163,6 +163,97 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             Assert.Contains("narrowings: loud 3, silent 1;", Message(diagnostics, DiagnosticIds.Summary), StringComparison.Ordinal);
         }
 
+        [Fact]
+        public async Task WarningsNotAsErrorsWithCompilerSpecificWarnDoesNotDowngradeAnErrorOrCategoryRaiseAsync()
+        {
+            // MSBuild passes /warnaserror-:ID alongside WarningsNotAsErrors, setting SpecificDiagnosticOptions[ID] = Warn.
+            var options = new HarnessOptions
+            {
+                TreatWarningsAsErrors = true,
+                WarningsNotAsErrors = "UGG4002;UGG3105",
+                SpecificDiagnosticOptions = new Dictionary<string, ReportDiagnostic>(StringComparer.Ordinal)
+                {
+                    ["UGG4002"] = ReportDiagnostic.Warn,
+                    ["UGG3105"] = ReportDiagnostic.Warn,
+                },
+                AnalyzerConfig = "dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.Narrowing.Silent.severity = error",
+            };
+            var severities = await SeveritiesAsync(options).ConfigureAwait(true);
+            Assert.Equal(DiagnosticSeverity.Error, severities["UGG4002"]);
+            Assert.Equal(DiagnosticSeverity.Error, severities["UGG3105"]);
+        }
+
+        [Fact]
+        public async Task WarningsAsErrorsWithCompilerSpecificErrorDoesNotRaiseACategorySuggestionAsync()
+        {
+            // MSBuild passes /warnaserror+:ID alongside WarningsAsErrors, setting SpecificDiagnosticOptions[ID] = Error.
+            var options = new HarnessOptions
+            {
+                WarningsAsErrors = "UGG3105",
+                SpecificDiagnosticOptions = new Dictionary<string, ReportDiagnostic>(StringComparer.Ordinal)
+                {
+                    ["UGG3105"] = ReportDiagnostic.Error,
+                },
+                AnalyzerConfig = "dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.Narrowing.Silent.severity = suggestion",
+            };
+            var severities = await SeveritiesAsync(options).ConfigureAwait(true);
+            Assert.Equal(DiagnosticSeverity.Info, severities["UGG3105"]);
+        }
+
+        [Fact]
+        public async Task WarningLevelZeroAndGeneralSuppressDoNotHideANarrowingAsync()
+        {
+            var options = new HarnessOptions
+            {
+                WarningLevel = 0,
+                GeneralDiagnosticOption = ReportDiagnostic.Suppress,
+            };
+            var diagnostics = await AnalyzerHarness.RunAsync(options, null, Wrap(Members)).ConfigureAwait(true);
+            var skip = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG3105", StringComparison.Ordinal));
+            Assert.False(skip.IsSuppressed);
+            Assert.Equal(DiagnosticSeverity.Warning, skip.Severity);
+        }
+
+        [Fact]
+        public async Task CompilerGeneralErrorOptionRaisesWarningsUnlessExemptAsync()
+        {
+            var options = new HarnessOptions
+            {
+                GeneralDiagnosticOption = ReportDiagnostic.Error,
+                SpecificDiagnosticOptions = new Dictionary<string, ReportDiagnostic>(StringComparer.Ordinal)
+                {
+                    ["UGG3105"] = ReportDiagnostic.Warn,
+                },
+            };
+            var severities = await SeveritiesAsync(options).ConfigureAwait(true);
+            Assert.Equal(DiagnosticSeverity.Warning, severities["UGG3105"]);
+            Assert.Equal(DiagnosticSeverity.Error, severities["UGG3101"]);
+        }
+
+        [Fact]
+        public async Task LockedModeLocksEverySilentNarrowingIncludingDropsAndLeavesLoudNarrowingsConfigurableAsync()
+        {
+            const string allKinds =
+                "public void Refuse(int x) { if (x < 0) throw new ArgumentException(); Use(); }\n"
+                + "public bool Reject(int x) { if (x < 0) return false; Use(); return true; }\n"
+                + "public int Replace(int x) { if (x < 0) return 0; Use(); return x; }\n"
+                + "public int Clamp(int x, int hi) => Math.Clamp(x, 0, hi);\n"
+                + "public void Skip(int x) { if (x < 0) return; Use(); }\n"
+                + "public void Swallow() { try { Use(); } catch (InvalidOperationException) { } }\n"
+                + "public void Drop(int[] xs, System.Func<int, bool> skip) { foreach (var x in xs) { if (skip(x)) continue; Use(); } }\n";
+            var options = new HarnessOptions { NarrowingLocked = true, AnalyzerConfig = "dotnet_analyzer_diagnostic.severity = none" };
+            var diagnostics = await AnalyzerHarness.RunAsync(options, null, Wrap(allKinds)).ConfigureAwait(true);
+            foreach (var silentId in new[] { "UGG3103", "UGG3104", "UGG3105", "UGG3106", "UGG3002" })
+            {
+                Assert.Equal(DiagnosticSeverity.Warning, Assert.Single(diagnostics, d => string.Equals(d.Id, silentId, StringComparison.Ordinal)).Severity);
+            }
+
+            foreach (var loudId in new[] { "UGG3101", "UGG3102" })
+            {
+                Assert.Equal(DiagnosticSeverity.Info, Assert.Single(diagnostics, d => string.Equals(d.Id, loudId, StringComparison.Ordinal)).Severity);
+            }
+        }
+
         private static string Message(IEnumerable<Diagnostic> diagnostics, string id) =>
             diagnostics.First(d => string.Equals(d.Id, id, StringComparison.Ordinal)).GetMessage(System.Globalization.CultureInfo.InvariantCulture);
 

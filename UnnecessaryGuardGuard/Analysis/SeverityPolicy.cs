@@ -96,13 +96,20 @@ namespace UnnecessaryGuardGuard.Analysis
                 return globalSeverity;
             }
 
-            if (specific.ContainsKey(id) && Map(fromOptions) is { } optionSeverity)
+            if (specific.ContainsKey(id) && !FromWarningsAsErrorsOption(id, fromOptions) && Map(fromOptions) is { } optionSeverity)
             {
                 return optionSeverity;
             }
 
             return Configured(tree, "dotnet_analyzer_diagnostic.category-" + descriptor.Category + ".severity") ?? Configured(tree, BulkKey);
         }
+
+        // MSBuild translates WarningsNotAsErrors into /warnaserror-:ID (SpecificDiagnosticOptions[ID] = Warn) and
+        // WarningsAsErrors into /warnaserror+:ID (SpecificDiagnosticOptions[ID] = Error). Those options act only on warnings,
+        // so they must not lower an error to a warning or override a category severity that chose a suggestion.
+        private bool FromWarningsAsErrorsOption(string id, ReportDiagnostic option) =>
+            (option == ReportDiagnostic.Warn && _build.WarningsNotAsErrors.Contains(id))
+            || (option == ReportDiagnostic.Error && _build.WarningsAsErrors.Contains(id));
 
         private DiagnosticSeverity? Configured(SyntaxTree? tree, string key)
         {
@@ -114,8 +121,21 @@ namespace UnnecessaryGuardGuard.Analysis
             return _options.GlobalOptions.TryGetValue(key, out string? global) ? Parse(global) : null;
         }
 
-        private bool RaisedByWarningsAsErrors(string id) =>
-            (_build.TreatWarningsAsErrors || _build.WarningsAsErrors.Contains(id)) && !_build.WarningsNotAsErrors.Contains(id);
+        private bool RaisedByWarningsAsErrors(string id)
+        {
+            if (_build.WarningsNotAsErrors.Contains(id))
+            {
+                return false;
+            }
+
+            if (_build.TreatWarningsAsErrors || _build.WarningsAsErrors.Contains(id))
+            {
+                return true;
+            }
+
+            return _compilation.Options.GeneralDiagnosticOption == ReportDiagnostic.Error
+                && !(_compilation.Options.SpecificDiagnosticOptions.TryGetValue(id, out ReportDiagnostic specific) && specific == ReportDiagnostic.Warn);
+        }
 
         private static DiagnosticSeverity? Map(ReportDiagnostic value) => value switch
         {

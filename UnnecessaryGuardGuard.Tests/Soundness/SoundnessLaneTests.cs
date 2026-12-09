@@ -5,18 +5,18 @@ using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Text;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.Soundness
 {
     /// <summary>
-    /// Spec section 16, soundness by execution: small generated programs with guards; where UGG reports Class 1, the
-    /// program as written and with the reported part removed (for UGG1003, only for the named arms) are compiled in memory,
-    /// loaded in collectible contexts and run on edge and random inputs. They must give identical output, or throw the
-    /// same exception type. A difference is a defect of the proof. Run alone with <c>--filter-trait "Lane=Soundness"</c>;
-    /// the fast suite leaves it out with <c>--filter-not-trait</c>. The summary goes to the test's diagnostic messages. The environment variables
-    /// <c>UGG_SOUNDNESS_PROGRAMS</c> and <c>UGG_SOUNDNESS_SEED</c> change the size and the seed.
+    /// Spec section 16 and Answer 3, soundness by execution: small generated programs with guards; where UGG reports
+    /// Class 1, the program as written and with the reported part removed (for UGG1003, only for the named arms) are
+    /// compiled in memory, loaded in collectible contexts and run on edge and random inputs. Where UGG reports Class 2,
+    /// the guard is moved to the exact place the report names and old sites are deleted, checking rules (a) and (b).
+    /// Run alone with <c>--filter-trait "Lane=Soundness"</c>; the fast suite leaves it out with <c>--filter-not-trait</c>.
     /// </summary>
     [Trait("Lane", "Soundness")]
     [Trait("Slow", "true")]
@@ -89,18 +89,62 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             Assert.Contains("PROOF DEFECT", failure, StringComparison.Ordinal);
         }
 
+        [Fact]
+        public void TheClassTwoComparisonSeesAHoistAcrossAZeroTripLoop()
+        {
+            var program = new ProgramSpec("ControlLoop", "double", Array.Empty<ProgramItem>())
+            {
+                Shape = "control-class2",
+                CustomBody = "        for (int j = 0; j < a.Length; j++)\n        {\n            if (op < 0) throw new InvalidOperationException();\n            Step(\"iter\");\n        }\n        return \"ok\";\n",
+            };
+            var programSpans = new List<ProgramSpan>();
+            string source = ProgramRenderer.RenderBatch(new[] { program }, new List<PartSpan>(), programSpans);
+            using LoadedProgram original = LoadedProgram.Load(source);
+            int forAt = source.IndexOf("for (int j", StringComparison.Ordinal);
+            int forLine = source.Substring(0, forAt).Count(ch => ch == '\n') + 1;
+            const string GuardHead = "if (op < 0)";
+            int guardAt = source.IndexOf(GuardHead, StringComparison.Ordinal);
+            SyntaxTree tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.Current.CancellationToken);
+            var location = Location.Create(tree, new TextSpan(guardAt, GuardHead.Length));
+            var fakeReport = Diagnostic.Create(
+                UggDescriptors.LoopInvariant,
+                location,
+                "This test doesn't depend on the loop. It belongs before the loop at line " + forLine.ToString(CultureInfo.InvariantCulture) + ".");
+            (string fixedSource, string probeSource) = ClassTwoFixer.Apply(program, fakeReport, programSpans[0]);
+            var inputs = new[] { new ProgramInput(Array.Empty<double>(), Array.Empty<double>(), Array.Empty<int>(), -1) };
+
+            string? failure = CompareClassTwo(original, program, fixedSource, probeSource, inputs, fakeReport);
+
+            Assert.NotNull(failure);
+            Assert.Contains("PROOF DEFECT", failure, StringComparison.Ordinal);
+        }
+
         private static async Task CheckBatchAsync(List<ProgramSpec> batch, SoundnessRandom inputRandom, LaneTally tally)
         {
             var spans = new List<PartSpan>();
-            string source = ProgramRenderer.RenderBatch(batch, spans);
+            var programSpans = new List<ProgramSpan>();
+            string source = ProgramRenderer.RenderBatch(batch, spans, programSpans);
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
-            var reports = diagnostics.Where(d => d.Id is "UGG1001" or "UGG1002" or "UGG1003").ToList();
-            if (reports.Count == 0)
+            var classOneReports = diagnostics.Where(d => d.Id is "UGG1001" or "UGG1002" or "UGG1003").ToList();
+            var classTwoReports = diagnostics.Where(d => d.Id is "UGG2001" or "UGG2002" or "UGG2003").ToList();
+            if (classOneReports.Count == 0 && classTwoReports.Count == 0)
             {
                 return;
             }
 
             using LoadedProgram original = LoadedProgram.Load(source);
+            CheckClassOneBatch(original, source, spans, classOneReports, inputRandom, tally);
+            CheckClassTwoBatch(original, source, programSpans, classTwoReports, inputRandom, tally);
+        }
+
+        private static void CheckClassOneBatch(
+            LoadedProgram original,
+            string source,
+            List<PartSpan> spans,
+            List<Diagnostic> reports,
+            SoundnessRandom inputRandom,
+            LaneTally tally)
+        {
             var located = new List<(Diagnostic Report, PartSpan Span)>();
             foreach (Diagnostic report in reports)
             {
@@ -119,6 +163,31 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             {
                 var edit = new ProgramEdit(group.Key.GuardIndex, group.Select(item => item.Span.PartIndex).ToHashSet(), onlyWhen: null);
                 Check(original, group.Key.Program, edit, inputRandom, group.First().Report, tally);
+            }
+        }
+
+        private static void CheckClassTwoBatch(
+            LoadedProgram original,
+            string source,
+            List<ProgramSpan> programSpans,
+            List<Diagnostic> reports,
+            SoundnessRandom inputRandom,
+            LaneTally tally)
+        {
+            foreach (Diagnostic report in reports)
+            {
+                tally.CheckedByCode[report.Id] = tally.CheckedByCode.GetValueOrDefault(report.Id) + 1;
+                ProgramSpan owner = programSpans.FirstOrDefault(p => p.Contains(report.Location.SourceSpan.Start))
+                    ?? throw new InvalidOperationException("A Class 2 report is outside every generated program: " + report.Id + " at " + report.Location.SourceSpan + "\n" + source);
+                string shapeKey = owner.Program.Shape + " " + report.Id;
+                tally.ReportsByShape[shapeKey] = tally.ReportsByShape.GetValueOrDefault(shapeKey) + 1;
+                (string fixedSource, string probeSource) = ClassTwoFixer.Apply(owner.Program, report, owner);
+                var inputs = ProgramInput.Make(inputRandom, InputsPerProgram, InputLength);
+                tally.Executions += inputs.Count;
+                if (CompareClassTwo(original, owner.Program, fixedSource, probeSource, inputs, report) is { } failure)
+                {
+                    tally.Failures.Add(failure);
+                }
             }
         }
 
@@ -155,11 +224,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         }
 
         /// <summary>
-        /// The C# condition under which the arms a UGG1003 message names as covered are taken. The message names arms in one of
-        /// two forms: the cases of a switch expression (<c>op is 2, 26 or 47</c>, with <c>any other value</c> for its discard
-        /// arm), or the tests of a chain of conditional expressions (<c>k[i] &gt; 0</c>, with <c>none of the tests holds</c>
-        /// for its last arm). The generated programs don't change a discriminator between its use and the guard, so the
-        /// condition can be tested at the guard.
+        /// The C# condition under which the arms a UGG1003 message names as covered are taken.
         /// </summary>
         internal static string ArmCondition(string covered, string needed)
         {
@@ -204,6 +269,35 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                         + (edit.OnlyWhen is null ? string.Empty : " only when " + edit.OnlyWhen)
                         + "\nInput: " + input + "\nAs written: " + expected + "\nWith the part removed: " + actual
                         + "\nVariant source:\n" + variantSource;
+                }
+            }
+
+            return null;
+        }
+
+        private static string? CompareClassTwo(
+            LoadedProgram original,
+            ProgramSpec program,
+            string fixedSource,
+            string probeSource,
+            IReadOnlyList<ProgramInput> inputs,
+            Diagnostic report)
+        {
+            using LoadedProgram variant = LoadedProgram.Load(fixedSource);
+            using LoadedProgram probe = LoadedProgram.Load(probeSource);
+            foreach (ProgramInput input in inputs)
+            {
+                RunOutcome expected = original.RunDetailed(program, input);
+                RunOutcome probed = probe.RunDetailed(program, input);
+                RunOutcome actual = variant.RunDetailed(program, input);
+                if (!expected.SatisfiedByClassTwoFix(actual, probed.GuardFired))
+                {
+                    return "PROOF DEFECT: " + report.Id + " " + report.GetMessage(CultureInfo.InvariantCulture)
+                        + "\nProgram " + program.Name + " (" + program.Shape + "), guardFailedInOriginal=" + probed.GuardFired
+                        + "\nInput: " + input
+                        + "\nOriginal: " + expected
+                        + "\nFixed:    " + actual
+                        + "\nFixed source:\n" + fixedSource;
                 }
             }
 

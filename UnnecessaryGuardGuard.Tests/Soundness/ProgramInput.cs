@@ -17,7 +17,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
 
         private static readonly int[] EdgeIntegers = { int.MinValue, -1, 0, 1, 5, int.MaxValue };
 
-        private static readonly int[] EdgeOpcodes = { 2, 26, 47, 9, 0, 3 };
+        private static readonly int[] EdgeOpcodes = { 2, 26, 47, 9, 0, 3, -1, -5 };
 
         public ProgramInput(double[] a, double[] b, int[] k, int op)
         {
@@ -38,13 +38,24 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         public static IReadOnlyList<ProgramInput> Make(SoundnessRandom random, int count, int length)
         {
             var inputs = new List<ProgramInput>(count);
-            for (int index = 0; index < count; index++)
+            if (count > 0)
             {
+                inputs.Add(new ProgramInput(Array.Empty<double>(), Array.Empty<double>(), Array.Empty<int>(), -1));
+            }
+
+            if (count > 1)
+            {
+                inputs.Add(new ProgramInput(new[] { double.NaN }, new[] { -1.0 }, new[] { -1 }, 0));
+            }
+
+            while (inputs.Count < count)
+            {
+                int itemLength = random.Chance(0.1) ? 0 : random.Chance(0.15) ? 1 : length;
                 inputs.Add(new ProgramInput(
-                    Values(random, length),
-                    Values(random, length),
-                    Enumerable.Range(0, length).Select(_ => random.Chance(0.7) ? random.Pick(EdgeIntegers) : random.Next(200) - 100).ToArray(),
-                    random.Chance(0.8) ? random.Pick(EdgeOpcodes) : random.Next(60)));
+                    Values(random, itemLength),
+                    Values(random, itemLength),
+                    Enumerable.Range(0, itemLength).Select(_ => random.Chance(0.7) ? random.Pick(EdgeIntegers) : random.Next(200) - 100).ToArray(),
+                    random.Chance(0.8) ? random.Pick(EdgeOpcodes) : random.Next(80) - 20));
             }
 
             return inputs;

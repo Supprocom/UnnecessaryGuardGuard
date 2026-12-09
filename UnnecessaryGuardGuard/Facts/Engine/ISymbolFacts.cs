@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
@@ -13,8 +14,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The fact known about a parameter, a readonly field or a method's return value.</summary>
         ValueFact FactOf(ISymbol symbol);
 
+        /// <summary>The dials that cut the computation of <see cref="FactOf"/> for the symbol, if any.</summary>
+        DialCuts CutsOfFact(ISymbol symbol);
+
         /// <summary>True when the method is a pure predicate (spec section 3, item 8).</summary>
         bool IsPure(IMethodSymbol method);
+
+        /// <summary>The dials that cut the computation of <see cref="IsPure"/> for the method, if any.</summary>
+        DialCuts CutsOfPure(IMethodSymbol method);
 
         /// <summary>What a contract attribute says about every element of an array, span or list (spec section 18).</summary>
         ValueFact ElementFactOf(ISymbol symbol);
