@@ -1,0 +1,488 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Security;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Build.Locator;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.MSBuild;
+using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Guards;
+
+namespace UnnecessaryGuardGuard.Cli
+{
+    /// <summary>
+    /// Loads a solution or project with <see cref="MSBuildWorkspace"/>, wires project references from workspace compilations
+    /// with the analyzed marker (spec 18), counts unreported guards (spec 2.2), and runs UGG in process over projects the build
+    /// did not reach.
+    /// </summary>
+    internal static class WorkspaceReport
+    {
+        private const string MarkerSource = "[assembly: System.Reflection.AssemblyMetadata(\"UnnecessaryGuardGuard.Analyzed\", \"0.1.0\")]\n";
+        private const string MarkerFileName = "__UggAnalyzedMarker.g.cs";
+
+        private static readonly string[] PropertyArgs =
+        {
+            "-getProperty:TargetFramework",
+            "-getProperty:UnnecessaryGuardGuardTargets",
+            "-getProperty:IsPackable",
+            "-getProperty:IsTestProject",
+            "-getProperty:UnnecessaryGuardGuardNarrowingLocked",
+            "-getProperty:TreatWarningsAsErrors",
+            "-getProperty:WarningsAsErrors",
+            "-getProperty:WarningsNotAsErrors",
+        };
+
+        public static async Task<WorkspaceAnalysisResult> AnalyzeAsync(
+            string path,
+            bool inject,
+            IReadOnlySet<string> reachedCompilations,
+            IReadOnlySet<string> reachedProjects,
+            CancellationToken cancellationToken)
+        {
+            if (!MSBuildLocator.IsRegistered)
+            {
+                MSBuildLocator.RegisterDefaults();
+            }
+
+            return await AnalyzeRegisteredAsync(path, inject, reachedCompilations, reachedProjects, cancellationToken).ConfigureAwait(false);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static async Task<WorkspaceAnalysisResult> AnalyzeRegisteredAsync(
+            string path,
+            bool inject,
+            IReadOnlySet<string> reachedCompilations,
+            IReadOnlySet<string> reachedProjects,
+            CancellationToken cancellationToken)
+        {
+            var targetFile = ResolveTargetFile(path);
+            var isProject = targetFile.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
+            var injectFile = inject ? WriteInjectTargetsFile() : null;
+            try
+            {
+                var properties = CreateWorkspaceProperties(treatWarningsAsErrorsFalse: true, injectFile);
+                using var workspace = MSBuildWorkspace.Create(properties);
+                var solution = isProject
+                    ? (await workspace.OpenProjectAsync(targetFile, progress: null, cancellationToken).ConfigureAwait(false)).Solution
+                    : await workspace.OpenSolutionAsync(targetFile, progress: null, cancellationToken).ConfigureAwait(false);
+                return await AnalyzeSolutionAsync(solution, targetFile, isProject, inject, properties, reachedCompilations, reachedProjects, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                DeleteIfExists(injectFile);
+            }
+        }
+
+        internal static Dictionary<string, string> CreateWorkspaceProperties(bool treatWarningsAsErrorsFalse, string? customTargetsFile)
+        {
+            var properties = new Dictionary<string, string>(StringComparer.Ordinal) { ["Configuration"] = "Release" };
+            if (treatWarningsAsErrorsFalse)
+            {
+                properties["TreatWarningsAsErrors"] = "false";
+            }
+
+            if (customTargetsFile is not null)
+            {
+                properties["CustomAfterMicrosoftCommonTargets"] = customTargetsFile;
+            }
+
+            return properties;
+        }
+
+        internal static string? WriteInjectTargetsFile(bool includeAnalyzer = true)
+        {
+            var analyzerPath = Path.Combine(AppContext.BaseDirectory, "UnnecessaryGuardGuard.dll");
+            var uggTargets = Path.Combine(AppContext.BaseDirectory, "inject", "UnnecessaryGuardGuard.targets");
+            if (!File.Exists(uggTargets) || (includeAnalyzer && !File.Exists(analyzerPath)))
+            {
+                return null;
+            }
+
+            var path = Path.Combine(Path.GetTempPath(), "ugg-ws-" + Guid.NewGuid().ToString("N") + ".targets");
+            var analyzerItem = includeAnalyzer
+                ? "<ItemGroup><Analyzer Include=\"" + SecurityElement.Escape(analyzerPath) + "\" /></ItemGroup>"
+                : string.Empty;
+            var xml = "<Project>" + analyzerItem + "<Import Project=\"" + SecurityElement.Escape(uggTargets) + "\" Condition=\"'$(UnnecessaryGuardGuardTargets)' == ''\" /></Project>";
+            File.WriteAllText(path, xml);
+            return path;
+        }
+
+        internal static void DeleteIfExists(string? filePath)
+        {
+            if (filePath is not null && File.Exists(filePath))
+            {
+                File.Delete(filePath);
+            }
+        }
+
+        private static async Task<WorkspaceAnalysisResult> AnalyzeSolutionAsync(
+            Solution solution,
+            string targetFile,
+            bool isProject,
+            bool inject,
+            IReadOnlyDictionary<string, string> workspaceProperties,
+            IReadOnlySet<string> reachedCompilations,
+            IReadOnlySet<string> reachedProjects,
+            CancellationToken cancellationToken)
+        {
+            var ordered = OrderByDependencies(solution);
+            var perFileCount = ordered.Where(p => p.FilePath is not null)
+                .GroupBy(p => p.FilePath!, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+            var compilations = new Dictionary<ProjectId, Compilation>();
+            var findings = new List<ReportFinding>();
+            var analyzedProjects = new SortedSet<string>(StringComparer.Ordinal);
+            var unreported = new SortedDictionary<string, UnreportedGuards>(StringComparer.Ordinal);
+            var countedFiles = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var project in ordered)
+            {
+                if (project.FilePath is not { } projectFile)
+                {
+                    continue;
+                }
+
+                var multiTargeted = perFileCount.TryGetValue(projectFile, out var tfmCount) && tfmCount > 1;
+                var prepared = await PrepareProjectAsync(project, solution, compilations, workspaceProperties, forceTargets: inject, needTfm: multiTargeted, cancellationToken).ConfigureAwait(false);
+                if (prepared is not { } ready)
+                {
+                    continue;
+                }
+
+                compilations[project.Id] = ready.Compilation;
+                var projectName = Path.GetFileNameWithoutExtension(projectFile);
+                if ((!isProject || string.Equals(Path.GetFullPath(projectFile), targetFile, StringComparison.Ordinal))
+                    && !(ready.Build.IsTestProject && !ready.Build.IsPackable)
+                    && countedFiles.Add(projectFile))
+                {
+                    unreported[projectName] = UnreportedGuardCounter.Count(
+                        ready.Compilation,
+                        tree => BuildProperties.IsCompileItem(ready.Options, tree) && !string.Equals(tree.FilePath, ready.MarkerPath, StringComparison.Ordinal));
+                }
+
+                var reached = multiTargeted && ready.TargetFramework.Length > 0
+                    ? reachedCompilations.Contains(projectName + SarifReader.FrameworkSeparator + ready.TargetFramework)
+                    : reachedProjects.Contains(projectName);
+                if (!reached && (inject || ready.Build.TargetsImported || HasUggAnalyzer(project)))
+                {
+                    var projectFindings = await RunAnalyzersAsync(ready.Compilation, ready.Options, projectName, cancellationToken).ConfigureAwait(false);
+                    findings.AddRange(projectFindings);
+                    analyzedProjects.Add(projectName);
+                }
+            }
+
+            return new WorkspaceAnalysisResult(findings, analyzedProjects, unreported);
+        }
+
+        internal static async Task<PreparedWorkspaceProject?> PrepareProjectAsync(
+            Project project,
+            Solution solution,
+            IReadOnlyDictionary<ProjectId, Compilation> compilations,
+            IReadOnlyDictionary<string, string> workspaceProperties,
+            bool forceTargets,
+            bool needTfm,
+            CancellationToken cancellationToken)
+        {
+            if (project.FilePath is not { } projectFile
+                || await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false) is not { } rawCompilation)
+            {
+                return null;
+            }
+
+            var configs = await LoadConfigSetAsync(project, cancellationToken).ConfigureAwait(false);
+            var hasGeneratedConfig = configs.GlobalConfigOptions.AnalyzerOptions.TryGetValue(BuildProperties.TargetsVersionKey, out var existingTargets)
+                && !string.IsNullOrWhiteSpace(existingTargets);
+            var (overlays, tfm) = await BuildOverlaysAsync(project, solution, configs, workspaceProperties, forceTargets, needTfm, cancellationToken).ConfigureAwait(false);
+            var compilation = WithWorkspaceReferences(rawCompilation, project, compilations);
+            if (compilation.Options.SyntaxTreeOptionsProvider is null)
+            {
+                compilation = compilation.WithOptions(compilation.Options.WithSyntaxTreeOptionsProvider(new WorkspaceSyntaxTreeOptions(configs)));
+            }
+
+            var compilePaths = hasGeneratedConfig
+                ? new List<string>()
+                : project.Documents.Select(d => d.FilePath).OfType<string>().Where(p => !IsSdkGeneratedFile(p)).ToList();
+            var preliminary = new WorkspaceOptionsProvider(configs, overlays, compilePaths, markCompileItems: true);
+            var build = BuildProperties.Read(preliminary);
+            string? markerPath = null;
+            if (build.TargetsImported && !HasAnalyzedMarker(compilation.Assembly))
+            {
+                markerPath = Path.Combine(Path.GetDirectoryName(projectFile) ?? string.Empty, MarkerFileName);
+                var parseOptions = compilation.SyntaxTrees.FirstOrDefault()?.Options as CSharpParseOptions ?? new CSharpParseOptions(LanguageVersion.Latest);
+                var markerTree = CSharpSyntaxTree.ParseText(MarkerSource, parseOptions, markerPath, Encoding.UTF8, cancellationToken);
+                compilation = compilation.AddSyntaxTrees(markerTree);
+            }
+
+            var options = new WorkspaceOptionsProvider(configs, overlays, compilePaths, markCompileItems: build.TargetsImported);
+            return new PreparedWorkspaceProject(compilation, options, build, tfm, markerPath);
+        }
+
+        private static bool IsSdkGeneratedFile(string path) =>
+            path.EndsWith(".AssemblyInfo.cs", StringComparison.OrdinalIgnoreCase)
+            || path.EndsWith(".AssemblyAttributes.cs", StringComparison.OrdinalIgnoreCase);
+
+        internal static IReadOnlyList<Project> OrderByDependencies(Solution solution)
+        {
+            var ordered = new List<Project>();
+            var visited = new HashSet<ProjectId>();
+            var roots = solution.Projects
+                .OrderBy(p => p.FilePath ?? string.Empty, StringComparer.Ordinal)
+                .ThenBy(p => p.Name, StringComparer.Ordinal);
+            foreach (var project in roots)
+            {
+                VisitProject(project, solution, visited, ordered);
+            }
+
+            return ordered;
+        }
+
+        private static void VisitProject(Project project, Solution solution, HashSet<ProjectId> visited, List<Project> ordered)
+        {
+            if (!visited.Add(project.Id))
+            {
+                return;
+            }
+
+            foreach (var reference in project.ProjectReferences)
+            {
+                if (solution.GetProject(reference.ProjectId) is { } dependency)
+                {
+                    VisitProject(dependency, solution, visited, ordered);
+                }
+            }
+
+            ordered.Add(project);
+        }
+
+        private static async Task<AnalyzerConfigSet> LoadConfigSetAsync(Project project, CancellationToken cancellationToken)
+        {
+            var parsed = new List<AnalyzerConfig>();
+            foreach (var doc in project.AnalyzerConfigDocuments)
+            {
+                if (!string.IsNullOrEmpty(doc.FilePath))
+                {
+                    var text = await doc.GetTextAsync(cancellationToken).ConfigureAwait(false);
+                    parsed.Add(AnalyzerConfig.Parse(text, doc.FilePath));
+                }
+            }
+
+            return AnalyzerConfigSet.Create(parsed);
+        }
+
+        private static async Task<(ImmutableDictionary<string, string> Overlays, string TargetFramework)> BuildOverlaysAsync(
+            Project project,
+            Solution solution,
+            AnalyzerConfigSet configs,
+            IReadOnlyDictionary<string, string> workspaceProperties,
+            bool forceTargets,
+            bool needTfm,
+            CancellationToken cancellationToken)
+        {
+            var baseGlobal = configs.GlobalConfigOptions.AnalyzerOptions;
+            var builder = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
+            var hasTargets = baseGlobal.TryGetValue(BuildProperties.TargetsVersionKey, out var existingTargets) && !string.IsNullOrWhiteSpace(existingTargets);
+            var tfm = string.Empty;
+
+            if ((!hasTargets || needTfm) && project.FilePath is { } projectFile)
+            {
+                var queried = await ReadMsBuildPropertiesAsync(projectFile, workspaceProperties, cancellationToken).ConfigureAwait(false);
+                queried.TryGetValue("TargetFramework", out var readTfm);
+                tfm = readTfm ?? string.Empty;
+                CopyProperty(queried, "UnnecessaryGuardGuardTargets", BuildProperties.TargetsVersionKey, builder);
+                CopyProperty(queried, "IsPackable", BuildProperties.IsPackableKey, builder);
+                CopyProperty(queried, "IsTestProject", BuildProperties.IsTestProjectKey, builder);
+                CopyProperty(queried, "UnnecessaryGuardGuardNarrowingLocked", BuildProperties.NarrowingLockedKey, builder);
+                CopyProperty(queried, "TreatWarningsAsErrors", BuildProperties.TreatWarningsAsErrorsKey, builder);
+                CopyProperty(queried, "WarningsAsErrors", BuildProperties.WarningsAsErrorsKey, builder);
+                CopyProperty(queried, "WarningsNotAsErrors", BuildProperties.WarningsNotAsErrorsKey, builder);
+            }
+
+            if (forceTargets && !hasTargets)
+            {
+                builder[BuildProperties.TargetsVersionKey] = "0.1.0";
+            }
+
+            if (workspaceProperties.TryGetValue("TreatWarningsAsErrors", out var forcedWarningsAsErrors))
+            {
+                builder[BuildProperties.TreatWarningsAsErrorsKey] = forcedWarningsAsErrors;
+            }
+
+            builder[BuildProperties.ProjectReferenceAssembliesKey] = MergeProjectReferences(project, solution, baseGlobal);
+            return (builder.ToImmutable(), tfm);
+        }
+
+        private static void CopyProperty(ImmutableDictionary<string, string> source, string msbuildName, string configKey, ImmutableDictionary<string, string>.Builder target)
+        {
+            if (source.TryGetValue(msbuildName, out var value) && value.Length > 0)
+            {
+                target[configKey] = value;
+            }
+        }
+
+        private static string MergeProjectReferences(Project project, Solution solution, ImmutableDictionary<string, string> baseGlobal)
+        {
+            var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (baseGlobal.TryGetValue(BuildProperties.ProjectReferenceAssembliesKey, out var existing) && existing.Length > 0)
+            {
+                foreach (var part in existing.Split(';', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    names.Add(part.Trim());
+                }
+            }
+
+            foreach (var reference in project.ProjectReferences)
+            {
+                if (solution.GetProject(reference.ProjectId)?.AssemblyName is { Length: > 0 } assemblyName)
+                {
+                    names.Add(assemblyName);
+                }
+            }
+
+            return string.Join(";", names);
+        }
+
+        private static async Task<ImmutableDictionary<string, string>> ReadMsBuildPropertiesAsync(
+            string projectPath,
+            IReadOnlyDictionary<string, string> workspaceProperties,
+            CancellationToken cancellationToken)
+        {
+            var args = new List<string> { "msbuild", projectPath, "-nologo" };
+            foreach (var pair in workspaceProperties)
+            {
+                args.Add("-p:" + pair.Key + "=" + pair.Value);
+            }
+
+            args.AddRange(PropertyArgs);
+            using var text = new StringWriter(CultureInfo.InvariantCulture);
+            var exitCode = await ProcessRunner.RunAsync("dotnet", args, text, cancellationToken).ConfigureAwait(false);
+            return exitCode == 0 ? ProjectPropertyParser.ParseAll(text.ToString()) : ImmutableDictionary<string, string>.Empty;
+        }
+
+        private static Compilation WithWorkspaceReferences(
+            Compilation compilation,
+            Project project,
+            IReadOnlyDictionary<ProjectId, Compilation> compilations)
+        {
+            var updated = compilation;
+            foreach (var reference in project.ProjectReferences)
+            {
+                if (!compilations.TryGetValue(reference.ProjectId, out var refCompilation))
+                {
+                    continue;
+                }
+
+                var existing = updated.References.FirstOrDefault(r => MatchesAssembly(r, refCompilation.AssemblyName));
+                if (existing is CompilationReference cr && ReferenceEquals(cr.Compilation, refCompilation))
+                {
+                    continue;
+                }
+
+                var replacement = existing is not null
+                    ? refCompilation.ToMetadataReference(existing.Properties.Aliases, existing.Properties.EmbedInteropTypes)
+                    : refCompilation.ToMetadataReference();
+                updated = existing is not null
+                    ? updated.ReplaceReference(existing, replacement)
+                    : updated.AddReferences(replacement);
+            }
+
+            return updated;
+        }
+
+        private static bool MatchesAssembly(MetadataReference reference, string? assemblyName)
+        {
+            if (string.IsNullOrEmpty(assemblyName))
+            {
+                return false;
+            }
+
+            return reference switch
+            {
+                CompilationReference cr => string.Equals(cr.Compilation.AssemblyName, assemblyName, StringComparison.OrdinalIgnoreCase),
+                PortableExecutableReference pe => string.Equals(Path.GetFileNameWithoutExtension(pe.FilePath), assemblyName, StringComparison.OrdinalIgnoreCase),
+                _ => false,
+            };
+        }
+
+        private static bool HasAnalyzedMarker(IAssemblySymbol assembly) =>
+            assembly.GetAttributes().Any(attribute =>
+                string.Equals(attribute.AttributeClass?.ToDisplayString(), "System.Reflection.AssemblyMetadataAttribute", StringComparison.Ordinal)
+                && attribute.ConstructorArguments.Length > 0
+                && string.Equals(attribute.ConstructorArguments[0].Value as string, "UnnecessaryGuardGuard.Analyzed", StringComparison.Ordinal));
+
+        private static bool HasUggAnalyzer(Project project) =>
+            project.AnalyzerReferences.Any(r =>
+                string.Equals(r.Display, ReportCommand.AnalyzerAssemblyName, StringComparison.Ordinal)
+                || string.Equals(Path.GetFileNameWithoutExtension(r.FullPath), ReportCommand.AnalyzerAssemblyName, StringComparison.Ordinal));
+
+        private static async Task<IReadOnlyList<ReportFinding>> RunAnalyzersAsync(
+            Compilation compilation,
+            AnalyzerConfigOptionsProvider optionsProvider,
+            string projectName,
+            CancellationToken cancellationToken)
+        {
+            var analyzers = ImmutableArray.Create<DiagnosticAnalyzer>(new UggAnalyzer(), new OverrideListingAnalyzer());
+            var options = new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty, optionsProvider);
+            var diagnostics = await compilation.WithAnalyzers(analyzers, options)
+                .GetAnalyzerDiagnosticsAsync(cancellationToken)
+                .ConfigureAwait(false);
+            return diagnostics
+                .Where(d => d.Id.StartsWith("UGG", StringComparison.Ordinal))
+                .Select(d => ToFinding(projectName, d))
+                .OrderBy(f => f.File, StringComparer.Ordinal)
+                .ThenBy(f => f.Line)
+                .ThenBy(f => f.Id, StringComparer.Ordinal)
+                .ThenBy(f => f.Message, StringComparer.Ordinal)
+                .ToList();
+        }
+
+        internal static ReportFinding ToFinding(string projectName, Diagnostic diagnostic)
+        {
+            var span = diagnostic.Location.GetMappedLineSpan();
+            var inSource = diagnostic.Location.IsInSource && !string.IsNullOrEmpty(span.Path);
+            var file = inSource ? Path.GetFullPath(span.Path) : string.Empty;
+            var line = inSource ? span.StartLinePosition.Line + 1 : 0;
+            var level = diagnostic.Severity switch
+            {
+                DiagnosticSeverity.Error => "error",
+                DiagnosticSeverity.Warning => "warning",
+                _ => "note",
+            };
+            return new ReportFinding(projectName, diagnostic.Id, level, file, line, diagnostic.GetMessage(CultureInfo.InvariantCulture));
+        }
+
+        internal static string ResolveTargetFile(string path)
+        {
+            var full = Path.GetFullPath(path);
+            if (File.Exists(full))
+            {
+                return full;
+            }
+
+            if (Directory.Exists(full))
+            {
+                var solutions = Directory.GetFiles(full, "*.slnx").Concat(Directory.GetFiles(full, "*.sln")).ToArray();
+                if (solutions.Length == 1)
+                {
+                    return solutions[0];
+                }
+
+                var projects = Directory.GetFiles(full, "*.csproj");
+                if (projects.Length == 1)
+                {
+                    return projects[0];
+                }
+            }
+
+            throw new InvalidOperationException("No unambiguous solution or project file found at " + full);
+        }
+    }
+}

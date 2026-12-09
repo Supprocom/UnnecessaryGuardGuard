@@ -74,67 +74,81 @@ namespace UnnecessaryGuardGuard.Cli
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static async Task<(IReadOnlyList<SiteRow> Sites, IReadOnlyList<string> Failures)> CollectAsync(string path, CancellationToken cancellationToken)
         {
-            using var workspace = MSBuildWorkspace.Create();
-            var isProject = path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
-            var projects = isProject
-                ? new[] { await workspace.OpenProjectAsync(path, progress: null, cancellationToken).ConfigureAwait(false) }
-                : (await workspace.OpenSolutionAsync(path, progress: null, cancellationToken).ConfigureAwait(false)).Projects.ToArray();
-            var failures = workspace.Diagnostics.Where(d => d.Kind == WorkspaceDiagnosticKind.Failure).Select(d => d.Message).ToList();
+            var targetsFile = WorkspaceReport.WriteInjectTargetsFile(includeAnalyzer: false);
+            try
+            {
+                var properties = WorkspaceReport.CreateWorkspaceProperties(treatWarningsAsErrorsFalse: false, targetsFile);
+                using var workspace = MSBuildWorkspace.Create(properties);
+                var isProject = path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
+                var solution = isProject
+                    ? (await workspace.OpenProjectAsync(path, progress: null, cancellationToken).ConfigureAwait(false)).Solution
+                    : await workspace.OpenSolutionAsync(path, progress: null, cancellationToken).ConfigureAwait(false);
+                var ordered = WorkspaceReport.OrderByDependencies(solution);
+                if (ordered.Count == 0)
+                {
+                    var loadFailures = workspace.Diagnostics.Where(d => d.Kind == WorkspaceDiagnosticKind.Failure).Select(d => d.Message).ToList();
+                    if (loadFailures.Count == 0)
+                    {
+                        loadFailures.Add("no projects loaded from " + path);
+                    }
+
+                    return (Array.Empty<SiteRow>(), loadFailures);
+                }
+
+                return await CollectFromProjectsAsync(solution, ordered, path, isProject, properties, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                WorkspaceReport.DeleteIfExists(targetsFile);
+            }
+        }
+
+        private static async Task<(IReadOnlyList<SiteRow> Sites, IReadOnlyList<string> Failures)> CollectFromProjectsAsync(
+            Solution solution,
+            IReadOnlyList<Project> ordered,
+            string path,
+            bool isProject,
+            IReadOnlyDictionary<string, string> properties,
+            CancellationToken cancellationToken)
+        {
             var root = Path.GetDirectoryName(path) ?? string.Empty;
+            var compilations = new Dictionary<ProjectId, Compilation>();
+            var visitedFiles = new HashSet<string>(StringComparer.Ordinal);
             var sites = new List<SiteRow>();
-            foreach (var project in projects.OrderBy(p => p.FilePath, StringComparer.Ordinal))
+            var failures = new List<string>();
+            foreach (var project in ordered)
             {
                 if (project.FilePath is not { } file)
                 {
                     continue;
                 }
 
-                var (isPackable, isTestProject, read) = await ReadPropertiesAsync(file, cancellationToken).ConfigureAwait(false);
-                if (!read)
-                {
-                    failures.Add("could not read IsPackable and IsTestProject of " + file);
-                    continue;
-                }
-
-                if (isTestProject && !isPackable)
-                {
-                    continue;
-                }
-
-                if (await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false) is not { } compilation)
+                var prepared = await WorkspaceReport.PrepareProjectAsync(project, solution, compilations, properties, forceTargets: true, needTfm: false, cancellationToken).ConfigureAwait(false);
+                if (prepared is not { } ready)
                 {
                     failures.Add("no compilation for " + file);
                     continue;
                 }
 
-                var own = project.Documents.Select(d => d.FilePath).OfType<string>().ToList();
-                var ownSet = new HashSet<string>(own, StringComparer.Ordinal);
+                compilations[project.Id] = ready.Compilation;
+                if ((isProject && !string.Equals(Path.GetFullPath(file), path, StringComparison.Ordinal))
+                    || (ready.Build.IsTestProject && !ready.Build.IsPackable)
+                    || !visitedFiles.Add(file))
+                {
+                    continue;
+                }
+
                 var narrowings = new ConcurrentQueue<NarrowingSite>();
-                var options = new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty, new ProjectOptionsProvider(isPackable, isTestProject, own));
+                var options = new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty, ready.Options);
                 var analyzer = new UggAnalyzer(narrowings.Enqueue);
-                await compilation.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(analyzer), options).GetAnalyzerDiagnosticsAsync(cancellationToken).ConfigureAwait(false);
-                var counted = UnreportedGuardCounter.Sites(compilation, tree => ownSet.Contains(tree.FilePath));
-                sites.AddRange(SiteRows.From(compilation, narrowings, counted, root));
+                await ready.Compilation.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(analyzer), options).GetAnalyzerDiagnosticsAsync(cancellationToken).ConfigureAwait(false);
+                var counted = UnreportedGuardCounter.Sites(
+                    ready.Compilation,
+                    tree => BuildProperties.IsCompileItem(ready.Options, tree) && !string.Equals(tree.FilePath, ready.MarkerPath, StringComparison.Ordinal));
+                sites.AddRange(SiteRows.From(ready.Compilation, narrowings, counted, root));
             }
 
             return (sites, failures);
-        }
-
-        private static async Task<(bool IsPackable, bool IsTestProject, bool Read)> ReadPropertiesAsync(string projectPath, CancellationToken cancellationToken)
-        {
-            using var text = new StringWriter();
-            var exitCode = await ProcessRunner.RunAsync(
-                "dotnet",
-                new[] { "msbuild", projectPath, "-nologo", "-getProperty:IsPackable", "-getProperty:IsTestProject" },
-                text,
-                cancellationToken).ConfigureAwait(false);
-            if (exitCode != 0)
-            {
-                return (false, false, false);
-            }
-
-            var (isPackable, isTestProject) = ProjectPropertyParser.Parse(text.ToString());
-            return (isPackable, isTestProject, true);
         }
     }
 }

@@ -9,6 +9,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
 {
     public sealed class CommandLineTests
     {
+        private static readonly string[] ExpectedSitesCalls = { "sites My.slnx ", "sites My.slnx old.txt" };
         [Theory]
         [InlineData("report", "Report")]
         [InlineData("prove", "Prove")]
@@ -66,7 +67,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             using var error = new StringWriter();
             await CommandLine.RunAsync(A("report", "My.slnx", "--sites"), output, error, services, CancellationToken.None).ConfigureAwait(true);
             await CommandLine.RunAsync(A("report", "My.slnx", "--sites", "--diff", "old.txt"), output, error, services, CancellationToken.None).ConfigureAwait(true);
-            Assert.Equal(new[] { "sites My.slnx ", "sites My.slnx old.txt" }, services.Calls);
+            Assert.Equal(ExpectedSitesCalls, services.Calls, System.StringComparer.Ordinal);
         }
 
         [Theory]

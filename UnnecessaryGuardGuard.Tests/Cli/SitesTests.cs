@@ -34,13 +34,13 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             string Describe(SiteRow row) => row.Id + " " + row.Kind + " " + row.Form + " | " + row.Status + " | " + row.Code;
             var described = rows.OrderBy(row => row.Line).Select(Describe).ToList();
 
-            Assert.Contains("UGG3103 replace guard | reported as warning | { return 0; }", described);
-            Assert.Contains("UGG3105 skip guard | overridden | continue;", described);
-            Assert.Contains("UGG3104 clamp guard | not reported: a limits error stands for it | Math.Min(x, 10)", described);
-            Assert.Contains("- replace ?? | counted, not reported in 0.1.0 | \"none\"", described);
-            Assert.Contains("- skip ?. | counted, not reported in 0.1.0 | .Length", described);
-            Assert.Contains("- skip Where | counted, not reported in 0.1.0 | (values, v => v > 0)", described);
-            Assert.Contains("- replace if (x == null) x = ... | counted, not reported in 0.1.0 | _cache = new List<int>();", described);
+            Assert.Contains("UGG3103 replace guard | reported as warning | { return 0; }", described, StringComparer.Ordinal);
+            Assert.Contains("UGG3105 skip guard | overridden | continue;", described, StringComparer.Ordinal);
+            Assert.Contains("UGG3104 clamp guard | not reported: a limits error stands for it | Math.Min(x, 10)", described, StringComparer.Ordinal);
+            Assert.Contains("- replace ?? | counted, not reported in 0.1.0 | \"none\"", described, StringComparer.Ordinal);
+            Assert.Contains("- skip ?. | counted, not reported in 0.1.0 | .Length", described, StringComparer.Ordinal);
+            Assert.Contains("- skip Where | counted, not reported in 0.1.0 | (values, v => v > 0)", described, StringComparer.Ordinal);
+            Assert.Contains("- replace if (x == null) x = ... | counted, not reported in 0.1.0 | _cache = new List<int>();", described, StringComparer.Ordinal);
             Assert.DoesNotContain(rows, row => string.Equals(row.Id, "UGG3101", StringComparison.Ordinal));
             Assert.Equal(7, rows.Count);
         }
@@ -74,7 +74,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             Assert.Equal("new", MarkOf("\"x\""));
             Assert.Equal("removed", MarkOf(".Length"));
             Assert.Equal("removed", MarkOf("\"none\""));
-            Assert.Contains("Against the earlier listing: 2 new, 1 changed, 4 unchanged, 2 removed.", lines);
+            Assert.Contains("Against the earlier listing: 2 new, 1 changed, 4 unchanged, 2 removed.", lines, StringComparer.Ordinal);
         }
 
         [Fact]

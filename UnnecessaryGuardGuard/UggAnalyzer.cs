@@ -22,7 +22,7 @@ namespace UnnecessaryGuardGuard
         private readonly int? _crossMethodSteps;
         private readonly int? _refinementDepth;
 
-        private readonly Action<NarrowingSite>? _siteObserver;
+        private readonly Action<Analysis.NarrowingSite>? _siteObserver;
 
         /// <summary>The analyzer as the compiler loads it.</summary>
         public UggAnalyzer()
@@ -40,7 +40,7 @@ namespace UnnecessaryGuardGuard
         }
 
         /// <summary>An analyzer that also tells <paramref name="siteObserver"/> of every narrowing and what became of it (<c>ugg report --sites</c>).</summary>
-        internal UggAnalyzer(Action<NarrowingSite> siteObserver) => _siteObserver = siteObserver;
+        internal UggAnalyzer(Action<Analysis.NarrowingSite> siteObserver) => _siteObserver = siteObserver;
 
         /// <inheritdoc />
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => UggDescriptors.All;
@@ -70,7 +70,7 @@ namespace UnnecessaryGuardGuard
             CompilationStartAnalysisContext context,
             int? crossMethodSteps,
             int? refinementDepth,
-            Action<NarrowingSite>? siteObserver)
+            Action<Analysis.NarrowingSite>? siteObserver)
         {
             var build = BuildProperties.Read(context.Options.AnalyzerConfigOptionsProvider);
             if (!build.TargetsImported)

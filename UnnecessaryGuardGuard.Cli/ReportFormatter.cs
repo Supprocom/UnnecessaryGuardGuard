@@ -9,6 +9,9 @@ namespace UnnecessaryGuardGuard.Cli
     /// <summary>Turns the numbers of a report run into the lines <c>ugg report</c> prints (spec 10.1 and 14).</summary>
     internal static class ReportFormatter
     {
+        /// <summary>The mark added to a project that the build did not reach and the tool analyzed in process.</summary>
+        public const string InToolMark = " (analyzed in tool; no compile-time share)";
+
         /// <summary>The share of compile time the analyzer may take (spec 14).</summary>
         public const double TargetPercent = 100;
 
@@ -17,14 +20,16 @@ namespace UnnecessaryGuardGuard.Cli
         /// <param name="analyzerTimes">The compiler's reported time of the UGG assembly, one entry per compilation.</param>
         /// <param name="coreCompileMilliseconds">The summed CoreCompile target time, or null when the log had none.</param>
         /// <param name="dialHits">Per project, the <c>dial hits: ...</c> text of its UGG0001 summary; projects that hit no dial are absent.</param>
+        /// <param name="inToolProjects">Projects the build did not reach, analyzed in the tool with no compile-time share.</param>
         public static IReadOnlyList<string> Format(
             IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> findingsByProject,
             IReadOnlyList<AnalyzerTime> analyzerTimes,
             long? coreCompileMilliseconds,
-            IReadOnlyDictionary<string, string>? dialHits = null)
+            IReadOnlyDictionary<string, string>? dialHits = null,
+            IReadOnlySet<string>? inToolProjects = null)
         {
             var lines = new List<string> { "UnnecessaryGuardGuard report" };
-            AddFindings(lines, findingsByProject);
+            AddFindings(lines, findingsByProject, inToolProjects);
             AddDialHits(lines, dialHits);
             AddTiming(lines, analyzerTimes, coreCompileMilliseconds);
             return lines;
@@ -82,7 +87,10 @@ namespace UnnecessaryGuardGuard.Cli
             }
         }
 
-        private static void AddFindings(List<string> lines, IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> findingsByProject)
+        private static void AddFindings(
+            List<string> lines,
+            IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> findingsByProject,
+            IReadOnlySet<string>? inToolProjects)
         {
             var byId = new SortedDictionary<string, int>(StringComparer.Ordinal);
             foreach (var project in findingsByProject.Values)
@@ -119,7 +127,10 @@ namespace UnnecessaryGuardGuard.Cli
                 var parts = project.Value
                     .OrderBy(pair => pair.Key, StringComparer.Ordinal)
                     .Select(pair => string.Format(CultureInfo.InvariantCulture, "{0} x{1}", pair.Key, pair.Value));
-                lines.Add(string.Format(CultureInfo.InvariantCulture, "  {0}: {1}", project.Key, string.Join(", ", parts)));
+                var label = inToolProjects is not null && inToolProjects.Contains(project.Key)
+                    ? project.Key + InToolMark
+                    : project.Key;
+                lines.Add(string.Format(CultureInfo.InvariantCulture, "  {0}: {1}", label, string.Join(", ", parts)));
             }
         }
 

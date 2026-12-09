@@ -173,6 +173,66 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             Assert.Equal((true, false), ProjectPropertyParser.Parse("{ \"Properties\": { \"IsPackable\": \"true\", \"IsTestProject\": \"\" } }"));
             Assert.Equal((false, true), ProjectPropertyParser.Parse("{ \"Properties\": { \"IsPackable\": \"false\", \"IsTestProject\": \"True\" } }"));
             Assert.Equal((false, false), ProjectPropertyParser.Parse("{ }"));
+
+            var all = ProjectPropertyParser.ParseAll("{ \"Properties\": { \"TargetFramework\": \"net10.0\", \"WarningsAsErrors\": \"UGG3103;UGG3002\" } }");
+            Assert.Equal("net10.0", all["TargetFramework"]);
+            Assert.Equal("UGG3103;UGG3002", all["warningsaserrors"]);
+        }
+
+        [Fact]
+        public void SarifReadsFindingLocationsLevelsAndMessages()
+        {
+            const string DetailedSarif = """
+                {
+                  "version": "2.1.0",
+                  "runs": [
+                    {
+                      "results": [
+                        {
+                          "ruleId": "UGG3101",
+                          "level": "warning",
+                          "message": { "text": "refuse message" },
+                          "locations": [
+                            {
+                              "physicalLocation": {
+                                "artifactLocation": { "uri": "file:///tmp/proj/File.cs" },
+                                "region": { "startLine": 14, "startColumn": 9 }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "ruleId": "UGG0001",
+                          "level": "note",
+                          "message": { "text": "summary line" }
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """;
+
+            var findings = SarifReader.ReadFindings(DetailedSarif, "Core");
+            Assert.Equal(2, findings.Count);
+            Assert.Equal(new ReportFinding("Core", "UGG3101", "warning", System.IO.Path.GetFullPath("/tmp/proj/File.cs"), 14, "refuse message"), findings[0]);
+            Assert.Equal(new ReportFinding("Core", "UGG0001", "note", string.Empty, 0, "summary line"), findings[1]);
+        }
+
+        [Fact]
+        public void InToolProjectsAreMarkedWithNoCompileTimeShare()
+        {
+            var byProject = new Dictionary<string, IReadOnlyDictionary<string, int>>(StringComparer.Ordinal)
+            {
+                ["Core"] = new Dictionary<string, int>(StringComparer.Ordinal) { ["UGG0001"] = 1, ["UGG1001"] = 1 },
+                ["App"] = new Dictionary<string, int>(StringComparer.Ordinal) { ["UGG0001"] = 1, ["UGG3101"] = 2 },
+            };
+            var times = new List<AnalyzerTime> { new("Core", "UnnecessaryGuardGuard", 0.25) };
+            var inTool = new HashSet<string>(StringComparer.Ordinal) { "App" };
+
+            var lines = ReportFormatter.Format(byProject, times, 1000, dialHits: null, inToolProjects: inTool);
+
+            Assert.Contains("  Core: UGG0001 x1, UGG1001 x1", lines, StringComparer.Ordinal);
+            Assert.Contains("  App (analyzed in tool; no compile-time share): UGG0001 x1, UGG3101 x2", lines, StringComparer.Ordinal);
         }
     }
 }

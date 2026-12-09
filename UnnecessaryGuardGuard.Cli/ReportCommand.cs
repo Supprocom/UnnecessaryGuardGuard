@@ -12,7 +12,7 @@ namespace UnnecessaryGuardGuard.Cli
 {
     /// <summary>
     /// <c>ugg report</c> (spec 10.1): builds with the analyzer and prints every UGG finding by ID and by project, with
-    /// UGG's share of the compile time. UGG errors don't fail the command.
+    /// UGG's share of the compile time. Projects the build does not reach are analyzed in process. UGG errors don't fail the command.
     /// </summary>
     internal static class ReportCommand
     {
@@ -53,7 +53,7 @@ namespace UnnecessaryGuardGuard.Cli
             + SecurityElement.Escape(directory.TrimEnd('/', '\\') + "/")
             + "$(MSBuildProjectName)" + SarifReader.FrameworkSeparator + "$(TargetFramework).sarif,version=2.1</ErrorLog></PropertyGroup></Project>";
 
-        /// <summary>Runs the report and returns the exit code: 0 when the build ran, 1 when it produced no SARIF at all, 2 when the path doesn't exist.</summary>
+        /// <summary>Runs the report and returns the exit code: 0 when the build or workspace ran, 1 when nothing could be analyzed, 2 when the path doesn't exist.</summary>
         public static async Task<int> RunAsync(string path, bool inject, TextWriter output, TextWriter error, CancellationToken cancellationToken)
         {
             var full = Path.GetFullPath(path);
@@ -63,10 +63,6 @@ namespace UnnecessaryGuardGuard.Cli
                 return CommandLine.UsageError;
             }
 
-            var work = Path.Combine(Path.GetTempPath(), "ugg-report-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(work);
-            var targetsFile = Path.Combine(work, "ugg-report.targets");
-            var logFile = Path.Combine(work, "build.log");
             var analyzerPath = Path.Combine(AppContext.BaseDirectory, "UnnecessaryGuardGuard.dll");
             var uggTargets = Path.Combine(AppContext.BaseDirectory, "inject", "UnnecessaryGuardGuard.targets");
             if (inject && !(File.Exists(analyzerPath) && File.Exists(uggTargets)))
@@ -75,16 +71,18 @@ namespace UnnecessaryGuardGuard.Cli
                 return CommandLine.UsageError;
             }
 
+            var work = Path.Combine(Path.GetTempPath(), "ugg-report-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(work);
+            var targetsFile = Path.Combine(work, "ugg-report.targets");
+            var logFile = Path.Combine(work, "build.log");
             await File.WriteAllTextAsync(targetsFile, inject ? ReportTargets(work, analyzerPath, uggTargets) : ReportTargets(work), cancellationToken).ConfigureAwait(false);
 
-            int exitCode;
-            using (var log = new StreamWriter(logFile, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
-            {
-                exitCode = await ProcessRunner.RunAsync("dotnet", BuildArguments(full, targetsFile), log, cancellationToken).ConfigureAwait(false);
-            }
-
+            var exitCode = await RunBuildAsync(full, targetsFile, logFile, cancellationToken).ConfigureAwait(false);
             var sarifFiles = Directory.GetFiles(work, "*.sarif");
-            if (sarifFiles.Length == 0)
+            var buildFindings = await ReadSarifFindingsAsync(sarifFiles, cancellationToken).ConfigureAwait(false);
+            var (workspaceResult, workspaceProblem) = await TryAnalyzeWorkspaceAsync(full, inject, sarifFiles, cancellationToken).ConfigureAwait(false);
+
+            if (sarifFiles.Length == 0 && (workspaceResult is null || workspaceResult.AnalyzedProjects.Count == 0))
             {
                 await error.WriteLineAsync(string.Format(
                     CultureInfo.InvariantCulture,
@@ -94,80 +92,114 @@ namespace UnnecessaryGuardGuard.Cli
                 return CommandLine.Findings;
             }
 
-            var findings = await ReadFindingsAsync(sarifFiles, cancellationToken).ConfigureAwait(false);
-            var dialHits = await ReadDialHitsAsync(sarifFiles, cancellationToken).ConfigureAwait(false);
-            var log2 = await File.ReadAllTextAsync(logFile, cancellationToken).ConfigureAwait(false);
+            await WriteReportOutputAsync(output, buildFindings, workspaceResult, workspaceProblem, logFile, exitCode, cancellationToken).ConfigureAwait(false);
+            Directory.Delete(work, recursive: true);
+            return CommandLine.Success;
+        }
+
+        /// <summary>Reads every UGG and UGGO finding from the SARIF files a report build wrote.</summary>
+        internal static async Task<IReadOnlyList<ReportFinding>> ReadSarifFindingsAsync(IEnumerable<string> sarifFiles, CancellationToken cancellationToken)
+        {
+            var findings = new List<ReportFinding>();
+            foreach (var file in sarifFiles.OrderBy(f => f, StringComparer.Ordinal))
+            {
+                var json = await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false);
+                findings.AddRange(SarifReader.ReadFindings(json, SarifReader.ProjectOf(file)));
+            }
+
+            return findings;
+        }
+
+        private static async Task<int> RunBuildAsync(string fullPath, string targetsFile, string logFile, CancellationToken cancellationToken)
+        {
+            using var log = new StreamWriter(logFile, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            return await ProcessRunner.RunAsync("dotnet", BuildArguments(fullPath, targetsFile), log, cancellationToken).ConfigureAwait(false);
+        }
+
+        private static async Task<(WorkspaceAnalysisResult? Result, string? Problem)> TryAnalyzeWorkspaceAsync(
+            string fullPath,
+            bool inject,
+            string[] sarifFiles,
+            CancellationToken cancellationToken)
+        {
+            var reachedCompilations = new HashSet<string>(sarifFiles.Select(SarifReader.CompilationKeyOf), StringComparer.Ordinal);
+            var reachedProjects = new HashSet<string>(sarifFiles.Select(SarifReader.ProjectOf), StringComparer.Ordinal);
+            try
+            {
+                var result = await WorkspaceReport.AnalyzeAsync(fullPath, inject, reachedCompilations, reachedProjects, cancellationToken).ConfigureAwait(false);
+                return (result, null);
+            }
+            catch (InvalidOperationException problem)
+            {
+                return (null, problem.Message);
+            }
+        }
+
+        private static async Task WriteReportOutputAsync(
+            TextWriter output,
+            IReadOnlyList<ReportFinding> buildFindings,
+            WorkspaceAnalysisResult? workspaceResult,
+            string? workspaceProblem,
+            string logFile,
+            int exitCode,
+            CancellationToken cancellationToken)
+        {
+            var combined = workspaceResult is null
+                ? buildFindings
+                : buildFindings.Concat(workspaceResult.Findings).ToList();
+            var (byProject, dialHits) = TallyFindings(combined);
+            var buildLog = await File.ReadAllTextAsync(logFile, cancellationToken).ConfigureAwait(false);
             var lines = ReportFormatter.Format(
-                findings,
-                BuildLogParser.AnalyzerTimes(log2, AnalyzerAssemblyName),
-                BuildLogParser.CoreCompileMilliseconds(log2),
-                dialHits);
+                byProject,
+                BuildLogParser.AnalyzerTimes(buildLog, AnalyzerAssemblyName),
+                BuildLogParser.CoreCompileMilliseconds(buildLog),
+                dialHits,
+                workspaceResult?.AnalyzedProjects);
             foreach (var line in lines)
             {
                 await output.WriteLineAsync(line).ConfigureAwait(false);
             }
 
-            await WriteUnreportedAsync(full, output, cancellationToken).ConfigureAwait(false);
-            await output.WriteLineAsync(string.Format(
-                CultureInfo.InvariantCulture,
-                "Build exit code {0} (UGG errors fail the build; the report is report-only).",
-                exitCode)).ConfigureAwait(false);
-            Directory.Delete(work, recursive: true);
-            return CommandLine.Success;
-        }
-
-        private static async Task WriteUnreportedAsync(string path, TextWriter output, CancellationToken cancellationToken)
-        {
-            try
+            if (workspaceResult is not null)
             {
-                var counts = await UnreportedGuardsReport.CollectAsync(path, cancellationToken).ConfigureAwait(false);
-                foreach (var line in ReportFormatter.FormatUnreported(counts))
+                foreach (var line in ReportFormatter.FormatUnreported(workspaceResult.UnreportedByProject))
                 {
                     await output.WriteLineAsync(line).ConfigureAwait(false);
                 }
             }
-            catch (InvalidOperationException problem)
+            else
             {
-                await output.WriteLineAsync("Guards by the principle that 0.1.0 does not report yet: not counted (" + problem.Message + ").").ConfigureAwait(false);
-            }
-        }
-
-        private static async Task<IReadOnlyDictionary<string, string>> ReadDialHitsAsync(IEnumerable<string> sarifFiles, CancellationToken cancellationToken)
-        {
-            var hits = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var file in sarifFiles.OrderBy(f => f, StringComparer.Ordinal))
-            {
-                if (SarifReader.DialHits(await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false)) is { } text)
-                {
-                    hits[SarifReader.ProjectOf(file)] = text;
-                }
+                await output.WriteLineAsync("Guards by the principle that 0.1.0 does not report yet: not counted (" + workspaceProblem + ").").ConfigureAwait(false);
             }
 
-            return hits;
+            await output.WriteLineAsync(string.Format(
+                CultureInfo.InvariantCulture,
+                "Build exit code {0} (UGG errors fail the build; the report is report-only).",
+                exitCode)).ConfigureAwait(false);
         }
 
-        private static async Task<IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>>> ReadFindingsAsync(
-            IEnumerable<string> sarifFiles,
-            CancellationToken cancellationToken)
+        private static (IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> Counts, IReadOnlyDictionary<string, string> DialHits) TallyFindings(
+            IEnumerable<ReportFinding> findings)
         {
             var byProject = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
-            foreach (var file in sarifFiles.OrderBy(f => f, StringComparer.Ordinal))
+            var dialHits = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var finding in findings)
             {
-                var counts = SarifReader.CountUggFindings(await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false));
-                var project = SarifReader.ProjectOf(file);
-                if (!byProject.TryGetValue(project, out var total))
+                if (!byProject.TryGetValue(finding.Project, out var counts))
                 {
-                    total = new Dictionary<string, int>(StringComparer.Ordinal);
-                    byProject.Add(project, total);
+                    counts = new Dictionary<string, int>(StringComparer.Ordinal);
+                    byProject.Add(finding.Project, counts);
                 }
 
-                foreach (var pair in counts)
+                counts[finding.Id] = counts.TryGetValue(finding.Id, out var count) ? count + 1 : 1;
+                if (SarifReader.DialHitsFromMessage(finding.Message) is { } hits)
                 {
-                    total[pair.Key] = total.TryGetValue(pair.Key, out var count) ? count + pair.Value : pair.Value;
+                    dialHits[finding.Project] = hits;
                 }
             }
 
-            return byProject.ToDictionary(pair => pair.Key, pair => (IReadOnlyDictionary<string, int>)pair.Value, StringComparer.Ordinal);
+            var readOnlyCounts = byProject.ToDictionary(pair => pair.Key, pair => (IReadOnlyDictionary<string, int>)pair.Value, StringComparer.Ordinal);
+            return (readOnlyCounts, dialHits);
         }
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text.Json;
 
 namespace UnnecessaryGuardGuard.Cli
@@ -10,14 +11,14 @@ namespace UnnecessaryGuardGuard.Cli
         /// <summary>The separator between the project name and the target framework in the report's file names.</summary>
         public const char FrameworkSeparator = '@';
 
-        /// <summary>How many results each UGG rule has in one SARIF document. Other rules are left out.</summary>
-        public static IReadOnlyDictionary<string, int> CountUggFindings(string sarifJson)
+        /// <summary>Every UGG or UGGO result in one SARIF document, with its rule ID, level, file, 1-based line and message.</summary>
+        public static IReadOnlyList<ReportFinding> ReadFindings(string sarifJson, string project)
         {
-            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            var findings = new List<ReportFinding>();
             using var document = JsonDocument.Parse(sarifJson);
             if (!document.RootElement.TryGetProperty("runs", out var runs) || runs.ValueKind != JsonValueKind.Array)
             {
-                return counts;
+                return findings;
             }
 
             foreach (var run in runs.EnumerateArray())
@@ -29,13 +30,23 @@ namespace UnnecessaryGuardGuard.Cli
 
                 foreach (var result in results.EnumerateArray())
                 {
-                    if (result.TryGetProperty("ruleId", out var rule)
-                        && rule.GetString() is { } id
-                        && id.StartsWith("UGG", StringComparison.Ordinal))
+                    if (ReadOne(result, project) is { } finding)
                     {
-                        counts[id] = counts.TryGetValue(id, out var count) ? count + 1 : 1;
+                        findings.Add(finding);
                     }
                 }
+            }
+
+            return findings;
+        }
+
+        /// <summary>How many results each UGG rule has in one SARIF document. Other rules are left out.</summary>
+        public static IReadOnlyDictionary<string, int> CountUggFindings(string sarifJson)
+        {
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var finding in ReadFindings(sarifJson, string.Empty))
+            {
+                counts[finding.Id] = counts.TryGetValue(finding.Id, out var count) ? count + 1 : 1;
             }
 
             return counts;
@@ -44,47 +55,100 @@ namespace UnnecessaryGuardGuard.Cli
         /// <summary>The <c>dial hits: ...</c> part of the UGG0001 summary in one SARIF document, or null when no dial was hit.</summary>
         public static string? DialHits(string sarifJson)
         {
-            using var document = JsonDocument.Parse(sarifJson);
-            if (!document.RootElement.TryGetProperty("runs", out var runs) || runs.ValueKind != JsonValueKind.Array)
+            foreach (var finding in ReadFindings(sarifJson, string.Empty))
             {
-                return null;
-            }
-
-            foreach (var run in runs.EnumerateArray())
-            {
-                if (!run.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array)
+                if (DialHitsFromMessage(finding.Message) is { } hits)
                 {
-                    continue;
-                }
-
-                foreach (var result in results.EnumerateArray())
-                {
-                    if (result.TryGetProperty("message", out var message)
-                        && message.TryGetProperty("text", out var text)
-                        && text.GetString() is { } value
-                        && value.IndexOf("dial hits: ", StringComparison.Ordinal) is var start and >= 0)
-                    {
-                        return value.Substring(start).TrimEnd('.');
-                    }
+                    return hits;
                 }
             }
 
             return null;
         }
 
+        /// <summary>Extracts <c>dial hits: ...</c> from a UGG0001 summary message, or null when no dial was hit.</summary>
+        public static string? DialHitsFromMessage(string message) =>
+            message.IndexOf("dial hits: ", StringComparison.Ordinal) is var start and >= 0
+                ? message.Substring(start).TrimEnd('.')
+                : null;
+
         /// <summary>The project name of a report file: its name without the extension and without the <c>@framework</c> part.</summary>
         public static string ProjectOf(string sarifFileName)
+        {
+            var name = CompilationKeyOf(sarifFileName);
+            var separator = name.LastIndexOf(FrameworkSeparator);
+            return separator < 0 ? name : name.Substring(0, separator);
+        }
+
+        /// <summary>The <c>project@framework</c> key of a report file: its file name without the <c>.sarif</c> extension.</summary>
+        public static string CompilationKeyOf(string sarifFileName)
         {
             var name = sarifFileName;
             var slash = Math.Max(name.LastIndexOf('/'), name.LastIndexOf('\\'));
             name = name.Substring(slash + 1);
-            if (name.EndsWith(".sarif", StringComparison.OrdinalIgnoreCase))
+            return name.EndsWith(".sarif", StringComparison.OrdinalIgnoreCase)
+                ? name.Substring(0, name.Length - ".sarif".Length)
+                : name;
+        }
+
+        private static ReportFinding? ReadOne(JsonElement result, string project)
+        {
+            if (!result.TryGetProperty("ruleId", out var rule)
+                || rule.GetString() is not { } id
+                || !id.StartsWith("UGG", StringComparison.Ordinal))
             {
-                name = name.Substring(0, name.Length - ".sarif".Length);
+                return null;
             }
 
-            var separator = name.LastIndexOf(FrameworkSeparator);
-            return separator < 0 ? name : name.Substring(0, separator);
+            var level = result.TryGetProperty("level", out var levelProp) && levelProp.GetString() is { } levelText
+                ? levelText
+                : "warning";
+            var message = result.TryGetProperty("message", out var msgObj)
+                && msgObj.TryGetProperty("text", out var textProp)
+                && textProp.GetString() is { } msgText
+                ? msgText
+                : string.Empty;
+            var (file, line) = ReadLocation(result);
+            return new ReportFinding(project, id, level, file, line, message);
+        }
+
+        private static (string File, int Line) ReadLocation(JsonElement result)
+        {
+            if (!result.TryGetProperty("locations", out var locations)
+                || locations.ValueKind != JsonValueKind.Array
+                || locations.GetArrayLength() == 0)
+            {
+                return (string.Empty, 0);
+            }
+
+            var first = locations[0];
+            if (!first.TryGetProperty("physicalLocation", out var physical))
+            {
+                return (string.Empty, 0);
+            }
+
+            var file = physical.TryGetProperty("artifactLocation", out var artifact)
+                && artifact.TryGetProperty("uri", out var uriProp)
+                ? PathFromUri(uriProp.GetString())
+                : string.Empty;
+            var line = physical.TryGetProperty("region", out var region)
+                && region.TryGetProperty("startLine", out var lineProp)
+                && lineProp.TryGetInt32(out var startLine)
+                ? startLine
+                : 0;
+            return (file, line);
+        }
+
+        private static string PathFromUri(string? uriText)
+        {
+            if (string.IsNullOrEmpty(uriText))
+            {
+                return string.Empty;
+            }
+
+            return Uri.TryCreate(uriText, UriKind.Absolute, out var uri) && uri.IsFile
+                ? Path.GetFullPath(uri.LocalPath)
+                : Path.GetFullPath(uriText);
         }
     }
 }
