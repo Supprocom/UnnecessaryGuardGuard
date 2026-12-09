@@ -10,6 +10,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
     {
         private const string Prelude = """
             using System;
+            using System.Collections.Generic;
             using System.Text;
 
             namespace UnnecessaryGuardGuard
@@ -17,11 +18,40 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 [AttributeUsage(AttributeTargets.All)] public sealed class GuardBoundaryAttribute : Attribute { }
 
                 [AttributeUsage(AttributeTargets.All)] public sealed class InRangeAttribute : Attribute { public InRangeAttribute(double lo, double hi) { } }
+
+                [AttributeUsage(AttributeTargets.All)] public sealed class NotEmptyAttribute : Attribute { }
+
+                [AttributeUsage(AttributeTargets.All)] public sealed class FiniteAttribute : Attribute { }
             }
 
             public static class Generated
             {
+                public static readonly List<string> Trace = new();
+
+                public static bool GuardFired;
+
                 private static readonly int[] Digits = { 3, 1, 4, 1, 5, 9, 2, 6 };
+
+                private static void Step(string tag) => Trace.Add(tag);
+
+                private static T ClampProbe<T>(T raw, Func<T> evaluate)
+                {
+                    try
+                    {
+                        T clamped = evaluate();
+                        if (!EqualityComparer<T>.Default.Equals(raw, clamped))
+                        {
+                            GuardFired = true;
+                        }
+
+                        return clamped;
+                    }
+                    catch
+                    {
+                        GuardFired = true;
+                        throw;
+                    }
+                }
 
                 private static string Fmt(float[] values, int valid)
                 {
@@ -41,26 +71,60 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
 
             """;
 
+        public static int PreludeLength => Prelude.Length;
+
+        public static int SingleProgramStartLine { get; } = CountLinesBefore(Prelude);
+
         /// <summary>A class of several programs; <paramref name="spans"/> receives where each guard part stands.</summary>
-        public static string RenderBatch(IReadOnlyList<ProgramSpec> programs, List<PartSpan> spans)
+        public static string RenderBatch(IReadOnlyList<ProgramSpec> programs, List<PartSpan> spans, List<ProgramSpan>? programSpans = null)
         {
             var text = new StringBuilder(Prelude);
+            int currentLine = SingleProgramStartLine;
             foreach (ProgramSpec program in programs)
             {
+                int start = text.Length;
+                int startLine = currentLine;
                 Render(text, program, edit: null, spans);
+                int length = text.Length - start;
+                if (programSpans is not null)
+                {
+                    programSpans.Add(new ProgramSpan(program, start, length, startLine));
+                }
+
+                for (int index = start; index < text.Length; index++)
+                {
+                    if (text[index] == '\n')
+                    {
+                        currentLine++;
+                    }
+                }
             }
 
             text.Append("}\n");
             return text.ToString();
         }
 
-        /// <summary>A class with one program, with one guard edited.</summary>
-        public static string RenderSingle(ProgramSpec program, ProgramEdit edit)
+        /// <summary>A class with one program, optionally with one Class 1 guard edited.</summary>
+        public static string RenderSingle(ProgramSpec program, ProgramEdit? edit)
         {
             var text = new StringBuilder(Prelude);
             Render(text, program, edit, spans: null);
             text.Append("}\n");
             return text.ToString();
+        }
+
+        private static int CountLinesBefore(string prefix)
+        {
+            int line = 1;
+            foreach (char ch in prefix)
+            {
+                if (ch == '\n')
+                {
+                    line++;
+                }
+            }
+
+            return line;
         }
 
         private static void Render(StringBuilder text, ProgramSpec program, ProgramEdit? edit, List<PartSpan>? spans)
@@ -81,6 +145,13 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             }
 
             text.Append("    public static string ").Append(program.Name).Append('(').Append(type).Append("[] a, ").Append(type).Append("[] b, int[] k, int op)\n    {\n");
+            if (program.CustomBody is { } customBody)
+            {
+                text.Append(customBody);
+                text.Append("    }\n\n");
+                return;
+            }
+
             text.Append("        int valid = 1;\n        ").Append(type).Append("[] result = new ").Append(type).Append("[a.Length];\n");
             text.Append("        for (int i = 0; i < a.Length; i++)\n        {\n");
             RenderItems(text, program.Items, "            ", state);
