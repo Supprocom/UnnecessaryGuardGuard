@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.ClassTwo
@@ -28,7 +30,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             var groups = block.Guards
-                .Where(guard => !GuardBlock.IsNested(guard))
+                .Where(guard => !GuardBlock.IsNested(guard) && IsStatementGuard(guard))
                 .Select(guard => (Guard: guard, Shape: GuardShape.Of(guard, Name)))
                 .Where(item => item.Shape is not null)
                 .GroupBy(item => item.Shape, StringComparer.Ordinal)
@@ -48,13 +50,72 @@ namespace UnnecessaryGuardGuard.ClassTwo
             var written = WrittenSymbols.Of(block.Block);
             foreach (var group in groups)
             {
-                Check(group.Select(item => item.Guard).ToList(), flow, written, reported, report);
+                Check(block.Block, group.Select(item => item.Guard).ToList(), flow, written, reported, report);
             }
         }
 
-        private static void Check(List<GuardSite> guards, GuardFlow flow, HashSet<ISymbol> written, HashSet<GuardSite> reported, Action<GuardSite, string> report)
+        internal static bool IsStatementGuard(GuardSite guard) =>
+            guard.Node is IfStatementSyntax
+            || guard.Operation is IInvocationOperation { Parent: IExpressionStatementOperation };
+
+        internal static SyntaxNode? ProtectedRegionOf(SyntaxNode node)
         {
-            if (!guards.All(guard => IsStable(guard, written)))
+            for (SyntaxNode? current = node; current is not null; current = current.Parent)
+            {
+                if (current is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax)
+                {
+                    return null;
+                }
+
+                if (current is CatchClauseSyntax or FinallyClauseSyntax)
+                {
+                    return current;
+                }
+
+                if (current.Parent is TryStatementSyntax tryStatement && ReferenceEquals(tryStatement.Block, current))
+                {
+                    return current;
+                }
+            }
+
+            return null;
+        }
+
+        internal static bool LocalIsInScopeAt(ILocalSymbol local, SyntaxNode target)
+        {
+            if (local.DeclaringSyntaxReferences.Length == 0)
+            {
+                return false;
+            }
+
+            SyntaxNode declaration = local.DeclaringSyntaxReferences[0].GetSyntax();
+            if (declaration.Span.End > target.SpanStart)
+            {
+                return false;
+            }
+
+            for (SyntaxNode? scope = declaration.Parent; scope is not null; scope = scope.Parent)
+            {
+                if (scope is BlockSyntax or BaseMethodDeclarationSyntax or LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax)
+                {
+                    return scope.Span.Contains(target.Span);
+                }
+            }
+
+            return false;
+        }
+
+        private static void Check(
+            IOperation root,
+            List<GuardSite> guards,
+            GuardFlow flow,
+            HashSet<ISymbol> written,
+            HashSet<GuardSite> reported,
+            Action<GuardSite, string> report)
+        {
+            var groupOperations = new HashSet<IOperation>(guards.Select(guard => guard.Operation));
+            HashSet<ISymbol>? writtenOutsideGroup = null;
+            if (!guards.All(guard => IsStable(root, guard, groupOperations, written, ref writtenOutsideGroup)))
             {
                 return;
             }
@@ -79,7 +140,13 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 return;
             }
 
-            var point = PlacementArea.Where(flow.StartOf(dominator));
+            SyntaxNode targetNode = flow.BranchPointOf(dominator);
+            if (!CanPlaceAt(root, guards, targetNode))
+            {
+                return;
+            }
+
+            var point = PlacementArea.Where(targetNode);
             foreach (var guard in guards)
             {
                 if (reported.Add(guard))
@@ -94,11 +161,149 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
         }
 
-        // The condition has no side effect and reads only values nothing in the method writes.
-        private static bool IsStable(GuardSite guard, HashSet<ISymbol> written)
+        private static bool CanPlaceAt(IOperation root, List<GuardSite> guards, SyntaxNode targetNode)
+        {
+            SyntaxNode? targetRegion = ProtectedRegionOf(targetNode);
+            foreach (var guard in guards)
+            {
+                if (!ReferenceEquals(ProtectedRegionOf(guard.Node), targetRegion))
+                {
+                    return false;
+                }
+
+                if (GuardShape.BranchTargetSpan(guard) is { } branchTarget && !branchTarget.Contains(targetNode.Span))
+                {
+                    return false;
+                }
+
+                foreach (var symbol in SymbolsUsedByGuard(guard))
+                {
+                    if (symbol is ILocalSymbol local && !LocalIsInScopeAt(local, targetNode))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            if (AssignmentTargetOf(guards[0]) is { } assignedTarget)
+            {
+                int maxGuardEnd = guards.Max(guard => guard.Node.Span.End);
+                var groupOperations = new HashSet<IOperation>(guards.Select(guard => guard.Operation));
+                foreach (var node in root.DescendantsAndSelf())
+                {
+                    if (groupOperations.Any(op => op.Syntax.Span.Contains(node.Syntax.Span)))
+                    {
+                        continue;
+                    }
+
+                    if (node.Syntax.SpanStart >= targetNode.SpanStart
+                        && node.Syntax.Span.End <= maxGuardEnd
+                        && SymbolOf(node) is { } read
+                        && SymbolEqualityComparer.Default.Equals(read, assignedTarget))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        // The condition and action have no side effect and read only values nothing in the method writes.
+        private static bool IsStable(
+            IOperation root,
+            GuardSite guard,
+            HashSet<IOperation> groupOperations,
+            HashSet<ISymbol> written,
+            ref HashSet<ISymbol>? writtenOutsideGroup)
         {
             var reads = ConditionReads.Of(guard);
-            return reads.IsPure && !reads.ReadsFieldOrProperty && !reads.Symbols.Any(written.Contains) && reads.ArrayElementTypes.Count == 0;
+            if (!reads.IsPure || reads.ReadsFieldOrProperty || reads.Symbols.Any(written.Contains) || reads.ArrayElementTypes.Count != 0)
+            {
+                return false;
+            }
+
+            ISymbol? assignedTarget = AssignmentTargetOf(guard);
+            if (assignedTarget is not null)
+            {
+                writtenOutsideGroup ??= WrittenSymbols.Of(root, groupOperations);
+                if (writtenOutsideGroup.Contains(assignedTarget))
+                {
+                    return false;
+                }
+            }
+
+            foreach (var symbol in ActionReadSymbols(guard))
+            {
+                if (symbol is IFieldSymbol { IsReadOnly: false } or IPropertySymbol)
+                {
+                    return false;
+                }
+
+                if (written.Contains(symbol))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
+
+        private static ISymbol? AssignmentTargetOf(GuardSite guard) =>
+            guard.Kind == GuardKind.Replace
+            && GuardShape.DivertingStatement(guard) is IExpressionStatementOperation { Operation: ISimpleAssignmentOperation assignment }
+                ? SymbolOf(assignment.Target)
+                : null;
+
+        private static IEnumerable<ISymbol> SymbolsUsedByGuard(GuardSite guard)
+        {
+            foreach (var symbol in ConditionReads.Of(guard).Symbols)
+            {
+                yield return symbol;
+            }
+
+            if (AssignmentTargetOf(guard) is { } target)
+            {
+                yield return target;
+            }
+
+            foreach (var symbol in ActionReadSymbols(guard))
+            {
+                yield return symbol;
+            }
+        }
+
+        private static IEnumerable<ISymbol> ActionReadSymbols(GuardSite guard)
+        {
+            IOperation? actionValue = GuardShape.DivertingStatement(guard) switch
+            {
+                IReturnOperation { ReturnedValue: { } returned } => returned,
+                IExpressionStatementOperation { Operation: ISimpleAssignmentOperation assignment } => assignment.Value,
+                IThrowOperation { Exception: { } exception } => exception,
+                _ => null,
+            };
+            if (actionValue is null)
+            {
+                yield break;
+            }
+
+            foreach (var node in actionValue.DescendantsAndSelf())
+            {
+                if (!node.ConstantValue.HasValue && SymbolOf(node) is { } symbol)
+                {
+                    yield return symbol;
+                }
+            }
+        }
+
+        private static ISymbol? SymbolOf(IOperation operation) =>
+            operation switch
+            {
+                ILocalReferenceOperation local => local.Local,
+                IParameterReferenceOperation parameter => parameter.Parameter,
+                IFieldReferenceOperation field => field.Field.OriginalDefinition,
+                IPropertyReferenceOperation property => property.Property.OriginalDefinition,
+                _ => null,
+            };
     }
 }

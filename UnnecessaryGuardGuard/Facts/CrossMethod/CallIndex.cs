@@ -120,6 +120,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 case IWithOperation { Type: { } copiedType }:
                     _creations.Add(new CreationSite(copiedType, function, isConstructorCall: false));
                     break;
+                case IDefaultValueOperation { Type: { IsValueType: true } defaultType }:
+                    _creations.Add(new CreationSite(defaultType, function, isConstructorCall: false));
+                    break;
+                case IArrayCreationOperation { Type: IArrayTypeSymbol arrayType }:
+                    AddArrayCreation(arrayType, function);
+                    break;
                 case IMethodReferenceOperation reference:
                     _escaped.Add(reference.Method.OriginalDefinition);
                     break;
@@ -137,6 +143,20 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             foreach (var child in operation.ChildOperations)
             {
                 Visit(child, function, root);
+            }
+        }
+
+        private void AddArrayCreation(IArrayTypeSymbol arrayType, IMethodSymbol? function)
+        {
+            ITypeSymbol elementType = arrayType.ElementType;
+            while (elementType is IArrayTypeSymbol nestedArray)
+            {
+                elementType = nestedArray.ElementType;
+            }
+
+            if (elementType.IsValueType)
+            {
+                _creations.Add(new CreationSite(elementType, function, isConstructorCall: false));
             }
         }
 

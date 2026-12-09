@@ -173,7 +173,8 @@ namespace UnnecessaryGuardGuard.ClassTwo
                         case IFieldReferenceOperation { Field: { IsReadOnly: true, IsConst: false } field, Instance: { Type: { } owner } }:
                             yield return (field.OriginalDefinition, owner.OriginalDefinition);
                             break;
-                        case IPropertyReferenceOperation { Property: { SetMethod: null or { IsInitOnly: true }, IsIndexer: false } property, Instance: { Type: { } owner } }:
+                        case IPropertyReferenceOperation { Property: { SetMethod: null or { IsInitOnly: true }, IsIndexer: false } property, Instance: { Type: { } owner } }
+                            when IsImmutableProperty(property):
                             yield return (property.OriginalDefinition, owner.OriginalDefinition);
                             break;
                         default:
@@ -182,5 +183,9 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 }
             }
         }
+
+        private static bool IsImmutableProperty(IPropertySymbol property) =>
+            property.OriginalDefinition is { ContainingType: { } owner } definition
+            && owner.GetMembers().OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, definition));
     }
 }
