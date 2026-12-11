@@ -75,6 +75,104 @@ namespace UnnecessaryGuardGuard.Guards
             return operation is not null && IsLeafValidityTest(operation);
         }
 
+        /// <summary>
+        /// Which value of the condition is the failing side (spec 2.2): the side on which the tested value is null, of the wrong
+        /// type, empty, not finite or refused by a <c>Try*</c> call. An order comparison, or a condition with no validity test,
+        /// is <see cref="FailSide.Unknown"/>.
+        /// </summary>
+        public static FailSide FailingSide(IOperation? condition)
+        {
+            var operation = StripConversions(condition);
+
+            // UGG override: UGG3103
+            // Guard: a condition that is no test (a flag, a call, an order comparison) names no failing side, so the answer is unknown.
+            // From: any condition a guard holds, which this member reads and never narrows.
+            // Not fixed there: the callers pass whatever the source holds; unknown is the answer for it.
+            // Proof: FailingSideTests.AnOrderComparisonIsUnknown
+            // Trace: the site's failing column reads unknown in ugg report --sites.
+            return operation switch
+            {
+                IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } negation => Flip(FailingSide(negation.Operand)),
+                IBinaryOperation binary when IsLogical(binary) => SideOfLogical(binary),
+                IBinaryOperation binary => SideOfComparison(binary),
+                IIsTypeOperation => FailSide.WhenFalse,
+                IIsPatternOperation isPattern => SideOfPattern(isPattern.Pattern),
+                IPropertyReferenceOperation property => SideOfProperty(property.Property),
+                IInvocationOperation invocation => SideOfInvocation(invocation),
+                _ => FailSide.Unknown,
+            };
+        }
+
+        private static FailSide Flip(FailSide side) => side switch
+        {
+            FailSide.WhenTrue => FailSide.WhenFalse,
+            FailSide.WhenFalse => FailSide.WhenTrue,
+            _ => side,
+        };
+
+        // A && B fails on false when every conjunct that holds a validity test does; A || B fails on true likewise.
+        private static FailSide SideOfLogical(IBinaryOperation binary)
+        {
+            var wanted = binary.OperatorKind is BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.And ? FailSide.WhenFalse : FailSide.WhenTrue;
+            var sides = new[] { binary.LeftOperand, binary.RightOperand }
+                .Where(part => HoldsValidityTest(part))
+                .Select(part => FailingSide(part))
+                .ToList();
+            return sides.Count > 0 && sides.All(side => side == wanted) ? wanted : FailSide.Unknown;
+        }
+
+        private static FailSide SideOfComparison(IBinaryOperation binary)
+        {
+            var left = StripConversions(binary.LeftOperand);
+            var right = StripConversions(binary.RightOperand);
+            var isEquality = binary.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals;
+            var isNullTest = IsNullConstant(left) || IsNullConstant(right);
+            var isEmptyTest = (IsLengthOrCount(left) && IsZero(right)) || (IsLengthOrCount(right) && IsZero(left));
+            var side = binary.OperatorKind == BinaryOperatorKind.Equals ? FailSide.WhenTrue : FailSide.WhenFalse;
+            return isEquality && (isNullTest || isEmptyTest) ? side : FailSide.Unknown;
+        }
+
+        private static bool IsZero(IOperation? operation) =>
+            operation is { ConstantValue.HasValue: true } && string.Equals(operation.ConstantValue.Value?.ToString(), "0", StringComparison.Ordinal);
+
+        private static FailSide SideOfProperty(IPropertySymbol property) =>
+            IsValidityProperty(property) ? (string.Equals(property.Name, "IsEmpty", StringComparison.Ordinal) ? FailSide.WhenTrue : FailSide.WhenFalse) : FailSide.Unknown;
+
+        private static FailSide SideOfInvocation(IInvocationOperation invocation)
+        {
+            var name = invocation.TargetMethod.Name;
+            var isTry = name.StartsWith("Try", StringComparison.Ordinal);
+            var passesOnTrue = isTry || name is "IsFinite" or "IsNormal" or "IsDefined";
+            return IsValidityInvocation(invocation) ? (passesOnTrue ? FailSide.WhenFalse : FailSide.WhenTrue) : FailSide.Unknown;
+        }
+
+        // The side on which the pattern matches: a null pattern matches the failing value, a type or non-null pattern the passing one.
+        // UGG override: UGG3103
+        // Guard: a pattern that is no validity test (a relational or numeric constant pattern, a discard) names no failing side.
+        // From: any pattern a guard's condition holds.
+        // Not fixed there: the pattern is the source's; unknown is the answer for the order forms.
+        // Proof: FailingSideTests.AnOrderPatternIsUnknown
+        // Trace: the site's failing column reads unknown in ugg report --sites.
+        private static FailSide SideOfPattern(IPatternOperation pattern) => pattern switch
+        {
+            IConstantPatternOperation constant when IsNullConstant(constant.Value) => FailSide.WhenTrue,
+            INegatedPatternOperation negated => Flip(SideOfPattern(negated.Pattern)),
+            IDeclarationPatternOperation declaration => declaration.MatchesNull ? FailSide.Unknown : FailSide.WhenFalse,
+            ITypePatternOperation or IRecursivePatternOperation => FailSide.WhenFalse,
+            IBinaryPatternOperation binary => SideOfBinaryPattern(binary),
+            _ => FailSide.Unknown,
+        };
+
+        private static FailSide SideOfBinaryPattern(IBinaryPatternOperation binary)
+        {
+            var sides = new[] { binary.LeftPattern, binary.RightPattern }
+                .Where(part => IsPatternValidityTest(part))
+                .Select(part => SideOfPattern(part))
+                .Distinct()
+                .ToList();
+            return sides.Count == 1 ? sides[0] : FailSide.Unknown;
+        }
+
         /// <summary>The operation without parentheses and conversions around it.</summary>
         public static IOperation? StripConversions(IOperation? operation)
         {

@@ -13,8 +13,10 @@ namespace UnnecessaryGuardGuard.Guards
             string conditionText,
             ImmutableArray<IOperation> conditionParts,
             ISymbol containingSymbol,
-            bool insideBoundary)
+            bool insideBoundary,
+            SiteColumns columns)
         {
+            Columns = columns;
             Node = node;
             Operation = operation;
             Location = location;
@@ -40,5 +42,8 @@ namespace UnnecessaryGuardGuard.Guards
         public ISymbol ContainingSymbol { get; }
 
         public bool InsideBoundary { get; }
+
+        /// <summary>The failing, trace and value columns of <c>ugg report --sites</c>.</summary>
+        public SiteColumns Columns { get; }
     }
 }

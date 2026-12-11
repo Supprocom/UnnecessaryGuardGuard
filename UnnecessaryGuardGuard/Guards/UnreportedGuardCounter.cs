@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -61,19 +62,19 @@ namespace UnnecessaryGuardGuard.Guards
                     switch (node)
                     {
                         case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.CoalesceExpression) && binary.Right is not ThrowExpressionSyntax:
-                            yield return new UnreportedSite(node, UnreportedForm.Coalesce, binary.Right);
+                            yield return new UnreportedSite(node, UnreportedForm.Coalesce, binary.Right, Counted(ValueOf(model, binary.Right)));
                             break;
                         case AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression):
-                            yield return new UnreportedSite(node, UnreportedForm.CoalesceAssignment, assignment.Right);
+                            yield return new UnreportedSite(node, UnreportedForm.CoalesceAssignment, assignment.Right, Counted(ValueOf(model, assignment.Right)));
                             break;
                         case ConditionalAccessExpressionSyntax access:
-                            yield return new UnreportedSite(node, UnreportedForm.ConditionalAccess, access.WhenNotNull);
+                            yield return new UnreportedSite(node, UnreportedForm.ConditionalAccess, access.WhenNotNull, Counted("none"));
                             break;
                         case IfStatementSyntax ifStatement when IsLazyInit(model, ifStatement):
-                            yield return new UnreportedSite(node, UnreportedForm.LazyInit, ifStatement.Statement);
+                            yield return new UnreportedSite(node, UnreportedForm.LazyInit, ifStatement.Statement, Counted(LazyValue(model, ifStatement)));
                             break;
                         case InvocationExpressionSyntax invocation when IsWhere(model, invocation):
-                            yield return new UnreportedSite(node, UnreportedForm.Where, invocation.ArgumentList);
+                            yield return new UnreportedSite(node, UnreportedForm.Where, invocation.ArgumentList, Counted("none"));
                             break;
                         default:
                             break;
@@ -81,6 +82,18 @@ namespace UnnecessaryGuardGuard.Guards
                 }
             }
         }
+
+        // A site that is only counted: its failing side is known, nothing is traced, and the value is what it puts in place.
+        private static SiteColumns Counted(string value) => new("known", "none", value);
+
+        private static string ValueOf(SemanticModel model, SyntaxNode node) =>
+            model.GetOperation(node) is { } operation ? SiteColumnRules.Classify(operation) : "computed";
+
+        private static string LazyValue(SemanticModel model, IfStatementSyntax ifStatement) =>
+            model.GetOperation(ifStatement) is IConditionalOperation conditional
+            && conditional.WhenTrue.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>().FirstOrDefault() is { } assignment
+                ? SiteColumnRules.Classify(assignment.Value)
+                : "computed";
 
         // "if (x == null) x = Create();" is the shape of "x ??= Create();" (spec 2.2); the guard finder's own detection decides.
         private static bool IsLazyInit(SemanticModel model, IfStatementSyntax ifStatement) =>

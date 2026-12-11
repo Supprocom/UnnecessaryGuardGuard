@@ -44,7 +44,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool HasAttribute(ISymbol symbol, string fullName) =>
             symbol.GetAttributes().Any(attribute => attribute.AttributeClass is { } type && string.Equals(type.ToDisplayString(), fullName, StringComparison.Ordinal));
 
-        private static bool IsDoesNotReturn(IMethodSymbol method) =>
+        internal static bool IsDoesNotReturn(IMethodSymbol method) =>
             HasAttribute(method, "System.Diagnostics.CodeAnalysis.DoesNotReturnAttribute");
 
         private static bool HasDoesNotReturnIf(IMethodSymbol method) =>
@@ -266,8 +266,9 @@ namespace UnnecessaryGuardGuard.Guards
             ImmutableArray<IOperation> parts,
             bool firesWhenConditionFalse,
             ITypeSymbol? exceptionType,
+            SiteColumns columns,
             ThrowHelperSummary? helper = null) =>
-            _guards.Add(new GuardSite(node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false, helper));
+            _guards.Add(new GuardSite(node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false, columns, helper));
 
         private ExitInfo? ExitOf(IOperation? operation)
         {
@@ -344,13 +345,22 @@ namespace UnnecessaryGuardGuard.Guards
                     ifStatement.Condition.ToString(),
                     Flatten(condition),
                     _containing,
-                    _insideBoundary));
+                    _insideBoundary,
+                    SiteColumnRules.Of(_model.Compilation, SiteColumns.FailingName(ValidityTests.FailingSide(condition)), GuardKind.Skip, SiteColumnRules.Branch(IsDropExit(thenExit) ? conditional.WhenTrue : conditional.WhenFalse), _returnType, value: null)));
             }
         }
 
         // Spec 2.2: the then-branch falls through after writing the tested value, the variable its pattern binds, or a value
         // the code after the if reads in its place, whatever else the branch does.
-        private static bool SubstitutesTestedValue(IConditionalOperation conditional)
+        private static bool SubstitutesTestedValue(IConditionalOperation conditional) => FirstSubstitution(conditional) is not null;
+
+        // The value the then-branch writes in place of the tested one, for the value column.
+        private static IOperation? SubstitutedValue(IConditionalOperation conditional) =>
+            FirstSubstitution(conditional) is IAssignmentOperation substitution
+                ? substitution.Value
+                : conditional.WhenTrue.DescendantsAndSelf().OfType<IAssignmentOperation>().FirstOrDefault()?.Value;
+
+        private static IOperation? FirstSubstitution(IConditionalOperation conditional)
         {
             var relevant = new System.Collections.Generic.List<ISymbol>();
             foreach (var node in conditional.Condition.DescendantsAndSelf())
@@ -388,11 +398,11 @@ namespace UnnecessaryGuardGuard.Guards
                 if (relevant.Any(symbol => SymbolEqualityComparer.Default.Equals(symbol, written))
                     || after.Any(operation => ReadsSymbol(operation, written)))
                 {
-                    return true;
+                    return node;
                 }
             }
 
-            return false;
+            return null;
         }
 
         private static bool IsEmptyBlock(IOperation? operation) => operation is IBlockOperation { Operations.IsEmpty: true };
@@ -526,7 +536,15 @@ namespace UnnecessaryGuardGuard.Guards
                 firing.Kind,
                 Flatten(conditional.Condition),
                 firesWhenConditionFalse,
-                firing.ExceptionType);
+                firing.ExceptionType,
+                ColumnsOfIf(conditional, firing.Kind, firesWhenConditionFalse));
+        }
+
+        private SiteColumns ColumnsOfIf(IConditionalOperation conditional, GuardKind kind, bool firesWhenConditionFalse)
+        {
+            var branch = firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
+            var value = SiteColumnRules.ReturnedValueOf(branch) ?? SubstitutedValue(conditional);
+            return SiteColumnRules.Of(_model.Compilation, SiteColumns.FailingName(ValidityTests.FailingSide(conditional.Condition)), kind, SiteColumnRules.Branch(branch), _returnType, value);
         }
 
         // Spec 2.1, memoization: the hit branch uses the value found, and the miss path stores under the same key into the
@@ -638,7 +656,8 @@ namespace UnnecessaryGuardGuard.Guards
                         GuardKind.Refuse,
                         Flatten(conditional.Condition),
                         whenFalse is IThrowOperation,
-                        ThrownType(thrown));
+                        ThrownType(thrown),
+                        SiteColumns.Throwing(SiteColumns.FailingName(ValidityTests.FailingSide(conditional.Condition))));
                 }
 
                 return;
@@ -654,7 +673,8 @@ namespace UnnecessaryGuardGuard.Guards
                     GuardKind.Clamp,
                     Flatten(conditional.Condition),
                     firesWhenConditionFalse: false,
-                    exceptionType: null);
+                    exceptionType: null,
+                    new SiteColumns(SiteColumns.NotApplicable, "none", "constant"));
             }
         }
 
@@ -716,13 +736,13 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static readonly string[] LoggingNames = { "Log", "Trace", "Warn", "Debug", "Print", "WriteLine" };
 
-        private static bool IsLoggingStatement(IOperation statement)
-        {
-            if (statement is not IExpressionStatementOperation { Operation: IInvocationOperation invocation })
-            {
-                return false;
-            }
+        private static bool IsLoggingStatement(IOperation statement) =>
+            statement is IExpressionStatementOperation { Operation: IInvocationOperation invocation } && IsLoggingCall(invocation);
 
+        // Spec 19, "only logs": calls whose method or type name contains Log, Trace, Warn, Debug, Print or WriteLine, System.Console,
+        // ILogger methods and [LoggerMessage] methods.
+        internal static bool IsLoggingCall(IInvocationOperation invocation)
+        {
             var method = invocation.TargetMethod;
             var owner = method.ContainingType?.Name ?? string.Empty;
             return LoggingNames.Any(word => method.Name.Contains(word, StringComparison.OrdinalIgnoreCase) || owner.Contains(word, StringComparison.OrdinalIgnoreCase))
@@ -966,6 +986,7 @@ namespace UnnecessaryGuardGuard.Guards
             SyntaxNode node;
             Location location;
             string text;
+            var columns = new SiteColumns("known", "none", "none");
             if (defaultSection is null)
             {
                 if (IsClosed(switchStatement))
@@ -993,6 +1014,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return;
                 }
 
+                columns = SiteColumnRules.Of(_model.Compilation, "known", exit.Kind, body, _returnType, SiteColumnRules.ReturnedValueOf(body.LastOrDefault()));
                 node = section;
                 var label = section.Labels.OfType<DefaultSwitchLabelSyntax>().FirstOrDefault();
                 location = label?.GetLocation() ?? section.GetLocation();
@@ -1001,11 +1023,11 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (exit.Kind == GuardKind.Skip && !isTypeSwitch && !loops.IsEmpty && ReadsLoopElement(switchStatement.Value, loops))
             {
-                _drops.Add(new DropSite(node, switchStatement, location, text, ImmutableArray.Create(switchStatement.Value), _containing, _insideBoundary));
+                _drops.Add(new DropSite(node, switchStatement, location, text, ImmutableArray.Create(switchStatement.Value), _containing, _insideBoundary, columns));
                 return;
             }
 
-            AddGuard(node, switchStatement, location, text, exit.Kind, ImmutableArray<IOperation>.Empty, firesWhenConditionFalse: false, exit.ExceptionType);
+            AddGuard(node, switchStatement, location, text, exit.Kind, ImmutableArray<IOperation>.Empty, firesWhenConditionFalse: false, exit.ExceptionType, columns);
         }
 
         // Spec 2.1: a switch expression with no discard arm throws by itself when nothing matches; a discard arm that
@@ -1030,21 +1052,23 @@ namespace UnnecessaryGuardGuard.Guards
                 {
                     if (!IsLoudException(ThrownType(thrown)))
                     {
-                        AddGuard(syntax, switchExpression, syntax.GetLocation(), text, GuardKind.Refuse, ImmutableArray<IOperation>.Empty, firesWhenConditionFalse: false, ThrownType(thrown));
+                        AddGuard(syntax, switchExpression, syntax.GetLocation(), text, GuardKind.Refuse, ImmutableArray<IOperation>.Empty, firesWhenConditionFalse: false, ThrownType(thrown), SiteColumns.Throwing("known"));
                     }
                 }
                 else if (value is not null && !ReadsSwitchedValue(value, switchExpression.Value, switchExpression.Arms.Select(candidate => candidate.Pattern)))
                 {
                     var returnsNothing = ConstantReads.IsNull(value);
+                    var kind = returnsNothing && IsNullableType(switchExpression.Type) ? GuardKind.Reject : GuardKind.Replace;
                     AddGuard(
                         syntax,
                         switchExpression,
                         syntax.GetLocation(),
                         text,
-                        returnsNothing && IsNullableType(switchExpression.Type) ? GuardKind.Reject : GuardKind.Replace,
+                        kind,
                         ImmutableArray<IOperation>.Empty,
                         firesWhenConditionFalse: false,
-                        exceptionType: null);
+                        exceptionType: null,
+                        new SiteColumns("known", SiteColumnRules.TraceOf(_model.Compilation, kind, SiteColumnRules.Branch(value), switchExpression.Type, branchIsValue: true), SiteColumnRules.ValueOf(kind, value)));
                 }
 
                 return;
@@ -1063,7 +1087,8 @@ namespace UnnecessaryGuardGuard.Guards
                     GuardKind.Refuse,
                     ImmutableArray.Create(coalesce.Value),
                     firesWhenConditionFalse: false,
-                    ThrownType(thrown));
+                    ThrownType(thrown),
+                    SiteColumns.Throwing("known"));
             }
         }
 
@@ -1085,7 +1110,8 @@ namespace UnnecessaryGuardGuard.Guards
                     GuardKind.Refuse,
                     ImmutableArray.Create<IOperation>(invocation),
                     firesWhenConditionFalse: false,
-                    IsThrowHelper(method) ? method.ContainingType : null);
+                    IsThrowHelper(method) ? method.ContainingType : null,
+                    SiteColumns.Throwing("known"));
             }
             else if (_symbolFacts?.ThrowHelperOf(method) is { } helper)
             {
@@ -1098,6 +1124,7 @@ namespace UnnecessaryGuardGuard.Guards
                     ImmutableArray.Create<IOperation>(invocation),
                     firesWhenConditionFalse: false,
                     helper.ExceptionType,
+                    SiteColumns.Throwing("known"),
                     helper);
             }
             else if (IsClamp(invocation))
@@ -1110,7 +1137,8 @@ namespace UnnecessaryGuardGuard.Guards
                     GuardKind.Clamp,
                     ImmutableArray.Create<IOperation>(invocation),
                     firesWhenConditionFalse: false,
-                    exceptionType: null);
+                    exceptionType: null,
+                    new SiteColumns(SiteColumns.NotApplicable, "none", SiteColumnRules.ClampValue(invocation)));
             }
         }
 
@@ -1133,7 +1161,8 @@ namespace UnnecessaryGuardGuard.Guards
                     exit.Kind,
                     ImmutableArray<IOperation>.Empty,
                     firesWhenConditionFalse: false,
-                    exceptionType: null);
+                    exceptionType: null,
+                    SiteColumnRules.Of(_model.Compilation, "known", exit.Kind, SiteColumnRules.Branch(clause.Handler), _returnType, FindReturn(clause.Handler)?.ReturnedValue));
             }
         }
 

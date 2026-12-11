@@ -19,8 +19,10 @@ namespace UnnecessaryGuardGuard.Guards
             ISymbol containingSymbol,
             bool insideBoundary,
             bool exempt,
+            SiteColumns columns,
             ThrowHelperSummary? throwHelper = null)
         {
+            Columns = columns;
             ThrowHelper = throwHelper;
             Node = node;
             Operation = operation;
@@ -67,6 +69,9 @@ namespace UnnecessaryGuardGuard.Guards
 
         public bool InsideBoundary { get; }
 
+        /// <summary>The failing, trace and value columns of <c>ugg report --sites</c>.</summary>
+        public SiteColumns Columns { get; }
+
         /// <summary>
         /// For a call of a user throw helper, the helper's summary: its conditions are over the helper's parameters and
         /// <see cref="ThrowHelperSummary.CanFire"/> substitutes the call's arguments. Null for every other guard.
@@ -78,6 +83,6 @@ namespace UnnecessaryGuardGuard.Guards
 
         /// <summary>A copy with the exemption decision set.</summary>
         public GuardSite WithExemption(bool exempt) => new(
-            Node, Operation, Location, ConditionText, Kind, FireConditionParts, FiresWhenConditionFalse, ExceptionType, ContainingSymbol, InsideBoundary, exempt, ThrowHelper);
+            Node, Operation, Location, ConditionText, Kind, FireConditionParts, FiresWhenConditionFalse, ExceptionType, ContainingSymbol, InsideBoundary, exempt, Columns, ThrowHelper);
     }
 }
