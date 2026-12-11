@@ -522,7 +522,8 @@ namespace UnnecessaryGuardGuard.Guards
                 firesWhenConditionFalse = true;
             }
 
-            if (firing is null)
+            // An UnreachableException or SwitchExpressionException states that the branch can't run: an assertion, not a guard.
+            if (firing is null || (firing.Kind == GuardKind.Refuse && IsLoudException(firing.ExceptionType)))
             {
                 return;
             }
@@ -646,7 +647,7 @@ namespace UnnecessaryGuardGuard.Guards
             if (ValidityTests.HoldsValidityTest(conditional.Condition) && (whenTrue is IThrowOperation) != (whenFalse is IThrowOperation))
             {
                 var thrown = whenTrue as IThrowOperation ?? whenFalse as IThrowOperation;
-                if (thrown is not null)
+                if (thrown is not null && !IsLoudException(ThrownType(thrown)))
                 {
                     AddGuard(
                         syntax,
@@ -1077,7 +1078,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private void VisitCoalesce(ICoalesceOperation coalesce)
         {
-            if (ValidityTests.StripConversions(coalesce.WhenNull) is IThrowOperation thrown)
+            if (ValidityTests.StripConversions(coalesce.WhenNull) is IThrowOperation thrown && !IsLoudException(ThrownType(thrown)))
             {
                 AddGuard(
                     coalesce.Syntax,
