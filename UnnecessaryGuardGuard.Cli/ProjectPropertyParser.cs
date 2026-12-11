@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Immutable;
 using System.Text.Json;
+using UnnecessaryGuardGuard;
 
 namespace UnnecessaryGuardGuard.Cli
 {
@@ -15,6 +16,7 @@ namespace UnnecessaryGuardGuard.Cli
         }
 
         /// <summary>Every string property in MSBuild's <c>Properties</c> object (or the root when a single property was requested).</summary>
+        [GuardBoundary]
         public static ImmutableDictionary<string, string> ParseAll(string json)
         {
             var builder = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);

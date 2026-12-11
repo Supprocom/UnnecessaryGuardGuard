@@ -110,8 +110,10 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 case GuardKind.Replace:
                 case GuardKind.Skip:
                     return AppendBranchAction(text, guard, name);
-                default:
+                case GuardKind.Swallow:
                     return false;
+                default:
+                    throw new System.Diagnostics.UnreachableException();
             }
         }
 
@@ -167,6 +169,9 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
             foreach (var node in root.DescendantsAndSelf())
             {
+                // UGG override: UGG3002
+                // Drop: a non-constant symbol that cannot be spelled identically at both sites stops the scan.
+                // Trace: returning false gives no shared guard shape, so UGG2002 is withheld when thrown arguments differ.
                 if (!node.ConstantValue.HasValue && HasDisallowedSymbol(node, name))
                 {
                     return false;

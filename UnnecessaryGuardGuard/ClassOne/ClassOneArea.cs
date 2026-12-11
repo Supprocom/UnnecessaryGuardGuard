@@ -183,7 +183,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             {
                 DiagnosticIds.NeverFires => UggDescriptors.NeverFires,
                 DiagnosticIds.CoveredByLaterCheck => UggDescriptors.CoveredByLaterCheck,
-                _ => UggDescriptors.CoveredInSomeCases,
+                DiagnosticIds.CoveredInSomeCases => UggDescriptors.CoveredInSomeCases,
+                _ => throw new System.Diagnostics.UnreachableException(),
             };
             return Diagnostic.Create(descriptor, finding.Syntax.GetLocation(), finding.Message);
         }

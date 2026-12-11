@@ -267,6 +267,9 @@ namespace UnnecessaryGuardGuard.ClassTwo
         {
             foreach (IOperation node in expression.DescendantsAndSelf())
             {
+                // UGG override: UGG3002
+                // Drop: compile-time constant sub-expressions do not read any variable that the loop could write.
+                // Trace: a constant's value is fixed at compile time, so skipping it leaves invariance checks unchanged.
                 if (node.ConstantValue.HasValue)
                 {
                     continue;
@@ -349,6 +352,9 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     continue;
                 }
 
+                // UGG override: UGG3002
+                // Drop: a sub-operation that can throw stops the check and marks the clamp unsafe to hoist.
+                // Trace: returning false withholds UGG2001, so UGG never hoists an unsafe clamp.
                 if (NodeCanThrow(node, () => (facts, GetPreState())))
                 {
                     return false;
@@ -404,11 +410,17 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
             foreach (IOperation statement in statements)
             {
+                // UGG override: UGG3002
+                // Drop: once the loop statement holding the guard is reached, no later statements execute before the guard.
+                // Trace: ordering within that statement is checked immediately by GuardRunsUnconditionallyFirstInStatement.
                 if (statement.Syntax.Span.Contains(guard.Node.Span))
                 {
                     return GuardRunsUnconditionallyFirstInStatement(guard, statement, LazyBodyState);
                 }
 
+                // UGG override: UGG3002
+                // Drop: an earlier statement that can exit, branch or throw stops the scan and blocks hoisting.
+                // Trace: returning false withholds UGG2001 whenever the loop could leave or fail before reaching the guard.
                 if (!StatementSafety.IsStraightLine(statement) || statement.DescendantsAndSelf().Any(node => NodeCanThrow(node, LazyBodyState)))
                 {
                     return false;
@@ -431,6 +443,9 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
             foreach (IOperation node in statement.DescendantsAndSelf())
             {
+                // UGG override: UGG3002
+                // Drop: the guard operation itself and its own descendants are not operations outside the guard that could bypass it.
+                // Trace: the guard's own condition safety is checked separately by GuardCannotFireOnZeroTrip and ClampCannotThrow.
                 if (ReferenceEquals(node, guard.Operation) || guard.Operation.Syntax.Span.Contains(node.Syntax.Span))
                 {
                     continue;
@@ -441,6 +456,9 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     or OperationKind.LocalFunction or OperationKind.Throw or OperationKind.Return or OperationKind.Branch
                     || node is ILoopOperation
                     || node is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr };
+                // UGG override: UGG3002
+                // Drop: a branching or short-circuiting node outside the guard stops the scan and blocks hoisting.
+                // Trace: returning false withholds UGG2001 so a conditionally bypassed guard is never hoisted.
                 if (canBypass && !node.Syntax.Span.Contains(guard.Operation.Syntax.Span))
                 {
                     return false;
@@ -495,6 +513,9 @@ namespace UnnecessaryGuardGuard.ClassTwo
                         continue;
                     }
 
+                    // UGG override: UGG3002
+                    // Drop: a condition sub-operation that can throw when the loop runs zero times stops the scan.
+                    // Trace: returning false withholds UGG2001 so hoisting cannot introduce a throw on a zero-trip execution.
                     if (NodeCanThrow(node, () => (facts, zeroTrip)))
                     {
                         return false;
@@ -642,9 +663,11 @@ namespace UnnecessaryGuardGuard.ClassTwo
             {
                 case IFieldReferenceOperation { Instance: { } fieldInstance } when fieldInstance is not IInstanceReferenceOperation:
                     return !InstanceIsKnownNonNull(fieldInstance, stateProvider);
-                case IPropertyReferenceOperation { Property: { IsIndexer: false } property, Instance: { } propInstance }
-                    when propInstance is not IInstanceReferenceOperation
-                        && (FactCalls.IsLibraryProperty(property) || FactCalls.IsPlainAutoProperty(property)):
+                case IPropertyReferenceOperation propRef
+                    when !propRef.Property.IsIndexer
+                        && propRef.Instance is { } propInstance
+                        && propInstance is not IInstanceReferenceOperation
+                        && (FactCalls.IsLibraryProperty(propRef.Property) || FactCalls.IsPlainAutoProperty(propRef.Property)):
                     return !InstanceIsKnownNonNull(propInstance, stateProvider);
                 default:
                     return StatementSafety.CanThrow(node);

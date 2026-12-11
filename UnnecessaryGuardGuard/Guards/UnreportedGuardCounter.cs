@@ -47,6 +47,9 @@ namespace UnnecessaryGuardGuard.Guards
         {
             foreach (var tree in compilation.SyntaxTrees)
             {
+                // UGG override: UGG3002
+                // Drop: source-generator and SDK-generated trees outside the project's Compile items are not counted (spec 2.7).
+                // Trace: generator files not analyzed are reported in UGG0001 instead of counted as project source guards.
                 if (!isAnalyzed(tree))
                 {
                     continue;

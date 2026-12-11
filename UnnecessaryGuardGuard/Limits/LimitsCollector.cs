@@ -387,6 +387,10 @@ namespace UnnecessaryGuardGuard.Limits
             foreach (var bound in bounds)
             {
                 // E4: a side that is the extreme of the clamp's own operand type narrows nothing the type can hold.
+
+                // UGG override: UGG3002
+                // Drop: a clamp bound at its operand type's own extreme (E4, spec 20.3) is skipped rather than recorded as a limit.
+                // Trace: clamping an operand at its own type's MinValue/MaxValue/Infinity can never change a value of that type.
                 if (Literals.IsOwnExtreme(bound, operandType))
                 {
                     continue;

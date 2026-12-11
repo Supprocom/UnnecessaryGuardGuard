@@ -77,7 +77,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 FloatClass.NegativeBit => 1,
                 FloatClass.ZeroBit => 2,
                 FloatClass.PositiveBit => 3,
-                _ => 4,
+                FloatClass.PositiveInfinityBit => 4,
+                _ => throw new System.Diagnostics.UnreachableException(),
             };
 
         private static bool Spreads(int c) => c == FloatClass.NegativeBit || c == FloatClass.PositiveBit;

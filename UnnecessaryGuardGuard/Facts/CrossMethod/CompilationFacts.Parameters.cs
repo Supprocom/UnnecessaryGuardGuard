@@ -8,7 +8,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
     internal sealed partial class CompilationFacts
     {
         // Fact 5. A parameter of a method with no unknown callers is the join of the argument at every call.
-        private ValueFact ParameterFact(IParameterSymbol parameter)
+        private ValueFact ParameterFact(Request request, IParameterSymbol parameter)
         {
             if (parameter.RefKind != RefKind.None || parameter.ContainingSymbol is not IMethodSymbol method || !HasNoUnknownCallersCore(method))
             {
@@ -19,7 +19,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             ValueFact? joined = null;
             foreach (var site in sites)
             {
-                if (OverBudget(_request!))
+                if (OverBudget(request))
                 {
                     return ValueFact.Top;
                 }
@@ -30,7 +30,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return ValueFact.Top;
                 }
 
-                var fact = ArgumentFact(site, argument);
+                var fact = ArgumentFact(request, site, argument);
                 if (fact is null)
                 {
                     continue;
@@ -43,7 +43,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         // The fact of an argument at its call; null when the call cannot run.
-        private ValueFact? ArgumentFact(CallSite site, IArgumentOperation argument)
+        private ValueFact? ArgumentFact(Request request, CallSite site, IArgumentOperation argument)
         {
             if (site.FunctionRoot is null || site.Function is null)
             {
@@ -52,7 +52,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     : ValueFact.Top;
             }
 
-            var facts = MethodFactsOf(site.Function, site.FunctionRoot);
+            var facts = MethodFactsOf(request, site.Function, site.FunctionRoot);
             var state = facts?.FactsBefore(argument.Value);
             if (facts is null || state is null)
             {

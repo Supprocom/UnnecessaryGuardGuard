@@ -33,7 +33,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             var results = Path.Combine(_copyRoot, ".ugg-results", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(results);
             var args = TestCommandLine.Build(platform, projectPathInCopy, className, _configuration, results, "ugg.trx", switchOff);
-            await _runner.RunAsync(Path.GetDirectoryName(projectPathInCopy)!, args, cancellationToken).ConfigureAwait(false);
+            await _runner.RunAsync(Path.GetDirectoryName(projectPathInCopy) ?? _copyRoot, args, cancellationToken).ConfigureAwait(false);
             var trx = Directory.EnumerateFiles(results, "*.trx", SearchOption.AllDirectories).FirstOrDefault();
             if (trx is null)
             {

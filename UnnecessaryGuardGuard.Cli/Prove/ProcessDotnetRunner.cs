@@ -30,11 +30,11 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             }
 
             using var process = Process.Start(info) ?? throw new System.InvalidOperationException("dotnet did not start.");
-            if (_log is not null)
+            if (_log is { } log)
             {
-                Write("$ dotnet " + string.Join(' ', arguments));
-                process.OutputDataReceived += (_, e) => Write(e.Data);
-                process.ErrorDataReceived += (_, e) => Write(e.Data);
+                Write(log, "$ dotnet " + string.Join(' ', arguments));
+                process.OutputDataReceived += (_, e) => Write(log, e.Data);
+                process.ErrorDataReceived += (_, e) => Write(log, e.Data);
                 process.BeginOutputReadLine();
                 process.BeginErrorReadLine();
             }
@@ -43,7 +43,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             return process.ExitCode;
         }
 
-        private void Write(string? line)
+        private void Write(TextWriter log, string? line)
         {
             if (line is null)
             {
@@ -52,7 +52,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
             lock (_gate)
             {
-                _log!.WriteLine(line);
+                log.WriteLine(line);
             }
         }
     }

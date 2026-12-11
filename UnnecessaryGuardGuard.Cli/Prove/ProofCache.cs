@@ -32,9 +32,9 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
         public void Save(string projectDirectory)
         {
-            var path = PathFor(projectDirectory);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, Serialize());
+            var directory = Path.Combine(projectDirectory, "obj", "UnnecessaryGuardGuard");
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory, "proofs.txt"), Serialize());
         }
     }
 }

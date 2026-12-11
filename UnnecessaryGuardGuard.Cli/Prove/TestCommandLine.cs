@@ -14,7 +14,8 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         public static ImmutableArray<string> ClassFilter(TestPlatform platform, string className) => platform switch
         {
             TestPlatform.MicrosoftTestingPlatformXunitV3 => ImmutableArray.Create("--filter-query", XunitQuery(className)),
-            _ => ImmutableArray.Create("--filter", "FullyQualifiedName~" + className + "."),
+            TestPlatform.VsTest or TestPlatform.MicrosoftTestingPlatform => ImmutableArray.Create("--filter", "FullyQualifiedName~" + className + "."),
+            _ => throw new System.Runtime.CompilerServices.SwitchExpressionException(platform),
         };
 
         /// <summary>The xUnit v3 query for a class: <c>/*/Ns/Class</c>, nested classes as <c>Outer+Inner</c>.</summary>

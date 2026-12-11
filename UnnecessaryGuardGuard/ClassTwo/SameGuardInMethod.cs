@@ -166,6 +166,9 @@ namespace UnnecessaryGuardGuard.ClassTwo
             SyntaxNode? targetRegion = ProtectedRegionOf(targetNode);
             foreach (var guard in guards)
             {
+                // UGG override: UGG3002
+                // Drop: a guard inside a different try/catch/finally region than the dominator target stops placement.
+                // Trace: returning false withholds UGG2002 so a guard is never moved into or out of a protected region.
                 if (!ReferenceEquals(ProtectedRegionOf(guard.Node), targetRegion))
                 {
                     return false;
@@ -191,6 +194,9 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 var groupOperations = new HashSet<IOperation>(guards.Select(guard => guard.Operation));
                 foreach (var node in root.DescendantsAndSelf())
                 {
+                    // UGG override: UGG3002
+                    // Drop: reads inside the duplicate guards themselves are skipped when checking intermediate reads of the assigned target.
+                    // Trace: the duplicate guards are deleted when hoisted to the dominator, so only reads outside them affect placement.
                     if (groupOperations.Any(op => op.Syntax.Span.Contains(node.Syntax.Span)))
                     {
                         continue;
@@ -240,6 +246,9 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     return false;
                 }
 
+                // UGG override: UGG3002
+                // Drop: a symbol read by the guard's action that is written elsewhere in the method stops stability.
+                // Trace: returning false withholds UGG2002 so moving the guard cannot read a different action value.
                 if (written.Contains(symbol))
                 {
                     return false;

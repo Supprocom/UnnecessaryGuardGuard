@@ -11,20 +11,20 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
     internal sealed partial class CompilationFacts
     {
                 // Fact 6. A readonly field: what every constructor of its class leaves in it.
-        private ValueFact FieldFact(IFieldSymbol field)
+        private ValueFact FieldFact(Request request, IFieldSymbol field)
         {
             if (field.AssociatedSymbol is IPropertySymbol property)
             {
-                return PropertyFact(property);
+                return PropertyFact(request, property);
             }
 
-            return field.IsReadOnly && !field.IsConst ? JoinOverConstructors(field) : ValueFact.Top;
+            return field.IsReadOnly && !field.IsConst ? JoinOverConstructors(request, field) : ValueFact.Top;
         }
 
         // A get-only or init-only auto-property is its backing field. An init-only one can also be set by object
         // initializers and <c>with</c>, which are not constructors: with any such write, or in a packable project where
         // callers outside may write it, nothing is known.
-        private ValueFact PropertyFact(IPropertySymbol property)
+        private ValueFact PropertyFact(Request request, IPropertySymbol property)
         {
             var backing = TrackedValue.BackingFieldOf(property);
             if (backing is null || !property.Parameters.IsEmpty || property.IsIndexer || !IsWrittenOnlyByConstructors(property))
@@ -32,7 +32,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return ValueFact.Top;
             }
 
-            return JoinOverConstructors(backing);
+            return JoinOverConstructors(request, backing);
         }
 
         private bool IsWrittenOnlyByConstructors(IPropertySymbol property)
@@ -58,7 +58,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return true;
         }
 
-        private ValueFact JoinOverConstructors(IFieldSymbol field)
+        private ValueFact JoinOverConstructors(Request request, IFieldSymbol field)
         {
             var type = field.ContainingType;
             if (type is not { TypeKind: TypeKind.Class, IsRecord: false } || !type.DeclaringSyntaxReferences.Any(r => _compilation.ContainsSyntaxTree(r.SyntaxTree)))
@@ -76,7 +76,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             var key = TrackedValue.ForField(field);
             foreach (var constructor in constructors)
             {
-                var exit = ExitOf(constructor);
+                var exit = ExitOf(request, constructor);
                 if (exit.IsUnknown)
                 {
                     return ValueFact.Top;
@@ -94,9 +94,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         // What a constructor leaves in each field. Computed once per constructor, with the fields starting at their
         // initial value, or at what the constructor it chains to leaves.
-        private ConstructorExit ExitOf(IMethodSymbol constructor) => ExitIn(_request!, constructor);
+        private ConstructorExit ExitOf(Request request, IMethodSymbol constructor) => ExitIn(request, constructor);
 
-        private ConstructorExit ComputeExit(IMethodSymbol constructor)
+        private ConstructorExit ComputeExit(Request request, IMethodSymbol constructor)
         {
             if (constructor.DeclaringSyntaxReferences.IsEmpty)
             {
@@ -117,7 +117,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return ConstructorExit.Unknown;
                 }
 
-                chained = ExitOf(target.OriginalDefinition);
+                chained = ExitOf(request, target.OriginalDefinition);
                 if (chained.IsUnknown)
                 {
                     return ConstructorExit.Unknown;
@@ -125,7 +125,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             var seeds = new SeededFacts(this, constructor.ContainingType, constructor.IsStatic, field => chained.Of(field, TrackedValue.ForField(field), InitialValue));
-            var facts = Charged(_request!, MethodFacts.Create(constructor, body.Root, _isPackable, seeds, _refinementDepth));
+            var facts = Charged(request, MethodFacts.Create(constructor, body.Root, _isPackable, seeds, _refinementDepth));
             if (facts is null || !facts.TryGetExitState(out var state))
             {
                 return ConstructorExit.Unknown;

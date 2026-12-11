@@ -60,13 +60,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private CallIndex Index => _index ??= CallIndex.Build(_compilation, _bodies);
 
-        private ValueFact Compute(ISymbol symbol) =>
+        private ValueFact Compute(Request request, ISymbol symbol) =>
             symbol switch
             {
-                IParameterSymbol parameter => ParameterFact(parameter),
-                IFieldSymbol field => FieldFact(field),
-                IPropertySymbol property => PropertyFact(property),
-                IMethodSymbol method => ReturnFact(method),
+                IParameterSymbol parameter => ParameterFact(request, parameter),
+                IFieldSymbol field => FieldFact(request, field),
+                IPropertySymbol property => PropertyFact(request, property),
+                IMethodSymbol method => ReturnFact(request, method),
                 _ => ValueFact.Top,
             };
 

@@ -16,6 +16,9 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         {
             foreach (var line in lines)
             {
+                // UGG override: UGG3002
+                // Drop: stops scanning the comment block as soon as a Proof: line is found.
+                // Trace: HasProofLine is an existence predicate, so later lines cannot change the true result.
                 if (line.StartsWith(LineKey, StringComparison.Ordinal))
                 {
                     return true;
@@ -32,6 +35,9 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var line in lines)
             {
+                // UGG override: UGG3002
+                // Drop: override explanation lines other than Proof: hold Guard/From/Trace prose rather than test names.
+                // Trace: only lines beginning with Proof: list proof test methods under spec section 5.
                 if (!line.StartsWith(LineKey, StringComparison.Ordinal))
                 {
                     continue;

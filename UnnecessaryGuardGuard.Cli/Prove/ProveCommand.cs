@@ -46,6 +46,8 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         }
 
         /// <summary>Whether a project name matches a glob whose only wildcard is <c>*</c>.</summary>
+        // UGG override: UGG7001
+        // Why: Regex match timeout backstop required by static analysis, not a domain limit.
         public static bool MatchesGlob(string name, string glob) =>
             Regex.IsMatch(name, "^" + Regex.Escape(glob).Replace("\\*", ".*", StringComparison.Ordinal) + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
@@ -53,7 +55,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         {
             var testProjects = projects.Where(p => p.Packages.IsTestProject).ToList();
             var tests = testProjects.SelectMany(p => TestResolver.FindTests(p.Name, p.Compilation)).ToImmutableArray();
-            var mtp = GlobalJsonUsesMtp(Path.GetDirectoryName(solution)!);
+            var mtp = GlobalJsonUsesMtp(Path.GetDirectoryName(solution) ?? string.Empty);
             var platforms = testProjects.ToDictionary(p => p.Name, p => PlatformDetector.Detect(p.Packages.PackageIds, mtp), StringComparer.Ordinal);
             var switched = ImmutableArray.CreateBuilder<ProofTarget>();
             var deleted = ImmutableArray.CreateBuilder<ProofTarget>();
@@ -78,7 +80,10 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                         continue;
                     }
 
-                    var key = ProofKey.For(guard.ContainingMember, resolved.Select(r => r.Test!.Declaration));
+                    var matched = resolved
+                        .SelectMany(r => r.Test is { } test ? new[] { (r.Name, Test: test) } : Array.Empty<(string Name, ResolvedTest Test)>())
+                        .ToImmutableArray();
+                    var key = ProofKey.For(guard.ContainingMember, matched.Select(m => m.Test.Declaration));
                     if (!caches.TryGetValue(project.Directory, out var cache))
                     {
                         caches[project.Directory] = cache = ProofCache.Load(project.Directory);
@@ -90,7 +95,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                         continue;
                     }
 
-                    var target = new ProofTarget(guard, project, resolved.Select(r => (r.Name, r.Test!)).ToImmutableArray(), key, ++number);
+                    var target = new ProofTarget(guard, project, matched, key, ++number);
                     (options.DeleteProjectGlob is { } glob && MatchesGlob(project.Name, glob) ? deleted : switched).Add(target);
                 }
             }
@@ -106,7 +111,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             List<string> failures,
             CancellationToken cancellationToken)
         {
-            var solutionDirectory = Path.GetDirectoryName(solution)!;
+            var solutionDirectory = Path.GetDirectoryName(solution) ?? string.Empty;
             var passed = new List<ProofTarget>();
             var copies = new List<string>();
             try
@@ -185,6 +190,8 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             return copy;
         }
 
+        private const string ProveCopyTargets = "<Project><Target Name=\"UnnecessaryGuardGuardCheckAnalyzers\" /></Project>";
+
         private static async Task<bool> BuildAsync(
             IDotnetRunner dotnet,
             string copy,
@@ -194,8 +201,23 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             List<string> failures,
             CancellationToken cancellationToken)
         {
+            var targetsPath = Path.Combine(copy, "ugg-prove.targets");
+            await File.WriteAllTextAsync(targetsPath, ProveCopyTargets, cancellationToken).ConfigureAwait(false);
             var solutionInCopy = Path.Combine(copy, Path.GetRelativePath(solutionDirectory, solution));
-            var exit = await dotnet.RunAsync(copy, new[] { "build", solutionInCopy, "--configuration", options.Configuration, "--disable-build-servers", "-nodeReuse:false" }, cancellationToken).ConfigureAwait(false);
+            var buildArgs = new[]
+            {
+                "build",
+                solutionInCopy,
+                "--configuration",
+                options.Configuration,
+                "--disable-build-servers",
+                "-nodeReuse:false",
+                "-p:TreatWarningsAsErrors=false",
+                "-p:WarningsAsErrors=",
+                "-p:RunAnalyzers=false",
+                "-p:CustomAfterMicrosoftCommonTargets=" + targetsPath,
+            };
+            var exit = await dotnet.RunAsync(copy, buildArgs, cancellationToken).ConfigureAwait(false);
             if (exit != 0)
             {
                 failures.Add("The build of the copy failed (dotnet build exit code " + exit.ToString(CultureInfo.InvariantCulture) + ").");
