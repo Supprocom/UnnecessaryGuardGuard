@@ -104,15 +104,15 @@ namespace UnnecessaryGuardGuard.Guards
             _ => side,
         };
 
-        // A && B fails on false when every conjunct that holds a validity test does; A || B fails on true likewise.
+        // A && B fails on false when every conjunct is a validity test that does; A || B fails on true likewise. A part that is
+        // no validity test (a flag, a call) can flip which side fails, so it leaves the answer unknown.
         private static FailSide SideOfLogical(IBinaryOperation binary)
         {
             var wanted = binary.OperatorKind is BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.And ? FailSide.WhenFalse : FailSide.WhenTrue;
             var sides = new[] { binary.LeftOperand, binary.RightOperand }
-                .Where(part => HoldsValidityTest(part))
-                .Select(part => FailingSide(part))
+                .Select(part => HoldsValidityTest(part) ? FailingSide(part) : FailSide.Unknown)
                 .ToList();
-            return sides.Count > 0 && sides.All(side => side == wanted) ? wanted : FailSide.Unknown;
+            return sides.All(side => side == wanted) ? wanted : FailSide.Unknown;
         }
 
         private static FailSide SideOfComparison(IBinaryOperation binary)

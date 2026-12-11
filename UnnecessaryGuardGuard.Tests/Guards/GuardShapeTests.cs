@@ -273,6 +273,35 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             }
             """);
 
+        // A conjunct that is no validity test can flip which side fails: the branch that exits stays the guard.
+        [Fact]
+        public Task AConjunctionWithACallKeepsTheThenThatExitsAsync() => VerifyAsync("""
+            public bool M(object? symbol, string target)
+            {
+                {|UGG3102:if ({|UGG4002:symbol is Row local|} && !Check(local, target))|} return false;
+                return true;
+            }
+            private static bool Check(Row r, string t) => r != null && t != null;
+            """);
+
+        [Fact]
+        public Task ABindingPatternWithAMethodTestKeepsTheThenThatExitsAsync() => VerifyAsync("""
+            public bool M(string? s, string x)
+            {
+                {|UGG3102:if (s is { } t && !t.Contains(x, StringComparison.Ordinal))|} return false;
+                return true;
+            }
+            """);
+
+        [Fact]
+        public Task APassingConjunctionOfValidityTestsMakesTheCodeAfterTheGuardAsync() => VerifyAsync("""
+            public int M(List<int>? l)
+            {
+                {|UGG3103:if (l is not null && l.Count != 0)|} return 1;
+                return 0;
+            }
+            """);
+
         [Fact]
         public Task APassingHitReturnThenNullIsARejectOnTheIfAsync() => VerifyAsync("""
             public string? M(Dictionary<string, string> d, string k)
