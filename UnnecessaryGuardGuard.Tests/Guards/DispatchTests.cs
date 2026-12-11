@@ -196,6 +196,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             public void M(Animal? a)
             {
                 {|UGG3105:if (a is not null)|} return;
+                return;
             }
             """);
 
@@ -228,7 +229,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task SealedUnrelatedTypeTestIsReportedByClassOneAsync() => VerifyWithTypesAsync("""
             public void M(Leaf leaf)
             {
-                {|UGG3105:if ({|UGG1001:leaf is Stone|})|} return;
+                {|UGG3105:if ({|UGG1001:leaf is not Leaf|})|} return;
                 Use();
             }
             """);

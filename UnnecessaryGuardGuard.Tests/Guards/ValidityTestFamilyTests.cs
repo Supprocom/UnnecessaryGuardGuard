@@ -11,19 +11,14 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Theory]
         [InlineData("o == null")]
-        [InlineData("o != null")]
         [InlineData("{|UGG4002:o is null|}")]
-        [InlineData("{|UGG4002:o is not null|}")]
-        [InlineData("n.HasValue")]
         [InlineData("!n.HasValue")]
         [InlineData("ReferenceEquals(o, null)")]
-        [InlineData("double.IsFinite(d)")]
         [InlineData("!double.IsFinite(d)")]
         [InlineData("double.IsNaN(d)")]
         [InlineData("float.IsInfinity(f)")]
         [InlineData("double.IsPositiveInfinity(d)")]
         [InlineData("double.IsNegativeInfinity(d)")]
-        [InlineData("double.IsNormal(d)")]
         [InlineData("double.IsSubnormal(d)")]
         [InlineData("Half.IsNaN(h)")]
         [InlineData("i < j")]
@@ -36,9 +31,6 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("a.AsSpan().IsEmpty")]
         [InlineData("string.IsNullOrEmpty(s)")]
         [InlineData("string.IsNullOrWhiteSpace(s)")]
-        [InlineData("Enum.IsDefined(typeof(DayOfWeek), i)")]
-        [InlineData("{|UGG4002:o is string|}")]
-        [InlineData("{|UGG4002:o is string text|}")]
         [InlineData("{|UGG4002:o is not string|}")]
         [InlineData("({|UGG4002:o as string|}) == null")]
         [InlineData("!int.TryParse(s, out _)")]
@@ -46,6 +38,19 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("flag || o == null")]
         public Task ValidityTestMakesTheIfAGuardAsync(string condition) => VerifyAsync(
             "public void M(" + Parameters + ")\n{\n    {|UGG3101:if (" + condition + ")|} throw new InvalidOperationException();\n}");
+
+        // The condition's passing side exits; the failing side is the statement after the if (spec 2.2).
+        [Theory]
+        [InlineData("o != null")]
+        [InlineData("{|UGG4002:o is not null|}")]
+        [InlineData("n.HasValue")]
+        [InlineData("double.IsFinite(d)")]
+        [InlineData("double.IsNormal(d)")]
+        [InlineData("Enum.IsDefined(typeof(DayOfWeek), i)")]
+        [InlineData("{|UGG4002:o is string|}")]
+        [InlineData("{|UGG4002:o is string text|}")]
+        public Task PassingSideValidityTestMakesTheIfAGuardAsync(string condition) => VerifyAsync(
+            "public void M(" + Parameters + ")\n{\n    {|UGG3101:if (" + condition + ")|} return;\n    throw new InvalidOperationException();\n}");
 
         [Theory]
         [InlineData("flag")]

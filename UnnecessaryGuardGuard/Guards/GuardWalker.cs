@@ -500,18 +500,27 @@ namespace UnnecessaryGuardGuard.Guards
                 return;
             }
 
+            // Spec 2.2: what decides is what happens to the value on the failing branch. A branch that exits on the passing side
+            // (a hit, a parsed value) is a success path; the failing side is then the code after the if, or it does work and
+            // nothing is guarded. An unknown failing side keeps the branch that exits as the guard.
+            var side = ValidityTests.FailingSide(conditional.Condition);
             ExitInfo? firing = null;
+            IOperation? diverting = null;
             var firesWhenConditionFalse = false;
             if (thenExit is not null && elseExit is null)
             {
-                firing = thenExit;
+                var nextStatement = conditional.WhenFalse is null ? StatementsAfter(conditional).FirstOrDefault() : null;
+                var nextExit = ExitOf(nextStatement);
+                firing = side == FailSide.WhenFalse ? nextExit : thenExit;
+                diverting = side == FailSide.WhenFalse ? nextStatement : null;
+                firesWhenConditionFalse = side == FailSide.WhenFalse;
             }
             else if (thenExit is null && elseExit is not null)
             {
-                firing = elseExit;
+                firing = side == FailSide.WhenTrue ? null : elseExit;
                 firesWhenConditionFalse = true;
             }
-            else if (thenExit is null && conditional.WhenFalse is null && (HoldsOnlyWrites(conditional.WhenTrue) || SubstitutesTestedValue(conditional)))
+            else if (thenExit is null && conditional.WhenFalse is null && side != FailSide.WhenFalse && (HoldsOnlyWrites(conditional.WhenTrue) || SubstitutesTestedValue(conditional)))
             {
                 firing = new ExitInfo(GuardKind.Replace, exceptionType: null);
             }
@@ -538,12 +547,12 @@ namespace UnnecessaryGuardGuard.Guards
                 Flatten(conditional.Condition),
                 firesWhenConditionFalse,
                 firing.ExceptionType,
-                ColumnsOfIf(conditional, firing.Kind, firesWhenConditionFalse));
+                ColumnsOfIf(conditional, firing.Kind, firesWhenConditionFalse, diverting));
         }
 
-        private SiteColumns ColumnsOfIf(IConditionalOperation conditional, GuardKind kind, bool firesWhenConditionFalse)
+        private SiteColumns ColumnsOfIf(IConditionalOperation conditional, GuardKind kind, bool firesWhenConditionFalse, IOperation? statementAfter)
         {
-            var branch = firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
+            var branch = statementAfter ?? (firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue);
             var value = SiteColumnRules.ReturnedValueOf(branch) ?? SubstitutedValue(conditional);
             return SiteColumnRules.Of(_model.Compilation, SiteColumns.FailingName(ValidityTests.FailingSide(conditional.Condition)), kind, SiteColumnRules.Branch(branch), _returnType, value);
         }

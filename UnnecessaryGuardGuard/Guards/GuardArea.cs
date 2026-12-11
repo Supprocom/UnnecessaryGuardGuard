@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -48,10 +49,16 @@ namespace UnnecessaryGuardGuard.Guards
         private static string DivertingCode(SyntaxNode node, bool divertsWhenFalse) => node switch
         {
             Microsoft.CodeAnalysis.CSharp.Syntax.IfStatementSyntax statement =>
-                SyntaxSnippet.Of(divertsWhenFalse && statement.Else is { } otherwise ? otherwise.Statement : statement.Statement),
+                SyntaxSnippet.Of(divertsWhenFalse ? statement.Else?.Statement ?? StatementAfter(statement) ?? statement.Statement : statement.Statement),
             Microsoft.CodeAnalysis.CSharp.Syntax.CatchClauseSyntax clause => clause.Declaration is { } declaration ? "catch (" + declaration.Type + ")" : "catch",
             _ => SyntaxSnippet.Of(node),
         };
+
+        // The statement right after an if in its block: the failing side of a guard whose then-branch is the passing one.
+        private static Microsoft.CodeAnalysis.CSharp.Syntax.StatementSyntax? StatementAfter(Microsoft.CodeAnalysis.CSharp.Syntax.StatementSyntax statement) =>
+            statement.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.BlockSyntax block
+                ? block.Statements.ElementAtOrDefault(block.Statements.IndexOf(statement) + 1)
+                : null;
 
         private static string MemberName(ISymbol symbol) =>
             ((symbol as IMethodSymbol)?.AssociatedSymbol ?? symbol).ToDisplayString();

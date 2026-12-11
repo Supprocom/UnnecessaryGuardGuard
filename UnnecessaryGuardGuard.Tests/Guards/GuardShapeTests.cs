@@ -191,5 +191,155 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             private string? _name;
             public string Name => _name ?? {|UGG3101:throw new InvalidOperationException()|};
             """);
+
+        // Spec 2.2: what decides is what happens to the value on the failing branch.
+        [Fact]
+        public Task ASearchHitReturnFollowedByWorkIsNotAGuardAsync() => VerifyAsync("""
+            public string M(Dictionary<string, string> d, string k)
+            {
+                if (d.TryGetValue(k, out var v)) return v;
+                Use();
+                return k + k;
+            }
+            """);
+
+        [Fact]
+        public Task APatternHitReturnFollowedByWorkIsNotAGuardAsync() => VerifyAsync("""
+            public object? M(object? o)
+            {
+                if ({|UGG4002:o is { } hit|}) return hit;
+                Use();
+                return Make();
+            }
+            private static object? Make() => null;
+            """);
+
+        [Fact]
+        public Task APassingSideThenThatWritesIsExtraWorkNotAGuardAsync() => VerifyAsync("""
+            private string? _content;
+            public void M(string? requestBody)
+            {
+                if (requestBody is not null)
+                {
+                    _content = requestBody.Trim();
+                }
+            }
+            """);
+
+        [Fact]
+        public Task APassingSideElseThatExitsIsNotAGuardAsync() => VerifyAsync("""
+            public void M(string? s)
+            {
+                if (s == null)
+                {
+                    Use();
+                }
+                else
+                {
+                    return;
+                }
+            }
+            """);
+
+        [Fact]
+        public Task APassingThenThatExitsWithAnElseThatWorksIsNotAGuardAsync() => VerifyAsync("""
+            public int M(object? o)
+            {
+                if ({|UGG4002:o is { }|})
+                {
+                    return 1;
+                }
+                else
+                {
+                    Use();
+                }
+
+                return 0;
+            }
+            """);
+
+        [Fact]
+        public Task APassingHitReturnThenNullIsARejectOnTheIfAsync() => VerifyAsync("""
+            public string? M(Dictionary<string, string> d, string k)
+            {
+                {|UGG3102:if (d.TryGetValue(k, out var v))|} return v;
+                return null;
+            }
+            """);
+
+        [Fact]
+        public Task APassingHitReturnThenAValueIsAReplaceAsync() => VerifyAsync("""
+            public int M(string s)
+            {
+                {|UGG3103:if (int.TryParse(s, out var n))|} return n;
+                return -1;
+            }
+            """);
+
+        [Fact]
+        public Task APassingHitReturnThenAThrowIsARefuseAsync() => VerifyAsync("""
+            public int M(string s)
+            {
+                {|UGG3101:if (int.TryParse(s, out var n))|} return n;
+                throw new FormatException();
+            }
+            """);
+
+        [Fact]
+        public Task APassingHitReturnThenContinueIsASkipAsync() => VerifyAsync("""
+            public void M(string[] items)
+            {
+                foreach (var item in items)
+                {
+                    {|UGG3105:if (int.TryParse(item, out var n))|} { Use(); return; }
+                    continue;
+                }
+            }
+            """);
+
+        [Fact]
+        public Task AFailingSideThenThatExitsIsUnchangedAsync() => VerifyAsync("""
+            public int M(string s)
+            {
+                {|UGG3103:if (!int.TryParse(s, out var n))|} return -1;
+                return n;
+            }
+            """);
+
+        [Fact]
+        public Task AnOrderComparisonKeepsTheBranchThatExitsAsync() => VerifyAsync("""
+            public int M(int x)
+            {
+                {|UGG3103:if (x >= 0)|} return x;
+                return 0;
+            }
+            """);
+
+        [Fact]
+        public Task AnOrderComparisonWithTheElseThatExitsKeepsItAsync() => VerifyAsync("""
+            public int M(int x)
+            {
+                {|UGG3103:if (x >= 0)|}
+                {
+                    Use();
+                }
+                else
+                {
+                    return 0;
+                }
+
+                return x;
+            }
+            """);
+
+        [Fact]
+        public Task APassingSideWriteThenIsStillAReplaceWhenTheThenIsTheFailingSideAsync() => VerifyAsync("""
+            public int M(object? value)
+            {
+                var n = 1;
+                {|UGG3103:if ({|UGG4002:value is not int|})|} { Use(); n = 0; }
+                return n;
+            }
+            """);
     }
 }
