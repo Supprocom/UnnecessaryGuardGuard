@@ -66,6 +66,9 @@ namespace UnnecessaryGuardGuard.Guards
             properties[DiagnosticProperties.SiteKind] = kindName;
             properties[DiagnosticProperties.SiteConditionHash] = StableHash.OfCondition(guard.ConditionText);
             properties[DiagnosticProperties.SiteCode] = DivertingCode(guard.Node, guard.FiresWhenConditionFalse);
+            properties[DiagnosticProperties.SiteFailing] = guard.Columns.Failing;
+            properties[DiagnosticProperties.SiteTrace] = guard.Columns.Trace;
+            properties[DiagnosticProperties.SiteValue] = guard.Columns.Value;
             var id = GuardKinds.DiagnosticId(guard.Kind);
             var tier = DiagnosticIds.IsLoud(id) ? "[loud narrowing]" : "[silent narrowing]";
             return Diagnostic.Create(
@@ -83,6 +86,9 @@ namespace UnnecessaryGuardGuard.Guards
             properties[DiagnosticProperties.SiteKind] = "drop";
             properties[DiagnosticProperties.SiteConditionHash] = StableHash.OfCondition(drop.ConditionText);
             properties[DiagnosticProperties.SiteCode] = DivertingCode(drop.Node, divertsWhenFalse: false);
+            properties[DiagnosticProperties.SiteFailing] = drop.Columns.Failing;
+            properties[DiagnosticProperties.SiteTrace] = drop.Columns.Trace;
+            properties[DiagnosticProperties.SiteValue] = drop.Columns.Value;
             return Diagnostic.Create(
                 UggDescriptors.DropWithoutOverride,
                 drop.Location,

@@ -18,7 +18,7 @@ namespace UnnecessaryGuardGuard.Cli
             var lines = new List<string>
             {
                 string.Format(CultureInfo.InvariantCulture, "Silent-kind sites (spec 2.2, 5), reported, overridden or counted: {0}", ordered.Count),
-                "site\tmark\tlocation\tid\tkind\tform\tmember\tidentity\tstatus\tcode",
+                "site\tmark\tlocation\tid\tkind\tform\tmember\tidentity\tstatus\tcode\tfailing\ttrace\tvalue",
             };
             if (previous is null)
             {

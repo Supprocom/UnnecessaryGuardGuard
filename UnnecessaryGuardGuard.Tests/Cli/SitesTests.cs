@@ -66,7 +66,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             var after = await RowsAsync(Wrap(edited)).ConfigureAwait(true);
 
             var lines = SitesFormatter.Format(after, before);
-            string MarkOf(string code) => lines.Single(line => line.EndsWith("\t" + code, StringComparison.Ordinal)).Split('\t')[1];
+            string MarkOf(string code) => lines.Single(line => string.Equals(line.Split('\t').ElementAtOrDefault(9), code, StringComparison.Ordinal)).Split('\t')[1];
 
             Assert.Equal("unchanged", MarkOf("{ return 0; }"));
             Assert.Equal("changed", MarkOf("continue;"));
@@ -80,7 +80,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
         [Fact]
         public void ASiteLineReadsBackAsTheSameSite()
         {
-            var row = new SiteRow("src/A.cs", 12, 5, "UGG3105", "skip", "guard", "C.M(int)", "abc123", 2, "overridden", "continue;");
+            var row = new SiteRow("src/A.cs", 12, 5, "UGG3105", "skip", "guard", "C.M(int)", "abc123", 2, "overridden", "continue;", "known", "none", "none");
             Assert.Equal(row, SiteRow.Parse(row.Format("listed")));
             Assert.Null(SiteRow.Parse(row.Format("removed")));
             Assert.Null(SiteRow.Parse("Silent-kind sites (spec 2.2, 5), reported, overridden or counted: 3"));

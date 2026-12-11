@@ -39,7 +39,10 @@ namespace UnnecessaryGuardGuard.Cli
                     Property(diagnostic, DiagnosticProperties.SiteConditionHash),
                     0,
                     site.Status,
-                    Property(diagnostic, DiagnosticProperties.SiteCode)));
+                    Property(diagnostic, DiagnosticProperties.SiteCode),
+                    Property(diagnostic, DiagnosticProperties.SiteFailing),
+                    Property(diagnostic, DiagnosticProperties.SiteTrace),
+                    Property(diagnostic, DiagnosticProperties.SiteValue)));
             }
 
             foreach (var site in counted)
@@ -57,7 +60,10 @@ namespace UnnecessaryGuardGuard.Cli
                     StableHash.OfCondition(site.Node.ToString()),
                     0,
                     "counted, not reported in 0.1.0",
-                    SyntaxSnippet.Of(site.Diverting)));
+                    SyntaxSnippet.Of(site.Diverting),
+                    site.Columns.Failing,
+                    site.Columns.Trace,
+                    site.Columns.Value));
             }
 
             return Numbered(rows);

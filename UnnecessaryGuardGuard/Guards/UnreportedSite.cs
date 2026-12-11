@@ -6,7 +6,8 @@ namespace UnnecessaryGuardGuard.Guards
     /// <param name="Node">The expression or statement.</param>
     /// <param name="Form">Its form.</param>
     /// <param name="Diverting">The part that substitutes (the default, the assigned value) or that is skipped (the access, the predicate).</param>
-    internal sealed record UnreportedSite(SyntaxNode Node, UnreportedForm Form, SyntaxNode Diverting)
+    /// <param name="Columns">The failing, trace and value columns of <c>ugg report --sites</c>.</param>
+    internal sealed record UnreportedSite(SyntaxNode Node, UnreportedForm Form, SyntaxNode Diverting, SiteColumns Columns)
     {
         /// <summary>The guard kind of the form: replace or skip.</summary>
         public GuardKind Kind => Form is UnreportedForm.ConditionalAccess or UnreportedForm.Where ? GuardKind.Skip : GuardKind.Replace;
