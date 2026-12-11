@@ -24,23 +24,14 @@ namespace UnnecessaryGuardGuard.Guards
             IsVisibleOutside(symbol)
             || ReadsOf(compilation, symbol).Any(read => !(read.SyntaxTree == writingStatement.SyntaxTree && writingStatement.Span.Contains(read.Span)));
 
-        private static bool IsVisibleOutside(ISymbol symbol)
-        {
-            if (symbol is IParameterSymbol { RefKind: RefKind.Out or RefKind.Ref })
-            {
-                return true;
-            }
+        // An out or ref parameter reaches the caller; a field or property does when it and every type around it is public or protected.
+        private static bool IsVisibleOutside(ISymbol symbol) =>
+            symbol is IParameterSymbol { RefKind: RefKind.Out or RefKind.Ref }
+            || (symbol is IFieldSymbol or IPropertySymbol && IsExposed(symbol));
 
-            for (ISymbol? current = symbol; current is not null and not INamespaceSymbol; current = current.ContainingType)
-            {
-                if (current.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal))
-                {
-                    return false;
-                }
-            }
-
-            return symbol is IFieldSymbol or IPropertySymbol;
-        }
+        private static bool IsExposed(ISymbol? symbol) =>
+            symbol is null or INamespaceSymbol
+            || (symbol.DeclaredAccessibility is Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal && IsExposed(symbol.ContainingType));
 
         private static List<SyntaxNode> ReadsOf(Compilation compilation, ISymbol symbol)
         {
@@ -96,7 +87,8 @@ namespace UnnecessaryGuardGuard.Guards
                 PostfixUnaryExpressionSyntax postfix => postfix.IsKind(SyntaxKind.PostIncrementExpression) || postfix.IsKind(SyntaxKind.PostDecrementExpression),
                 ArgumentSyntax argument => argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword),
                 MemberAccessExpressionSyntax receiver => receiver.Expression == node && receiver.Name.Identifier.ValueText is "Add" or "Enqueue" or "Push",
-                _ => false,
+                null => false,
+                SyntaxNode => false,
             };
         }
     }

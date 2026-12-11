@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
-using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -12,6 +11,8 @@ namespace UnnecessaryGuardGuard.Guards
     internal static class SiteColumnRules
     {
         private static readonly string[] FailurePrefixes = { "Fail", "Error", "Invalid", "Refus", "Reject", "Unsupported", "NotFound" };
+
+        private static readonly char[] Space = { ' ' };
 
         private static readonly string[] ValidityWords = { "valid" };
 
@@ -57,7 +58,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         /// <summary>The value column of a clamp call: the bounds it puts in place are constants unless a <c>Clamp</c> takes computed ones.</summary>
         public static string ClampValue(IInvocationOperation invocation) =>
-            string.Equals(invocation.TargetMethod.Name, "Clamp", StringComparison.Ordinal) && !invocation.Arguments.Skip(1).All(argument => argument.Value.ConstantValue.HasValue)
+            string.Equals(invocation.TargetMethod.Name, "Clamp", StringComparison.Ordinal)
+            && !invocation.Arguments.Where(argument => argument.Parameter is { Name: "min" or "max" }).All(argument => argument.Value.ConstantValue.HasValue)
                 ? "computed"
                 : "constant";
 
@@ -188,11 +190,18 @@ namespace UnnecessaryGuardGuard.Guards
                 || ValidityTests.IsNumberInterface(owner));
 
         private static List<string> WordsOf(string name) =>
-            Regex.Matches(name, "[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+", RegexOptions.None, TimeSpan.FromSeconds(1)).Cast<Match>().Select(match => match.Value).ToList();
+            new string(name.SelectMany((letter, index) => IsWordStart(name, index) ? new[] { ' ', letter } : new[] { letter == '_' ? ' ' : letter }).ToArray())
+                .Split(Space, StringSplitOptions.RemoveEmptyEntries)
+                .ToList();
+
+        // A capital that follows a lower-case letter, or that ends a run of capitals before a lower-case one (ILogger: I, Logger).
+        private static bool IsWordStart(string name, int index) =>
+            char.IsUpper(name[index]) && index > 0 && (char.IsLower(name[index - 1]) || (index + 1 < name.Length && char.IsLower(name[index + 1])));
 
         private static bool HasAttribute(ISymbol symbol, string fullName) =>
             symbol.GetAttributes().Any(attribute => string.Equals(attribute.AttributeClass?.ToDisplayString(), fullName, StringComparison.Ordinal));
 
+        [GuardBoundary]
         private static bool IsLevelBelowInformation(string? typeName, object? value) =>
             string.Equals(typeName, "LogLevel", StringComparison.Ordinal) && value is int level && level < 2;
 

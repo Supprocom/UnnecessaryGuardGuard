@@ -83,13 +83,6 @@ namespace UnnecessaryGuardGuard.Guards
         public static FailSide FailingSide(IOperation? condition)
         {
             var operation = StripConversions(condition);
-
-            // UGG override: UGG3103
-            // Guard: a condition that is no test (a flag, a call, an order comparison) names no failing side, so the answer is unknown.
-            // From: any condition a guard holds, which this member reads and never narrows.
-            // Not fixed there: the callers pass whatever the source holds; unknown is the answer for it.
-            // Proof: FailingSideTests.AnOrderComparisonIsUnknown
-            // Trace: the site's failing column reads unknown in ugg report --sites.
             return operation switch
             {
                 IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } negation => Flip(FailingSide(negation.Operand)),
@@ -99,7 +92,8 @@ namespace UnnecessaryGuardGuard.Guards
                 IIsPatternOperation isPattern => SideOfPattern(isPattern.Pattern),
                 IPropertyReferenceOperation property => SideOfProperty(property.Property),
                 IInvocationOperation invocation => SideOfInvocation(invocation),
-                _ => FailSide.Unknown,
+                IOperation => FailSide.Unknown,
+                null => FailSide.Unknown,
             };
         }
 
@@ -132,6 +126,7 @@ namespace UnnecessaryGuardGuard.Guards
             return isEquality && (isNullTest || isEmptyTest) ? side : FailSide.Unknown;
         }
 
+        [GuardBoundary]
         private static bool IsZero(IOperation? operation) =>
             operation is { ConstantValue.HasValue: true } && string.Equals(operation.ConstantValue.Value?.ToString(), "0", StringComparison.Ordinal);
 
@@ -147,12 +142,6 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         // The side on which the pattern matches: a null pattern matches the failing value, a type or non-null pattern the passing one.
-        // UGG override: UGG3103
-        // Guard: a pattern that is no validity test (a relational or numeric constant pattern, a discard) names no failing side.
-        // From: any pattern a guard's condition holds.
-        // Not fixed there: the pattern is the source's; unknown is the answer for the order forms.
-        // Proof: FailingSideTests.AnOrderPatternIsUnknown
-        // Trace: the site's failing column reads unknown in ugg report --sites.
         private static FailSide SideOfPattern(IPatternOperation pattern) => pattern switch
         {
             IConstantPatternOperation constant when IsNullConstant(constant.Value) => FailSide.WhenTrue,
@@ -160,7 +149,7 @@ namespace UnnecessaryGuardGuard.Guards
             IDeclarationPatternOperation declaration => declaration.MatchesNull ? FailSide.Unknown : FailSide.WhenFalse,
             ITypePatternOperation or IRecursivePatternOperation => FailSide.WhenFalse,
             IBinaryPatternOperation binary => SideOfBinaryPattern(binary),
-            _ => FailSide.Unknown,
+            IPatternOperation => FailSide.Unknown,
         };
 
         private static FailSide SideOfBinaryPattern(IBinaryPatternOperation binary)

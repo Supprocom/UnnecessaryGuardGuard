@@ -736,13 +736,13 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static readonly string[] LoggingNames = { "Log", "Trace", "Warn", "Debug", "Print", "WriteLine" };
 
-        private static bool IsLoggingStatement(IOperation statement) =>
-            statement is IExpressionStatementOperation { Operation: IInvocationOperation invocation } && IsLoggingCall(invocation);
-
-        // Spec 19, "only logs": calls whose method or type name contains Log, Trace, Warn, Debug, Print or WriteLine, System.Console,
-        // ILogger methods and [LoggerMessage] methods.
-        internal static bool IsLoggingCall(IInvocationOperation invocation)
+        private static bool IsLoggingStatement(IOperation statement)
         {
+            if (statement is not IExpressionStatementOperation { Operation: IInvocationOperation invocation })
+            {
+                return false;
+            }
+
             var method = invocation.TargetMethod;
             var owner = method.ContainingType?.Name ?? string.Empty;
             return LoggingNames.Any(word => method.Name.Contains(word, StringComparison.OrdinalIgnoreCase) || owner.Contains(word, StringComparison.OrdinalIgnoreCase))
