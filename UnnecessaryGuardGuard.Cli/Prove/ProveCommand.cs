@@ -46,6 +46,9 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         }
 
         /// <summary>Whether a project name matches a glob whose only wildcard is <c>*</c>.</summary>
+        // UGG override: UGG7001
+        // Why: the glob comes from the command line and is matched against project names from the user's solution, so the
+        // match timeout is a required backstop against catastrophic backtracking, not a limit on the domain.
         public static bool MatchesGlob(string name, string glob) =>
             Regex.IsMatch(name, "^" + Regex.Escape(glob).Replace("\\*", ".*", StringComparison.Ordinal) + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
@@ -53,7 +56,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         {
             var testProjects = projects.Where(p => p.Packages.IsTestProject).ToList();
             var tests = testProjects.SelectMany(p => TestResolver.FindTests(p.Name, p.Compilation)).ToImmutableArray();
-            var mtp = GlobalJsonUsesMtp(Path.GetDirectoryName(solution)!);
+            var mtp = GlobalJsonUsesMtp(Path.GetFullPath(Path.Combine(solution, "..")));
             var platforms = testProjects.ToDictionary(p => p.Name, p => PlatformDetector.Detect(p.Packages.PackageIds, mtp), StringComparer.Ordinal);
             var switched = ImmutableArray.CreateBuilder<ProofTarget>();
             var deleted = ImmutableArray.CreateBuilder<ProofTarget>();
@@ -78,7 +81,10 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                         continue;
                     }
 
-                    var key = ProofKey.For(guard.ContainingMember, resolved.Select(r => r.Test!.Declaration));
+                    var matched = resolved
+                        .SelectMany(r => r.Test is { } test ? new[] { (r.Name, Test: test) } : Array.Empty<(string Name, ResolvedTest Test)>())
+                        .ToImmutableArray();
+                    var key = ProofKey.For(guard.ContainingMember, matched.Select(m => m.Test.Declaration));
                     if (!caches.TryGetValue(project.Directory, out var cache))
                     {
                         caches[project.Directory] = cache = ProofCache.Load(project.Directory);
@@ -90,7 +96,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                         continue;
                     }
 
-                    var target = new ProofTarget(guard, project, resolved.Select(r => (r.Name, r.Test!)).ToImmutableArray(), key, ++number);
+                    var target = new ProofTarget(guard, project, matched, key, ++number);
                     (options.DeleteProjectGlob is { } glob && MatchesGlob(project.Name, glob) ? deleted : switched).Add(target);
                 }
             }
@@ -106,7 +112,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             List<string> failures,
             CancellationToken cancellationToken)
         {
-            var solutionDirectory = Path.GetDirectoryName(solution)!;
+            var solutionDirectory = Path.GetFullPath(Path.Combine(solution, ".."));
             var passed = new List<ProofTarget>();
             var copies = new List<string>();
             try
@@ -185,6 +191,27 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             return copy;
         }
 
+        // The copy is built only to run its tests, with a guard switched off or deleted. A project that runs UGG at build would
+        // reject that copy (the analyzer's errors, or warnings as errors, fail the build before any test can show the guard's
+        // absence), so the build turns analyzers and warnings-as-errors off. The package targets raise UGG9002 when analyzers
+        // are off, so the copy gets an empty stand-in for that one target. Neither touches the user's own build.
+        private const string ProveCopyTargets = "<Project><Target Name=\"UnnecessaryGuardGuardCheckAnalyzers\" /></Project>";
+
+        /// <summary>The <c>dotnet build</c> arguments for the copy (pinned by a test).</summary>
+        internal static string[] CopyBuildArguments(string solutionInCopy, string configuration, string targetsPath) => new[]
+        {
+            "build",
+            solutionInCopy,
+            "--configuration",
+            configuration,
+            "--disable-build-servers",
+            "-nodeReuse:false",
+            "-p:TreatWarningsAsErrors=false",
+            "-p:WarningsAsErrors=",
+            "-p:RunAnalyzers=false",
+            "-p:CustomAfterMicrosoftCommonTargets=" + targetsPath,
+        };
+
         private static async Task<bool> BuildAsync(
             IDotnetRunner dotnet,
             string copy,
@@ -194,8 +221,11 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             List<string> failures,
             CancellationToken cancellationToken)
         {
+            var targetsPath = Path.Combine(copy, "ugg-prove.targets");
+            await File.WriteAllTextAsync(targetsPath, ProveCopyTargets, cancellationToken).ConfigureAwait(false);
             var solutionInCopy = Path.Combine(copy, Path.GetRelativePath(solutionDirectory, solution));
-            var exit = await dotnet.RunAsync(copy, new[] { "build", solutionInCopy, "--configuration", options.Configuration, "--disable-build-servers", "-nodeReuse:false" }, cancellationToken).ConfigureAwait(false);
+            var buildArgs = CopyBuildArguments(solutionInCopy, options.Configuration, targetsPath);
+            var exit = await dotnet.RunAsync(copy, buildArgs, cancellationToken).ConfigureAwait(false);
             if (exit != 0)
             {
                 failures.Add("The build of the copy failed (dotnet build exit code " + exit.ToString(CultureInfo.InvariantCulture) + ").");

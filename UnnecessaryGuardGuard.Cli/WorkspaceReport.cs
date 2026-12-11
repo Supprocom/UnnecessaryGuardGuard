@@ -135,8 +135,9 @@ namespace UnnecessaryGuardGuard.Cli
             CancellationToken cancellationToken)
         {
             var ordered = OrderByDependencies(solution);
-            var perFileCount = ordered.Where(p => p.FilePath is not null)
-                .GroupBy(p => p.FilePath!, StringComparer.Ordinal)
+            var perFileCount = ordered.Select(p => p.FilePath)
+                .OfType<string>()
+                .GroupBy(p => p, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
             var compilations = new Dictionary<ProjectId, Compilation>();
             var findings = new List<ReportFinding>();
@@ -416,7 +417,7 @@ namespace UnnecessaryGuardGuard.Cli
             assembly.GetAttributes().Any(attribute =>
                 string.Equals(attribute.AttributeClass?.ToDisplayString(), "System.Reflection.AssemblyMetadataAttribute", StringComparison.Ordinal)
                 && attribute.ConstructorArguments.Length > 0
-                && string.Equals(attribute.ConstructorArguments[0].Value as string, "UnnecessaryGuardGuard.Analyzed", StringComparison.Ordinal));
+                && string.Equals(ConstantReads.StringOf(attribute.ConstructorArguments[0]), "UnnecessaryGuardGuard.Analyzed", StringComparison.Ordinal));
 
         private static bool HasUggAnalyzer(Project project) =>
             project.AnalyzerReferences.Any(r =>
@@ -454,7 +455,8 @@ namespace UnnecessaryGuardGuard.Cli
             {
                 DiagnosticSeverity.Error => "error",
                 DiagnosticSeverity.Warning => "warning",
-                _ => "note",
+                DiagnosticSeverity.Info or DiagnosticSeverity.Hidden => "note",
+                _ => throw new System.Runtime.CompilerServices.SwitchExpressionException(diagnostic.Severity),
             };
             return new ReportFinding(projectName, diagnostic.Id, level, file, line, diagnostic.GetMessage(CultureInfo.InvariantCulture));
         }

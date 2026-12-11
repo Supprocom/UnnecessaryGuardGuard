@@ -12,6 +12,7 @@ namespace UnnecessaryGuardGuard.Cli
         public const char FrameworkSeparator = '@';
 
         /// <summary>Every UGG or UGGO result in one SARIF document, with its rule ID, level, file, 1-based line and message.</summary>
+        [GuardBoundary]
         public static IReadOnlyList<ReportFinding> ReadFindings(string sarifJson, string project)
         {
             var findings = new List<ReportFinding>();
@@ -91,6 +92,7 @@ namespace UnnecessaryGuardGuard.Cli
                 : name;
         }
 
+        [GuardBoundary]
         private static ReportFinding? ReadOne(JsonElement result, string project)
         {
             if (!result.TryGetProperty("ruleId", out var rule)
@@ -112,6 +114,7 @@ namespace UnnecessaryGuardGuard.Cli
             return new ReportFinding(project, id, level, file, line, message);
         }
 
+        [GuardBoundary]
         private static (string File, int Line) ReadLocation(JsonElement result)
         {
             if (!result.TryGetProperty("locations", out var locations)

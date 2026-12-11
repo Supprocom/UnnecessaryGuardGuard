@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -142,20 +143,117 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             return visited.WithFilter(SyntaxFactory.CatchFilterClause(filter).WithTrailingTrivia(SyntaxFactory.Space).WithLeadingTrivia(SyntaxFactory.Space));
         }
 
-        private bool TryGet(SyntaxNode original, out SwitchSpec spec) => _specs.TryGetValue((original.SpanStart, original.RawKind), out spec!);
+        public override SyntaxNode? VisitSwitchStatement(SwitchStatementSyntax node)
+        {
+            var visited = (SwitchStatementSyntax)base.VisitSwitchStatement(node)!;
+            var changed = false;
+            var sections = new List<SwitchSectionSyntax>(visited.Sections.Count + 1);
+            for (var i = 0; i < node.Sections.Count; i++)
+            {
+                if (TryGet(node.Sections[i], out var sectionSpec) && TryAddRewrittenDefaultSection(sections, visited.Sections[i], sectionSpec))
+                {
+                    _applied.Add(sectionSpec.Number);
+                    changed = true;
+                }
+                else
+                {
+                    sections.Add(visited.Sections[i]);
+                }
+            }
+
+            if (TryGet(node, out var switchSpec))
+            {
+                _applied.Add(switchSpec.Number);
+                changed = true;
+                sections.Add(MissingDefaultSection(switchSpec));
+            }
+
+            return changed ? visited.WithSections(SyntaxFactory.List(sections)) : visited;
+        }
+
+        public override SyntaxNode? VisitSwitchExpression(SwitchExpressionSyntax node)
+        {
+            var visited = (SwitchExpressionSyntax)base.VisitSwitchExpression(node)!;
+            var changed = false;
+            var arms = new List<SwitchExpressionArmSyntax>(visited.Arms.Count + 1);
+            for (var i = 0; i < node.Arms.Count; i++)
+            {
+                if (TryGet(node.Arms[i], out var spec))
+                {
+                    _applied.Add(spec.Number);
+                    changed = true;
+                    AddRewrittenArm(arms, visited.Arms[i], spec);
+                }
+                else
+                {
+                    arms.Add(visited.Arms[i]);
+                }
+            }
+
+            return changed ? visited.WithArms(SyntaxFactory.SeparatedList(arms)) : visited;
+        }
+
+        private bool TryGet(SyntaxNode original, [NotNullWhen(true)] out SwitchSpec? spec) =>
+            _specs.TryGetValue((original.SpanStart, original.RawKind), out spec);
 
         private static ExpressionSyntax FireCondition(ExpressionSyntax condition, SwitchSpec spec, bool firesWhenFalse)
         {
-            if (spec.Mode == SwitchMode.Delete)
+            var variables = DeclaredVariables(condition);
+            if (spec.Mode == SwitchMode.Delete && variables.Count == 0)
             {
                 return SyntaxFactory.LiteralExpression(firesWhenFalse ? SyntaxKind.TrueLiteralExpression : SyntaxKind.FalseLiteralExpression);
             }
 
-            var off = OffCall(spec.Number);
+            ExpressionSyntax off = spec.Mode == SwitchMode.Delete
+                ? SyntaxFactory.LiteralExpression(SyntaxKind.TrueLiteralExpression)
+                : OffCall(spec.Number);
+            foreach (var name in variables)
+            {
+                off = SyntaxFactory.BinaryExpression(SyntaxKind.LogicalAndExpression, off, DefaultCall(name));
+            }
+
+            ExpressionSyntax right = variables.Count > 0 ? SyntaxFactory.ParenthesizedExpression(off) : off;
             return firesWhenFalse
-                ? SyntaxFactory.ParenthesizedExpression(SyntaxFactory.BinaryExpression(SyntaxKind.LogicalOrExpression, Parenthesized(condition), off))
-                : SyntaxFactory.ParenthesizedExpression(SyntaxFactory.BinaryExpression(SyntaxKind.LogicalAndExpression, Parenthesized(condition), SyntaxFactory.PrefixUnaryExpression(SyntaxKind.LogicalNotExpression, off)));
+                ? SyntaxFactory.ParenthesizedExpression(SyntaxFactory.BinaryExpression(SyntaxKind.LogicalOrExpression, Parenthesized(condition), right))
+                : SyntaxFactory.ParenthesizedExpression(SyntaxFactory.BinaryExpression(SyntaxKind.LogicalAndExpression, Parenthesized(condition), SyntaxFactory.PrefixUnaryExpression(SyntaxKind.LogicalNotExpression, right)));
         }
+
+        private static List<string> DeclaredVariables(SyntaxNode condition)
+        {
+            var names = new List<string>();
+            CollectDeclaredVariables(condition, names);
+            return names;
+        }
+
+        private static void CollectDeclaredVariables(SyntaxNode node, List<string> names)
+        {
+            foreach (var child in node.ChildNodes())
+            {
+                if (child is not AnonymousFunctionExpressionSyntax and not QueryExpressionSyntax)
+                {
+                    if (child is SingleVariableDesignationSyntax designation
+                        && !string.Equals(designation.Identifier.ValueText, "_", System.StringComparison.Ordinal)
+                        && !names.Contains(designation.Identifier.ValueText, System.StringComparer.Ordinal))
+                    {
+                        names.Add(designation.Identifier.ValueText);
+                    }
+
+                    CollectDeclaredVariables(child, names);
+                }
+            }
+        }
+
+        private static InvocationExpressionSyntax DefaultCall(string variableName) =>
+            SyntaxFactory.InvocationExpression(
+                SyntaxFactory.MemberAccessExpression(
+                    SyntaxKind.SimpleMemberAccessExpression,
+                    SyntaxFactory.AliasQualifiedName(SyntaxFactory.IdentifierName(SyntaxFactory.Token(SyntaxKind.GlobalKeyword)), SyntaxFactory.IdentifierName("UggSwitch")),
+                    SyntaxFactory.IdentifierName("Default")),
+                SyntaxFactory.ArgumentList(SyntaxFactory.SingletonSeparatedList(
+                    SyntaxFactory.Argument(
+                        nameColon: null,
+                        SyntaxFactory.Token(SyntaxKind.OutKeyword).WithTrailingTrivia(SyntaxFactory.Space),
+                        SyntaxFactory.IdentifierName(variableName)))));
 
         private ExpressionSyntax ClampReplacement(ExpressionSyntax original, ExpressionSyntax visited, SwitchSpec spec)
         {
@@ -168,12 +266,108 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             }
 
             _applied.Add(spec.Number);
-            var rewrittenInput = (ExpressionSyntax)Visit(input)!;
+            var rewrittenInput = (ExpressionSyntax)Visit(input);
             ExpressionSyntax result = spec.Mode == SwitchMode.Delete
                 ? Parenthesized(rewrittenInput)
                 : SyntaxFactory.ParenthesizedExpression(SyntaxFactory.ConditionalExpression(OffCall(spec.Number), Parenthesized(rewrittenInput), Parenthesized(visited)));
             return result.WithTriviaFrom(visited);
         }
+
+        /// <summary>
+        /// Rewrites the section that holds the <c>default</c> label. A section that shares its body with constant case labels
+        /// keeps the body once: the default label moves to a section of its own that jumps to the first case label with
+        /// <c>goto case</c>, so locals declared in the shared body are declared once. Returns false, with nothing added, for
+        /// a shared section that has no constant case label to jump to.
+        /// </summary>
+        private static bool TryAddRewrittenDefaultSection(List<SwitchSectionSyntax> sections, SwitchSectionSyntax section, SwitchSpec spec)
+        {
+            var defaultLabel = section.Labels.OfType<DefaultSwitchLabelSyntax>().FirstOrDefault();
+            if (defaultLabel is null)
+            {
+                return false;
+            }
+
+            if (section.Labels.Count == 1)
+            {
+                var statements = spec.Mode == SwitchMode.Delete
+                    ? SyntaxFactory.SingletonList<StatementSyntax>(ThrowUnhandledStatement())
+                    : section.Statements.Insert(0, IfOffThrowUnhandled(spec.Number));
+                sections.Add(section.WithStatements(statements));
+                return true;
+            }
+
+            var target = section.Labels.OfType<CaseSwitchLabelSyntax>().FirstOrDefault();
+            if (target is null)
+            {
+                return false;
+            }
+
+            var defaultStatements = spec.Mode == SwitchMode.Delete
+                ? SyntaxFactory.SingletonList<StatementSyntax>(ThrowUnhandledStatement())
+                : SyntaxFactory.List(new StatementSyntax[]
+                {
+                    IfOffThrowUnhandled(spec.Number),
+                    SyntaxFactory.GotoStatement(
+                        SyntaxKind.GotoCaseStatement,
+                        SyntaxFactory.Token(SyntaxKind.GotoKeyword).WithTrailingTrivia(SyntaxFactory.Space),
+                        SyntaxFactory.Token(SyntaxKind.CaseKeyword).WithTrailingTrivia(SyntaxFactory.Space),
+                        target.Value.WithoutTrivia(),
+                        SyntaxFactory.Token(SyntaxKind.SemicolonToken)),
+                });
+            sections.Add(SyntaxFactory.SwitchSection(SyntaxFactory.SingletonList<SwitchLabelSyntax>(defaultLabel), defaultStatements));
+            sections.Add(section.WithLabels(SyntaxFactory.List(section.Labels.Where(l => !ReferenceEquals(l, defaultLabel)))));
+            return true;
+        }
+
+        private static SwitchSectionSyntax MissingDefaultSection(SwitchSpec spec)
+        {
+            var statements = spec.Mode == SwitchMode.Delete
+                ? SyntaxFactory.SingletonList<StatementSyntax>(ThrowUnhandledStatement())
+                : SyntaxFactory.List(new StatementSyntax[] { IfOffThrowUnhandled(spec.Number), SyntaxFactory.BreakStatement() });
+            return SyntaxFactory.SwitchSection(
+                SyntaxFactory.SingletonList<SwitchLabelSyntax>(SyntaxFactory.DefaultSwitchLabel()),
+                statements);
+        }
+
+        private static void AddRewrittenArm(List<SwitchExpressionArmSyntax> arms, SwitchExpressionArmSyntax arm, SwitchSpec spec)
+        {
+            if (spec.Mode == SwitchMode.Delete)
+            {
+                arms.Add(arm.WithExpression(ThrowUnhandledExpression().WithTriviaFrom(arm.Expression)));
+                return;
+            }
+
+            var whenOff = SyntaxFactory.WhenClause(
+                SyntaxFactory.Token(SyntaxKind.WhenKeyword).WithTrailingTrivia(SyntaxFactory.Space),
+                OffCall(spec.Number)).WithTrailingTrivia(SyntaxFactory.Space);
+            arms.Add(SyntaxFactory.SwitchExpressionArm(
+                SyntaxFactory.DiscardPattern().WithTrailingTrivia(SyntaxFactory.Space),
+                whenOff,
+                SyntaxFactory.Token(SyntaxKind.EqualsGreaterThanToken).WithTrailingTrivia(SyntaxFactory.Space),
+                ThrowUnhandledExpression()));
+            arms.Add(arm);
+        }
+
+        private static IfStatementSyntax IfOffThrowUnhandled(int number) =>
+            SyntaxFactory.IfStatement(OffCall(number), ThrowUnhandledStatement());
+
+        private static ThrowStatementSyntax ThrowUnhandledStatement() =>
+            SyntaxFactory.ThrowStatement(
+                SyntaxFactory.Token(SyntaxKind.ThrowKeyword).WithTrailingTrivia(SyntaxFactory.Space),
+                UnhandledCall(),
+                SyntaxFactory.Token(SyntaxKind.SemicolonToken));
+
+        private static ThrowExpressionSyntax ThrowUnhandledExpression() =>
+            SyntaxFactory.ThrowExpression(
+                SyntaxFactory.Token(SyntaxKind.ThrowKeyword).WithTrailingTrivia(SyntaxFactory.Space),
+                UnhandledCall());
+
+        private static InvocationExpressionSyntax UnhandledCall() =>
+            SyntaxFactory.InvocationExpression(
+                SyntaxFactory.MemberAccessExpression(
+                    SyntaxKind.SimpleMemberAccessExpression,
+                    SyntaxFactory.AliasQualifiedName(SyntaxFactory.IdentifierName(SyntaxFactory.Token(SyntaxKind.GlobalKeyword)), SyntaxFactory.IdentifierName("UggSwitch")),
+                    SyntaxFactory.IdentifierName("Unhandled")));
 
         private static ParenthesizedExpressionSyntax Parenthesized(ExpressionSyntax expression) =>
             SyntaxFactory.ParenthesizedExpression(expression.WithoutTrivia());

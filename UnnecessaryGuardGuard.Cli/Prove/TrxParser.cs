@@ -14,6 +14,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
     {
         private static bool IsNamed(XElement element, string localName) => string.Equals(element.Name.LocalName, localName, StringComparison.Ordinal);
 
+        [GuardBoundary]
         public static ImmutableArray<TrxRow> Parse(string trx)
         {
             var document = XDocument.Parse(trx);

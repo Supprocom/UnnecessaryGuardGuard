@@ -386,7 +386,9 @@ namespace UnnecessaryGuardGuard.Limits
             var narrowedFrom = flow.Classify(value);
             foreach (var bound in bounds)
             {
-                // E4: a side that is the extreme of the clamp's own operand type narrows nothing the type can hold.
+                // UGG override: UGG3002
+                // Drop: a clamp side that is the extreme of the clamp's own operand type (E4) is not recorded as a limit.
+                // Trace: no value of that type lies beyond its own extreme, so the side narrows nothing the type can hold; Class 1 reports a clamp that cannot change the value.
                 if (Literals.IsOwnExtreme(bound, operandType))
                 {
                     continue;

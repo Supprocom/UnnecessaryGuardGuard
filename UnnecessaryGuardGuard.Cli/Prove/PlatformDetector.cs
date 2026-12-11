@@ -9,6 +9,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
     internal static class PlatformDetector
     {
         /// <summary>True when global.json sets <c>test.runner</c> to <c>Microsoft.Testing.Platform</c>.</summary>
+        [GuardBoundary]
         public static bool GlobalJsonUsesMicrosoftTestingPlatform(string globalJson)
         {
             using var document = JsonDocument.Parse(globalJson);

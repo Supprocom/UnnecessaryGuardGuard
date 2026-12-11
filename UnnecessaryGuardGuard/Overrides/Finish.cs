@@ -27,6 +27,9 @@ namespace UnnecessaryGuardGuard.Overrides
             var counts = new NarrowingCounts();
             foreach (var diagnostic in InSourceOrder(state.Sink.Deferred()))
             {
+                // UGG override: UGG3002
+                // Drop: a narrowing already covered by a Class 1 or Class 7 error at the same guard is not reported twice (spec 20.5).
+                // Trace: the site observer still records why it was not reported for ugg report --sites, and the primary error stands for it.
                 if (IsSubsumed(diagnostic, state))
                 {
                     state.SiteObserver?.Invoke(new NarrowingSite(
@@ -60,7 +63,8 @@ namespace UnnecessaryGuardGuard.Overrides
         {
             DiagnosticSeverity.Error => "error",
             DiagnosticSeverity.Warning => "warning",
-            _ => "suggestion",
+            DiagnosticSeverity.Info or DiagnosticSeverity.Hidden => "suggestion",
+            _ => throw new System.Diagnostics.UnreachableException(),
         };
 
         private static IEnumerable<Diagnostic> InSourceOrder(IEnumerable<Diagnostic> diagnostics) =>

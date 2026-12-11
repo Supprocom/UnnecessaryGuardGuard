@@ -53,6 +53,7 @@ namespace UnnecessaryGuardGuard.Limits
         /// <c>T.MaxValue</c> of an integer type, or an infinity or <c>±MaxValue</c> of float or double. A constant of another
         /// type (an <c>int.MaxValue</c> in a clamp that works in <c>long</c>) is not an extreme of this one.
         /// </summary>
+        [GuardBoundary]
         public static bool IsOwnExtreme(IOperation bound, ITypeSymbol? type)
         {
             if (type is null || !bound.ConstantValue.HasValue)

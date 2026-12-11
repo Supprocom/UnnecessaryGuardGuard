@@ -11,14 +11,15 @@ namespace UnnecessaryGuardGuard.Cli.Prove
     {
         private static readonly string[] TestPackagePrefixes = { "xunit", "NUnit", "MSTest", "Microsoft.NET.Test.Sdk", "Microsoft.Testing.Platform" };
 
+        [GuardBoundary]
         public static ProjectPackages Parse(string projectXml)
         {
             var document = XDocument.Parse(projectXml);
             var packages = document.Descendants()
                 .Where(e => string.Equals(e.Name.LocalName, "PackageReference", StringComparison.Ordinal))
                 .Select(e => (string?)e.Attribute("Include") ?? (string?)e.Attribute("Update"))
-                .Where(id => !string.IsNullOrEmpty(id))
-                .Select(id => id!)
+                .OfType<string>()
+                .Where(id => id.Length > 0)
                 .ToImmutableArray();
             var flagged = document.Descendants()
                 .Where(e => string.Equals(e.Name.LocalName, "IsTestProject", StringComparison.Ordinal))

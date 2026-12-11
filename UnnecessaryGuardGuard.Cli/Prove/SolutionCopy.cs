@@ -26,7 +26,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 }
 
                 var target = Path.Combine(destination, relative);
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                Directory.CreateDirectory(Path.GetFullPath(Path.Combine(target, "..")));
                 File.Copy(file, target, overwrite: true);
             }
         }

@@ -179,7 +179,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         // A cut-off answer is the symbol's contract (or Top); a computed one is met with the contract (spec section 18).
         private ValueFact FactIn(Request request, ISymbol key) =>
-            Evaluate(request, KindFact, key, request.Facts, _sharedFacts, () => WithContract(Compute(key), key), ContractFactOf(key), cyclicIsCut: true);
+            Evaluate(request, KindFact, key, request.Facts, _sharedFacts, () => WithContract(Compute(request, key), key), ContractFactOf(key), cyclicIsCut: true);
 
         private ValueFact WithContract(ValueFact computed, ISymbol key)
         {
@@ -197,10 +197,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             Evaluate(request, KindPure, key, request.Pure, _sharedPure, () => ComputePurity((IMethodSymbol)key), false, cyclicIsCut: false);
 
         /// <summary>The facts of a method body, computed once; null when the engine has no graph for the body.</summary>
-        private MethodFacts? MethodFactsOf(IMethodSymbol method, IOperation root)
-        {
-            Request request = _request!;
-            return Evaluate(
+        private MethodFacts? MethodFactsOf(Request request, IMethodSymbol method, IOperation root) =>
+            Evaluate(
                 request,
                 KindMethodFacts,
                 root.Syntax,
@@ -209,10 +207,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 () => Charged(request, MethodFacts.Create(method, root, _isPackable, this, _refinementDepth)),
                 null,
                 cyclicIsCut: false);
-        }
 
         private ConstructorExit ExitIn(Request request, IMethodSymbol constructor) =>
-            Evaluate(request, KindExit, constructor, request.Exits, _sharedExits, () => ComputeExit(constructor), ConstructorExit.Unknown, cyclicIsCut: false);
+            Evaluate(request, KindExit, constructor, request.Exits, _sharedExits, () => ComputeExit(request, constructor), ConstructorExit.Unknown, cyclicIsCut: false);
 
         /// <summary>Charges the steps and dial cuts an engine run took to the running request.</summary>
         private static MethodFacts? Charged(Request request, MethodFacts? facts)

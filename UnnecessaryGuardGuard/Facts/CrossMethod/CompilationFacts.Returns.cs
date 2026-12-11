@@ -9,7 +9,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
     {
         // Fact 7. The join of what the method returns at every return of its body. A method an override could replace
         // has no answer.
-        private ValueFact ReturnFact(IMethodSymbol method)
+        private ValueFact ReturnFact(Request request, IMethodSymbol method)
         {
             bool replaceable = method.IsAbstract || method.IsVirtual || (method.IsOverride && !method.IsSealed)
                 || method.ContainingType is not { } owner || owner.TypeKind == TypeKind.Interface;
@@ -31,7 +31,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return ValueFact.Top;
             }
 
-            var facts = MethodFactsOf(method, body.Root);
+            var facts = MethodFactsOf(request, method, body.Root);
             if (facts is null)
             {
                 return ValueFact.Top;

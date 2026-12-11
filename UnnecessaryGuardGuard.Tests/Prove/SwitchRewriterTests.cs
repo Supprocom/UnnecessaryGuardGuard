@@ -176,5 +176,105 @@ namespace UnnecessaryGuardGuard.Tests.Prove
             Assert.Contains("public class Row", result.Text, System.StringComparison.Ordinal);
             Assert.Equal(1, result.Text.Split("UggSwitch").Length - 1);
         }
+
+        [Fact]
+        public void SwitchExpressionDiscardThrowsWhenItsSwitchIsOff()
+        {
+            var switched = Rewritten(
+                "public int M(int x)\n{\n" + Override("T.A", "    ") + "    return x switch { 1 => 10, _ => 0 };\n}\n",
+                SwitchMode.Switch);
+            var deleted = Rewritten(
+                "public int M(int x)\n{\n" + Override("T.A", "    ") + "    return x switch { 1 => 10, _ => 0 };\n}\n",
+                SwitchMode.Delete);
+
+            Assert.Contains("_whenglobal::UggSwitch.Off(1)=>throwglobal::UggSwitch.Unhandled(),_=>0", switched, System.StringComparison.Ordinal);
+            Assert.Contains("_=>throwglobal::UggSwitch.Unhandled()", deleted, System.StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void SwitchStatementDefaultThrowsWhenItsSwitchIsOff()
+        {
+            var switched = Rewritten(
+                Method("public int M(int x)", "switch (x) { case 1: return 10; default: return 0; }"),
+                SwitchMode.Switch);
+            var deleted = Rewritten(
+                Method("public int M(int x)", "switch (x) { case 1: return 10; default: return 0; }"),
+                SwitchMode.Delete);
+
+            Assert.Contains("default:if(global::UggSwitch.Off(1))throwglobal::UggSwitch.Unhandled();return0;", switched, System.StringComparison.Ordinal);
+            Assert.Contains("default:throwglobal::UggSwitch.Unhandled();", deleted, System.StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void SwitchStatementSharedDefaultKeepsTheBodyOnceAndRoutesDefaultToIt()
+        {
+            var switched = Rewritten(
+                Method("public int M(int x)", "switch (x) { case 1: return 10; case 2: default: return 0; }"),
+                SwitchMode.Switch);
+
+            Assert.Contains("default:if(global::UggSwitch.Off(1))throwglobal::UggSwitch.Unhandled();gotocase2;case2:return0;", switched, System.StringComparison.Ordinal);
+            Assert.Equal(1, switched.Split("return0;").Length - 1);
+        }
+
+        [Fact]
+        public void SwitchStatementSharedSectionDeclaringALocalStillCompiles()
+        {
+            var statement = "switch (x) { case 1: return 10; case 2: default: var doubled = \"bad\"; throw new InvalidOperationException(doubled); }";
+            var switched = Rewritten(Method("public int M(int x)", statement), SwitchMode.Switch);
+            var deleted = Rewritten(Method("public int M(int x)", statement), SwitchMode.Delete);
+
+            Assert.Equal(1, switched.Split("vardoubled=\"bad\";").Length - 1);
+            Assert.Equal(1, deleted.Split("vardoubled=\"bad\";").Length - 1);
+            Assert.Contains("default:throwglobal::UggSwitch.Unhandled();case2:vardoubled=\"bad\";", deleted, System.StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void SwitchStatementSharedSectionWithoutAConstantCaseIsLeftUnsupported()
+        {
+            var members = Method("public int M(int x)", "switch (x) { case 1: return 10; case int n when n > 5: default: return 0; }");
+            var (result, guards, _) = Rewrite(members, SwitchMode.Switch);
+
+            Assert.Single(guards);
+            Assert.Single(result.Unsupported);
+        }
+
+        [Fact]
+        public void DeleteModeDropsTheDefaultBodyOfASwitchStatement()
+        {
+            var deleted = Rewritten(
+                Method("public int M(int x)", "switch (x) { case 1: return 10; default: Use(); return 0; }"),
+                SwitchMode.Delete);
+
+            Assert.DoesNotContain("Use();", deleted, System.StringComparison.Ordinal);
+            Assert.Contains("default:throwglobal::UggSwitch.Unhandled();", deleted, System.StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void SwitchStatementWithoutDefaultAddsThrowingDefaultWhenItsSwitchIsOff()
+        {
+            var switched = Rewritten(
+                Method("public void M(int x)", "switch (x) { case 1: Use(); break; }"),
+                SwitchMode.Switch);
+            var deleted = Rewritten(
+                Method("public void M(int x)", "switch (x) { case 1: Use(); break; }"),
+                SwitchMode.Delete);
+
+            Assert.Contains("default:if(global::UggSwitch.Off(1))throwglobal::UggSwitch.Unhandled();break;", switched, System.StringComparison.Ordinal);
+            Assert.Contains("default:throwglobal::UggSwitch.Unhandled();", deleted, System.StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void PatternGuardKeepsDeclaredVariableDefinitelyAssignedWhenSwitchedOrDeleted()
+        {
+            var body = "public int M(object? x)\n{\n"
+                + Override("T.A", "    ")
+                + "    if (x is not string text) return 0;\n"
+                + "    return text.Length;\n}\n";
+            var switched = Rewritten(body, SwitchMode.Switch);
+            var deleted = Rewritten(body, SwitchMode.Delete);
+
+            Assert.Contains("!(global::UggSwitch.Off(1)&&global::UggSwitch.Default(outtext))", switched, System.StringComparison.Ordinal);
+            Assert.Contains("!(true&&global::UggSwitch.Default(outtext))", deleted, System.StringComparison.Ordinal);
+        }
     }
 }

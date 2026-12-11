@@ -6,10 +6,11 @@ namespace UnnecessaryGuardGuard.Analysis
         public static string Describe(DialCuts cuts) =>
             cuts switch
             {
+                DialCuts.None => string.Empty,
                 DialCuts.CrossMethodBudget => "cut by cross-method budget",
                 DialCuts.RefinementDepth => "cut by refinement depth",
                 DialCuts.CrossMethodBudget | DialCuts.RefinementDepth => "cut by cross-method budget and refinement depth",
-                _ => string.Empty,
+                _ => throw new System.Diagnostics.UnreachableException(),
             };
     }
 }

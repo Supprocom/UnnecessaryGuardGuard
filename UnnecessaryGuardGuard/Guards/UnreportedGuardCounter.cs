@@ -47,6 +47,9 @@ namespace UnnecessaryGuardGuard.Guards
         {
             foreach (var tree in compilation.SyntaxTrees)
             {
+                // UGG override: UGG3002
+                // Drop: a tree that is not one of the project's analyzed files is not counted (spec 2.7).
+                // Trace: generated code is outside analyzed code, so its guards are not the project's to count; nothing needs to show it.
                 if (!isAnalyzed(tree))
                 {
                     continue;

@@ -244,7 +244,8 @@ namespace UnnecessaryGuardGuard.Facts
                 Zero => Zero,
                 Pos => Pos,
                 PosInf => PosInf,
-                _ => Nan,
+                NegInf or Neg or Nan => Nan,
+                _ => throw new System.Diagnostics.UnreachableException(),
             };
 
         private static int LogPair(int c) =>
@@ -253,7 +254,8 @@ namespace UnnecessaryGuardGuard.Facts
                 Zero => NegInf,
                 Pos => Neg | Zero | Pos,
                 PosInf => PosInf,
-                _ => Nan,
+                NegInf or Neg or Nan => Nan,
+                _ => throw new System.Diagnostics.UnreachableException(),
             };
 
         private static int FloorPair(int c) => c == Pos ? Zero | Pos : c;
@@ -271,14 +273,16 @@ namespace UnnecessaryGuardGuard.Facts
             {
                 Zero => Zero,
                 Neg or Pos => Neg | Zero | Pos,
-                _ => Nan,
+                NegInf or PosInf or Nan => Nan,
+                _ => throw new System.Diagnostics.UnreachableException(),
             };
 
         private static int CosPair(int c) =>
             c switch
             {
                 Neg or Zero or Pos => Neg | Zero | Pos,
-                _ => Nan,
+                NegInf or PosInf or Nan => Nan,
+                _ => throw new System.Diagnostics.UnreachableException(),
             };
 
         private static int ExpPair(int c) =>
@@ -289,7 +293,8 @@ namespace UnnecessaryGuardGuard.Facts
                 Neg => Zero | Pos,
                 Zero => Pos,
                 Pos => Pos | PosInf,
-                _ => PosInf,
+                PosInf => PosInf,
+                _ => throw new System.Diagnostics.UnreachableException(),
             };
 
         private static int SaturatePair(int c) =>
@@ -320,7 +325,8 @@ namespace UnnecessaryGuardGuard.Facts
                 NegInf => PowNegativeInfinityBase(y),
                 PosInf => y == Pos || y == PosInf ? PosInf : Zero,
                 Neg => PowNegativeBase(y),
-                _ => Pos | Zero | PosInf,
+                Pos => Pos | Zero | PosInf,
+                _ => throw new System.Diagnostics.UnreachableException(),
             };
         }
 
@@ -329,7 +335,8 @@ namespace UnnecessaryGuardGuard.Facts
             {
                 Pos or PosInf => Zero,
                 NegInf => PosInf,
-                _ => NegInf | PosInf,
+                Neg => NegInf | PosInf,
+                _ => throw new System.Diagnostics.UnreachableException(),
             };
 
         private static int PowNegativeInfinityBase(int y) =>
@@ -337,7 +344,8 @@ namespace UnnecessaryGuardGuard.Facts
             {
                 PosInf => PosInf,
                 Pos => NegInf | PosInf,
-                _ => Zero,
+                NegInf or Neg => Zero,
+                _ => throw new System.Diagnostics.UnreachableException(),
             };
 
         private static int PowNegativeBase(int y) =>
@@ -345,7 +353,8 @@ namespace UnnecessaryGuardGuard.Facts
             {
                 PosInf => PosInf | Zero | Pos,
                 NegInf => Zero | PosInf | Pos,
-                _ => Everything,
+                Pos or Neg => Everything,
+                _ => throw new System.Diagnostics.UnreachableException(),
             };
 
         private static int Order(int c) =>
@@ -355,7 +364,8 @@ namespace UnnecessaryGuardGuard.Facts
                 Neg => 1,
                 Zero => 2,
                 Pos => 3,
-                _ => 4,
+                PosInf => 4,
+                _ => throw new System.Diagnostics.UnreachableException(),
             };
 
         private static int MinPair(int a, int b)

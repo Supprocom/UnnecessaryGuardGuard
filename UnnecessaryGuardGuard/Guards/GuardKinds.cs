@@ -17,7 +17,8 @@ namespace UnnecessaryGuardGuard.Guards
             GuardKind.Replace => DiagnosticIds.ReplaceWithoutOverride,
             GuardKind.Clamp => DiagnosticIds.ClampWithoutOverride,
             GuardKind.Skip => DiagnosticIds.SkipWithoutOverride,
-            _ => DiagnosticIds.SwallowWithoutOverride,
+            GuardKind.Swallow => DiagnosticIds.SwallowWithoutOverride,
+            _ => throw new System.Diagnostics.UnreachableException(),
         };
 
         /// <summary>The lower-case name the message uses.</summary>
