@@ -22,11 +22,13 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
 
         private readonly SoundnessRandom _random;
         private readonly ClassTwoShapeGenerator _classTwo;
+        private readonly FactSourceShapeGenerator _factSources;
 
         public ShapeGenerator(SoundnessRandom random)
         {
             _random = random;
             _classTwo = new ClassTwoShapeGenerator(random);
+            _factSources = new FactSourceShapeGenerator(random);
         }
 
         public IReadOnlyList<string> Names { get; } = new[]
@@ -35,6 +37,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             "loop-pattern-variables", "lambda-capture", "struct-record", "array-elements", "boundary-refusal", "contract",
             "class2-loop-zero-and-nonempty", "class2-loop-condition-mutated", "class2-same-guard-in-method",
             "class2-same-guard-across-calls", "class2-boundary-only", "class2-boundary-and-outside",
+            "small-set", "null-state", "length-count", "fact-removal", "contract-kinds", "constructor-chain-static", "conditional-arms", "float-helpers",
         };
 
         public ProgramSpec Next(string name, string type, int shape) =>
@@ -57,7 +60,15 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 14 => _classTwo.SameGuardInMethod(name, type),
                 15 => _classTwo.SameGuardAcrossCalls(name, type),
                 16 => _classTwo.BoundaryOnly(name, type),
-                _ => _classTwo.BoundaryAndOutside(name, type),
+                17 => _classTwo.BoundaryAndOutside(name, type),
+                18 => _factSources.SmallSet(name, type),
+                19 => _factSources.NullState(name, type),
+                20 => _factSources.LengthCount(name, type),
+                21 => _factSources.FactRemoval(name, type),
+                22 => _factSources.ContractKinds(name, type),
+                23 => _factSources.ConstructorChainStatic(name, type),
+                24 => _factSources.ConditionalArms(name, type),
+                _ => _factSources.FloatHelpers(name, type),
             };
 
         private static RawItem Store(string type, string expression) => new("result[i] = (" + type + ")(" + expression + ");");
