@@ -38,7 +38,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
         public override SyntaxNode? VisitIfStatement(IfStatementSyntax node)
         {
-            var visited = (base.VisitIfStatement(node) as IfStatementSyntax) ?? node;
+            var visited = (IfStatementSyntax)base.VisitIfStatement(node)!;
             if (!TryGet(node, out var spec))
             {
                 return visited;
@@ -50,7 +50,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
         public override SyntaxNode? VisitConditionalExpression(ConditionalExpressionSyntax node)
         {
-            var visited = (base.VisitConditionalExpression(node) as ConditionalExpressionSyntax) ?? node;
+            var visited = (ConditionalExpressionSyntax)base.VisitConditionalExpression(node)!;
             if (!TryGet(node, out var spec))
             {
                 return visited;
@@ -78,7 +78,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
         public override SyntaxNode? VisitBinaryExpression(BinaryExpressionSyntax node)
         {
-            var visited = (base.VisitBinaryExpression(node) as BinaryExpressionSyntax) ?? node;
+            var visited = (BinaryExpressionSyntax)base.VisitBinaryExpression(node)!;
             if (!TryGet(node, out var spec) || !visited.IsKind(SyntaxKind.CoalesceExpression) || visited.Right is not ThrowExpressionSyntax thrown)
             {
                 return visited;
@@ -93,13 +93,13 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
         public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
         {
-            var visited = (base.VisitInvocationExpression(node) as InvocationExpressionSyntax) ?? node;
+            var visited = (InvocationExpressionSyntax)base.VisitInvocationExpression(node)!;
             return TryGet(node, out var spec) && spec.Kind == GuardKind.Clamp ? ClampReplacement(node, visited, spec) : visited;
         }
 
         public override SyntaxNode? VisitExpressionStatement(ExpressionStatementSyntax node)
         {
-            var visited = (base.VisitExpressionStatement(node) as ExpressionStatementSyntax) ?? node;
+            var visited = (ExpressionStatementSyntax)base.VisitExpressionStatement(node)!;
             if (!TryGet(node.Expression, out var spec) || spec.Kind == GuardKind.Clamp || node.Expression is not InvocationExpressionSyntax)
             {
                 return visited;
@@ -120,7 +120,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
         public override SyntaxNode? VisitCatchClause(CatchClauseSyntax node)
         {
-            var visited = (base.VisitCatchClause(node) as CatchClauseSyntax) ?? node;
+            var visited = (CatchClauseSyntax)base.VisitCatchClause(node)!;
             if (!TryGet(node, out var spec))
             {
                 return visited;
@@ -145,16 +145,15 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
         public override SyntaxNode? VisitSwitchStatement(SwitchStatementSyntax node)
         {
-            var visited = (base.VisitSwitchStatement(node) as SwitchStatementSyntax) ?? node;
+            var visited = (SwitchStatementSyntax)base.VisitSwitchStatement(node)!;
             var changed = false;
             var sections = new List<SwitchSectionSyntax>(visited.Sections.Count + 1);
             for (var i = 0; i < node.Sections.Count; i++)
             {
-                if (TryGet(node.Sections[i], out var sectionSpec))
+                if (TryGet(node.Sections[i], out var sectionSpec) && TryAddRewrittenDefaultSection(sections, visited.Sections[i], sectionSpec))
                 {
                     _applied.Add(sectionSpec.Number);
                     changed = true;
-                    AddRewrittenDefaultSection(sections, visited.Sections[i], sectionSpec);
                 }
                 else
                 {
@@ -174,7 +173,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
         public override SyntaxNode? VisitSwitchExpression(SwitchExpressionSyntax node)
         {
-            var visited = (base.VisitSwitchExpression(node) as SwitchExpressionSyntax) ?? node;
+            var visited = (SwitchExpressionSyntax)base.VisitSwitchExpression(node)!;
             var changed = false;
             var arms = new List<SwitchExpressionArmSyntax>(visited.Arms.Count + 1);
             for (var i = 0; i < node.Arms.Count; i++)
@@ -267,26 +266,57 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             }
 
             _applied.Add(spec.Number);
-            var rewrittenInput = (Visit(input) as ExpressionSyntax) ?? input;
+            var rewrittenInput = (ExpressionSyntax)Visit(input);
             ExpressionSyntax result = spec.Mode == SwitchMode.Delete
                 ? Parenthesized(rewrittenInput)
                 : SyntaxFactory.ParenthesizedExpression(SyntaxFactory.ConditionalExpression(OffCall(spec.Number), Parenthesized(rewrittenInput), Parenthesized(visited)));
             return result.WithTriviaFrom(visited);
         }
 
-        private static void AddRewrittenDefaultSection(List<SwitchSectionSyntax> sections, SwitchSectionSyntax section, SwitchSpec spec)
+        /// <summary>
+        /// Rewrites the section that holds the <c>default</c> label. A section that shares its body with constant case labels
+        /// keeps the body once: the default label moves to a section of its own that jumps to the first case label with
+        /// <c>goto case</c>, so locals declared in the shared body are declared once. Returns false, with nothing added, for
+        /// a shared section that has no constant case label to jump to.
+        /// </summary>
+        private static bool TryAddRewrittenDefaultSection(List<SwitchSectionSyntax> sections, SwitchSectionSyntax section, SwitchSpec spec)
         {
             var defaultLabel = section.Labels.OfType<DefaultSwitchLabelSyntax>().FirstOrDefault();
-            if (section.Labels.Count > 1 && defaultLabel is not null)
+            if (defaultLabel is null)
             {
-                sections.Add(section.WithLabels(SyntaxFactory.List(section.Labels.Where(l => !ReferenceEquals(l, defaultLabel)))));
-                section = SyntaxFactory.SwitchSection(SyntaxFactory.SingletonList<SwitchLabelSyntax>(defaultLabel), section.Statements);
+                return false;
             }
 
-            var statements = spec.Mode == SwitchMode.Delete
+            if (section.Labels.Count == 1)
+            {
+                var statements = spec.Mode == SwitchMode.Delete
+                    ? SyntaxFactory.SingletonList<StatementSyntax>(ThrowUnhandledStatement())
+                    : section.Statements.Insert(0, IfOffThrowUnhandled(spec.Number));
+                sections.Add(section.WithStatements(statements));
+                return true;
+            }
+
+            var target = section.Labels.OfType<CaseSwitchLabelSyntax>().FirstOrDefault();
+            if (target is null)
+            {
+                return false;
+            }
+
+            var defaultStatements = spec.Mode == SwitchMode.Delete
                 ? SyntaxFactory.SingletonList<StatementSyntax>(ThrowUnhandledStatement())
-                : section.Statements.Insert(0, IfOffThrowUnhandled(spec.Number));
-            sections.Add(section.WithStatements(statements));
+                : SyntaxFactory.List(new StatementSyntax[]
+                {
+                    IfOffThrowUnhandled(spec.Number),
+                    SyntaxFactory.GotoStatement(
+                        SyntaxKind.GotoCaseStatement,
+                        SyntaxFactory.Token(SyntaxKind.GotoKeyword).WithTrailingTrivia(SyntaxFactory.Space),
+                        SyntaxFactory.Token(SyntaxKind.CaseKeyword).WithTrailingTrivia(SyntaxFactory.Space),
+                        target.Value.WithoutTrivia(),
+                        SyntaxFactory.Token(SyntaxKind.SemicolonToken)),
+                });
+            sections.Add(SyntaxFactory.SwitchSection(SyntaxFactory.SingletonList<SwitchLabelSyntax>(defaultLabel), defaultStatements));
+            sections.Add(section.WithLabels(SyntaxFactory.List(section.Labels.Where(l => !ReferenceEquals(l, defaultLabel)))));
+            return true;
         }
 
         private static SwitchSectionSyntax MissingDefaultSection(SwitchSpec spec)

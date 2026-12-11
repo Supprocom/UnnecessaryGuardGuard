@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Xml.Linq;
-using UnnecessaryGuardGuard;
 
 namespace UnnecessaryGuardGuard.Cli.Prove
 {
@@ -13,7 +12,6 @@ namespace UnnecessaryGuardGuard.Cli.Prove
     /// </summary>
     internal static class TrxParser
     {
-        [GuardBoundary]
         private static bool IsNamed(XElement element, string localName) => string.Equals(element.Name.LocalName, localName, StringComparison.Ordinal);
 
         [GuardBoundary]

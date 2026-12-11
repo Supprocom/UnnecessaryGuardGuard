@@ -76,6 +76,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             using var firstErr = new StringWriter(CultureInfo.InvariantCulture);
             var firstExit = await SitesReport.RunAsync(fixture.SolutionPath, previousPath: null, firstOut, firstErr, cancellation).ConfigureAwait(true);
             Assert.True(firstExit == 0, "sites failed: " + firstErr);
+            Assert.Contains("\tUGG3103\treplace\t", firstOut.ToString(), StringComparison.Ordinal);
 
             var earlierPath = Path.Combine(fixture.Root, "earlier-sites.txt");
             await File.WriteAllTextAsync(earlierPath, firstOut.ToString(), cancellation).ConfigureAwait(true);

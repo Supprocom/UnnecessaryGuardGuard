@@ -170,8 +170,8 @@ namespace UnnecessaryGuardGuard.ClassTwo
             foreach (var node in root.DescendantsAndSelf())
             {
                 // UGG override: UGG3002
-                // Drop: a non-constant symbol that cannot be spelled identically at both sites stops the scan.
-                // Trace: returning false gives no shared guard shape, so UGG2002 is withheld when thrown arguments differ.
+                // Drop: a thrown argument that names a symbol the two sites cannot spell the same way ends the comparison with no shared shape.
+                // Trace: the second guard stays and is judged as it is today; UGG says less, never more.
                 if (!node.ConstantValue.HasValue && HasDisallowedSymbol(node, name))
                 {
                     return false;

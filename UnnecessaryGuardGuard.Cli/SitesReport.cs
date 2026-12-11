@@ -74,7 +74,7 @@ namespace UnnecessaryGuardGuard.Cli
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static async Task<(IReadOnlyList<SiteRow> Sites, IReadOnlyList<string> Failures)> CollectAsync(string path, CancellationToken cancellationToken)
         {
-            var targetsFile = WorkspaceReport.WriteInjectTargetsFile(includeAnalyzer: true);
+            var targetsFile = WorkspaceReport.WriteInjectTargetsFile(includeAnalyzer: false);
             try
             {
                 var properties = WorkspaceReport.CreateWorkspaceProperties(treatWarningsAsErrorsFalse: false, targetsFile);

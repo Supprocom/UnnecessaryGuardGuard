@@ -26,13 +26,13 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 }
 
                 var target = Path.Combine(destination, relative);
-                Directory.CreateDirectory(Path.GetDirectoryName(target) ?? destination);
+                Directory.CreateDirectory(Path.GetFullPath(Path.Combine(target, "..")));
                 File.Copy(file, target, overwrite: true);
             }
         }
 
         /// <summary>True when a relative path has a skipped folder among its directories.</summary>
         public static bool IsSkipped(string relativePath) =>
-            (Path.GetDirectoryName(relativePath) ?? string.Empty).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(SkippedFolders.Contains);
+            relativePath.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).SkipLast(1).Any(SkippedFolders.Contains);
     }
 }
