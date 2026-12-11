@@ -302,6 +302,46 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             }
             """);
 
+        // "Null means fine" (a reason, an error): the branch that throws or returns the declared failure is the guard.
+        [Fact]
+        public Task ANotNullReasonThatThrowsIsARefuseAsync() => VerifyAsync("""
+            public int M(string? input)
+            {
+                string? reason = Reason(input);
+                {|UGG3101:if (reason is not null)|}
+                {
+                    throw new InvalidOperationException(reason);
+                }
+
+                return 1;
+            }
+            private static string? Reason(string? s) => s;
+            """);
+
+        [Fact]
+        public Task ANotNullErrorThatReturnsFalseIsARejectAsync() => VerifyAsync("""
+            public bool M(string? error)
+            {
+                {|UGG3102:if (error is not null)|} return false;
+                return true;
+            }
+            """);
+
+        [Fact]
+        public Task ANullTestWhoseElseThrowsIsARefuseAsync() => VerifyAsync("""
+            public void M(string? reason)
+            {
+                {|UGG3101:if (reason == null)|}
+                {
+                    Use();
+                }
+                else
+                {
+                    throw new InvalidOperationException(reason);
+                }
+            }
+            """);
+
         [Fact]
         public Task APassingHitReturnThenNullIsARejectOnTheIfAsync() => VerifyAsync("""
             public string? M(Dictionary<string, string> d, string k)
