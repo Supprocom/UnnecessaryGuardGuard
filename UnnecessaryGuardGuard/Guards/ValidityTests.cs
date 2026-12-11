@@ -88,7 +88,7 @@ namespace UnnecessaryGuardGuard.Guards
                 IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } negation => Flip(FailingSide(negation.Operand)),
                 IBinaryOperation binary when IsLogical(binary) => SideOfLogical(binary),
                 IBinaryOperation binary => SideOfComparison(binary),
-                IIsTypeOperation => FailSide.WhenFalse,
+                IIsTypeOperation => FailSide.Unknown,
                 IIsPatternOperation isPattern => SideOfPattern(isPattern.Pattern),
                 IPropertyReferenceOperation property => SideOfProperty(property.Property),
                 IInvocationOperation invocation => SideOfInvocation(invocation),
@@ -145,11 +145,23 @@ namespace UnnecessaryGuardGuard.Guards
         private static FailSide SideOfPattern(IPatternOperation pattern) => pattern switch
         {
             IConstantPatternOperation constant when IsNullConstant(constant.Value) => FailSide.WhenTrue,
-            INegatedPatternOperation negated => Flip(SideOfPattern(negated.Pattern)),
-            IDeclarationPatternOperation declaration => declaration.MatchesNull ? FailSide.Unknown : FailSide.WhenFalse,
-            ITypePatternOperation or IRecursivePatternOperation => FailSide.WhenFalse,
+            INegatedPatternOperation negated => IsBareTypeTest(negated.Pattern) ? FailSide.WhenTrue : Flip(SideOfPattern(negated.Pattern)),
+            IDeclarationPatternOperation declaration => declaration.MatchesNull || declaration.DeclaredSymbol is null ? FailSide.Unknown : FailSide.WhenFalse,
+            IRecursivePatternOperation recursive => IsBareTypeTest(recursive) ? FailSide.Unknown : FailSide.WhenFalse,
+            ITypePatternOperation => FailSide.Unknown,
             IBinaryPatternOperation binary => SideOfBinaryPattern(binary),
             IPatternOperation => FailSide.Unknown,
+        };
+
+        // A type test that binds nothing (x is T, x is A or B, x is T { }) may test for a wanted kind or an unwanted one.
+        private static bool IsBareTypeTest(IPatternOperation pattern) => pattern switch
+        {
+            ITypePatternOperation => true,
+            IDeclarationPatternOperation declaration => !declaration.MatchesNull && declaration.DeclaredSymbol is null,
+            IRecursivePatternOperation recursive => recursive.DeclaredSymbol is null && recursive.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.RecursivePatternSyntax { Type: not null },
+            IBinaryPatternOperation binary => IsBareTypeTest(binary.LeftPattern) && IsBareTypeTest(binary.RightPattern),
+            INegatedPatternOperation negated => IsBareTypeTest(negated.Pattern),
+            IPatternOperation => false,
         };
 
         private static FailSide SideOfBinaryPattern(IBinaryPatternOperation binary)

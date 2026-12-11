@@ -31,6 +31,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("a.AsSpan().IsEmpty")]
         [InlineData("string.IsNullOrEmpty(s)")]
         [InlineData("string.IsNullOrWhiteSpace(s)")]
+        [InlineData("{|UGG4002:o is string|}")]
         [InlineData("{|UGG4002:o is not string|}")]
         [InlineData("({|UGG4002:o as string|}) == null")]
         [InlineData("!int.TryParse(s, out _)")]
@@ -47,7 +48,6 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("double.IsFinite(d)")]
         [InlineData("double.IsNormal(d)")]
         [InlineData("Enum.IsDefined(typeof(DayOfWeek), i)")]
-        [InlineData("{|UGG4002:o is string|}")]
         [InlineData("{|UGG4002:o is string text|}")]
         public Task PassingSideValidityTestMakesTheIfAGuardAsync(string condition) => VerifyAsync(
             "public void M(" + Parameters + ")\n{\n    {|UGG3101:if (" + condition + ")|} return;\n    throw new InvalidOperationException();\n}");

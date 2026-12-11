@@ -258,6 +258,21 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             }
             """);
 
+        // A type test that binds nothing may test for a wanted kind or an unwanted one: its failing side is unknown.
+        [Fact]
+        public Task ABareTypeTestThatReturnsNullStaysARejectAsync() => VerifyAsync("""
+            public object? M(object? parent)
+            {
+                {|UGG3102:if ({|UGG4002:parent is Row or string|})|}
+                {
+                    return null;
+                }
+
+                Use();
+                return parent;
+            }
+            """);
+
         [Fact]
         public Task APassingHitReturnThenNullIsARejectOnTheIfAsync() => VerifyAsync("""
             public string? M(Dictionary<string, string> d, string k)
