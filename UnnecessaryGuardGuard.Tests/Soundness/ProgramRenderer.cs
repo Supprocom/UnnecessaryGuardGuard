@@ -22,6 +22,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 [AttributeUsage(AttributeTargets.All)] public sealed class NotEmptyAttribute : Attribute { }
 
                 [AttributeUsage(AttributeTargets.All)] public sealed class FiniteAttribute : Attribute { }
+
+                [AttributeUsage(AttributeTargets.All)] public sealed class PropagatesNonFiniteAttribute : Attribute { }
             }
 
             public static class Generated

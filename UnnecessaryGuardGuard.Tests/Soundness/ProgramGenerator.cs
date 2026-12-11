@@ -10,9 +10,9 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
     /// </summary>
     internal sealed class ProgramGenerator
     {
-        private static readonly string[] UnaryFunctions = { "Abs", "Sqrt", "Log", "Exp" };
+        private static readonly string[] UnaryFunctions = { "Abs", "Sqrt", "Log", "Exp", "Floor", "Round", "Sin", "Cos", "Atan", "Tanh", "Cbrt", "Asinh" };
         private static readonly string[] BinaryFunctions = { "Pow", "Min", "Max" };
-        private static readonly string[] Operators = { "+", "-", "*", "/" };
+        private static readonly string[] Operators = { "+", "-", "*", "/", "%" };
         private static readonly string[] Constants = { "0", "1", "2", "0.5", "-1", "10", "100" };
         private static readonly string[] Comparisons = { "<", ">", "<=", ">=", "==" };
         private static readonly int[] Opcodes = { 2, 26, 47, 9 };
