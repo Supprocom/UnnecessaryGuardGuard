@@ -77,6 +77,83 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.True(ids.Length == 0, ids);
         }
 
+        private const string ScopeWalkMembers = """
+                public sealed class Statement { public object? Parent { get; init; } }
+
+                public sealed class Block { public System.Collections.Immutable.ImmutableArray<object> Operations { get; init; } }
+
+                public sealed class Scope
+                {
+                    public Scope(object site)
+                    {
+                        Statement = StatementOf(site);
+                        List = Statement?.Parent as Block;
+                        Index = List is null || Statement is null ? -1 : List.Operations.IndexOf(Statement);
+                    }
+
+                    public Statement? Statement { get; }
+
+                    public Block? List { get; }
+
+                    public int Index { get; }
+
+                    private static Statement? StatementOf(object site) =>
+                        site switch
+                        {
+                            Statement statement => statement,
+                            _ => site as Statement,
+                        };
+                }
+
+                private sealed class Source { public Source(object statement) => Statement = statement; public object Statement { get; } }
+
+                private sealed class Key { }
+
+                private static object? Defined(object statement, string local) => statement.ToString() == local ? statement : null;
+
+                private static Source? FindSource(Scope scope, string local)
+                {
+                    Block? list = scope.List;
+                    if (list is null)
+                    {
+                        return null;
+                    }
+
+                    for (int index = scope.Index - 1; index >= 0; index--)
+                    {
+                        object statement = list.Operations[index];
+                        object? value = Defined(statement, local);
+                        return value is null ? null : new Source(statement);
+                    }
+
+                    return null;
+                }
+
+                private static Key? KeyOf(string local) => local.Length > 3 ? new Key() : null;
+
+                public object? M(Scope scope, string local)
+                {
+                    Source? source = FindSource(scope, local);
+                    Key? key = KeyOf(local);
+                    if (source is null || key is null)
+                    {
+                        return null;
+                    }
+
+                    return source;
+                }
+                """;
+
+        [Fact]
+        public async Task TheSourceAndKeyOfAScopeWalkAreUnrelatedAsync()
+        {
+            // ArmAnalysis.CheckLocal and GuardScope as they stood on 6 Dec: a scope whose properties are set in the
+            // constructor from calls, a walk back from the scope's index that finds a source or none, and a key.
+            string ids = await ClassOneIdsAsync(ScopeWalkMembers).ConfigureAwait(true);
+
+            Assert.True(ids.Length == 0, ids);
+        }
+
         private static async Task<string> ClassOneIdsAsync(string members)
         {
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(members)).ConfigureAwait(true);
