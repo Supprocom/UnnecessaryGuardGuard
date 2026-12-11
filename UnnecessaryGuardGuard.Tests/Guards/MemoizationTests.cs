@@ -96,10 +96,10 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             """);
 
         [Fact]
-        public Task StoreUnderADifferentKeyIsStillAGuardAsync() => VerifyWithFieldsAsync("""
+        public Task StoreUnderADifferentKeyIsNoGuardAsync() => VerifyWithFieldsAsync("""
             public string M(int key)
             {
-                {|UGG3103:if (_cache.TryGetValue(key, out var value))|} return value;
+                if (_cache.TryGetValue(key, out var value)) return value;
                 value = Compute(key);
                 _cache[key + 1] = value;
                 return value;
@@ -107,10 +107,10 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             """);
 
         [Fact]
-        public Task StoreIntoADifferentCollectionIsStillAGuardAsync() => VerifyWithFieldsAsync("""
+        public Task StoreIntoADifferentCollectionIsNoGuardAsync() => VerifyWithFieldsAsync("""
             public string M(int key)
             {
-                {|UGG3103:if (_cache.TryGetValue(key, out var value))|} return value;
+                if (_cache.TryGetValue(key, out var value)) return value;
                 value = Compute(key);
                 _other[key] = value;
                 return value;
@@ -118,10 +118,10 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             """);
 
         [Fact]
-        public Task HitThatDoesNotUseTheValueIsStillAGuardAsync() => VerifyWithFieldsAsync("""
+        public Task HitThatDoesNotUseTheValueIsNoGuardAsync() => VerifyWithFieldsAsync("""
             public string M(int key)
             {
-                {|UGG3103:if (_cache.TryGetValue(key, out _))|} return "hit";
+                if (_cache.TryGetValue(key, out _)) return "hit";
                 _cache[key] = Compute(key);
                 return "miss";
             }
