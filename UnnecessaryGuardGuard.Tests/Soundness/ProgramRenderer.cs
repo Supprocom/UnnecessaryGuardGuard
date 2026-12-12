@@ -78,7 +78,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         public static int SingleProgramStartLine { get; } = CountLinesBefore(Prelude);
 
         /// <summary>A class of several programs; <paramref name="spans"/> receives where each guard part stands.</summary>
-        public static string RenderBatch(IReadOnlyList<ProgramSpec> programs, List<PartSpan> spans, List<ProgramSpan>? programSpans = null)
+        public static string RenderBatch(IReadOnlyList<ProgramSpec> programs, List<PartSpan> spans, List<ProgramSpan>? programSpans = null, IReadOnlyDictionary<ProgramSpec, HashSet<(int Guard, int Part)>>? removed = null)
         {
             var text = new StringBuilder(Prelude);
             int currentLine = SingleProgramStartLine;
@@ -86,7 +86,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             {
                 int start = text.Length;
                 int startLine = currentLine;
-                Render(text, program, edit: null, spans);
+                Render(text, program, edit: null, spans, removed is not null && removed.TryGetValue(program, out HashSet<(int Guard, int Part)>? parts) ? parts : null);
                 int length = text.Length - start;
                 if (programSpans is not null)
                 {
@@ -107,10 +107,10 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         }
 
         /// <summary>A class with one program, optionally with one Class 1 guard edited.</summary>
-        public static string RenderSingle(ProgramSpec program, ProgramEdit? edit)
+        public static string RenderSingle(ProgramSpec program, ProgramEdit? edit, HashSet<(int Guard, int Part)>? removed = null)
         {
             var text = new StringBuilder(Prelude);
-            Render(text, program, edit, spans: null);
+            Render(text, program, edit, spans: null, removed);
             text.Append("}\n");
             return text.ToString();
         }
@@ -129,10 +129,10 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             return line;
         }
 
-        private static void Render(StringBuilder text, ProgramSpec program, ProgramEdit? edit, List<PartSpan>? spans)
+        private static void Render(StringBuilder text, ProgramSpec program, ProgramEdit? edit, List<PartSpan>? spans, HashSet<(int Guard, int Part)>? removed)
         {
             string type = program.ElementType;
-            var state = new RenderState(program, edit, spans);
+            var state = new RenderState(program, edit, spans) { Removed = removed };
             text.Append(program.Members);
             foreach (HelperSpec helper in program.Helpers)
             {
@@ -248,7 +248,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         private static void RenderCallGuard(StringBuilder text, CallGuardItem guard, string indent, RenderState state)
         {
             text.Append(indent);
-            if (state.Edit is { } edit && edit.GuardIndex == state.GuardIndex && edit.RemovedParts.Contains(0))
+            if (state.Removed?.Contains((state.GuardIndex, 0)) == true || (state.Edit is { } edit && edit.GuardIndex == state.GuardIndex && edit.RemovedParts.Contains(0)))
             {
                 text.Append(";\n");
                 return;
@@ -261,13 +261,18 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         private static void RenderGuard(StringBuilder text, GuardItem guard, string indent, RenderState state)
         {
             ProgramEdit? edit = state.Edit;
+            var baseKept = Enumerable.Range(0, guard.Parts.Count).Where(index => state.Removed?.Contains((state.GuardIndex, index)) != true).ToList();
             if (edit is null || edit.GuardIndex != state.GuardIndex)
             {
-                RenderCondition(text, guard, indent, state, kept: null);
+                if (baseKept.Count > 0)
+                {
+                    RenderCondition(text, guard, indent, state, baseKept);
+                }
+
                 return;
             }
 
-            var kept = Enumerable.Range(0, guard.Parts.Count).Where(index => !edit.RemovedParts.Contains(index)).ToList();
+            var kept = baseKept.Where(index => !edit.RemovedParts.Contains(index)).ToList();
             if (edit.OnlyWhen is null)
             {
                 if (kept.Count > 0)
@@ -278,7 +283,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 return;
             }
 
-            string all = string.Join(" || ", guard.Parts);
+            string all = string.Join(" || ", baseKept.Select(index => guard.Parts[index]));
             string rest = string.Join(" || ", kept.Select(index => guard.Parts[index]));
             string condition = kept.Count == 0
                 ? "!(" + edit.OnlyWhen + ") && (" + all + ")"
@@ -286,10 +291,10 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             text.Append(indent).Append("if (").Append(condition).Append(") ").Append(guard.Action).Append('\n');
         }
 
-        private static void RenderCondition(StringBuilder text, GuardItem guard, string indent, RenderState state, List<int>? kept)
+        private static void RenderCondition(StringBuilder text, GuardItem guard, string indent, RenderState state, List<int> kept)
         {
             text.Append(indent).Append("if (");
-            IEnumerable<int> indexes = kept ?? Enumerable.Range(0, guard.Parts.Count).ToList();
+            IEnumerable<int> indexes = kept;
             bool first = true;
             foreach (int index in indexes)
             {
@@ -320,6 +325,9 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             public ProgramEdit? Edit { get; }
 
             public List<PartSpan>? Spans { get; }
+
+            /// <summary>Parts (guard index, part index) taken out of the program before this edit: they passed their check in an earlier round.</summary>
+            public HashSet<(int Guard, int Part)>? Removed { get; init; }
 
             public int GuardIndex { get; set; }
 
