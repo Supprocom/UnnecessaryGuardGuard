@@ -95,6 +95,56 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Equal(reported, string.Join(",", diagnostics.Select(d => d.Id)));
         }
 
+        private const string Chain =
+            "public sealed class V { public V(string detail) { Detail = detail; } public string Detail { get; } }\n"
+            + "private static V B1(string t) => B2(t);\n"
+            + "private static V B2(string t) => B3(t);\n"
+            + "private static V B3(string t) => B4(t);\n"
+            + "private static V B4(string t) => B5(t);\n"
+            + "private static V B5(string t) => new V(t);\n";
+
+        [Fact]
+        public Task ABoolSentinelCarriesNoReasonAsync() =>
+            AssertRuleAsync(NameSource + "private bool Ok(string k) => k switch { \"a\" => Name().Length > 0, _ => false };", Silent, "traceless:constant");
+
+        [Fact]
+        public Task AReasonForwardedThroughFiveCallsIsFollowedToItsReaderAsync() =>
+            AssertRuleAsync(Chain + "public V A(string k) => k switch { \"a\" => new V(\"fine\"), _ => B1(\"unknown\") };", string.Empty, "trace:result-reason");
+
+        [Fact]
+        public Task ACycleOfForwardingCallsEndsAndStoresNothingAsync() =>
+            AssertRuleAsync(
+                "public sealed class V { public V(string detail) { Detail = detail; } public string Detail { get; } }\n"
+                + "private static V Ping(string t) => Pong(t);\n"
+                + "private static V Pong(string t) => Ping(t);\n"
+                + "public V A(string k) => k switch { \"a\" => new V(\"fine\"), _ => Ping(\"unknown\") };",
+                Silent,
+                "traceless:computed-in-arm");
+
+        [Fact]
+        public Task AParameterUsedOnlyForItsLengthStoresNoReasonAsync() =>
+            AssertRuleAsync(
+                "public sealed class Lens { public Lens(int length) { Length = length; } public int Length { get; } }\n"
+                + "public static Lens Make(string text) => new Lens(text.Length);\n"
+                + "public Lens A(string k) => k switch { \"a\" => new Lens(1), _ => Make(\"unknown\") };",
+                Silent,
+                "traceless:computed-in-arm");
+
+        [Fact]
+        public Task ATupleHandedToAnotherCallIsNotFollowedAsync() =>
+            AssertRuleAsync(Map + "private static void Take((int, string) t) { }\npublic void A(string k) { Take(Map(k)); }", Silent, "traceless:computed-in-arm");
+
+        [Fact]
+        public Task ADiscardedTupleElementIsNotReadAsync() =>
+            AssertRuleAsync(Map + "public int A(string k) { var (code, _) = Map(k); return code; }", Silent, "traceless:computed-in-arm");
+
+        [Fact]
+        public Task AReasonRecordedOnALocalStaysReportedAsync() =>
+            AssertRuleAsync(
+                Types + "public Step A(string k) { var steps = new Steps(); return k switch { \"a\" => new Step(), _ => steps.Add(\"n\", null, \"inconclusive\", \"unknown\") }; }",
+                Silent,
+                "traceless:computed-in-arm");
+
         [Fact]
         public Task AnErrorTupleThatTheCallerReadsIsTracedAsync() =>
             AssertRuleAsync(Map + "public string A(string k) { var (status, error) = Map(k); return status + error; }", string.Empty, "trace:result-reason");

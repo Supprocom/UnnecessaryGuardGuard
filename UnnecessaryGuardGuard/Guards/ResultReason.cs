@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -19,8 +20,6 @@ namespace UnnecessaryGuardGuard.Guards
     /// </summary>
     internal static class ResultReason
     {
-        private const int StoreDepth = 3;
-
         private static readonly HashSet<string> ReasonWords = new(StringComparer.OrdinalIgnoreCase)
         {
             "reason", "error", "message", "failure", "why", "detail", "details", "problem",
@@ -70,6 +69,13 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var statement = WritingStatement(raw);
             var value = ValidityTests.StripConversions(raw) ?? raw;
+
+            // UGG override: UGG3103
+            // Guard: answers "no reason carried" for any other value shape.
+            // From: the replacement values of a guard site.
+            // Not fixed there: every value shape not listed is a value without a reason.
+            // Proof: ResultReasonTests.ABoolSentinelCarriesNoReasonAsync
+            // Trace: none: the default keeps the site reported (the safe side).
             return value switch
             {
                 ITupleOperation tuple => TupleReasonRead(compilation, raw, tuple),
@@ -92,16 +98,12 @@ namespace UnnecessaryGuardGuard.Guards
                 argument.ArgumentKind == ArgumentKind.Explicit
                 && argument.Parameter is { } parameter
                 && (HasReasonName(parameter.Name) || HasReasonName((argument.Syntax as ArgumentSyntax)?.NameColon?.Name.Identifier.ValueText) || IsText(argument.Value))
-                && StoredMembers(compilation, parameter.OriginalDefinition, StoreDepth).Any(member => SymbolReads.IsObserved(compilation, member, statement)));
+                && StoredMembers(compilation, parameter.OriginalDefinition, new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default) { parameter.OriginalDefinition }).Any(member => SymbolReads.IsObserved(compilation, member, statement)));
 
-        // The fields and properties a parameter ends up in: assigned, initialized, or passed on to a parameter that is.
-        private static IEnumerable<ISymbol> StoredMembers(Compilation compilation, IParameterSymbol parameter, int depth)
+        // The fields and properties a parameter ends up in: assigned, initialized, or passed on to a parameter that is. The
+        // visited parameters stop a cycle of calls; they are no limit on how far a reason is followed.
+        private static IEnumerable<ISymbol> StoredMembers(Compilation compilation, IParameterSymbol parameter, HashSet<IParameterSymbol> visited)
         {
-            if (depth <= 0)
-            {
-                return Enumerable.Empty<ISymbol>();
-            }
-
             var positional = parameter.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.Constructor, ContainingType.IsRecord: true } constructor
                 && parameter.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax().Parent?.Parent is RecordDeclarationSyntax)
                     ? constructor.ContainingType.GetMembers(parameter.Name).OfType<IPropertySymbol>().Cast<ISymbol>()
@@ -110,7 +112,7 @@ namespace UnnecessaryGuardGuard.Guards
                 .SelectMany(root => root.DescendantsAndSelf())
                 .OfType<IParameterReferenceOperation>()
                 .Where(use => SymbolEqualityComparer.Default.Equals(use.Parameter.OriginalDefinition, parameter));
-            return positional.Concat(uses.SelectMany(use => StoresOf(compilation, use, depth)));
+            return positional.Concat(uses.SelectMany(use => StoresOf(compilation, use, visited)));
         }
 
         private static IEnumerable<IOperation> ScanRoots(Compilation compilation, IParameterSymbol parameter) =>
@@ -124,7 +126,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return initializers.Append(syntax).Select(node => model.GetOperation(node)).OfType<IOperation>();
             });
 
-        private static IEnumerable<ISymbol> StoresOf(Compilation compilation, IOperation use, int depth)
+        private static IEnumerable<ISymbol> StoresOf(Compilation compilation, IOperation use, HashSet<IParameterSymbol> visited)
         {
             var current = use;
             while (current.Parent is IConversionOperation conversion)
@@ -132,12 +134,19 @@ namespace UnnecessaryGuardGuard.Guards
                 current = conversion;
             }
 
+
+            // UGG override: UGG3103
+            // Guard: answers "not stored" for a use of the parameter that is not an assignment, an initializer or a pass-on argument.
+            // From: the uses of a parameter in its method.
+            // Not fixed there: any other use (a read of a property, a concatenation) stores nothing.
+            // Proof: ResultReasonTests.AParameterUsedOnlyForItsLengthStoresNoReasonAsync
+            // Trace: none: the default keeps the site reported (the safe side).
             return current.Parent switch
             {
                 ISimpleAssignmentOperation { Target: IMemberReferenceOperation { Member: IFieldSymbol or IPropertySymbol } target } assignment when assignment.Value == current => new[] { target.Member },
                 IFieldInitializerOperation field => field.InitializedFields.Cast<ISymbol>(),
                 IPropertyInitializerOperation property => property.InitializedProperties.Cast<ISymbol>(),
-                IArgumentOperation { Parameter: { } passed } => StoredMembers(compilation, passed.OriginalDefinition, depth - 1),
+                IArgumentOperation { Parameter: { } passed } when visited.Add(passed.OriginalDefinition) => StoredMembers(compilation, passed.OriginalDefinition, visited),
                 _ => Enumerable.Empty<ISymbol>(),
             };
         }
@@ -213,10 +222,17 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var consumed = Consumed(call);
             var model = compilation.GetSemanticModel(consumed.SyntaxTree);
+
+            // UGG override: UGG3103
+            // Guard: reads no element of a call that is used in any way other than deconstructed, read through a member or kept in a local.
+            // From: the calls of a tuple-returning method.
+            // Not fixed there: passing the tuple on (an argument, a return) leaves no element this rule can follow to a reader.
+            // Proof: ResultReasonTests.ATupleHandedToAnotherCallIsNotFollowedAsync
+            // Trace: none: the default keeps the site reported (the safe side).
             switch (consumed.Parent)
             {
-                case AssignmentExpressionSyntax assignment when assignment.Right == consumed:
-                    return DeconstructedRead(compilation, model, assignment, index);
+                case AssignmentExpressionSyntax assignment when assignment.Right == consumed && model.GetOperation(assignment) is IDeconstructionAssignmentOperation deconstruction:
+                    return DeconstructedRead(compilation, deconstruction, index);
                 case MemberAccessExpressionSyntax access when access.Expression == consumed:
                     return IsTupleElement(model, access.Name, index) ? new[] { new ElementRead(access.Name.Identifier.ValueText, true) } : Array.Empty<ElementRead>();
                 case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator } when model.GetDeclaredSymbol(declarator) is ILocalSymbol local:
@@ -237,34 +253,43 @@ namespace UnnecessaryGuardGuard.Guards
             && (SymbolEqualityComparer.Default.Equals(owner.TupleElements[index], field) || SymbolEqualityComparer.Default.Equals(owner.TupleElements[index], field.CorrespondingTupleField));
 
         // The target of element index in (a, b) = call or var (a, b) = call, read afterwards unless it is a discard.
-        private static ElementRead[] DeconstructedRead(Compilation compilation, SemanticModel model, AssignmentExpressionSyntax assignment, int index)
+        private static ElementRead[] DeconstructedRead(Compilation compilation, IDeconstructionAssignmentOperation deconstruction, int index)
         {
-            var targets = TargetsOf(assignment.Left);
-            if (index >= targets.Count || targets[index] is not { } target)
+            var targets = TargetsOf(deconstruction.Target);
+            var symbol = SymbolOfTarget(targets[index]);
+
+            // UGG override: UGG3103
+            // Guard: a discarded element, or a target that is no variable, has nothing that can be read.
+            // From: the targets of a deconstruction.
+            // Not fixed there: a discard has no variable to read.
+            // Proof: ResultReasonTests.ADiscardedTupleElementIsNotReadAsync
+            // Trace: none: the exit keeps the site reported (the safe side).
+            if (symbol is null)
             {
                 return Array.Empty<ElementRead>();
             }
 
-            var symbol = target is SingleVariableDesignationSyntax designation ? model.GetDeclaredSymbol(designation) : model.GetSymbolInfo(target).Symbol;
-            var statement = assignment.FirstAncestorOrSelf<StatementSyntax>() ?? (SyntaxNode)assignment;
-            return symbol is ILocalSymbol or IFieldSymbol or IPropertySymbol && SymbolReads.IsObserved(compilation, symbol, statement)
+            var statement = WritingStatement(deconstruction);
+            return SymbolReads.IsObserved(compilation, symbol, statement)
                 ? new[] { new ElementRead(symbol.Name, true) }
                 : Array.Empty<ElementRead>();
         }
 
-        private static List<SyntaxNode?> TargetsOf(ExpressionSyntax left) => left switch
+        // The targets of a deconstruction, in tuple order: var (a, b) is a declaration of a tuple, (a, b) is a tuple.
+        private static ImmutableArray<IOperation> TargetsOf(IOperation target) => target switch
         {
-            DeclarationExpressionSyntax { Designation: ParenthesizedVariableDesignationSyntax parenthesized } =>
-                parenthesized.Variables.Select(variable => variable is DiscardDesignationSyntax ? null : (SyntaxNode?)variable).ToList(),
-            TupleExpressionSyntax tuple => tuple.Arguments.Select(argument => argument.Expression switch
-            {
-                DeclarationExpressionSyntax { Designation: SingleVariableDesignationSyntax single } => single,
-                DeclarationExpressionSyntax => null,
-                IdentifierNameSyntax { Identifier.ValueText: "_" } => null,
-                var other => (SyntaxNode?)other,
-            }).ToList(),
-            _ => new List<SyntaxNode?>(),
+            IDeclarationExpressionOperation { Expression: ITupleOperation declared } => declared.Elements,
+            ITupleOperation tuple => tuple.Elements,
+            _ => throw new UnreachableException("A deconstruction target is a declaration or a tuple."),
         };
+
+        private static ISymbol? SymbolOfTarget(IOperation element)
+        {
+            var inner = element is IDeclarationExpressionOperation declaration ? declaration.Expression : element;
+            return inner is ILocalReferenceOperation local ? local.Local
+                : inner is IMemberReferenceOperation { Member: IFieldSymbol or IPropertySymbol } member ? member.Member
+                : null;
+        }
 
         // R2: a recording call, or a call holding one as an argument, given reason text, on a receiver that is not a local.
         private static bool IsRecording(Compilation compilation, IOperation raw)
@@ -286,6 +311,13 @@ namespace UnnecessaryGuardGuard.Guards
         private static List<ISymbol>? ReceiverSymbols(IOperation? receiver)
         {
             var stripped = ValidityTests.StripConversions(receiver);
+
+            // UGG override: UGG3103
+            // Guard: a receiver that is a local, a call result or anything but a field, property or parameter path has no symbol to observe.
+            // From: the receiver of a recording call.
+            // Not fixed there: a local created in the method is not read by anyone outside it.
+            // Proof: ResultReasonTests.AReasonRecordedOnALocalStaysReportedAsync
+            // Trace: none: the default keeps the site reported (the safe side).
             return stripped switch
             {
                 IParameterReferenceOperation parameter => new List<ISymbol> { parameter.Parameter },
