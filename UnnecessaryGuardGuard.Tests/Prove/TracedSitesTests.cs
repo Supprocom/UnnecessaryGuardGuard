@@ -37,6 +37,10 @@ namespace UnnecessaryGuardGuard.Tests.Prove
             Assert.Empty(Find("public int M(object? o) { if (o == null) { return 0; } return 1; }"));
 
         [Fact]
+        public void AComputedValueInAnIfIsListedAsTracedByItsOwnMeaning() =>
+            Assert.Single(Find("public int M(object? o, int a) { if (o == null) { return a + 1; } return 1; }"));
+
+        [Fact]
         public void AnAssertionIsNotListed() =>
             Assert.Empty(Find("public int M(int x) { switch (x) { case 1: return 1; default: throw new System.Diagnostics.UnreachableException(); } }"));
 

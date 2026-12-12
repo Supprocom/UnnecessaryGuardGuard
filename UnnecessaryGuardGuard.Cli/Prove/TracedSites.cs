@@ -13,20 +13,20 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 {
     /// <summary>
     /// Which branches the deletion test (spec 10.3) switches off. <see cref="IsTraced(GuardSite)"/> is the one place that decides, from a
-    /// site's kind and its trace column; assertions and traceless sites are never tested.
+    /// analyzer's own trace rule (a site is tested when its rule is <c>trace:&lt;trace&gt;</c> or <c>own-meaning:&lt;reason&gt;</c>: the owner's
+    /// bar is every undefended branch); assertions, dispatch arms and traceless sites (covered by their override's Proof) are never tested.
     /// </summary>
     internal static class TracedSites
     {
-        private static readonly string[] Traces = { "throws", "returns-failure", "logs", "counts", "reason" };
-
-        /// <summary>True for a branch of any kind (refuse, reject, replace, clamp, skip, swallow) whose trace column names a trace.</summary>
+        /// <summary>True for a branch of any kind whose rule is <c>trace:&lt;trace&gt;</c> or <c>own-meaning:&lt;reason&gt;</c>.</summary>
         public static bool IsTraced(GuardSite site) =>
             IsTracedColumn(site.Columns);
 
         /// <summary>True for a drop whose trace column names a trace.</summary>
         public static bool IsTraced(DropSite drop) => IsTracedColumn(drop.Columns);
 
-        private static bool IsTracedColumn(SiteColumns columns) => Traces.Contains(columns.Trace, StringComparer.Ordinal);
+        private static bool IsTracedColumn(SiteColumns columns) => columns.Rule.StartsWith(TraceRule.TracedPrefix, StringComparison.Ordinal)
+            || columns.Rule.StartsWith(TraceRule.OwnMeaningPrefix, StringComparison.Ordinal);
 
         /// <summary>The traced branches of one production project, in source order.</summary>
         public static ImmutableArray<TracedSite> Find(LoadedProject project, string solutionDirectory)
