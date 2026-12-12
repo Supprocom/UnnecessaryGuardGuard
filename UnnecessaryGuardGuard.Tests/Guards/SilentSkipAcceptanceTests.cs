@@ -155,6 +155,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             + "private bool _disconnected;\n"
             + "private static string Key(int e) => e.ToString(System.Globalization.CultureInfo.InvariantCulture);\n"
             + "private static int Build() => 1;\n"
+            + "private static int DrawMove() => 1;\n"
             + "private static (System.Collections.Generic.List<int>, int) Find(int[] x) => (new System.Collections.Generic.List<int>(x), 0);\n"
             + "private static void Take(int[] x) { }\n"
             + "private static void Send(int[] x) { }\n"
@@ -175,6 +176,11 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("private void M(int[] items) { foreach (var e in items) { _sum += e; if (_stop) continue; } }", "no site")]
         [InlineData("private void M(int[] items) { _sum += items[0]; if (_stop) return; }", "no site")]
         // R3: the iterations not run read what the loop iterates over.
+        // The loop of ResearchGuidanceFormulaSearch.Variation.cs:240 reduced: only the for-loop condition (budget, a parameter) reads an input.
+        [InlineData("private void M(int budget) { var opened = 0; for (var attempt = 0; opened < budget && attempt < budget * 8; attempt++) { var move = DrawMove(); if (move < 0) break; opened++; } }", "traceless:input-skip")]
+        // With the budget a field the loop condition still reads `attempt`, the loop's own variable, which counts as an input; without a loop variable nothing in the region reads one.
+        [InlineData("private void M() { var opened = 0; for (var attempt = 0; opened < _n && attempt < _n * 8; attempt++) { var move = DrawMove(); if (move < 0) break; opened++; } }", "traceless:input-skip")]
+        [InlineData("private void M() { var opened = 0; for (; opened < _n;) { var move = DrawMove(); if (move < 0) break; opened++; } }", "own-meaning:not-an-input")]
         [InlineData("private void M(int[] items) { foreach (var e in items) { if (_stop) return; _n++; } }", "traceless:input-skip")]
         [InlineData("private void M() { foreach (var e in _pending) { if (_stop) return; _n++; } }", "own-meaning:not-an-input")]
         [InlineData("private void M(int[] items) { if (_ready) { _counted++; return; } Send(items); }", "trace:counts")]
