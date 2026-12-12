@@ -140,22 +140,88 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("V8", "if (_ready) return; foreach (var e in items) { _sum += e; }")]
         public async Task SiteDiscoveryVariantsAsync(string name, string body)
         {
-            var members = "private int _sum;\nprivate bool _ready;\nprivate string? _first;\n"
-                + "private static string Key(int e) => e.ToString(System.Globalization.CultureInfo.InvariantCulture);\n"
-                + "private void M(int[] items)\n{\n" + body + "\n}\n";
+            var rows = await SiteRowsAsync(Fields + "private void M(int[] items)\n{\n" + body + "\n}\n", name + ": " + body).ConfigureAwait(true);
+            var row = Assert.Single(rows);
+            Assert.Equal(SkipId, row.Id);
+            Assert.Equal("skip", row.Kind);
+            Assert.Equal("traceless:input-skip", row.Rule);
+            Assert.StartsWith("reported as", row.Status, StringComparison.Ordinal);
+        }
+
+        private const string Fields =
+            "private int _sum;\nprivate int _n;\nprivate bool _ready;\nprivate bool _stop;\nprivate string? _first;\nprivate int _cache;\nprivate int _counted;\n"
+            + "public int Counted => _counted;\n"
+            + "private readonly System.Collections.Generic.List<int> _pending = new System.Collections.Generic.List<int>();\n"
+            + "private bool _disconnected;\n"
+            + "private static string Key(int e) => e.ToString(System.Globalization.CultureInfo.InvariantCulture);\n"
+            + "private static int Build() => 1;\n"
+            + "private static (System.Collections.Generic.List<int>, int) Find(int[] x) => (new System.Collections.Generic.List<int>(x), 0);\n"
+            + "private static void Take(int[] x) { }\n"
+            + "private static void Send(int[] x) { }\n"
+            + "private const string Mode = \"a\";\n";
+
+        // Pairs for the bypassed-code rule: the same condition, flagged or not by what the skip bypasses.
+        [Theory]
+        [InlineData("private void M(int[] items) { if (_ready) return; foreach (var e in items) _sum += e; }", "traceless:input-skip")]
+        [InlineData("private void M() { if (_ready) return; _ready = true; _cache = Build(); }", "own-meaning:not-an-input")]
+        [InlineData("private void M(int[] items) { foreach (var e in items) { if (_stop) continue; _sum += e; } }", "traceless:input-skip")]
+        [InlineData("private void M(int[] items) { foreach (var e in items) { _sum += e; if (_stop) continue; _n++; } }", "own-meaning:not-an-input")]
+        [InlineData("private void M(int[] items) { var (g, _) = Find(items); if (g.Count == 0) return; Take(items); }", "traceless:input-skip")]
+        [InlineData("private void M(int[] items) { var (g, _) = Find(items); if (g.Count == 0) return; _n++; }", "own-meaning:not-an-input")]
+        [InlineData("private void M(int[] items) { if (_ready) { _counted++; return; } Send(items); }", "trace:counts")]
+        // C1: a chain of writes deeper than the cap counts as an input and says so.
+        [InlineData("private void M(int[] items) { var a = items[0]; if (_ready) return; _sum += a; }", "traceless:input-skip")]
+        [InlineData("private void M(int[] items) { var a = items[0]; var b = a; var c = b; var d = c; var f = d; var g = f; if (_ready) return; _sum += g; }", "traceless:input-skip; cap reached")]
+        // C2: a local that carries a field's content, where the field is destroyed before the exit, is an input.
+        [InlineData("private void M() { var batch = _pending.ToArray(); _pending.Clear(); if (_disconnected) return; Send(batch); }", "traceless:input-skip")]
+        [InlineData("private void M() { var batch = _pending.ToArray(); if (_disconnected) return; _pending.Clear(); Send(batch); }", "own-meaning:not-an-input")]
+        public async Task BypassedCodeDecidesAsync(string member, string expected)
+        {
+            var rows = await SiteRowsAsync(Fields + member, member).ConfigureAwait(true);
+            var row = Assert.Single(rows);
+            Assert.Equal(SkipId, row.Id);
+            var actual = row.Status.StartsWith("reported as", StringComparison.Ordinal)
+                ? row.Rule + (row.Status.EndsWith("; cap reached", StringComparison.Ordinal) ? "; cap reached" : string.Empty)
+                : row.Rule;
+            Assert.Equal(expected, actual);
+        }
+
+        // The narrowing-only site of an exit-only branch never reaches Class 1 or Class 2.
+        [Theory]
+        [InlineData("private void M(int[] items) { foreach (var e in items) { var k = Key(e); if (_first is null) _first = k; else if (_first != k) return; _sum += e; } }")]
+        [InlineData("private void M(int[] items) { if (Mode != \"b\") return; Take(items); }")]
+        public async Task ExitOnlySkipSitesGetNoClassOneOrTwoDiagnosticAsync(string member)
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Fields + member)).ConfigureAwait(true);
+            TestContext.Current.TestOutputHelper?.WriteLine(string.Join("\n", diagnostics.Select(d => d.Id + " " + d.GetMessage(CultureInfo.InvariantCulture))));
+            Assert.Contains(diagnostics, d => string.Equals(d.Id, SkipId, StringComparison.Ordinal));
+            Assert.DoesNotContain(diagnostics, d => d.Id.StartsWith("UGG1", StringComparison.Ordinal) || d.Id.StartsWith("UGG2", StringComparison.Ordinal));
+        }
+
+        private sealed record Row(string Id, string Kind, string Rule, string Status);
+
+        private static async Task<System.Collections.Generic.List<Row>> SiteRowsAsync(string members, string title)
+        {
             var seen = new System.Collections.Concurrent.ConcurrentQueue<UnnecessaryGuardGuard.Analysis.NarrowingSite>();
-            await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(seen.Enqueue), Wrap(members)).ConfigureAwait(true);
+            await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(seen.Enqueue), Wrap(members)).ConfigureAwait(false);
+            var rows = new System.Collections.Generic.List<Row>();
             var report = new StringBuilder();
-            report.AppendLine(CultureInfo.InvariantCulture, $"variant {name}: {body}");
-            report.AppendLine(CultureInfo.InvariantCulture, $"  sites: {seen.Count}");
+            report.AppendLine(CultureInfo.InvariantCulture, $"{title}\n  sites: {seen.Count}");
             foreach (var site in seen.OrderBy(site => site.Diagnostic.Location.SourceSpan.Start))
             {
                 var d = site.Diagnostic;
                 var position = d.Location.GetLineSpan().StartLinePosition;
-                report.AppendLine(CultureInfo.InvariantCulture, $"    {d.Id} line {position.Line + 1}:{position.Character + 1} kind={d.Properties[UnnecessaryGuardGuard.Analysis.DiagnosticProperties.SiteKind]} code={d.Properties[UnnecessaryGuardGuard.Analysis.DiagnosticProperties.SiteCode]} trace={d.Properties[UnnecessaryGuardGuard.Analysis.DiagnosticProperties.SiteTrace]} rule={site.Rule ?? d.Properties[UnnecessaryGuardGuard.Analysis.DiagnosticProperties.SiteRule]} status={site.Status}");
+                var row = new Row(
+                    d.Id,
+                    d.Properties[UnnecessaryGuardGuard.Analysis.DiagnosticProperties.SiteKind] ?? string.Empty,
+                    site.Rule ?? d.Properties[UnnecessaryGuardGuard.Analysis.DiagnosticProperties.SiteRule] ?? string.Empty,
+                    site.Status);
+                rows.Add(row);
+                report.AppendLine(CultureInfo.InvariantCulture, $"    {d.Id} line {position.Line + 1}:{position.Character + 1} kind={row.Kind} code={d.Properties[UnnecessaryGuardGuard.Analysis.DiagnosticProperties.SiteCode]} trace={d.Properties[UnnecessaryGuardGuard.Analysis.DiagnosticProperties.SiteTrace]} rule={row.Rule} status={row.Status}");
             }
 
             TestContext.Current.TestOutputHelper?.WriteLine(report.ToString());
+            return rows;
         }
 
         // Every narrowing site the way ugg report --sites sees it: id, kind, rule and status.
