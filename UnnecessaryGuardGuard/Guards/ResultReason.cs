@@ -57,7 +57,24 @@ namespace UnnecessaryGuardGuard.Guards
                 IInterpolatedStringOperation => true,
                 IBinaryOperation { OperatorKind: BinaryOperatorKind.Add } sum => IsText(sum.LeftOperand) || IsText(sum.RightOperand),
                 IPropertyReferenceOperation { Property.Name: "Message", Instance: { } owner } => IsException(owner.Type),
-                _ => stripped.ConstantValue.Value is string { Length: > 0 },
+                _ => StringConstantOf(stripped) is { Length: > 0 },
+            };
+        }
+
+        // The constant of a string-typed operation as a typed value: the one place an untyped constant is read.
+        [GuardBoundary]
+        private static string? StringConstantOf(IOperation operation)
+        {
+            if (operation.Type?.SpecialType != SpecialType.System_String || !operation.ConstantValue.HasValue)
+            {
+                return null;
+            }
+
+            return operation.ConstantValue.Value switch
+            {
+                null => null,
+                string text => text,
+                _ => throw new UnreachableException("A constant of type string holds a string or null."),
             };
         }
 
