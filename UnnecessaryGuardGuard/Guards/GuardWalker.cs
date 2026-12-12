@@ -526,6 +526,16 @@ namespace UnnecessaryGuardGuard.Guards
                         if (exit != SkipExit.Continue)
                         {
                             region.Add(loop.Body);
+
+                            // The iterations not run read what the loop iterates over.
+                            if (loop is IForEachLoopOperation forEach)
+                            {
+                                region.Add(forEach.Collection);
+                            }
+                            else if (loop is IForLoopOperation { Condition: { } condition })
+                            {
+                                region.Add(condition);
+                            }
                         }
 
                         if (exit != SkipExit.Return)
