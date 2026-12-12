@@ -376,7 +376,15 @@ namespace UnnecessaryGuardGuard.Guards
 
             try
             {
-                return WritesOf(local).Any(write => ReadsInput(write.Value, depth + 1));
+                var writes = WritesOf(local);
+                if (writes.Count == 0)
+                {
+                    // No write to the local was found: where its value comes from cannot be told, so it counts as an input.
+                    _sourceUnknown = true;
+                    return true;
+                }
+
+                return writes.Any(write => ReadsInput(write.Value, depth + 1));
             }
             finally
             {
@@ -441,6 +449,8 @@ namespace UnnecessaryGuardGuard.Guards
 
                     break;
                 case IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol bound }:
+                case IRecursivePatternOperation { DeclaredSymbol: ILocalSymbol bound }:
+                case IListPatternOperation { DeclaredSymbol: ILocalSymbol bound }:
                     if (PatternSource(operation) is { } source)
                     {
                         AddWrite(bound, operation, source);
