@@ -125,31 +125,31 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             {
                 var settings = d.Deserialize<SearchSettings>("");
                 var options = new SearchOptions { MaximumOperations = settings.MaximumOperations };
-                {|UGG3101:Build(options.MaximumOperations)|};
-                {|UGG3101:Policy(options.MaximumOperations)|};
-                {|UGG3101:Kernel(options.MaximumOperations)|};
-                {|UGG3101:Guardrail(options.MaximumOperations)|};
+                Build(options.MaximumOperations);
+                Policy(options.MaximumOperations);
+                Kernel(options.MaximumOperations);
+                Guardrail(options.MaximumOperations);
                 var r = seq.Take(options.MaximumOperations);
             }
 
             private void Build(int maximum)
             {
-                {|UGG7005:{|UGG3101:if (maximum is < 1 or > 6)|}|} throw new InvalidOperationException();
+                {|UGG7005:if (maximum is < 1 or > 6)|} throw new InvalidOperationException();
             }
 
             private void Policy(int maximum)
             {
-                {|UGG7005:{|UGG3101:if (maximum is < 1 or > 6)|}|} throw new InvalidOperationException();
+                {|UGG7005:if (maximum is < 1 or > 6)|} throw new InvalidOperationException();
             }
 
             private void Kernel(int maximum)
             {
-                {|UGG7005:{|UGG3101:if (maximum > 8)|}|} throw new InvalidOperationException();
+                {|UGG7005:if (maximum > 8)|} throw new InvalidOperationException();
             }
 
             private void Guardrail(int maximum)
             {
-                {|UGG7005:{|UGG3101:if (maximum > 4)|}|} throw new InvalidOperationException();
+                {|UGG7005:if (maximum > 4)|} throw new InvalidOperationException();
             }
             """);
 
@@ -160,19 +160,19 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 var settings = d.Deserialize<SearchSettings>("");
                 var options = new SearchOptions { MaximumOperations = settings.MaximumOperations };
                 var other = new SearchOptions { MaximumOperations = 5 };
-                {|UGG3101:Build(options.MaximumOperations)|};
-                {|UGG3101:Policy(other.MaximumOperations)|};
+                Build(options.MaximumOperations);
+                Policy(other.MaximumOperations);
                 var r = seq.Take(options.MaximumOperations);
             }
 
             private void Build(int maximum)
             {
-                {|UGG3101:if (maximum > 6)|} throw new InvalidOperationException();
+                if (maximum > 6) throw new InvalidOperationException();
             }
 
             private void Policy(int maximum)
             {
-                {|UGG3101:if (maximum > 8)|} throw new InvalidOperationException();
+                if (maximum > 8) throw new InvalidOperationException();
             }
             """);
 
@@ -181,20 +181,20 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             public void Wire(IDeserializer d, IEnumerable<int> seq, List<int> list)
             {
                 var settings = d.Deserialize<SearchSettings>("");
-                {|UGG3101:Build(settings.MaximumOperations)|};
-                {|UGG3101:Build(list.Count)|};
-                {|UGG3101:Policy(settings.MaximumOperations)|};
+                Build(settings.MaximumOperations);
+                Build(list.Count);
+                Policy(settings.MaximumOperations);
                 var r = seq.Take(settings.MaximumOperations);
             }
 
             private void Build(int maximum)
             {
-                {|UGG3101:if (maximum > 6)|} throw new InvalidOperationException();
+                if (maximum > 6) throw new InvalidOperationException();
             }
 
             private void Policy(int maximum)
             {
-                {|UGG3101:if (maximum > 8)|} throw new InvalidOperationException();
+                if (maximum > 8) throw new InvalidOperationException();
             }
             """);
 
@@ -204,19 +204,19 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             public void Wire(IDeserializer d, IEnumerable<int> seq)
             {
                 var settings = d.Deserialize<SearchSettings>("");
-                {|UGG3101:Build(settings.MaximumOperations)|};
-                {|UGG3101:Policy(settings.MaximumOperations)|};
+                Build(settings.MaximumOperations);
+                Policy(settings.MaximumOperations);
                 var r = seq.Take(settings.MaximumOperations);
             }
 
             public void Build(int maximum)
             {
-                {|UGG3101:if (maximum > 6)|} throw new InvalidOperationException();
+                if (maximum > 6) throw new InvalidOperationException();
             }
 
             public void Policy(int maximum)
             {
-                {|UGG3101:if (maximum > 8)|} throw new InvalidOperationException();
+                if (maximum > 8) throw new InvalidOperationException();
             }
             """,
             new HarnessOptions { IsPackable = true });

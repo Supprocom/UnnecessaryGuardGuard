@@ -83,7 +83,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             await Harness.AnalyzerHarness.RunOnAsync(compilation, Harness.HarnessOptions.Default, new UggAnalyzer(narrowings.Enqueue)).ConfigureAwait(true);
             var row = UnnecessaryGuardGuard.Cli.SiteRows.From(compilation, narrowings, System.Linq.Enumerable.Empty<UnnecessaryGuardGuard.Guards.UnreportedSite>(), "/src").Single();
             Assert.Equal((failing, trace, value), (row.Failing, row.Trace, row.Value));
-            Assert.EndsWith("\t" + failing + "\t" + trace + "\t" + value, row.Format("listed"), System.StringComparison.Ordinal);
+            Assert.Contains("\t" + failing + "\t" + trace + "\t" + value + "\t", row.Format("listed"), System.StringComparison.Ordinal);
         }
 
         [Theory]
@@ -99,8 +99,9 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         private static async Task<(string Failing, string Trace, string Value)> ColumnsAsync(string member)
         {
-            var found = await GuardDiagnosticsAsync(Helpers + member, Harness.HarnessOptions.Default).ConfigureAwait(true);
-            var properties = found.First().Properties;
+            var narrowings = new System.Collections.Concurrent.ConcurrentQueue<NarrowingSite>();
+            await Harness.AnalyzerHarness.RunAsync(Harness.HarnessOptions.Default, new UggAnalyzer(narrowings.Enqueue), Wrap(Helpers + member)).ConfigureAwait(true);
+            var properties = narrowings.OrderBy(site => site.Diagnostic.Location.SourceSpan.Start).First().Diagnostic.Properties;
             return (
                 properties[DiagnosticProperties.SiteFailing] ?? string.Empty,
                 properties[DiagnosticProperties.SiteTrace] ?? string.Empty,

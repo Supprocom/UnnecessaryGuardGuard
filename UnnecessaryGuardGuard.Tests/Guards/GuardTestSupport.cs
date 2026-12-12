@@ -47,11 +47,38 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 .ToImmutableArray();
         }
 
-        /// <summary>The site kinds of all guard and drop diagnostics, in source order.</summary>
-        public static async Task<IReadOnlyList<string>> KindsAsync(string members, HarnessOptions? options = null)
+        /// <summary>
+        /// Every narrowing site of the members as <c>ugg report --sites</c> sees it (reported, traced, traced by its own meaning,
+        /// assertions, dispatching arms), in source order: kind, rule and status.
+        /// </summary>
+        public static async Task<IReadOnlyList<SiteView>> SitesAsync(string members, HarnessOptions? options = null)
         {
-            var diagnostics = await GuardDiagnosticsAsync(members, options).ConfigureAwait(false);
-            return diagnostics.Select(d => d.Properties[DiagnosticProperties.SiteKind] ?? string.Empty).ToList();
+            var seen = new System.Collections.Concurrent.ConcurrentQueue<NarrowingSite>();
+            var options2 = options ?? HarnessOptions.Default;
+            await AnalyzerHarness.RunAsync(options2, new UggAnalyzer(seen.Enqueue), Wrap(members)).ConfigureAwait(false);
+            return seen
+                .OrderBy(site => site.Diagnostic.Location.SourceSpan.Start)
+                .ThenBy(site => site.Diagnostic.Id, StringComparer.Ordinal)
+                .Select(site => new SiteView(
+                    site.Diagnostic.Id,
+                    site.Diagnostic.Properties[DiagnosticProperties.SiteKind] ?? string.Empty,
+                    site.Rule ?? site.Diagnostic.Properties[DiagnosticProperties.SiteRule] ?? string.Empty,
+                    site.Status))
+                .ToList();
         }
+
+        /// <summary>The rules of every site of the members (see <see cref="SitesAsync"/>), joined with commas.</summary>
+        public static async Task<string> RulesAsync(string members, HarnessOptions? options = null) =>
+            string.Join(",", (await SitesAsync(members, options).ConfigureAwait(false)).Select(site => site.Rule));
+
+        /// <summary>One site as the listing shows it.</summary>
+        internal sealed record SiteView(string Id, string Kind, string Rule, string Status);
+
+        /// <summary>The kinds of every guard and drop site of the members, reported or not (traced ones too), in source order.</summary>
+        public static async Task<IReadOnlyList<string>> KindsAsync(string members, HarnessOptions? options = null) =>
+            (await SitesAsync(members, options).ConfigureAwait(false))
+                .Where(site => !site.Rule.StartsWith("dispatch", StringComparison.Ordinal) && !string.Equals(site.Rule, "assertion", StringComparison.Ordinal))
+                .Select(site => site.Kind)
+                .ToList();
     }
 }

@@ -33,11 +33,8 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             { "dotnet_diagnostic.UGG4002.severity = warning", "UGG4002", DiagnosticSeverity.Warning },
             { "dotnet_diagnostic.UGG4002.severity = none", "UGG4002", DiagnosticSeverity.Info },
             { "dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.Narrowing.Silent.severity = error", "UGG3105", DiagnosticSeverity.Error },
-            { "dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.Narrowing.Silent.severity = error", "UGG3101", DiagnosticSeverity.Warning },
-            { "dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.Narrowing.Loud.severity = none", "UGG3101", DiagnosticSeverity.Info },
             { "dotnet_analyzer_diagnostic.severity = none", "UGG3105", DiagnosticSeverity.Info },
             { "dotnet_analyzer_diagnostic.severity = none", "UGG4002", DiagnosticSeverity.Info },
-            { "dotnet_analyzer_diagnostic.severity = error", "UGG3101", DiagnosticSeverity.Error },
             { "dotnet_diagnostic.UGG1001.severity = none", "UGG1001", DiagnosticSeverity.Error },
             { "dotnet_analyzer_diagnostic.severity = suggestion", "UGG1001", DiagnosticSeverity.Error },
             { "dotnet_diagnostic.UGG3105.severity = error\ndotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.Narrowing.Silent.severity = none", "UGG3105", DiagnosticSeverity.Error },
@@ -48,7 +45,6 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         {
             var severities = await SeveritiesAsync(HarnessOptions.Default).ConfigureAwait(true);
             Assert.Equal(DiagnosticSeverity.Warning, severities["UGG3105"]);
-            Assert.Equal(DiagnosticSeverity.Warning, severities["UGG3101"]);
             Assert.Equal(DiagnosticSeverity.Error, severities["UGG4002"]);
             Assert.Equal(DiagnosticSeverity.Error, severities["UGG1001"]);
         }
@@ -77,7 +73,6 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         {
             var severities = await SeveritiesAsync(new HarnessOptions { TreatWarningsAsErrors = true }).ConfigureAwait(true);
             Assert.Equal(DiagnosticSeverity.Error, severities["UGG3105"]);
-            Assert.Equal(DiagnosticSeverity.Error, severities["UGG3101"]);
         }
 
         [Fact]
@@ -85,7 +80,6 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         {
             var severities = await SeveritiesAsync(new HarnessOptions { TreatWarningsAsErrors = true, WarningsNotAsErrors = "CS1591;UGG3105" }).ConfigureAwait(true);
             Assert.Equal(DiagnosticSeverity.Warning, severities["UGG3105"]);
-            Assert.Equal(DiagnosticSeverity.Error, severities["UGG3101"]);
         }
 
         [Fact]
@@ -93,7 +87,6 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         {
             var severities = await SeveritiesAsync(new HarnessOptions { WarningsAsErrors = "UGG3105" }).ConfigureAwait(true);
             Assert.Equal(DiagnosticSeverity.Error, severities["UGG3105"]);
-            Assert.Equal(DiagnosticSeverity.Warning, severities["UGG3101"]);
         }
 
         [Fact]
@@ -110,7 +103,6 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             var options = new HarnessOptions { NarrowingLocked = true, AnalyzerConfig = "dotnet_analyzer_diagnostic.severity = none" };
             var severities = await SeveritiesAsync(options).ConfigureAwait(true);
             Assert.Equal(DiagnosticSeverity.Warning, severities["UGG3105"]);
-            Assert.Equal(DiagnosticSeverity.Info, severities["UGG3101"]);
         }
 
         [Fact]
@@ -153,14 +145,13 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         {
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Members)).ConfigureAwait(true);
             Assert.StartsWith("[silent narrowing] ", Message(diagnostics, "UGG3105"), StringComparison.Ordinal);
-            Assert.StartsWith("[loud narrowing] ", Message(diagnostics, "UGG3101"), StringComparison.Ordinal);
         }
 
         [Fact]
-        public async Task TheSummaryCountsTheNarrowingsByTierAsync()
+        public async Task TheSummaryCountsTheNarrowingsByKindAndTraceAsync()
         {
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Members)).ConfigureAwait(true);
-            Assert.Contains("narrowings: loud 3, silent 1;", Message(diagnostics, DiagnosticIds.Summary), StringComparison.Ordinal);
+            Assert.Contains("narrowings: traceless skip 1; traced throws 3; assertions 0;", Message(diagnostics, DiagnosticIds.Summary), StringComparison.Ordinal);
         }
 
         [Fact]
@@ -227,11 +218,10 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             };
             var severities = await SeveritiesAsync(options).ConfigureAwait(true);
             Assert.Equal(DiagnosticSeverity.Warning, severities["UGG3105"]);
-            Assert.Equal(DiagnosticSeverity.Error, severities["UGG3101"]);
         }
 
         [Fact]
-        public async Task LockedModeLocksEverySilentNarrowingIncludingDropsAndLeavesLoudNarrowingsConfigurableAsync()
+        public async Task LockedModeLocksEveryTracelessNarrowingIncludingDropsAsync()
         {
             const string allKinds =
                 "public void Refuse(int x) { if (x < 0) throw new ArgumentException(); Use(); }\n"
@@ -246,11 +236,6 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             foreach (var silentId in new[] { "UGG3103", "UGG3104", "UGG3105", "UGG3106", "UGG3002" })
             {
                 Assert.Equal(DiagnosticSeverity.Warning, Assert.Single(diagnostics, d => string.Equals(d.Id, silentId, StringComparison.Ordinal)).Severity);
-            }
-
-            foreach (var loudId in new[] { "UGG3101", "UGG3102" })
-            {
-                Assert.Equal(DiagnosticSeverity.Info, Assert.Single(diagnostics, d => string.Equals(d.Id, loudId, StringComparison.Ordinal)).Severity);
             }
         }
 

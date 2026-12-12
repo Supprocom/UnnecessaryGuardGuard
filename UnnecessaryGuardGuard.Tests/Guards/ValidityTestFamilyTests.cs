@@ -38,7 +38,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("flag && i < 0")]
         [InlineData("flag || o == null")]
         public Task ValidityTestMakesTheIfAGuardAsync(string condition) => VerifyAsync(
-            "public void M(" + Parameters + ")\n{\n    {|UGG3101:if (" + condition + ")|} throw new InvalidOperationException();\n}");
+            "public void M(" + Parameters + ")\n{\n    if (" + condition + ") throw new InvalidOperationException();\n}");
 
         // The condition's passing side exits; the failing side is the statement after the if (spec 2.2).
         [Theory]
@@ -50,7 +50,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("Enum.IsDefined(typeof(DayOfWeek), i)")]
         [InlineData("{|UGG4002:o is string text|}")]
         public Task PassingSideValidityTestMakesTheIfAGuardAsync(string condition) => VerifyAsync(
-            "public void M(" + Parameters + ")\n{\n    {|UGG3101:if (" + condition + ")|} return;\n    throw new InvalidOperationException();\n}");
+            "public void M(" + Parameters + ")\n{\n    if (" + condition + ") return;\n    throw new InvalidOperationException();\n}");
 
         [Theory]
         [InlineData("flag")]

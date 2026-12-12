@@ -151,16 +151,22 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             """);
 
         [Fact]
-        public Task DefaultThatOnlyLogsIsASkipAsync() => VerifyWithTypesAsync("""
+        public async Task DefaultThatOnlyLogsIsASkipAsync()
+        {
+            var members = """
             public void M(int i)
             {
                 switch (i)
                 {
                     case 1: Use(); break;
-                    {|UGG3105:default:|} Console.WriteLine(i); break;
+                    default: Console.WriteLine(i); break;
                 }
             }
-            """);
+            """;
+            var sites = await SitesAsync(members).ConfigureAwait(true);
+            Assert.Equal("skip", Assert.Single(sites).Kind);
+            Assert.Equal("trace:logs", sites[0].Rule);
+        }
 
         [Fact]
         public Task DefaultThatDoesRealWorkIsDispatchAsync() => VerifyWithTypesAsync("""
@@ -222,7 +228,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Fact]
         public Task SwitchExpressionWithANullFallbackIsAGuardAsync() => VerifyWithTypesAsync("""
-            public string? M(int i) => i switch { 1 => "a", {|UGG3102:_ => null|} };
+            public string? M(int i) => i switch { 1 => "a", _ => null };
             """);
 
         [Fact]
@@ -320,35 +326,53 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             """);
 
         [Fact]
-        public Task LogThenAssignIsAReplaceAsync() => VerifyWithTypesAsync("""
+        public async Task LogThenAssignIsAReplaceAsync()
+        {
+            var members = """
             private object? _x;
             public object M()
             {
-                {|UGG3103:if (_x == null)|} { Use(); _x = new object(); }
+                if (_x == null) { Use(); _x = new object(); }
                 return _x;
             }
-            """);
+            """;
+            var sites = await SitesAsync(members).ConfigureAwait(true);
+            Assert.Equal("replace", Assert.Single(sites).Kind);
+            Assert.Equal("own-meaning:computed-in-if", sites[0].Rule);
+        }
 
         [Fact]
-        public Task AssigningAnotherVariableIsAReplaceAsync() => VerifyWithTypesAsync("""
+        public async Task AssigningAnotherVariableIsAReplaceAsync()
+        {
+            var members = """
             private object? _x;
             private object? _y;
             public object M()
             {
-                {|UGG3103:if (_x == null)|} _y = new object();
+                if (_x == null) _y = new object();
                 return _y!;
             }
-            """.Replace("_y!", "_y ?? new object()", System.StringComparison.Ordinal));
+            """.Replace("_y!", "_y ?? new object()", System.StringComparison.Ordinal);
+            var sites = await SitesAsync(members).ConfigureAwait(true);
+            Assert.Equal("replace", Assert.Single(sites).Kind);
+            Assert.Equal("own-meaning:computed-in-if", sites[0].Rule);
+        }
 
         [Fact]
-        public Task AssignPlusOtherWorkIsAReplaceAsync() => VerifyWithTypesAsync("""
+        public async Task AssignPlusOtherWorkIsAReplaceAsync()
+        {
+            var members = """
             private object? _x;
             public object M()
             {
-                {|UGG3103:if (_x == null)|} { _x = new object(); Use(); }
+                if (_x == null) { _x = new object(); Use(); }
                 return _x;
             }
-            """);
+            """;
+            var sites = await SitesAsync(members).ConfigureAwait(true);
+            Assert.Equal("replace", Assert.Single(sites).Kind);
+            Assert.Equal("own-meaning:computed-in-if", sites[0].Rule);
+        }
 
         [Fact]
         public Task RangeTestWithASubstituteIsStillAReplaceAsync() => VerifyWithTypesAsync("""

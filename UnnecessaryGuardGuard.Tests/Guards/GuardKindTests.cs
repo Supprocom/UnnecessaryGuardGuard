@@ -199,7 +199,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 }
                 """).ConfigureAwait(true);
 
-            Assert.Equal(2, diagnostics.Length);
+            Assert.Single(diagnostics);
             var replace = diagnostics[0];
             Assert.Equal("Guard:;From:;Not fixed there:;Proof:;Trace:", replace.Properties[DiagnosticProperties.RequiredLines]);
             Assert.Equal("C.M(int)", replace.Properties[DiagnosticProperties.SiteMember]);
@@ -207,12 +207,6 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Equal(
                 "[silent narrowing] This replace guard needs its explanation: '// UGG override: UGG3103' with Guard:, From:, Not fixed there:, Proof:, Trace:.",
                 replace.GetMessage(CultureInfo.InvariantCulture));
-
-            var refuse = diagnostics[1];
-            Assert.Equal("Guard:;From:;Not fixed there:;Proof:", refuse.Properties[DiagnosticProperties.RequiredLines]);
-            Assert.Equal(
-                "[loud narrowing] This refuse guard needs its explanation: '// UGG override: UGG3101' with Guard:, From:, Not fixed there:, Proof:.",
-                refuse.GetMessage(CultureInfo.InvariantCulture));
         }
 
         [Fact]

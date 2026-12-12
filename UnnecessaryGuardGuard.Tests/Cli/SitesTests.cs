@@ -41,8 +41,10 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             Assert.Contains("- skip ?. | counted, not reported in 0.1.0 | .Length", described, StringComparer.Ordinal);
             Assert.Contains("- skip Where | counted, not reported in 0.1.0 | (values, v => v > 0)", described, StringComparer.Ordinal);
             Assert.Contains("- replace if (x == null) x = ... | counted, not reported in 0.1.0 | _cache = new List<int>();", described, StringComparer.Ordinal);
-            Assert.DoesNotContain(rows, row => string.Equals(row.Id, "UGG3101", StringComparison.Ordinal));
-            Assert.Equal(7, rows.Count);
+            Assert.Contains("UGG3101 refuse guard | traced, not reported | throw new ArgumentException();", described, StringComparer.Ordinal);
+            Assert.Equal("trace:throws", rows.Single(row => string.Equals(row.Id, "UGG3101", StringComparison.Ordinal)).Rule);
+            Assert.Equal("traceless:constant", rows.Single(row => string.Equals(row.Id, "UGG3103", StringComparison.Ordinal)).Rule);
+            Assert.Equal(8, rows.Count);
         }
 
         [Fact]
@@ -74,16 +76,16 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             Assert.Equal("new", MarkOf("\"x\""));
             Assert.Equal("removed", MarkOf(".Length"));
             Assert.Equal("removed", MarkOf("\"none\""));
-            Assert.Contains("Against the earlier listing: 2 new, 1 changed, 4 unchanged, 2 removed.", lines, StringComparer.Ordinal);
+            Assert.Contains("Against the earlier listing: 2 new, 1 changed, 5 unchanged, 2 removed.", lines, StringComparer.Ordinal);
         }
 
         [Fact]
         public void ASiteLineReadsBackAsTheSameSite()
         {
-            var row = new SiteRow("src/A.cs", 12, 5, "UGG3105", "skip", "guard", "C.M(int)", "abc123", 2, "overridden", "continue;", "known", "none", "none");
+            var row = new SiteRow("src/A.cs", 12, 5, "UGG3105", "skip", "guard", "C.M(int)", "abc123", 2, "overridden", "continue;", "known", "none", "none", "traceless:input-skip");
             Assert.Equal(row, SiteRow.Parse(row.Format("listed")));
             Assert.Null(SiteRow.Parse(row.Format("removed")));
-            Assert.Null(SiteRow.Parse("Silent-kind sites (spec 2.2, 5), reported, overridden or counted: 3"));
+            Assert.Null(SiteRow.Parse("Narrowing sites (spec 2.2, 5), reported, overridden, traced, assertions or counted: 3"));
         }
 
         private static async Task<IReadOnlyList<SiteRow>> RowsAsync(string source)

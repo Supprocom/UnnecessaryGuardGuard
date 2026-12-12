@@ -133,7 +133,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Fact]
         public Task TypeSwitchExpressionWithAThrowingDefaultIsAGuardAsync() => VerifyWithTypesAsync("""
-            public int M(Animal a) => a switch { Dog d => 1, Cat c => 2, {|UGG3101:_ => throw new InvalidOperationException()|} };
+            public int M(Animal a) => a switch { Dog d => 1, Cat c => 2, _ => throw new InvalidOperationException() };
             """);
 
         [Fact]
@@ -159,7 +159,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task TypeTestWhoseFailureThrowsIsARefusalAsync() => VerifyWithTypesAsync("""
             public void M(Animal a)
             {
-                {|UGG3101:if (a is not Dog)|} throw new InvalidOperationException();
+                if (a is not Dog) throw new InvalidOperationException();
                 Use();
             }
             """);
@@ -168,7 +168,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task TypeTestThatReturnsFalseIsARejectAsync() => VerifyWithTypesAsync("""
             public bool TryM(Animal a)
             {
-                {|UGG3102:if (a is not Dog)|} return false;
+                if (a is not Dog) return false;
                 return true;
             }
             """);

@@ -81,7 +81,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task MissThatThrowsIsStillAGuardAsync() => VerifyWithFieldsAsync("""
             public string M(int key)
             {
-                {|UGG3101:if (!_cache.TryGetValue(key, out var value))|} throw new InvalidOperationException();
+                if (!_cache.TryGetValue(key, out var value)) throw new InvalidOperationException();
                 return value;
             }
             """);
@@ -90,7 +90,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task TryParseIsStillAGuardAsync() => VerifyWithFieldsAsync("""
             public int M(string text)
             {
-                {|UGG3101:if (!int.TryParse(text, out var number))|} throw new InvalidOperationException();
+                if (!int.TryParse(text, out var number)) throw new InvalidOperationException();
                 return number;
             }
             """);

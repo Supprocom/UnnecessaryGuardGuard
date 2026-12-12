@@ -118,22 +118,22 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         public Task FourRefusalsOfOneLimitAreFourErrorsAsync() => VerifyAsync(Reach + """
             public void R1(Settings o)
             {
-                {|UGG7005:{|UGG3101:if (o.Max > 8)|}|} throw new InvalidOperationException();
+                {|UGG7005:if (o.Max > 8)|} throw new InvalidOperationException();
             }
 
             public void R2(Settings o)
             {
-                {|UGG7005:{|UGG3101:if (o.Max is < 1 or > 6)|}|} throw new InvalidOperationException();
+                {|UGG7005:if (o.Max is < 1 or > 6)|} throw new InvalidOperationException();
             }
 
             public void R3(Settings o)
             {
-                {|UGG7005:{|UGG3101:if (o.Max < 2)|}|} throw new InvalidOperationException();
+                {|UGG7005:if (o.Max < 2)|} throw new InvalidOperationException();
             }
 
             public void R4(Settings o)
             {
-                {|UGG7005:{|UGG3101:if (o.Max >= 5)|}|} throw new InvalidOperationException();
+                {|UGG7005:if (o.Max >= 5)|} throw new InvalidOperationException();
             }
             """);
 
@@ -141,22 +141,22 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         public Task ThrowHelperRefusalCountsLikeAnIfAsync() => VerifyAsync(Reach + """
             public void R1(Settings o)
             {
-                {|UGG7005:{|UGG3101:ArgumentOutOfRangeException.ThrowIfGreaterThan(o.Max, 8)|}|};
+                {|UGG7005:ArgumentOutOfRangeException.ThrowIfGreaterThan(o.Max, 8)|};
             }
 
             public void R2(Settings o)
             {
-                {|UGG7005:{|UGG3101:if (o.Max < 2)|}|} throw new InvalidOperationException();
+                {|UGG7005:if (o.Max < 2)|} throw new InvalidOperationException();
             }
 
             public void R3(Settings o)
             {
-                {|UGG7005:{|UGG3101:ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(o.Max, 1)|}|};
+                {|UGG7005:ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(o.Max, 1)|};
             }
 
             public void R4(Settings o)
             {
-                {|UGG7005:{|UGG3101:if (o.Max >= 5)|}|} throw new InvalidOperationException();
+                {|UGG7005:if (o.Max >= 5)|} throw new InvalidOperationException();
             }
             """);
 
@@ -164,12 +164,12 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         public Task ThrowIfNegativeAloneIsNoRefusalAgainstALiteralAsync() => VerifyAsync(Reach + """
             public void R1(Settings o)
             {
-                {|UGG3101:ArgumentOutOfRangeException.ThrowIfNegative(o.Max)|};
+                ArgumentOutOfRangeException.ThrowIfNegative(o.Max);
             }
 
             public void R2(Settings o)
             {
-                {|UGG3101:ArgumentOutOfRangeException.ThrowIfGreaterThan(o.Max, 8)|};
+                ArgumentOutOfRangeException.ThrowIfGreaterThan(o.Max, 8);
             }
             """);
 
@@ -199,12 +199,12 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         public Task RefusalsOfAPropertyThatReachesNoBoundAreNotFlaggedAsync() => VerifyAsync("""
             public void R1(Settings o)
             {
-                {|UGG3101:if (o.Other > 8)|} throw new InvalidOperationException();
+                if (o.Other > 8) throw new InvalidOperationException();
             }
 
             public void R2(Settings o)
             {
-                {|UGG3101:if (o.Other > 9)|} throw new InvalidOperationException();
+                if (o.Other > 9) throw new InvalidOperationException();
             }
             """);
 
@@ -212,17 +212,17 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         public Task RefusalsAgainstZeroAreNotCountedAsync() => VerifyAsync(Reach + """
             public void R1(Settings o)
             {
-                {|UGG3101:if (o.Max <= 0)|} throw new InvalidOperationException();
+                if (o.Max <= 0) throw new InvalidOperationException();
             }
 
             public void R2(Settings o)
             {
-                {|UGG3101:if (o.Max < 0)|} throw new InvalidOperationException();
+                if (o.Max < 0) throw new InvalidOperationException();
             }
 
             public void R3(Settings o)
             {
-                {|UGG3101:if (o.Max > 8)|} throw new InvalidOperationException();
+                if (o.Max > 8) throw new InvalidOperationException();
             }
             """);
 
