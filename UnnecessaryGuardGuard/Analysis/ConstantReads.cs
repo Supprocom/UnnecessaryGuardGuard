@@ -71,11 +71,15 @@ namespace UnnecessaryGuardGuard.Analysis
 
         /// <summary>The value of a numeric attribute argument as a double, or null when it is none.</summary>
         [GuardBoundary]
-        public static double? DoubleOf(TypedConstant constant)
+        public static double? DoubleOf(TypedConstant constant) => DoubleOfValue(constant.Value);
+
+        /// <summary>A numeric constant value as a double, or null when it is none.</summary>
+        [GuardBoundary]
+        public static double? DoubleOfValue(object? value)
         {
             try
             {
-                return constant.Value is null ? null : Convert.ToDouble(constant.Value, CultureInfo.InvariantCulture);
+                return value is null ? null : Convert.ToDouble(value, CultureInfo.InvariantCulture);
             }
             catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException)
             {
