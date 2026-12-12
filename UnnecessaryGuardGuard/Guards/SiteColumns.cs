@@ -5,7 +5,7 @@ namespace UnnecessaryGuardGuard.Guards
     /// what the diverting branch does about the failure, and what value it puts in place of the tested one.
     /// </summary>
     /// <param name="Failing">known, unknown or n/a.</param>
-    /// <param name="Trace">throws, returns-failure, logs, counts, reason or none.</param>
+    /// <param name="Trace">throws, returns-failure, logs, counts, reason, result-reason or none.</param>
     /// <param name="Value">constant, default, empty, computed or none.</param>
     /// <param name="Rule">The trace or traceless rule that matched (<see cref="TraceRule"/>), or empty before the rule has run.</param>
     /// <param name="Reported">True when the rule makes the site a traceless narrowing that is reported.</param>
