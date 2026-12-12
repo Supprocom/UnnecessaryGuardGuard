@@ -11,14 +11,26 @@ namespace UnnecessaryGuardGuard.Tests.Prove
     /// <summary>Builds small sources whose guards carry UGG3101-UGG3106 overrides with a <c>Proof:</c> line, and rewrites them.</summary>
     internal static class ProveTestSource
     {
-        /// <summary>An override block for UGG3101-UGG3106 with the given text after <c>Proof:</c>.</summary>
-        public static string Override(string proof, string indent = "") =>
-            indent + "// UGG override: UGG3103\n"
+        /// <summary>
+        /// An override block with the given text after <c>Proof:</c>, naming the narrowing ID of the <paramref name="guarded"/>
+        /// statement: UGG3103 for a replace, UGG3104 for a clamp, UGG3105 for a skip, UGG3106 for a swallow. A statement that
+        /// throws is the refuse shape (UGG3101); the trace rule never reports it, so such a block only locates the guard for the
+        /// rewriter and is not meant for a real build.
+        /// </summary>
+        public static string Override(string proof, string indent = "", string guarded = "") =>
+            indent + "// UGG override: " + IdOf(guarded) + "\n"
             + indent + "// Guard: g\n"
             + indent + "// From: f\n"
             + indent + "// Not fixed there: n\n"
             + indent + "// Proof: " + proof + "\n"
             + indent + "// Trace: t\n";
+
+        private static string IdOf(string guarded) =>
+            guarded.Contains("throw", System.StringComparison.Ordinal) || guarded.Contains("ThrowIf", System.StringComparison.Ordinal) ? "UGG3101"
+            : guarded.Contains("try", System.StringComparison.Ordinal) ? "UGG3106"
+            : guarded.Contains("continue", System.StringComparison.Ordinal) ? "UGG3105"
+            : guarded.Contains("Clamp", System.StringComparison.Ordinal) || guarded.Contains("Math.M", System.StringComparison.Ordinal) ? "UGG3104"
+            : "UGG3103";
 
         public static string Squash(string text) => Regex.Replace(text, @"\s+", string.Empty, RegexOptions.None, System.TimeSpan.FromSeconds(1));
 
