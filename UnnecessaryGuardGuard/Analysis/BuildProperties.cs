@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 
@@ -24,6 +25,9 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>Semicolon-separated assembly names of this build's project references.</summary>
         public const string ProjectReferenceAssembliesKey = "build_property.UnnecessaryGuardGuardProjectReferences";
 
+        /// <summary>Semicolon-separated ids of this project's <c>PackageReference</c> items.</summary>
+        public const string PackageReferencesKey = "build_property.UnnecessaryGuardGuardPackageReferences";
+
         /// <summary>Per-file metadata the targets file puts on every Compile item.</summary>
         public const string CompileItemKey = "build_metadata.Compile.UnnecessaryGuardGuardSource";
 
@@ -34,7 +38,7 @@ namespace UnnecessaryGuardGuard.Analysis
 
         public const string WarningsNotAsErrorsKey = "build_property.WarningsNotAsErrors";
 
-        private BuildProperties(bool targetsImported, bool isPackable, bool isTestProject, bool narrowingLocked, ImmutableHashSet<string> projectReferenceAssemblies, WarningsAsErrorsSettings warnings)
+        private BuildProperties(bool targetsImported, bool isPackable, bool isTestProject, bool narrowingLocked, ImmutableHashSet<string> projectReferenceAssemblies, bool referencesTestFramework, WarningsAsErrorsSettings warnings)
         {
             NarrowingLocked = narrowingLocked;
             TreatWarningsAsErrors = warnings.All;
@@ -44,6 +48,7 @@ namespace UnnecessaryGuardGuard.Analysis
             IsPackable = isPackable;
             IsTestProject = isTestProject;
             ProjectReferenceAssemblies = projectReferenceAssemblies;
+            ReferencesTestFramework = referencesTestFramework;
         }
 
         public bool TargetsImported { get; }
@@ -51,6 +56,9 @@ namespace UnnecessaryGuardGuard.Analysis
         public bool IsPackable { get; }
 
         public bool IsTestProject { get; }
+
+        /// <summary>True when the project references a test framework package (the list in <see cref="TestFrameworkPackages"/>).</summary>
+        public bool ReferencesTestFramework { get; }
 
         public bool NarrowingLocked { get; }
 
@@ -71,11 +79,12 @@ namespace UnnecessaryGuardGuard.Analysis
             var isPackable = IsTrue(global, IsPackableKey);
             var isTestProject = IsTrue(global, IsTestProjectKey);
             var references = ListOf(global, ProjectReferenceAssembliesKey, StringComparer.OrdinalIgnoreCase);
+            var referencesTestFramework = ListOf(global, PackageReferencesKey, StringComparer.OrdinalIgnoreCase).Any(TestFrameworkPackages.IsTestFramework);
             var warnings = new WarningsAsErrorsSettings(
                 IsTrue(global, TreatWarningsAsErrorsKey),
                 ListOf(global, WarningsAsErrorsKey, StringComparer.OrdinalIgnoreCase),
                 ListOf(global, WarningsNotAsErrorsKey, StringComparer.OrdinalIgnoreCase));
-            return new BuildProperties(targetsImported, isPackable, isTestProject, IsTrue(global, NarrowingLockedKey), references, warnings);
+            return new BuildProperties(targetsImported, isPackable, isTestProject, IsTrue(global, NarrowingLockedKey), references, referencesTestFramework, warnings);
         }
 
         private static ImmutableHashSet<string> ListOf(AnalyzerConfigOptions options, string key, StringComparer comparer)

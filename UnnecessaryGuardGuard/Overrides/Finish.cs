@@ -14,6 +14,11 @@ namespace UnnecessaryGuardGuard.Overrides
     /// </summary>
     internal static class Finish
     {
+        // Draft wording of the part for a project that references a test framework but is not skipped as a test project (spec 13).
+        private const string NotSkippedAsTestProject =
+            "not skipped as a test project: it references a test framework, but IsTestProject is not true or IsPackable is not false. "
+            + "To skip it, set <IsTestProject>true</IsTestProject> and <IsPackable>false</IsPackable> in its project file. [draft text]";
+
         /// <summary>Reports the narrowings and the override problems, and prints the summary line.</summary>
         public static void Run(CompilationAnalysisContext context, UggCompilationState state)
         {
@@ -173,6 +178,11 @@ namespace UnnecessaryGuardGuard.Overrides
                 boundaries.Count == 0 ? string.Empty : " (" + string.Join(", ", boundaries) + ")",
                 notAnalyzed,
                 dialHits.Length == 0 ? string.Empty : "; " + dialHits);
+            if (state.Build.ReferencesTestFramework)
+            {
+                message += " " + NotSkippedAsTestProject;
+            }
+
             context.ReportDiagnostic(Diagnostic.Create(UggDescriptors.Summary, Location.None, message));
         }
     }
