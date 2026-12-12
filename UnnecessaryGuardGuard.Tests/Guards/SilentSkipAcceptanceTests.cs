@@ -129,6 +129,35 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             return diagnostics.Any(d => string.Equals(d.Id, SkipId, StringComparison.Ordinal) && d.Location.SourceSpan.Start == start);
         }
 
+        [Theory]
+        [InlineData("V1", "foreach (var e in items) { if (e < 0) return; _sum += e; }")]
+        [InlineData("V2", "foreach (var e in items) { if (e == 1) _sum++; else if (e < 0) return; _sum += e; }")]
+        [InlineData("V3", "int e = items[0]; if (e == 1) _sum++; else if (e < 0) return; _sum += e;")]
+        [InlineData("V4", "foreach (var e in items) { var k = e * 2; if (k < 0) return; _sum += e; }")]
+        [InlineData("V5", "foreach (var e in items) { var k = Key(e); if (_first is null) _first = k; else if (_first != k) return; _sum += e; }")]
+        [InlineData("V6", "foreach (var e in items) { if (e == 1) _sum++; else if (e < 0) continue; _sum += e; }")]
+        [InlineData("V7", "foreach (var e in items) { if (e == 1) _sum++; else if (e < 0) break; _sum += e; }")]
+        [InlineData("V8", "if (_ready) return; foreach (var e in items) { _sum += e; }")]
+        public async Task SiteDiscoveryVariantsAsync(string name, string body)
+        {
+            var members = "private int _sum;\nprivate bool _ready;\nprivate string? _first;\n"
+                + "private static string Key(int e) => e.ToString(System.Globalization.CultureInfo.InvariantCulture);\n"
+                + "private void M(int[] items)\n{\n" + body + "\n}\n";
+            var seen = new System.Collections.Concurrent.ConcurrentQueue<UnnecessaryGuardGuard.Analysis.NarrowingSite>();
+            await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(seen.Enqueue), Wrap(members)).ConfigureAwait(true);
+            var report = new StringBuilder();
+            report.AppendLine(CultureInfo.InvariantCulture, $"variant {name}: {body}");
+            report.AppendLine(CultureInfo.InvariantCulture, $"  sites: {seen.Count}");
+            foreach (var site in seen.OrderBy(site => site.Diagnostic.Location.SourceSpan.Start))
+            {
+                var d = site.Diagnostic;
+                var position = d.Location.GetLineSpan().StartLinePosition;
+                report.AppendLine(CultureInfo.InvariantCulture, $"    {d.Id} line {position.Line + 1}:{position.Character + 1} kind={d.Properties[UnnecessaryGuardGuard.Analysis.DiagnosticProperties.SiteKind]} code={d.Properties[UnnecessaryGuardGuard.Analysis.DiagnosticProperties.SiteCode]} trace={d.Properties[UnnecessaryGuardGuard.Analysis.DiagnosticProperties.SiteTrace]} rule={site.Rule ?? d.Properties[UnnecessaryGuardGuard.Analysis.DiagnosticProperties.SiteRule]} status={site.Status}");
+            }
+
+            TestContext.Current.TestOutputHelper?.WriteLine(report.ToString());
+        }
+
         // Every narrowing site the way ugg report --sites sees it: id, kind, rule and status.
         private static async Task<string> SiteListingAsync(string members)
         {
