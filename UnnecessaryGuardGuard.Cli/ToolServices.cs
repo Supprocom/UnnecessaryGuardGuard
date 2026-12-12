@@ -18,6 +18,6 @@ namespace UnnecessaryGuardGuard.Cli
 
         /// <inheritdoc />
         public Task<int> ProveAsync(string path, string? deleteGlob, TextWriter output, TextWriter error, CancellationToken cancellationToken) =>
-            ProveCommand.RunAsync(path, new ProveOptions(DeleteProjectGlob: deleteGlob), output, null, cancellationToken);
+            ProveCommand.RunAsync(path, new ProveOptions(DeleteProjectGlob: deleteGlob), output, null, error, cancellationToken);
     }
 }

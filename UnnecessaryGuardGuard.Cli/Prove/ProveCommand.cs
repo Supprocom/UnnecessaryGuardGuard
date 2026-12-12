@@ -22,6 +22,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             ProveOptions options,
             TextWriter output,
             IDotnetRunner? runner = null,
+            TextWriter? progress = null,
             CancellationToken cancellationToken = default)
         {
             var solution = Path.GetFullPath(solutionPath);
@@ -35,10 +36,18 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 proven = await ProveAsync(plan, solution, options, dotnet, failures, cancellationToken).ConfigureAwait(false);
             }
 
-            var deletion = await DeletionTest.RunAsync(projects, solution, options, runner ?? new ProcessDotnetRunner(), failures, cancellationToken).ConfigureAwait(false);
+            var deletion = await DeletionTest.RunAsync(projects, solution, options, runner ?? new ProcessDotnetRunner(), failures, progress, cancellationToken).ConfigureAwait(false);
             foreach (var failure in failures)
             {
                 await output.WriteLineAsync(failure).ConfigureAwait(false);
+            }
+
+            if (progress is not null && !deletion.Breakdown.IsDefault)
+            {
+                foreach (var line in deletion.Breakdown)
+                {
+                    await progress.WriteLineAsync(line).ConfigureAwait(false);
+                }
             }
 
             foreach (var line in deletion.Undefended)
@@ -192,7 +201,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             PrepareCopy(solutionDirectory, items, failures, out _);
 
         /// <summary>As above, also returning the switch numbers that could not be applied.</summary>
-        internal static string PrepareCopy(string solutionDirectory, IReadOnlyList<RewriteItem> items, List<string> failures, out ImmutableHashSet<int> unsupported)
+        internal static string PrepareCopy(string solutionDirectory, IReadOnlyList<RewriteItem> items, List<string> failures, out ImmutableHashSet<int> unsupported, IReadOnlyList<(string RelativePath, string Text)>? extraFiles = null)
         {
             var copy = SolutionCopy.NewTemporaryFolder();
             SolutionCopy.Copy(solutionDirectory, copy);
@@ -212,6 +221,11 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             foreach (var project in items.Select(t => t.Project).Distinct())
             {
                 File.WriteAllText(Path.Combine(copy, Path.GetRelativePath(solutionDirectory, project.Directory), UggSwitchSource.FileName), UggSwitchSource.Text);
+            }
+
+            foreach (var (relativePath, text) in extraFiles ?? Array.Empty<(string, string)>())
+            {
+                File.WriteAllText(Path.Combine(copy, relativePath), text);
             }
 
             unsupported = notApplied.ToImmutable();

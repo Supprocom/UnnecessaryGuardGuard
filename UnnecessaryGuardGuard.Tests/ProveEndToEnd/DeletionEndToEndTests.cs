@@ -46,45 +46,42 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
             }
             """;
 
-        private const string TestsWithOneDefence = """
-            using Xunit;
-
-            namespace E2E;
-
-            public class GateTests
-            {
-                [Fact]
-                public void DefendedCountsNull() => Assert.Equal(-1, Gate.Defended(null));
-
-                [Fact]
-                public void DefendedMeasures() => Assert.Equal(1, Gate.Defended("x"));
-
-                [Fact]
-                public void UndefendedMeasures() => Assert.Equal(1, Gate.Undefended("x"));
-
-                [Fact]
-                public void AssertionRuns() => Assert.Equal(1, Gate.Assertion(1));
-            }
-            """;
-
-        private const string TestsWithBothDefences = TestsWithOneDefence + """
-
-
-            public class MoreTests
-            {
-                [Fact]
-                public void UndefendedCountsNull() => Assert.Equal(-1, E2E.Gate.Undefended(null));
-            }
-            """;
+        private static string Tests(bool nunit, bool more)
+        {
+            var test = nunit ? "[Test]" : "[Fact]";
+            string Equal(string expected, string actual) => nunit ? "Assert.That(" + actual + ", Is.EqualTo(" + expected + "))" : "Assert.Equal(" + expected + ", " + actual + ")";
+            var fixture = nunit ? "[TestFixture]\n" : string.Empty;
+            var text = (nunit ? "using NUnit.Framework;\n" : "using Xunit;\n")
+                + "\nnamespace E2E;\n\n"
+                + fixture + "public class GateTests\n{\n"
+                + "    " + test + " public void DefendedCountsNull() => " + Equal("-1", "Gate.Defended(null)") + ";\n"
+                + "    " + test + " public void DefendedMeasures() => " + Equal("1", "Gate.Defended(\"x\")") + ";\n"
+                + "    " + test + " public void UndefendedMeasures() => " + Equal("1", "Gate.Undefended(\"x\")") + ";\n"
+                + "    " + test + " public void AssertionRuns() => " + Equal("1", "Gate.Assertion(1)") + ";\n}\n";
+            return more
+                ? text + "\n" + fixture + "public class MoreTests\n{\n    " + test + " public void UndefendedCountsNull() => " + Equal("-1", "Gate.Undefended(null)") + ";\n}\n"
+                : text;
+        }
 
         public DeletionEndToEndTests() => MsBuildRegistration.EnsureRegistered();
 
         [Fact]
-        public async Task AnUndefendedBranchIsListedAndACachedRerunRunsOnlyTheRedTestsAsync()
+        public Task XunitV2TracesWhichTestsReachEachBranchAsync() =>
+            DeletionAsync(Frameworks.XunitV2OnVsTest, nunit: false, "--filter FullyQualifiedName~E2E.GateTests.DefendedCountsNull", expectedFallbacks: 0);
+
+        [Fact]
+        public Task XunitV3TracesWhichTestsReachEachBranchAsync() =>
+            DeletionAsync(Frameworks.XunitV3OnMicrosoftTestingPlatform, nunit: false, "--filter-query /*/E2E/GateTests", expectedFallbacks: 0);
+
+        [Fact]
+        public Task AFrameworkWithoutAHookFallsBackToTheWholeProjectAsync() =>
+            DeletionAsync(Frameworks.NUnitOnVsTest, nunit: true, null, expectedFallbacks: 1);
+
+        private static async Task DeletionAsync(FrameworkSpec framework, bool nunit, string? expectedFilter, int expectedFallbacks)
         {
-            using var solution = new TinySolution(Frameworks.XunitV2OnVsTest);
+            using var solution = new TinySolution(framework);
             solution.WriteLibrary(Library);
-            solution.WriteTests(TestsWithOneDefence);
+            solution.WriteTests(Tests(nunit, more: false));
             using var log = new StringWriter();
             var runner = new RecordingRunner(log);
             var cancellation = TestContext.Current.CancellationToken;
@@ -92,30 +89,18 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
             {
                 Assert.Equal(0, await runner.RunAsync(solution.Root, new[] { "restore", solution.SolutionPath }, cancellation).ConfigureAwait(true));
 
-                // First run: Defended is defended, Undefended is listed, the assertion is not tested. One build.
-                runner.Reset();
-                var first = await RunProveAsync(solution, runner, cancellation).ConfigureAwait(true);
-                var listed = first.Output.Split('\n').Where(l => l.StartsWith("No test fails without this branch:", StringComparison.Ordinal)).ToList();
-                var line = Assert.Single(listed);
-                Assert.Contains("Lib/Gate.cs:" + (LineOf(Library, "public static int Undefended") + 2), line, StringComparison.Ordinal);
-                Assert.EndsWith(" counts", line.TrimEnd('\r'), StringComparison.Ordinal);
-                Assert.Contains("2 traced branch(es) tested, 1 defended (0 by cached tests), 1 undefended, 0 timeout(s)", first.Output, StringComparison.Ordinal);
-                Assert.Equal(1, first.ExitCode);
-                Assert.Equal(1, runner.Count("build"));
-                Assert.True(File.Exists(solution.DeletionCacheFile));
-                var cached = Assert.Single(await File.ReadAllLinesAsync(solution.DeletionCacheFile, cancellation).ConfigureAwait(true));
-                Assert.Contains("E2E.GateTests|DefendedCountsNull|", cached, StringComparison.Ordinal);
+                await CheckFirstRunAsync(solution, runner, expectedFilter, expectedFallbacks, cancellation).ConfigureAwait(true);
 
-                // Second run, nothing changed: the defended branch reruns only its red tests' class; the undefended one runs the whole project.
+                // Second run, nothing changed: the defended branch reruns only the class of its red test.
                 runner.Reset();
                 var second = await RunProveAsync(solution, runner, cancellation).ConfigureAwait(true);
                 Assert.Contains("1 defended (1 by cached tests), 1 undefended", second.Output, StringComparison.Ordinal);
-                var tests = runner.Commands.Where(c => c.StartsWith("test ", StringComparison.Ordinal)).ToList();
-                Assert.Equal(3, tests.Count);
-                Assert.Single(tests, c => c.Contains("--filter FullyQualifiedName~E2E.GateTests.", StringComparison.Ordinal));
+                var secondTests = runner.Commands.Where(c => c.StartsWith("test ", StringComparison.Ordinal)).ToList();
+                Assert.Equal(2, secondTests.Count);
+                Assert.Single(secondTests, c => c.Contains("UGG_SWITCH_OFF=1", StringComparison.Ordinal) && c.Contains("E2E", StringComparison.Ordinal) && c.Contains("GateTests", StringComparison.Ordinal));
 
-                // A test now defends the second branch: every branch is defended, the exit code is 0.
-                solution.WriteTests(TestsWithBothDefences);
+                // A test now hits and defends the second branch: every branch is defended, the exit code is 0.
+                solution.WriteTests(Tests(nunit, more: true));
                 runner.Reset();
                 var third = await RunProveAsync(solution, runner, cancellation).ConfigureAwait(true);
                 Assert.Equal(0, third.ExitCode);
@@ -124,19 +109,51 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                throw new InvalidOperationException("deletion test failed. dotnet log:\n" + Tail(log.ToString()), ex);
+                throw new InvalidOperationException(framework.Name + " deletion test failed. dotnet log:\n" + Tail(log.ToString()), ex);
             }
+        }
+
+        // First run: Defended is defended, Undefended is hit by no test (listed with no run), the assertion is not tested.
+        private static async Task CheckFirstRunAsync(TinySolution solution, RecordingRunner runner, string? expectedFilter, int expectedFallbacks, System.Threading.CancellationToken cancellation)
+        {
+            runner.Reset();
+            var first = await RunProveAsync(solution, runner, cancellation).ConfigureAwait(true);
+            var line = Assert.Single(first.Output.Split('\n'), l => l.StartsWith("No test fails without this branch:", StringComparison.Ordinal));
+            Assert.Contains("Lib/Gate.cs:" + (LineOf(Library, "public static int Undefended") + 2), line, StringComparison.Ordinal);
+            Assert.EndsWith(" counts", line.TrimEnd('\r'), StringComparison.Ordinal);
+            Assert.Contains("2 traced branch(es) tested, 1 defended (0 by cached tests), 1 undefended, 0 timeout(s)", first.Output, StringComparison.Ordinal);
+            Assert.Contains("2 site(s), 1 test project(s)", first.Progress, StringComparison.Ordinal);
+            Assert.Contains(expectedFallbacks + " branch(es) fell back", first.Progress, StringComparison.Ordinal);
+            Assert.Equal(1, first.ExitCode);
+            Assert.Equal(1, runner.Count("build"));
+            var firstTests = runner.Commands.Where(c => c.StartsWith("test ", StringComparison.Ordinal)).ToList();
+            Assert.Equal(2, firstTests.Count);
+            Assert.Single(firstTests, c => c.Contains("UGG_SWITCH_TRACE=", StringComparison.Ordinal));
+            var switched = Assert.Single(firstTests, c => c.Contains("UGG_SWITCH_OFF=1", StringComparison.Ordinal));
+            if (expectedFilter is null)
+            {
+                Assert.DoesNotContain("--filter", switched, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Contains(expectedFilter, switched, StringComparison.Ordinal);
+                Assert.DoesNotContain("UndefendedMeasures", switched, StringComparison.Ordinal);
+            }
+
+            var cached = Assert.Single(await File.ReadAllLinesAsync(solution.DeletionCacheFile, cancellation).ConfigureAwait(true));
+            Assert.Contains("E2E.GateTests|DefendedCountsNull|", cached, StringComparison.Ordinal);
         }
 
         // The line of the first line that contains the text, plus nothing: callers add the offset to the branch they mean.
         private static int LineOf(string source, string text) =>
             source.Split('\n').Select((l, i) => (l, i)).First(p => p.l.Contains(text, StringComparison.Ordinal)).i + 1;
 
-        private static async Task<(int ExitCode, string Output)> RunProveAsync(TinySolution solution, IDotnetRunner runner, System.Threading.CancellationToken cancellation)
+        private static async Task<(int ExitCode, string Output, string Progress)> RunProveAsync(TinySolution solution, IDotnetRunner runner, System.Threading.CancellationToken cancellation)
         {
             using var output = new StringWriter();
-            var code = await ProveCommand.RunAsync(solution.SolutionPath, new ProveOptions(), output, runner, cancellation).ConfigureAwait(true);
-            return (code, output.ToString());
+            using var progress = new StringWriter();
+            var code = await ProveCommand.RunAsync(solution.SolutionPath, new ProveOptions(), output, runner, progress, cancellation).ConfigureAwait(true);
+            return (code, output.ToString(), progress.ToString());
         }
 
         private static string Tail(string text) => text.Length <= 12000 ? text : text.Substring(text.Length - 12000);

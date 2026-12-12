@@ -12,30 +12,22 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 {
     /// <summary>
     /// The deletion test (spec 10.3): every traced narrowing branch is switched off in turn (or deleted, in delete mode), the
-    /// test projects that reference its project run, and at least one test must fail.
+    /// tests that reach it run, and at least one test must fail. Which tests reach a branch comes from one traced run of each
+    /// test project with nothing switched off (<see cref="ProjectPlan"/>); a hit with no known test runs the whole project.
     /// </summary>
     internal static class DeletionTest
     {
-        /// <summary>A run may take this many times the no-switch run of the same project.</summary>
-        internal const int TimeoutFactor = 5;
-
-        private static readonly TimeSpan MinimumLimit = TimeSpan.FromSeconds(30);
-        private static readonly TimeSpan UnknownBaselineLimit = TimeSpan.FromMinutes(10);
-
-        private sealed record Candidate(TracedSite Site, ImmutableArray<LoadedProject> TestProjects, string MethodHash, bool Delete, int Number);
-
-        private sealed record Outcome(bool Defended, bool CacheHit, ImmutableArray<RedTest> Red, bool TimedOut);
-
         public static async Task<DeletionResult> RunAsync(
             IReadOnlyList<LoadedProject> projects,
             string solution,
             ProveOptions options,
             IDotnetRunner dotnet,
             List<string> failures,
+            TextWriter? progress,
             CancellationToken cancellationToken)
         {
             var solutionDirectory = Path.GetFullPath(Path.Combine(solution, ".."));
-            var candidates = Collect(projects, solutionDirectory, options);
+            var candidates = options.SkipDeletionTest ? new List<DeletionCandidate>() : Collect(projects, solutionDirectory, options);
             if (candidates.Count == 0)
             {
                 return DeletionResult.None;
@@ -44,70 +36,142 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             var testProjects = projects.Where(p => p.Packages.IsTestProject).ToList();
             var mtp = ProveCommand.GlobalJsonUsesMtp(solutionDirectory);
             var platforms = testProjects.ToDictionary(p => p.Name, p => PlatformDetector.Detect(p.Packages.PackageIds, mtp), StringComparer.Ordinal);
-            var testIndex = TestIndex(testProjects);
-            var caches = new Dictionary<string, DeletionCache>(StringComparer.Ordinal);
-            var outcomes = new Dictionary<Candidate, Outcome>();
-            var timeouts = 0;
-            var baselines = new Dictionary<string, DeletionBaseline>(StringComparer.Ordinal);
-            var copies = new List<string>();
+            var referenced = candidates.SelectMany(c => c.TestProjects).Select(p => p.Name).Distinct(StringComparer.Ordinal).Count();
+            await SayAsync(progress, "ugg prove: deletion test: " + Count(candidates.Count) + " site(s), " + Count(referenced) + " test project(s)").ConfigureAwait(false);
+            var state = new State(platforms, TestIndex(testProjects), progress, candidates.Count);
             try
             {
-                var switched = candidates.Where(c => !c.Delete && c.TestProjects.Length > 0).ToList();
-                foreach (var candidate in candidates.Where(c => c.TestProjects.IsEmpty))
-                {
-                    outcomes[candidate] = new Outcome(false, false, ImmutableArray<RedTest>.Empty, false);
-                }
-
-                if (switched.Count > 0)
-                {
-                    var items = switched.Select(c => Item(c, SwitchMode.Switch)).ToList();
-                    var copy = ProveCommand.PrepareCopy(solutionDirectory, items, failures, out var unsupported);
-                    copies.Add(copy);
-                    if (await ProveCommand.BuildAsync(dotnet, copy, solution, solutionDirectory, options, failures, cancellationToken).ConfigureAwait(false))
-                    {
-                        var context = new Context(dotnet, copy, solutionDirectory, options.Configuration, platforms, baselines, testIndex);
-                        await context.MeasureBaselinesAsync(switched.SelectMany(c => c.TestProjects).Distinct(), failures, cancellationToken).ConfigureAwait(false);
-                        foreach (var candidate in switched.Where(c => !unsupported.Contains(c.Number)))
-                        {
-                            outcomes[candidate] = await context.EvaluateAsync(candidate, caches, cancellationToken).ConfigureAwait(false);
-                        }
-                    }
-                }
-
-                await RunDeletedAsync(candidates, solution, solutionDirectory, options, dotnet, failures, platforms, baselines, testIndex, caches, outcomes, cancellationToken).ConfigureAwait(false);
+                await RunSwitchedAsync(candidates, solution, solutionDirectory, options, dotnet, failures, state, cancellationToken).ConfigureAwait(false);
+                await RunDeletedAsync(candidates, solution, solutionDirectory, options, dotnet, failures, state, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
-                foreach (var copy in copies)
+                foreach (var copy in state.Copies)
                 {
                     ProveCommand.TryDelete(copy);
                 }
             }
 
-            Save(candidates, outcomes, caches);
-            var undefended = candidates.Where(c => outcomes.TryGetValue(c, out var o) && !o.Defended).Select(c => c.Site.Undefended()).ToImmutableArray();
-            timeouts += outcomes.Values.Count(o => o.TimedOut);
-            return new DeletionResult(
-                outcomes.Count,
-                outcomes.Values.Count(o => o.Defended),
-                outcomes.Values.Count(o => o.CacheHit),
-                timeouts,
-                undefended);
+            Save(candidates, state.Outcomes, state.Caches);
+            return Summarize(candidates, state);
         }
 
-        /// <summary>Delete mode: each branch is deleted in its own copy, built on its own and tested there.</summary>
-        private static async Task RunDeletedAsync(
-            List<Candidate> candidates,
+        private sealed class State
+        {
+            public State(IReadOnlyDictionary<string, TestPlatform> platforms, IReadOnlyDictionary<(string Project, string ClassName, string MethodName), string> testIndex, TextWriter? progress, int total)
+            {
+                Platforms = platforms;
+                TestIndex = testIndex;
+                Progress = progress;
+                Total = total;
+            }
+
+            public IReadOnlyDictionary<string, TestPlatform> Platforms { get; }
+
+            public IReadOnlyDictionary<(string Project, string ClassName, string MethodName), string> TestIndex { get; }
+
+            public TextWriter? Progress { get; }
+
+            public int Total { get; }
+
+            public int Done { get; set; }
+
+            public Dictionary<string, DeletionBaseline> Baselines { get; } = new(StringComparer.Ordinal);
+
+            public Dictionary<string, DeletionCache> Caches { get; } = new(StringComparer.Ordinal);
+
+            public Dictionary<DeletionCandidate, DeletionOutcome> Outcomes { get; } = new();
+
+            public List<string> Copies { get; } = new();
+        }
+
+        private static string Count(int number) => number.ToString(CultureInfo.InvariantCulture);
+
+        private static Task SayAsync(TextWriter? progress, string line) => progress is null ? Task.CompletedTask : progress.WriteLineAsync(line);
+
+        private static async Task RunSwitchedAsync(
+            List<DeletionCandidate> candidates,
             string solution,
             string solutionDirectory,
             ProveOptions options,
             IDotnetRunner dotnet,
             List<string> failures,
-            Dictionary<string, TestPlatform> platforms,
-            Dictionary<string, DeletionBaseline> baselines,
-            Dictionary<(string Project, string ClassName, string MethodName), string> testIndex,
-            Dictionary<string, DeletionCache> caches,
-            Dictionary<Candidate, Outcome> outcomes,
+            State state,
+            CancellationToken cancellationToken)
+        {
+            foreach (var candidate in candidates.Where(c => c.TestProjects.IsEmpty))
+            {
+                await RecordAsync(state, candidate, DeletionOutcome.Undefended("no test project references it"), TimeSpan.Zero).ConfigureAwait(false);
+            }
+
+            var switched = candidates.Where(c => !c.Delete && c.TestProjects.Length > 0).ToList();
+            if (switched.Count == 0)
+            {
+                return;
+            }
+
+            var items = switched.Select(c => Item(c, SwitchMode.Switch)).ToList();
+            var copy = ProveCommand.PrepareCopy(solutionDirectory, items, failures, out var unsupported, Hooks(switched, solutionDirectory));
+            state.Copies.Add(copy);
+            if (!await ProveCommand.BuildAsync(dotnet, copy, solution, solutionDirectory, options, failures, cancellationToken).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            var runner = new DeletionRunner(dotnet, copy, solutionDirectory, options.Configuration, state.Platforms, state.Baselines, state.TestIndex);
+            await runner.MeasureBaselinesAsync(switched.SelectMany(c => c.TestProjects).Distinct(), failures, cancellationToken).ConfigureAwait(false);
+            foreach (var candidate in switched.Where(c => !unsupported.Contains(c.Number)))
+            {
+                await EvaluateAsync(runner, candidate, state, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        private static async Task EvaluateAsync(DeletionRunner runner, DeletionCandidate candidate, State state, CancellationToken cancellationToken)
+        {
+            var watch = Stopwatch.StartNew();
+            var outcome = await runner.EvaluateAsync(candidate, state.Caches, cancellationToken).ConfigureAwait(false);
+            await RecordAsync(state, candidate, outcome, watch.Elapsed).ConfigureAwait(false);
+        }
+
+        private static async Task RecordAsync(State state, DeletionCandidate candidate, DeletionOutcome outcome, TimeSpan elapsed)
+        {
+            state.Outcomes[candidate] = outcome;
+            state.Done++;
+            var tests = outcome.TestsRun < 0 ? "whole project" : Count(outcome.TestsRun) + " test(s)";
+            await SayAsync(
+                state.Progress,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[{state.Done}/{state.Total}] {(outcome.Defended ? "defended" : "undefended")}{(outcome.TimedOut ? " (timeout)" : string.Empty)} {candidate.Site.RelativePath}:{candidate.Site.Line} {candidate.Site.KindName} {candidate.Site.Trace}: {tests}, {outcome.How}, {elapsed.TotalSeconds:F1}s")).ConfigureAwait(false);
+        }
+
+        /// <summary>The trace hook, added to each xUnit test project that references a rewritten project.</summary>
+        private static List<(string RelativePath, string Text)> Hooks(List<DeletionCandidate> switched, string solutionDirectory)
+        {
+            var hooks = new List<(string RelativePath, string Text)>();
+            foreach (var project in switched.SelectMany(c => c.TestProjects).Distinct())
+            {
+                var ids = project.Packages.PackageIds;
+                var v3 = ids.Any(id => id.StartsWith("xunit.v3", StringComparison.OrdinalIgnoreCase));
+                var v2 = ids.Any(id => string.Equals(id, "xunit", StringComparison.OrdinalIgnoreCase) || string.Equals(id, "xunit.core", StringComparison.OrdinalIgnoreCase));
+                if (UggSwitchSource.HookFor(v3, !v3 && v2) is { } text)
+                {
+                    hooks.Add((Path.Combine(Path.GetRelativePath(solutionDirectory, project.Directory), UggSwitchSource.HookFileName), text));
+                }
+            }
+
+            return hooks;
+        }
+
+        /// <summary>Delete mode: each branch is deleted in its own copy, built on its own and tested there (whole projects).</summary>
+        private static async Task RunDeletedAsync(
+            List<DeletionCandidate> candidates,
+            string solution,
+            string solutionDirectory,
+            ProveOptions options,
+            IDotnetRunner dotnet,
+            List<string> failures,
+            State state,
             CancellationToken cancellationToken)
         {
             foreach (var candidate in candidates.Where(c => c.Delete && c.TestProjects.Length > 0))
@@ -117,8 +181,8 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 {
                     if (unsupported.Count == 0 && await ProveCommand.BuildAsync(dotnet, copy, solution, solutionDirectory, options, failures, cancellationToken).ConfigureAwait(false))
                     {
-                        var context = new Context(dotnet, copy, solutionDirectory, options.Configuration, platforms, baselines, testIndex);
-                        outcomes[candidate] = await context.EvaluateAsync(candidate, caches, cancellationToken).ConfigureAwait(false);
+                        var runner = new DeletionRunner(dotnet, copy, solutionDirectory, options.Configuration, state.Platforms, state.Baselines, state.TestIndex);
+                        await EvaluateAsync(runner, candidate, state, cancellationToken).ConfigureAwait(false);
                     }
                 }
                 finally
@@ -128,26 +192,48 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             }
         }
 
-        private static ProveCommand.RewriteItem Item(Candidate candidate, SwitchMode mode) =>
-            new(candidate.Site.Tree, SwitchSpecs.For(candidate.Site.Site, candidate.Number, mode), candidate.Site.Project, candidate.Site.RelativePath + ":" + candidate.Site.Line.ToString(CultureInfo.InvariantCulture));
+        private static ProveCommand.RewriteItem Item(DeletionCandidate candidate, SwitchMode mode) =>
+            new(candidate.Site.Tree, candidate.Site.SpecFor(candidate.Number, mode), candidate.Site.Project, candidate.Site.RelativePath + ":" + Count(candidate.Site.Line));
+
+        private static DeletionResult Summarize(List<DeletionCandidate> candidates, State state)
+        {
+            var outcomes = state.Outcomes;
+            var undefended = candidates.Where(c => outcomes.TryGetValue(c, out var o) && !o.Defended).ToList();
+            var lines = ImmutableArray.CreateBuilder<string>();
+            lines.AddRange(undefended
+                .GroupBy(c => (c.Site.Project.Name, c.Site.KindName))
+                .OrderBy(g => g.Key.Name, StringComparer.Ordinal)
+                .ThenBy(g => g.Key.KindName, StringComparer.Ordinal)
+                .Select(g => "ugg prove: undefended: " + g.Key.Name + " " + g.Key.KindName + " " + Count(g.Count())));
+            var fallbacks = outcomes.Values.Count(o => o.Fallback);
+            lines.Add("ugg prove: " + Count(fallbacks) + " branch(es) fell back to whole test projects (a hit no test is known for).");
+            return new DeletionResult(
+                outcomes.Count,
+                outcomes.Values.Count(o => o.Defended),
+                outcomes.Values.Count(o => o.CacheHit),
+                outcomes.Values.Count(o => o.TimedOut),
+                undefended.Select(c => c.Site.Undefended()).ToImmutableArray(),
+                fallbacks,
+                lines.ToImmutable());
+        }
 
         /// <summary>The traced branches, numbered from 1. The one place that picks them is <see cref="TracedSites"/>.</summary>
-        private static List<Candidate> Collect(IReadOnlyList<LoadedProject> projects, string solutionDirectory, ProveOptions options)
+        private static List<DeletionCandidate> Collect(IReadOnlyList<LoadedProject> projects, string solutionDirectory, ProveOptions options)
         {
-            var candidates = new List<Candidate>();
+            var candidates = new List<DeletionCandidate>();
             var seen = new HashSet<(string Path, int Start)>();
             foreach (var project in projects.Where(p => !p.Packages.IsTestProject))
             {
                 var referencing = ProjectReferences.TestProjectsReferencing(project, projects);
                 foreach (var site in TracedSites.Find(project, solutionDirectory))
                 {
-                    if (!seen.Add((site.RelativePath, site.Site.Node.SpanStart)))
+                    if (!seen.Add((site.RelativePath, site.Node.SpanStart)))
                     {
                         continue;
                     }
 
                     var delete = options.DeleteProjectGlob is { } glob && ProveCommand.MatchesGlob(project.Name, glob);
-                    candidates.Add(new Candidate(site, referencing, ProofKey.HashWithoutTrivia(site.ContainingMember), delete, candidates.Count + 1));
+                    candidates.Add(new DeletionCandidate(site, referencing, ProofKey.HashWithoutTrivia(site.ContainingMember), delete, candidates.Count + 1));
                 }
             }
 
@@ -174,7 +260,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             return index.ToDictionary(pair => pair.Key, pair => string.Join("+", pair.Value.OrderBy(h => h, StringComparer.Ordinal)));
         }
 
-        private static void Save(List<Candidate> candidates, Dictionary<Candidate, Outcome> outcomes, Dictionary<string, DeletionCache> caches)
+        private static void Save(List<DeletionCandidate> candidates, Dictionary<DeletionCandidate, DeletionOutcome> outcomes, Dictionary<string, DeletionCache> caches)
         {
             foreach (var group in candidates.GroupBy(c => c.Site.Project.Directory, StringComparer.Ordinal))
             {
@@ -202,150 +288,6 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
                 cache.ReplaceAll(entries);
                 cache.Save(group.Key);
-            }
-        }
-
-        private sealed class Context
-        {
-            private readonly IDotnetRunner _dotnet;
-            private readonly string _copy;
-            private readonly string _solutionDirectory;
-            private readonly string _configuration;
-            private readonly Dictionary<string, TestPlatform> _platforms;
-            private readonly Dictionary<string, DeletionBaseline> _baselines;
-            private readonly Dictionary<(string Project, string ClassName, string MethodName), string> _testIndex;
-
-            public Context(
-                IDotnetRunner dotnet,
-                string copy,
-                string solutionDirectory,
-                string configuration,
-                Dictionary<string, TestPlatform> platforms,
-                Dictionary<string, DeletionBaseline> baselines,
-                Dictionary<(string Project, string ClassName, string MethodName), string> testIndex)
-            {
-                _dotnet = dotnet;
-                _copy = copy;
-                _solutionDirectory = solutionDirectory;
-                _configuration = configuration;
-                _platforms = platforms;
-                _baselines = baselines;
-                _testIndex = testIndex;
-            }
-
-            /// <summary>Runs each test project once with nothing switched off; its duration sets the time limit, its failures prove nothing.</summary>
-            public async Task MeasureBaselinesAsync(IEnumerable<LoadedProject> testProjects, List<string> failures, CancellationToken cancellationToken)
-            {
-                foreach (var project in testProjects.Where(p => !_baselines.ContainsKey(p.Name)))
-                {
-                    var watch = Stopwatch.StartNew();
-                    var run = await RunAsync(project, null, null, null, cancellationToken).ConfigureAwait(false);
-                    watch.Stop();
-                    if (run.Rows is not { } rows)
-                    {
-                        failures.Add("add a TRX reporter to run the deletion test in project " + project.Name + " (its run with nothing switched off wrote no result)");
-                        continue;
-                    }
-
-                    _baselines[project.Name] = new DeletionBaseline(
-                        rows.Length,
-                        rows.Where(r => string.Equals(r.Outcome, "Failed", StringComparison.OrdinalIgnoreCase)).Select(r => (r.ClassName, r.MethodName)).ToImmutableHashSet(),
-                        watch.Elapsed);
-                }
-            }
-
-            public async Task<Outcome> EvaluateAsync(Candidate candidate, Dictionary<string, DeletionCache> caches, CancellationToken cancellationToken)
-            {
-                int? switchOff = candidate.Delete ? null : candidate.Number;
-                var directory = candidate.Site.Project.Directory;
-                if (!caches.TryGetValue(directory, out var cache))
-                {
-                    caches[directory] = cache = DeletionCache.Load(directory);
-                }
-
-                var cached = DeletionCache.SelectTests(cache.Find(candidate.Site.Identity), candidate.MethodHash, test => _testIndex.TryGetValue((test.Project, TrxVerdict.Normalize(test.ClassName), test.MethodName), out var hash) ? hash : null);
-                var timedOut = false;
-                if (!cached.IsEmpty)
-                {
-                    foreach (var byClass in cached.GroupBy(t => (t.Project, t.ClassName)))
-                    {
-                        var project = candidate.TestProjects.FirstOrDefault(p => string.Equals(p.Name, byClass.Key.Project, StringComparison.Ordinal));
-                        if (project is null)
-                        {
-                            continue;
-                        }
-
-                        var run = await RunAsync(project, byClass.Key.ClassName, switchOff, null, cancellationToken).ConfigureAwait(false);
-                        if (run.Rows is { } rows && DeletionVerdict.FailedAmong(byClass, rows) is { IsEmpty: false } stillRed)
-                        {
-                            return new Outcome(true, true, stillRed, false);
-                        }
-                    }
-                }
-
-                foreach (var project in candidate.TestProjects.OrderBy(p => _baselines.TryGetValue(p.Name, out var b) ? b.Elapsed : TimeSpan.MaxValue))
-                {
-                    _baselines.TryGetValue(project.Name, out var baseline);
-                    var run = await RunAsync(project, null, switchOff, baseline, cancellationToken).ConfigureAwait(false);
-                    timedOut |= run.TimedOut;
-                    var verdict = DeletionVerdict.Judge(run, baseline);
-                    if (verdict.Red)
-                    {
-                        var red = verdict.FailedTests
-                            .Select(t => (Found: _testIndex.TryGetValue((project.Name, TrxVerdict.Normalize(t.ClassName), t.MethodName), out var hash), Test: new RedTest(project.Name, TrxVerdict.Normalize(t.ClassName), t.MethodName, hash ?? string.Empty)))
-                            .Where(t => t.Found)
-                            .Select(t => t.Test)
-                            .ToImmutableArray();
-                        return new Outcome(true, false, red, run.TimedOut);
-                    }
-                }
-
-                return new Outcome(false, false, ImmutableArray<RedTest>.Empty, timedOut);
-            }
-
-            /// <summary>
-            /// Runs a test project (or one class of it) with <c>dotnet test --no-build</c>. A run past its limit (the no-switch
-            /// run's duration times <see cref="TimeoutFactor"/>) is stopped and rechecked once on its own.
-            /// </summary>
-            private async Task<ProjectRun> RunAsync(LoadedProject project, string? className, int? switchOff, DeletionBaseline? baseline, CancellationToken cancellationToken)
-            {
-                var limit = baseline is null
-                    ? UnknownBaselineLimit
-                    : TimeSpan.FromTicks(Math.Max(baseline.Elapsed.Ticks * TimeoutFactor, MinimumLimit.Ticks));
-                var projectInCopy = Path.Combine(_copy, Path.GetRelativePath(_solutionDirectory, project.FilePath));
-                ProjectRun run = new(null, 0, false);
-                for (var attempt = 0; attempt < 2; attempt++)
-                {
-                    var results = Path.Combine(_copy, ".ugg-results", Guid.NewGuid().ToString("N"));
-                    Directory.CreateDirectory(results);
-                    var args = TestCommandLine.Build(_platforms[project.Name], projectInCopy, className, _configuration, results, "ugg.trx", switchOff);
-                    using var limited = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                    limited.CancelAfter(limit);
-                    var exit = 0;
-                    var timedOut = false;
-                    try
-                    {
-                        exit = await _dotnet.RunAsync(Path.GetFullPath(Path.Combine(projectInCopy, "..")), args, limited.Token).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-                    {
-                        timedOut = true;
-                    }
-
-                    ImmutableArray<TrxRow>? rows = null;
-                    if (!timedOut && Directory.EnumerateFiles(results, "*.trx", SearchOption.AllDirectories).FirstOrDefault() is { } trx)
-                    {
-                        rows = TrxParser.Parse(await File.ReadAllTextAsync(trx, cancellationToken).ConfigureAwait(false));
-                    }
-
-                    run = new ProjectRun(rows, exit, timedOut);
-                    if (!timedOut)
-                    {
-                        break;
-                    }
-                }
-
-                return run;
             }
         }
     }

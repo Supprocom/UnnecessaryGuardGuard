@@ -47,5 +47,28 @@ namespace UnnecessaryGuardGuard.Tests.Prove
 
             Assert.Equal(sites.Length, sites.Select(s => s.Identity).Distinct(System.StringComparer.Ordinal).Count());
         }
+
+        [Fact]
+        public void ARefusalIsListedWithItsThrowsTrace()
+        {
+            var sites = Find("public int M(object? o)\n{\n    if (o == null) throw new System.InvalidOperationException();\n    return 1;\n}");
+
+            var site = Assert.Single(sites);
+            Assert.Equal("refuse", site.KindName);
+            Assert.Equal("throws", site.Trace);
+        }
+
+        [Fact]
+        public void ADropWithATraceIsListedAndRewritesToKeepTheValueWhenItsSwitchIsOff()
+        {
+            var members = "public static int Seen;\npublic int M(List<Row> rows)\n{\n    var total = 0;\n    foreach (var row in rows)\n    {\n        if (row.IsPadding) { Seen++; continue; }\n        total++;\n    }\n    return total;\n}";
+            var sites = Find(members);
+
+            var site = Assert.Single(sites);
+            Assert.Equal("drop", site.KindName);
+            var rewritten = SwitchRewriter.Rewrite(site.Tree, new[] { site.SpecFor(1, SwitchMode.Switch) });
+            Assert.Empty(rewritten.Unsupported);
+            Assert.Contains("!global::UggSwitch.Off(1)", ProveTestSource.Squash(rewritten.Text), System.StringComparison.Ordinal);
+        }
     }
 }

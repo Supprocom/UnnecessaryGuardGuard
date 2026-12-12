@@ -24,6 +24,18 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             return new SwitchSpec(number, mode, site.Kind, site.FiresWhenConditionFalse, site.Node.SpanStart, site.Node.RawKind, inputStart, inputEnd);
         }
 
+        /// <summary>The rewrite instruction for a drop: it keeps the dropped value when its switch is off.</summary>
+        public static SwitchSpec For(DropSite drop, int number, SwitchMode mode)
+        {
+            var firesWhenFalse = drop.Operation is IConditionalOperation { WhenFalse: { } whenFalse } conditional
+                && !Exits(conditional.WhenTrue)
+                && Exits(whenFalse);
+            return new SwitchSpec(number, mode, GuardKind.Skip, firesWhenFalse, drop.Node.SpanStart, drop.Node.RawKind);
+        }
+
+        private static bool Exits(IOperation branch) =>
+            branch.DescendantsAndSelf().Any(operation => operation is IBranchOperation or IReturnOperation);
+
         /// <summary>
         /// The value a clamp passes through unchanged when it does not apply: the first argument of <c>Clamp</c>, the argument of
         /// <c>Min</c> or <c>Max</c> that is not a constant, or the arm of a conditional that is not a constant.
