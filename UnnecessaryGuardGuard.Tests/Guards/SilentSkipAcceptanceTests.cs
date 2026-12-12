@@ -167,7 +167,14 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("private void M(int[] items) { foreach (var e in items) { if (_stop) continue; _sum += e; } }", "traceless:input-skip")]
         [InlineData("private void M(int[] items) { foreach (var e in items) { _sum += e; if (_stop) continue; _n++; } }", "own-meaning:not-an-input")]
         [InlineData("private void M(int[] items) { var (g, _) = Find(items); if (g.Count == 0) return; Take(items); }", "traceless:input-skip")]
-        [InlineData("private void M(int[] items) { var (g, _) = Find(items); if (g.Count == 0) return; _n++; }", "own-meaning:not-an-input")]
+        [InlineData("private void M(int[] items) { var (g, _) = Find(items); if (g.Count == 0) return; _n++; }", "traceless:input-skip")]
+        // R2: an exit that bypasses nothing is no skip.
+        [InlineData("private void M(int[] items) { var (g, _) = Find(items); if (g.Count == 0) return; }", "no site")]
+        [InlineData("private void M(int[] items) { foreach (var e in items) { _sum += e; if (_stop) continue; } }", "no site")]
+        [InlineData("private void M(int[] items) { _sum += items[0]; if (_stop) return; }", "no site")]
+        // R3: the iterations not run read what the loop iterates over.
+        [InlineData("private void M(int[] items) { foreach (var e in items) { if (_stop) return; _n++; } }", "traceless:input-skip")]
+        [InlineData("private void M() { foreach (var e in _pending) { if (_stop) return; _n++; } }", "own-meaning:not-an-input")]
         [InlineData("private void M(int[] items) { if (_ready) { _counted++; return; } Send(items); }", "trace:counts")]
         // C1: a chain of writes deeper than the cap counts as an input and says so.
         [InlineData("private void M(int[] items) { var a = items[0]; if (_ready) return; _sum += a; }", "traceless:input-skip")]
@@ -184,6 +191,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public async Task BypassedCodeDecidesAsync(string member, string expected)
         {
             var rows = await SiteRowsAsync(Fields + member, member).ConfigureAwait(true);
+            if (string.Equals(expected, "no site", StringComparison.Ordinal))
+            {
+                Assert.Empty(rows);
+                return;
+            }
+
             var row = Assert.Single(rows);
             Assert.Equal(SkipId, row.Id);
             var actual = row.Status.StartsWith("reported as", StringComparison.Ordinal)
@@ -202,6 +215,29 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             TestContext.Current.TestOutputHelper?.WriteLine(string.Join("\n", diagnostics.Select(d => d.Id + " " + d.GetMessage(CultureInfo.InvariantCulture))));
             Assert.Contains(diagnostics, d => string.Equals(d.Id, SkipId, StringComparison.Ordinal));
             Assert.DoesNotContain(diagnostics, d => d.Id.StartsWith("UGG1", StringComparison.Ordinal) || d.Id.StartsWith("UGG2", StringComparison.Ordinal));
+        }
+
+        // G1: a local of another tree, or of another member, is not declared in the walked body (its source cannot be told).
+        [Fact]
+        public void ALocalOfAnotherTreeOrMemberIsNotDeclaredInTheWalkedBody()
+        {
+            var first = AnalyzerHarness.Compile(HarnessOptions.Default, "class A { void M() { int z = 1; } }");
+            var second = AnalyzerHarness.Compile(HarnessOptions.Default, "class B { void N() { int y = 2; } void O() { int w = 3; } }");
+            var other = LocalNamed(first, "z");
+            var model = second.GetSemanticModel(second.SyntaxTrees[0]);
+            var method = second.SyntaxTrees[0].GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>().First(m => string.Equals(m.Identifier.Text, "N", StringComparison.Ordinal));
+            var walker = new UnnecessaryGuardGuard.Guards.GuardWalker(model, model.GetDeclaredSymbol(method, TestContext.Current.CancellationToken)!, insideBoundary: false);
+            walker.Walk(model.GetOperation(method, TestContext.Current.CancellationToken)!);
+            Assert.True(walker.DeclaredInBody(LocalNamed(second, "y")));
+            Assert.False(walker.DeclaredInBody(LocalNamed(second, "w")));
+            Assert.False(walker.DeclaredInBody(other));
+        }
+
+        private static ILocalSymbol LocalNamed(Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation, string name)
+        {
+            var tree = compilation.SyntaxTrees[0];
+            var declarator = tree.GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.VariableDeclaratorSyntax>().First(v => string.Equals(v.Identifier.Text, name, StringComparison.Ordinal));
+            return (ILocalSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(declarator, TestContext.Current.CancellationToken)!;
         }
 
         private sealed record Row(string Id, string Kind, string Rule, string Status);
