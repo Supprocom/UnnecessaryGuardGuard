@@ -31,6 +31,9 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         /// <summary>An attribute line for the program's method, such as the boundary mark.</summary>
         public string? Attribute { get; init; }
 
+        /// <summary>True when the program is analysed as part of a packable library (public members have unknown callers).</summary>
+        public bool Packable { get; init; }
+
         /// <summary>When set, replaces the default array loop body of the generated method.</summary>
         public string? CustomBody { get; init; }
     }

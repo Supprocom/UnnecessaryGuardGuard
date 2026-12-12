@@ -10,6 +10,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
 
         public SortedDictionary<string, int> ProgramsByShape { get; } = new(StringComparer.Ordinal);
 
+        public SortedDictionary<string, int> ProgramsBySource { get; } = new(StringComparer.Ordinal);
+
         public SortedDictionary<string, int> ReportsByShape { get; } = new(StringComparer.Ordinal);
 
         public List<string> Failures { get; } = new();

@@ -60,8 +60,13 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             watch.Stop();
             string summary = string.Create(
                 CultureInfo.InvariantCulture,
-                $"Soundness lane: {tally.Programs} programs, reports checked {string.Join(", ", tally.CheckedByCode.Select(pair => pair.Key + "=" + pair.Value))}, {tally.Executions} paired executions, {tally.Failures.Count} failures, {watch.Elapsed.TotalSeconds:F1} s.\nPrograms by shape: {string.Join(", ", tally.ProgramsByShape.Select(pair => pair.Key + "=" + pair.Value))}\nReports by shape: {string.Join(", ", tally.ReportsByShape.Select(pair => pair.Key + "=" + pair.Value))}");
+                $"Soundness lane: {tally.Programs} programs, reports checked {string.Join(", ", tally.CheckedByCode.Select(pair => pair.Key + "=" + pair.Value))}, {tally.Executions} paired executions, {tally.Failures.Count} failures, {watch.Elapsed.TotalSeconds:F1} s.\nPrograms by shape: {string.Join(", ", tally.ProgramsByShape.Select(pair => pair.Key + "=" + pair.Value))}\nReports by shape: {string.Join(", ", tally.ReportsByShape.Select(pair => pair.Key + "=" + pair.Value))}\n{FactSourceTally.Format(tally)}");
             TestContext.Current.SendDiagnosticMessage(summary);
+            if (Environment.GetEnvironmentVariable("UGG_SOUNDNESS_SUMMARY_FILE") is { Length: > 0 } summaryFile)
+            {
+                await System.IO.File.WriteAllTextAsync(summaryFile, summary + "\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
+            }
+
             Assert.True(tally.Failures.Count == 0, summary + "\n\n" + string.Join("\n\n----\n\n", tally.Failures.Take(3)));
         }
 
@@ -125,6 +130,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             var programSpans = new List<ProgramSpan>();
             string source = ProgramRenderer.RenderBatch(batch, spans, programSpans);
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
+            FactSourceTally.Record(source, programSpans, tally);
             var classOneReports = diagnostics.Where(d => d.Id is "UGG1001" or "UGG1002" or "UGG1003").ToList();
             var classTwoReports = diagnostics.Where(d => d.Id is "UGG2001" or "UGG2002" or "UGG2003").ToList();
             if (classOneReports.Count == 0 && classTwoReports.Count == 0)
