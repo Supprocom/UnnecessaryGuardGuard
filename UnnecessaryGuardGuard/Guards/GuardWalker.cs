@@ -405,6 +405,8 @@ namespace UnnecessaryGuardGuard.Guards
             return null;
         }
 
+        private static bool IsFailureExit(ExitInfo exit) => exit.Kind is GuardKind.Refuse or GuardKind.Reject;
+
         private static bool IsEmptyBlock(IOperation? operation) => operation is IBlockOperation { Operations.IsEmpty: true };
 
         private static bool HoldsTypeTest(IOperation? condition) =>
@@ -502,7 +504,9 @@ namespace UnnecessaryGuardGuard.Guards
 
             // Spec 2.2: what decides is what happens to the value on the failing branch. A branch that exits on the passing side
             // (a hit, a parsed value) is a success path; the failing side is then the code after the if, or it does work and
-            // nothing is guarded. An unknown failing side keeps the branch that exits as the guard.
+            // nothing is guarded. An unknown failing side keeps the branch that exits as the guard. A branch that throws or
+            // returns the declared failure is never a success path: "null means fine" (a reason, an error) inverts the null
+            // polarity, so that branch stays the guard whatever the test's side.
             var side = ValidityTests.FailingSide(conditional.Condition);
             ExitInfo? firing = null;
             IOperation? diverting = null;
@@ -511,13 +515,14 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 var nextStatement = conditional.WhenFalse is null ? StatementsAfter(conditional).FirstOrDefault() : null;
                 var nextExit = ExitOf(nextStatement);
-                firing = side == FailSide.WhenFalse ? nextExit : thenExit;
-                diverting = side == FailSide.WhenFalse ? nextStatement : null;
-                firesWhenConditionFalse = side == FailSide.WhenFalse;
+                var usesNext = side == FailSide.WhenFalse && !IsFailureExit(thenExit);
+                firing = usesNext ? nextExit : thenExit;
+                diverting = usesNext ? nextStatement : null;
+                firesWhenConditionFalse = usesNext;
             }
             else if (thenExit is null && elseExit is not null)
             {
-                firing = side == FailSide.WhenTrue ? null : elseExit;
+                firing = side == FailSide.WhenTrue && !IsFailureExit(elseExit) ? null : elseExit;
                 firesWhenConditionFalse = true;
             }
             else if (thenExit is null && conditional.WhenFalse is null && side != FailSide.WhenFalse && (HoldsOnlyWrites(conditional.WhenTrue) || SubstitutesTestedValue(conditional)))
