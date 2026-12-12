@@ -43,7 +43,7 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
                 runner.Reset();
                 var first = await RunProveAsync(solution, runner, cancellation).ConfigureAwait(true);
                 Assert.Contains("Proof test GateTests.RedundantStillPasses passes without the guard", first.Output, StringComparison.Ordinal);
-                Assert.DoesNotContain("GateTests.NeededRefusesNull", first.Output, StringComparison.Ordinal);
+                Assert.DoesNotContain("GateTests.NeededReplacesNull", first.Output, StringComparison.Ordinal);
                 Assert.Equal(1, first.ExitCode);
                 Assert.Contains("1 guard(s) proven", first.Output, StringComparison.Ordinal);
                 Assert.Equal(1, runner.Count("build"));

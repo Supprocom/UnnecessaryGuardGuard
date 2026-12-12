@@ -12,7 +12,7 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
             public class GateTests
             {
                 [Fact]
-                public void NeededRefusesNull() => Assert.Throws<ArgumentNullException>(() => Gate.Needed(null));
+                public void NeededReplacesNull() => Assert.Equal(0, Gate.Needed(null));
 
                 [Fact]
                 public void RedundantStillPasses() => Assert.Equal(1, Gate.Redundant("x"));
@@ -29,7 +29,7 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
             public class GateTests
             {
                 [Test]
-                public void NeededRefusesNull() => Assert.Throws<ArgumentNullException>(() => Gate.Needed(null));
+                public void NeededReplacesNull() => Assert.Equal(0, Gate.Needed(null));
 
                 [Test]
                 public void RedundantStillPasses() => Assert.That(Gate.Redundant("x"), Is.EqualTo(1));
@@ -46,19 +46,7 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
             public class GateTests
             {
                 [TestMethod]
-                public void NeededRefusesNull()
-                {
-                    try
-                    {
-                        Gate.Needed(null);
-                    }
-                    catch (ArgumentNullException)
-                    {
-                        return;
-                    }
-
-                    Assert.Fail("no ArgumentNullException");
-                }
+                public void NeededReplacesNull() => Assert.AreEqual(0, Gate.Needed(null));
 
                 [TestMethod]
                 public void RedundantStillPasses() => Assert.AreEqual(1, Gate.Redundant("x"));
