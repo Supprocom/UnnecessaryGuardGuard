@@ -57,17 +57,18 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
             };
             foreach (var (name, type, prelude) in shapes)
             {
-                foreach (var form in new[] { "ThrowIfNull", "IsNullThrow", "Coalesce" })
+                foreach (var form in new[] { "ThrowIfNull", "IsNullThrow", "Coalesce", "CoalesceThrow" })
                 {
                     var guard = form switch
                     {
                         "ThrowIfNull" => "ArgumentNullException.ThrowIfNull(x);",
                         "IsNullThrow" => "if (x is null) throw new InvalidOperationException();",
+                        "CoalesceThrow" => "x ?? throw new InvalidOperationException()",
                         _ => string.Equals(type, "Row", StringComparison.Ordinal) ? "x ?? Row.Fallback" : "x ?? \"fallback\"",
                     };
                     var tail = form switch
                     {
-                        "Coalesce" => string.Equals(type, "Row", StringComparison.Ordinal) ? "return (" + guard + ").Tag;" : "return " + guard + ";",
+                        "Coalesce" or "CoalesceThrow" => string.Equals(type, "Row", StringComparison.Ordinal) ? "return (" + guard + ").Tag;" : "return " + guard + ";",
                         _ => guard + " return \"ok\";",
                     };
                     var body = string.Equals(name, "reflection-invoke", StringComparison.Ordinal)
@@ -104,7 +105,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
             var expected = form switch
             {
                 "ThrowIfNull" => "threw " + typeof(ArgumentNullException).FullName,
-                "IsNullThrow" => "threw " + typeof(InvalidOperationException).FullName,
+                "IsNullThrow" or "CoalesceThrow" => "threw " + typeof(InvalidOperationException).FullName,
                 _ => "returned fallback",
             };
             Assert.True(string.Equals(expected, execution, StringComparison.Ordinal), $"{name}: expected execution '{expected}' but got '{execution}'");

@@ -100,5 +100,33 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
                 return x ?? "fallback";
             }
             """);
+
+        [Fact]
+        public Task CoalesceThrowOnANewValueIsReportedAsync() => VerifyAsync("""
+            public Row M()
+            {
+                var x = new Row();
+                return {|UGG1001:x|} ?? throw new InvalidOperationException();
+            }
+            """);
+
+        [Fact]
+        public Task CoalesceThrowOnALiteralIsReportedAsync() => VerifyAsync("""
+            public string M()
+            {
+                string x = "a";
+                return {|UGG1001:x|} ?? throw new InvalidOperationException();
+            }
+            """);
+
+        [Fact]
+        public Task CoalesceThrowAfterAnEarlierCheckIsReportedAsync() => VerifyAsync("""
+            public string M(string? x)
+            {
+                if (x is null) throw new InvalidOperationException();
+                Use();
+                return {|UGG1001:x|} ?? throw new InvalidOperationException();
+            }
+            """);
     }
 }
