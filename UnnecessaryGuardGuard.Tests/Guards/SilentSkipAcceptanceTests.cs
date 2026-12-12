@@ -189,6 +189,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         // cannot be written in C# source, so that answer has no row (see GuardWalker.DeclaredInBody).
         [InlineData("private void M(string s) { if (_ready) return; if (int.TryParse(s, out var v)) _sum += v; }", "traceless:input-skip")]
         [InlineData("private void M(int[] items) { if (items is { } arr) { if (_ready) return; _sum += arr[0]; } }", "traceless:input-skip")]
+        [InlineData("private void M() { if (_ready) return; try { Take(null!); } catch (Exception ex) { _n += ex.Message.Length; } }", "own-meaning:not-an-input")]
         [InlineData("private void M() { if (_ready) return; if (_first is string t) _n += t.Length; }", "own-meaning:not-an-input")]
         [InlineData("private void M() { if (_ready) return; System.Action a = () => { var z = 1; _n += z; }; a(); }", "own-meaning:not-an-input")]
         public async Task BypassedCodeDecidesAsync(string member, string expected)
