@@ -17,6 +17,7 @@ namespace UnnecessaryGuardGuard.Analysis
         private int _classOne;
         private int _pathCap;
         private int _refinementDepth;
+        private int _nonConvergence;
 
         /// <summary>The instance of the compilation this thread is analyzing, or null.</summary>
         public static DialHits? Current => _current;
@@ -27,11 +28,15 @@ namespace UnnecessaryGuardGuard.Analysis
 
         public int RefinementDepth => Volatile.Read(ref _refinementDepth);
 
+        public int NonConvergence => Volatile.Read(ref _nonConvergence);
+
         public void AddClassOne() => Interlocked.Increment(ref _classOne);
 
         public void AddPathCap() => Interlocked.Increment(ref _pathCap);
 
         public void AddRefinementDepth() => Interlocked.Increment(ref _refinementDepth);
+
+        public void AddNonConvergence() => Interlocked.Increment(ref _nonConvergence);
 
         /// <summary>Makes this instance the current one on this thread until the returned scope is disposed.</summary>
         public Scope Enter()
@@ -42,7 +47,7 @@ namespace UnnecessaryGuardGuard.Analysis
         }
 
         /// <summary>
-        /// The text of the hits, <c>dial hits: class-1 steps N, path cap N, cross-method N, refinement depth N</c>, without the
+        /// The text of the hits, <c>dial hits: class-1 steps N, path cap N, cross-method N, refinement depth N, non-convergence N</c>, without the
         /// dials that were not hit; empty when none was.
         /// </summary>
         public string Describe(int crossMethod)
@@ -52,6 +57,7 @@ namespace UnnecessaryGuardGuard.Analysis
             Add(parts, "path cap", PathCap);
             Add(parts, "cross-method", crossMethod);
             Add(parts, "refinement depth", RefinementDepth);
+            Add(parts, "non-convergence", NonConvergence);
             return parts.Count == 0 ? string.Empty : "dial hits: " + string.Join(", ", parts);
         }
 
