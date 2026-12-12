@@ -30,9 +30,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly int[] _backVisits;
         private readonly Dictionary<SyntaxNode, BlockPosition> _positions = new();
         private readonly SortedSet<int> _pending = new();
+        private readonly int? _stepLimit;
 
-        private MethodFacts(ControlFlowGraph graph, FactContext context, RecordedSymbolFacts recordedFacts, int refinementDepth)
+        private MethodFacts(ControlFlowGraph graph, FactContext context, RecordedSymbolFacts recordedFacts, int refinementDepth, int? stepLimit)
         {
+            _stepLimit = stepLimit;
             _graph = graph;
             _context = context;
             _recordedFacts = recordedFacts;
@@ -92,7 +94,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             Create(method, root, isPackable, NoSymbolFacts.Instance);
 
         /// <summary>As <see cref="Create(IMethodSymbol, IOperation, bool)"/>, with facts from outside the method.</summary>
-        public static MethodFacts? Create(IMethodSymbol method, IOperation root, bool isPackable, ISymbolFacts symbolFacts, int refinementDepth = Budgets.RefinementDepth)
+        public static MethodFacts? Create(IMethodSymbol method, IOperation root, bool isPackable, ISymbolFacts symbolFacts, int refinementDepth = Budgets.RefinementDepth, int? stepLimit = null)
         {
             ControlFlowGraph? graph = CreateGraph(root);
             if (graph is null)
@@ -103,7 +105,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             var recordedFacts = new RecordedSymbolFacts(symbolFacts);
             var context = new FactContext(method, recordedFacts, UntrackedScanner.Scan(root));
             RegisterThisCaptures(graph, context);
-            var facts = new MethodFacts(graph, context, recordedFacts, refinementDepth);
+            var facts = new MethodFacts(graph, context, recordedFacts, refinementDepth, stepLimit);
             facts.IndexOperations();
             facts.Solve();
             return facts;
@@ -469,12 +471,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             SeedHandlers(_graph.Root, entry);
             // UGG override: UGG7001
             // Why: release constant (spec 14): a setting would let a project lower it and switch the proof off
-            int steps = Math.Max(Budgets.MinimumSteps, _graph.Blocks.Length * Budgets.StepsPerBlock);
+            int steps = _stepLimit ?? Math.Max(Budgets.MinimumSteps, _graph.Blocks.Length * Budgets.StepsPerBlock);
             while (_pending.Count > 0)
             {
                 if (--steps < 0)
                 {
                     Converged = false;
+                    Budgets.CountNonConvergence();
                     return;
                 }
 

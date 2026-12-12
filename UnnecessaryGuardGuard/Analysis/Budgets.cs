@@ -37,5 +37,8 @@ namespace UnnecessaryGuardGuard.Analysis
 
         /// <summary>Counts a refinement that stopped at <see cref="RefinementDepth"/>, for the compilation being analyzed on this thread.</summary>
         public static void CountRefinementDepth() => DialHits.Current?.AddRefinementDepth();
+
+        /// <summary>Counts a method whose fact solver ran out of steps (its facts are dropped), for the compilation being analyzed on this thread.</summary>
+        public static void CountNonConvergence() => DialHits.Current?.AddNonConvergence();
     }
 }

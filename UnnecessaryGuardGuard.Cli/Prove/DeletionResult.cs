@@ -10,13 +10,14 @@ namespace UnnecessaryGuardGuard.Cli.Prove
     /// <param name="Timeouts">Runs that timed out, twice.</param>
     /// <param name="Undefended">One <c>No test fails without this branch</c> line per undefended branch.</param>
     /// <param name="Fallbacks">Branches whose unattributed hit sent them to whole test projects.</param>
-    /// <param name="Breakdown">Lines for the progress output: undefended and fallbacks by kind and project.</param>
-    internal sealed record DeletionResult(int Tested, int Defended, int CacheHits, int Timeouts, ImmutableArray<string> Undefended, int Fallbacks = 0, ImmutableArray<string> Breakdown = default)
+    /// <param name="Breakdown">Lines for the progress output: undefended, unknown and fallbacks by kind and project.</param>
+    /// <param name="Unknown">Branches whose runs timed out and no test went red: neither defended nor undefended.</param>
+    internal sealed record DeletionResult(int Tested, int Defended, int CacheHits, int Timeouts, ImmutableArray<string> Undefended, int Fallbacks = 0, ImmutableArray<string> Breakdown = default, int Unknown = 0)
     {
         public static DeletionResult None { get; } = new(0, 0, 0, 0, ImmutableArray<string>.Empty);
 
         public string Summary() => string.Create(
             CultureInfo.InvariantCulture,
-            $"ugg prove: deletion test: {Tested} traced branch(es) tested, {Defended} defended ({CacheHits} by cached tests), {Undefended.Length} undefended, {Timeouts} timeout(s).");
+            $"ugg prove: deletion test: {Tested} traced branch(es) tested, {Defended} defended ({CacheHits} by cached tests), {Undefended.Length} undefended, {Timeouts} timeout(s), {Unknown} unknown (timed out).");
     }
 }

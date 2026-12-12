@@ -142,7 +142,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 state.Progress,
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"[{state.Done}/{state.Total}] {(outcome.Defended ? "defended" : "undefended")}{(outcome.TimedOut ? " (timeout)" : string.Empty)} {candidate.Site.RelativePath}:{candidate.Site.Line} {candidate.Site.KindName} {candidate.Site.Trace}: {tests}, {outcome.How}, {elapsed.TotalSeconds:F1}s")).ConfigureAwait(false);
+                    $"[{state.Done}/{state.Total}] {(outcome.Unknown ? "unknown" : outcome.Defended ? "defended" : "undefended")}{(outcome.TimedOut ? " (timeout)" : string.Empty)} {candidate.Site.RelativePath}:{candidate.Site.Line} {candidate.Site.KindName} {candidate.Site.Trace}: {tests}, {outcome.How}, {elapsed.TotalSeconds:F1}s")).ConfigureAwait(false);
         }
 
         /// <summary>The trace hook, added to each xUnit test project that references a rewritten project.</summary>
@@ -198,13 +198,19 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         private static DeletionResult Summarize(List<DeletionCandidate> candidates, State state)
         {
             var outcomes = state.Outcomes;
-            var undefended = candidates.Where(c => outcomes.TryGetValue(c, out var o) && !o.Defended).ToList();
+            var undefended = candidates.Where(c => outcomes.TryGetValue(c, out var o) && !o.Defended && !o.Unknown).ToList();
+            var unknown = outcomes.Values.Count(o => o.Unknown);
             var lines = ImmutableArray.CreateBuilder<string>();
             lines.AddRange(undefended
                 .GroupBy(c => (c.Site.Project.Name, c.Site.KindName))
                 .OrderBy(g => g.Key.Name, StringComparer.Ordinal)
                 .ThenBy(g => g.Key.KindName, StringComparer.Ordinal)
                 .Select(g => "ugg prove: undefended: " + g.Key.Name + " " + g.Key.KindName + " " + Count(g.Count())));
+            if (unknown > 0)
+            {
+                lines.Add("ugg prove: unknown (timed out): " + Count(unknown));
+            }
+
             var fallbacks = outcomes.Values.Count(o => o.Fallback);
             lines.Add("ugg prove: " + Count(fallbacks) + " branch(es) fell back to whole test projects (a hit no test is known for).");
             return new DeletionResult(
@@ -214,7 +220,8 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 outcomes.Values.Count(o => o.TimedOut),
                 undefended.Select(c => c.Site.Undefended()).ToImmutableArray(),
                 fallbacks,
-                lines.ToImmutable());
+                lines.ToImmutable(),
+                unknown);
         }
 
         /// <summary>The traced branches, numbered from 1. The one place that picks them is <see cref="TracedSites"/>.</summary>

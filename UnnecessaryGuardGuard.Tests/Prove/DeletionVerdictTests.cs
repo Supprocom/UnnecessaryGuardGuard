@@ -42,8 +42,13 @@ namespace UnnecessaryGuardGuard.Tests.Prove
             Assert.False(DeletionVerdict.Judge(Run(0, ("A", "Passed"), ("B", "Passed"), ("C", "Passed")), Baseline).Red);
 
         [Fact]
-        public void ATimeoutIsRed() =>
-            Assert.True(DeletionVerdict.Judge(new ProjectRun(null, 0, true), Baseline).Red);
+        public void ATimeoutIsUnknown()
+        {
+            var verdict = DeletionVerdict.Judge(new ProjectRun(null, 0, true), Baseline);
+
+            Assert.True(verdict.Unknown);
+            Assert.False(verdict.Red);
+        }
 
         [Fact]
         public void ARunThatWroteNoResultIsRed() =>
