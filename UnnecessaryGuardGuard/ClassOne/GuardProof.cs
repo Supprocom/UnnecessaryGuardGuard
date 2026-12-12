@@ -65,44 +65,35 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
-            GuardSite? later = LaterCoveringGuard(context, scope, others, part);
-            if (later is null)
+            (GuardSite Site, IBlockOperation List, int Index)? found = LaterCoveringGuard(context, scope, others, part);
+            if (found is not { } later)
             {
                 return new ProofResult(ProofStatus.Needed, coverer: null, start);
             }
 
+            string coverer = "the guard '" + later.Site.ConditionText + "' at line " + Line(later.Site);
+
             // The later guard reads a value that does not exist, or is changed, at this point: it can't stand here.
-            if (ReadsValueMadeBetween(scope, later))
+            if (ReadsValueMadeBetween(later.List, scope.Index, later.Index, later.Site))
             {
-                return new ProofResult(ProofStatus.CoveredByGuard, "the guard '" + later.ConditionText + "' at line " + Line(later), start);
+                return new ProofResult(ProofStatus.CoveredByGuard, coverer, start);
             }
 
             // The later guard could stand here. When it catches nothing more, the earliest of the two stays and the later one
             // is judged by its own proof; when it catches more, it is the one to move up.
-            return Equivalent(context, start, part, later)
+            return Equivalent(context, start, part, later.Site)
                 ? new ProofResult(ProofStatus.Needed, coverer: null, start)
-                : new ProofResult(ProofStatus.CoveredByMovableGuard, "the guard '" + later.ConditionText + "' at line " + Line(later), start);
+                : new ProofResult(ProofStatus.CoveredByMovableGuard, coverer, start);
         }
 
         // True when a condition of the later guard reads a local, parameter or field that a statement between the two guards
-        // declares or assigns.
-        private static bool ReadsValueMadeBetween(GuardScope scope, GuardSite later)
+        // (the guard at index from, the later one at index to, in the same list) declares or assigns.
+        private static bool ReadsValueMadeBetween(IBlockOperation list, int from, int to, GuardSite later)
         {
-            if (scope.List is null || GuardScope.StatementOf(later) is not { } laterStatement)
-            {
-                return true;
-            }
-
-            int laterIndex = scope.List.Operations.IndexOf(laterStatement);
-            if (laterIndex <= scope.Index)
-            {
-                return true;
-            }
-
             var made = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-            for (int index = scope.Index + 1; index < laterIndex; index++)
+            for (int index = from + 1; index < to; index++)
             {
-                foreach (ISymbol symbol in StatementSafety.Writes(scope.List.Operations[index]))
+                foreach (ISymbol symbol in StatementSafety.Writes(list.Operations[index]))
                 {
                     made.Add(symbol);
                 }
@@ -196,7 +187,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static string Line(GuardSite guard) =>
             (guard.Location.GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture);
 
-        private static GuardSite? LaterCoveringGuard(ProofContext context, GuardScope scope, FactState state, FirePart part)
+        private static (GuardSite Site, IBlockOperation List, int Index)? LaterCoveringGuard(ProofContext context, GuardScope scope, FactState state, FirePart part)
         {
             string? action = GuardActions.KeyOf(scope.Site);
             if (action is null || scope.List is null || scope.Index < 0 || !GuardActions.ContinuesImmediately(scope.Site))
@@ -220,7 +211,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
                     if (passed.IsBottom)
                     {
-                        return guard;
+                        return (guard, scope.List, index);
                     }
 
                     current = passed;
