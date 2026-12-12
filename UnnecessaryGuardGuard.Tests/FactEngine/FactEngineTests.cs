@@ -213,7 +213,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         }
 
         [Fact]
-        public void PublicParameterOfAPackableLibraryMayBeNull()
+        public void ReferenceParameterCarriesNoDeclaredNullFact()
         {
             const string source = "public static void M(string s) { Probe(s); }";
             Assert.Equal(NullState.Either, FactProbe.Create(source, isPackable: true).At(0).Nullness);
