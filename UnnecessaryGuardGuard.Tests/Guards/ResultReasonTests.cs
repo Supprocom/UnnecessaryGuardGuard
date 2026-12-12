@@ -71,6 +71,10 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             { Types + "private Step A(string k) => k switch { \"a\" => new Step(), _ => _log.Add(\"n\", null, \"inconclusive\", \"unknown\") };", Silent, "traceless:computed-in-arm" },
             { Types + "public Step A(string k) { var steps = new Steps(); return k switch { \"a\" => new Step(), _ => steps.Add(\"n\", null, \"inconclusive\", \"unknown\") }; }", Silent, "traceless:computed-in-arm" },
             { Types + "public Step A(Steps steps, string k) => k switch { \"a\" => new Step(), _ => steps.Add(Name(), null, Name(), Name()) };", Silent, "traceless:computed-in-arm" },
+
+            // what counts as reason text, recorded as it stands: any non-empty literal does, a computed string with no reason words does not
+            { Types + "private Step A(string k) => k switch { \"a\" => new Step(), _ => _kept.Add(Name(), null, Name(), \"x\") };", "", "trace:result-reason" },
+            { Types + "private Step A(string k) => k switch { \"a\" => new Step(), _ => _kept.Add(Name(), null, Name(), 5.ToString()) };", Silent, "traceless:computed-in-arm" },
         };
 
         [Theory]
