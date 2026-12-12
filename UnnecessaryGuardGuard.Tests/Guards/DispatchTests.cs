@@ -220,7 +220,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task StaticallyKnownTypeTestIsReportedByClassOneAsync() => VerifyWithTypesAsync("""
             public void M(string s)
             {
-                {|UGG3105:if ({|UGG1001:s is not string|})|} return;
+                {|UGG3105:if (s is not string)|} return;
                 Use();
             }
             """);
@@ -229,7 +229,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task SealedUnrelatedTypeTestIsReportedByClassOneAsync() => VerifyWithTypesAsync("""
             public void M(Leaf leaf)
             {
-                {|UGG3105:if ({|UGG1001:leaf is not Leaf|})|} return;
+                {|UGG3105:if (leaf is not Leaf)|} return;
                 Use();
             }
             """);
