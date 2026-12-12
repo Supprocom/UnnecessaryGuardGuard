@@ -94,6 +94,14 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
         /// <summary>Only the needed guard has an override; the redundant one is left without (no longer a proof guard).</summary>
         public void UseOnlyTheNeededProof() => File.WriteAllText(Path.Combine(Root, "Lib", "Gate.cs"), GateWithOneProof);
 
+        /// <summary>Replaces the library's one source file.</summary>
+        public void WriteLibrary(string source) => File.WriteAllText(Path.Combine(Root, "Lib", "Gate.cs"), source);
+
+        /// <summary>Replaces the test project's one source file.</summary>
+        public void WriteTests(string source) => File.WriteAllText(Path.Combine(Root, "Tests", "GateTests.cs"), source);
+
+        public string DeletionCacheFile => Path.Combine(LibDirectory, "obj", "UnnecessaryGuardGuard", "deletions.txt");
+
         public string CacheFile => Path.Combine(LibDirectory, "obj", "UnnecessaryGuardGuard", "proofs.txt");
 
         public void Dispose()

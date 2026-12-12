@@ -30,12 +30,13 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         }
 
         /// <summary>
-        /// The full argument list. <paramref name="switchOff"/> sets <c>UGG_SWITCH_OFF</c> for the test host; null leaves it unset.
+        /// The full argument list. <paramref name="switchOff"/> sets <c>UGG_SWITCH_OFF</c> for the test host; null leaves it unset. A null
+        /// <paramref name="className"/> selects the whole project.
         /// </summary>
         public static ImmutableArray<string> Build(
             TestPlatform platform,
             string projectPath,
-            string className,
+            string? className,
             string configuration,
             string resultsDirectory,
             string trxFileName,
@@ -56,7 +57,11 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             args.Add("--no-build");
             args.Add("--configuration");
             args.Add(configuration);
-            args.AddRange(ClassFilter(platform, className));
+            if (className is not null)
+            {
+                args.AddRange(ClassFilter(platform, className));
+            }
+
             switch (platform)
             {
                 case TestPlatform.VsTest:

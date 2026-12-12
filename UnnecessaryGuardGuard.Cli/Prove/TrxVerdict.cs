@@ -26,7 +26,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 : TestVerdict.DidNotRun;
         }
 
-        private static string Normalize(string className)
+        internal static string Normalize(string className)
         {
             var comma = className.IndexOf(',', StringComparison.Ordinal);
             return (comma >= 0 ? className.Substring(0, comma) : className).Trim().Replace('+', '.');

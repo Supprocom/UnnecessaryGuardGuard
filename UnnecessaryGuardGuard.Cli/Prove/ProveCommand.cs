@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -34,15 +35,26 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 proven = await ProveAsync(plan, solution, options, dotnet, failures, cancellationToken).ConfigureAwait(false);
             }
 
+            var deletion = await DeletionTest.RunAsync(projects, solution, options, runner ?? new ProcessDotnetRunner(), failures, cancellationToken).ConfigureAwait(false);
             foreach (var failure in failures)
             {
                 await output.WriteLineAsync(failure).ConfigureAwait(false);
             }
 
+            foreach (var line in deletion.Undefended)
+            {
+                await output.WriteLineAsync(line).ConfigureAwait(false);
+            }
+
             await output.WriteLineAsync(string.Create(
                 CultureInfo.InvariantCulture,
                 $"ugg prove: {proven} guard(s) proven, {plan.AlreadyProven} already proven (cache), {failures.Count} problem(s).")).ConfigureAwait(false);
-            return failures.Count == 0 ? 0 : 1;
+            if (deletion.Tested > 0)
+            {
+                await output.WriteLineAsync(deletion.Summary()).ConfigureAwait(false);
+            }
+
+            return failures.Count == 0 && deletion.Undefended.Length == 0 ? 0 : 1;
         }
 
         /// <summary>Whether a project name matches a glob whose only wildcard is <c>*</c>.</summary>
@@ -166,28 +178,43 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         }
 
         /// <summary>Copies the solution and rewrites the guards of <paramref name="targets"/> in the copy.</summary>
-        private static string Prepare(string solutionDirectory, ImmutableArray<ProofTarget> targets, SwitchMode mode, List<string> failures)
+        private static string Prepare(string solutionDirectory, ImmutableArray<ProofTarget> targets, SwitchMode mode, List<string> failures) =>
+            PrepareCopy(
+                solutionDirectory,
+                targets.Select(t => new RewriteItem(t.Guard.Tree, SwitchSpecs.For(t.Guard, t.Number, mode), t.Project, t.Guard.Describe())).ToList(),
+                failures);
+
+        /// <summary>One guard to rewrite in a copy: its tree, what to do to it, its project and a text for messages.</summary>
+        internal sealed record RewriteItem(SyntaxTree Tree, SwitchSpec Spec, LoadedProject Project, string Describe);
+
+        /// <summary>Copies the solution and applies the rewrites; a guard of a shape the rewriter has no rule for is reported in <paramref name="failures"/>.</summary>
+        internal static string PrepareCopy(string solutionDirectory, IReadOnlyList<RewriteItem> items, List<string> failures) =>
+            PrepareCopy(solutionDirectory, items, failures, out _);
+
+        /// <summary>As above, also returning the switch numbers that could not be applied.</summary>
+        internal static string PrepareCopy(string solutionDirectory, IReadOnlyList<RewriteItem> items, List<string> failures, out ImmutableHashSet<int> unsupported)
         {
             var copy = SolutionCopy.NewTemporaryFolder();
             SolutionCopy.Copy(solutionDirectory, copy);
-            foreach (var byTree in targets.GroupBy(t => t.Guard.Tree))
+            var notApplied = ImmutableHashSet.CreateBuilder<int>();
+            foreach (var byTree in items.GroupBy(t => t.Tree))
             {
-                var specs = byTree.Select(t => SwitchSpecs.For(t.Guard, t.Number, mode)).ToList();
-                var result = SwitchRewriter.Rewrite(byTree.Key, specs);
+                var result = SwitchRewriter.Rewrite(byTree.Key, byTree.Select(t => t.Spec).ToList());
                 foreach (var number in result.Unsupported)
                 {
-                    var target = targets.First(t => t.Number == number);
-                    failures.Add("ugg prove can't switch the guard at " + target.Guard.Describe() + " (a shape it has no rewrite for)");
+                    notApplied.Add(number);
+                    failures.Add("ugg prove can't switch the guard at " + items.First(t => t.Spec.Number == number).Describe + " (a shape it has no rewrite for)");
                 }
 
                 File.WriteAllText(Path.Combine(copy, Path.GetRelativePath(solutionDirectory, byTree.Key.FilePath)), result.Text);
             }
 
-            foreach (var project in targets.Select(t => t.Project).Distinct())
+            foreach (var project in items.Select(t => t.Project).Distinct())
             {
                 File.WriteAllText(Path.Combine(copy, Path.GetRelativePath(solutionDirectory, project.Directory), UggSwitchSource.FileName), UggSwitchSource.Text);
             }
 
+            unsupported = notApplied.ToImmutable();
             return copy;
         }
 
@@ -212,7 +239,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             "-p:CustomAfterMicrosoftCommonTargets=" + targetsPath,
         };
 
-        private static async Task<bool> BuildAsync(
+        internal static async Task<bool> BuildAsync(
             IDotnetRunner dotnet,
             string copy,
             string solution,
@@ -312,7 +339,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             return ok;
         }
 
-        private static bool GlobalJsonUsesMtp(string startDirectory)
+        internal static bool GlobalJsonUsesMtp(string startDirectory)
         {
             for (var directory = new DirectoryInfo(startDirectory); directory is not null; directory = directory.Parent)
             {
@@ -326,7 +353,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             return false;
         }
 
-        private static void TryDelete(string directory)
+        internal static void TryDelete(string directory)
         {
             try
             {

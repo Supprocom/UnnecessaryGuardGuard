@@ -8,9 +8,11 @@ namespace UnnecessaryGuardGuard.Cli.Prove
     internal static class SwitchSpecs
     {
         /// <summary>The rewrite instruction for a guard; a clamp records where its input operand is.</summary>
-        public static SwitchSpec For(ProofGuard guard, int number, SwitchMode mode)
+        public static SwitchSpec For(ProofGuard guard, int number, SwitchMode mode) => For(guard.Site, number, mode);
+
+        /// <summary>The rewrite instruction for a guard site.</summary>
+        public static SwitchSpec For(GuardSite site, int number, SwitchMode mode)
         {
-            var site = guard.Site;
             var inputStart = -1;
             var inputEnd = -1;
             if (site.Kind == GuardKind.Clamp && ClampInput(site.Operation) is { } input)
