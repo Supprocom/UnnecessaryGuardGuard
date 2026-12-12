@@ -147,6 +147,104 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             Assert.Empty(found);
         }
 
+        private static string Chain(int methods)
+        {
+            var members = new System.Text.StringBuilder();
+            members.Append("private const int Cap = 100;\nprivate static readonly List<int> Sink = new List<int>();\npublic void Run() { M1(Cap); }\n");
+            for (int i = 1; i < methods; i++)
+            {
+                members.Append(System.Globalization.CultureInfo.InvariantCulture, $"private void M{i}(int x) {{ M{i + 1}(x); }}\n");
+            }
+
+            members.Append(System.Globalization.CultureInfo.InvariantCulture, $"private void M{methods}(int x) {{ for (int i = 0; i < x; i++) {{ Sink.Add(i); }} }}\n");
+            return members.ToString();
+        }
+
+        [Theory]
+        [InlineData(8, "UGG7001:Cap")]
+        [InlineData(9, "UGG7001:Cap")]
+        [InlineData(10, "UGG7001:x")]
+        public async Task ALongChainOfCallersIsFlaggedAtTheLiteralOrAtTheBoundAsync(int methods, string expected)
+        {
+            var found = await LimitsOfAsync(Chain(methods));
+
+            Assert.Equal(expected, Assert.Single(found));
+        }
+
+        [Fact]
+        public async Task ABoundWhoseCallersCannotAllBeFollowedSaysSoAsync()
+        {
+            var all = await RunAsync(Chain(10)).ConfigureAwait(true);
+            var message = Assert.Single(all, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal)).GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+
+            Assert.Equal("The source of this loop bound can't be resolved: it passes through more than 8 callers. A limit must come from configuration.", message);
+        }
+
+        [Fact]
+        public async Task AFieldDepthSteppedInARecursiveHelperIsFlaggedAsync()
+        {
+            var found = await LimitsOfAsync("""
+                private int _depth;
+
+                private bool Walk(List<object> items)
+                {
+                    _depth++;
+                    var found = _depth <= 10 && items.Any(c => c is List<object> m && Walk(m));
+                    _depth--;
+                    return found;
+                }
+                """);
+
+            Assert.Equal("UGG7001:10", Assert.Single(found));
+        }
+
+        [Fact]
+        public async Task AFieldDepthSteppedByACompoundAssignmentUnderMutualRecursionIsFlaggedAsync()
+        {
+            var found = await LimitsOfAsync("""
+                private int _level;
+
+                private void Open(int n) { _level += 2; if (_level > 20) return; Close(n); }
+
+                private void Close(int n) { Open(n); }
+                """);
+
+            Assert.Equal("UGG7001:20", Assert.Single(found));
+        }
+
+        [Fact]
+        public async Task AFieldDepthComparedWithAConfiguredValueGivesNothingAsync()
+        {
+            var found = await LimitsOfAsync("""
+                private int _depth;
+                private int _max;
+
+                public void Configure(Settings o) { _max = o.Max; }
+
+                private bool Walk(List<object> items)
+                {
+                    _depth++;
+                    var found = _depth <= _max && items.Any(c => c is List<object> m && Walk(m));
+                    _depth--;
+                    return found;
+                }
+                """);
+
+            Assert.Empty(found);
+        }
+
+        [Fact]
+        public async Task ACounterThatNothingRecursiveStepsGivesNothingAsync()
+        {
+            var found = await LimitsOfAsync("""
+                private int _ticks;
+
+                private void Tick() { _ticks++; if (_ticks > 100) { _ticks = 0; } }
+                """);
+
+            Assert.Empty(found);
+        }
+
         [Fact]
         public async Task ALoopBoundIsStillFlaggedAsync()
         {

@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
 
 namespace UnnecessaryGuardGuard.Limits
 {
@@ -39,6 +40,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             var narrowings = new List<(IPropertySymbol Property, Location At, string Text, string How)>();
             RecursionDepthBounds();
+            MemberDepthBounds();
             LiteralBounds(narrowings);
             LiteralsPassedThroughParameters();
             foreach (var site in _store.Narrowings.Where(site => Resolved(site.PendingFields)))
@@ -100,6 +102,47 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 _store.LiteralBounds.Add(new LiteralBoundSite(site.At, site.Text, "recursion depth", site.PendingFields, Provenance.Unknown, GuardLocation: null, WrittenProperty: null));
             }
+        }
+
+        // B6 for fields and properties: a member compared with a literal is a depth when a method under recursion (on a call cycle, or
+        // reached from one) steps it with ++, --, += c or -= c. Example: Depth++ in a helper of a recursive evaluator, Depth >= MaxDepth.
+        private void MemberDepthBounds()
+        {
+            var changers = _store.MemberChanges.ToLookup<MemberChange, ISymbol, IMethodSymbol>(change => change.Member, change => change.Owner, SymbolEqualityComparer.Default);
+            var calls = _store.CallEdges.ToLookup<CallEdge, IMethodSymbol, IMethodSymbol>(edge => edge.From, edge => edge.To, SymbolEqualityComparer.Default);
+            var callers = _store.CallEdges.ToLookup<CallEdge, IMethodSymbol, IMethodSymbol>(edge => edge.To, edge => edge.From, SymbolEqualityComparer.Default);
+            var underRecursion = new Dictionary<IMethodSymbol, bool>(SymbolEqualityComparer.Default);
+            foreach (var site in _store.MemberBounds.Where(site => changers[site.Member].Any(owner => UnderRecursion(owner, calls, callers, underRecursion))))
+            {
+                _store.LiteralBounds.Add(new LiteralBoundSite(site.At, site.Text, "recursion depth", site.PendingFields, Provenance.Unknown, GuardLocation: null, WrittenProperty: null));
+            }
+        }
+
+        private static bool UnderRecursion(IMethodSymbol method, ILookup<IMethodSymbol, IMethodSymbol> calls, ILookup<IMethodSymbol, IMethodSymbol> callers, Dictionary<IMethodSymbol, bool> known)
+        {
+            if (!known.TryGetValue(method, out var result))
+            {
+                known[method] = result = Reached(method, callers).Any(candidate => Reached(candidate, calls, includeStart: false).Contains(candidate, SymbolEqualityComparer.Default));
+            }
+
+            return result;
+        }
+
+        // Every method reachable from the start along the lookup (the start itself only when asked or when it is reached again).
+        private static HashSet<IMethodSymbol> Reached(IMethodSymbol start, ILookup<IMethodSymbol, IMethodSymbol> next, bool includeStart = true)
+        {
+            var seen = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+            var pending = new Stack<IMethodSymbol>(next[start]);
+            while (pending.Count > 0)
+            {
+                var current = pending.Pop();
+                foreach (var target in seen.Add(current) ? next[current] : Enumerable.Empty<IMethodSymbol>())
+                {
+                    pending.Push(target);
+                }
+            }
+
+            return includeStart ? new HashSet<IMethodSymbol>(seen.Concat(new[] { start }), SymbolEqualityComparer.Default) : seen;
         }
 
         // True when a chain of calls leads from the parameter back to itself and one of its hops steps the depth (p + c, p - c).
@@ -168,7 +211,16 @@ namespace UnnecessaryGuardGuard.Limits
         {
             foreach (var site in _store.ParameterBounds.OrderBy(site => site.Position, StringComparer.Ordinal))
             {
-                foreach (var literal in _resolver.LiteralsPassedTo(site.Value).OrderBy(literal => Order(literal.Origin.Syntax.GetLocation())))
+                var (found, cut) = _resolver.LiteralsPassedTo(site.Value);
+                if (cut)
+                {
+                    Emit(
+                        UggDescriptors.LiteralBound,
+                        site.At,
+                        string.Format(CultureInfo.InvariantCulture, "The source of this {0} bound can't be resolved: it passes through more than {1} callers. A limit must come from configuration.", site.Position, CompilationFacts.MaxDepth));
+                }
+
+                foreach (var literal in found.OrderBy(literal => Order(literal.Origin.Syntax.GetLocation())))
                 {
                     if (!Resolved(literal.PendingFields) || (Literals.IntegerValue(literal.Origin) is { } size && site.FixedSizes.Contains(size)))
                     {

@@ -36,7 +36,7 @@ namespace UnnecessaryGuardGuard.Limits
                 var flow = new ValueFlow(new[] { block });
                 foreach (var operation in block.DescendantsAndSelf())
                 {
-                    Visit(operation, block, flow);
+                    Visit(operation, block, flow, context.OwningSymbol);
                 }
 
                 var (guards, _) = GuardFinder.Find(block, model, context.OwningSymbol, _state.Build.IsPackable);
@@ -126,12 +126,12 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private void Visit(IOperation operation, IOperation root, ValueFlow flow)
+        private void Visit(IOperation operation, IOperation root, ValueFlow flow, ISymbol owner)
         {
             switch (operation)
             {
                 case IInvocationOperation invocation:
-                    VisitInvocation(invocation, flow);
+                    VisitInvocation(invocation, flow, owner);
                     break;
                 case IBinaryOperation or IIsPatternOperation:
                     RecursionBound(operation, flow);
@@ -142,9 +142,11 @@ namespace UnnecessaryGuardGuard.Limits
                     break;
                 case IAssignmentOperation assignment:
                     RecordPropertyWrite(assignment.Target, null, flow);
+                    RecordCompoundChange(owner, assignment);
                     break;
                 case IIncrementOrDecrementOperation increment:
                     RecordPropertyWrite(increment.Target, null, flow);
+                    RecordMemberChange(owner, increment.Target);
                     break;
                 case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
                     RecordPropertyWrite(argument.Value, null, flow);
@@ -172,60 +174,143 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        // B6, recursion depth: a parameter compared with a literal or a constant. Whether the method recurses on it is decided at the end.
+        // B6, recursion depth: a parameter, field or property compared with a literal or a constant. Whether it is a depth (the method
+        // recurses on the parameter, or a method under recursion steps the field) is decided at the end of the compilation.
         private void RecursionBound(IOperation operation, ValueFlow flow)
         {
             foreach (var (left, right) in Comparisons(operation))
             {
                 foreach (var (value, bound) in new[] { (left, right), (right, left) })
                 {
-                    if (ValidityTests.StripConversions(value) is IParameterReferenceOperation { Parameter: { } parameter }
-                        && IsNumberLike(bound)
-                        && flow.Classify(bound) is { IsLiteral: true, Origin: { } origin } literal
-                        && !Literals.IsZero(origin))
+                    if (IsNumberLike(bound) && flow.Classify(bound) is { IsLiteral: true, Origin: { } origin } literal && !Literals.IsZero(origin))
                     {
-                        _store.RecursionBounds.Add(new RecursionBoundSite(parameter.OriginalDefinition, origin.Syntax.GetLocation(), Literals.TextOf(origin), literal.PendingFields));
+                        var at = origin.Syntax.GetLocation();
+                        var text = Literals.TextOf(origin);
+                        foreach (var parameter in ParametersOf(value))
+                        {
+                            _store.RecursionBounds.Add(new RecursionBoundSite(parameter.OriginalDefinition, at, text, literal.PendingFields));
+                        }
+
+                        foreach (var member in MembersOf(value))
+                        {
+                            _store.MemberBounds.Add(new MemberBoundSite(member, at, text, literal.PendingFields));
+                        }
                     }
                 }
             }
         }
 
-        // An argument that is the caller's parameter plus or minus a constant (or incremented or decremented): the caller's depth is the callee's.
+        private static IEnumerable<IParameterSymbol> ParametersOf(IOperation? operation)
+        {
+            if (ValidityTests.StripConversions(operation) is IParameterReferenceOperation parameter)
+            {
+                yield return parameter.Parameter;
+            }
+        }
+
+        // The field or the property (not an indexer) an operation reads or writes, as its original definition.
+        private static IEnumerable<ISymbol> MembersOf(IOperation? operation)
+        {
+            var stripped = ValidityTests.StripConversions(operation);
+            if (stripped is IFieldReferenceOperation field)
+            {
+                yield return field.Field.OriginalDefinition;
+            }
+
+            if (stripped is IPropertyReferenceOperation { Property.IsIndexer: false } property)
+            {
+                yield return property.Property.OriginalDefinition;
+            }
+        }
+
+        // A local function or a lambda is part of the method that holds it.
+        private static IMethodSymbol Containing(IMethodSymbol method) =>
+            method.MethodKind is MethodKind.LocalFunction or MethodKind.AnonymousFunction && method.ContainingSymbol is IMethodSymbol outer
+                ? Containing(outer)
+                : method.OriginalDefinition;
+
+        private void RecordCall(ISymbol owner, IInvocationOperation invocation)
+        {
+            if (owner is IMethodSymbol from)
+            {
+                _store.CallEdges.Add(new CallEdge(Containing(from), Containing(invocation.TargetMethod)));
+            }
+        }
+
+        private void RecordMemberChange(ISymbol owner, IOperation? target)
+        {
+            if (owner is IMethodSymbol from)
+            {
+                foreach (var member in MembersOf(target))
+                {
+                    _store.MemberChanges.Add(new MemberChange(Containing(from), member));
+                }
+            }
+        }
+
+        // x += c and x -= c, with a constant c, step the depth like x++ and x--.
+        private void RecordCompoundChange(ISymbol owner, IAssignmentOperation assignment)
+        {
+            if (assignment is ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract, Value.ConstantValue.HasValue: true } compound)
+            {
+                RecordMemberChange(owner, compound.Target);
+            }
+        }
+
+        // An argument that is the caller's parameter as it is, or plus or minus a constant, or incremented or decremented.
         private void RecordDepthEdges(IInvocationOperation invocation)
         {
             foreach (var argument in invocation.Arguments)
             {
-                if (argument.Parameter is { } callee && DepthSource(argument.Value) is var (caller, steps) && caller is not null)
+                if (argument.Parameter is { } callee)
                 {
-                    _store.DepthEdges.Add(new DepthEdge(caller.OriginalDefinition, callee.OriginalDefinition, steps));
+                    foreach (var (caller, steps) in PassedParameters(argument.Value))
+                    {
+                        _store.DepthEdges.Add(new DepthEdge(caller.OriginalDefinition, callee.OriginalDefinition, steps));
+                    }
                 }
             }
         }
 
-        private static (IParameterSymbol? Parameter, bool Steps) DepthSource(IOperation value)
+        private static IEnumerable<(IParameterSymbol Parameter, bool Steps)> PassedParameters(IOperation value)
         {
-            switch (ValidityTests.StripConversions(value))
+            var stripped = ValidityTests.StripConversions(value);
+            foreach (var passed in ParametersOf(stripped))
             {
-                case IParameterReferenceOperation passed:
-                    return (passed.Parameter, false);
-                case IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum:
-                    var left = ValidityTests.StripConversions(sum.LeftOperand);
-                    var right = ValidityTests.StripConversions(sum.RightOperand);
-                    if (left is IParameterReferenceOperation l && right is { ConstantValue.HasValue: true })
-                    {
-                        return (l.Parameter, true);
-                    }
+                yield return (passed, false);
+            }
 
-                    return right is IParameterReferenceOperation r && left is { ConstantValue.HasValue: true } ? (r.Parameter, true) : (null, false);
-                case IIncrementOrDecrementOperation { Target: IParameterReferenceOperation target }:
-                    return (target.Parameter, true);
-                default:
-                    return (null, false);
+            foreach (var stepped in SteppedParameters(stripped))
+            {
+                yield return (stepped, true);
             }
         }
 
-        private void VisitInvocation(IInvocationOperation invocation, ValueFlow flow)
+        private static IEnumerable<IParameterSymbol> SteppedParameters(IOperation? operation)
         {
+            if (operation is IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum)
+            {
+                foreach (var parameter in ParametersBesideConstant(sum.LeftOperand, sum.RightOperand).Concat(ParametersBesideConstant(sum.RightOperand, sum.LeftOperand)))
+                {
+                    yield return parameter;
+                }
+            }
+
+            if (operation is IIncrementOrDecrementOperation increment)
+            {
+                foreach (var parameter in ParametersOf(increment.Target))
+                {
+                    yield return parameter;
+                }
+            }
+        }
+
+        private static IEnumerable<IParameterSymbol> ParametersBesideConstant(IOperation parameterSide, IOperation constantSide) =>
+            ValidityTests.StripConversions(constantSide) is { ConstantValue.HasValue: true } ? ParametersOf(parameterSide) : Enumerable.Empty<IParameterSymbol>();
+
+        private void VisitInvocation(IInvocationOperation invocation, ValueFlow flow, ISymbol owner)
+        {
+            RecordCall(owner, invocation);
             RecordDepthEdges(invocation);
             RecursionBound(invocation, flow);
 
@@ -258,7 +343,7 @@ namespace UnnecessaryGuardGuard.Limits
             var provenance = flow.Classify(candidate.Value);
             if (!provenance.Parameters.IsEmpty)
             {
-                _store.ParameterBounds.Add(new ParameterBoundSite(provenance, candidate.Position, candidate.FixedSizes));
+                _store.ParameterBounds.Add(new ParameterBoundSite(provenance, candidate.Position, candidate.FixedSizes, candidate.Value.Syntax.GetLocation()));
             }
 
             if (provenance.DefaultOf is { } parameter)

@@ -22,6 +22,7 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly Dictionary<IOperation, ValueFlow> _flows = new();
         private readonly ValueFlow _noFlow = new(System.Array.Empty<IOperation>());
         private readonly HashSet<ISymbol> _active = new(SymbolEqualityComparer.Default);
+        private bool _cut;
 
         public LimitResolver(UggCompilationState state, LimitsStore store, ImmutableHashSet<INamedTypeSymbol> configurationTypes)
         {
@@ -36,16 +37,17 @@ namespace UnnecessaryGuardGuard.Limits
         /// <summary>The configuration properties a value reaching a bound may be from, through any caller or any write.</summary>
         public ImmutableArray<IPropertySymbol> ReachedBy(Provenance value) => Resolve(value, 0, requireEvery: false);
 
-        /// <summary>The literals that the analyzed callers of the parameters a bound is pass to it (reported at the callers).</summary>
-        public IReadOnlyList<CallerLiteral> LiteralsPassedTo(Provenance bound)
+        /// <summary>The literals that the analyzed callers of the parameters a bound is pass to it (reported at the callers), and whether the chain of callers was cut at the depth of the facts.</summary>
+        public (IReadOnlyList<CallerLiteral> Found, bool Cut) LiteralsPassedTo(Provenance bound)
         {
             var found = new List<CallerLiteral>();
+            _cut = false;
             foreach (var parameter in bound.Parameters)
             {
                 CollectLiterals(parameter, 0, found);
             }
 
-            return found;
+            return (found, _cut);
         }
 
         private static IArgumentOperation? ArgumentOf(CallSite site, IParameterSymbol parameter) =>
@@ -179,6 +181,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void CollectLiterals(IParameterSymbol parameter, int depth, List<CallerLiteral> found)
         {
+            _cut |= depth > CompilationFacts.MaxDepth;
             if (depth > CompilationFacts.MaxDepth
                 || parameter.ContainingSymbol is not IMethodSymbol method
                 || _state.Facts.AnalyzedCallersOf(method) is not { } sites

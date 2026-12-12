@@ -30,6 +30,15 @@ namespace UnnecessaryGuardGuard.Limits
         /// <summary>Calls that pass a parameter on as <c>p ± c</c>, to find the recursion (direct or through other methods).</summary>
         public ConcurrentBag<DepthEdge> DepthEdges { get; } = new();
 
+        /// <summary>Fields and properties compared with a literal or a constant: bounds (B6) when a method under recursion steps them.</summary>
+        public ConcurrentBag<MemberBoundSite> MemberBounds { get; } = new();
+
+        /// <summary>Every <c>++</c>, <c>--</c>, <c>+= c</c> and <c>-= c</c> of a field or property, with the method that does it.</summary>
+        public ConcurrentBag<MemberChange> MemberChanges { get; } = new();
+
+        /// <summary>Every call from one method to another (a local function or lambda belongs to the method that holds it).</summary>
+        public ConcurrentBag<CallEdge> CallEdges { get; } = new();
+
         public ConcurrentBag<ParameterDefaultSite> ParameterDefaults { get; } = new();
 
         public ConcurrentBag<LiteralWriteSite> LiteralWrites { get; } = new();
