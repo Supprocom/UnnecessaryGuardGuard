@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.Typing
 {
@@ -52,7 +54,7 @@ namespace UnnecessaryGuardGuard.Typing
                 return;
             }
 
-            if (IsRead(operation))
+            if (IsRead(operation) && !IsDocumentWrite(operation) && !IsCheckedReadWithTracedFailure(operation, context.Compilation, context.ContainingSymbol))
             {
                 Report(context.ReportDiagnostic, ReportedNode(operation));
             }
@@ -98,6 +100,83 @@ namespace UnnecessaryGuardGuard.Typing
                 _ => false,
             };
 
+        private static bool IsDocumentWriteCall(IMethodSymbol method) =>
+            string.Equals(method.Name, "Add", StringComparison.Ordinal) || string.Equals(method.Name, "ToJsonString", StringComparison.Ordinal);
+
+        /// <summary>
+        /// A set of a document member (an indexer set, in an initializer too) is a write of typed data, not a read. A compound
+        /// assignment reads the member first, so it stays a read.
+        /// </summary>
+        private static bool IsDocumentWrite(IOperation operation) =>
+            operation is IPropertyReferenceOperation { Parent: ISimpleAssignmentOperation assignment }
+            && ReferenceEquals(assignment.Target, operation);
+
+        /// <summary>
+        /// Spec 6, 5.1: a pattern or <c>Try*</c> read in the condition of an if or a conditional whose failing side leaves a trace
+        /// (the trace rule of spec 2.2: throws, returns the declared failure, logs, counts, records a reason) gives the value its
+        /// type on the spot and says what happens when it does not fit. A failing side that is unknown, or traceless, reports.
+        /// </summary>
+        private bool IsCheckedReadWithTracedFailure(IOperation read, Compilation compilation, ISymbol containing)
+        {
+            if (!(read is IIsPatternOperation or IIsTypeOperation
+                || read is IInvocationOperation { TargetMethod.Name: var name } tried
+                    && name.StartsWith("Try", StringComparison.Ordinal)
+                    && _carriers.Classify(Unwrap(tried.Instance)?.Type) == CarrierKind.Document))
+            {
+                return false;
+            }
+
+            IConditionalOperation? conditional = null;
+            for (var child = read; child.Parent is { } parent && parent is not (IAnonymousFunctionOperation or ILocalFunctionOperation); child = parent)
+            {
+                if (parent is IConditionalOperation candidate && ReferenceEquals(candidate.Condition, child))
+                {
+                    conditional = candidate;
+                    break;
+                }
+            }
+
+            if (conditional is null)
+            {
+                return false;
+            }
+
+            var side = ValidityTests.FailingSide(conditional.Condition);
+            var failing = side switch
+            {
+                FailSide.WhenTrue => conditional.WhenTrue,
+                FailSide.WhenFalse => conditional.WhenFalse ?? (ExitsFlow(conditional.WhenTrue) ? StatementAfter(conditional) : null),
+                _ => null,
+            };
+            if (failing is null)
+            {
+                return false;
+            }
+
+            var returnType = (containing as IMethodSymbol)?.ReturnType;
+            var trace = SiteColumnRules.TraceOf(compilation, GuardKind.Skip, SiteColumnRules.Branch(failing), returnType, branchIsValue: conditional.Syntax is not StatementSyntax);
+            return TraceRule.IsTrace(trace);
+        }
+
+        private static bool ExitsFlow(IOperation? branch) =>
+            branch switch
+            {
+                IReturnOperation or IBranchOperation or IThrowOperation => true,
+                IBlockOperation block => ExitsFlow(block.Operations.LastOrDefault()),
+                _ => false,
+            };
+
+        private static IOperation? StatementAfter(IConditionalOperation statement)
+        {
+            if (statement.Parent is not IBlockOperation block)
+            {
+                return null;
+            }
+
+            var index = block.Operations.IndexOf(statement);
+            return index >= 0 && index + 1 < block.Operations.Length ? block.Operations[index + 1] : null;
+        }
+
         private bool IsConversionRead(IConversionOperation conversion)
         {
             if (conversion.Type is IPointerTypeSymbol target && ChangesMemoryView(conversion.Operand.Type, target))
@@ -139,7 +218,8 @@ namespace UnnecessaryGuardGuard.Typing
 
             if (kind == CarrierKind.Document)
             {
-                return true;
+                // Spec 6, 5.1: typed data written into a document is the mirror of typed data written out as bytes.
+                return !IsDocumentWriteCall(invocation.TargetMethod);
             }
 
             var method = invocation.TargetMethod;
