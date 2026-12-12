@@ -175,6 +175,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         // C2: a local that carries a field's content, where the field is destroyed before the exit, is an input.
         [InlineData("private void M() { var batch = _pending.ToArray(); _pending.Clear(); if (_disconnected) return; Send(batch); }", "traceless:input-skip")]
         [InlineData("private void M() { var batch = _pending.ToArray(); if (_disconnected) return; _pending.Clear(); Send(batch); }", "own-meaning:not-an-input")]
+        // G1: every local the harness can produce resolves to its writes, so none says "input source unknown": an out variable, a
+        // pattern variable, a local of a lambda. A local with no declaring syntax, or declared in another tree or outside the body,
+        // cannot be written in C# source, so that answer has no row (see GuardWalker.DeclaredInBody).
+        [InlineData("private void M(string s) { if (_ready) return; if (int.TryParse(s, out var v)) _sum += v; }", "traceless:input-skip")]
+        [InlineData("private void M() { if (_ready) return; if (_first is string t) _n += t.Length; }", "own-meaning:not-an-input")]
+        [InlineData("private void M() { if (_ready) return; System.Action a = () => { var z = 1; _n += z; }; a(); }", "own-meaning:not-an-input")]
         public async Task BypassedCodeDecidesAsync(string member, string expected)
         {
             var rows = await SiteRowsAsync(Fields + member, member).ConfigureAwait(true);
