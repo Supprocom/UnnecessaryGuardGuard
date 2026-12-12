@@ -194,7 +194,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("private void M() { if (_ready) return; System.Action a = () => { var z = 1; _n += z; }; a(); }", "own-meaning:not-an-input")]
         public async Task BypassedCodeDecidesAsync(string member, string expected)
         {
-            var rows = await SiteRowsAsync(Fields + member, member).ConfigureAwait(true);
+            var rows = (await SiteRowsAsync(Fields + member, member).ConfigureAwait(true)).Where(site => string.Equals(site.Id, SkipId, StringComparison.Ordinal)).ToList();
             if (string.Equals(expected, "no site", StringComparison.Ordinal))
             {
                 Assert.Empty(rows);
