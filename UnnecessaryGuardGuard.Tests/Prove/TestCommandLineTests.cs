@@ -35,6 +35,14 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         }
 
         [Fact]
+        public void NoClassSelectsTheWholeProject()
+        {
+            var args = TestCommandLine.Build(TestPlatform.VsTest, "/p/T.csproj", null, "Release", "/r", "ugg.trx", switchOff: 3);
+
+            TestAssert.SameStrings(args, "test", "/p/T.csproj", "--no-build", "--configuration", "Release", "--logger", "trx;LogFileName=ugg.trx", "--results-directory", "/r", "-e", "UGG_SWITCH_OFF=3");
+        }
+
+        [Fact]
         public void MicrosoftTestingPlatformUsesProjectOptionAndTrxReport()
         {
             var args = TestCommandLine.Build(TestPlatform.MicrosoftTestingPlatform, "/p/T.csproj", "Ns.Class", "Debug", "/r", "ugg.trx", switchOff: 7);

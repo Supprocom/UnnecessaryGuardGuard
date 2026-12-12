@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Linq;
 
 namespace UnnecessaryGuardGuard.Cli.Prove
 {
@@ -30,16 +31,20 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         }
 
         /// <summary>
-        /// The full argument list. <paramref name="switchOff"/> sets <c>UGG_SWITCH_OFF</c> for the test host; null leaves it unset.
+        /// The full argument list. <paramref name="switchOff"/> sets <c>UGG_SWITCH_OFF</c> for the test host; null leaves it unset. A null
+        /// <paramref name="className"/> selects the whole project, or the tests named by <paramref name="methodNames"/> (<c>Ns.Class.Method</c>);
+        /// <paramref name="traceFile"/> sets <c>UGG_SWITCH_TRACE</c>.
         /// </summary>
         public static ImmutableArray<string> Build(
             TestPlatform platform,
             string projectPath,
-            string className,
+            string? className,
             string configuration,
             string resultsDirectory,
             string trxFileName,
-            int? switchOff)
+            int? switchOff,
+            IReadOnlyList<string>? methodNames = null,
+            string? traceFile = null)
         {
             var args = ImmutableArray.CreateBuilder<string>();
             args.Add("test");
@@ -56,7 +61,16 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             args.Add("--no-build");
             args.Add("--configuration");
             args.Add(configuration);
-            args.AddRange(ClassFilter(platform, className));
+            if (className is not null)
+            {
+                args.AddRange(ClassFilter(platform, className));
+            }
+            else if (methodNames is { Count: > 0 } && platform != TestPlatform.MicrosoftTestingPlatformXunitV3)
+            {
+                args.Add("--filter");
+                args.Add(string.Join("|", methodNames.Select(name => "FullyQualifiedName~" + name)));
+            }
+
             switch (platform)
             {
                 case TestPlatform.VsTest:
@@ -81,6 +95,12 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             {
                 args.Add("-e");
                 args.Add(SwitchVariable + "=" + number.ToString(CultureInfo.InvariantCulture));
+            }
+
+            if (traceFile is not null)
+            {
+                args.Add("-e");
+                args.Add(UggSwitchSource.TraceVariable + "=" + traceFile);
             }
 
             return args.ToImmutable();

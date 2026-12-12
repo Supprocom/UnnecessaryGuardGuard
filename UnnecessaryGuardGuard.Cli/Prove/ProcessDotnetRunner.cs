@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Diagnostics;
@@ -39,8 +40,31 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 process.BeginErrorReadLine();
             }
 
-            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                Stop(process);
+                throw;
+            }
+
             return process.ExitCode;
+        }
+
+        // A timed-out run must not leave a test host behind: the whole process tree ends with it.
+        private static void Stop(Process process)
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+                process.WaitForExit();
+            }
+            catch (InvalidOperationException)
+            {
+                // The process had already exited.
+            }
         }
 
         private void Write(TextWriter log, string? line)

@@ -77,7 +77,7 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
         private static async Task<(int ExitCode, string Output)> RunProveAsync(TinySolution solution, IDotnetRunner runner, System.Threading.CancellationToken cancellation)
         {
             using var output = new StringWriter();
-            var code = await ProveCommand.RunAsync(solution.SolutionPath, new ProveOptions(), output, runner, cancellation).ConfigureAwait(true);
+            var code = await ProveCommand.RunAsync(solution.SolutionPath, new ProveOptions(SkipDeletionTest: true), output, runner, null, cancellation).ConfigureAwait(true);
             return (code, output.ToString());
         }
 
