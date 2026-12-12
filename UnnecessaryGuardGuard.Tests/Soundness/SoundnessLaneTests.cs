@@ -62,6 +62,12 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 CultureInfo.InvariantCulture,
                 $"Soundness lane: {tally.Programs} programs, reports checked {string.Join(", ", tally.CheckedByCode.Select(pair => pair.Key + "=" + pair.Value))}, {tally.Executions} paired executions, {tally.Failures.Count} failures, {watch.Elapsed.TotalSeconds:F1} s.\nPrograms by shape: {string.Join(", ", tally.ProgramsByShape.Select(pair => pair.Key + "=" + pair.Value))}\nReports by shape: {string.Join(", ", tally.ReportsByShape.Select(pair => pair.Key + "=" + pair.Value))}");
             TestContext.Current.SendDiagnosticMessage(summary);
+            string? summaryFile = Environment.GetEnvironmentVariable("UGG_SOUNDNESS_SUMMARY_FILE");
+            if (!string.IsNullOrEmpty(summaryFile))
+            {
+                await System.IO.File.WriteAllTextAsync(summaryFile, summary, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            }
+
             string? reportsFile = Environment.GetEnvironmentVariable("UGG_SOUNDNESS_REPORTS_FILE");
             if (!string.IsNullOrEmpty(reportsFile))
             {
