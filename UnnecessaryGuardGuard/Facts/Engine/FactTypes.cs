@@ -101,8 +101,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         /// <summary>
-        /// What a declaration of this type promises: not null for a non-nullable value type and for a reference type
-        /// annotated as not null, the type's range for integers, every class for floats.
+        /// What a declaration of this type promises: not null only for a non-nullable value type (a reference's
+        /// annotation is not a run-time fact), the type's range for integers, every class for floats.
         /// </summary>
         public static ValueFact TopOf(ITypeSymbol? type)
         {
@@ -113,10 +113,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             NullState nullness = NullState.Either;
             if (type.IsValueType && !IsNullableValue(type))
-            {
-                nullness = NullState.NotNull;
-            }
-            else if (type.IsReferenceType && type.NullableAnnotation == NullableAnnotation.NotAnnotated)
             {
                 nullness = NullState.NotNull;
             }

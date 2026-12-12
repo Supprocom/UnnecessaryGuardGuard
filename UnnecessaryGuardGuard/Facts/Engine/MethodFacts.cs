@@ -101,7 +101,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             var recordedFacts = new RecordedSymbolFacts(symbolFacts);
-            var context = new FactContext(method, isPackable, recordedFacts, UntrackedScanner.Scan(root));
+            var context = new FactContext(method, recordedFacts, UntrackedScanner.Scan(root));
             RegisterThisCaptures(graph, context);
             var facts = new MethodFacts(graph, context, recordedFacts, refinementDepth);
             facts.IndexOperations();

@@ -111,7 +111,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             if (havoc || HasLocalSideEffects(value))
             {
-                return Write(state, key, _context.UnknownFor(key), definition: null);
+                return Write(state, key, FactContext.UnknownFor(key), definition: null);
             }
 
             ValueFact fact = _evaluator.Evaluate(state, value);
@@ -160,7 +160,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 && (!compound.OutConversion.Exists || compound.OutConversion.IsIdentity);
             if (havoc || !plain || HasLocalSideEffects(compound.Value))
             {
-                return Write(state, key, _context.UnknownFor(key), definition: null);
+                return Write(state, key, FactContext.UnknownFor(key), definition: null);
             }
 
             ValueFact right = _evaluator.Evaluate(state, compound.Value);
@@ -178,7 +178,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             if (havoc || increment.OperatorMethod is not null)
             {
-                return Write(state, key, _context.UnknownFor(key), definition: null);
+                return Write(state, key, FactContext.UnknownFor(key), definition: null);
             }
 
             ValueFact one = FactTypes.TopOf(increment.Target.Type).WithRange(Interval.Point(1)).WithFloats(FloatClass.Positive);
@@ -197,7 +197,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             return declarator.Initializer is { } initializer
                 ? Store(state, key, initializer.Value, havoc)
-                : Write(state, key, _context.UnknownFor(key), definition: null);
+                : Write(state, key, FactContext.UnknownFor(key), definition: null);
         }
 
         private FactState Capture(FactState state, IFlowCaptureOperation capture, bool havoc)
@@ -210,7 +210,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             TrackedValue key = TrackedValue.ForCapture(capture.Id, capture.Value.Type);
             if (havoc || HasLocalSideEffects(capture.Value))
             {
-                return state.Assign(key, _context.UnknownFor(key), definition: null);
+                return state.Assign(key, FactContext.UnknownFor(key), definition: null);
             }
 
             FactState assigned = state.Assign(key, _evaluator.Evaluate(state, capture.Value), definition: null);

@@ -165,7 +165,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             if (type.IsReferenceType)
             {
-                return declared.Nullness == NullState.NotNull ? declared : declared.WithNullness(NullState.Null);
+                return declared.WithNullness(NullState.Null);
             }
 
             if (FactTypes.IsNullableValue(type))
