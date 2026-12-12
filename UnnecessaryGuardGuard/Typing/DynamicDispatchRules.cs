@@ -30,11 +30,13 @@ namespace UnnecessaryGuardGuard.Typing
 
         private readonly UggCompilationState _state;
         private readonly TypingSymbols _symbols;
+        private readonly ReflectionByName _byName;
 
         public DynamicDispatchRules(UggCompilationState state, TypingSymbols symbols)
         {
             _state = state;
             _symbols = symbols;
+            _byName = new ReflectionByName(symbols);
         }
 
         public void Register(CompilationStartAnalysisContext context)
@@ -61,6 +63,12 @@ namespace UnnecessaryGuardGuard.Typing
         {
             var operation = context.Operation;
             if (!_state.IsAnalyzed(operation.Syntax.SyntaxTree))
+            {
+                return;
+            }
+
+            // Spec 6, 5.1: reflection by name in a boundary whose every failing lookup is refused with a throw is checked at the source.
+            if (operation is IInvocationOperation call && Boundaries.IsInsideBoundary(context.ContainingSymbol) && _byName.IsRefused(call))
             {
                 return;
             }

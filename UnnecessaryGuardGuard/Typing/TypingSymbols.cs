@@ -10,6 +10,7 @@ namespace UnnecessaryGuardGuard.Typing
     internal sealed class TypingSymbols
     {
         private readonly HashSet<ISymbol> _reflectionDispatch = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<ISymbol> _lookupsByName = new(SymbolEqualityComparer.Default);
         private readonly ConcurrentDictionary<ITypeSymbol, bool> _dynamicProviders = new(SymbolEqualityComparer.Default);
         private readonly INamedTypeSymbol? _dynamicMetaObjectProvider;
         private readonly INamedTypeSymbol? _memoryMarshal;
@@ -42,11 +43,11 @@ namespace UnnecessaryGuardGuard.Typing
             AddReflection(compilation, "System.Reflection.FieldInfo", "GetValue", null);
             AddReflection(compilation, "System.Reflection.FieldInfo", "SetValue", null);
             AddReflection(compilation, "System.Activator", "CreateInstance", NotGeneric);
-            AddReflection(compilation, "System.Type", "GetType", FirstParameterIsString);
-            AddReflection(compilation, "System.Reflection.Assembly", "GetType", FirstParameterIsString);
+            AddReflection(compilation, "System.Type", "GetType", FirstParameterIsString, byName: true);
+            AddReflection(compilation, "System.Reflection.Assembly", "GetType", FirstParameterIsString, byName: true);
             foreach (var name in new[] { "GetMethod", "GetProperty", "GetField", "GetMember", "GetEvent" })
             {
-                AddReflection(compilation, "System.Type", name, FirstParameterIsString);
+                AddReflection(compilation, "System.Type", name, FirstParameterIsString, byName: true);
             }
         }
 
@@ -56,6 +57,20 @@ namespace UnnecessaryGuardGuard.Typing
             for (var current = method.OriginalDefinition; current is not null; current = current.OverriddenMethod?.OriginalDefinition)
             {
                 if (_reflectionDispatch.Contains(current))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>True for a call that looks a type or a member up by its name (<c>Type.GetType(name)</c>, <c>type.GetMethod(name)</c> and the like).</summary>
+        public bool IsLookupByName(IMethodSymbol method)
+        {
+            for (var current = method.OriginalDefinition; current is not null; current = current.OverriddenMethod?.OriginalDefinition)
+            {
+                if (_lookupsByName.Contains(current))
                 {
                     return true;
                 }
@@ -205,7 +220,7 @@ namespace UnnecessaryGuardGuard.Typing
         private static bool FirstParameterIsString(IMethodSymbol method) =>
             method.Parameters.Length > 0 && method.Parameters[0].Type.SpecialType == SpecialType.System_String;
 
-        private void AddReflection(Compilation compilation, string typeName, string methodName, Func<IMethodSymbol, bool>? filter)
+        private void AddReflection(Compilation compilation, string typeName, string methodName, Func<IMethodSymbol, bool>? filter, bool byName = false)
         {
             var type = compilation.GetTypeByMetadataName(typeName);
             if (type is null)
@@ -218,6 +233,10 @@ namespace UnnecessaryGuardGuard.Typing
                 if (member is IMethodSymbol method && (filter is null || filter(method)))
                 {
                     _reflectionDispatch.Add(method.OriginalDefinition);
+                    if (byName)
+                    {
+                        _lookupsByName.Add(method.OriginalDefinition);
+                    }
                 }
             }
         }
