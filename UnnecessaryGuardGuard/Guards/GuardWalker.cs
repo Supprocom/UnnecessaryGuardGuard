@@ -30,7 +30,7 @@ namespace UnnecessaryGuardGuard.Guards
         private bool _capReached;
         private bool _sourceUnknown;
         private int _exitStart = -1;
-        private System.Collections.Generic.Dictionary<ILocalSymbol, System.Collections.Generic.List<(IOperation Operation, IOperation Value)>>? _writes;
+        private ILookup<ISymbol, (IOperation Operation, IOperation Value)>? _writes;
 
         public GuardWalker(SemanticModel model, ISymbol containing, bool insideBoundary, ISymbolFacts? symbolFacts = null)
         {
@@ -294,18 +294,7 @@ namespace UnnecessaryGuardGuard.Guards
             _capReached = false;
             _sourceUnknown = false;
             _exitStart = -1;
-            var testsInput = false;
-            if (kind == GuardKind.Skip)
-            {
-                var region = operation is IConditionalOperation { Syntax: IfStatementSyntax } conditional ? BypassedRegionOf(conditional) : null;
-                if (region is { Count: 0 } && (narrowingOnly || DropsEmptyBypassOnValidityPath))
-                {
-                    // An exit that bypasses nothing is no skip.
-                    return;
-                }
-
-                testsInput = TestsInput(operation) || (region is not null && region.Any(root => ReadsInput(root, depth: 0)));
-            }
+            var testsInput = kind == GuardKind.Skip && SkipPassesOverInput(operation);
 
             var applied = TraceRule.Apply(columns, kind, shape, testsInput);
             var site = new GuardSite(
@@ -347,50 +336,23 @@ namespace UnnecessaryGuardGuard.Guards
             });
 
         // A local read from an input: the loop's own variable, or any write to it in the body (its initialiser, a later or compound
-        // assignment, a deconstruction, an out or ref argument, a pattern binding) reads one. Past the depth cap the local counts as
-        // an input, and the site says so.
-        private bool LocalReadsInput(ILocalSymbol local, int depth)
+        // assignment, a deconstruction, an out or ref argument, a pattern binding) reads one. Past the depth cap, or when where its
+        // writes are cannot be told, the local counts as an input and the site says so.
+        private bool LocalReadsInput(ILocalSymbol local, int depth) =>
+            _loops.Any(loop => loop.Declares(local))
+            || (depth >= InputDepth && NoteCapReached())
+            || (!DeclaredInBody(local) && NoteSourceUnknown())
+            || (_following.Add(local) && FollowsWritesToInput(local, depth));
+
+        private bool NoteCapReached() => _capReached = true;
+
+        private bool NoteSourceUnknown() => _sourceUnknown = true;
+
+        private bool FollowsWritesToInput(ILocalSymbol local, int depth)
         {
-            if (_loops.Any(loop => loop.Declares(local)))
-            {
-                return true;
-            }
-
-            if (depth >= InputDepth)
-            {
-                _capReached = true;
-                return true;
-            }
-
-            // Where the local's writes are cannot be told (no declaring syntax, another tree, outside this body): it counts as an input.
-            if (!DeclaredInBody(local))
-            {
-                _sourceUnknown = true;
-                return true;
-            }
-
-            if (!_following.Add(local))
-            {
-                return false;
-            }
-
             try
             {
-                var writes = WritesOf(local);
-                if (writes.Count == 0 && local.DeclaringSyntaxReferences[0].GetSyntax() is CatchDeclarationSyntax)
-                {
-                    // The caught exception comes from the callee, not from an input.
-                    return false;
-                }
-
-                if (writes.Count == 0)
-                {
-                    // No write to the local was found: where its value comes from cannot be told, so it counts as an input.
-                    _sourceUnknown = true;
-                    return true;
-                }
-
-                return writes.Any(write => ReadsInput(write.Value, depth + 1));
+                return WritesReadInput(local, depth);
             }
             finally
             {
@@ -398,110 +360,123 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
+        // No write found: the caught exception of a catch comes from the callee; any other local's source cannot be told.
+        private bool WritesReadInput(ILocalSymbol local, int depth) =>
+            WritesOf(local).Any()
+                ? WritesOf(local).Any(write => ReadsInput(write.Value, depth + 1))
+                : !IsCaughtException(local) && NoteSourceUnknown();
+
+        private static bool IsCaughtException(ILocalSymbol local) =>
+            local.DeclaringSyntaxReferences[0].GetSyntax() is CatchDeclarationSyntax;
+
         internal bool DeclaredInBody(ILocalSymbol local) =>
             _body is not null
             && !local.DeclaringSyntaxReferences.IsEmpty
             && local.DeclaringSyntaxReferences[0].SyntaxTree == _model.SyntaxTree
             && _body.Syntax.Span.Contains(local.DeclaringSyntaxReferences[0].Span);
 
-        private System.Collections.Generic.IReadOnlyList<(IOperation Operation, IOperation Value)> WritesOf(ILocalSymbol local)
+        private System.Collections.Generic.IEnumerable<(IOperation Operation, IOperation Value)> WritesOf(ILocalSymbol local) =>
+            (_writes ??= CollectWrites())[local];
+
+        private ILookup<ISymbol, (IOperation Operation, IOperation Value)> CollectWrites()
         {
-            if (_writes is null)
+            var collector = new WriteCollector();
+            collector.Visit(_body);
+            return collector.Writes.ToLookup(write => (ISymbol)write.Local, write => (write.Operation, write.Value), SymbolEqualityComparer.Default);
+        }
+
+        // Every write to a local of a body: its initialiser, an assignment (simple, compound or deconstructing), an out or ref
+        // argument (the whole call), a pattern binding (the value matched) and a foreach element (the collection).
+        private sealed class WriteCollector : OperationWalker
+        {
+            public System.Collections.Generic.List<(ILocalSymbol Local, IOperation Operation, IOperation Value)> Writes { get; } = new();
+
+            public override void VisitVariableDeclarator(IVariableDeclaratorOperation operation)
             {
-                _writes = new(SymbolEqualityComparer.Default);
-                if (_body is not null)
+                if (operation.Initializer is { } initializer)
                 {
-                    foreach (var operation in _body.DescendantsAndSelf())
-                    {
-                        CollectWrites(operation);
-                    }
+                    Writes.Add((operation.Symbol, operation, initializer.Value));
                 }
+
+                base.VisitVariableDeclarator(operation);
             }
 
-            return _writes.TryGetValue(local, out var found) ? found : System.Array.Empty<(IOperation, IOperation)>();
-        }
-
-        private void AddWrite(ILocalSymbol local, IOperation operation, IOperation value)
-        {
-            if (!_writes!.TryGetValue(local, out var list))
+            public override void VisitSimpleAssignment(ISimpleAssignmentOperation operation)
             {
-                list = new System.Collections.Generic.List<(IOperation, IOperation)>();
-                _writes[local] = list;
+                AddAssignment(operation);
+                base.VisitSimpleAssignment(operation);
             }
 
-            list.Add((operation, value));
-        }
-
-        private void CollectWrites(IOperation operation)
-        {
-            switch (operation)
+            public override void VisitCompoundAssignment(ICompoundAssignmentOperation operation)
             {
-                case IVariableDeclaratorOperation { Initializer: { } initializer } declarator:
-                    AddWrite(declarator.Symbol, operation, initializer.Value);
-                    break;
-                case ISimpleAssignmentOperation or ICompoundAssignmentOperation or IDeconstructionAssignmentOperation:
-                    var assignment = (IAssignmentOperation)operation;
-                    foreach (var target in assignment.Target.DescendantsAndSelf().OfType<ILocalReferenceOperation>())
-                    {
-                        AddWrite(target.Local, operation, assignment.Value);
-                    }
-
-                    break;
-                case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument when argument.Parent is { } call:
-                    foreach (var target in argument.Value.DescendantsAndSelf().OfType<ILocalReferenceOperation>())
-                    {
-                        AddWrite(target.Local, operation, call);
-                    }
-
-                    break;
-                case IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol declared }:
-                    AddPatternWrite(declared, operation);
-                    break;
-                case IRecursivePatternOperation { DeclaredSymbol: ILocalSymbol recursive }:
-                    AddPatternWrite(recursive, operation);
-                    break;
-                case IListPatternOperation { DeclaredSymbol: ILocalSymbol listed }:
-                    AddPatternWrite(listed, operation);
-                    break;
-                case IForEachLoopOperation forEach:
-                    foreach (var element in forEach.Locals)
-                    {
-                        AddWrite(element, operation, forEach.Collection);
-                    }
-
-                    break;
-                default:
-                    break;
+                AddAssignment(operation);
+                base.VisitCompoundAssignment(operation);
             }
-        }
 
-        private void AddPatternWrite(ILocalSymbol bound, IOperation pattern)
-        {
-            if (PatternSource(pattern) is { } source)
+            public override void VisitDeconstructionAssignment(IDeconstructionAssignmentOperation operation)
             {
-                AddWrite(bound, pattern, source);
+                AddAssignment(operation);
+                base.VisitDeconstructionAssignment(operation);
             }
-        }
 
-        private static IOperation? PatternSource(IOperation pattern)
-        {
-            for (var parent = pattern.Parent; parent is not null; parent = parent.Parent)
+            public override void VisitArgument(IArgumentOperation operation)
             {
-                switch (parent)
+                if (operation.Parameter is { RefKind: RefKind.Ref or RefKind.Out } && operation.Parent is { } call)
                 {
-                    case IIsPatternOperation isPattern:
-                        return isPattern.Value;
-                    case ISwitchOperation switchStatement:
-                        return switchStatement.Value;
-                    case ISwitchExpressionOperation switchExpression:
-                        return switchExpression.Value;
-                    default:
-                        break;
+                    AddLocalsOf(operation.Value, operation, call);
                 }
+
+                base.VisitArgument(operation);
             }
 
-            return null;
+            public override void VisitDeclarationPattern(IDeclarationPatternOperation operation)
+            {
+                AddPattern(operation.DeclaredSymbol, operation);
+                base.VisitDeclarationPattern(operation);
+            }
+
+            public override void VisitRecursivePattern(IRecursivePatternOperation operation)
+            {
+                AddPattern(operation.DeclaredSymbol, operation);
+                base.VisitRecursivePattern(operation);
+            }
+
+            public override void VisitListPattern(IListPatternOperation operation)
+            {
+                AddPattern(operation.DeclaredSymbol, operation);
+                base.VisitListPattern(operation);
+            }
+
+            public override void VisitForEachLoop(IForEachLoopOperation operation)
+            {
+                Writes.AddRange(operation.Locals.Select(element => (element, (IOperation)operation, operation.Collection)));
+                base.VisitForEachLoop(operation);
+            }
+
+            private void AddAssignment(IAssignmentOperation assignment) => AddLocalsOf(assignment.Target, assignment, assignment.Value);
+
+            private void AddLocalsOf(IOperation target, IOperation write, IOperation value) =>
+                Writes.AddRange(target.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Select(reference => (reference.Local, write, value)));
+
+            private void AddPattern(ISymbol? bound, IOperation pattern) =>
+                Writes.AddRange(
+                    new[] { bound as ILocalSymbol }.OfType<ILocalSymbol>()
+                        .SelectMany(local => new[] { PatternSource(pattern) }.OfType<IOperation>().Select(source => (local, pattern, source))));
         }
+
+        private static IOperation? PatternSource(IOperation pattern) =>
+            AncestorsOf(pattern).Select(SourceOfParent).FirstOrDefault(source => source is not null);
+
+        private static System.Collections.Generic.IEnumerable<IOperation> AncestorsOf(IOperation operation)
+        {
+            for (var parent = operation.Parent; parent is not null; parent = parent.Parent)
+            {
+                yield return parent;
+            }
+        }
+
+        private static IOperation? SourceOfParent(IOperation parent) =>
+            (parent as IIsPatternOperation)?.Value ?? (parent as ISwitchOperation)?.Value ?? (parent as ISwitchExpressionOperation)?.Value;
 
         private enum SkipExit
         {
@@ -520,7 +495,10 @@ namespace UnnecessaryGuardGuard.Guards
         };
 
         // The ruling (spec 2.2): a skip is traceless shape 2 when the code it bypasses reads an input, whatever its condition reads.
-        private const bool DropsEmptyBypassOnValidityPath = false;
+        private bool SkipPassesOverInput(IOperation operation) =>
+            TestsInput(operation)
+            || (operation is IConditionalOperation { Syntax: IfStatementSyntax } conditional
+                && BypassedRegionOf(conditional).Any(root => ReadsInput(root, depth: 0)));
 
         private System.Collections.Generic.List<IOperation> BypassedRegionOf(IConditionalOperation conditional)
         {
@@ -536,51 +514,42 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var region = new System.Collections.Generic.List<IOperation>();
             var current = start;
-            while (current.Parent is { } parent)
+            var done = false;
+            while (!done && current.Parent is { } parent)
             {
-                switch (parent)
+                if (parent is IBlockOperation block)
                 {
-                    case IBlockOperation block:
-                        AddAfter(region, block.Operations, current);
-                        break;
-                    case ISwitchCaseOperation switchCase:
-                        AddAfter(region, switchCase.Body, current);
-                        break;
-                    case ILoopOperation loop:
-                        if (exit != SkipExit.Continue)
-                        {
-                            region.Add(loop.Body);
-
-                            // The iterations not run read what the loop iterates over.
-                            if (loop is IForEachLoopOperation forEach)
-                            {
-                                region.Add(forEach.Collection);
-                            }
-                            else if (loop is IForLoopOperation { Condition: { } condition })
-                            {
-                                region.Add(condition);
-                            }
-                        }
-
-                        if (exit != SkipExit.Return)
-                        {
-                            return region;
-                        }
-
-                        break;
-                    case ISwitchOperation when exit == SkipExit.Break:
-                        return region;
-                    case IAnonymousFunctionOperation:
-                    case ILocalFunctionOperation:
-                        return region;
-                    default:
-                        break;
+                    AddAfter(region, block.Operations, current);
                 }
 
+                if (parent is ISwitchCaseOperation switchCase)
+                {
+                    AddAfter(region, switchCase.Body, current);
+                }
+
+                if (parent is ILoopOperation loop)
+                {
+                    done = AddLoopRegion(region, loop, exit);
+                }
+
+                done |= parent is IAnonymousFunctionOperation or ILocalFunctionOperation || (parent is ISwitchOperation && exit == SkipExit.Break);
                 current = parent;
             }
 
             return region;
+        }
+
+        // The loop's whole body and what it iterates over (the iterations not run), unless the exit is a continue. True when the
+        // exit ends there (a break leaves the loop; a return goes on to the statements after it).
+        private static bool AddLoopRegion(System.Collections.Generic.List<IOperation> region, ILoopOperation loop, SkipExit exit)
+        {
+            if (exit != SkipExit.Continue)
+            {
+                region.Add(loop.Body);
+                region.AddRange(new[] { (loop as IForEachLoopOperation)?.Collection, (loop as IForLoopOperation)?.Condition }.OfType<IOperation>());
+            }
+
+            return exit != SkipExit.Return;
         }
 
         private static void AddAfter(System.Collections.Generic.List<IOperation> region, ImmutableArray<IOperation> statements, IOperation current)
@@ -594,32 +563,16 @@ namespace UnnecessaryGuardGuard.Guards
 
         // A local that carries a field's content, where the field is destroyed on the way to the exit: the local is then the only
         // place the data survives, so skipping loses it (`var batch = _f.ToArray(); _f.Clear(); if (_off) return; Send(batch);`).
-        private bool LocalCarriesDestroyedField(ILocalSymbol local)
-        {
-            if (_exitStart < 0)
-            {
-                return false;
-            }
+        private bool LocalCarriesDestroyedField(ILocalSymbol local) =>
+            _exitStart >= 0
+            && WritesOf(local).Any(write => FieldsRead(write.Value)
+                .Any(field => IsDestroyedBetween(field, EndOfStatement(write.Operation), _exitStart)));
 
-            foreach (var (operation, value) in WritesOf(local))
-            {
-                var from = (operation.Syntax.FirstAncestorOrSelf<StatementSyntax>() ?? operation.Syntax).Span.End;
-                if (from > _exitStart)
-                {
-                    continue;
-                }
+        private static System.Collections.Generic.IEnumerable<IFieldSymbol> FieldsRead(IOperation value) =>
+            value.DescendantsAndSelf().OfType<IFieldReferenceOperation>().Select(reference => reference.Field).Distinct(SymbolEqualityComparer.Default).OfType<IFieldSymbol>();
 
-                foreach (var field in value.DescendantsAndSelf().OfType<IFieldReferenceOperation>().Select(reference => reference.Field).Distinct(SymbolEqualityComparer.Default).OfType<IFieldSymbol>())
-                {
-                    if (IsDestroyedBetween(field, from, _exitStart))
-                    {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
-        }
+        private static int EndOfStatement(IOperation operation) =>
+            (operation.Syntax.FirstAncestorOrSelf<StatementSyntax>() ?? operation.Syntax).Span.End;
 
         private bool IsDestroyedBetween(IFieldSymbol field, int from, int to) =>
             _body is not null
@@ -731,23 +684,24 @@ namespace UnnecessaryGuardGuard.Guards
         private void VisitExitOnlySkip(IConditionalOperation conditional, IfStatementSyntax ifStatement, ExitInfo? thenExit, ExitInfo? elseExit)
         {
             var firesWhenConditionFalse = thenExit?.Kind != GuardKind.Skip;
-            if ((firesWhenConditionFalse ? elseExit : thenExit)?.Kind != GuardKind.Skip)
-            {
-                return;
-            }
+            var exit = firesWhenConditionFalse ? elseExit : thenExit;
 
-            var span = TextSpan.FromBounds(ifStatement.IfKeyword.SpanStart, ifStatement.CloseParenToken.Span.End);
-            AddGuard(
-                ifStatement,
-                conditional,
-                Location.Create(ifStatement.SyntaxTree, span),
-                ifStatement.Condition.ToString(),
-                GuardKind.Skip,
-                Flatten(conditional.Condition),
-                firesWhenConditionFalse,
-                exceptionType: null,
-                ColumnsOfIf(conditional, GuardKind.Skip, firesWhenConditionFalse, statementAfter: null),
-                narrowingOnly: true);
+            // An exit that bypasses nothing is no skip.
+            if (exit?.Kind == GuardKind.Skip && BypassedRegionOf(conditional).Count > 0)
+            {
+                var span = TextSpan.FromBounds(ifStatement.IfKeyword.SpanStart, ifStatement.CloseParenToken.Span.End);
+                AddGuard(
+                    ifStatement,
+                    conditional,
+                    Location.Create(ifStatement.SyntaxTree, span),
+                    ifStatement.Condition.ToString(),
+                    GuardKind.Skip,
+                    Flatten(conditional.Condition),
+                    firesWhenConditionFalse,
+                    exceptionType: null,
+                    ColumnsOfIf(conditional, GuardKind.Skip, firesWhenConditionFalse, statementAfter: null),
+                    narrowingOnly: true);
+            }
         }
 
         // Spec 2.2: the then-branch falls through after writing the tested value, the variable its pattern binds, or a value
