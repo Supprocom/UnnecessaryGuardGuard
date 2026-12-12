@@ -19,6 +19,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
 
         public List<string> Failures { get; } = new();
 
+        public List<string> Reports { get; } = new();
+
         public int Programs { get; set; }
 
         public int Executions { get; set; }

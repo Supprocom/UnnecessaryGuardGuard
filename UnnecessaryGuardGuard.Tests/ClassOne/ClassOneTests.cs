@@ -201,7 +201,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task ACoalesceThrowOnANonNullParameterIsNeverTrueAsync() => VerifyAsync("""
             public string M(string p)
             {
-                return {|UGG1001:p|} ?? throw new ArgumentNullException(nameof(p));
+                return p ?? throw new ArgumentNullException(nameof(p));
             }
             """);
 
@@ -217,7 +217,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task AThrowHelperOnANonNullParameterIsNeverTrueAsync() => VerifyAsync("""
             public void M(string s)
             {
-                {|UGG1001:ArgumentNullException.ThrowIfNull(s)|};
+                ArgumentNullException.ThrowIfNull(s);
             }
             """);
 

@@ -87,7 +87,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public FactState Assign(TrackedValue key, ValueFact fact, FactDefinition? definition)
         {
             FactState cleared = KillWhere(k => k.Equals(key) || k.DependsOn(key));
-            FactState written = cleared.With(key, Context.Normalize(key, fact));
+            FactState written = cleared.With(key, fact);
             if (key.Type is IArrayTypeSymbol)
             {
                 // A new array is not the one a contract or an earlier fact was about.
@@ -106,7 +106,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public FactState Kill(TrackedValue key)
         {
             FactState cleared = KillWhere(k => k.Equals(key) || k.DependsOn(key));
-            ValueFact unknown = Context.UnknownFor(key);
+            ValueFact unknown = FactContext.UnknownFor(key);
             return unknown.SameAs(Context.DefaultFor(key)) ? cleared : cleared.With(key, unknown);
         }
 

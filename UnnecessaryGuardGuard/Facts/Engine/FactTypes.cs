@@ -101,8 +101,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         /// <summary>
-        /// What a declaration of this type promises: not null for a non-nullable value type and for a reference type
-        /// annotated as not null, the type's range for integers, every class for floats.
+        /// What a declaration of this type promises: not null only for a non-nullable value type (a reference's
+        /// annotation is not a run-time fact), the type's range for integers, every class for floats.
         /// </summary>
         public static ValueFact TopOf(ITypeSymbol? type)
         {
@@ -113,10 +113,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             NullState nullness = NullState.Either;
             if (type.IsValueType && !IsNullableValue(type))
-            {
-                nullness = NullState.NotNull;
-            }
-            else if (type.IsReferenceType && type.NullableAnnotation == NullableAnnotation.NotAnnotated)
             {
                 nullness = NullState.NotNull;
             }
@@ -135,6 +131,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             bool nonNullValue = type is { IsValueType: true } && !IsNullableValue(type);
             return nonNullValue ? fact : fact.WithNullness(NullState.Either);
         }
+
+        /// <summary>
+        /// A fact that comes from outside the method body (a caller's argument, a write to a field or property) without
+        /// its nullness: reflection, deserializers, creation that skips constructors and other threads can all put null
+        /// there, so these facts are not run-time proof. A non-nullable value type keeps its fact.
+        /// </summary>
+        public static ValueFact WithoutOutsideNullness(ITypeSymbol? type, ValueFact fact) =>
+            type is { IsValueType: true } && !IsNullableValue(type) ? fact : fact.WithNullness(NullState.Either);
 
         /// <summary>
         /// The result of integer arithmetic done on mathematical integers: unchanged when it fits in the type; when it

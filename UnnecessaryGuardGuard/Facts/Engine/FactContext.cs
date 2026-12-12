@@ -19,19 +19,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly Dictionary<CaptureId, IOperation> _locations = new();
 
         /// <summary>Builds the context of one method body.</summary>
-        public FactContext(IMethodSymbol method, bool isPackable, ISymbolFacts symbolFacts, HashSet<ISymbol> untracked)
+        public FactContext(IMethodSymbol method, ISymbolFacts symbolFacts, HashSet<ISymbol> untracked)
         {
             Method = method;
-            IsPackable = isPackable;
             SymbolFacts = symbolFacts;
             _untracked = untracked;
         }
 
         /// <summary>The method (or local function or lambda) whose body is analysed.</summary>
         public IMethodSymbol Method { get; }
-
-        /// <summary>True when the project is a packable library.</summary>
-        public bool IsPackable { get; }
 
         /// <summary>The facts that come from outside the method.</summary>
         public ISymbolFacts SymbolFacts { get; }
@@ -102,9 +98,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             switch (key.Kind)
             {
                 case TrackedKind.Parameter when key.Symbol is IParameterSymbol parameter:
-                    return unknown.Meet(SymbolFacts.FactOf(parameter));
+                    return unknown.Meet(FactTypes.WithoutOutsideNullness(parameter.Type, SymbolFacts.FactOf(parameter)));
                 case TrackedKind.Field when key.Symbol is IFieldSymbol field:
-                    return unknown.Meet(SymbolFacts.FactOf(field));
+                    return unknown.Meet(FactTypes.WithoutOutsideNullness(field.Type, SymbolFacts.FactOf(field)));
                 case TrackedKind.Element when key.Array is { Symbol: IParameterSymbol or IFieldSymbol } array && array.Symbol is not null:
                     return unknown.Meet(SymbolFacts.ElementFactOf(array.Symbol));
                 default:
@@ -116,33 +112,21 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// What is known about a key when a value of unknown content was written into it: the declaration only. The
         /// outside facts (callers, constructors) are about the value the key held before, not about a new one.
         /// </summary>
-        public ValueFact UnknownFor(TrackedValue key)
+        public static ValueFact UnknownFor(TrackedValue key)
         {
             ValueFact declared = FactTypes.TopOf(key.Type);
             switch (key.Kind)
             {
-                case TrackedKind.Parameter when key.Symbol is IParameterSymbol parameter:
-                    return IsPackable && IsExternallyVisible(Method) && !parameter.Type.IsValueType ? declared.WithNullness(NullState.Either) : declared;
                 case TrackedKind.Element:
                 case TrackedKind.Capture:
                     return FactTypes.TopOfExpression(key.Type);
                 case TrackedKind.Local:
+                case TrackedKind.Parameter:
                 case TrackedKind.Field:
                     return declared;
                 default:
                     throw new System.Diagnostics.UnreachableException("A TrackedKind member has no branch here.");
             }
-        }
-
-        /// <summary>
-        /// A value assigned to a declaration that is not nullable and about which nothing is known is not null: UGG
-        /// itself checks every write into a non-null declaration (spec section 7).
-        /// </summary>
-        public ValueFact Normalize(TrackedValue key, ValueFact fact)
-        {
-            bool declaredNotNull = key.Kind is TrackedKind.Local or TrackedKind.Parameter or TrackedKind.Field
-                && DefaultFor(key).Nullness == NullState.NotNull;
-            return declaredNotNull && fact.Nullness == NullState.Either ? fact.WithNullness(NullState.NotNull) : fact;
         }
 
         /// <summary>The key of the value an operation reads, or null when the engine does not track it.</summary>

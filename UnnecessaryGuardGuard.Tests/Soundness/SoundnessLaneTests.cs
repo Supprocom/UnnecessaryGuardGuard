@@ -62,10 +62,18 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 CultureInfo.InvariantCulture,
                 $"Soundness lane: {tally.Programs} programs, reports checked {string.Join(", ", tally.CheckedByCode.Select(pair => pair.Key + "=" + pair.Value))} (round 0), later rounds: {string.Join(", ", tally.CheckedLaterRounds.Select(pair => pair.Key + "=" + pair.Value))}, {tally.Executions} paired executions, {tally.Failures.Count} failures, {watch.Elapsed.TotalSeconds:F1} s.\nPrograms by shape: {string.Join(", ", tally.ProgramsByShape.Select(pair => pair.Key + "=" + pair.Value))}\nReports by shape: {string.Join(", ", tally.ReportsByShape.Select(pair => pair.Key + "=" + pair.Value))}\n{FactSourceTally.Format(tally)}");
             TestContext.Current.SendDiagnosticMessage(summary);
-            if (Environment.GetEnvironmentVariable("UGG_SOUNDNESS_SUMMARY_FILE") is { Length: > 0 } summaryFile)
+            string? summaryFile = Environment.GetEnvironmentVariable("UGG_SOUNDNESS_SUMMARY_FILE");
+            if (!string.IsNullOrEmpty(summaryFile))
             {
                 await System.IO.File.WriteAllTextAsync(summaryFile, summary + "\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
                 await System.IO.File.WriteAllTextAsync(summaryFile + ".failures", string.Join("\n\n----\n\n", tally.Failures), TestContext.Current.CancellationToken).ConfigureAwait(true);
+            }
+
+            string? reportsFile = Environment.GetEnvironmentVariable("UGG_SOUNDNESS_REPORTS_FILE");
+            if (!string.IsNullOrEmpty(reportsFile))
+            {
+                tally.Reports.Sort(StringComparer.Ordinal);
+                await System.IO.File.WriteAllLinesAsync(reportsFile, tally.Reports, TestContext.Current.CancellationToken).ConfigureAwait(true);
             }
 
             Assert.True(tally.Failures.Count == 0, summary + "\n\n" + string.Join("\n\n----\n\n", tally.Failures.Take(3)));
@@ -124,6 +132,14 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             Assert.NotNull(failure);
             Assert.Contains("PROOF DEFECT", failure, StringComparison.Ordinal);
         }
+
+        private static string ReportLine(string program, Diagnostic report) =>
+            string.Join(
+                "\t",
+                program,
+                report.Id,
+                report.Location.SourceSpan.ToString(),
+                report.GetMessage(CultureInfo.InvariantCulture).Replace("\r", " ", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal));
 
         private static async Task CheckBatchAsync(List<ProgramSpec> batch, SoundnessRandom inputRandom, LaneTally tally)
         {
@@ -212,6 +228,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 SortedDictionary<string, int> counts = round.Number == 0 ? tally.CheckedByCode : tally.CheckedLaterRounds;
                 counts[report.Id] = counts.GetValueOrDefault(report.Id) + 1;
                 located.Add((report, span));
+                tally.Reports.Add(ReportLine(span.Program.Name, report));
                 string shapeKey = span.Program.Shape + (span.IsCall ? " call " : " ") + report.Id + (round.Number == 0 ? string.Empty : " later");
                 tally.ReportsByShape[shapeKey] = tally.ReportsByShape.GetValueOrDefault(shapeKey) + 1;
                 bool passed = Check(original, span.Program, EditFor(report, span), inputRandom, report, tally, round);
@@ -252,6 +269,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 tally.CheckedByCode[report.Id] = tally.CheckedByCode.GetValueOrDefault(report.Id) + 1;
                 ProgramSpan owner = programSpans.FirstOrDefault(p => p.Contains(report.Location.SourceSpan.Start))
                     ?? throw new InvalidOperationException("A Class 2 report is outside every generated program: " + report.Id + " at " + report.Location.SourceSpan + "\n" + source);
+                tally.Reports.Add(ReportLine(owner.Program.Name, report));
                 string shapeKey = owner.Program.Shape + " " + report.Id;
                 tally.ReportsByShape[shapeKey] = tally.ReportsByShape.GetValueOrDefault(shapeKey) + 1;
                 (string fixedSource, string probeSource) = ClassTwoFixer.Apply(owner.Program, report, owner);
