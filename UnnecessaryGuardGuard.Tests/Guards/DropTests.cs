@@ -58,12 +58,13 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             """);
 
         [Fact]
+        // Skip sites since the bypassed-code rule (12 Dec): the branches exit and pass over `flag` itself (a parameter) and, in B, `flags` (the loop's collection).
         public Task ConditionThatDoesNotReadTheElementIsNotADropAsync() => VerifyAsync("""
             public void A(List<Row> rows, bool flag)
             {
                 foreach (var row in rows)
                 {
-                    if (flag) continue;
+                    {|UGG3105:if (flag)|} continue;
                     Use();
                 }
             }
@@ -72,7 +73,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             {
                 for (int i = 0; i < flags.Length; i++)
                 {
-                    if (flag) break;
+                    {|UGG3105:if (flag)|} break;
                 }
             }
             """);
