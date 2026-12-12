@@ -254,6 +254,102 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             }
         }
 
+        private const string LimitsMembers = "public void M(System.Collections.Generic.IEnumerable<int> seq) { var r = seq.Take(16); }\n";
+
+        private static readonly Dictionary<string, (HarnessOptions Options, DiagnosticSeverity Expected)> LimitsRouteTable = new(StringComparer.Ordinal)
+        {
+                        ["id suggestion"] = (new HarnessOptions { AnalyzerConfig = "dotnet_diagnostic.UGG7001.severity = suggestion" }, DiagnosticSeverity.Warning),
+                        ["id none"] = (new HarnessOptions { AnalyzerConfig = "dotnet_diagnostic.UGG7001.severity = none" }, DiagnosticSeverity.Warning),
+                        ["id silent"] = (new HarnessOptions { AnalyzerConfig = "dotnet_diagnostic.UGG7001.severity = silent" }, DiagnosticSeverity.Warning),
+                        ["category"] = (new HarnessOptions { AnalyzerConfig = "dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.severity = none" }, DiagnosticSeverity.Warning),
+                        ["bulk"] = (new HarnessOptions { AnalyzerConfig = "dotnet_analyzer_diagnostic.severity = none" }, DiagnosticSeverity.Warning),
+                        ["ruleset suppress"] = (new HarnessOptions { SpecificDiagnosticOptions = Specific("UGG7001", ReportDiagnostic.Suppress) }, DiagnosticSeverity.Warning),
+                        ["ruleset hidden"] = (new HarnessOptions { SpecificDiagnosticOptions = Specific("UGG7001", ReportDiagnostic.Hidden) }, DiagnosticSeverity.Warning),
+                        ["TreatWarningsAsErrors"] = (new HarnessOptions { TreatWarningsAsErrors = true }, DiagnosticSeverity.Error),
+                        ["WarningsAsErrors"] = (new HarnessOptions { WarningsAsErrors = "UGG7001" }, DiagnosticSeverity.Error),
+                        ["WarningsNotAsErrors"] = (new HarnessOptions { TreatWarningsAsErrors = true, WarningsNotAsErrors = "UGG7001" }, DiagnosticSeverity.Warning),
+                        ["id warning"] = (new HarnessOptions { AnalyzerConfig = "dotnet_diagnostic.UGG7001.severity = warning" }, DiagnosticSeverity.Warning),
+                        ["no request"] = (HarnessOptions.Default, DiagnosticSeverity.Error),
+        };
+
+        public static TheoryData<string> LimitsRoutes() => new(LimitsRouteTable.Keys);
+
+        public static TheoryData<string> StaleRoutes() => new(StaleRouteTable.Keys);
+
+        [Theory]
+        [MemberData(nameof(LimitsRoutes))]
+        public async Task ALimitsFindingIsAtLeastAWarningAsync(string route)
+        {
+            var (options, expected) = LimitsRouteTable[route];
+            var diagnostics = await AnalyzerHarness.RunAsync(options, null, Limits.LimitsTestSupport.Wrap(LimitsMembers)).ConfigureAwait(true);
+            var finding = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal));
+            Assert.True(expected == finding.Severity, route + ": " + finding.Severity);
+            Assert.False(finding.IsSuppressed);
+        }
+
+        [Fact]
+        public async Task ALimitsFindingIsReportedAtWarningWhenNoWarnNamesItAsync()
+        {
+            var options = new HarnessOptions { SpecificDiagnosticOptions = Specific("UGG7001", ReportDiagnostic.Suppress), WarningLevel = 0 };
+            var diagnostics = await AnalyzerHarness.RunAsync(options, null, Limits.LimitsTestSupport.Wrap(LimitsMembers)).ConfigureAwait(true);
+            Assert.Equal(DiagnosticSeverity.Warning, Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal)).Severity);
+        }
+
+        private static readonly Dictionary<string, HarnessOptions> StaleRouteTable = new(StringComparer.Ordinal)
+        {
+                        ["id suggestion"] = new HarnessOptions { AnalyzerConfig = "dotnet_diagnostic.UGG3004.severity = suggestion" },
+                        ["id none"] = new HarnessOptions { AnalyzerConfig = "dotnet_diagnostic.UGG3004.severity = none" },
+                        ["id silent"] = new HarnessOptions { AnalyzerConfig = "dotnet_diagnostic.UGG3004.severity = silent" },
+                        ["category"] = new HarnessOptions { AnalyzerConfig = "dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.severity = none" },
+                        ["bulk"] = new HarnessOptions { AnalyzerConfig = "dotnet_analyzer_diagnostic.severity = none" },
+                        ["ruleset suppress"] = new HarnessOptions { SpecificDiagnosticOptions = Specific("UGG3004", ReportDiagnostic.Suppress) },
+                        ["ruleset hidden"] = new HarnessOptions { SpecificDiagnosticOptions = Specific("UGG3004", ReportDiagnostic.Hidden) },
+                        ["ruleset warn"] = new HarnessOptions { SpecificDiagnosticOptions = Specific("UGG3004", ReportDiagnostic.Warn) },
+                        ["id warning"] = new HarnessOptions { AnalyzerConfig = "dotnet_diagnostic.UGG3004.severity = warning" },
+                        ["WarningsNotAsErrors"] = new HarnessOptions { TreatWarningsAsErrors = true, WarningsNotAsErrors = "UGG3004" },
+        };
+
+        [Theory]
+        [MemberData(nameof(StaleRoutes))]
+        public async Task AStaleOverrideIsAlwaysAnErrorAsync(string route)
+        {
+            var options = StaleRouteTable[route];
+            const string members = "public void M(int x)\n{\n// UGG override: UGG1002\n// Why: nothing is reported here\nint y = x;\n}\n";
+            var diagnostics = await AnalyzerHarness.RunAsync(options, null, Limits.LimitsTestSupport.Wrap(members)).ConfigureAwait(true);
+            var finding = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG3004", StringComparison.Ordinal));
+            Assert.True(finding.Severity == DiagnosticSeverity.Error, route + ": " + finding.Severity);
+        }
+
+        [Fact]
+        public async Task AMultiIdOverrideReportsOnlyTheIdThatNoLongerFiresAsync()
+        {
+            const string members =
+                "public void M(System.Collections.Generic.IEnumerable<int> seq)\n{\n"
+                + "// UGG override: UGG3103, UGG7001\n// Guard: g\n// From: f\n// Not fixed there: n\n// Proof: P.T\n// Trace: t\n// Why: the format fixes the size.\n"
+                + "var r = seq.Take(16);\n}\n";
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Limits.LimitsTestSupport.Wrap(members)).ConfigureAwait(true);
+            var stale = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG3004", StringComparison.Ordinal));
+            var message = stale.GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Contains("UGG3103", message, StringComparison.Ordinal);
+            Assert.DoesNotContain("UGG7001", message, StringComparison.Ordinal);
+            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task ASingleIdOverrideThatMatchesNothingGivesAStaleOverrideAsync()
+        {
+            const string members =
+                "public void M(System.Collections.Generic.IEnumerable<int> seq)\n{\n"
+                + "// UGG override: UGG7001\n// Why: nothing fires here.\n"
+                + "var r = seq.Count();\n}\n";
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Limits.LimitsTestSupport.Wrap(members)).ConfigureAwait(true);
+            var stale = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG3004", StringComparison.Ordinal));
+            Assert.Contains("UGG7001", stale.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+
+        private static Dictionary<string, ReportDiagnostic> Specific(string id, ReportDiagnostic value) =>
+            new(StringComparer.Ordinal) { [id] = value };
+
         private static string Message(IEnumerable<Diagnostic> diagnostics, string id) =>
             diagnostics.First(d => string.Equals(d.Id, id, StringComparison.Ordinal)).GetMessage(System.Globalization.CultureInfo.InvariantCulture);
 

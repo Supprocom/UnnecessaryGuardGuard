@@ -11,8 +11,8 @@ namespace UnnecessaryGuardGuard.Analysis
     /// The severity of each finding (spec 5a). Every descriptor is NotConfigurable, so Roslyn applies no project setting to
     /// it; UGG reads the setting the project asks for and applies it itself. <c>error</c>, <c>warning</c> and
     /// <c>suggestion</c> are honoured; a request that would hide a finding (<c>none</c>, <c>silent</c>, a ruleset's or
-    /// <c>NoWarn</c>'s suppression) gives a suggestion; warnings-as-errors raises a warning; Class 1 and Class 2 are always
-    /// errors; in locked mode (spec 5) a silent narrowing is at least a warning.
+    /// <c>NoWarn</c>'s suppression) gives a suggestion; warnings-as-errors raises a warning; Class 1, Class 2 and UGG3004 are always
+    /// errors; Class 7 (UGG7001-UGG7005) is at least a warning; in locked mode (spec 5) a silent narrowing is at least a warning.
     /// </summary>
     internal sealed class SeverityPolicy
     {
@@ -33,12 +33,22 @@ namespace UnnecessaryGuardGuard.Analysis
         public DiagnosticSeverity SeverityOf(DiagnosticDescriptor descriptor, SyntaxTree? tree)
         {
             string id = descriptor.Id;
-            if (DiagnosticIds.IsAlwaysError(id))
+            if (DiagnosticIds.IsAlwaysError(id) || string.Equals(id, DiagnosticIds.StaleOverride, StringComparison.Ordinal))
             {
                 return DiagnosticSeverity.Error;
             }
 
-            DiagnosticSeverity severity = Requested(descriptor, tree) ?? descriptor.DefaultSeverity;
+            DiagnosticSeverity? requested = Requested(descriptor, tree);
+            DiagnosticSeverity severity = requested ?? descriptor.DefaultSeverity;
+            if (DiagnosticIds.IsLimits(id))
+            {
+                // A limits finding is never below a warning; with no request, WarningsNotAsErrors naming it keeps it a warning.
+                if (severity < DiagnosticSeverity.Warning || (requested is null && _build.WarningsNotAsErrors.Contains(id)))
+                {
+                    severity = DiagnosticSeverity.Warning;
+                }
+            }
+
             if (severity == DiagnosticSeverity.Warning && RaisedByWarningsAsErrors(id))
             {
                 severity = DiagnosticSeverity.Error;
