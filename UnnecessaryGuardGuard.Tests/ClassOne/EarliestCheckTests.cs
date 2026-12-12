@@ -28,6 +28,10 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             { "broader, movable", "public int M(int x) { if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); Use(); if (x < 0 || x > 10) throw new ArgumentOutOfRangeException(nameof(x)); return x; }" },
             { "MathBlocks, separate statements", "public double M(double a, double b) { if (!double.IsFinite(a)) throw new ArgumentException(\"x\"); double v = a - b; if (!double.IsFinite(v)) throw new ArgumentException(\"x\"); return v; }" },
             { "effect between", "private int _count;\npublic int M(int x) { if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); _count++; if (x < 0 || x > 10) throw new ArgumentOutOfRangeException(nameof(x)); return x; }" },
+            { "equal int pair, pure local between", "public int M(int x) { if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); int t = x + 1; if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); return x + t; }" },
+            { "equal null pair, pure local between", "public int M(string? s) { if (s is null) throw new ArgumentNullException(nameof(s)); int n = 2; if (s is null) throw new ArgumentNullException(nameof(s)); return s.Length + n; }" },
+            { "broader movable, pure local between", "public int M(int x) { if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); int t = x + 1; if (x < 0 || x > 10) throw new ArgumentOutOfRangeException(nameof(x)); return x + t; }" },
+            { "broader reading a value made between", "public int M(int x) { if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); int t = x * 2; if (x < 0 || t > 20) throw new ArgumentOutOfRangeException(nameof(x)); return t; }" },
         };
 
         [Theory]
