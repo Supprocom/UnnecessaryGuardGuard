@@ -448,14 +448,14 @@ namespace UnnecessaryGuardGuard.Guards
                     }
 
                     break;
-                case IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol bound }:
-                case IRecursivePatternOperation { DeclaredSymbol: ILocalSymbol bound }:
-                case IListPatternOperation { DeclaredSymbol: ILocalSymbol bound }:
-                    if (PatternSource(operation) is { } source)
-                    {
-                        AddWrite(bound, operation, source);
-                    }
-
+                case IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol declared }:
+                    AddPatternWrite(declared, operation);
+                    break;
+                case IRecursivePatternOperation { DeclaredSymbol: ILocalSymbol recursive }:
+                    AddPatternWrite(recursive, operation);
+                    break;
+                case IListPatternOperation { DeclaredSymbol: ILocalSymbol listed }:
+                    AddPatternWrite(listed, operation);
                     break;
                 case IForEachLoopOperation forEach:
                     foreach (var element in forEach.Locals)
@@ -466,6 +466,14 @@ namespace UnnecessaryGuardGuard.Guards
                     break;
                 default:
                     break;
+            }
+        }
+
+        private void AddPatternWrite(ILocalSymbol bound, IOperation pattern)
+        {
+            if (PatternSource(pattern) is { } source)
+            {
+                AddWrite(bound, pattern, source);
             }
         }
 
