@@ -52,5 +52,20 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             var classOne = diagnostics.Where(d => ClassOneIds.Contains(d.Id, StringComparer.Ordinal)).Select(d => d.Id + " " + d.GetMessage(CultureInfo.InvariantCulture)).ToList();
             Assert.True(classOne.Count == 0, "Class 1 reported on an assertion: " + string.Join(" | ", classOne));
         }
+
+        /// <summary>
+        /// The same cases with an ordinary exception in place of UnreachableException. It asserts nothing: it prints which cases
+        /// Class 1 reports when the throw is not an assertion, so a pass above can be read against it.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(Cases))]
+        public async Task TheSameCaseWithAnOrdinaryExceptionIsPrintedAsync(string name, string members)
+        {
+            var ordinary = members.Replace("UnreachableException", "InvalidOperationException", StringComparison.Ordinal);
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(ordinary)).ConfigureAwait(true);
+            var classOne = diagnostics.Where(d => ClassOneIds.Contains(d.Id, StringComparer.Ordinal)).Select(d => d.Id + " " + d.GetMessage(CultureInfo.InvariantCulture)).ToList();
+            _output.WriteLine("control: " + name + " | Class 1: " + (classOne.Count == 0 ? "none" : string.Join(" | ", classOne)));
+            Assert.Contains("InvalidOperationException", ordinary, StringComparison.Ordinal);
+        }
     }
 }
