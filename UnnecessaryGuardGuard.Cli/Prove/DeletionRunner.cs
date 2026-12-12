@@ -16,7 +16,8 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         internal const int TimeoutFactor = 5;
 
         private static readonly TimeSpan MinimumLimit = TimeSpan.FromSeconds(30);
-        private static readonly TimeSpan UnknownBaselineLimit = TimeSpan.FromMinutes(10);
+        // The traced baseline has no earlier run to scale from, and tracing slows a test project down: it gets a generous fixed limit.
+        private static readonly TimeSpan UnknownBaselineLimit = TimeSpan.FromMinutes(90);
 
         private readonly IDotnetRunner _dotnet;
         private readonly string _copy;
