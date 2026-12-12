@@ -28,6 +28,7 @@ namespace UnnecessaryGuardGuard.Guards
         private ImmutableArray<LoopContext> _loops = ImmutableArray<LoopContext>.Empty;
         private IOperation? _body;
         private bool _capReached;
+        private bool _sourceUnknown;
         private int _exitStart = -1;
         private System.Collections.Generic.Dictionary<ILocalSymbol, System.Collections.Generic.List<(IOperation Operation, IOperation Value)>>? _writes;
 
@@ -291,13 +292,14 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var shape = ShapeOf(node);
             _capReached = false;
+            _sourceUnknown = false;
             _exitStart = -1;
             var testsInput = kind == GuardKind.Skip
                 && (TestsInput(operation) || (operation is IConditionalOperation { Syntax: IfStatementSyntax } conditional && BypassedReadsInput(conditional)));
             var applied = TraceRule.Apply(columns, kind, shape, testsInput);
             var site = new GuardSite(
                 node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false,
-                applied with { CapReached = _capReached && applied.Reported }, helper);
+                applied with { CapReached = _capReached && applied.Reported, SourceUnknown = _sourceUnknown && applied.Reported }, helper);
             (narrowingOnly ? _narrowingOnly : _guards).Add(site);
         }
 
@@ -381,6 +383,13 @@ namespace UnnecessaryGuardGuard.Guards
                 return true;
             }
 
+            // Where the local's writes are cannot be told (no declaring syntax, another tree, outside this body): it counts as an input.
+            if (!DeclaredInBody(local))
+            {
+                _sourceUnknown = true;
+                return true;
+            }
+
             if (!_following.Add(local))
             {
                 return false;
@@ -395,6 +404,12 @@ namespace UnnecessaryGuardGuard.Guards
                 _following.Remove(local);
             }
         }
+
+        private bool DeclaredInBody(ILocalSymbol local) =>
+            _body is not null
+            && !local.DeclaringSyntaxReferences.IsEmpty
+            && local.DeclaringSyntaxReferences[0].SyntaxTree == _model.SyntaxTree
+            && _body.Syntax.Span.Contains(local.DeclaringSyntaxReferences[0].Span);
 
         private System.Collections.Generic.IReadOnlyList<(IOperation Operation, IOperation Value)> WritesOf(ILocalSymbol local)
         {
