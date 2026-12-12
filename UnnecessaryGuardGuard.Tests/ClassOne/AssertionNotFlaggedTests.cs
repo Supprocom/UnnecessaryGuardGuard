@@ -35,6 +35,11 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             { "switch statement default, enum with all members handled", "public enum E { A, B }\npublic int M(E e) { switch (e) { case E.A: return 1; case E.B: return 2; default: throw new UnreachableException(); } }" },
             { "switch expression discard arm, int not covered", "public int M(int x) => x switch { 1 => 1, _ => throw new UnreachableException() };" },
             { "switch expression discard arm, enum with all members handled", "public enum E { A, B }\npublic int M(E e) => e switch { E.A => 1, E.B => 2, _ => throw new UnreachableException() };" },
+            { "coalesce, value from new", "public string M() { var s = new string('a', 1); return s ?? throw new UnreachableException(); }" },
+            { "coalesce, literal", "public string M() { string s = \"a\"; return s ?? throw new UnreachableException(); }" },
+            { "switch statement default, value limited by an earlier check", "public int M(int x) { if (x < 1 || x > 2) return 0; switch (x) { case 1: return 1; case 2: return 2; default: throw new UnreachableException(); } }" },
+            { "switch expression discard arm, value limited by an earlier check", "public int M(int x) { if (x < 1 || x > 2) return 0; return x switch { 1 => 1, 2 => 2, _ => throw new UnreachableException() }; }" },
+            { "if, value from new", "public void M() { var o = new object(); if (o is null) throw new UnreachableException(); Use(); }" },
         };
 
         [Theory]
