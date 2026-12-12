@@ -95,58 +95,39 @@ namespace UnnecessaryGuardGuard.Limits
         // calls itself, or A calls B and B calls A). The literal then is a bound like any other.
         private void RecursionDepthBounds()
         {
-            if (_store.RecursionBounds.IsEmpty)
+            var next = _store.DepthEdges.ToLookup<DepthEdge, IParameterSymbol, DepthEdge>(edge => edge.From, edge => edge, SymbolEqualityComparer.Default);
+            foreach (var site in _store.RecursionBounds.Where(site => ReachesItself(site.Parameter, next)))
             {
-                return;
-            }
-
-            var next = new Dictionary<IParameterSymbol, List<IParameterSymbol>>(SymbolEqualityComparer.Default);
-            foreach (var edge in _store.DepthEdges)
-            {
-                if (!next.TryGetValue(edge.From, out var targets))
-                {
-                    next[edge.From] = targets = new List<IParameterSymbol>();
-                }
-
-                targets.Add(edge.To);
-            }
-
-            foreach (var site in _store.RecursionBounds)
-            {
-                if (ReachesItself(site.Parameter, next))
-                {
-                    _store.LiteralBounds.Add(new LiteralBoundSite(site.At, site.Text, "recursion depth", site.PendingFields, Provenance.Unknown, GuardLocation: null, WrittenProperty: null));
-                }
+                _store.LiteralBounds.Add(new LiteralBoundSite(site.At, site.Text, "recursion depth", site.PendingFields, Provenance.Unknown, GuardLocation: null, WrittenProperty: null));
             }
         }
 
-        private static bool ReachesItself(IParameterSymbol start, Dictionary<IParameterSymbol, List<IParameterSymbol>> next)
+        // True when a chain of calls leads from the parameter back to itself and one of its hops steps the depth (p + c, p - c).
+        private static bool ReachesItself(IParameterSymbol start, ILookup<IParameterSymbol, DepthEdge> next)
         {
-            var seen = new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default);
-            var pending = new Stack<IParameterSymbol>();
-            pending.Push(start);
+            var seen = new HashSet<(IParameterSymbol Parameter, bool Stepped)>(new StepComparer());
+            var pending = new Stack<(IParameterSymbol Parameter, bool Stepped)>(next[start].Select(edge => (edge.To, edge.Steps)));
+            var found = false;
             while (pending.Count > 0)
             {
-                if (!next.TryGetValue(pending.Pop(), out var targets))
+                var current = pending.Pop();
+                found |= current.Stepped && SymbolEqualityComparer.Default.Equals(current.Parameter, start);
+                foreach (var edge in seen.Add(current) ? next[current.Parameter] : Enumerable.Empty<DepthEdge>())
                 {
-                    continue;
-                }
-
-                foreach (var target in targets)
-                {
-                    if (SymbolEqualityComparer.Default.Equals(target, start))
-                    {
-                        return true;
-                    }
-
-                    if (seen.Add(target))
-                    {
-                        pending.Push(target);
-                    }
+                    pending.Push((edge.To, current.Stepped || edge.Steps));
                 }
             }
 
-            return false;
+            return found;
+        }
+
+        private sealed class StepComparer : IEqualityComparer<(IParameterSymbol Parameter, bool Stepped)>
+        {
+            public bool Equals((IParameterSymbol Parameter, bool Stepped) x, (IParameterSymbol Parameter, bool Stepped) y) =>
+                x.Stepped == y.Stepped && SymbolEqualityComparer.Default.Equals(x.Parameter, y.Parameter);
+
+            public int GetHashCode((IParameterSymbol Parameter, bool Stepped) value) =>
+                SymbolEqualityComparer.Default.GetHashCode(value.Parameter) * 2 + (value.Stepped ? 1 : 0);
         }
 
         private void LiteralBounds(List<(IPropertySymbol Property, Location At, string Text, string How)> narrowings)

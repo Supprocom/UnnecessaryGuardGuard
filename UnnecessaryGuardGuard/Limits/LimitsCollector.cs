@@ -195,30 +195,32 @@ namespace UnnecessaryGuardGuard.Limits
         {
             foreach (var argument in invocation.Arguments)
             {
-                if (argument.Parameter is { } callee && DepthSource(argument.Value) is { } caller)
+                if (argument.Parameter is { } callee && DepthSource(argument.Value) is var (caller, steps) && caller is not null)
                 {
-                    _store.DepthEdges.Add(new DepthEdge(caller.OriginalDefinition, callee.OriginalDefinition));
+                    _store.DepthEdges.Add(new DepthEdge(caller.OriginalDefinition, callee.OriginalDefinition, steps));
                 }
             }
         }
 
-        private static IParameterSymbol? DepthSource(IOperation value)
+        private static (IParameterSymbol? Parameter, bool Steps) DepthSource(IOperation value)
         {
             switch (ValidityTests.StripConversions(value))
             {
+                case IParameterReferenceOperation passed:
+                    return (passed.Parameter, false);
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum:
                     var left = ValidityTests.StripConversions(sum.LeftOperand);
                     var right = ValidityTests.StripConversions(sum.RightOperand);
                     if (left is IParameterReferenceOperation l && right is { ConstantValue.HasValue: true })
                     {
-                        return l.Parameter;
+                        return (l.Parameter, true);
                     }
 
-                    return right is IParameterReferenceOperation r && left is { ConstantValue.HasValue: true } ? r.Parameter : null;
+                    return right is IParameterReferenceOperation r && left is { ConstantValue.HasValue: true } ? (r.Parameter, true) : (null, false);
                 case IIncrementOrDecrementOperation { Target: IParameterReferenceOperation target }:
-                    return target.Parameter;
+                    return (target.Parameter, true);
                 default:
-                    return null;
+                    return (null, false);
             }
         }
 

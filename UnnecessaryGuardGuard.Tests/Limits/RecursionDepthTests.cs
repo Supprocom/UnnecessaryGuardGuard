@@ -78,6 +78,36 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
+        public async Task ACapOnADepthPassedThroughAnotherMethodAndSteppedBackIsFlaggedAsync()
+        {
+            var found = await LimitsOfAsync("""
+                private const int Cap = 4;
+                private static bool Outer(List<object> items, int depth) =>
+                    items.Any(c => c switch { string s => s.Length > 0, List<object> m => depth < Cap && Inner(m, depth + 1), _ => false });
+
+                private static bool Inner(List<object> items, int depth) => Outer(items, depth);
+                """);
+
+            Assert.Equal("UGG7001:Cap", Assert.Single(found));
+        }
+
+        [Fact]
+        public async Task ACycleThatNeverStepsTheParameterIsNotARecursionDepthAsync()
+        {
+            var found = await LimitsOfAsync("""
+                private static int Left(int size)
+                {
+                    if (size > 100) return size;
+                    return Right(size);
+                }
+
+                private static int Right(int size) => Left(size);
+                """);
+
+            Assert.Empty(found);
+        }
+
+        [Fact]
         public async Task ADepthFromConfigurationGivesNothingAsync()
         {
             var found = await LimitsOfAsync("""
