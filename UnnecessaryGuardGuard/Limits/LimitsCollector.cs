@@ -133,6 +133,9 @@ namespace UnnecessaryGuardGuard.Limits
                 case IInvocationOperation invocation:
                     VisitInvocation(invocation, flow);
                     break;
+                case IBinaryOperation or IIsPatternOperation:
+                    RecursionBound(operation, flow);
+                    break;
                 case ISimpleAssignmentOperation assignment:
                     LiteralWrite(assignment, flow);
                     RecordPropertyWrite(assignment.Target, assignment.Value, flow);
@@ -169,8 +172,61 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        // B6, recursion depth: a parameter compared with a literal or a constant. Whether the method recurses on it is decided at the end.
+        private void RecursionBound(IOperation operation, ValueFlow flow)
+        {
+            foreach (var (left, right) in Comparisons(operation))
+            {
+                foreach (var (value, bound) in new[] { (left, right), (right, left) })
+                {
+                    if (ValidityTests.StripConversions(value) is IParameterReferenceOperation { Parameter: { } parameter }
+                        && IsNumberLike(bound)
+                        && flow.Classify(bound) is { IsLiteral: true, Origin: { } origin } literal
+                        && !Literals.IsZero(origin))
+                    {
+                        _store.RecursionBounds.Add(new RecursionBoundSite(parameter.OriginalDefinition, origin.Syntax.GetLocation(), Literals.TextOf(origin), literal.PendingFields));
+                    }
+                }
+            }
+        }
+
+        // An argument that is the caller's parameter plus or minus a constant (or incremented or decremented): the caller's depth is the callee's.
+        private void RecordDepthEdges(IInvocationOperation invocation)
+        {
+            foreach (var argument in invocation.Arguments)
+            {
+                if (argument.Parameter is { } callee && DepthSource(argument.Value) is { } caller)
+                {
+                    _store.DepthEdges.Add(new DepthEdge(caller.OriginalDefinition, callee.OriginalDefinition));
+                }
+            }
+        }
+
+        private static IParameterSymbol? DepthSource(IOperation value)
+        {
+            switch (ValidityTests.StripConversions(value))
+            {
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum:
+                    var left = ValidityTests.StripConversions(sum.LeftOperand);
+                    var right = ValidityTests.StripConversions(sum.RightOperand);
+                    if (left is IParameterReferenceOperation l && right is { ConstantValue.HasValue: true })
+                    {
+                        return l.Parameter;
+                    }
+
+                    return right is IParameterReferenceOperation r && left is { ConstantValue.HasValue: true } ? r.Parameter : null;
+                case IIncrementOrDecrementOperation { Target: IParameterReferenceOperation target }:
+                    return target.Parameter;
+                default:
+                    return null;
+            }
+        }
+
         private void VisitInvocation(IInvocationOperation invocation, ValueFlow flow)
         {
+            RecordDepthEdges(invocation);
+            RecursionBound(invocation, flow);
+
             // GetValue<T>(key, K): a literal default passed to a configuration read.
             var method = invocation.TargetMethod;
             if (string.Equals(method.Name, "GetValue", StringComparison.Ordinal)

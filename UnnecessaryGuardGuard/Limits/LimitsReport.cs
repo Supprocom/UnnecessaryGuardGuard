@@ -38,6 +38,7 @@ namespace UnnecessaryGuardGuard.Limits
             _limitProperties = new HashSet<IPropertySymbol>(_store.ReachedValues.SelectMany(value => _resolver.ReachedBy(value)), SymbolEqualityComparer.Default);
 
             var narrowings = new List<(IPropertySymbol Property, Location At, string Text, string How)>();
+            RecursionDepthBounds();
             LiteralBounds(narrowings);
             LiteralsPassedThroughParameters();
             foreach (var site in _store.Narrowings.Where(site => Resolved(site.PendingFields)))
@@ -88,6 +89,64 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 _state.Sink.Report(Diagnostic.Create(descriptor, location, message), _context.ReportDiagnostic);
             }
+        }
+
+        // B6: a parameter compared with a literal is a recursion depth when it is passed on as p ± c along a cycle of calls (a method that
+        // calls itself, or A calls B and B calls A). The literal then is a bound like any other.
+        private void RecursionDepthBounds()
+        {
+            if (_store.RecursionBounds.IsEmpty)
+            {
+                return;
+            }
+
+            var next = new Dictionary<IParameterSymbol, List<IParameterSymbol>>(SymbolEqualityComparer.Default);
+            foreach (var edge in _store.DepthEdges)
+            {
+                if (!next.TryGetValue(edge.From, out var targets))
+                {
+                    next[edge.From] = targets = new List<IParameterSymbol>();
+                }
+
+                targets.Add(edge.To);
+            }
+
+            foreach (var site in _store.RecursionBounds)
+            {
+                if (ReachesItself(site.Parameter, next))
+                {
+                    _store.LiteralBounds.Add(new LiteralBoundSite(site.At, site.Text, "recursion depth", site.PendingFields, Provenance.Unknown, GuardLocation: null, WrittenProperty: null));
+                }
+            }
+        }
+
+        private static bool ReachesItself(IParameterSymbol start, Dictionary<IParameterSymbol, List<IParameterSymbol>> next)
+        {
+            var seen = new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default);
+            var pending = new Stack<IParameterSymbol>();
+            pending.Push(start);
+            while (pending.Count > 0)
+            {
+                if (!next.TryGetValue(pending.Pop(), out var targets))
+                {
+                    continue;
+                }
+
+                foreach (var target in targets)
+                {
+                    if (SymbolEqualityComparer.Default.Equals(target, start))
+                    {
+                        return true;
+                    }
+
+                    if (seen.Add(target))
+                    {
+                        pending.Push(target);
+                    }
+                }
+            }
+
+            return false;
         }
 
         private void LiteralBounds(List<(IPropertySymbol Property, Location At, string Text, string How)> narrowings)

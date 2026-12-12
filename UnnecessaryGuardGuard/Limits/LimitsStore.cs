@@ -24,6 +24,12 @@ namespace UnnecessaryGuardGuard.Limits
 
         public ConcurrentBag<LiteralBoundSite> LiteralBounds { get; } = new();
 
+        /// <summary>Parameters compared with a literal or a constant: bounds (B6) once they are found on a cycle of <see cref="DepthEdges"/>.</summary>
+        public ConcurrentBag<RecursionBoundSite> RecursionBounds { get; } = new();
+
+        /// <summary>Calls that pass a parameter on as <c>p ± c</c>, to find the recursion (direct or through other methods).</summary>
+        public ConcurrentBag<DepthEdge> DepthEdges { get; } = new();
+
         public ConcurrentBag<ParameterDefaultSite> ParameterDefaults { get; } = new();
 
         public ConcurrentBag<LiteralWriteSite> LiteralWrites { get; } = new();
