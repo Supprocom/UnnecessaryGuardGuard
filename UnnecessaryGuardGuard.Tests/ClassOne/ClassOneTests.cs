@@ -140,20 +140,20 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             """);
 
         [Fact]
-        public Task TwoIdenticalGuardsGiveOneReportOnTheFirstAsync() => VerifyAsync("""
+        public Task TwoIdenticalGuardsGiveOneReportOnTheSecondAsync() => VerifyAsync("""
             public void M(int x)
             {
-                if ({|UGG1002:x > 10|}) throw new ArgumentException();
                 if (x > 10) throw new ArgumentException();
+                if ({|UGG1001:x > 10|}) throw new ArgumentException();
             }
             """);
 
         [Fact]
-        public Task ThreeIdenticalGuardsGiveOneReportOnTheFirstAsync() => VerifyAsync("""
+        public Task ThreeIdenticalGuardsGiveOneReportOnTheSecondAsync() => VerifyAsync("""
             public void M(int x)
             {
-                if ({|UGG1002:x > 10|}) throw new ArgumentException();
                 if (x > 10) throw new ArgumentException();
+                if ({|UGG1001:x > 10|}) throw new ArgumentException();
                 if (x > 10) throw new ArgumentException();
             }
             """);

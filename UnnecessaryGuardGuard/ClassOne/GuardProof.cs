@@ -65,10 +65,51 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
-            GuardSite? later = LaterCoveringGuard(context, scope, others, part);
-            return later is null
+            (GuardSite Site, IBlockOperation List, int Index)? found = LaterCoveringGuard(context, scope, others, part);
+            if (found is not { } later)
+            {
+                return new ProofResult(ProofStatus.Needed, coverer: null, start);
+            }
+
+            string coverer = "the guard '" + later.Site.ConditionText + "' at line " + Line(later.Site);
+
+            // The later guard reads a value that does not exist, or is changed, at this point: it can't stand here.
+            if (ReadsValueMadeBetween(later.List, scope.Index, later.Index, later.Site))
+            {
+                return new ProofResult(ProofStatus.CoveredByGuard, coverer, start);
+            }
+
+            // The later guard could stand here. When it catches nothing more, the earliest of the two stays and the later one
+            // is judged by its own proof; when it catches more, it is the one to move up.
+            return Equivalent(context, start, part, later.Site)
                 ? new ProofResult(ProofStatus.Needed, coverer: null, start)
-                : new ProofResult(ProofStatus.CoveredByGuard, "the guard '" + later.ConditionText + "' at line " + Line(later), start);
+                : new ProofResult(ProofStatus.CoveredByMovableGuard, coverer, start);
+        }
+
+        // True when a condition of the later guard reads a local, parameter or field that a statement between the two guards
+        // (the guard at index from, the later one at index to, in the same list) declares or assigns.
+        private static bool ReadsValueMadeBetween(IBlockOperation list, int from, int to, GuardSite later)
+        {
+            var made = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            for (int index = from + 1; index < to; index++)
+            {
+                foreach (ISymbol symbol in StatementSafety.Writes(list.Operations[index]))
+                {
+                    made.Add(symbol);
+                }
+            }
+
+            return FireParts.Build(later).Any(laterPart => laterPart.Source.DescendantsAndSelf()
+                .Select(StatementSafety.SymbolOf)
+                .Any(symbol => symbol is not null && made.Contains(symbol)));
+        }
+
+        // True when the later guard, firing, makes this part true: then the two catch the same here.
+        private static bool Equivalent(ProofContext context, FactState start, FirePart part, GuardSite later)
+        {
+            ImmutableArray<FirePart> laterParts = FireParts.Build(later);
+            return !laterParts.IsEmpty
+                && laterParts.All(laterPart => part.Assume(context, laterPart.Assume(context, start, truth: true), truth: false).IsBottom);
         }
 
         private static ClassOneFinding? Check(ProofContext context, GuardScope scope, FactState start, FirePart part, IReadOnlyList<FirePart> remaining)
@@ -86,6 +127,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case ProofStatus.CoveredByParts:
                 case ProofStatus.CoveredByGuard:
                     return new ClassOneFinding(DiagnosticIds.CoveredByLaterCheck, part.Syntax, CoveredMessage(part, result, scope.Parts, context.Facts.Context));
+                case ProofStatus.CoveredByMovableGuard:
+                    return new ClassOneFinding(
+                        DiagnosticIds.CoveredByLaterCheck,
+                        part.Syntax,
+                        "'" + part.Text + "' is covered by " + result.Coverer + ", which reads only values that exist here: move that guard up to this point and remove this one.");
                 default:
                     throw new System.Diagnostics.UnreachableException("A ProofStatus member has no branch here.");
             }
@@ -97,7 +143,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static string Carrier(FactState basis, FactContext context, IEnumerable<FirePart> parts, ProofStatus status)
         {
-            if (status == ProofStatus.CoveredByGuard)
+            if (status is ProofStatus.CoveredByGuard or ProofStatus.CoveredByMovableGuard)
             {
                 return "it fires with the same action";
             }
@@ -141,7 +187,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static string Line(GuardSite guard) =>
             (guard.Location.GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture);
 
-        private static GuardSite? LaterCoveringGuard(ProofContext context, GuardScope scope, FactState state, FirePart part)
+        private static (GuardSite Site, IBlockOperation List, int Index)? LaterCoveringGuard(ProofContext context, GuardScope scope, FactState state, FirePart part)
         {
             string? action = GuardActions.KeyOf(scope.Site);
             if (action is null || scope.List is null || scope.Index < 0 || !GuardActions.ContinuesImmediately(scope.Site))
@@ -165,7 +211,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
                     if (passed.IsBottom)
                     {
-                        return guard;
+                        return (guard, scope.List, index);
                     }
 
                     current = passed;

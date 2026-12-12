@@ -14,5 +14,8 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         /// <summary>A later guard with the same action covers it (UGG1002).</summary>
         CoveredByGuard,
+
+        /// <summary>A later guard with the same action covers it and reads only values that exist here (UGG1002, advice: move it up).</summary>
+        CoveredByMovableGuard,
     }
 }
