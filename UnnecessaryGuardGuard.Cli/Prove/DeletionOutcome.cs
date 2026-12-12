@@ -10,7 +10,8 @@ namespace UnnecessaryGuardGuard.Cli.Prove
     /// <param name="TestsRun">How many tests ran; -1 when whole test projects ran.</param>
     /// <param name="How">cached, traced, whole project or not hit by any test.</param>
     /// <param name="Fallback">True when an unattributed hit sent the branch to the whole referencing projects.</param>
-    internal sealed record DeletionOutcome(bool Defended, bool CacheHit, ImmutableArray<RedTest> Red, bool TimedOut, int TestsRun, string How, bool Fallback)
+    /// <param name="Unknown">True when no test went red and a run timed out twice: neither defended nor undefended.</param>
+    internal sealed record DeletionOutcome(bool Defended, bool CacheHit, ImmutableArray<RedTest> Red, bool TimedOut, int TestsRun, string How, bool Fallback, bool Unknown = false)
     {
         public static DeletionOutcome Undefended(string how) => new(false, false, ImmutableArray<RedTest>.Empty, false, 0, how, false);
     }

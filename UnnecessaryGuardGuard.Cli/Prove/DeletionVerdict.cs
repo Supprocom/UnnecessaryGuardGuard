@@ -5,17 +5,29 @@ using System.Linq;
 
 namespace UnnecessaryGuardGuard.Cli.Prove
 {
-    /// <summary>The deletion test's reading of one run (spec 10.3): red when a test failed, the host crashed or the run timed out.</summary>
+    /// <summary>
+    /// The deletion test's reading of one run (spec 10.3): red when a test failed or the host crashed, unknown when the run timed
+    /// out (a run that did not finish proves nothing), green otherwise.
+    /// </summary>
     /// <param name="Red">True when the run shows the branch was needed.</param>
     /// <param name="FailedTests">The (class, method) pairs that failed because of the switch.</param>
-    internal sealed record DeletionVerdict(bool Red, ImmutableArray<(string ClassName, string MethodName)> FailedTests)
+    /// <param name="Unknown">True when the run timed out: neither defended nor undefended, and never a basis for removal.</param>
+    internal sealed record DeletionVerdict(bool Red, ImmutableArray<(string ClassName, string MethodName)> FailedTests, bool Unknown = false)
     {
         public static DeletionVerdict Green { get; } = new(false, ImmutableArray<(string, string)>.Empty);
+
+        /// <summary>A run that timed out.</summary>
+        public static DeletionVerdict TimedOut { get; } = new(false, ImmutableArray<(string, string)>.Empty, Unknown: true);
 
         /// <summary>Reads a whole-project run against the same project's run with nothing switched off.</summary>
         public static DeletionVerdict Judge(ProjectRun run, DeletionBaseline? baseline)
         {
-            if (run.TimedOut || run.Rows is not { } rows)
+            if (run.TimedOut)
+            {
+                return TimedOut;
+            }
+
+            if (run.Rows is not { } rows)
             {
                 return new DeletionVerdict(true, ImmutableArray<(string, string)>.Empty);
             }

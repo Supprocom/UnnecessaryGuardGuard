@@ -117,7 +117,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
             return ran == 0 && !whole
                 ? DeletionOutcome.Undefended("not hit by any test")
-                : new DeletionOutcome(false, false, ImmutableArray<RedTest>.Empty, timedOut, whole ? -1 : ran, whole ? "whole project" : "traced", fallback);
+                : new DeletionOutcome(false, false, ImmutableArray<RedTest>.Empty, timedOut, whole ? -1 : ran, whole ? "whole project" : "traced", fallback, Unknown: timedOut);
         }
 
         private RedTest? RedOf(string project, string className, string methodName)
