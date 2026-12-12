@@ -163,6 +163,33 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             return text.ToString();
         }
 
+        public ProgramSpec OutsideNull(string name, string type)
+        {
+            string pn = name + "_PN";
+            string pr = name + "_PR";
+            string fd = name + "_Fd";
+            var helpers = new List<HelperSpec>
+            {
+                new("private static int " + pn + "(string s)", new List<ProgramItem> { GuardDoing("return -1;", "s is null", "s == null"), new RawItem("return s.Length;") }),
+                new("private static int " + pr + "(string s)", new List<ProgramItem> { GuardDoing("return -2;", "s is null", "s == null"), new RawItem("return s.Length;") }),
+                new("public int Len()", new List<ProgramItem> { GuardDoing("return -1;", "_f is null", "_f == null"), new RawItem("return _f.Length;") })
+                {
+                    Open = "public sealed class " + fd + "\n    {\n        private string _f;\n\n        public " + fd + "() { _f = new string('b', 1); }\n",
+                    Close = "}",
+                },
+            };
+            var items = new List<ProgramItem>
+            {
+                new RawItem("int p1 = " + pn + "(new string('a', 1 + (k[i] & 1))) + " + pn + "(\"a\");"),
+                new RawItem("int p2 = (int)typeof(Generated).GetMethod(\"" + pn + "\", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.Invoke(null, new object?[] { k[i] > 0 ? \"z\" : null })!;"),
+                new RawItem("int p3 = " + pr + "(null!);"),
+                new RawItem("var fd = k[i] > 2 ? (" + fd + ")System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(" + fd + ")) : new " + fd + "();"),
+                new RawItem("int p4 = fd.Len();"),
+                Store(type, "p1 + p2 + p3 + p4"),
+            };
+            return new ProgramSpec(name, type, items) { Shape = "outside-null", Helpers = helpers };
+        }
+
         private static List<ProgramItem> MemberLocals(string name) =>
             new()
             {

@@ -42,6 +42,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             "small-set", "null-state", "length-count", "fact-removal", "contract-kinds", "constructor-chain-static", "conditional-arms", "float-helpers",
             "null-blind", "patterns-tests", "int-ops", "members", "contracts-more",
             "null-blind", "patterns-tests", "members", "patterns-tests", "patterns-tests", "patterns-tests",
+            "outside-null", "outside-null",
         };
 
         public ProgramSpec Next(string name, string type, int shape) =>
@@ -80,6 +81,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 30 => _missing.ContractsMore(name, type),
                 31 => _missing.NullBlind(name, type),
                 33 => _missing.Members(name, type),
+                37 or 38 => _missing.OutsideNull(name, type),
                 _ => _missing.PatternsTests(name, type),
             };
 

@@ -31,6 +31,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             AddRemovals(rows);
             AddNullCases(rows);
             AddClassTwo(rows);
+            AddOutsideNull(rows);
 
             return rows;
         }
@@ -264,6 +265,13 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             Add(rows, "null.struct-ref-field-array", "NULL CASE 2c: reference field of an S[] element", "231", "Facts/CrossMethod/CompilationFacts.Members.cs:164-182", p => p.Op("null:struct-field-array"));
             Add(rows, "null.json-property", "NULL CASE 3: a property System.Text.Json leaves null", "231", "Facts/Engine/FactContext.cs:119-130; Facts/CrossMethod/CompilationFacts.Members.cs:138-161", p => p.Op("null:json-property"));
             Add(rows, "null.nullable-annotation", "T? and the non-null declaration disagree (null written into a non-null local through !)", "231-232", "Facts/Engine/FactContext.cs:137-143", p => p.Text(@"null!|default!"));
+        }
+
+        private static void AddOutsideNull(List<FactSourceRow> rows)
+        {
+            Add(rows, "b.callers-new-plus-reflection", "a private method whose source callers pass new and literals, also called through reflection with null", "234-236", "Facts/CrossMethod/CompilationFacts.Parameters.cs:11-39, :85", p => p.Text(@"GetMethod\(""\w+_PN"", System\.Reflection\.BindingFlags\.NonPublic"));
+            Add(rows, "b.callers-null", "a private method whose only source caller passes null!", "234-236", "Facts/CrossMethod/CompilationFacts.Parameters.cs:46-61", p => p.Text(@"_PR\(null!\)"));
+            Add(rows, "b.field-ctor-uninitialized", "a field set in every constructor, read on an object made without a constructor", "237", "Facts/CrossMethod/CompilationFacts.Members.cs:61-97", p => p.Text(@"GetUninitializedObject"));
         }
 
         private static void AddClassTwo(List<FactSourceRow> rows)
