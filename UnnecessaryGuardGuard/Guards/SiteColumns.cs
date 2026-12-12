@@ -7,7 +7,9 @@ namespace UnnecessaryGuardGuard.Guards
     /// <param name="Failing">known, unknown or n/a.</param>
     /// <param name="Trace">throws, returns-failure, logs, counts, reason or none.</param>
     /// <param name="Value">constant, default, empty, computed or none.</param>
-    internal sealed record SiteColumns(string Failing, string Trace, string Value)
+    /// <param name="Rule">The trace or traceless rule that matched (<see cref="TraceRule"/>), or empty before the rule has run.</param>
+    /// <param name="Reported">True when the rule makes the site a traceless narrowing that is reported.</param>
+    internal sealed record SiteColumns(string Failing, string Trace, string Value, string Rule = "", bool Reported = false)
     {
         /// <summary>The failing column of a site that has no condition to read (a clamp).</summary>
         public const string NotApplicable = "n/a";

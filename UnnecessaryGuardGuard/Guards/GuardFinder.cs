@@ -33,6 +33,18 @@ namespace UnnecessaryGuardGuard.Guards
             bool isPackable,
             ISymbolFacts? symbolFacts = null)
         {
+            var found = FindAll(body, model, containingSymbol, isPackable, symbolFacts);
+            return (found.Guards, found.Drops);
+        }
+
+        /// <summary>As <see cref="Find"/>, with the sites that are listed but are no guard (assertions, dispatching arms) too.</summary>
+        public static GuardFindings FindAll(
+            IOperation body,
+            SemanticModel model,
+            ISymbol containingSymbol,
+            bool isPackable,
+            ISymbolFacts? symbolFacts = null)
+        {
             var insideBoundary = Boundaries.IsInsideBoundary(containingSymbol);
             var walker = new GuardWalker(model, containingSymbol, insideBoundary, symbolFacts);
             walker.Walk(body);
@@ -44,7 +56,7 @@ namespace UnnecessaryGuardGuard.Guards
                 guards.Add(site.WithExemption(IsExempt(site, found, statements, isPackable)));
             }
 
-            return (guards.ToImmutable(), walker.Drops);
+            return new GuardFindings(guards.ToImmutable(), walker.Drops, walker.Listed);
         }
 
         private static bool IsExempt(GuardSite site, ImmutableArray<GuardSite> all, ImmutableArray<IOperation> statements, bool isPackable)

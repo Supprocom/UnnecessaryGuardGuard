@@ -71,7 +71,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task AnotherExceptionIsStillAGuardAsync() => VerifyAsync("""
             public void M(string? s)
             {
-                {|UGG3101:if (s == null)|} throw new InvalidOperationException();
+                if (s == null) throw new InvalidOperationException();
                 Use();
             }
             """);
@@ -80,7 +80,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task ClassOneReadsTheFireConditionOfAGuardOnTheStatementAfterTheIfAsync() => VerifyAsync("""
             public string? M(string p)
             {
-                {|UGG3102:if ({|UGG1001:p is not null|})|} return p;
+                if ({|UGG1001:p is not null|}) return p;
                 return null;
             }
             """);
@@ -89,7 +89,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task AGuardOnTheStatementAfterTheIfOfAMaybeNullValueIsNotReportedByClassOneAsync() => VerifyAsync("""
             public string? M(string? p)
             {
-                {|UGG3102:if (p is not null)|} return p;
+                if (p is not null) return p;
                 return null;
             }
             """);

@@ -141,7 +141,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             public void Check(Settings o, IEnumerable<int> seq)
             {
                 var r = seq.Take(o.Max);
-                {|UGG3101:if (o.Max > 8)|} throw new InvalidOperationException();
+                if (o.Max > 8) throw new InvalidOperationException();
             }
             """);
 

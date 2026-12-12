@@ -23,7 +23,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task CatchThatReturnsIsAGuardAsync() => VerifyAsync("""
             public bool A()
             {
-                try { Use(); return true; } {|UGG3102:catch (InvalidOperationException)|} { return false; }
+                try { Use(); return true; } catch (InvalidOperationException) { return false; }
             }
 
             public int B()

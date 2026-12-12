@@ -10,7 +10,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task IfThatThrowsWithoutElseIsAGuardAsync() => VerifyAsync("""
             public void M(string? s)
             {
-                {|UGG3101:if (s == null)|} throw new InvalidOperationException();
+                if (s == null) throw new InvalidOperationException();
             }
             """);
 
@@ -18,7 +18,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task IfWhoseElseExitsFiresOnTheFalseSideAsync() => VerifyAsync("""
             public void M(string? s)
             {
-                {|UGG3101:if (s != null)|}
+                if (s != null)
                 {
                     Use();
                 }
@@ -33,7 +33,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task IfWhoseThenExitsAndElseContinuesIsAGuardAsync() => VerifyAsync("""
             public void M(string? s)
             {
-                {|UGG3101:if (s == null)|}
+                if (s == null)
                 {
                     throw new InvalidOperationException();
                 }
@@ -71,7 +71,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task ValidityTestInsideAnOrPartMakesAGuardAsync() => VerifyAsync("""
             public void M(string? s, bool flag)
             {
-                {|UGG3101:if (s == null || flag)|} throw new InvalidOperationException();
+                if (s == null || flag) throw new InvalidOperationException();
             }
             """);
 
@@ -79,7 +79,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task ValidityTestUnderANegationMakesAGuardAsync() => VerifyAsync("""
             public void M(string? s)
             {
-                {|UGG3101:if (!(s != null))|} throw new InvalidOperationException();
+                if (!(s != null)) throw new InvalidOperationException();
             }
             """);
 
@@ -93,12 +93,18 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             """);
 
         [Fact]
-        public Task RefOrOutCallThenBranchIsAReplaceGuardAsync() => VerifyAsync("""
+        public async Task RefOrOutCallThenBranchIsAReplaceGuardAsync()
+        {
+            var members = """
             public void M(int i)
             {
-                {|UGG3103:if (i < 0)|} Fill(out i);
+                if (i < 0) Fill(out i);
             }
-            """);
+            """;
+            var sites = await SitesAsync(members).ConfigureAwait(true);
+            Assert.Equal("replace", Assert.Single(sites).Kind);
+            Assert.Equal("own-meaning:computed-in-if", sites[0].Rule);
+        }
 
         [Fact]
         public Task ThenBranchWithAnOrdinaryCallIsNotAGuardAsync() => VerifyAsync("""
@@ -118,7 +124,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Fact]
         public Task CoalesceThrowIsAGuardAsync() => VerifyAsync("""
-            public string M(string? s) => s ?? {|UGG3101:throw new ArgumentNullException(nameof(s))|};
+            public string M(string? s) => s ?? throw new ArgumentNullException(nameof(s));
             """);
 
         [Fact]
@@ -133,8 +139,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Fact]
         public Task ConditionalWithAThrowingArmIsAGuardAsync() => VerifyAsync("""
-            public int M(int? n) => n.HasValue ? n.Value : {|UGG3101:throw new InvalidOperationException()|};
-            public int M2(int? n) => n == null ? {|UGG3101:throw new InvalidOperationException()|} : n.Value;
+            public int M(int? n) => n.HasValue ? n.Value : throw new InvalidOperationException();
+            public int M2(int? n) => n == null ? throw new InvalidOperationException() : n.Value;
             """);
 
         [Fact]
@@ -146,9 +152,9 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task ThrowHelpersAreGuardsAsync() => VerifyAsync("""
             public void M(string? s, bool disposed)
             {
-                {|UGG3101:ArgumentNullException.ThrowIfNull(s)|};
-                {|UGG3101:ObjectDisposedException.ThrowIf(disposed, this)|};
-                {|UGG3101:Require(s != null)|};
+                ArgumentNullException.ThrowIfNull(s);
+                ObjectDisposedException.ThrowIf(disposed, this);
+                Require(s != null);
             }
             """);
 
@@ -174,12 +180,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             {
                 void Local(string? s)
                 {
-                    {|UGG3101:if (s == null)|} throw new InvalidOperationException();
+                    if (s == null) throw new InvalidOperationException();
                 }
 
                 Action<string?> action = s =>
                 {
-                    {|UGG3101:if (s == null)|} throw new InvalidOperationException();
+                    if (s == null) throw new InvalidOperationException();
                 };
                 Local(null);
                 action(null);
@@ -189,7 +195,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Fact]
         public Task ExpressionBodiedPropertyAccessorIsAnalyzedAsync() => VerifyAsync("""
             private string? _name;
-            public string Name => _name ?? {|UGG3101:throw new InvalidOperationException()|};
+            public string Name => _name ?? throw new InvalidOperationException();
             """);
 
         // Spec 2.2: what decides is what happens to the value on the failing branch.
@@ -263,7 +269,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task ABareTypeTestThatReturnsNullStaysARejectAsync() => VerifyAsync("""
             public object? M(object? parent)
             {
-                {|UGG3102:if ({|UGG4002:parent is Row or string|})|}
+                if ({|UGG4002:parent is Row or string|})
                 {
                     return null;
                 }
@@ -278,7 +284,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task AConjunctionWithACallKeepsTheThenThatExitsAsync() => VerifyAsync("""
             public bool M(object? symbol, string target)
             {
-                {|UGG3102:if ({|UGG4002:symbol is Row local|} && !Check(local, target))|} return false;
+                if ({|UGG4002:symbol is Row local|} && !Check(local, target)) return false;
                 return true;
             }
             private static bool Check(Row r, string t) => r != null && t != null;
@@ -288,7 +294,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task ABindingPatternWithAMethodTestKeepsTheThenThatExitsAsync() => VerifyAsync("""
             public bool M(string? s, string x)
             {
-                {|UGG3102:if (s is { } t && !t.Contains(x, StringComparison.Ordinal))|} return false;
+                if (s is { } t && !t.Contains(x, StringComparison.Ordinal)) return false;
                 return true;
             }
             """);
@@ -308,7 +314,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             public int M(string? input)
             {
                 string? reason = Reason(input);
-                {|UGG3101:if (reason is not null)|}
+                if (reason is not null)
                 {
                     throw new InvalidOperationException(reason);
                 }
@@ -322,7 +328,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task ANotNullErrorThatReturnsFalseIsARejectAsync() => VerifyAsync("""
             public bool M(string? error)
             {
-                {|UGG3102:if (error is not null)|} return false;
+                if (error is not null) return false;
                 return true;
             }
             """);
@@ -331,7 +337,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task ANullTestWhoseElseThrowsIsARefuseAsync() => VerifyAsync("""
             public void M(string? reason)
             {
-                {|UGG3101:if (reason == null)|}
+                if (reason == null)
                 {
                     Use();
                 }
@@ -346,7 +352,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task APassingHitReturnThenNullIsARejectOnTheIfAsync() => VerifyAsync("""
             public string? M(Dictionary<string, string> d, string k)
             {
-                {|UGG3102:if (d.TryGetValue(k, out var v))|} return v;
+                if (d.TryGetValue(k, out var v)) return v;
                 return null;
             }
             """);
@@ -364,7 +370,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task APassingHitReturnThenAThrowIsARefuseAsync() => VerifyAsync("""
             public int M(string s)
             {
-                {|UGG3101:if (int.TryParse(s, out var n))|} return n;
+                if (int.TryParse(s, out var n)) return n;
                 throw new FormatException();
             }
             """);
@@ -391,13 +397,19 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             """);
 
         [Fact]
-        public Task AnOrderComparisonKeepsTheBranchThatExitsAsync() => VerifyAsync("""
+        public async Task AnOrderComparisonKeepsTheBranchThatExitsAsync()
+        {
+            var members = """
             public int M(int x)
             {
-                {|UGG3103:if (x >= 0)|} return x;
+                if (x >= 0) return x;
                 return 0;
             }
-            """);
+            """;
+            var sites = await SitesAsync(members).ConfigureAwait(true);
+            Assert.Equal("replace", Assert.Single(sites).Kind);
+            Assert.Equal("own-meaning:computed-in-if", sites[0].Rule);
+        }
 
         [Fact]
         public Task AnOrderComparisonWithTheElseThatExitsKeepsItAsync() => VerifyAsync("""

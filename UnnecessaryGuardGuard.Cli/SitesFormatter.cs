@@ -17,8 +17,8 @@ namespace UnnecessaryGuardGuard.Cli
             var ordered = Ordered(sites);
             var lines = new List<string>
             {
-                string.Format(CultureInfo.InvariantCulture, "Silent-kind sites (spec 2.2, 5), reported, overridden or counted: {0}", ordered.Count),
-                "site\tmark\tlocation\tid\tkind\tform\tmember\tidentity\tstatus\tcode\tfailing\ttrace\tvalue",
+                string.Format(CultureInfo.InvariantCulture, "Narrowing sites (spec 2.2, 5), reported, overridden, traced, assertions or counted: {0}", ordered.Count),
+                "site\tmark\tlocation\tid\tkind\tform\tmember\tidentity\tstatus\tcode\tfailing\ttrace\tvalue\trule",
             };
             if (previous is null)
             {

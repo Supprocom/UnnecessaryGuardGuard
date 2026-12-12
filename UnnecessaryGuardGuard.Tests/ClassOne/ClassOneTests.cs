@@ -11,7 +11,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
     public sealed class ClassOneTests
     {
         private const string OverrideAbove = """
-                    // UGG override: UGG1002, UGG3101
+                    // UGG override: UGG1002
                     // Why: this build keeps both checks on purpose.
                     // Guard: refuses a large value.
                     // From: callers outside the library.
@@ -51,7 +51,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                         26 => a[i] + b[i],
                         47 => a[i] * b[i],
                         9 => a[i] / b[i],
-                        {|UGG3101:_ => throw new ArgumentException("opcode")|},
+                        _ => throw new ArgumentException("opcode"),
                     };
                     result[i] = value;
                     {|UGG3103:if ({|UGG1002:!float.IsFinite(a[i])|} || {|UGG1003:!float.IsFinite(b[i])|} || !float.IsFinite(value))|} valid = 0;
@@ -89,9 +89,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task ASecondIdenticalTestIsNeverTrueAsync() => VerifyAsync("""
             public void M(int x)
             {
-                {|UGG3101:if (x < 0)|} throw new ArgumentException();
+                if (x < 0) throw new ArgumentException();
                 Use();
-                {|UGG3101:if ({|UGG1001:x < 0|})|} throw new ArgumentException();
+                if ({|UGG1001:x < 0|}) throw new ArgumentException();
             }
             """);
 
@@ -100,7 +100,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             public void M()
             {
                 var o = new Row();
-                {|UGG3101:if ({|UGG1001:o is null|})|} throw new InvalidOperationException();
+                if ({|UGG1001:o is null|}) throw new InvalidOperationException();
             }
             """);
 
@@ -108,7 +108,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task AnImpliedPartOfTheSameConditionIsCoveredAsync() => VerifyAsync("""
             public void M(int x)
             {
-                {|UGG3101:if ({|UGG1002:x > 10|} || x > 5)|} throw new ArgumentException();
+                if ({|UGG1002:x > 10|} || x > 5) throw new ArgumentException();
             }
             """);
 
@@ -116,7 +116,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task AFiniteCheckBeforeRangeComparisonsIsCoveredAsync() => VerifyAsync("""
             public bool M(double ratio)
             {
-                {|UGG3102:if (!({|UGG1002:double.IsFinite(ratio)|} && ratio >= 0 && ratio <= 1.10))|} return false;
+                if (!({|UGG1002:double.IsFinite(ratio)|} && ratio >= 0 && ratio <= 1.10)) return false;
                 return true;
             }
             """);
@@ -125,7 +125,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task AFalseSideFireConditionIsSplitByDeMorganAsync() => VerifyAsync("""
             public void M(int a)
             {
-                {|UGG3101:if (a > 0 && {|UGG1002:a > -5|})|} { } else throw new ArgumentException();
+                if (a > 0 && {|UGG1002:a > -5|}) { } else throw new ArgumentException();
             }
             """);
 
@@ -133,9 +133,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task ALaterGuardWithTheSameActionCoversAnEarlierOneAsync() => VerifyAsync("""
             public void M(int x)
             {
-                {|UGG3101:if ({|UGG1002:x > 100|})|} throw new ArgumentException();
+                if ({|UGG1002:x > 100|}) throw new ArgumentException();
                 int doubled = x * 2;
-                {|UGG3101:if (x > 10)|} throw new ArgumentException();
+                if (x > 10) throw new ArgumentException();
             }
             """);
 
@@ -143,8 +143,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task TwoIdenticalGuardsGiveOneReportOnTheFirstAsync() => VerifyAsync("""
             public void M(int x)
             {
-                {|UGG3101:if ({|UGG1002:x > 10|})|} throw new ArgumentException();
-                {|UGG3101:if (x > 10)|} throw new ArgumentException();
+                if ({|UGG1002:x > 10|}) throw new ArgumentException();
+                if (x > 10) throw new ArgumentException();
             }
             """);
 
@@ -152,9 +152,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task ThreeIdenticalGuardsGiveOneReportOnTheFirstAsync() => VerifyAsync("""
             public void M(int x)
             {
-                {|UGG3101:if ({|UGG1002:x > 10|})|} throw new ArgumentException();
-                {|UGG3101:if (x > 10)|} throw new ArgumentException();
-                {|UGG3101:if (x > 10)|} throw new ArgumentException();
+                if ({|UGG1002:x > 10|}) throw new ArgumentException();
+                if (x > 10) throw new ArgumentException();
+                if (x > 10) throw new ArgumentException();
             }
             """);
 
@@ -162,8 +162,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task ALaterGuardWithAnotherActionDoesNotCoverAsync() => VerifyAsync("""
             public void M(int x)
             {
-                {|UGG3101:if (x > 100)|} throw new ArgumentException();
-                {|UGG3101:if (x > 10)|} throw new InvalidOperationException();
+                if (x > 100) throw new ArgumentException();
+                if (x > 10) throw new InvalidOperationException();
             }
             """);
 
@@ -171,9 +171,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task ACallBetweenTheGuardsEndsTheCoverageAsync() => VerifyAsync("""
             public void M(int x)
             {
-                {|UGG3101:if (x > 100)|} throw new ArgumentException();
+                if (x > 100) throw new ArgumentException();
                 Use();
-                {|UGG3101:if (x > 10)|} throw new ArgumentException();
+                if (x > 10) throw new ArgumentException();
             }
             """);
 
@@ -181,9 +181,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task ARiskyOperationBetweenTheGuardsEndsTheCoverageAsync() => VerifyAsync("""
             public void M(int x, int[] data)
             {
-                {|UGG3101:if (x > 100)|} throw new ArgumentException();
+                if (x > 100) throw new ArgumentException();
                 int first = data[0];
-                {|UGG3101:if (x > 10)|} throw new ArgumentException();
+                if (x > 10) throw new ArgumentException();
             }
             """);
 
@@ -191,7 +191,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task AClampThatNeverClampsIsNeverTrueAsync() => VerifyAsync("""
             public void M(int x)
             {
-                {|UGG3101:if (x > 5)|} throw new ArgumentException();
+                if (x > 5) throw new ArgumentException();
                 Use();
                 int y = {|UGG1001:Math.Min(x, 10)|};
             }
@@ -201,7 +201,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task ACoalesceThrowOnANonNullParameterIsNeverTrueAsync() => VerifyAsync("""
             public string M(string p)
             {
-                return {|UGG1001:p|} ?? {|UGG3101:throw new ArgumentNullException(nameof(p))|};
+                return {|UGG1001:p|} ?? throw new ArgumentNullException(nameof(p));
             }
             """);
 
@@ -209,7 +209,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task ACoalesceThrowOnANullableParameterIsNeededAsync() => VerifyAsync("""
             public string M(string? p)
             {
-                return p ?? {|UGG3101:throw new ArgumentNullException(nameof(p))|};
+                return p ?? throw new ArgumentNullException(nameof(p));
             }
             """);
 
@@ -217,7 +217,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task AThrowHelperOnANonNullParameterIsNeverTrueAsync() => VerifyAsync("""
             public void M(string s)
             {
-                {|UGG3101:{|UGG1001:ArgumentNullException.ThrowIfNull(s)|}|};
+                {|UGG1001:ArgumentNullException.ThrowIfNull(s)|};
             }
             """);
 
@@ -230,9 +230,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
 
             public void M(int x)
             {
-                {|UGG3101:if (x < 0)|} throw new ArgumentException();
+                if (x < 0) throw new ArgumentException();
                 Use();
-                {|UGG3101:{|UGG1001:Require(x >= 0)|}|};
+                {|UGG1001:Require(x >= 0)|};
             }
             """);
 
@@ -245,7 +245,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
 
             public void M(int x)
             {
-                {|UGG3101:Require(x >= 0)|};
+                Require(x >= 0);
             }
             """);
 
@@ -284,7 +284,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 {
                     for (int j = 0; j < m; j++)
                     {
-                        {|UGG2001:{|UGG3101:if ({|UGG1001:i < 0|})|}|} throw new InvalidOperationException();
+                        {|UGG2001:if ({|UGG1001:i < 0|})|} throw new InvalidOperationException();
                     }
                 }
             }
@@ -324,8 +324,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
 
             public void M()
             {
-                {|UGG3101:if (_state < 0)|} throw new InvalidOperationException();
-                {|UGG3101:if (_state < 0)|} throw new InvalidOperationException();
+                if (_state < 0) throw new InvalidOperationException();
+                if (_state < 0) throw new InvalidOperationException();
             }
             """);
 
@@ -335,9 +335,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
 
             public async System.Threading.Tasks.Task M()
             {
-                {|UGG3101:if (_f < 0)|} throw new InvalidOperationException();
+                if (_f < 0) throw new InvalidOperationException();
                 await System.Threading.Tasks.Task.Delay(1);
-                {|UGG3101:if (_f < 0)|} throw new InvalidOperationException();
+                if (_f < 0) throw new InvalidOperationException();
             }
             """);
 
@@ -347,9 +347,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
 
             public void M()
             {
-                {|UGG3101:if (_f < 0)|} throw new InvalidOperationException();
+                if (_f < 0) throw new InvalidOperationException();
                 Use();
-                {|UGG3101:if (_f < 0)|} throw new InvalidOperationException();
+                if (_f < 0) throw new InvalidOperationException();
             }
             """);
 
@@ -357,10 +357,10 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task AValueWrittenBetweenKeepsItsTestAsync() => VerifyAsync("""
             public void M(int x)
             {
-                {|UGG3101:if (x < 0)|} throw new ArgumentException();
+                if (x < 0) throw new ArgumentException();
                 int y = x;
                 y = Compute();
-                {|UGG3101:if (y < 0)|} throw new ArgumentException();
+                if (y < 0) throw new ArgumentException();
             }
 
             private static int Compute() => Environment.TickCount;
@@ -371,7 +371,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             public void M(int x)
             {
                 int y = x + 1;
-                {|UGG3101:if (y < x)|} throw new OverflowException();
+                if (y < x) throw new OverflowException();
             }
             """);
 
@@ -379,9 +379,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task NaNKeepsTheNegatedOrderedComparisonAsync() => VerifyAsync("""
             public void M(double x)
             {
-                {|UGG3101:if (x < 0)|} throw new ArgumentException();
+                if (x < 0) throw new ArgumentException();
                 Use();
-                {|UGG3101:if (!(x >= 0))|} throw new ArgumentException();
+                if (!(x >= 0)) throw new ArgumentException();
             }
             """);
 

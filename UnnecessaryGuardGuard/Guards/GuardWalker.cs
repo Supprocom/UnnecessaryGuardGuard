@@ -22,6 +22,8 @@ namespace UnnecessaryGuardGuard.Guards
         private readonly ITypeSymbol? _returnType;
         private readonly ImmutableArray<GuardSite>.Builder _guards = ImmutableArray.CreateBuilder<GuardSite>();
         private readonly ImmutableArray<DropSite>.Builder _drops = ImmutableArray.CreateBuilder<DropSite>();
+        private readonly ImmutableArray<ListedSite>.Builder _listed = ImmutableArray.CreateBuilder<ListedSite>();
+        private ImmutableArray<LoopContext> _loops = ImmutableArray<LoopContext>.Empty;
 
         public GuardWalker(SemanticModel model, ISymbol containing, bool insideBoundary, ISymbolFacts? symbolFacts = null)
         {
@@ -35,6 +37,9 @@ namespace UnnecessaryGuardGuard.Guards
         public ImmutableArray<GuardSite> Guards => _guards.ToImmutable();
 
         public ImmutableArray<DropSite> Drops => _drops.ToImmutable();
+
+        /// <summary>The sites that are listed but are no guard: assertions, and arms that read the switched value.</summary>
+        public ImmutableArray<ListedSite> Listed => _listed.ToImmutable();
 
         /// <summary>The exception type a throw operation throws, when known (a rethrow has none).</summary>
         public static ITypeSymbol? ThrownType(IThrowOperation thrown) => ValidityTests.StripConversions(thrown.Exception)?.Type;
@@ -209,6 +214,7 @@ namespace UnnecessaryGuardGuard.Guards
         private void Visit(IOperation operation, ImmutableArray<LoopContext> loops)
         {
             var childLoops = loops;
+            _loops = loops;
             switch (operation)
             {
                 case IConditionalOperation conditional:
@@ -267,8 +273,69 @@ namespace UnnecessaryGuardGuard.Guards
             bool firesWhenConditionFalse,
             ITypeSymbol? exceptionType,
             SiteColumns columns,
-            ThrowHelperSummary? helper = null) =>
-            _guards.Add(new GuardSite(node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false, columns, helper));
+            ThrowHelperSummary? helper = null)
+        {
+            var shape = ShapeOf(node);
+            var testsInput = kind == GuardKind.Skip && TestsInput(operation);
+            _guards.Add(new GuardSite(
+                node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false,
+                TraceRule.Apply(columns, kind, shape, testsInput), helper));
+        }
+
+        private static SiteShape ShapeOf(SyntaxNode node) => node switch
+        {
+            IfStatementSyntax or ConditionalExpressionSyntax => SiteShape.Condition,
+            CatchClauseSyntax => SiteShape.Catch,
+            SwitchStatementSyntax => SiteShape.ImplicitDefault,
+            SwitchSectionSyntax or SwitchExpressionArmSyntax => SiteShape.Arm,
+            _ => SiteShape.Expression,
+        };
+
+        // Lists a site that is no guard: an assertion, or an arm that reads the switched value.
+        private void AddListed(SyntaxNode node, Location location, string conditionText, GuardKind kind, string failing, string rule, string trace = "none", string value = "none") =>
+            _listed.Add(new ListedSite(node, location, conditionText, kind, _containing, new SiteColumns(failing, trace, value, rule, Reported: false)));
+
+        // Spec 2.2: the tested value is an input when the test reads a parameter, anything read from one, or the loop's current element.
+        private bool TestsInput(IOperation operation) => operation switch
+        {
+            IConditionalOperation conditional => ReadsInput(conditional.Condition, depth: 0),
+            ISwitchOperation switchStatement => ReadsInput(switchStatement.Value, depth: 0),
+            _ => false,
+        };
+
+        private const int InputDepth = 4;
+
+        private bool ReadsInput(IOperation operation, int depth) =>
+            ReadsLoopElement(operation, _loops)
+            || operation.DescendantsAndSelf().Any(node => node switch
+            {
+                IParameterReferenceOperation => true,
+                ILocalReferenceOperation local => depth < InputDepth && LocalReadsInput(local.Local, depth + 1),
+                _ => false,
+            });
+
+        // A local read from an input: initialised from one, bound by a pattern or out argument of one, or the loop's own variable.
+        private bool LocalReadsInput(ILocalSymbol local, int depth)
+        {
+            if (_loops.Any(loop => loop.Declares(local)))
+            {
+                return true;
+            }
+
+            if (local.DeclaringSyntaxReferences.IsEmpty)
+            {
+                return false;
+            }
+
+            var declaration = local.DeclaringSyntaxReferences[0].GetSyntax();
+            ExpressionSyntax? source = declaration is VariableDeclaratorSyntax { Initializer.Value: { } initializer }
+                ? initializer
+                : declaration.FirstAncestorOrSelf<ArgumentSyntax>()?.Parent?.Parent as ExpressionSyntax ?? declaration.FirstAncestorOrSelf<IsPatternExpressionSyntax>();
+            return source is not null
+                && source.SyntaxTree == _model.SyntaxTree
+                && _model.GetOperation(source) is { } sourceOperation
+                && ReadsInput(sourceOperation, depth);
+        }
 
         private ExitInfo? ExitOf(IOperation? operation)
         {
@@ -346,7 +413,7 @@ namespace UnnecessaryGuardGuard.Guards
                     Flatten(condition),
                     _containing,
                     _insideBoundary,
-                    SiteColumnRules.Of(_model.Compilation, SiteColumns.FailingName(ValidityTests.FailingSide(condition)), GuardKind.Skip, SiteColumnRules.Branch(IsDropExit(thenExit) ? conditional.WhenTrue : conditional.WhenFalse), _returnType, value: null)));
+                    TraceRule.ApplyToDrop(SiteColumnRules.Of(_model.Compilation, SiteColumns.FailingName(ValidityTests.FailingSide(condition)), GuardKind.Skip, SiteColumnRules.Branch(IsDropExit(thenExit) ? conditional.WhenTrue : conditional.WhenFalse), _returnType, value: null))));
             }
         }
 
@@ -537,12 +604,12 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             // An UnreachableException or SwitchExpressionException states that the branch can't run: an assertion, not a guard.
-            if (firing is null || (firing.Kind == GuardKind.Refuse && IsLoudException(firing.ExceptionType)))
+            var span = TextSpan.FromBounds(ifStatement.IfKeyword.SpanStart, ifStatement.CloseParenToken.Span.End);
+            if (firing is null || ListIfAssertion(firing, ifStatement, span, side))
             {
                 return;
             }
 
-            var span = TextSpan.FromBounds(ifStatement.IfKeyword.SpanStart, ifStatement.CloseParenToken.Span.End);
             AddGuard(
                 ifStatement,
                 conditional,
@@ -553,6 +620,18 @@ namespace UnnecessaryGuardGuard.Guards
                 firesWhenConditionFalse,
                 firing.ExceptionType,
                 ColumnsOfIf(conditional, firing.Kind, firesWhenConditionFalse, diverting));
+        }
+
+        // An UnreachableException or SwitchExpressionException states that the branch can't run: an assertion, listed, not a guard.
+        private bool ListIfAssertion(ExitInfo firing, IfStatementSyntax ifStatement, TextSpan span, FailSide side)
+        {
+            if (firing.Kind != GuardKind.Refuse || !IsLoudException(firing.ExceptionType))
+            {
+                return false;
+            }
+
+            AddListed(ifStatement, Location.Create(ifStatement.SyntaxTree, span), ifStatement.Condition.ToString(), GuardKind.Refuse, SiteColumns.FailingName(side), TraceRule.Assertion, trace: "throws");
+            return true;
         }
 
         private SiteColumns ColumnsOfIf(IConditionalOperation conditional, GuardKind kind, bool firesWhenConditionFalse, IOperation? statementAfter)
@@ -661,6 +740,11 @@ namespace UnnecessaryGuardGuard.Guards
             if (ValidityTests.HoldsValidityTest(conditional.Condition) && (whenTrue is IThrowOperation) != (whenFalse is IThrowOperation))
             {
                 var thrown = whenTrue as IThrowOperation ?? whenFalse as IThrowOperation;
+                if (thrown is not null && IsLoudException(ThrownType(thrown)))
+                {
+                    AddListed(syntax, thrown.Syntax.GetLocation(), syntax.Condition.ToString(), GuardKind.Refuse, SiteColumns.FailingName(ValidityTests.FailingSide(conditional.Condition)), TraceRule.Assertion, trace: "throws");
+                }
+
                 if (thrown is not null && !IsLoudException(ThrownType(thrown)))
                 {
                     AddGuard(
@@ -936,6 +1020,11 @@ namespace UnnecessaryGuardGuard.Guards
             return derived.All(type => Covered(type) || (type.IsAbstract && PrivateConstructorsOnly(type)));
         }
 
+        private static bool IsLoudDefault(ImmutableArray<IOperation> statements) =>
+            !statements.IsEmpty
+            && (statements[statements.Length - 1] as IThrowOperation ?? (statements[statements.Length - 1] as IExpressionStatementOperation)?.Operation as IThrowOperation) is { } thrown
+            && IsLoudException(ThrownType(thrown));
+
         // Null for real work and for the loud forms; otherwise how the default arm leaves.
         private ExitInfo? ExitOfDefault(ImmutableArray<IOperation> statements)
         {
@@ -978,6 +1067,28 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return statements;
+        }
+
+        // A default that returns a value reading the switched value is dispatch: listed, not a guard.
+        private bool ListDefault(ISwitchOperation switchStatement, ImmutableArray<IOperation> body, ExitInfo exit, SyntaxNode node, Location location, string text)
+        {
+            if (exit.Kind != GuardKind.Replace || !body.Any(statement => ReadsSwitchedValue(statement, switchStatement.Value, SwitchPatterns(switchStatement))))
+            {
+                return false;
+            }
+
+            var read = SiteColumnRules.Of(_model.Compilation, "known", exit.Kind, body, _returnType, SiteColumnRules.ReturnedValueOf(body.LastOrDefault()));
+            AddListed(node, location, text, exit.Kind, "known", TraceRule.DispatchReadsSwitched, read.Trace, read.Value);
+            return true;
+        }
+
+        // A default that throws UnreachableException or SwitchExpressionException is an assertion: listed, not a guard.
+        private void ListLoudDefault(ExitInfo? exit, ImmutableArray<IOperation> body, SyntaxNode node, Location location, string text)
+        {
+            if (exit is null && IsLoudDefault(body))
+            {
+                AddListed(node, location, text, GuardKind.Refuse, "known", TraceRule.Assertion, trace: "throws");
+            }
         }
 
         // Spec 2.1: a switch whose arms don't provably cover every value skips the rest; an explicit default that does
@@ -1024,21 +1135,22 @@ namespace UnnecessaryGuardGuard.Guards
 
                 var body = BodyWithoutClosingBreak(defaultSection, switchStatement);
                 exit = ExitOfDefault(body);
-                if (exit is null || (exit.Kind == GuardKind.Replace && body.Any(statement => ReadsSwitchedValue(statement, switchStatement.Value, SwitchPatterns(switchStatement)))))
-                {
-                    return;
-                }
-
-                columns = SiteColumnRules.Of(_model.Compilation, "known", exit.Kind, body, _returnType, SiteColumnRules.ReturnedValueOf(body.LastOrDefault()));
                 node = section;
                 var label = section.Labels.OfType<DefaultSwitchLabelSyntax>().FirstOrDefault();
                 location = label?.GetLocation() ?? section.GetLocation();
                 text = "switch (" + syntax.Expression + ") default";
+                if (exit is null || ListDefault(switchStatement, body, exit, node, location, text))
+                {
+                    ListLoudDefault(exit, body, node, location, text);
+                    return;
+                }
+
+                columns = SiteColumnRules.Of(_model.Compilation, "known", exit.Kind, body, _returnType, SiteColumnRules.ReturnedValueOf(body.LastOrDefault()));
             }
 
             if (exit.Kind == GuardKind.Skip && !isTypeSwitch && !loops.IsEmpty && ReadsLoopElement(switchStatement.Value, loops))
             {
-                _drops.Add(new DropSite(node, switchStatement, location, text, ImmutableArray.Create(switchStatement.Value), _containing, _insideBoundary, columns));
+                _drops.Add(new DropSite(node, switchStatement, location, text, ImmutableArray.Create(switchStatement.Value), _containing, _insideBoundary, TraceRule.ApplyToDrop(columns)));
                 return;
             }
 
@@ -1069,8 +1181,24 @@ namespace UnnecessaryGuardGuard.Guards
                     {
                         AddGuard(syntax, switchExpression, syntax.GetLocation(), text, GuardKind.Refuse, ImmutableArray<IOperation>.Empty, firesWhenConditionFalse: false, ThrownType(thrown), SiteColumns.Throwing("known"));
                     }
+                    else
+                    {
+                        AddListed(syntax, syntax.GetLocation(), text, GuardKind.Refuse, "known", TraceRule.Assertion, trace: "throws");
+                    }
                 }
-                else if (value is not null && !ReadsSwitchedValue(value, switchExpression.Value, switchExpression.Arms.Select(candidate => candidate.Pattern)))
+                else if (value is not null && ReadsSwitchedValue(value, switchExpression.Value, switchExpression.Arms.Select(candidate => candidate.Pattern)))
+                {
+                    AddListed(
+                        syntax,
+                        syntax.GetLocation(),
+                        text,
+                        GuardKind.Replace,
+                        "known",
+                        TraceRule.DispatchReadsSwitched,
+                        SiteColumnRules.TraceOf(_model.Compilation, GuardKind.Replace, SiteColumnRules.Branch(value), switchExpression.Type, branchIsValue: true),
+                        SiteColumnRules.ValueOf(GuardKind.Replace, value));
+                }
+                else if (value is not null)
                 {
                     var returnsNothing = ConstantReads.IsNull(value);
                     var kind = returnsNothing && IsNullableType(switchExpression.Type) ? GuardKind.Reject : GuardKind.Replace;
@@ -1092,6 +1220,11 @@ namespace UnnecessaryGuardGuard.Guards
 
         private void VisitCoalesce(ICoalesceOperation coalesce)
         {
+            if (ValidityTests.StripConversions(coalesce.WhenNull) is IThrowOperation loud && IsLoudException(ThrownType(loud)))
+            {
+                AddListed(coalesce.Syntax, loud.Syntax.GetLocation(), coalesce.Syntax.ToString(), GuardKind.Refuse, "known", TraceRule.Assertion, trace: "throws");
+            }
+
             if (ValidityTests.StripConversions(coalesce.WhenNull) is IThrowOperation thrown && !IsLoudException(ThrownType(thrown)))
             {
                 AddGuard(
