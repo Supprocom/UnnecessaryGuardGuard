@@ -294,8 +294,19 @@ namespace UnnecessaryGuardGuard.Guards
             _capReached = false;
             _sourceUnknown = false;
             _exitStart = -1;
-            var testsInput = kind == GuardKind.Skip
-                && (TestsInput(operation) || (operation is IConditionalOperation { Syntax: IfStatementSyntax } conditional && BypassedReadsInput(conditional)));
+            var testsInput = false;
+            if (kind == GuardKind.Skip)
+            {
+                var region = operation is IConditionalOperation { Syntax: IfStatementSyntax } conditional ? BypassedRegionOf(conditional) : null;
+                if (region is { Count: 0 } && (narrowingOnly || DropsEmptyBypassOnValidityPath))
+                {
+                    // An exit that bypasses nothing is no skip.
+                    return;
+                }
+
+                testsInput = TestsInput(operation) || (region is not null && region.Any(root => ReadsInput(root, depth: 0)));
+            }
+
             var applied = TraceRule.Apply(columns, kind, shape, testsInput);
             var site = new GuardSite(
                 node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false,
@@ -485,11 +496,13 @@ namespace UnnecessaryGuardGuard.Guards
         };
 
         // The ruling (spec 2.2): a skip is traceless shape 2 when the code it bypasses reads an input, whatever its condition reads.
-        private bool BypassedReadsInput(IConditionalOperation conditional)
+        private const bool DropsEmptyBypassOnValidityPath = true;
+
+        private System.Collections.Generic.List<IOperation> BypassedRegionOf(IConditionalOperation conditional)
         {
             _exitStart = conditional.Syntax.SpanStart;
             var exit = SkipExitOf(conditional.WhenTrue) ?? SkipExitOf(conditional.WhenFalse) ?? SkipExit.Return;
-            return BypassedRegion(conditional, exit).Any(root => ReadsInput(root, depth: 0));
+            return BypassedRegion(conditional, exit);
         }
 
         // return and yield break: every statement after the if up to the end of the body, at each enclosing loop that loop's whole body
