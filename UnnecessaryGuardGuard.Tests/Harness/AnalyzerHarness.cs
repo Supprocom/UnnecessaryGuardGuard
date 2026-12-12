@@ -81,6 +81,7 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             global[BuildProperties.IsPackableKey] = options.IsPackable ? "true" : "false";
             global[BuildProperties.IsTestProjectKey] = options.IsTestProject ? "true" : "false";
             global[BuildProperties.ProjectReferenceAssembliesKey] = string.Join(";", options.ProjectReferences);
+            global[BuildProperties.PackageReferencesKey] = options.PackageReferences;
             global[BuildProperties.NarrowingLockedKey] = options.NarrowingLocked ? "true" : "false";
             global[BuildProperties.TreatWarningsAsErrorsKey] = options.TreatWarningsAsErrors ? "true" : "false";
             global[BuildProperties.WarningsAsErrorsKey] = options.WarningsAsErrors;

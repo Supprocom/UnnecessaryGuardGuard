@@ -60,10 +60,10 @@ namespace UnnecessaryGuardGuard.Contracts
                     VisitNested(local, local.Symbol);
                     return;
                 case IInvocationOperation invocation:
-                    CheckArguments(invocation.Arguments, facts, functionRoot);
+                    CheckArguments(invocation.Arguments, invocation.TargetMethod, facts, functionRoot);
                     break;
                 case IObjectCreationOperation creation:
-                    CheckArguments(creation.Arguments, facts, functionRoot);
+                    CheckArguments(creation.Arguments, creation.Constructor, facts, functionRoot);
                     break;
                 case IReturnOperation { Kind: OperationKind.Return } returned when function is not null && SymbolEqualityComparer.Default.Equals(function, _owner):
                     CheckReturn(returned, function, facts, functionRoot);
@@ -115,7 +115,7 @@ namespace UnnecessaryGuardGuard.Contracts
             }
         }
 
-        private void CheckArguments(ImmutableArray<IArgumentOperation> arguments, MethodFacts? facts, IOperation functionRoot)
+        private void CheckArguments(ImmutableArray<IArgumentOperation> arguments, IMethodSymbol? callee, MethodFacts? facts, IOperation functionRoot)
         {
             foreach (var argument in arguments)
             {
@@ -127,7 +127,8 @@ namespace UnnecessaryGuardGuard.Contracts
                 var original = parameter.OriginalDefinition;
                 if (Contract.Of(original) is { HasClaim: true } contract
                     && _state.Facts.ContractVisible(original)
-                    && !Proven(contract, original.Type, argument.Value, facts, functionRoot))
+                    && !Proven(contract, original.Type, argument.Value, facts, functionRoot)
+                    && !CalleeRefusal.Refuses(_state.Compilation, callee, original, contract))
                 {
                     string reasonSuffix = CutReasonSuffix(facts);
                     var message = $"The argument for '{original.Name}' of '{original.ContainingSymbol.Name}' must meet {Describe(contract)}, and UGG can't prove it{reasonSuffix}. Make the value meet it where it comes from.";

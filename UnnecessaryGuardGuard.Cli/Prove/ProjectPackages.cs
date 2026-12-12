@@ -3,14 +3,13 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Xml.Linq;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Cli.Prove
 {
     /// <summary>What a project file says about being a test project: its package references and <c>IsTestProject</c>.</summary>
     internal sealed record ProjectPackages(ImmutableArray<string> PackageIds, bool IsTestProject)
     {
-        private static readonly string[] TestPackagePrefixes = { "xunit", "NUnit", "MSTest", "Microsoft.NET.Test.Sdk", "Microsoft.Testing.Platform" };
-
         [GuardBoundary]
         public static ProjectPackages Parse(string projectXml)
         {
@@ -24,7 +23,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             var flagged = document.Descendants()
                 .Where(e => string.Equals(e.Name.LocalName, "IsTestProject", StringComparison.Ordinal))
                 .Any(e => string.Equals(e.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase));
-            var byPackage = packages.Any(id => TestPackagePrefixes.Any(prefix => id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)));
+            var byPackage = packages.Any(TestFrameworkPackages.IsTestFramework);
             return new ProjectPackages(packages, flagged || byPackage);
         }
     }

@@ -9,6 +9,7 @@
     <CompilerVisibleProperty Include="IsTestProject" />
     <CompilerVisibleProperty Include="UnnecessaryGuardGuardNarrowingLocked" />
     <CompilerVisibleProperty Include="UnnecessaryGuardGuardProjectReferences" />
+    <CompilerVisibleProperty Include="UnnecessaryGuardGuardPackageReferences" />
     <CompilerVisibleProperty Include="TreatWarningsAsErrors" />
     <CompilerVisibleProperty Include="WarningsAsErrors" />
     <CompilerVisibleProperty Include="WarningsNotAsErrors" />
@@ -21,7 +22,7 @@
   </ItemGroup>
 
   <!-- Marks every Compile item, so the analyzer can tell project files from generator output, and passes the names of
-       the assemblies this project references as projects. Runs before the compiler's editorconfig is generated. -->
+       the assemblies this project references as projects and the ids of its package references. Runs before the compiler's editorconfig is generated. -->
   <Target Name="UnnecessaryGuardGuardPrepareInputs"
           BeforeTargets="GenerateMSBuildEditorConfigFileShouldRun"
           DependsOnTargets="ResolveAssemblyReferences">
@@ -32,6 +33,7 @@
     </ItemGroup>
     <PropertyGroup>
       <UnnecessaryGuardGuardProjectReferences>@(ReferencePath->WithMetadataValue('ReferenceSourceTarget', 'ProjectReference')->'%(Filename)', ';')</UnnecessaryGuardGuardProjectReferences>
+      <UnnecessaryGuardGuardPackageReferences>@(PackageReference->'%(Identity)', ';')</UnnecessaryGuardGuardPackageReferences>
     </PropertyGroup>
   </Target>
 

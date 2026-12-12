@@ -15,6 +15,9 @@ namespace UnnecessaryGuardGuard.Tests.Harness
 
         public bool IsTestProject { get; init; }
 
+        /// <summary>Ids of the project's package references, semicolon-separated, as the targets file passes them.</summary>
+        public string PackageReferences { get; init; } = string.Empty;
+
         public NullableContextOptions Nullable { get; init; } = NullableContextOptions.Enable;
 
         /// <summary>When true, the build sets <c>UnnecessaryGuardGuardNarrowingLocked</c> (spec 5, locked mode).</summary>

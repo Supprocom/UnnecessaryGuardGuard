@@ -17,23 +17,25 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
             {
                 public static int Needed(string? s)
                 {
-                    // UGG override: UGG3101
-                    // Guard: refuses null.
+                    // UGG override: UGG3103
+                    // Guard: replaces null with zero.
                     // From: callers.
                     // Not fixed there: unknown callers.
-                    // Proof: GateTests.NeededRefusesNull
-                    if (s == null) throw new ArgumentNullException(nameof(s));
+                    // Proof: GateTests.NeededReplacesNull
+                    // Trace: none; callers read the zero as an empty input.
+                    if (s == null) return 0;
                     return s.Length;
                 }
 
                 public static int Redundant(string? s)
                 {
-                    // UGG override: UGG3101
-                    // Guard: refuses null.
+                    // UGG override: UGG3103
+                    // Guard: replaces null with zero.
                     // From: callers.
                     // Not fixed there: unknown callers.
                     // Proof: GateTests.RedundantStillPasses
-                    if (s == null) throw new ArgumentNullException(nameof(s));
+                    // Trace: none; callers read the zero as an empty input.
+                    if (s == null) return 0;
                     return 1;
                 }
             }
@@ -48,12 +50,13 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
             {
                 public static int Needed(string? s)
                 {
-                    // UGG override: UGG3101
-                    // Guard: refuses null.
+                    // UGG override: UGG3103
+                    // Guard: replaces null with zero.
                     // From: callers.
                     // Not fixed there: unknown callers.
-                    // Proof: GateTests.NeededRefusesNull
-                    if (s == null) throw new ArgumentNullException(nameof(s));
+                    // Proof: GateTests.NeededReplacesNull
+                    // Trace: none; callers read the zero as an empty input.
+                    if (s == null) return 0;
                     return s.Length;
                 }
 
