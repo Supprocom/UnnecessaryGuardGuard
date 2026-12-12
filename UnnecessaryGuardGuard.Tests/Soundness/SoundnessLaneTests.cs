@@ -65,6 +65,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             if (Environment.GetEnvironmentVariable("UGG_SOUNDNESS_SUMMARY_FILE") is { Length: > 0 } summaryFile)
             {
                 await System.IO.File.WriteAllTextAsync(summaryFile, summary + "\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
+                await System.IO.File.WriteAllTextAsync(summaryFile + ".failures", string.Join("\n\n----\n\n", tally.Failures), TestContext.Current.CancellationToken).ConfigureAwait(true);
             }
 
             Assert.True(tally.Failures.Count == 0, summary + "\n\n" + string.Join("\n\n----\n\n", tally.Failures.Take(3)));
@@ -129,7 +130,15 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             var spans = new List<PartSpan>();
             var programSpans = new List<ProgramSpan>();
             string source = ProgramRenderer.RenderBatch(batch, spans, programSpans);
-            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
+            var diagnostics = (await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true)).ToList();
+            if (programSpans.Any(span => span.Program.Packable))
+            {
+                // A program marked packable is analysed as part of a packable library: its reports come from that run.
+                var packable = await AnalyzerHarness.RunAsync(HarnessOptions.Default with { IsPackable = true }, null, source).ConfigureAwait(true);
+                bool InPackableProgram(Diagnostic d) => programSpans.Any(span => span.Program.Packable && d.Location.IsInSource && span.Contains(d.Location.SourceSpan.Start));
+                diagnostics = diagnostics.Where(d => !InPackableProgram(d)).Concat(packable.Where(InPackableProgram)).ToList();
+            }
+
             FactSourceTally.Record(source, programSpans, tally);
             var classOneReports = diagnostics.Where(d => d.Id is "UGG1001" or "UGG1002" or "UGG1003").ToList();
             var classTwoReports = diagnostics.Where(d => d.Id is "UGG2001" or "UGG2002" or "UGG2003").ToList();

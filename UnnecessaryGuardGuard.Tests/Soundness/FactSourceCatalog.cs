@@ -172,6 +172,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             Add(rows, "param.optional-default", "parameter: optional, caller omits the argument", "-", "Facts/CrossMethod/CompilationFacts.Parameters.cs:30-34", p => p.Text(@"(public|private) static \w+ \w+\([^()]*\bint \w+ = -?\d+"));
             Add(rows, "param.local-function-lambda-caller", "parameter: call made inside a lambda or local function", "234", "Facts/CrossMethod/CompilationFacts.Parameters.cs:48-52", p => p.Op("param:lambda-caller"));
             Add(rows, "param.reflection-invoke-null", "NULL CASE 4: a non-null parameter given null through MethodInfo.Invoke", "231, 234", "Facts/Engine/FactContext.cs:121-131; Facts/CrossMethod/CompilationFacts.Parameters.cs:85-105", p => p.Text(@"\.Invoke\(null, new object\?\[\] \{[^}]*\bnull\b"));
+            Add(rows, "param.callers-chain-3", "parameter: chain of three callers, the fact passed down", "234-236", "Facts/CrossMethod/CompilationFacts.Parameters.cs:11-39", p => p.Text(@"_C\(int x\)"));
             Add(rows, "param.callers-chain-depth", "parameter: chain of callers deeper than MaxDepth (8)", "-", "Facts/CrossMethod/CompilationFacts.cs:22", p => p.Text(@"_Deep9"));
         }
 
@@ -205,7 +206,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             // 8. a pure predicate (spec 239-240).
             Add(rows, "pure.predicate-repeat", "pure predicate: P(x) tested, later P(x) on the same x", "239", "Facts/Engine/FactAssumer.cs:511-548; Facts/CrossMethod/CompilationFacts.Purity.cs:14", p => p.Op("pure:predicate-call"));
             Add(rows, "pure.predicate-constant", "pure predicate with a constant argument", "239", "Facts/Engine/FactAssumer.cs:527-534", p => p.Op("pure:predicate-constant"));
-            Add(rows, "pure.impure-predicate", "predicate that writes a field (not pure: no fact)", "239-240", "Facts/CrossMethod/CompilationFacts.Purity.cs:31-66", p => p.Op("pure:impure-predicate"));
+            Add(rows, "pure.impure-predicate", "predicate that writes a field (not pure: no fact)", "239-240", "Facts/CrossMethod/CompilationFacts.Purity.cs:31-66", p => p.Text(@"static bool \w+\([^)]*\) \{ \w+\+\+;"));
             Add(rows, "pure.instance-predicate", "pure predicate on this", "239", "Facts/Engine/FactAssumer.cs:513-514", p => p.Op("pure:instance-predicate"));
         }
 

@@ -136,9 +136,20 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             text.Append(program.Members);
             foreach (HelperSpec helper in program.Helpers)
             {
+                if (helper.Open.Length > 0)
+                {
+                    text.Append("    ").Append(helper.Open).Append('\n');
+                }
+
                 text.Append("    ").Append(helper.Header).Append("\n    {\n");
                 RenderItems(text, helper.Items, "        ", state);
-                text.Append("    }\n\n");
+                text.Append("    }\n");
+                if (helper.Close.Length > 0)
+                {
+                    text.Append("    ").Append(helper.Close).Append('\n');
+                }
+
+                text.Append('\n');
             }
 
             if (program.Attribute is { } attribute)
