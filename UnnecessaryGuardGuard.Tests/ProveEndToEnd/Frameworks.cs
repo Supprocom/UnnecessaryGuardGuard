@@ -29,7 +29,7 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
             public class GateTests
             {
                 [Test]
-                public void NeededReplacesNull() => Assert.Equal(0, Gate.Needed(null));
+                public void NeededReplacesNull() => Assert.That(Gate.Needed(null), Is.EqualTo(0));
 
                 [Test]
                 public void RedundantStillPasses() => Assert.That(Gate.Redundant("x"), Is.EqualTo(1));
