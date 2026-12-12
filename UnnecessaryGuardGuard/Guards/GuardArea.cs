@@ -30,7 +30,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 var found = state.FindAll(block, model, owner);
-                foreach (var guard in found.Guards)
+                foreach (var guard in found.NarrowingOnly.IsDefault ? found.Guards : found.Guards.AddRange(found.NarrowingOnly))
                 {
                     var diagnostic = CreateGuardDiagnostic(guard);
                     if (guard.Columns.Reported && !guard.Exempt)

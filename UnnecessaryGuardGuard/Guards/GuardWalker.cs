@@ -23,6 +23,7 @@ namespace UnnecessaryGuardGuard.Guards
         private readonly ImmutableArray<GuardSite>.Builder _guards = ImmutableArray.CreateBuilder<GuardSite>();
         private readonly ImmutableArray<DropSite>.Builder _drops = ImmutableArray.CreateBuilder<DropSite>();
         private readonly ImmutableArray<ListedSite>.Builder _listed = ImmutableArray.CreateBuilder<ListedSite>();
+        private readonly ImmutableArray<GuardSite>.Builder _narrowingOnly = ImmutableArray.CreateBuilder<GuardSite>();
         private ImmutableArray<LoopContext> _loops = ImmutableArray<LoopContext>.Empty;
 
         public GuardWalker(SemanticModel model, ISymbol containing, bool insideBoundary, ISymbolFacts? symbolFacts = null)
@@ -43,6 +44,9 @@ namespace UnnecessaryGuardGuard.Guards
 
         /// <summary>The exception type a throw operation throws, when known (a rethrow has none).</summary>
         public static ITypeSymbol? ThrownType(IThrowOperation thrown) => ValidityTests.StripConversions(thrown.Exception)?.Type;
+
+        /// <summary>The sites that are narrowings only (spec 2.2): never candidates of Class 1 or Class 2.</summary>
+        public ImmutableArray<GuardSite> NarrowingOnly => _narrowingOnly.ToImmutable();
 
         public void Walk(IOperation body) => Visit(body, ImmutableArray<LoopContext>.Empty);
 
@@ -273,13 +277,15 @@ namespace UnnecessaryGuardGuard.Guards
             bool firesWhenConditionFalse,
             ITypeSymbol? exceptionType,
             SiteColumns columns,
-            ThrowHelperSummary? helper = null)
+            ThrowHelperSummary? helper = null,
+            bool narrowingOnly = false)
         {
             var shape = ShapeOf(node);
             var testsInput = kind == GuardKind.Skip && TestsInput(operation);
-            _guards.Add(new GuardSite(
+            var site = new GuardSite(
                 node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false,
-                TraceRule.Apply(columns, kind, shape, testsInput), helper));
+                TraceRule.Apply(columns, kind, shape, testsInput), helper);
+            (narrowingOnly ? _narrowingOnly : _guards).Add(site);
         }
 
         private static SiteShape ShapeOf(SyntaxNode node) => node switch
@@ -400,6 +406,11 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (loops.IsEmpty || !ReadsLoopElement(condition, loops) || ContainsMemoLookup(conditional))
             {
+                if (!ContainsMemoLookup(conditional))
+                {
+                    VisitExitOnlySkip(conditional, ifStatement, thenExit, elseExit);
+                }
+
                 return;
             }
 
@@ -415,6 +426,30 @@ namespace UnnecessaryGuardGuard.Guards
                     _insideBoundary,
                     TraceRule.ApplyToDrop(SiteColumnRules.Of(_model.Compilation, SiteColumns.FailingName(ValidityTests.FailingSide(condition)), GuardKind.Skip, SiteColumnRules.Branch(IsDropExit(thenExit) ? conditional.WhenTrue : conditional.WhenFalse), _returnType, value: null))));
             }
+        }
+
+        // A branch that only exits (a bare return, continue, break or yield break) is a skip whatever its condition tests. It is a
+        // narrowing site only: it never reaches Class 1 or Class 2, whose candidate set is the validity-test guards.
+        private void VisitExitOnlySkip(IConditionalOperation conditional, IfStatementSyntax ifStatement, ExitInfo? thenExit, ExitInfo? elseExit)
+        {
+            var firesWhenConditionFalse = thenExit?.Kind != GuardKind.Skip;
+            if ((firesWhenConditionFalse ? elseExit : thenExit)?.Kind != GuardKind.Skip)
+            {
+                return;
+            }
+
+            var span = TextSpan.FromBounds(ifStatement.IfKeyword.SpanStart, ifStatement.CloseParenToken.Span.End);
+            AddGuard(
+                ifStatement,
+                conditional,
+                Location.Create(ifStatement.SyntaxTree, span),
+                ifStatement.Condition.ToString(),
+                GuardKind.Skip,
+                Flatten(conditional.Condition),
+                firesWhenConditionFalse,
+                exceptionType: null,
+                ColumnsOfIf(conditional, GuardKind.Skip, firesWhenConditionFalse, statementAfter: null),
+                narrowingOnly: true);
         }
 
         // Spec 2.2: the then-branch falls through after writing the tested value, the variable its pattern binds, or a value
