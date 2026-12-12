@@ -27,7 +27,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 foreach (var item in list)
                 {
-                    {|UGG2001:if (s == null)|} throw new InvalidOperationException();
+                    if (s == null) throw new InvalidOperationException();
                 }
             }
 

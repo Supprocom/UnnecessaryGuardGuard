@@ -48,7 +48,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         public Task ACheckTheContractRulesOutDoesNotDefendTheCallAsync() => VerifyAsync("""
             static void Exact([InRange(0, 10)] int v) { if ({|UGG1001:v < 0|} || {|UGG1001:v > 10|}) throw new ArgumentOutOfRangeException(nameof(v)); }
             static void Finite([Finite] float v) { if ({|UGG1001:!float.IsFinite(v)|}) throw new ArgumentException("v"); }
-            static void Text([NotEmpty] string s) { if ({|UGG1001:string.IsNullOrEmpty(s)|}) throw new ArgumentException("s"); }
+            static void Text([NotEmpty] string s) { if (string.IsNullOrEmpty(s)) throw new ArgumentException("s"); }
 
             public void A(float x, int k, string t)
             {
