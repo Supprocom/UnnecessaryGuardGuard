@@ -384,7 +384,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
-        private bool DeclaredInBody(ILocalSymbol local) =>
+        internal bool DeclaredInBody(ILocalSymbol local) =>
             _body is not null
             && !local.DeclaringSyntaxReferences.IsEmpty
             && local.DeclaringSyntaxReferences[0].SyntaxTree == _model.SyntaxTree
