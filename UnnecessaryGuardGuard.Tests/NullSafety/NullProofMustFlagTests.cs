@@ -128,5 +128,40 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
                 return {|UGG1001:x|} ?? throw new InvalidOperationException();
             }
             """);
+
+        [Fact]
+        public Task ThrowIfNullOnAValueMadeInACalleeBodyIsReportedAsync() => VerifyAsync("""
+            static Row Make() => new Row();
+
+            public string M()
+            {
+                var x = Make();
+                {|UGG1001:ArgumentNullException.ThrowIfNull(x)|};
+                return "ok";
+            }
+            """);
+
+        [Fact]
+        public Task IsNullThrowOnAValueMadeInACalleeBodyIsReportedAsync() => VerifyAsync("""
+            static Row Make() => new Row();
+
+            public string M()
+            {
+                var x = Make();
+                if ({|UGG1001:x is null|}) throw new InvalidOperationException();
+                return "ok";
+            }
+            """);
+
+        [Fact]
+        public Task CoalesceThrowOnAValueMadeInACalleeBodyIsReportedAsync() => VerifyAsync("""
+            static Row Make() => new Row();
+
+            public Row M()
+            {
+                var x = Make();
+                return {|UGG1001:x|} ?? throw new InvalidOperationException();
+            }
+            """);
     }
 }
