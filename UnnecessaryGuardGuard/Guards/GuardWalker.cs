@@ -319,42 +319,10 @@ namespace UnnecessaryGuardGuard.Guards
         // Spec 2.2: the tested value is an input when the test reads a parameter, anything read from one, or the loop's current element.
         private bool TestsInput(IOperation operation) => operation switch
         {
-            IConditionalOperation conditional => ConditionReadsInput(conditional.Condition, depth: 0),
-            ISwitchOperation switchStatement => ConditionReadsInput(switchStatement.Value, depth: 0),
+            IConditionalOperation conditional => ReadsInput(conditional.Condition, depth: 0),
+            ISwitchOperation switchStatement => ReadsInput(switchStatement.Value, depth: 0),
             _ => false,
         };
-
-        private bool ConditionReadsInput(IOperation operation, int depth) =>
-            ReadsLoopElement(operation, _loops)
-            || operation.DescendantsAndSelf().Any(node => node switch
-            {
-                IParameterReferenceOperation => true,
-                ILocalReferenceOperation local => depth < InputDepth && InitialiserReadsInput(local.Local, depth + 1),
-                _ => false,
-            });
-
-        // A local read from an input: initialised from one, bound by a pattern or out argument of one, or the loop's own variable.
-        private bool InitialiserReadsInput(ILocalSymbol local, int depth)
-        {
-            if (_loops.Any(loop => loop.Declares(local)))
-            {
-                return true;
-            }
-
-            if (local.DeclaringSyntaxReferences.IsEmpty)
-            {
-                return false;
-            }
-
-            var declaration = local.DeclaringSyntaxReferences[0].GetSyntax();
-            ExpressionSyntax? source = declaration is VariableDeclaratorSyntax { Initializer.Value: { } initializer }
-                ? initializer
-                : declaration.FirstAncestorOrSelf<ArgumentSyntax>()?.Parent?.Parent as ExpressionSyntax ?? declaration.FirstAncestorOrSelf<IsPatternExpressionSyntax>();
-            return source is not null
-                && source.SyntaxTree == _model.SyntaxTree
-                && _model.GetOperation(source) is { } sourceOperation
-                && ConditionReadsInput(sourceOperation, depth);
-        }
 
         private const int InputDepth = 4;
 
