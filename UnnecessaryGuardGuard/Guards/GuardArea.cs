@@ -2,6 +2,7 @@ using System.Linq;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Guards
@@ -28,20 +29,108 @@ namespace UnnecessaryGuardGuard.Guards
                     state.Boundaries.TryAdd(method.ToDisplayString(), value: 0);
                 }
 
-                var (guards, drops) = state.FindGuards(block, model, owner);
-                foreach (var guard in guards)
+                var found = state.FindAll(block, model, owner);
+                foreach (var guard in found.Guards)
                 {
-                    if (!guard.Exempt)
+                    var diagnostic = CreateGuardDiagnostic(guard);
+                    if (guard.Columns.Reported && !guard.Exempt)
                     {
-                        state.Sink.Report(CreateGuardDiagnostic(guard), context.ReportDiagnostic);
+                        ReportTraceless(diagnostic, guard, state, context.ReportDiagnostic);
+                    }
+                    else
+                    {
+                        NotReported(diagnostic, guard.Columns, state);
                     }
                 }
 
-                foreach (var drop in drops)
+                foreach (var drop in found.Drops)
                 {
-                    state.Sink.Report(CreateDropDiagnostic(drop), context.ReportDiagnostic);
+                    var diagnostic = CreateDropDiagnostic(drop);
+                    if (drop.Columns.Reported)
+                    {
+                        state.Sink.Report(diagnostic, context.ReportDiagnostic);
+                    }
+                    else
+                    {
+                        NotReported(diagnostic, drop.Columns, state);
+                    }
+                }
+
+                foreach (var listed in found.Listed)
+                {
+                    NotReported(CreateListedDiagnostic(listed), listed.Columns, state);
                 }
             }
+        }
+
+        // A traceless clamp waits for the end of the compilation, when the configuration types are known; the rest are reported now.
+        private static void ReportTraceless(Diagnostic diagnostic, GuardSite guard, UggCompilationState state, System.Action<Diagnostic> report)
+        {
+            if (guard.Kind == GuardKind.Clamp)
+            {
+                state.PendingClamps.Enqueue(new PendingClamp(diagnostic, ClampedProperties(guard)));
+            }
+            else
+            {
+                state.Sink.Report(diagnostic, report);
+            }
+        }
+
+        // The properties the clamped value reads: the operands of the clamp that are not constants.
+        private static ImmutableArray<IPropertySymbol> ClampedProperties(GuardSite guard)
+        {
+            var operands = guard.Operation switch
+            {
+                IInvocationOperation invocation => invocation.Arguments.Select(argument => argument.Value),
+                IConditionalOperation { Condition: var condition } => condition.DescendantsAndSelf(),
+                _ => Enumerable.Empty<IOperation>(),
+            };
+            return operands
+                .Where(operand => !operand.ConstantValue.HasValue)
+                .SelectMany(operand => operand.DescendantsAndSelf())
+                .OfType<IPropertyReferenceOperation>()
+                .Select(reference => reference.Property)
+                .ToImmutableArray();
+        }
+
+        // A narrowing that is not reported: traced, traced by its own meaning, an assertion or a dispatching arm. It is counted for
+        // the summary and listed by ugg report --sites; no override covers it, so an override at it is stale (UGG3004).
+        internal static void NotReported(Diagnostic diagnostic, SiteColumns columns, UggCompilationState state)
+        {
+            if (columns.Rule.StartsWith(TraceRule.TracedPrefix, System.StringComparison.Ordinal))
+            {
+                state.TracedCounts.AddOrUpdate(columns.Trace, 1, (_, count) => count + 1);
+            }
+            else if (string.Equals(columns.Rule, TraceRule.Assertion, System.StringComparison.Ordinal))
+            {
+                state.CountAssertion();
+            }
+
+            state.SiteObserver?.Invoke(new NarrowingSite(diagnostic, StatusOf(columns.Rule), columns.Rule));
+        }
+
+        private static string StatusOf(string rule) =>
+            rule.StartsWith(TraceRule.TracedPrefix, System.StringComparison.Ordinal) ? "traced, not reported"
+            : rule.StartsWith(TraceRule.OwnMeaningPrefix, System.StringComparison.Ordinal) ? "not reported: traced by its own meaning"
+            : string.Equals(rule, TraceRule.Assertion, System.StringComparison.Ordinal) ? "assertion, not a guard"
+            : "dispatch, not a guard";
+
+        private static Diagnostic CreateListedDiagnostic(ListedSite site)
+        {
+            var properties = ImmutableDictionary.CreateBuilder<string, string?>(System.StringComparer.Ordinal);
+            properties[DiagnosticProperties.SiteMember] = MemberName(site.ContainingSymbol);
+            properties[DiagnosticProperties.SiteKind] = GuardKinds.Name(site.Kind);
+            properties[DiagnosticProperties.SiteConditionHash] = StableHash.OfCondition(site.ConditionText);
+            properties[DiagnosticProperties.SiteCode] = DivertingCode(site.Node, divertsWhenFalse: false);
+            properties[DiagnosticProperties.SiteFailing] = site.Columns.Failing;
+            properties[DiagnosticProperties.SiteTrace] = site.Columns.Trace;
+            properties[DiagnosticProperties.SiteValue] = site.Columns.Value;
+            properties[DiagnosticProperties.SiteRule] = site.Columns.Rule;
+            return Diagnostic.Create(
+                UggDescriptors.Find(GuardKinds.DiagnosticId(site.Kind)) ?? throw new System.Diagnostics.UnreachableException("Every narrowing ID has a descriptor."),
+                site.Location,
+                properties.ToImmutable(),
+                "This site is listed, not reported.");
         }
 
         // The code that runs instead of the normal path: the exiting or writing branch of an if, a catch's header, or the
@@ -76,13 +165,13 @@ namespace UnnecessaryGuardGuard.Guards
             properties[DiagnosticProperties.SiteFailing] = guard.Columns.Failing;
             properties[DiagnosticProperties.SiteTrace] = guard.Columns.Trace;
             properties[DiagnosticProperties.SiteValue] = guard.Columns.Value;
+            properties[DiagnosticProperties.SiteRule] = guard.Columns.Rule;
             var id = GuardKinds.DiagnosticId(guard.Kind);
-            var tier = DiagnosticIds.IsLoud(id) ? "[loud narrowing]" : "[silent narrowing]";
             return Diagnostic.Create(
                 UggDescriptors.Find(id) ?? throw new System.Diagnostics.UnreachableException("Every narrowing ID has a descriptor."),
                 guard.Location,
                 properties.ToImmutable(),
-                $"{tier} This {kindName} guard needs its explanation: '// UGG override: {id}' with {lines}.");
+                $"[silent narrowing] This {kindName} guard needs its explanation: '// UGG override: {id}' with {lines}.");
         }
 
         private static Diagnostic CreateDropDiagnostic(DropSite drop)
@@ -96,6 +185,7 @@ namespace UnnecessaryGuardGuard.Guards
             properties[DiagnosticProperties.SiteFailing] = drop.Columns.Failing;
             properties[DiagnosticProperties.SiteTrace] = drop.Columns.Trace;
             properties[DiagnosticProperties.SiteValue] = drop.Columns.Value;
+            properties[DiagnosticProperties.SiteRule] = drop.Columns.Rule;
             return Diagnostic.Create(
                 UggDescriptors.DropWithoutOverride,
                 drop.Location,

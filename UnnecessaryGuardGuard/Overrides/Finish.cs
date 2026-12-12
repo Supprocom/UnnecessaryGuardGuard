@@ -25,6 +25,18 @@ namespace UnnecessaryGuardGuard.Overrides
         private static NarrowingCounts ReportNarrowings(CompilationAnalysisContext context, UggCompilationState state)
         {
             var counts = new NarrowingCounts();
+            foreach (var pending in state.PendingClamps)
+            {
+                if (pending.ClampedProperties.Any(property => Limits.ConfigurationTypes.IsPropertyOf(property, state.ConfigurationTypes)))
+                {
+                    state.SiteObserver?.Invoke(new NarrowingSite(pending.Diagnostic, "not reported: traced by its own meaning", Guards.TraceRule.ConfigurationLimit));
+                }
+                else
+                {
+                    state.Sink.Report(pending.Diagnostic, context.ReportDiagnostic);
+                }
+            }
+
             foreach (var diagnostic in InSourceOrder(state.Sink.Deferred()))
             {
                 // UGG override: UGG3002
@@ -38,7 +50,7 @@ namespace UnnecessaryGuardGuard.Overrides
                     continue;
                 }
 
-                counts.Add(diagnostic.Id);
+                counts.Add(diagnostic);
                 var reported = state.Sink.ReportDeferred(diagnostic, context.ReportDiagnostic);
                 state.SiteObserver?.Invoke(new NarrowingSite(diagnostic, "reported as " + SeverityWord(reported.Severity)));
             }
@@ -121,24 +133,24 @@ namespace UnnecessaryGuardGuard.Overrides
                 : string.Format(CultureInfo.InvariantCulture, "The override names {0}, but no {0} is reported at this statement.", id);
         }
 
-        /// <summary>The narrowings of a project by tier (spec 13).</summary>
+        /// <summary>The traceless narrowings reported in a project, by kind (spec 13).</summary>
         private sealed class NarrowingCounts
         {
-            public int Loud { get; private set; }
+            private readonly SortedDictionary<string, int> _byKind = new(StringComparer.Ordinal);
 
-            public int Silent { get; private set; }
-
-            public void Add(string id)
+            public void Add(Diagnostic diagnostic)
             {
-                if (DiagnosticIds.IsLoud(id))
-                {
-                    Loud++;
-                }
-                else
-                {
-                    Silent++;
-                }
+                var kind = diagnostic.Properties.TryGetValue(DiagnosticProperties.SiteKind, out var name) ? name ?? string.Empty : string.Empty;
+                _byKind[kind] = _byKind.TryGetValue(kind, out var count) ? count + 1 : 1;
             }
+
+            public string Describe() => ListOf(_byKind);
+        }
+
+        private static string ListOf(IEnumerable<KeyValuePair<string, int>> counts)
+        {
+            var parts = counts.Select(pair => pair.Key + " " + pair.Value.ToString(CultureInfo.InvariantCulture)).ToList();
+            return parts.Count == 0 ? "none" : string.Join(", ", parts);
         }
 
         private static void ReportSummary(CompilationAnalysisContext context, UggCompilationState state, NarrowingCounts counts)
@@ -152,9 +164,10 @@ namespace UnnecessaryGuardGuard.Overrides
             var dialHits = state.Dials.Describe(state.Facts.ExhaustedRequests);
             var message = string.Format(
                 CultureInfo.InvariantCulture,
-                "UnnecessaryGuardGuard: narrowings: loud {0}, silent {1}; overrides {2}; boundaries {3}{4}; generator files not analyzed {5}{6}.",
-                counts.Loud,
-                counts.Silent,
+                "UnnecessaryGuardGuard: narrowings: traceless {0}; traced {1}; assertions {2}; overrides {3}; boundaries {4}{5}; generator files not analyzed {6}{7}.",
+                counts.Describe(),
+                ListOf(state.TracedCounts.OrderBy(pair => pair.Key, StringComparer.Ordinal)),
+                state.AssertionCount,
                 overrides.Count == 0 ? "none" : string.Join(", ", overrides),
                 boundaries.Count,
                 boundaries.Count == 0 ? string.Empty : " (" + string.Join(", ", boundaries) + ")",

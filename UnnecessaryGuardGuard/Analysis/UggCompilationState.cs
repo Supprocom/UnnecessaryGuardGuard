@@ -51,7 +51,7 @@ namespace UnnecessaryGuardGuard.Analysis
 
         private readonly ConcurrentDictionary<SyntaxTree, bool> _analyzed = new();
 
-        private readonly ConcurrentDictionary<SyntaxNode, (ImmutableArray<GuardSite> Guards, ImmutableArray<DropSite> Drops)> _guardResults = new();
+        private readonly ConcurrentDictionary<SyntaxNode, GuardFindings> _guardResults = new();
 
         /// <summary>
         /// The facts that come from outside a method (callers, constructors, returns, pure predicates, throw helpers);
@@ -108,7 +108,34 @@ namespace UnnecessaryGuardGuard.Analysis
         /// The guards and drops of one operation block, found once and shared by every area that needs them (the guard area and
         /// the loop-invariant area ask for the same block).
         /// </summary>
-        public (ImmutableArray<GuardSite> Guards, ImmutableArray<DropSite> Drops) FindGuards(IOperation block, SemanticModel model, ISymbol owner) =>
-            _guardResults.GetOrAdd(block.Syntax, _ => GuardFinder.Find(block, model, owner, Build.IsPackable, Facts));
+        public (ImmutableArray<GuardSite> Guards, ImmutableArray<DropSite> Drops) FindGuards(IOperation block, SemanticModel model, ISymbol owner)
+        {
+            var found = FindAll(block, model, owner);
+            return (found.Guards, found.Drops);
+        }
+
+        /// <summary>As <see cref="FindGuards"/>, with the listed sites that are no guard (assertions, dispatching arms) too.</summary>
+        public GuardFindings FindAll(IOperation block, SemanticModel model, ISymbol owner) =>
+            _guardResults.GetOrAdd(block.Syntax, _ => GuardFinder.FindAll(block, model, owner, Build.IsPackable, Facts));
+
+        /// <summary>The traced narrowings of this compilation by trace (throws, returns-failure, logs, counts, reason), for the summary (spec 13).</summary>
+        public ConcurrentDictionary<string, int> TracedCounts { get; } = new(System.StringComparer.Ordinal);
+
+        /// <summary>The number of assertions (spec 2.2) found, for the summary (spec 13).</summary>
+        public int AssertionCount => System.Threading.Volatile.Read(ref _assertions);
+
+        private int _assertions;
+
+        /// <summary>Counts one assertion.</summary>
+        public void CountAssertion() => System.Threading.Interlocked.Increment(ref _assertions);
+
+        /// <summary>The configuration types (spec 20.1), set by the limits area at the end of the compilation; empty before.</summary>
+        public ImmutableHashSet<INamedTypeSymbol> ConfigurationTypes { get; set; } = ImmutableHashSet.Create<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+
+        /// <summary>
+        /// Traceless clamps waiting for the end of the compilation: whether the clamped value is a configuration limit (and the
+        /// clamp so no narrowing of its own) is known only once the configuration types are.
+        /// </summary>
+        public ConcurrentQueue<PendingClamp> PendingClamps { get; } = new();
     }
 }

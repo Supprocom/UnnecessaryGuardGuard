@@ -28,7 +28,9 @@ namespace UnnecessaryGuardGuard.Limits
             _context = context;
             _state = state;
             _store = store;
-            _resolver = new LimitResolver(state, store, ConfigurationTypes.Resolve(state.Compilation, store.Loaders, store.GenericCalls));
+            var configurationTypes = ConfigurationTypes.Resolve(state.Compilation, store.Loaders, store.GenericCalls);
+            state.ConfigurationTypes = configurationTypes;
+            _resolver = new LimitResolver(state, store, configurationTypes);
         }
 
         public void Run()

@@ -10,29 +10,24 @@ namespace UnnecessaryGuardGuard.Cli
     /// <summary>Turns what the analyzer saw in one compilation into the rows of <c>ugg report --sites</c>. Works in memory.</summary>
     internal static class SiteRows
     {
-        private static readonly string[] SilentIds =
-        {
-            DiagnosticIds.ReplaceWithoutOverride, DiagnosticIds.ClampWithoutOverride, DiagnosticIds.SkipWithoutOverride,
-            DiagnosticIds.SwallowWithoutOverride, DiagnosticIds.DropWithoutOverride,
-        };
-
         /// <summary>
-        /// The rows of the silent-kind narrowings among <paramref name="narrowings"/> and of the counted sites, with paths
-        /// relative to <paramref name="root"/>.
+        /// The rows of every narrowing site among <paramref name="narrowings"/> (reported, overridden, traced, traced by its own
+        /// meaning, assertions and dispatching arms) and of the counted sites, with paths relative to <paramref name="root"/>.
         /// </summary>
         public static IReadOnlyList<SiteRow> From(Compilation compilation, IEnumerable<NarrowingSite> narrowings, IEnumerable<UnreportedSite> counted, string root)
         {
             var rows = new List<SiteRow>();
-            foreach (var site in narrowings.Where(site => SilentIds.Contains(site.Diagnostic.Id, StringComparer.Ordinal)))
+            foreach (var site in narrowings)
             {
                 var diagnostic = site.Diagnostic;
+                var rule = site.Rule ?? Property(diagnostic, DiagnosticProperties.SiteRule);
                 var span = diagnostic.Location.GetLineSpan();
                 var kind = Property(diagnostic, DiagnosticProperties.SiteKind);
                 rows.Add(new SiteRow(
                     Relative(root, span.Path),
                     span.StartLinePosition.Line + 1,
                     span.StartLinePosition.Character + 1,
-                    diagnostic.Id,
+                    IsNotAGuard(rule) ? "-" : diagnostic.Id,
                     kind,
                     string.Equals(kind, "drop", StringComparison.Ordinal) ? "drop" : "guard",
                     Property(diagnostic, DiagnosticProperties.SiteMember),
@@ -42,7 +37,8 @@ namespace UnnecessaryGuardGuard.Cli
                     Property(diagnostic, DiagnosticProperties.SiteCode),
                     Property(diagnostic, DiagnosticProperties.SiteFailing),
                     Property(diagnostic, DiagnosticProperties.SiteTrace),
-                    Property(diagnostic, DiagnosticProperties.SiteValue)));
+                    Property(diagnostic, DiagnosticProperties.SiteValue),
+                    rule));
             }
 
             foreach (var site in counted)
@@ -63,11 +59,16 @@ namespace UnnecessaryGuardGuard.Cli
                     SyntaxSnippet.Of(site.Diverting),
                     site.Columns.Failing,
                     site.Columns.Trace,
-                    site.Columns.Value));
+                    site.Columns.Value,
+                    "counted"));
             }
 
             return Numbered(rows);
         }
+
+        // An assertion or a dispatching arm is listed but is no guard, so it has no ID.
+        private static bool IsNotAGuard(string rule) =>
+            string.Equals(rule, TraceRule.Assertion, StringComparison.Ordinal) || rule.StartsWith("dispatch:", StringComparison.Ordinal);
 
         private static List<SiteRow> Numbered(List<SiteRow> rows)
         {
