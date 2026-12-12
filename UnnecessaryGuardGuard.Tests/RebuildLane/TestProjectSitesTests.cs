@@ -47,7 +47,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 Assert.Contains("Core/Core.cs", listing, StringComparison.Ordinal);
                 Assert.Contains("App/App.cs", listing, StringComparison.Ordinal);
                 Assert.DoesNotContain("Core.Tests/", listing, StringComparison.Ordinal);
-                Assert.Equal(2, listing.Split('\n').Count(line => line.StartsWith("site\t", StringComparison.Ordinal)));
+                Assert.Equal(2, listing.Split('\n').Count(line => line.StartsWith("site\tlisted\t", StringComparison.Ordinal)));
             }
             finally
             {
