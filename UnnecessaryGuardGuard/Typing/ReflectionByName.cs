@@ -108,9 +108,9 @@ namespace UnnecessaryGuardGuard.Typing
         {
             var declaration = root.DescendantsAndSelf().OfType<IVariableDeclaratorOperation>().First(declarator => SymbolEqualityComparer.Default.Equals(declarator.Symbol, local));
             var statement = (IOperation)declaration;
-            while (statement.Parent is not (IBlockOperation or null))
+            while (statement.Parent is { } parent && parent is not IBlockOperation)
             {
-                statement = statement.Parent!;
+                statement = parent;
             }
 
             if (statement.Parent is not IBlockOperation block)

@@ -40,13 +40,8 @@ namespace UnnecessaryGuardGuard.Contracts
 
             var target = method.Parameters[parameter.Ordinal];
             var coverage = new Coverage(contract, FactTypes.FamilyOf(type) == FactFamily.Float);
-            foreach (var statement in block.Operations)
+            foreach (var statement in block.Operations.TakeWhile(operation => !ChangesOrPassesOn(operation, target)))
             {
-                if (ChangesOrPassesOn(statement, target))
-                {
-                    break;
-                }
-
                 switch (statement)
                 {
                     case IConditionalOperation conditional when ThrowExits.EndsInThrow(conditional.WhenTrue):
