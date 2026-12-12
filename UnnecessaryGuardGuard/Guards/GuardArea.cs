@@ -166,6 +166,11 @@ namespace UnnecessaryGuardGuard.Guards
             properties[DiagnosticProperties.SiteTrace] = guard.Columns.Trace;
             properties[DiagnosticProperties.SiteValue] = guard.Columns.Value;
             properties[DiagnosticProperties.SiteRule] = guard.Columns.Rule;
+            if (guard.Columns.CapReached)
+            {
+                properties[DiagnosticProperties.SiteCapReached] = "true";
+            }
+
             var id = GuardKinds.DiagnosticId(guard.Kind);
             return Diagnostic.Create(
                 UggDescriptors.Find(id) ?? throw new System.Diagnostics.UnreachableException("Every narrowing ID has a descriptor."),

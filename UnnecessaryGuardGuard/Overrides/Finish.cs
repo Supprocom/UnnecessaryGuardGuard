@@ -57,7 +57,7 @@ namespace UnnecessaryGuardGuard.Overrides
 
                 counts.Add(diagnostic);
                 var reported = state.Sink.ReportDeferred(diagnostic, context.ReportDiagnostic);
-                state.SiteObserver?.Invoke(new NarrowingSite(diagnostic, "reported as " + SeverityWord(reported.Severity)));
+                state.SiteObserver?.Invoke(new NarrowingSite(diagnostic, "reported as " + SeverityWord(reported.Severity) + (diagnostic.Properties.ContainsKey(DiagnosticProperties.SiteCapReached) ? "; cap reached" : string.Empty)));
             }
 
             if (state.SiteObserver is { } observer)
