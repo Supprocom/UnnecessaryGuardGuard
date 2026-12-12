@@ -311,13 +311,6 @@ namespace UnnecessaryGuardGuard.Guards
         private static List<ISymbol>? ReceiverSymbols(IOperation? receiver)
         {
             var stripped = ValidityTests.StripConversions(receiver);
-
-            // UGG override: UGG3103
-            // Guard: a receiver that is a local, a call result or anything but a field, property or parameter path has no symbol to observe.
-            // From: the receiver of a recording call.
-            // Not fixed there: a local created in the method is not read by anyone outside it.
-            // Proof: ResultReasonTests.AReasonRecordedOnALocalStaysReportedAsync
-            // Trace: none: the default keeps the site reported (the safe side).
             return stripped switch
             {
                 IParameterReferenceOperation parameter => new List<ISymbol> { parameter.Parameter },
