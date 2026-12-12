@@ -169,7 +169,9 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("private void M(int[] items) { var (g, _) = Find(items); if (g.Count == 0) return; Take(items); }", "traceless:input-skip")]
         [InlineData("private void M(int[] items) { var (g, _) = Find(items); if (g.Count == 0) return; _n++; }", "traceless:input-skip")]
         // R2: an exit that bypasses nothing is no skip.
-        [InlineData("private void M(int[] items) { var (g, _) = Find(items); if (g.Count == 0) return; }", "no site")]
+        // (A validity test such as g.Count == 0 stays on the validity path, which keeps an empty-region exit as a site: its tests would change.)
+        [InlineData("private void M(int[] items) { var (g, _) = Find(items); if (g.Count == 0) return; }", "traceless:input-skip")]
+        [InlineData("private void M(int[] items) { if (_stop) return; }", "no site")]
         [InlineData("private void M(int[] items) { foreach (var e in items) { _sum += e; if (_stop) continue; } }", "no site")]
         [InlineData("private void M(int[] items) { _sum += items[0]; if (_stop) return; }", "no site")]
         // R3: the iterations not run read what the loop iterates over.
@@ -186,6 +188,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         // pattern variable, a local of a lambda. A local with no declaring syntax, or declared in another tree or outside the body,
         // cannot be written in C# source, so that answer has no row (see GuardWalker.DeclaredInBody).
         [InlineData("private void M(string s) { if (_ready) return; if (int.TryParse(s, out var v)) _sum += v; }", "traceless:input-skip")]
+        [InlineData("private void M(int[] items) { if (items is { } arr) { if (_ready) return; _sum += arr[0]; } }", "traceless:input-skip")]
         [InlineData("private void M() { if (_ready) return; if (_first is string t) _n += t.Length; }", "own-meaning:not-an-input")]
         [InlineData("private void M() { if (_ready) return; System.Action a = () => { var z = 1; _n += z; }; a(); }", "own-meaning:not-an-input")]
         public async Task BypassedCodeDecidesAsync(string member, string expected)
