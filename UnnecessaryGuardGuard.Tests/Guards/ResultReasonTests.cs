@@ -83,6 +83,36 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Equal(reported, string.Join(",", diagnostics.Select(d => d.Id)));
         }
 
+        private static async Task AssertRuleAsync(string member, string reported, string rule)
+        {
+            var diagnostics = await GuardDiagnosticsAsync(member).ConfigureAwait(true);
+            var sites = await SitesAsync(member).ConfigureAwait(true);
+            Assert.Equal(rule, Assert.Single(sites).Rule);
+            Assert.Equal(reported, string.Join(",", diagnostics.Select(d => d.Id)));
+        }
+
+        [Fact]
+        public Task AnErrorTupleThatTheCallerReadsIsTracedAsync() =>
+            AssertRuleAsync(Map + "public string A(string k) { var (status, error) = Map(k); return status + error; }", string.Empty, "trace:result-reason");
+
+        [Fact]
+        public Task AResultMadeWithTheReasonIsTracedWhenItsDetailIsVisibleAsync() =>
+            AssertRuleAsync(
+                Types + "public Verdict A(System.IO.TextReader r) { try { return new Verdict(r.ReadToEnd()); } catch (System.IO.IOException e) { return Inconclusive(\"could not read: \" + e.Message); } }",
+                string.Empty,
+                "trace:result-reason");
+
+        [Fact]
+        public Task AStepRecordedWithTheReasonIsTracedWhenTheReceiverIsVisibleAsync() =>
+            AssertRuleAsync(
+                Types + "public Step A(Steps steps, string k) => k switch { \"a\" => new Step(), _ => steps.Add(\"n\", null, \"inconclusive\", \"unknown\") };",
+                string.Empty,
+                "trace:result-reason");
+
+        [Fact]
+        public Task AReasonThatNothingReadsStaysTracelessAndReportedAsync() =>
+            AssertRuleAsync(Pick + "public int A(string k) => Pick(k).Code;", Silent, "traceless:computed-in-arm");
+
         [Fact]
         public async Task AResultReasonSiteIsListedAsTracedAsync()
         {
