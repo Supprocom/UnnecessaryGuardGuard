@@ -496,7 +496,7 @@ namespace UnnecessaryGuardGuard.Guards
         };
 
         // The ruling (spec 2.2): a skip is traceless shape 2 when the code it bypasses reads an input, whatever its condition reads.
-        private const bool DropsEmptyBypassOnValidityPath = true;
+        private const bool DropsEmptyBypassOnValidityPath = false;
 
         private System.Collections.Generic.List<IOperation> BypassedRegionOf(IConditionalOperation conditional)
         {
