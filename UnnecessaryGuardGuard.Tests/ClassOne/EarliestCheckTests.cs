@@ -34,6 +34,61 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             { "broader reading a value made between", "public int M(int x) { if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); int t = x * 2; if (x < 0 || t > 20) throw new ArgumentOutOfRangeException(nameof(x)); return t; }" },
         };
 
+        [Fact]
+        public Task EqualNullPairKeepsTheFirstCheckAndFlagsTheSecondAsync() => VerifyAsync("""
+            public int M(string? s) { if (s is null) throw new ArgumentNullException(nameof(s)); Use(); if ({|UGG1001:s is null|}) throw new ArgumentNullException(nameof(s)); return s.Length; }
+            """);
+
+        [Fact]
+        public Task EqualIntPairKeepsTheFirstCheckAndFlagsTheSecondAsync() => VerifyAsync("""
+            public int M(int x) { if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); Use(); if ({|UGG1001:x < 0|}) throw new ArgumentOutOfRangeException(nameof(x)); return x; }
+            """);
+
+        [Fact]
+        public Task EqualIntPairWithAPureLocalBetweenKeepsTheFirstCheckAsync() => VerifyAsync("""
+            public int M(int x) { if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); int t = x + 1; if ({|UGG1001:x < 0|}) throw new ArgumentOutOfRangeException(nameof(x)); return x + t; }
+            """);
+
+        [Fact]
+        public Task EqualNullPairWithAPureLocalBetweenKeepsTheFirstCheckAsync() => VerifyAsync("""
+            public int M(string? s) { if (s is null) throw new ArgumentNullException(nameof(s)); int n = 2; if ({|UGG1001:s is null|}) throw new ArgumentNullException(nameof(s)); return s.Length + n; }
+            """);
+
+        [Fact]
+        public Task BroaderCheckWithAPureLocalBetweenIsToBeMovedUpAsync() => VerifyAsync("""
+            public int M(int x) { if ({|UGG1002:x < 0|}) throw new ArgumentOutOfRangeException(nameof(x)); int t = x + 1; if (x < 0 || x > 10) throw new ArgumentOutOfRangeException(nameof(x)); return x + t; }
+            """);
+
+        [Fact]
+        public async Task TheMoveMessageNamesTheLaterGuardAndTheMoveAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("public int M(int x) { if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); int t = x + 1; if (x < 0 || x > 10) throw new ArgumentOutOfRangeException(nameof(x)); return x + t; }")).ConfigureAwait(true);
+            var message = diagnostics.Single(d => string.Equals(d.Id, "UGG1002", StringComparison.Ordinal)).GetMessage(CultureInfo.InvariantCulture);
+            _output.WriteLine(message);
+            Assert.Equal("'x < 0' is covered by the guard 'x < 0 || x > 10' at line 8, which reads only values that exist here: move that guard up to this point and remove this one.", message);
+        }
+
+        [Fact]
+        public Task MathBlocksKeepsTodaysCoveredByLaterMessageAsync() => VerifyAsync("""
+            public double M(double a, double b) { if ({|UGG1002:!double.IsFinite(a)|}) throw new ArgumentException("x"); double v = a - b; if (!double.IsFinite(v)) throw new ArgumentException("x"); return v; }
+            """);
+
+        [Fact]
+        public Task BroaderCheckReadingAValueMadeBetweenIsCoveredByTheLaterOneAsync() => VerifyAsync("""
+            public int M(int x) { if ({|UGG1002:x < 0|}) throw new ArgumentOutOfRangeException(nameof(x)); int t = x * 2; if (x < 0 || t > 20) throw new ArgumentOutOfRangeException(nameof(x)); return t; }
+            """);
+
+        [Fact]
+        public Task BroaderCheckWithACallBetweenKeepsTodaysOutcomeAsync() => VerifyAsync("""
+            public int M(int x) { if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); Use(); if ({|UGG1001:x < 0|} || x > 10) throw new ArgumentOutOfRangeException(nameof(x)); return x; }
+            """);
+
+        [Fact]
+        public Task BroaderCheckWithAFieldWriteBetweenKeepsTodaysOutcomeAsync() => VerifyAsync("""
+            private int _count;
+            public int M(int x) { if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); _count++; if ({|UGG1001:x < 0|} || x > 10) throw new ArgumentOutOfRangeException(nameof(x)); return x; }
+            """);
+
         [Theory]
         [MemberData(nameof(Cases))]
         public async Task TodaysClassOneDiagnosticsAreRecordedAsync(string name, string members)
