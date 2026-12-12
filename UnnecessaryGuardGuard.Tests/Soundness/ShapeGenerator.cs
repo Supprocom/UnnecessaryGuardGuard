@@ -23,12 +23,14 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         private readonly SoundnessRandom _random;
         private readonly ClassTwoShapeGenerator _classTwo;
         private readonly FactSourceShapeGenerator _factSources;
+        private readonly MissingShapeGenerator _missing;
 
         public ShapeGenerator(SoundnessRandom random)
         {
             _random = random;
             _classTwo = new ClassTwoShapeGenerator(random);
             _factSources = new FactSourceShapeGenerator(random);
+            _missing = new MissingShapeGenerator(random);
         }
 
         public IReadOnlyList<string> Names { get; } = new[]
@@ -38,6 +40,9 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             "class2-loop-zero-and-nonempty", "class2-loop-condition-mutated", "class2-same-guard-in-method",
             "class2-same-guard-across-calls", "class2-boundary-only", "class2-boundary-and-outside",
             "small-set", "null-state", "length-count", "fact-removal", "contract-kinds", "constructor-chain-static", "conditional-arms", "float-helpers",
+            "null-blind", "patterns-tests", "int-ops", "members", "contracts-more",
+            "null-blind", "patterns-tests", "members", "patterns-tests", "patterns-tests", "patterns-tests",
+            "outside-null", "outside-null",
         };
 
         public ProgramSpec Next(string name, string type, int shape) =>
@@ -68,7 +73,16 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 22 => _factSources.ContractKinds(name, type),
                 23 => _factSources.ConstructorChainStatic(name, type),
                 24 => _factSources.ConditionalArms(name, type),
-                _ => _factSources.FloatHelpers(name, type),
+                25 => _factSources.FloatHelpers(name, type),
+                26 => _missing.NullBlind(name, type),
+                27 => _missing.PatternsTests(name, type),
+                28 => _missing.IntOps(name, type),
+                29 => _missing.Members(name, type),
+                30 => _missing.ContractsMore(name, type),
+                31 => _missing.NullBlind(name, type),
+                33 => _missing.Members(name, type),
+                37 or 38 => _missing.OutsideNull(name, type),
+                _ => _missing.PatternsTests(name, type),
             };
 
         private static RawItem Store(string type, string expression) => new("result[i] = (" + type + ")(" + expression + ");");

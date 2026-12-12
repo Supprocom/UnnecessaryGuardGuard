@@ -8,7 +8,12 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
     {
         public SortedDictionary<string, int> CheckedByCode { get; } = new(StringComparer.Ordinal);
 
+        /// <summary>Class 1 reports checked in rounds after the first (reports the one-finding-per-body rule hid in round 0).</summary>
+        public SortedDictionary<string, int> CheckedLaterRounds { get; } = new(StringComparer.Ordinal);
+
         public SortedDictionary<string, int> ProgramsByShape { get; } = new(StringComparer.Ordinal);
+
+        public SortedDictionary<string, int> ProgramsBySource { get; } = new(StringComparer.Ordinal);
 
         public SortedDictionary<string, int> ReportsByShape { get; } = new(StringComparer.Ordinal);
 

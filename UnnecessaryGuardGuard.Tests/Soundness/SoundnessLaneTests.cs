@@ -60,12 +60,13 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             watch.Stop();
             string summary = string.Create(
                 CultureInfo.InvariantCulture,
-                $"Soundness lane: {tally.Programs} programs, reports checked {string.Join(", ", tally.CheckedByCode.Select(pair => pair.Key + "=" + pair.Value))}, {tally.Executions} paired executions, {tally.Failures.Count} failures, {watch.Elapsed.TotalSeconds:F1} s.\nPrograms by shape: {string.Join(", ", tally.ProgramsByShape.Select(pair => pair.Key + "=" + pair.Value))}\nReports by shape: {string.Join(", ", tally.ReportsByShape.Select(pair => pair.Key + "=" + pair.Value))}");
+                $"Soundness lane: {tally.Programs} programs, reports checked {string.Join(", ", tally.CheckedByCode.Select(pair => pair.Key + "=" + pair.Value))} (round 0), later rounds: {string.Join(", ", tally.CheckedLaterRounds.Select(pair => pair.Key + "=" + pair.Value))}, {tally.Executions} paired executions, {tally.Failures.Count} failures, {watch.Elapsed.TotalSeconds:F1} s.\nPrograms by shape: {string.Join(", ", tally.ProgramsByShape.Select(pair => pair.Key + "=" + pair.Value))}\nReports by shape: {string.Join(", ", tally.ReportsByShape.Select(pair => pair.Key + "=" + pair.Value))}\n{FactSourceTally.Format(tally)}");
             TestContext.Current.SendDiagnosticMessage(summary);
             string? summaryFile = Environment.GetEnvironmentVariable("UGG_SOUNDNESS_SUMMARY_FILE");
             if (!string.IsNullOrEmpty(summaryFile))
             {
-                await System.IO.File.WriteAllTextAsync(summaryFile, summary, TestContext.Current.CancellationToken).ConfigureAwait(true);
+                await System.IO.File.WriteAllTextAsync(summaryFile, summary + "\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
+                await System.IO.File.WriteAllTextAsync(summaryFile + ".failures", string.Join("\n\n----\n\n", tally.Failures), TestContext.Current.CancellationToken).ConfigureAwait(true);
             }
 
             string? reportsFile = Environment.GetEnvironmentVariable("UGG_SOUNDNESS_REPORTS_FILE");
@@ -142,41 +143,106 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
 
         private static async Task CheckBatchAsync(List<ProgramSpec> batch, SoundnessRandom inputRandom, LaneTally tally)
         {
-            var spans = new List<PartSpan>();
-            var programSpans = new List<ProgramSpan>();
-            string source = ProgramRenderer.RenderBatch(batch, spans, programSpans);
-            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
-            var classOneReports = diagnostics.Where(d => d.Id is "UGG1001" or "UGG1002" or "UGG1003").ToList();
-            var classTwoReports = diagnostics.Where(d => d.Id is "UGG2001" or "UGG2002" or "UGG2003").ToList();
-            if (classOneReports.Count == 0 && classTwoReports.Count == 0)
+            // Class 1 reports one finding per body, so a later guard is hidden until the earlier one is removed. Round 0 checks
+            // what is reported; each next round analyses the program with every part that passed removed, and checks the new reports.
+            var round = new RoundState();
+            while (true)
             {
-                return;
-            }
+                var spans = new List<PartSpan>();
+                var programSpans = new List<ProgramSpan>();
+                string source = ProgramRenderer.RenderBatch(batch, spans, programSpans, round.Removed);
+                var diagnostics = await AnalyzeAsync(source, programSpans).ConfigureAwait(true);
+                if (round.Number == 0)
+                {
+                    FactSourceTally.Record(source, programSpans, tally);
+                }
 
-            using LoadedProgram original = LoadedProgram.Load(source);
-            CheckClassOneBatch(original, source, spans, classOneReports, inputRandom, tally);
-            CheckClassTwoBatch(original, source, programSpans, classTwoReports, inputRandom, tally);
+                var classOneReports = diagnostics.Where(d => d.Id is "UGG1001" or "UGG1002" or "UGG1003").ToList();
+                var classTwoReports = round.Number == 0 ? diagnostics.Where(d => d.Id is "UGG2001" or "UGG2002" or "UGG2003").ToList() : new List<Diagnostic>();
+                if (classOneReports.Count == 0 && classTwoReports.Count == 0)
+                {
+                    return;
+                }
+
+                using LoadedProgram original = LoadedProgram.Load(source);
+                int removed = CheckClassOneBatch(original, source, spans, classOneReports, inputRandom, tally, round);
+                CheckClassTwoBatch(original, source, programSpans, classTwoReports, inputRandom, tally);
+                if (removed == 0)
+                {
+                    return;
+                }
+
+                round.Number++;
+            }
         }
 
-        private static void CheckClassOneBatch(
+        private static async Task<List<Diagnostic>> AnalyzeAsync(string source, List<ProgramSpan> programSpans)
+        {
+            var diagnostics = (await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true)).ToList();
+            if (programSpans.Any(span => span.Program.Packable))
+            {
+                // A program marked packable is analysed as part of a packable library: its reports come from that run.
+                var packable = await AnalyzerHarness.RunAsync(HarnessOptions.Default with { IsPackable = true }, null, source).ConfigureAwait(true);
+                bool InPackableProgram(Diagnostic d) => programSpans.Any(span => span.Program.Packable && d.Location.IsInSource && span.Contains(d.Location.SourceSpan.Start));
+                diagnostics = diagnostics.Where(d => !InPackableProgram(d)).Concat(packable.Where(InPackableProgram)).ToList();
+            }
+
+            return diagnostics;
+        }
+
+        /// <summary>The rounds of one batch: what is already checked, and which parts are out of the program.</summary>
+        private sealed class RoundState
+        {
+            public int Number { get; set; }
+
+            public Dictionary<ProgramSpec, HashSet<(int Guard, int Part)>> Removed { get; } = new();
+
+            public HashSet<(ProgramSpec Program, int Guard, int Part)> Done { get; } = new();
+
+            public HashSet<(int Guard, int Part)>? RemovedOf(ProgramSpec program) => Removed.GetValueOrDefault(program);
+        }
+
+        /// <summary>Checks the reports not checked in an earlier round; returns how many guard parts passed and were removed from the program.</summary>
+        private static int CheckClassOneBatch(
             LoadedProgram original,
             string source,
             List<PartSpan> spans,
             List<Diagnostic> reports,
             SoundnessRandom inputRandom,
-            LaneTally tally)
+            LaneTally tally,
+            RoundState round)
         {
             var located = new List<(Diagnostic Report, PartSpan Span)>();
+            int removedNow = 0;
             foreach (Diagnostic report in reports)
             {
-                tally.CheckedByCode[report.Id] = tally.CheckedByCode.GetValueOrDefault(report.Id) + 1;
+                // A report is at a part of a guard exactly, or inside the call of a call guard.
                 PartSpan span = spans.FirstOrDefault(s => s.Start == report.Location.SourceSpan.Start && s.Length == report.Location.SourceSpan.Length)
+                    ?? spans.FirstOrDefault(s => s.IsCall && s.Start <= report.Location.SourceSpan.Start && report.Location.SourceSpan.End <= s.Start + s.Length)
                     ?? throw new InvalidOperationException("A report is not at a generated part: " + report.Id + " at " + report.Location.SourceSpan + "\n" + source);
+                if (!round.Done.Add((span.Program, span.GuardIndex, span.PartIndex)))
+                {
+                    continue;
+                }
+
+                SortedDictionary<string, int> counts = round.Number == 0 ? tally.CheckedByCode : tally.CheckedLaterRounds;
+                counts[report.Id] = counts.GetValueOrDefault(report.Id) + 1;
                 located.Add((report, span));
                 tally.Reports.Add(ReportLine(span.Program.Name, report));
-                string shapeKey = span.Program.Shape + " " + report.Id;
+                string shapeKey = span.Program.Shape + (span.IsCall ? " call " : " ") + report.Id + (round.Number == 0 ? string.Empty : " later");
                 tally.ReportsByShape[shapeKey] = tally.ReportsByShape.GetValueOrDefault(shapeKey) + 1;
-                Check(original, span.Program, EditFor(report, span), inputRandom, report, tally);
+                bool passed = Check(original, span.Program, EditFor(report, span), inputRandom, report, tally, round);
+                if (passed && span.GuardIndex >= 0 && !string.Equals(report.Id, "UGG1003", StringComparison.Ordinal))
+                {
+                    if (!round.Removed.TryGetValue(span.Program, out HashSet<(int Guard, int Part)>? parts))
+                    {
+                        parts = new HashSet<(int Guard, int Part)>();
+                        round.Removed[span.Program] = parts;
+                    }
+
+                    parts.Add((span.GuardIndex, span.PartIndex));
+                    removedNow++;
+                }
             }
 
             foreach (var group in located.Where(item => item.Span.GuardIndex >= 0 && !string.Equals(item.Report.Id, "UGG1003", StringComparison.Ordinal))
@@ -184,8 +250,10 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 .Where(group => group.Count() > 1))
             {
                 var edit = new ProgramEdit(group.Key.GuardIndex, group.Select(item => item.Span.PartIndex).ToHashSet(), onlyWhen: null);
-                Check(original, group.Key.Program, edit, inputRandom, group.First().Report, tally);
+                Check(original, group.Key.Program, edit, inputRandom, group.First().Report, tally, round);
             }
+
+            return removedNow;
         }
 
         private static void CheckClassTwoBatch(
@@ -214,14 +282,18 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             }
         }
 
-        private static void Check(LoadedProgram original, ProgramSpec program, ProgramEdit edit, SoundnessRandom inputRandom, Diagnostic report, LaneTally tally)
+        private static bool Check(LoadedProgram original, ProgramSpec program, ProgramEdit edit, SoundnessRandom inputRandom, Diagnostic report, LaneTally tally, RoundState round)
         {
             var inputs = ProgramInput.Make(inputRandom, InputsPerProgram, InputLength);
             tally.Executions += inputs.Count;
-            if (Compare(original, program, edit, inputs, report) is { } failure)
+            if (Compare(original, program, edit, inputs, report, round.RemovedOf(program)) is { } failure)
             {
-                tally.Failures.Add(failure);
+                int at = failure.IndexOf("\nProgram ", StringComparison.Ordinal);
+                tally.Failures.Add(at < 0 ? failure : failure.Insert(at, "\nRound: " + round.Number.ToString(CultureInfo.InvariantCulture)));
+                return false;
             }
+
+            return true;
         }
 
         private static ProgramEdit EditFor(Diagnostic report, PartSpan span)
@@ -277,9 +349,9 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             return (subject, arms);
         }
 
-        private static string? Compare(LoadedProgram original, ProgramSpec program, ProgramEdit edit, IReadOnlyList<ProgramInput> inputs, Diagnostic report)
+        private static string? Compare(LoadedProgram original, ProgramSpec program, ProgramEdit edit, IReadOnlyList<ProgramInput> inputs, Diagnostic report, HashSet<(int Guard, int Part)>? removed = null)
         {
-            string variantSource = ProgramRenderer.RenderSingle(program, edit);
+            string variantSource = ProgramRenderer.RenderSingle(program, edit, removed);
             using LoadedProgram variant = LoadedProgram.Load(variantSource);
             foreach (ProgramInput input in inputs)
             {
