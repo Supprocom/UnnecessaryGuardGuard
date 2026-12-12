@@ -164,10 +164,12 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             foreach (Diagnostic report in reports)
             {
                 tally.CheckedByCode[report.Id] = tally.CheckedByCode.GetValueOrDefault(report.Id) + 1;
+                // A report is at a part of a guard exactly, or inside the call of a call guard.
                 PartSpan span = spans.FirstOrDefault(s => s.Start == report.Location.SourceSpan.Start && s.Length == report.Location.SourceSpan.Length)
+                    ?? spans.FirstOrDefault(s => s.IsCall && s.Start <= report.Location.SourceSpan.Start && report.Location.SourceSpan.End <= s.Start + s.Length)
                     ?? throw new InvalidOperationException("A report is not at a generated part: " + report.Id + " at " + report.Location.SourceSpan + "\n" + source);
                 located.Add((report, span));
-                string shapeKey = span.Program.Shape + " " + report.Id;
+                string shapeKey = span.Program.Shape + (span.IsCall ? " call " : " ") + report.Id;
                 tally.ReportsByShape[shapeKey] = tally.ReportsByShape.GetValueOrDefault(shapeKey) + 1;
                 Check(original, span.Program, EditFor(report, span), inputRandom, report, tally);
             }

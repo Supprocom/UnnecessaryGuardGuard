@@ -41,7 +41,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             "class2-same-guard-across-calls", "class2-boundary-only", "class2-boundary-and-outside",
             "small-set", "null-state", "length-count", "fact-removal", "contract-kinds", "constructor-chain-static", "conditional-arms", "float-helpers",
             "null-blind", "patterns-tests", "int-ops", "members", "contracts-more",
-            "null-blind", "patterns-tests", "members", "patterns-tests", "patterns-tests",
+            "null-blind", "patterns-tests", "members", "patterns-tests", "patterns-tests", "patterns-tests",
         };
 
         public ProgramSpec Next(string name, string type, int shape) =>

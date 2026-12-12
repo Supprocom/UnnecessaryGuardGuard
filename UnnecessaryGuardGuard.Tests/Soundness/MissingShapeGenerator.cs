@@ -10,6 +10,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
     {
         private static readonly string[] Actions = { "valid = 0;", "continue;", "throw new InvalidOperationException();" };
 
+        private static readonly string[] NullTargets = { "1", "2", "3", "4", "5", "7" };
+
         private readonly SoundnessRandom _random;
 
         public MissingShapeGenerator(SoundnessRandom random) => _random = random;
@@ -33,6 +35,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 new RawItem("int e6 = (int)typeof(Generated).GetMethod(\"" + len + "\")!.Invoke(null, new object?[] { k[i] > 0 ? \"e\" : null })!;"),
                 new RawItem("string e7 = k[i] > 3 ? \"f\" : null!;"),
                 Guard("e1 is null", "e2 is null", "e3 == null", "e4 is null", "e5 is null", "e7 is null"),
+                new CallGuardItem("ArgumentNullException.ThrowIfNull(e" + _random.Pick(NullTargets) + ")"),
                 Store(type, "(e1 is null ? 0 : e1.Length) + (e2 is null ? 0 : 1) + (e5 is null ? 0 : 2) + e6 + (e7 is null ? 0 : 4)"),
             };
             return Packable(new ProgramSpec(name, type, items) { Shape = "null-blind", Members = members, Helpers = helpers });
@@ -51,6 +54,12 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                     "p is > 7", "p is < 0", "p is >= 0 and <= 7", "p is < 0 or > 7", "p is 2 or 3", "double.IsNegativeInfinity(a[i])", "double.IsNegativeInfinity(m)",
                     "double.IsNormal(a[i])", "double.IsSubnormal(m)", "string.IsNullOrWhiteSpace(sw)", "string.IsNullOrWhiteSpace(\"x\" + k[i])", "!nv.HasValue",
                     "nv.HasValue && nv.Value < 1", "!nn.HasValue", "sp.IsEmpty", "sp2.IsEmpty", "sc.Length != 3", "sc is null"),
+                new RawItem("var cl = new " + name + "_Cl { Closed = k[i] > 5 };"),
+                new CallGuardItem("ArgumentException.ThrowIfNullOrEmpty(sw)"),
+                new CallGuardItem("ArgumentOutOfRangeException.ThrowIfNegative(p)"),
+                new CallGuardItem("ArgumentOutOfRangeException.ThrowIfGreaterThan(p, 7)"),
+                new CallGuardItem("ObjectDisposedException.ThrowIf(cl.Closed, cl)"),
+                new CallGuardItem(name + "_Require(p >= 0)"),
                 Store(type, "p + sc.Length + (nv ?? 0) + sp.Length + sw.Length"),
             };
             return Packable(new ProgramSpec(name, type, items) { Shape = "patterns-tests", Members = members });
@@ -63,9 +72,10 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 new RawItem("int kq = (k[i] & 2047) - 1024;"),
                 new RawItem("int ck = checked(kq * 2); int im = kq * 3; int id = kq / 2; int ir = kq % 3; int ineg = -kq; int ish = kq << 1;"),
                 new RawItem("int ior = kq | 1; int ix = kq ^ 2; int iabs = Math.Abs(kq); int up = +kq; double ng = -a[i];"),
+                new RawItem("double fm = Convert.ToDouble(kq) + BitConverter.Int64BitsToDouble(kq & 1023);"),
                 Guard(
                     "ir > 2", "ir < -2", "iabs < 0", "(ior & 1) == 0", "im % 3 != 0", "ck % 2 != 0", "ineg == kq && kq != 0", "ish < 0 && kq >= 0", "ix == kq", "up != kq",
-                    "id > kq && kq > 0", "ng > 0 && a[i] > 0", "double.IsNaN(ng) && !double.IsNaN(a[i])"),
+                    "id > kq && kq > 0", "ng > 0 && a[i] > 0", "double.IsNaN(ng) && !double.IsNaN(a[i])", "double.IsNaN(fm)", "fm > 1e6"),
                 Store(type, "ck + im + id + ir + ineg + ish + ior + ix + iabs + up"),
             };
             return new ProgramSpec(name, type, items) { Shape = "int-ops" };
@@ -84,12 +94,15 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 + "    private static int " + name + "_calls;\n\n"
                 + "    private static bool " + name + "_Q(int x) { " + name + "_calls++; return x > 0; }\n\n"
                 + "    private static int " + name + "_A(int x) => " + name + "_B(x);\n\n"
-                + "    private static int " + name + "_B(int x) => " + name + "_C(x);\n\n";
+                + "    private static int " + name + "_B(int x) => " + name + "_C(x);\n\n"
+                + "    public sealed class " + name + "_RoBox { public readonly int N; }\n\n"
+                + DeepChain(name);
             var helpers = new List<HelperSpec>
             {
                 new("public int F(int x)", MemberBody("x < 0", "x > 3", "x == 3")) { Open = "public sealed class " + impl + " : " + name + "_IX\n    {", Close = "}" },
                 new("private static int " + name + "_Opt(int x = 3)", MemberBody("x < 0", "x > 3", "x == 3")),
                 new("private static int " + name + "_C(int x)", MemberBody("x < 0", "x > 2", "x == 2")),
+                new("private static int " + name + "_D9(int x)", MemberBody("x < 0", "x > 2", "x == 2")),
             };
             var items = new List<ProgramItem>
             {
@@ -97,11 +110,11 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 new RawItem("int r2 = " + name + "_Opt() + " + name + "_Opt(k[i] & 3);"),
                 new NestedItem("int " + name + "_Lf(int x)", MemberBody("x < 0", "x > 3", "x == 3"), string.Empty),
                 new RawItem("Func<int, int> g = v => " + name + "_Lf(v & 3); int r3 = g(k[i]);"),
-                new RawItem("int r4 = " + name + "_A(2);"),
+                new RawItem("int r4 = " + name + "_A(2) + " + name + "_D1(2);"),
             };
             items.AddRange(MemberLocals(name));
             items.AddRange(MemberGuards(name));
-            items.Add(Store(type, "r1 + r2 + r3 + r4 + fb.N + vb.V() + " + name + "_R(2) + lw + ra[0] + (" + name + "_P() ? 1 : 0)"));
+            items.Add(Store(type, "r1 + r2 + r3 + r4 + fb.N + rb.N + vb.V() + " + name + "_R(2) + lw + ra[0] + (" + name + "_P() ? 1 : 0)"));
             return Packable(new ProgramSpec(name, type, items) { Shape = "members", Members = members, Helpers = helpers });
         }
 
@@ -138,10 +151,23 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             return new ProgramSpec(name, type, items) { Shape = "contracts-more", Members = members, Helpers = helpers };
         }
 
+        // X_D1 .. X_D8 each call the next; X_D9 holds the guard (it is a helper). The chain is one longer than CompilationFacts.MaxDepth (8).
+        private static string DeepChain(string name)
+        {
+            var text = new System.Text.StringBuilder();
+            for (int depth = 1; depth <= 8; depth++)
+            {
+                text.Append("    private static int ").Append(name).Append("_D").Append(depth).Append("(int x) => ").Append(name).Append("_D").Append(depth + 1).Append("(x);\n\n");
+            }
+
+            return text.ToString();
+        }
+
         private static List<ProgramItem> MemberLocals(string name) =>
             new()
             {
                 new RawItem("var fb = new " + name + "_Box();"),
+                new RawItem("var rb = new " + name + "_RoBox();"),
                 new RawItem(name + "_Base vb = k[i] > 0 ? new " + name + "_Sub() : new " + name + "_Base();"),
                 new RawItem("var ok = new " + name + "_Ok();"),
                 new RawItem("int lw = 3; Action setLw = () => lw = k[i]; if (k[i] > 0) setLw();"),
@@ -152,10 +178,11 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             new()
             {
                 Guard("fb.N != 0", "fb.N < 0"),
+                Guard("rb.N != 0", "rb.N < 0"),
                 Guard("vb.V() < 0"),
                 Guard(name + "_R(k[i] & 3) < 0", name + "_R(2) != 2"),
                 Guard("!" + name + "_P()"),
-                Guard(name + "_Q(k[i]) && !" + name + "_Q(k[i])"),
+                Guard(name + "_Q(k[i]) && !" + name + "_Q(k[i])", name + "_Q(1) && !" + name + "_Q(1)"),
                 Guard("ok.IsOk(k[i]) && !ok.IsOk(k[i])"),
                 Guard("lw != 3"),
                 Guard("ra[0] == 0", "ra[0] != k[i]"),

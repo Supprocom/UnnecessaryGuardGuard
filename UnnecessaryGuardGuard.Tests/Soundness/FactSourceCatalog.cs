@@ -173,7 +173,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             Add(rows, "param.local-function-lambda-caller", "parameter: call made inside a lambda or local function", "234", "Facts/CrossMethod/CompilationFacts.Parameters.cs:48-52", p => p.Op("param:lambda-caller"));
             Add(rows, "param.reflection-invoke-null", "NULL CASE 4: a non-null parameter given null through MethodInfo.Invoke", "231, 234", "Facts/Engine/FactContext.cs:121-131; Facts/CrossMethod/CompilationFacts.Parameters.cs:85-105", p => p.Text(@"\.Invoke\(null, new object\?\[\] \{[^}]*\bnull\b"));
             Add(rows, "param.callers-chain-3", "parameter: chain of three callers, the fact passed down", "234-236", "Facts/CrossMethod/CompilationFacts.Parameters.cs:11-39", p => p.Text(@"_C\(int x\)"));
-            Add(rows, "param.callers-chain-depth", "parameter: chain of callers deeper than MaxDepth (8)", "-", "Facts/CrossMethod/CompilationFacts.cs:22", p => p.Text(@"_Deep9"));
+            Add(rows, "param.callers-chain-depth", "parameter: chain of callers deeper than MaxDepth (8)", "-", "Facts/CrossMethod/CompilationFacts.cs:22", p => p.Text(@"_D9\(int x\)"));
         }
 
         private static void AddFields(List<FactSourceRow> rows)

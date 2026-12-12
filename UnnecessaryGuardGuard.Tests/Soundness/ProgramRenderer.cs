@@ -203,6 +203,10 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                         RenderGuard(text, guard, indent, state);
                         state.GuardIndex++;
                         break;
+                    case CallGuardItem callGuard:
+                        RenderCallGuard(text, callGuard, indent, state);
+                        state.GuardIndex++;
+                        break;
                     default:
                         break;
                 }
@@ -239,6 +243,19 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             }
 
             text.Append(indent).Append("    _ => throw new ArgumentException(\"op\"),\n").Append(indent).Append("};\n");
+        }
+
+        private static void RenderCallGuard(StringBuilder text, CallGuardItem guard, string indent, RenderState state)
+        {
+            text.Append(indent);
+            if (state.Edit is { } edit && edit.GuardIndex == state.GuardIndex && edit.RemovedParts.Contains(0))
+            {
+                text.Append(";\n");
+                return;
+            }
+
+            state.Spans?.Add(new PartSpan(state.Program, state.GuardIndex, 0, text.Length, guard.CallText.Length, isCall: true));
+            text.Append(guard.CallText).Append(";\n");
         }
 
         private static void RenderGuard(StringBuilder text, GuardItem guard, string indent, RenderState state)
