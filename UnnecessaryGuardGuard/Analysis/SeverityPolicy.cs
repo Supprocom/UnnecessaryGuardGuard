@@ -39,7 +39,7 @@ namespace UnnecessaryGuardGuard.Analysis
             }
 
             DiagnosticSeverity? requested = Requested(descriptor, tree);
-            DiagnosticSeverity severity = requested ?? descriptor.DefaultSeverity;
+            DiagnosticSeverity severity = requested.GetValueOrDefault(descriptor.DefaultSeverity);
             if (DiagnosticIds.IsLimits(id))
             {
                 // A limits finding is never below a warning; with no request, WarningsNotAsErrors naming it keeps it a warning.
