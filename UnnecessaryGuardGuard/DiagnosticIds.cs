@@ -47,6 +47,10 @@ namespace UnnecessaryGuardGuard
         public static bool IsAlwaysError(string id) =>
             id.Length == 7 && id.StartsWith("UGG", System.StringComparison.Ordinal) && (id[3] == '1' || id[3] == '2');
 
+        /// <summary>True for UGG7001-UGG7005, the limits (Class 7): at least a warning whatever a project asks (spec 5a).</summary>
+        public static bool IsLimits(string id) =>
+            id.Length == 7 && id.StartsWith("UGG7", System.StringComparison.Ordinal);
+
         /// <summary>True for UGG3101-UGG3106, the narrowing guards.</summary>
         public static bool IsGuardNarrowing(string id) =>
             id.Length == 7 && id.StartsWith("UGG31", System.StringComparison.Ordinal) && id[5] == '0' && id[6] >= '1' && id[6] <= '6';
