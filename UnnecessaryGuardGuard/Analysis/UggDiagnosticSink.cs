@@ -35,7 +35,8 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>Overrides applied so far, by overridden ID.</summary>
         public ConcurrentDictionary<string, int> OverrideCounts => _overrideCounts;
 
-        public void Report(Diagnostic diagnostic, Action<Diagnostic> report)
+        /// <summary>Reports a finding unless an override covers it. Returns true when an override covered it (it is counted, not reported).</summary>
+        public bool Report(Diagnostic diagnostic, Action<Diagnostic> report)
         {
             if (IsOverridable(diagnostic.Id) && diagnostic.Location.IsInSource && _overrides.TryCover(diagnostic))
             {
@@ -45,16 +46,17 @@ namespace UnnecessaryGuardGuard.Analysis
                     _overridden.Enqueue(diagnostic);
                 }
 
-                return;
+                return true;
             }
 
             if (DiagnosticIds.IsNarrowing(diagnostic.Id))
             {
                 _deferred.Enqueue(diagnostic);
-                return;
+                return false;
             }
 
             report(WithChosenSeverity(diagnostic));
+            return false;
         }
 
         /// <summary>Reports a kept-back narrowing (see <see cref="Deferred"/>) at the severity the project chose, and returns what it reported.</summary>
