@@ -46,14 +46,15 @@ namespace UnnecessaryGuardGuard.Cli
             bool inject,
             IReadOnlySet<string> reachedCompilations,
             IReadOnlySet<string> reachedProjects,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            TextWriter? error = null)
         {
             if (!MSBuildLocator.IsRegistered)
             {
                 MSBuildLocator.RegisterDefaults();
             }
 
-            return await AnalyzeRegisteredAsync(path, inject, reachedCompilations, reachedProjects, cancellationToken).ConfigureAwait(false);
+            return await AnalyzeRegisteredAsync(path, inject, reachedCompilations, reachedProjects, error, cancellationToken).ConfigureAwait(false);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -62,6 +63,7 @@ namespace UnnecessaryGuardGuard.Cli
             bool inject,
             IReadOnlySet<string> reachedCompilations,
             IReadOnlySet<string> reachedProjects,
+            TextWriter? error,
             CancellationToken cancellationToken)
         {
             var targetFile = ResolveTargetFile(path);
@@ -74,6 +76,7 @@ namespace UnnecessaryGuardGuard.Cli
                 var solution = isProject
                     ? (await workspace.OpenProjectAsync(targetFile, progress: null, cancellationToken).ConfigureAwait(false)).Solution
                     : await workspace.OpenSolutionAsync(targetFile, progress: null, cancellationToken).ConfigureAwait(false);
+                await WorkspaceLoadCheck.EnsureLoadedAsync(workspace.Diagnostics, error).ConfigureAwait(false);
                 return await AnalyzeSolutionAsync(solution, targetFile, isProject, inject, properties, reachedCompilations, reachedProjects, cancellationToken).ConfigureAwait(false);
             }
             finally

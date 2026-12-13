@@ -80,7 +80,22 @@ namespace UnnecessaryGuardGuard.Cli
             var exitCode = await RunBuildAsync(full, targetsFile, logFile, cancellationToken).ConfigureAwait(false);
             var sarifFiles = Directory.GetFiles(work, "*.sarif");
             var buildFindings = await ReadSarifFindingsAsync(sarifFiles, cancellationToken).ConfigureAwait(false);
-            var (workspaceResult, workspaceProblem) = await TryAnalyzeWorkspaceAsync(full, inject, sarifFiles, cancellationToken).ConfigureAwait(false);
+            WorkspaceAnalysisResult? workspaceResult;
+            string? workspaceProblem;
+            try
+            {
+                (workspaceResult, workspaceProblem) = await TryAnalyzeWorkspaceAsync(full, inject, sarifFiles, error, cancellationToken).ConfigureAwait(false);
+            }
+            catch (WorkspaceLoadException problem)
+            {
+                foreach (var failure in problem.Failures)
+                {
+                    await error.WriteLineAsync(failure).ConfigureAwait(false);
+                }
+
+                return CommandLine.UsageError;
+            }
+
 
             if (sarifFiles.Length == 0 && (workspaceResult is null || workspaceResult.AnalyzedProjects.Count == 0))
             {
@@ -120,13 +135,14 @@ namespace UnnecessaryGuardGuard.Cli
             string fullPath,
             bool inject,
             string[] sarifFiles,
+            TextWriter error,
             CancellationToken cancellationToken)
         {
             var reachedCompilations = new HashSet<string>(sarifFiles.Select(SarifReader.CompilationKeyOf), StringComparer.Ordinal);
             var reachedProjects = new HashSet<string>(sarifFiles.Select(SarifReader.ProjectOf), StringComparer.Ordinal);
             try
             {
-                var result = await WorkspaceReport.AnalyzeAsync(fullPath, inject, reachedCompilations, reachedProjects, cancellationToken).ConfigureAwait(false);
+                var result = await WorkspaceReport.AnalyzeAsync(fullPath, inject, reachedCompilations, reachedProjects, cancellationToken, error).ConfigureAwait(false);
                 return (result, null);
             }
             catch (InvalidOperationException problem)
