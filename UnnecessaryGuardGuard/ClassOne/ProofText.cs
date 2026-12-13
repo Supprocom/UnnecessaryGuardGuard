@@ -73,7 +73,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             foreach (FirePart part in parts)
             {
                 var named = new List<TrackedValue>();
-                foreach (IOperation operand in OperandProof.OperandsOf(part.Source).Where(operand => !operand.ConstantValue.HasValue))
+                IEnumerable<IOperation>? deciding = OperandProof.Deciding(facts, state, part.Source, truth: true);
+                foreach (IOperation operand in (deciding ?? OperandProof.OperandsOf(part.Source)).Where(operand => !operand.ConstantValue.HasValue))
                 {
                     string brief = Brief(operand.Type, OperandProof.FactOf(facts, state, operand));
                     string clause = Normalize(operand.Syntax) + " " + brief;
@@ -92,7 +93,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     }
                 }
 
-                bool decidedByOperands = OperandProof.Excludes(facts, state, part.Source, truth: true);
+                bool decidedByOperands = deciding is not null;
                 foreach (TrackedValue key in facts.Context.ReadsOf(part.Source).Where(key => !decidedByOperands && key.Kind != TrackedKind.Capture && seen.Add(key)))
                 {
                     string brief = Brief(key.Type, state.Get(key));

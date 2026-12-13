@@ -67,9 +67,44 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IIsPatternOperation test:
                     return ExcludesPattern(facts, state, Strip(test.Value), test.Pattern, truth);
                 default:
-                    return false;
+                    return operation.Type?.SpecialType == SpecialType.System_Boolean
+                        && facts.Evaluate(state, operation).Range is { IsPoint: true, Lo: { } settled }
+                        && settled == (truth ? 0 : 1);
             }
         }
+
+        /// <summary>
+        /// The operands whose facts make <paramref name="condition"/> impossible to have the truth <paramref name="truth"/>: for
+        /// <c>a &amp;&amp; b</c> the operands of the side that is impossible, not of both. Null when the operands' facts do not decide it.
+        /// </summary>
+        public static IEnumerable<IOperation>? Deciding(MethodFacts facts, FactState state, IOperation condition, bool truth)
+        {
+            if (!Excludes(facts, state, condition, truth))
+            {
+                return null;
+            }
+
+            IOperation operation = Strip(condition);
+            switch (operation)
+            {
+                case IBinaryOperation logical when IsAnd(logical):
+                    return truth
+                        ? Deciding(facts, state, Excludes(facts, state, logical.LeftOperand, true) ? logical.LeftOperand : logical.RightOperand, true)
+                        : Both(facts, state, logical, false);
+                case IBinaryOperation logical when IsOr(logical):
+                    return truth
+                        ? Both(facts, state, logical, true)
+                        : Deciding(facts, state, Excludes(facts, state, logical.LeftOperand, false) ? logical.LeftOperand : logical.RightOperand, false);
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } negation:
+                    return Deciding(facts, state, negation.Operand, !truth);
+                default:
+                    return OperandsOf(operation);
+            }
+        }
+
+        private static IEnumerable<IOperation> Both(MethodFacts facts, FactState state, IBinaryOperation logical, bool truth) =>
+            (Deciding(facts, state, logical.LeftOperand, truth) ?? OperandsOf(logical.LeftOperand))
+                .Concat(Deciding(facts, state, logical.RightOperand, truth) ?? OperandsOf(logical.RightOperand));
 
         private static bool ExcludesComparison(MethodFacts facts, FactState state, IBinaryOperation comparison, bool truth)
         {
