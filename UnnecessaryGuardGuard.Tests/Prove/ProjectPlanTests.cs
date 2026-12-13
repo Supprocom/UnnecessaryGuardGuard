@@ -9,6 +9,7 @@ namespace UnnecessaryGuardGuard.Tests.Prove
     {
         private static readonly string[] Expected = { "Ns.A.One", "Ns.B.Two" };
 
+        private static readonly string[] OnlyOne = { "Ns.A.One" };
         private static readonly string[] Named = { "Ns.A.One", "Ns.B.Two" };
 
         private static Dictionary<int, ISet<string>> Hits(string trace) => ProjectPlan.ParseTrace(trace);
@@ -62,9 +63,60 @@ namespace UnnecessaryGuardGuard.Tests.Prove
             Assert.True(plan.Tests.IsEmpty);
         }
 
+        [Theory]
+        [InlineData("x\tA\n", 1, "x\tA")]
+        [InlineData("1\tNs.A.One\nno tab\n", 2, "no tab")]
+        [InlineData("1\tNs.A.One\n\n1\n", 3, "1")]
+        [InlineData("1\tNs.A.One\n1 Ns.B.Two\n", 2, "1 Ns.B.Two")]
+        [InlineData("1\tNs.A.One\textra\tfield\n", 1, "1\tNs.A.One\textra\tfield")]
+        public void AMalformedTraceLineIsAnErrorNamingTheFileAndTheLine(string trace, int line, string text)
+        {
+            var problem = Assert.Throws<System.IO.InvalidDataException>(() => ProjectPlan.ParseTrace(trace, "/t/trace.txt"));
+
+            Assert.Equal("trace file /t/trace.txt line " + line + ": expected 'N<TAB>test', got '" + text + "'", problem.Message);
+        }
+
         [Fact]
-        public void MalformedTraceLinesAreIgnored() =>
-            Assert.Empty(Hits("x\tA\nno tab\n\n1\n"));
+        public async System.Threading.Tasks.Task ACorruptTraceFileIsAFailureOfTheRunAndNoHitsAsync()
+        {
+            var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ugg-trace-" + System.Guid.NewGuid().ToString("N") + ".txt");
+            await System.IO.File.WriteAllTextAsync(path, "1\tNs.A.One\n1 Ns.B.Two\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
+            try
+            {
+                var failures = new List<string>();
+
+                var hits = await DeletionRunner.ReadTraceAsync(path, failures, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+                Assert.Null(hits);
+                Assert.Equal("trace file " + path + " line 2: expected 'N<TAB>test', got '1 Ns.B.Two'", Assert.Single(failures));
+                Assert.Equal(1, ProveCommand.ExitCode(failures.Count, DeletionResult.None));
+            }
+            finally
+            {
+                System.IO.File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task AGoodTraceFileGivesItsHitsAsync()
+        {
+            var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ugg-trace-" + System.Guid.NewGuid().ToString("N") + ".txt");
+            await System.IO.File.WriteAllTextAsync(path, "1\tNs.A.One\n1\tNs.B.Two\n2\tNs.A.One\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
+            try
+            {
+                var failures = new List<string>();
+
+                var hits = await DeletionRunner.ReadTraceAsync(path, failures, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+                Assert.Empty(failures);
+                Assert.Equal(Named, hits?[1].OrderBy(t => t, System.StringComparer.Ordinal).ToArray());
+                Assert.Equal(OnlyOne, hits?[2].ToArray());
+            }
+            finally
+            {
+                System.IO.File.Delete(path);
+            }
+        }
 
         [Fact]
         public void TheTestFilterNamesTheTestsWithoutTheClassFilter()

@@ -65,11 +65,31 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 }
 
                 _baselineRows[project.Name] = rows;
-                _hits[project.Name] = ProjectPlan.ParseTrace(File.Exists(traceFile) ? await File.ReadAllTextAsync(traceFile, cancellationToken).ConfigureAwait(false) : string.Empty);
+                if (await ReadTraceAsync(traceFile, failures, cancellationToken).ConfigureAwait(false) is not { } hits)
+                {
+                    continue;
+                }
+
+                _hits[project.Name] = hits;
                 _baselines[project.Name] = new DeletionBaseline(
                     rows.Length,
                     rows.Where(r => string.Equals(r.Outcome, "Failed", StringComparison.OrdinalIgnoreCase)).Select(r => (r.ClassName, r.MethodName)).ToImmutableHashSet(),
                     watch.Elapsed);
+            }
+        }
+
+        /// <summary>The hits of a trace file; null, with the problem added to <paramref name="failures"/>, when a line is not <c>N TAB test</c> (the run then exits 1).</summary>
+        internal static async Task<Dictionary<int, ISet<string>>?> ReadTraceAsync(string traceFile, List<string> failures, CancellationToken cancellationToken)
+        {
+            var text = File.Exists(traceFile) ? await File.ReadAllTextAsync(traceFile, cancellationToken).ConfigureAwait(false) : string.Empty;
+            try
+            {
+                return ProjectPlan.ParseTrace(text, traceFile);
+            }
+            catch (InvalidDataException problem)
+            {
+                failures.Add(problem.Message);
+                return null;
             }
         }
 

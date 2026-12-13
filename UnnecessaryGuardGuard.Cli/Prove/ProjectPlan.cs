@@ -42,22 +42,30 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 : new ProjectPlan(true, tests.OrderBy(t => t, StringComparer.Ordinal).ToImmutableArray(), false);
         }
 
-        // The number of a trace line, or null when the text is no switch number.
-        private static int? Number(string text) =>
-            int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : null;
-
-        /// <summary>Reads a trace file: one <c>N TAB test</c> line per hit.</summary>
-        public static Dictionary<int, ISet<string>> ParseTrace(string text)
+        /// <summary>
+        /// Reads a trace file: one <c>N TAB test</c> line per hit. A line that is not in that shape is an error naming the file and the
+        /// line: a dropped line would lose a hit, and a branch with a lost hit can look as if no test reaches it.
+        /// </summary>
+        public static Dictionary<int, ISet<string>> ParseTrace(string text, string path = "the trace file")
         {
             var hits = new Dictionary<int, ISet<string>>();
-            foreach (var (number, test) in text.Split('\n').Select(l => l.TrimEnd('\r').Split('\t')).Where(fields => fields is [_, _]).Select(fields => (Number: Number(fields[0]), Test: fields[1])).Where(hit => hit.Number is not null).Select(hit => (hit.Number.GetValueOrDefault(), hit.Test)))
+            foreach (var (number, line) in text.Split('\n').Select((l, i) => (Number: i + 1, Line: l.TrimEnd('\r'))).Where(l => l.Line.Length > 0))
             {
-                if (!hits.TryGetValue(number, out var tests))
+                var fields = line.Split('\t');
+
+                // UGG override: UGG7001
+                // Why: the field count of the trace line the recorder writes (N TAB test: UggSwitchSource.cs:90); a line of another shape is an error, not a bound
+                if (fields.Length != 2 || !int.TryParse(fields[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var hit))
                 {
-                    hits[number] = tests = new HashSet<string>(StringComparer.Ordinal);
+                    throw new System.IO.InvalidDataException($"trace file {path} line {number}: expected 'N<TAB>test', got '{line}'");
                 }
 
-                tests.Add(test);
+                if (!hits.TryGetValue(hit, out var tests))
+                {
+                    hits[hit] = tests = new HashSet<string>(StringComparer.Ordinal);
+                }
+
+                tests.Add(fields[1]);
             }
 
             return hits;
