@@ -44,7 +44,16 @@ namespace UnnecessaryGuardGuard.ClassOne
         public static ValueFact FactOf(MethodFacts facts, FactState state, IOperation operand) =>
             facts.Context.TryGetTarget(operand, FactFamily.Integer) is { IsLength: true } target
                 ? FactTypes.TopOfExpression(operand.Type).WithRange(state.Get(target.Key).Length)
-                : facts.Evaluate(state, operand);
+                : KeyOf(facts, state, operand) is { } key ? state.Get(key) : facts.Evaluate(state, operand);
+
+        /// <summary>
+        /// The tracked value an operand is: the value a flow capture is a copy of, while the state still holds that copy, or the
+        /// operand's own key. Null when the engine does not track the operand.
+        /// </summary>
+        public static TrackedValue? KeyOf(MethodFacts facts, FactState state, IOperation operand) =>
+            facts.Context.TryGetKey(operand) is { } key
+                ? key.Kind == TrackedKind.Capture ? state.AliasOf(key.Capture) ?? key : key
+                : null;
 
         /// <summary>True when the facts of the operands alone make <paramref name="condition"/> impossible to have the truth <paramref name="truth"/>.</summary>
         public static bool Excludes(MethodFacts facts, FactState state, IOperation condition, bool truth)

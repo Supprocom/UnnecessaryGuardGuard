@@ -83,7 +83,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                         clauses.Add(clause);
                     }
 
-                    if (facts.Context.TryGetKey(operand) is { } key)
+                    if (OperandProof.KeyOf(facts, state, operand) is { } key)
                     {
                         seen.Add(key);
                         if (brief.Length > 0)
