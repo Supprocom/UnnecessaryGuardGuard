@@ -223,7 +223,12 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 fallbacks,
                 lines.ToImmutable(),
                 unknown,
-                unknownBranches.Select(c => c.Site.Unknown()).ToImmutableArray());
+                unknownBranches.Select(c => c.Site.Unknown()).ToImmutableArray(),
+                state.Caches.Values
+                    .Where(cache => cache.Malformed.Count > 0)
+                    .OrderBy(cache => cache.SourcePath, StringComparer.Ordinal)
+                    .Select(cache => string.Create(CultureInfo.InvariantCulture, $"deletion cache {cache.SourcePath}: {cache.Malformed.Count} malformed line(s), first at line {cache.Malformed[0]}; those sites are tested again"))
+                    .ToImmutableArray());
         }
 
         /// <summary>The traced branches, numbered from 1. The one place that picks them is <see cref="TracedSites"/>.</summary>

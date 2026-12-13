@@ -13,7 +13,8 @@ namespace UnnecessaryGuardGuard.Cli.Prove
     /// <param name="Breakdown">Lines for the progress output: undefended, unknown and fallbacks by kind and project.</param>
     /// <param name="Unknown">Branches whose runs timed out and no test went red: neither defended nor undefended.</param>
     /// <param name="UnknownBranches">One <c>Unknown</c> line per such branch.</param>
-    internal sealed record DeletionResult(int Tested, int Defended, int CacheHits, int Timeouts, ImmutableArray<string> Undefended, int Fallbacks = 0, ImmutableArray<string> Breakdown = default, int Unknown = 0, ImmutableArray<string> UnknownBranches = default)
+    /// <param name="CacheNotes">One line per deletion cache that had malformed lines: how many, where the first is, and that those sites are tested again.</param>
+    internal sealed record DeletionResult(int Tested, int Defended, int CacheHits, int Timeouts, ImmutableArray<string> Undefended, int Fallbacks = 0, ImmutableArray<string> Breakdown = default, int Unknown = 0, ImmutableArray<string> UnknownBranches = default, ImmutableArray<string> CacheNotes = default)
     {
         public static DeletionResult None { get; } = new(0, 0, 0, 0, ImmutableArray<string>.Empty);
 

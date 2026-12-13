@@ -26,8 +26,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             CancellationToken cancellationToken = default)
         {
             var solution = Path.GetFullPath(solutionPath);
-            var limitProblems = new List<string>();
-            var (limits, limitsLine) = ProveLimits.Resolve(Path.GetFullPath(Path.Combine(solution, "..")), options.Settings, limitProblems);
+            var (limits, limitsLine, limitProblems) = ResolveLimits(solution, options);
             if (limitProblems.Count > 0)
             {
                 foreach (var problem in limitProblems)
@@ -50,9 +49,9 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             }
 
             var deletion = await DeletionTest.RunAsync(projects, solution, options, runner ?? new ProcessDotnetRunner(), failures, progress, cancellationToken).ConfigureAwait(false);
-            foreach (var failure in failures)
+            foreach (var line in failures.Concat(deletion.Undefended).Concat(Lines(deletion.UnknownBranches)).Concat(Lines(deletion.CacheNotes)).Append(limitsLine))
             {
-                await output.WriteLineAsync(failure).ConfigureAwait(false);
+                await output.WriteLineAsync(line).ConfigureAwait(false);
             }
 
             if (progress is not null && !deletion.Breakdown.IsDefault)
@@ -62,18 +61,6 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                     await progress.WriteLineAsync(line).ConfigureAwait(false);
                 }
             }
-
-            foreach (var line in deletion.Undefended)
-            {
-                await output.WriteLineAsync(line).ConfigureAwait(false);
-            }
-
-            foreach (var line in deletion.UnknownBranches.IsDefault ? System.Collections.Immutable.ImmutableArray<string>.Empty : deletion.UnknownBranches)
-            {
-                await output.WriteLineAsync(line).ConfigureAwait(false);
-            }
-
-            await output.WriteLineAsync(limitsLine).ConfigureAwait(false);
 
             await output.WriteLineAsync(string.Create(
                 CultureInfo.InvariantCulture,
@@ -92,6 +79,16 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         // match timeout is a required backstop against catastrophic backtracking, not a limit on the domain.
         public static bool MatchesGlob(string name, string glob) =>
             Regex.IsMatch(name, "^" + Regex.Escape(glob).Replace("\\*", ".*", StringComparison.Ordinal) + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
+        private static System.Collections.Generic.IEnumerable<string> Lines(System.Collections.Immutable.ImmutableArray<string> lines) =>
+            lines.IsDefault ? System.Linq.Enumerable.Empty<string>() : lines;
+
+        private static (ProveLimits Limits, string Line, List<string> Problems) ResolveLimits(string solution, ProveOptions options)
+        {
+            var problems = new List<string>();
+            var (limits, line) = ProveLimits.Resolve(Path.GetFullPath(Path.Combine(solution, "..")), options.Settings, problems);
+            return (limits, line, problems);
+        }
 
         /// <summary>0 when nothing failed and every branch is defended; 1 for a problem, an undefended branch or an unknown one (its runs timed out).</summary>
         internal static int ExitCode(int failures, DeletionResult deletion) =>
