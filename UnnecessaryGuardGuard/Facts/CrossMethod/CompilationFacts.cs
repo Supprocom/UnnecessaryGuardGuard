@@ -58,7 +58,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return _helpers.GetOrAdd(method.OriginalDefinition, DetectThrowHelper);
         }
 
-        private CallIndex Index => _index ??= CallIndex.Build(_compilation, _bodies);
+        private CallIndex Index => _index ??= CallIndex.Build(_compilation, _bodies, _isPackable);
 
         private ValueFact Compute(Request request, ISymbol symbol) =>
             symbol switch

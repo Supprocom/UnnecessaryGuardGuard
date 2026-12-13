@@ -1,0 +1,173 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace UnnecessaryGuardGuard.Facts.CrossMethod
+{
+    /// <summary>
+    /// The routes in the analysed code that can break a fact about a member (spec: the route rule). A caller or write fact about a
+    /// member stops proving a guard unnecessary only where one of these can reach the member. A route whose target is known is
+    /// resolved: it is one more caller or writer of the member. A route whose target is not known is unresolved: it counts as every
+    /// member it could reach.
+    /// </summary>
+    internal sealed partial class BreakRoutes
+    {
+        private static readonly IReadOnlyList<RouteEdge> NoEdges = Array.Empty<RouteEdge>();
+        private static readonly IReadOnlyList<RouteSite> NoSites = Array.Empty<RouteSite>();
+
+        private readonly Dictionary<ISymbol, List<RouteEdge>> _resolved = new(SymbolEqualityComparer.Default);
+        private readonly List<UnresolvedRoute> _unresolved = new();
+        private readonly Dictionary<IFieldSymbol, List<RouteSite>> _sharedByCode = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<IFieldSymbol, List<RouteSite>> _sharedByLibrary = new(SymbolEqualityComparer.Default);
+        private readonly List<RouteSite> _sharesAll = new();
+        private readonly HashSet<IFieldSymbol> _writtenOutsideConstructors = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<ISymbol, IReadOnlyList<RouteSite>> _unresolvedCache = new(SymbolEqualityComparer.Default);
+
+        private BreakRoutes()
+        {
+        }
+
+        /// <summary>No route at all.</summary>
+        public static BreakRoutes Empty { get; } = new BreakRoutes();
+
+        /// <summary>The types a deserializer, creation without a constructor or a declaration can fill with any value, and where.</summary>
+        public Dictionary<INamedTypeSymbol, List<RouteSite>> Uninvited { get; } = new(SymbolEqualityComparer.Default);
+
+        /// <summary>True when some route has a target that cannot be resolved (a reflection call, a deserializer, an unsafe write or a start the code does not name).</summary>
+        public bool HasUnresolved => _unresolved.Count > 0 || _sharesAll.Count > 0;
+
+        /// <summary>The resolved routes that reach the member: its parameter, field or property.</summary>
+        public IReadOnlyList<RouteEdge> EdgesOf(ISymbol member) =>
+            _resolved.TryGetValue(KeyOf(member), out List<RouteEdge>? edges) ? edges : NoEdges;
+
+        /// <summary>The unresolved routes that may reach the member, in file and line order.</summary>
+        public IReadOnlyList<RouteSite> UnresolvedSitesOf(ISymbol member)
+        {
+            ISymbol key = KeyOf(member);
+            if (_unresolved.Count == 0)
+            {
+                return NoSites;
+            }
+
+            lock (_unresolvedCache)
+            {
+                if (!_unresolvedCache.TryGetValue(key, out IReadOnlyList<RouteSite>? sites))
+                {
+                    var found = _unresolved.Where(route => route.Reaches(key)).Select(route => route.Site).Distinct().ToList();
+                    found.Sort(RouteSite.Compare);
+                    sites = found;
+                    _unresolvedCache[key] = sites;
+                }
+
+                return sites;
+            }
+        }
+
+        /// <summary>True when some route, resolved or (unless <paramref name="mode"/> assumes them a miss) unresolved, reaches the member.</summary>
+        public bool IsReached(ISymbol member, RouteMode mode) =>
+            EdgesOf(member).Count > 0 || (mode != RouteMode.AssumeUnresolvedMiss && UnresolvedSitesOf(member).Count > 0);
+
+        /// <summary>True when the field may be accessed by several threads while one of them writes it, by a route whose target is known.</summary>
+        public bool IsSharedResolved(IFieldSymbol field, RouteMode mode)
+        {
+            IFieldSymbol key = field.OriginalDefinition;
+            return _sharedByCode.ContainsKey(key) || (mode != RouteMode.AssumeEntriesClosed && _sharedByLibrary.ContainsKey(key));
+        }
+
+        /// <summary>The unresolved starts that make the field shared (a start whose delegate is not known), in file and line order.</summary>
+        public IReadOnlyList<RouteSite> SharedUnresolvedSitesOf(IFieldSymbol field)
+        {
+            if (_sharesAll.Count == 0 || field.IsReadOnly || field.IsConst || !_writtenOutsideConstructors.Contains(field.OriginalDefinition))
+            {
+                return NoSites;
+            }
+
+            return _sharesAll;
+        }
+
+        /// <summary>The sites of the resolved routes that share the field, in file and line order.</summary>
+        public IReadOnlyList<RouteSite> SharedSitesOf(IFieldSymbol field)
+        {
+            IFieldSymbol key = field.OriginalDefinition;
+            var sites = new List<RouteSite>();
+            if (_sharedByCode.TryGetValue(key, out List<RouteSite>? byCode))
+            {
+                sites.AddRange(byCode);
+            }
+
+            if (_sharedByLibrary.TryGetValue(key, out List<RouteSite>? byLibrary))
+            {
+                sites.AddRange(byLibrary);
+            }
+
+            sites.Sort(RouteSite.Compare);
+            return sites;
+        }
+
+        /// <summary>The key a member is filed under: the original definition; an auto-property's backing field is its property.</summary>
+        internal static ISymbol KeyOf(ISymbol member) =>
+            member switch
+            {
+                IFieldSymbol { AssociatedSymbol: IPropertySymbol property } => property.OriginalDefinition,
+                _ => member.OriginalDefinition,
+            };
+
+        private void AddEdge(ISymbol member, RouteSite site, RouteValue? value)
+        {
+            ISymbol key = KeyOf(member);
+            if (!_resolved.TryGetValue(key, out List<RouteEdge>? edges))
+            {
+                edges = new List<RouteEdge>();
+                _resolved.Add(key, edges);
+            }
+
+            edges.Add(new RouteEdge(site, value));
+        }
+
+        private void AddUnresolved(RouteSite site, ISet<INamedTypeSymbol>? scope, ReachMask mask) =>
+            _unresolved.Add(new UnresolvedRoute(site, scope, mask));
+
+        private sealed class UnresolvedRoute
+        {
+            private readonly ISet<INamedTypeSymbol>? _scope;
+            private readonly ReachMask _mask;
+
+            public UnresolvedRoute(RouteSite site, ISet<INamedTypeSymbol>? scope, ReachMask mask)
+            {
+                Site = site;
+                _scope = scope;
+                _mask = mask;
+            }
+
+            public RouteSite Site { get; }
+
+            public bool Reaches(ISymbol key)
+            {
+                INamedTypeSymbol? owner = key switch
+                {
+                    IParameterSymbol { ContainingSymbol: IMethodSymbol method } => method.ContainingType,
+                    _ => key.ContainingType,
+                };
+                if (_scope is not null && (owner is null || !_scope.Contains(owner.OriginalDefinition)))
+                {
+                    return false;
+                }
+
+                switch (key)
+                {
+                    case IParameterSymbol { ContainingSymbol: IMethodSymbol method }:
+                        return (_mask & ReachMask.Parameters) != ReachMask.None || ((_mask & ReachMask.ConstructorParameters) != ReachMask.None && method.MethodKind == MethodKind.Constructor);
+                    case IFieldSymbol or IPropertySymbol:
+                        return (_mask & ReachMask.Members) != ReachMask.None || ((_mask & ReachMask.InstanceMembers) != ReachMask.None && !key.IsStatic);
+                    default:
+                        return false;
+                }
+            }
+        }
+    }
+}
