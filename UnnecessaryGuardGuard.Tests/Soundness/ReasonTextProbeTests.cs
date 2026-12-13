@@ -12,6 +12,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts;
 using UnnecessaryGuardGuard.ClassOne;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Facts.Engine;
@@ -193,6 +194,23 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             return clauses.Count == 0 ? "the facts at this point leave it no way to be true" : string.Join("; ", clauses.Take(4));
         }
 
+        /// <summary>True when the facts the reason names decide the part: its operands', or the tracked values it names, alone.</summary>
+        private static bool DecidesByItself(ProofReason reason)
+        {
+            if (reason.DecidedByOperands)
+            {
+                return true;
+            }
+
+            FactState only = reason.NamedKeys.Aggregate(FactState.Entry(reason.Facts.Context), (state, key) => state.With(key, reason.State.Get(key)));
+            return reason.NamedKeys.Count > 0 && reason.Part.Assume(new ProofContext(reason.Facts), only, truth: true).IsBottom;
+        }
+
+        private static string Explain(ProofReason reason, string text) =>
+            reason.Part.Text + ": " + text + "   [" + reason.Part.Source.Kind + " "
+            + string.Join(", ", reason.Part.Operands.Select(operand => operand.Syntax + ":" + operand.Type + ":" + ProofText.Brief(operand.Type, OperandProof.FactOf(reason.Facts, reason.State, operand))))
+            + "; decided by operands=" + (reason.Part.Deciding(reason.Facts, reason.State) is not null).ToString() + "]";
+
         /// <summary>
         /// Over the default seed's 6000 programs: every reason a never-true message gives must be decided by the facts it names.
         /// A reason built from the operands is checked with the operand facts; one that names tracked values is checked on a
@@ -214,7 +232,6 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             foreach (ProofReason reason in reasons)
             {
                 total++;
-                var context = new ProofContext(reason.Facts);
                 string before = DescribeBefore(reason.State, reason.Facts.Context, reason.Part);
                 string after = ProofText.Describe(reason.State, reason.Facts, new[] { reason.Part });
                 if (!string.Equals(before, after, StringComparison.Ordinal))
@@ -226,18 +243,9 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                     }
                 }
 
-                bool decides = reason.DecidedByOperands;
-                if (!decides)
+                if (!DecidesByItself(reason))
                 {
-                    FactState only = reason.NamedKeys.Aggregate(FactState.Entry(reason.Facts.Context), (state, key) => state.With(key, reason.State.Get(key)));
-                    decides = reason.NamedKeys.Count > 0 && reason.Part.Assume(context, only, truth: true).IsBottom;
-                }
-
-                if (!decides)
-                {
-                    undecided.Add(reason.Part.Text + ": " + after + "   [" + reason.Part.Source.Kind + " "
-                        + string.Join(", ", reason.Part.Operands.Select(operand => operand.Syntax + ":" + operand.Type + ":" + ProofText.Brief(operand.Type, OperandProof.FactOf(reason.Facts, reason.State, operand))))
-                        + "; decided by operands=" + (reason.Part.Deciding(reason.Facts, reason.State) is not null).ToString() + "]");
+                    undecided.Add(Explain(reason, after));
                     string category = reason.Part.Source.Kind + "/" + (reason.NamedKeys.Count > 0 ? "named keys" : "no key");
                     categories[category] = categories.GetValueOrDefault(category) + 1;
                 }
