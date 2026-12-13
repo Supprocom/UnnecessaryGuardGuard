@@ -25,11 +25,12 @@ namespace UnnecessaryGuardGuard.Guards
             || ReadsOf(compilation, symbol).Any(read => !(read.SyntaxTree == writingStatement.SyntaxTree && writingStatement.Span.Contains(read.Span)));
 
         // An out or ref parameter reaches the caller; a field or property does when it and every type around it is public or protected.
-        private static bool IsVisibleOutside(ISymbol symbol) =>
+        internal static bool IsVisibleOutside(ISymbol symbol) =>
             symbol is IParameterSymbol { RefKind: RefKind.Out or RefKind.Ref }
             || (symbol is IFieldSymbol or IPropertySymbol && IsExposed(symbol));
 
-        private static bool IsExposed(ISymbol? symbol) =>
+        /// <summary>True when the symbol and every type around it is public or protected.</summary>
+        internal static bool IsExposed(ISymbol? symbol) =>
             symbol is null or INamespaceSymbol
             || (symbol.DeclaredAccessibility is Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal && IsExposed(symbol.ContainingType));
 
@@ -39,20 +40,24 @@ namespace UnnecessaryGuardGuard.Guards
             return cache.GetOrAdd(symbol, key => FindReads(compilation, key));
         }
 
-        private static List<SyntaxNode> FindReads(Compilation compilation, ISymbol symbol)
+        private static List<SyntaxNode> FindReads(Compilation compilation, ISymbol symbol) =>
+            ReferencesTo(compilation, symbol).Where(name => !IsOnlyWritten(name)).Cast<SyntaxNode>().ToList();
+
+        /// <summary>Every simple name in the compilation that refers to <paramref name="symbol"/>, written or read.</summary>
+        internal static List<IdentifierNameSyntax> ReferencesTo(Compilation compilation, ISymbol symbol)
         {
             var index = Indexes.GetValue(compilation, key => new Lazy<Dictionary<string, List<IdentifierNameSyntax>>>(() => BuildIndex(key))).Value;
-            var reads = new List<SyntaxNode>();
+            var references = new List<IdentifierNameSyntax>();
             foreach (var name in index.TryGetValue(symbol.Name, out var candidates) ? candidates : new List<IdentifierNameSyntax>())
             {
                 var referenced = compilation.GetSemanticModel(name.SyntaxTree).GetSymbolInfo(name).Symbol;
-                if (SymbolEqualityComparer.Default.Equals(referenced?.OriginalDefinition, symbol.OriginalDefinition) && !IsOnlyWritten(name))
+                if (SymbolEqualityComparer.Default.Equals(referenced?.OriginalDefinition, symbol.OriginalDefinition))
                 {
-                    reads.Add(name);
+                    references.Add(name);
                 }
             }
 
-            return reads;
+            return references;
         }
 
         private static Dictionary<string, List<IdentifierNameSyntax>> BuildIndex(Compilation compilation)

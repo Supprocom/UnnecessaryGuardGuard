@@ -28,7 +28,7 @@ namespace UnnecessaryGuardGuard.Guards
         /// <param name="returnType">The containing method's return type.</param>
         /// <param name="value">The value the branch returns or writes in place of the tested one, when it has one.</param>
         public static SiteColumns Of(Compilation compilation, string failing, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, IOperation? value) =>
-            new(failing, TraceOf(compilation, kind, branch, returnType, branchIsValue: false), ValueOf(kind, value));
+            new(failing, TraceOf(compilation, kind, branch, returnType, branchIsValue: false, value), ValueOf(kind, value));
 
         /// <summary>The branch as a list of statements: none for a branch the site does not have.</summary>
         public static ImmutableArray<IOperation> Branch(IOperation? branch) =>
@@ -63,18 +63,20 @@ namespace UnnecessaryGuardGuard.Guards
                 ? "computed"
                 : "constant";
 
-        /// <summary>The trace column of a branch (the first that holds): throws, returns-failure, logs, counts, reason, none.</summary>
-        public static string TraceOf(Compilation compilation, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue)
+        /// <summary>The trace column of a branch (the first that holds): throws, returns-failure, logs, counts, reason, result-reason, none.</summary>
+        public static string TraceOf(Compilation compilation, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue, IOperation? value = null)
         {
             var nodes = branch.SelectMany(Nodes).ToList();
             var calls = nodes.OfType<IInvocationOperation>().ToList();
             var returned = nodes.OfType<IReturnOperation>().Where(statement => statement.Kind == OperationKind.Return).Select(statement => statement.ReturnedValue).ToList();
             var failureValues = branchIsValue ? returned.Concat(branch).ToList() : returned;
+            var replacements = kind == GuardKind.Replace ? returned.Concat(branchIsValue ? branch : Enumerable.Empty<IOperation>()).Append(value).OfType<IOperation>().Distinct().ToList() : new List<IOperation>();
             return kind == GuardKind.Refuse || nodes.Any(IsThrowing) ? "throws"
                 : kind == GuardKind.Reject || failureValues.Any(value => IsFailureValue(value, returnType)) ? "returns-failure"
                 : calls.Any(IsLogging) ? "logs"
                 : nodes.Any(node => IsCount(compilation, node)) || calls.Any(call => IsInterlockedObserved(compilation, call)) ? "counts"
                 : calls.Any(IsDiagnosticReport) || nodes.Any(IsValidityFlagWrite) || nodes.Any(node => IsReasonWrite(compilation, node)) || calls.Any(call => IsReasonAdd(compilation, call)) ? "reason"
+                : ResultReason.Holds(compilation, replacements) ? "result-reason"
                 : "none";
         }
 
@@ -189,7 +191,7 @@ namespace UnnecessaryGuardGuard.Guards
                 || ValidityTests.IsNumeric(owner)
                 || ValidityTests.IsNumberInterface(owner));
 
-        private static List<string> WordsOf(string name) =>
+        internal static List<string> WordsOf(string name) =>
             new string(name.SelectMany((letter, index) => IsWordStart(name, index) ? new[] { ' ', letter } : new[] { letter == '_' ? ' ' : letter }).ToArray())
                 .Split(Space, StringSplitOptions.RemoveEmptyEntries)
                 .ToList();
