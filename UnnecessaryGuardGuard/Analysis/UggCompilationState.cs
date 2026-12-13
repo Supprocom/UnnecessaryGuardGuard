@@ -19,8 +19,10 @@ namespace UnnecessaryGuardGuard.Analysis
             IOverrideIndex overrides,
             int? crossMethodSteps = null,
             int? refinementDepth = null,
-            Action<NarrowingSite>? siteObserver = null)
+            Action<NarrowingSite>? siteObserver = null,
+            RouteMode proofMode = RouteMode.Strict)
         {
+            ProofMode = proofMode;
             SiteObserver = siteObserver;
             Compilation = compilation;
             Options = options;
@@ -32,6 +34,14 @@ namespace UnnecessaryGuardGuard.Analysis
         }
 
         public Compilation Compilation { get; }
+
+        /// <summary>What the Class 1 proof takes as fact about the routes; <see cref="RouteMode.Strict"/> in a build (tests ask the others).</summary>
+        public RouteMode ProofMode { get; }
+
+        private readonly ConcurrentDictionary<RouteMode, CompilationFacts> _factsByMode = new();
+
+        /// <summary>The cross-method facts under a mode: one instance per mode, sharing the bodies and the call index.</summary>
+        public CompilationFacts FactsFor(RouteMode mode) => _factsByMode.GetOrAdd(mode, key => Facts.ForMode(key));
 
         public int RefinementDepth { get; }
 

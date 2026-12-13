@@ -17,7 +17,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
     [Trait("Area", "NullBlindSpots")]
     public sealed class NullProofMustNotFlagTests
     {
-        private static readonly string[] NeverFires = { "UGG1001", "UGG1002", "UGG1003" };
+        private static readonly string[] NeverFires = { "UGG1001", "UGG1002", "UGG1003", "UGG1004" };
 
         public static TheoryData<string, string> Rows()
         {

@@ -90,18 +90,18 @@ namespace UnnecessaryGuardGuard.ClassOne
             if (needed.Count > 0)
             {
                 string message = "'" + part.Text + "' is covered when " + Words(arms, covered) + "; needed when " + Words(arms, needed) + ".";
-                return new ClassOneFinding(DiagnosticIds.CoveredInSomeCases, part.Syntax, message);
+                return new ClassOneFinding(DiagnosticIds.CoveredInSomeCases, part, message);
             }
 
             if (covered.All(outcome => outcome.Result.Status == ProofStatus.Never))
             {
                 string facts = ProofText.Describe(covered[0].Result.Basis, context.Facts.Context, new[] { part });
-                return new ClassOneFinding(DiagnosticIds.NeverFires, part.Syntax, "'" + part.Text + "' is never true here, in every case of " + arms.Subject + ": " + facts + ".");
+                return new ClassOneFinding(DiagnosticIds.NeverFires, part, "'" + part.Text + "' is never true here, in every case of " + arms.Subject + ": " + facts + ".");
             }
 
             ProofResult first = covered.First(outcome => outcome.Result.Status != ProofStatus.Never).Result;
             string text = GuardProof.CoveredMessage(part, first, scope.Parts, context.Facts.Context);
-            return new ClassOneFinding(DiagnosticIds.CoveredByLaterCheck, part.Syntax, text.TrimEnd('.') + ", in every case of " + arms.Subject + ".");
+            return new ClassOneFinding(DiagnosticIds.CoveredByLaterCheck, part, text.TrimEnd('.') + ", in every case of " + arms.Subject + ".");
         }
 
         private static string Words(ArmSet arms, List<ArmOutcome> outcomes)

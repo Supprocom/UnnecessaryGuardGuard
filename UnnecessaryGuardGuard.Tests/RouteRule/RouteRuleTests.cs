@@ -2,7 +2,9 @@ using System;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
@@ -65,6 +67,23 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
             Assert.True(
                 row.Class1 == reported,
                 $"{name}: expected Class 1 {(row.Class1 ? "reported" : "not reported")} on the guard but it was {(reported ? "reported" : "not reported")}. Diagnostics on the guard:\n{listing}");
+
+            // The Info: exactly one where only a route whose target cannot be resolved keeps the guard, naming that route; none anywhere else.
+            var infos = onGuard.Where(d => string.Equals(d.Id, DiagnosticIds.PotentiallyNecessary, StringComparison.Ordinal)).ToList();
+            if (row.InfoRoute is null)
+            {
+                Assert.True(infos.Count == 0, $"{name}: no Info expected on the guard. Diagnostics on the guard:\n{listing}");
+                return;
+            }
+
+            Assert.True(infos.Count == 1, $"{name}: exactly one Info expected on the guard, found {infos.Count}. Diagnostics on the guard:\n{listing}");
+            string text = infos[0].GetMessage(CultureInfo.InvariantCulture);
+            Match match = Regex.Match(text, "^Guard (?<guard>.+) here is considered potentially necessary because (?<routes>.+) and may be unnecessary; consider if (?<again>.+) is intended\\.$", RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(5));
+            Assert.True(match.Success && string.Equals(match.Groups["routes"].Value, match.Groups["again"].Value, StringComparison.Ordinal), $"{name}: the Info text is not the approved wording: {text}");
+            Assert.Contains(row.InfoRoute + " at File0.cs:", match.Groups["routes"].Value, StringComparison.Ordinal);
+            Assert.EndsWith("whose target cannot be resolved", match.Groups["routes"].Value, StringComparison.Ordinal);
+            Assert.Equal(DiagnosticSeverity.Info, infos[0].Severity);
+            _output.WriteLine(name + " Info: " + text);
         }
     }
 }

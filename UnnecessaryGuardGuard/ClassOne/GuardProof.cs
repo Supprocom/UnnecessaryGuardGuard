@@ -120,17 +120,17 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case ProofStatus.Never:
                     return new ClassOneFinding(
                         DiagnosticIds.NeverFires,
-                        part.Syntax,
+                        part,
                         "'" + part.Text + "' is never true here: " + ProofText.Describe(start, context.Facts.Context, new[] { part }) + ".");
                 case ProofStatus.Needed:
                     return ArmAnalysis.Check(context, scope, part, remaining);
                 case ProofStatus.CoveredByParts:
                 case ProofStatus.CoveredByGuard:
-                    return new ClassOneFinding(DiagnosticIds.CoveredByLaterCheck, part.Syntax, CoveredMessage(part, result, scope.Parts, context.Facts.Context));
+                    return new ClassOneFinding(DiagnosticIds.CoveredByLaterCheck, part, CoveredMessage(part, result, scope.Parts, context.Facts.Context));
                 case ProofStatus.CoveredByMovableGuard:
                     return new ClassOneFinding(
                         DiagnosticIds.CoveredByLaterCheck,
-                        part.Syntax,
+                        part,
                         "'" + part.Text + "' is covered by " + result.Coverer + ", which reads only values that exist here: move that guard up to this point and remove this one.");
                 default:
                     throw new System.Diagnostics.UnreachableException("A ProofStatus member has no branch here.");
