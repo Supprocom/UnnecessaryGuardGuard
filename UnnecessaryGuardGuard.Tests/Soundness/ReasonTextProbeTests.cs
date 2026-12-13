@@ -143,7 +143,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 }
             }
 
-            string result = "programs: " + Programs.ToString(CultureInfo.InvariantCulture) + "\nUGG1001/1002 'never true' messages: " + total.ToString(CultureInfo.InvariantCulture)
+            string result = "programs: " + produced.ToString(CultureInfo.InvariantCulture) + "\nUGG1001/1002 'never true' messages: " + total.ToString(CultureInfo.InvariantCulture)
                 + "\nof which the reason names an 'is not null' fact: " + nullness.ToString(CultureInfo.InvariantCulture)
                 + "\nof which the part reads a member of that variable (and is not a null test): " + memberPart.ToString(CultureInfo.InvariantCulture) + "\n" + string.Join("\n", examples) + "\n";
             if (Environment.GetEnvironmentVariable("UGG_REASON_COUNT_FILE") is { Length: > 0 } file)
@@ -241,7 +241,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 }
             }
 
-            string result = "programs: " + produced.ToString(CultureInfo.InvariantCulture)
+            string result = "programs: " + Programs.ToString(CultureInfo.InvariantCulture)
                 + "\nreasons built: " + total.ToString(CultureInfo.InvariantCulture)
                 + "\nreasons whose named facts do not decide the part by themselves: " + undecided.Count.ToString(CultureInfo.InvariantCulture)
                 + "\nreasons that name no fact: " + emptyReason.ToString(CultureInfo.InvariantCulture)
