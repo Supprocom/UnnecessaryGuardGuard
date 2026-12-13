@@ -485,34 +485,14 @@ namespace UnnecessaryGuardGuard.Guards
             Break,
         }
 
-        private static SkipExit? SkipExitOf(IOperation? branch) => SkipExitsOf(branch).Cast<SkipExit?>().FirstOrDefault();
-
-        // The exit a branch ends in: a bare return or yield break, a continue or a break (none for any other last statement).
-        private static System.Collections.Generic.IEnumerable<SkipExit> SkipExitsOf(IOperation? branch)
+        private static SkipExit? SkipExitOf(IOperation? branch) => branch switch
         {
-            if (branch is IBlockOperation block)
-            {
-                foreach (var exit in SkipExitsOf(block.Operations.LastOrDefault()))
-                {
-                    yield return exit;
-                }
-            }
-
-            if (branch is IReturnOperation { ReturnedValue: null })
-            {
-                yield return SkipExit.Return;
-            }
-
-            if (branch is IBranchOperation { BranchKind: BranchKind.Continue })
-            {
-                yield return SkipExit.Continue;
-            }
-
-            if (branch is IBranchOperation { BranchKind: BranchKind.Break })
-            {
-                yield return SkipExit.Break;
-            }
-        }
+            IBlockOperation block => block.Operations.IsEmpty ? null : SkipExitOf(block.Operations[block.Operations.Length - 1]),
+            IReturnOperation { ReturnedValue: null } => SkipExit.Return,
+            IBranchOperation { BranchKind: BranchKind.Continue } => SkipExit.Continue,
+            IBranchOperation { BranchKind: BranchKind.Break } => SkipExit.Break,
+            _ => null,
+        };
 
         // The ruling (spec 2.2): a skip is traceless shape 2 when the code it bypasses reads an input, whatever its condition reads.
         private bool SkipPassesOverInput(IOperation operation) =>
@@ -599,17 +579,16 @@ namespace UnnecessaryGuardGuard.Guards
             && _body.DescendantsAndSelf().Any(node =>
                 node.Syntax.SpanStart >= from && node.Syntax.Span.End <= to && DestroysField(node, field));
 
-        private bool DestroysField(IOperation node, IFieldSymbol field) =>
-            (node is IAssignmentOperation assignment && RefersToField(assignment.Target, field))
-            || (node is IIncrementOrDecrementOperation increment && RefersToField(increment.Target, field))
-            || (node is IInvocationOperation invocation && InvocationDestroys(invocation, field));
-
-        // A call with the field as receiver (or passed by ref, or as an extension receiver) that is not proven pure.
-        private bool InvocationDestroys(IInvocationOperation invocation, IFieldSymbol field) =>
-            (RefersToField(invocation.Instance, field)
+        private bool DestroysField(IOperation node, IFieldSymbol field) => node switch
+        {
+            IAssignmentOperation assignment => RefersToField(assignment.Target, field),
+            IIncrementOrDecrementOperation increment => RefersToField(increment.Target, field),
+            IInvocationOperation invocation => (RefersToField(invocation.Instance, field)
                 || invocation.Arguments.Any(argument => (argument.Parameter is { RefKind: RefKind.Ref or RefKind.Out } || (invocation.TargetMethod.IsExtensionMethod && argument.Parameter?.Ordinal == 0))
                     && RefersToField(argument.Value, field)))
-            && _symbolFacts?.IsPure(invocation.TargetMethod) != true;
+                && _symbolFacts?.IsPure(invocation.TargetMethod) != true,
+            _ => false,
+        };
 
         private static bool RefersToField(IOperation? operation, IFieldSymbol field) =>
             operation is not null
