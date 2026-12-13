@@ -52,9 +52,6 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             foreach (var (number, line) in text.Split('\n').Select((l, i) => (Number: i + 1, Line: l.TrimEnd('\r'))).Where(l => l.Line.Length > 0))
             {
                 var fields = line.Split('\t');
-
-                // UGG override: UGG7001
-                // Why: the field count of the trace line the recorder writes (N TAB test: UggSwitchSource.cs:90); a line of another shape is an error, not a bound
                 if (fields.Length != 2 || !int.TryParse(fields[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var hit))
                 {
                     throw new System.IO.InvalidDataException($"trace file {path} line {number}: expected 'N<TAB>test', got '{line}'");

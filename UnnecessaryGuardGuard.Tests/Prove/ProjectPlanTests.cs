@@ -9,7 +9,6 @@ namespace UnnecessaryGuardGuard.Tests.Prove
     {
         private static readonly string[] Expected = { "Ns.A.One", "Ns.B.Two" };
 
-        private static readonly string[] OnlyOne = { "Ns.A.One" };
         private static readonly string[] Named = { "Ns.A.One", "Ns.B.Two" };
 
         private static Dictionary<int, ISet<string>> Hits(string trace) => ProjectPlan.ParseTrace(trace);
@@ -77,45 +76,31 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         }
 
         [Fact]
-        public async System.Threading.Tasks.Task ACorruptTraceFileIsAFailureOfTheRunAndNoHitsAsync()
+        public async System.Threading.Tasks.Task ACorruptTraceLineIsPrintedWithItsFileAndLineAndTheRunExitsWith1Async()
         {
-            var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ugg-trace-" + System.Guid.NewGuid().ToString("N") + ".txt");
-            await System.IO.File.WriteAllTextAsync(path, "1\tNs.A.One\n1 Ns.B.Two\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
-            try
-            {
-                var failures = new List<string>();
+            using var output = new System.IO.StringWriter();
 
-                var hits = await DeletionRunner.ReadTraceAsync(path, failures, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            var code = await ProveCommand.PrintingAProblemAsync(output, () => System.Threading.Tasks.Task.FromResult(ParseAndReturn0("1\tNs.A.One\n1 Ns.B.Two\n", "/t/trace.txt"))).ConfigureAwait(true);
 
-                Assert.Null(hits);
-                Assert.Equal("trace file " + path + " line 2: expected 'N<TAB>test', got '1 Ns.B.Two'", Assert.Single(failures));
-                Assert.Equal(1, ProveCommand.ExitCode(failures.Count, DeletionResult.None));
-            }
-            finally
-            {
-                System.IO.File.Delete(path);
-            }
+            Assert.Equal(1, code);
+            Assert.Equal("trace file /t/trace.txt line 2: expected 'N<TAB>test', got '1 Ns.B.Two'" + System.Environment.NewLine, output.ToString());
         }
 
         [Fact]
-        public async System.Threading.Tasks.Task AGoodTraceFileGivesItsHitsAsync()
+        public async System.Threading.Tasks.Task ARunThatFindsNothingToPrintKeepsItsExitCodeAsync()
         {
-            var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ugg-trace-" + System.Guid.NewGuid().ToString("N") + ".txt");
-            await System.IO.File.WriteAllTextAsync(path, "1\tNs.A.One\n1\tNs.B.Two\n2\tNs.A.One\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
-            try
-            {
-                var failures = new List<string>();
+            using var output = new System.IO.StringWriter();
 
-                var hits = await DeletionRunner.ReadTraceAsync(path, failures, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            var code = await ProveCommand.PrintingAProblemAsync(output, () => System.Threading.Tasks.Task.FromResult(ParseAndReturn0("1\tNs.A.One\n", "/t/trace.txt"))).ConfigureAwait(true);
 
-                Assert.Empty(failures);
-                Assert.Equal(Named, hits?[1].OrderBy(t => t, System.StringComparer.Ordinal).ToArray());
-                Assert.Equal(OnlyOne, hits?[2].ToArray());
-            }
-            finally
-            {
-                System.IO.File.Delete(path);
-            }
+            Assert.Equal(0, code);
+            Assert.Empty(output.ToString());
+        }
+
+        private static int ParseAndReturn0(string trace, string path)
+        {
+            ProjectPlan.ParseTrace(trace, path);
+            return 0;
         }
 
         [Fact]

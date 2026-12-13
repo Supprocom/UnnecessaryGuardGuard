@@ -17,13 +17,36 @@ namespace UnnecessaryGuardGuard.Cli.Prove
     /// </summary>
     internal static class ProveCommand
     {
-        public static async Task<int> RunAsync(
+        public static Task<int> RunAsync(
             string solutionPath,
             ProveOptions options,
             TextWriter output,
             IDotnetRunner? runner = null,
             TextWriter? progress = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default) =>
+            PrintingAProblemAsync(output, () => RunCoreAsync(solutionPath, options, output, runner, progress, cancellationToken));
+
+        /// <summary>Runs <paramref name="run"/>; a file of the run that is not in its shape (a trace line that is not <c>N TAB test</c>) is printed with its file and line, and the exit code is 1.</summary>
+        internal static async Task<int> PrintingAProblemAsync(TextWriter output, Func<Task<int>> run)
+        {
+            try
+            {
+                return await run().ConfigureAwait(false);
+            }
+            catch (InvalidDataException problem)
+            {
+                await output.WriteLineAsync(problem.Message).ConfigureAwait(false);
+                return 1;
+            }
+        }
+
+        private static async Task<int> RunCoreAsync(
+            string solutionPath,
+            ProveOptions options,
+            TextWriter output,
+            IDotnetRunner? runner,
+            TextWriter? progress,
+            CancellationToken cancellationToken)
         {
             var solution = Path.GetFullPath(solutionPath);
             var (limits, limitsLine, limitProblems) = ResolveLimits(solution, options);
