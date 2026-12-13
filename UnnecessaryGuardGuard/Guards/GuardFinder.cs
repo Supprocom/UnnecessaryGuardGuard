@@ -56,7 +56,7 @@ namespace UnnecessaryGuardGuard.Guards
                 guards.Add(site.WithExemption(IsExempt(site, found, statements, isPackable)));
             }
 
-            return new GuardFindings(guards.ToImmutable(), walker.Drops, walker.Listed);
+            return new GuardFindings(guards.ToImmutable(), walker.Drops, walker.Listed, walker.NarrowingOnly);
         }
 
         private static bool IsExempt(GuardSite site, ImmutableArray<GuardSite> all, ImmutableArray<IOperation> statements, bool isPackable)
