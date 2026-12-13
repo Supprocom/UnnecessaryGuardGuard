@@ -208,6 +208,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             int emptyReason = 0;
             var undecided = new List<string>();
             var examples = new List<string>();
+            var categories = new SortedDictionary<string, int>(StringComparer.Ordinal);
             foreach (ProofReason reason in reasons)
             {
                 total++;
@@ -233,6 +234,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 if (!decides)
                 {
                     undecided.Add(reason.Part.Text + ": " + after);
+                    string category = reason.Part.Source.Kind + "/" + (reason.NamedKeys.Count > 0 ? "named keys" : "no key");
+                    categories[category] = categories.GetValueOrDefault(category) + 1;
                 }
 
                 if (after.StartsWith("the facts at this point", StringComparison.Ordinal))
@@ -247,7 +250,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 + "\nreasons that name no fact: " + emptyReason.ToString(CultureInfo.InvariantCulture)
                 + "\nreasons whose text changed against the text before: " + changed.ToString(CultureInfo.InvariantCulture)
                 + "\nexamples of a changed text:\n" + string.Join("\n", examples)
-                + "\nexamples that do not decide:\n" + string.Join("\n", undecided.Take(10)) + "\n";
+                + "\nwhere the undecided reasons come from: " + string.Join(", ", categories.Select(pair => pair.Key + "=" + pair.Value.ToString(CultureInfo.InvariantCulture)))
+                + "\nexamples that do not decide:\n" + string.Join("\n", undecided.Take(30)) + "\n";
             if (Environment.GetEnvironmentVariable("UGG_REASON_CHECK_FILE") is { Length: > 0 } file)
             {
                 await File.WriteAllTextAsync(file, result, TestContext.Current.CancellationToken).ConfigureAwait(true);

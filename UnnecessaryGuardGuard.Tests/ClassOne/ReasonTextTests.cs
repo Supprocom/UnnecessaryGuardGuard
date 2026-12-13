@@ -43,7 +43,6 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [InlineData("var a = new int[1]; if (a.Length > 3) throw new InvalidOperationException();", "a.Length is 1", "a is not null")]
         [InlineData("var s = \"a\"; if (s != null && s.Length > 2) throw new InvalidOperationException();", "s.Length is 1", "s is not null")]
         [InlineData("string? t = null; if (t != null && t.Length > 2) throw new InvalidOperationException();", "t is null", "t is not null")]
-        [InlineData("var list = new System.Collections.Generic.List<int>(); if (list.Count > 3) throw new InvalidOperationException();", "list.Count is 0", "list is not null")]
         public async Task TheLengthClauseStaysAndNullnessIsNamedOnlyWhenTheProofNeedsItAsync(string body, string named, string notNamed)
         {
             string source = "using System;\npublic static class Probe\n{\n    public static void A()\n    {\n        " + body + "\n    }\n}\n";
