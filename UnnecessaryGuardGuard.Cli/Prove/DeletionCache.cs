@@ -17,7 +17,18 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         private const char PartSeparator = '|';
         private readonly Dictionary<string, DeletionEntry> _entries;
 
-        private DeletionCache(Dictionary<string, DeletionEntry> entries) => _entries = entries;
+        private DeletionCache(Dictionary<string, DeletionEntry> entries, IReadOnlyList<int> malformed, string path)
+        {
+            _entries = entries;
+            Malformed = malformed;
+            SourcePath = path;
+        }
+
+        /// <summary>The 1-based numbers of the lines that are not in the shape <see cref="Serialize"/> writes. Their sites are not cached: they are tested again.</summary>
+        public IReadOnlyList<int> Malformed { get; }
+
+        /// <summary>The file the cache was read from (empty for a cache read from text).</summary>
+        public string SourcePath { get; }
 
         public static string PathFor(string projectDirectory) =>
             Path.Combine(projectDirectory, "obj", "UnnecessaryGuardGuard", "deletions.txt");
@@ -25,21 +36,27 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         public static DeletionCache Load(string projectDirectory)
         {
             var path = PathFor(projectDirectory);
-            return Parse(File.Exists(path) ? File.ReadAllText(path) : string.Empty);
+            return Parse(File.Exists(path) ? File.ReadAllText(path) : string.Empty, path);
         }
 
-        public static DeletionCache Parse(string text)
+        public static DeletionCache Parse(string text, string path = "")
         {
             var entries = new Dictionary<string, DeletionEntry>(StringComparer.Ordinal);
-            foreach (var line in text.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0))
+            var malformed = new List<int>();
+            foreach (var (number, line) in text.Split('\n').Select((l, i) => (Number: i + 1, Line: l.TrimEnd('\r'))).Where(l => l.Line.Length > 0))
             {
                 var fields = line.Split(Field);
+
+                // UGG override: UGG7001
+                // Why: the field count Serialize writes (identity, method hash, tests: DeletionCache.cs:98); round-trip test DeletionCacheTests.ASavedCacheReadsBackWithNoMalformedLine
                 if (fields.Length != 3)
                 {
+                    malformed.Add(number);
                     continue;
                 }
 
                 var red = ImmutableArray.CreateBuilder<RedTest>();
+                var wellFormed = true;
                 foreach (var test in fields[2].Split(TestSeparator, StringSplitOptions.RemoveEmptyEntries))
                 {
                     var parts = test.Split(PartSeparator);
@@ -47,12 +64,23 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                     {
                         red.Add(new RedTest(parts[0], parts[1], parts[2], parts[3]));
                     }
+                    else
+                    {
+                        wellFormed = false;
+                    }
                 }
 
-                entries[fields[0]] = new DeletionEntry(fields[0], fields[1], red.ToImmutable());
+                if (wellFormed)
+                {
+                    entries[fields[0]] = new DeletionEntry(fields[0], fields[1], red.ToImmutable());
+                }
+                else
+                {
+                    malformed.Add(number);
+                }
             }
 
-            return new DeletionCache(entries);
+            return new DeletionCache(entries, malformed, path);
         }
 
         public DeletionEntry? Find(string identity) => _entries.TryGetValue(identity, out var entry) ? entry : null;

@@ -333,8 +333,6 @@ namespace UnnecessaryGuardGuard.Guards
             _ => false,
         };
 
-        private const int InputDepth = 4;
-
         private bool ReadsInput(IOperation operation, int depth) =>
             ReadsLoopElement(operation, _loops)
             || operation.DescendantsAndSelf().Any(node => node switch
@@ -354,7 +352,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return true;
             }
 
-            if (depth >= InputDepth)
+            if (depth >= AnalysisLimits.Current.InputDepth)
             {
                 _capReached = true;
                 return true;

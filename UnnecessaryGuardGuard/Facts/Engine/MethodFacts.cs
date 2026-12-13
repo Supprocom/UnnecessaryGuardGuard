@@ -16,9 +16,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     /// </summary>
     internal sealed class MethodFacts
     {
-        private const int WidenAfterVisits = 3;
-        private const int WidenEverywhereAfterVisits = 40;
-
         private readonly ControlFlowGraph _graph;
         private readonly FactContext _context;
         private readonly RecordedSymbolFacts _recordedFacts;
@@ -32,14 +29,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly SortedSet<int> _pending = new();
         private readonly int? _stepLimit;
 
-        private MethodFacts(ControlFlowGraph graph, FactContext context, RecordedSymbolFacts recordedFacts, int refinementDepth, int? stepLimit)
+        private MethodFacts(ControlFlowGraph graph, FactContext context, RecordedSymbolFacts recordedFacts, int? stepLimit)
         {
             _stepLimit = stepLimit;
             _graph = graph;
             _context = context;
             _recordedFacts = recordedFacts;
             _evaluator = new FactEvaluator(context);
-            _assumer = new FactAssumer(context, _evaluator, refinementDepth);
+            _assumer = new FactAssumer(context, _evaluator);
             _transfer = new FactTransfer(context, _evaluator);
             _inStates = new FactState?[graph.Blocks.Length];
             _visits = new int[graph.Blocks.Length];
@@ -94,7 +91,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             Create(method, root, isPackable, NoSymbolFacts.Instance);
 
         /// <summary>As <see cref="Create(IMethodSymbol, IOperation, bool)"/>, with facts from outside the method.</summary>
-        public static MethodFacts? Create(IMethodSymbol method, IOperation root, bool isPackable, ISymbolFacts symbolFacts, int refinementDepth = Budgets.RefinementDepth, int? stepLimit = null)
+        public static MethodFacts? Create(IMethodSymbol method, IOperation root, bool isPackable, ISymbolFacts symbolFacts, int? stepLimit = null)
         {
             ControlFlowGraph? graph = CreateGraph(root);
             if (graph is null)
@@ -105,7 +102,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             var recordedFacts = new RecordedSymbolFacts(symbolFacts);
             var context = new FactContext(method, recordedFacts, UntrackedScanner.Scan(root));
             RegisterThisCaptures(graph, context);
-            var facts = new MethodFacts(graph, context, recordedFacts, refinementDepth, stepLimit);
+            var facts = new MethodFacts(graph, context, recordedFacts, stepLimit);
             facts.IndexOperations();
             facts.Solve();
             return facts;
@@ -472,9 +469,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _inStates[0] = entry;
             _pending.Add(0);
             SeedHandlers(_graph.Root, entry);
-            // UGG override: UGG7001
-            // Why: release constant (spec 14): a setting would let a project lower it and switch the proof off
-            int steps = _stepLimit ?? Math.Max(Budgets.MinimumSteps, _graph.Blocks.Length * Budgets.StepsPerBlock);
+            var limits = AnalysisLimits.Current;
+            int steps = _stepLimit ?? Math.Max(limits.MinimumSteps, _graph.Blocks.Length * limits.StepsPerBlock);
             while (_pending.Count > 0)
             {
                 if (--steps < 0)
@@ -568,7 +564,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // loop changed: that would throw away what the outer loops know. Any block is widened after many changes, so
         // that the iteration always ends.
         private bool ShouldWiden(int ordinal, bool backEdge) =>
-            _visits[ordinal] >= WidenEverywhereAfterVisits || (backEdge && _backVisits[ordinal] >= WidenAfterVisits);
+            _visits[ordinal] >= AnalysisLimits.Current.WidenEverywhereAfterVisits || (backEdge && _backVisits[ordinal] >= AnalysisLimits.Current.WidenAfterVisits);
 
         private FactState HavocFinally(FactState state, ImmutableArray<ControlFlowRegion> regions)
         {

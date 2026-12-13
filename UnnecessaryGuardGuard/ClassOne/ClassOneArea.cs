@@ -229,7 +229,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
-            MethodFacts? facts = MethodFacts.Create(symbol, function, state.Build.IsPackable, state.FactsFor(mode), state.RefinementDepth);
+            MethodFacts? facts = MethodFacts.Create(symbol, function, state.Build.IsPackable, state.FactsFor(mode));
             return facts is { Converged: true } ? facts : null;
         }
 

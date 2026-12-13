@@ -163,14 +163,15 @@ namespace UnnecessaryGuardGuard.Cli
             var combined = workspaceResult is null
                 ? buildFindings
                 : buildFindings.Concat(workspaceResult.Findings).ToList();
-            var (byProject, dialHits) = TallyFindings(combined);
+            var (byProject, dialHits, limits) = TallyFindings(combined);
             var buildLog = await File.ReadAllTextAsync(logFile, cancellationToken).ConfigureAwait(false);
             var lines = ReportFormatter.Format(
                 byProject,
                 BuildLogParser.AnalyzerTimes(buildLog, AnalyzerAssemblyName),
                 BuildLogParser.CoreCompileMilliseconds(buildLog),
                 dialHits,
-                workspaceResult?.AnalyzedProjects);
+                workspaceResult?.AnalyzedProjects,
+                limits);
             foreach (var line in lines)
             {
                 await output.WriteLineAsync(line).ConfigureAwait(false);
@@ -194,11 +195,12 @@ namespace UnnecessaryGuardGuard.Cli
                 exitCode)).ConfigureAwait(false);
         }
 
-        private static (IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> Counts, IReadOnlyDictionary<string, string> DialHits) TallyFindings(
+        private static (IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> Counts, IReadOnlyDictionary<string, string> DialHits, IReadOnlyDictionary<string, string> Limits) TallyFindings(
             IEnumerable<ReportFinding> findings)
         {
             var byProject = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
             var dialHits = new Dictionary<string, string>(StringComparer.Ordinal);
+            var limits = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var finding in findings)
             {
                 if (!byProject.TryGetValue(finding.Project, out var counts))
@@ -212,10 +214,15 @@ namespace UnnecessaryGuardGuard.Cli
                 {
                     dialHits[finding.Project] = hits;
                 }
+
+                if (SarifReader.LimitsFromMessage(finding.Message) is { } resolved)
+                {
+                    limits[finding.Project] = resolved;
+                }
             }
 
             var readOnlyCounts = byProject.ToDictionary(pair => pair.Key, pair => (IReadOnlyDictionary<string, int>)pair.Value, StringComparer.Ordinal);
-            return (readOnlyCounts, dialHits);
+            return (readOnlyCounts, dialHits, limits);
         }
     }
 }

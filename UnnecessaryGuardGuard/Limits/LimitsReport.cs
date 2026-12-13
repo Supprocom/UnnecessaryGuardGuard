@@ -217,7 +217,7 @@ namespace UnnecessaryGuardGuard.Limits
                     Emit(
                         UggDescriptors.LiteralBound,
                         site.At,
-                        string.Format(CultureInfo.InvariantCulture, "The source of this {0} bound can't be resolved: it passes through more than {1} callers. A limit must come from configuration.", site.Position, CompilationFacts.MaxDepth));
+                        string.Format(CultureInfo.InvariantCulture, "The source of this {0} bound can't be resolved: it passes through more than {1} callers. A limit must come from configuration.", site.Position, _state.Facts.MaxDepth));
                 }
 
                 foreach (var literal in found.OrderBy(literal => Order(literal.Origin.Syntax.GetLocation())))

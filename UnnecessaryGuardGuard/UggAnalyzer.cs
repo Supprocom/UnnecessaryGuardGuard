@@ -25,6 +25,7 @@ namespace UnnecessaryGuardGuard
 
         private readonly Action<Analysis.NarrowingSite>? _siteObserver;
         private readonly RouteMode _proofMode;
+        private readonly Analysis.AnalysisLimits? _testLimits;
 
         /// <summary>The analyzer as the compiler loads it.</summary>
         public UggAnalyzer()
@@ -44,6 +45,16 @@ namespace UnnecessaryGuardGuard
         /// <summary>An analyzer whose Class 1 proof takes the routes as <paramref name="proofMode"/> says (tests of Prove(guard, mode)).</summary>
         internal UggAnalyzer(RouteMode proofMode) => _proofMode = proofMode;
 
+        /// <summary>An analyzer whose compilation limits are these, not read from the options: a test of what a limit changes (the values are not checked against the shipped defaults).</summary>
+        internal UggAnalyzer(Analysis.AnalysisLimits testLimits) => _testLimits = testLimits;
+
+        /// <summary>An analyzer with these limits that also tells <paramref name="siteObserver"/> of every narrowing and what became of it.</summary>
+        internal UggAnalyzer(Action<Analysis.NarrowingSite> siteObserver, Analysis.AnalysisLimits testLimits)
+        {
+            _siteObserver = siteObserver;
+            _testLimits = testLimits;
+        }
+
         /// <summary>An analyzer that also tells <paramref name="siteObserver"/> of every narrowing and what became of it (<c>ugg report --sites</c>).</summary>
         internal UggAnalyzer(Action<Analysis.NarrowingSite> siteObserver) => _siteObserver = siteObserver;
 
@@ -55,7 +66,7 @@ namespace UnnecessaryGuardGuard
         {
             context.EnableConcurrentExecution();
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
-            context.RegisterCompilationStartAction(start => Start(start, _crossMethodSteps, _refinementDepth, _siteObserver, _proofMode));
+            context.RegisterCompilationStartAction(start => Start(start, _crossMethodSteps, _refinementDepth, _siteObserver, _proofMode, _testLimits));
         }
 
         /// <summary>Areas in registration order. Each spec area adds one entry; Finish runs after all of them.</summary>
@@ -76,7 +87,8 @@ namespace UnnecessaryGuardGuard
             int? crossMethodSteps,
             int? refinementDepth,
             Action<Analysis.NarrowingSite>? siteObserver,
-            RouteMode proofMode)
+            RouteMode proofMode,
+            Analysis.AnalysisLimits? testLimits)
         {
             var build = BuildProperties.Read(context.Options.AnalyzerConfigOptionsProvider);
             if (!build.TargetsImported)
@@ -100,18 +112,27 @@ namespace UnnecessaryGuardGuard
 
             var provider = context.Options.AnalyzerConfigOptionsProvider;
             var overrides = new OverrideIndex(context.Compilation.SyntaxTrees.Where(tree => BuildProperties.IsCompileItem(provider, tree)));
-            var state = new UggCompilationState(context.Compilation, context.Options, build, overrides, crossMethodSteps, refinementDepth, siteObserver, proofMode);
+            var state = new UggCompilationState(context.Compilation, context.Options, build, overrides, crossMethodSteps, refinementDepth, siteObserver, proofMode, testLimits);
             var areas = CreateAreas();
+            var scoped = new LimitScopedContext(context.Compilation, context.Options, state, context.CancellationToken) { Real = context };
+
+            // Every tree's settings are read (and a setting that is not accepted found) even when no other action touches the tree.
+            context.RegisterSyntaxTreeAction(tree => state.LimitsFor(tree.Tree));
             foreach (var area in areas)
             {
-                area.Register(context, state);
+                area.Register(scoped, state);
             }
 
-            context.RegisterCompilationEndAction(end =>
+            scoped.RegisterCompilationEndAction(end =>
             {
                 foreach (var area in areas)
                 {
                     area.CompilationEnd(end, state);
+                }
+
+                foreach (var problem in state.LimitProblems())
+                {
+                    end.ReportDiagnostic(Diagnostic.Create(UggDescriptors.LimitSettingRejected, Location.None, problem.Message));
                 }
 
                 Finish.Run(end, state);

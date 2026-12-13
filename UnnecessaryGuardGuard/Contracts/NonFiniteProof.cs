@@ -48,7 +48,7 @@ namespace UnnecessaryGuardGuard.Contracts
             }
 
             var seeds = new AssumedParameter(state.Facts, method, parameter);
-            var facts = MethodFacts.Create(method, root, state.Build.IsPackable, seeds, state.RefinementDepth);
+            var facts = MethodFacts.Create(method, root, state.Build.IsPackable, seeds);
             if (facts is null)
             {
                 return "no flow graph";

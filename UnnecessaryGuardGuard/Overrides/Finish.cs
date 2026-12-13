@@ -177,7 +177,7 @@ namespace UnnecessaryGuardGuard.Overrides
                 boundaries.Count,
                 boundaries.Count == 0 ? string.Empty : " (" + string.Join(", ", boundaries) + ")",
                 notAnalyzed,
-                dialHits.Length == 0 ? string.Empty : "; " + dialHits);
+                (dialHits.Length == 0 ? string.Empty : "; " + dialHits) + "; " + state.DescribeLimits());
             if (state.Build.ReferencesTestFramework)
             {
                 message += " " + NotSkippedAsTestProject;

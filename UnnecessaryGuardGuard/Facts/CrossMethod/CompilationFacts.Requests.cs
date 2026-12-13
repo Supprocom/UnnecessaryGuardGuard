@@ -145,8 +145,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private T RunRequest<T>(Func<Request, T> body)
         {
-            var request = new Request(_stepBudget);
+            var request = new Request(_limits.CrossMethodSteps, _limits.CrossMethodDepth);
             _request = request;
+            using var scope = AnalysisLimits.Enter(_limits);
             try
             {
                 return body(request);
@@ -235,7 +236,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 root.Syntax,
                 request.Methods,
                 _sharedMethodFacts,
-                () => Charged(request, MethodFacts.Create(method, root, _isPackable, this, _refinementDepth)),
+                () => Charged(request, MethodFacts.Create(method, root, _isPackable, this)),
                 null,
                 cyclicIsCut: false);
 
@@ -356,8 +357,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private sealed class Request
         {
             private readonly int _budget;
+            private readonly int _maxDepth;
 
-            public Request(int budget) => _budget = budget;
+            public Request(int budget, int maxDepth)
+            {
+                _budget = budget;
+                _maxDepth = maxDepth;
+            }
 
             public long Steps { get; set; }
 
@@ -405,7 +411,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             public bool TryBegin((int, object) id, bool cyclicIsCut, out Frame frame)
             {
                 frame = default;
-                if (Depth >= MaxDepth)
+                if (Depth >= _maxDepth)
                 {
                     Cutoffs++;
                     return false;
@@ -471,7 +477,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             /// <summary>True when a shared result is what computing it here would give.</summary>
             public bool CanReuse<T>(Shared<T> cached) =>
-                Depth + cached.Height <= MaxDepth
+                Depth + cached.Height <= _maxDepth
                 && Steps + cached.Peak < _budget
                 && !Active.Overlaps(cached.Closure)
                 && !Tainted.Overlaps(cached.Closure);

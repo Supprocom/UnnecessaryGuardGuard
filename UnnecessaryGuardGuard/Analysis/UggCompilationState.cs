@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Globalization;
+using System.Linq;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Guards;
 using System.Collections.Concurrent;
@@ -20,7 +23,8 @@ namespace UnnecessaryGuardGuard.Analysis
             int? crossMethodSteps = null,
             int? refinementDepth = null,
             Action<NarrowingSite>? siteObserver = null,
-            RouteMode proofMode = RouteMode.Strict)
+            RouteMode proofMode = RouteMode.Strict,
+            AnalysisLimits? testLimits = null)
         {
             ProofMode = proofMode;
             SiteObserver = siteObserver;
@@ -28,9 +32,16 @@ namespace UnnecessaryGuardGuard.Analysis
             Options = options;
             Build = build;
             Overrides = overrides;
-            RefinementDepth = refinementDepth ?? Budgets.RefinementDepth;
+
+            // The test knobs stand in for settings and are not checked against the shipped defaults.
+            var read = AnalysisLimits.Read(options.AnalyzerConfigOptionsProvider.GlobalOptions, AnalysisLimits.Defaults, globalOptions: true, _limitProblems, _limitSettings);
+            GlobalLimits = testLimits ?? read with
+            {
+                CrossMethodSteps = crossMethodSteps ?? read.CrossMethodSteps,
+                RefinementDepth = refinementDepth ?? read.RefinementDepth,
+            };
             Sink = new UggDiagnosticSink(overrides, new SeverityPolicy(compilation, options.AnalyzerConfigOptionsProvider, build));
-            Facts = new CompilationFacts(compilation, build.IsPackable, crossMethodSteps ?? Budgets.CrossMethodSteps, RefinementDepth);
+            Facts = new CompilationFacts(compilation, build.IsPackable, GlobalLimits);
         }
 
         public Compilation Compilation { get; }
@@ -43,7 +54,66 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>The cross-method facts under a mode: one instance per mode, sharing the bodies and the call index.</summary>
         public CompilationFacts FactsFor(RouteMode mode) => _factsByMode.GetOrAdd(mode, key => Facts.ForMode(key));
 
-        public int RefinementDepth { get; }
+        /// <summary>The limits of the compilation: the shipped defaults raised by the global options.</summary>
+        public AnalysisLimits GlobalLimits { get; }
+
+        private readonly List<LimitProblem> _limitProblems = new();
+        private readonly List<LimitSetting> _limitSettings = new();
+        private readonly HashSet<string> _ignoredCompilationKeys = new(StringComparer.Ordinal);
+        private readonly object _limitLock = new();
+        private readonly ConcurrentDictionary<SyntaxTree, AnalysisLimits> _treeLimits = new();
+
+        /// <summary>The limits of one tree: the compilation's, raised by the settings of the tree's own options.</summary>
+        public AnalysisLimits LimitsFor(SyntaxTree tree) => _treeLimits.GetOrAdd(tree, ReadTreeLimits);
+
+        private AnalysisLimits ReadTreeLimits(SyntaxTree tree)
+        {
+            lock (_limitLock)
+            {
+                var options = Options.AnalyzerConfigOptionsProvider.GetOptions(tree);
+                _ignoredCompilationKeys.UnionWith(AnalysisLimits.Keys.Where(key => key.PerCompilation && options.TryGetValue(key.Key, out _)).Select(key => key.Key));
+                return AnalysisLimits.Read(options, GlobalLimits, globalOptions: false, _limitProblems, _limitSettings);
+            }
+        }
+
+        // Where the compilation's value of a limit comes from: a global option, the shipped default, or (in a test) the limits it was given.
+        private string SourceOf(LimitKey key) =>
+            _limitSettings.Any(setting => string.Equals(setting.Key, key.Key, StringComparison.Ordinal) && string.Equals(setting.Source, "global options", StringComparison.Ordinal))
+                ? "global options"
+                : key.Get(GlobalLimits) == key.Get(AnalysisLimits.Defaults) ? "default" : "given by the test";
+
+        /// <summary>The settings that were not accepted (once each), for UGG9007 at the end of the compilation.</summary>
+        public IReadOnlyList<LimitProblem> LimitProblems()
+        {
+            lock (_limitLock)
+            {
+                return _limitProblems.GroupBy(problem => problem.Message, StringComparer.Ordinal).Select(group => group.First()).OrderBy(problem => problem.Message, StringComparer.Ordinal).ToList();
+            }
+        }
+
+        /// <summary>
+        /// Every resolved limit with its value and where it comes from, for the UGG0001 summary and <c>ugg report</c>:
+        /// <c>limits: class-one-steps 5000 (default), ...</c>, then what the tree options set and what they may not set.
+        /// </summary>
+        public string DescribeLimits()
+        {
+            lock (_limitLock)
+            {
+                var parts = AnalysisLimits.Keys.Select(key =>
+                    key.Name + " " + key.Get(GlobalLimits).ToString(CultureInfo.InvariantCulture)
+                    + " (" + SourceOf(key) + ")");
+                var inTrees = _limitSettings
+                    .Where(setting => string.Equals(setting.Source, "tree options", StringComparison.Ordinal))
+                    .GroupBy(setting => (setting.Key, setting.Value))
+                    .OrderBy(group => group.Key.Key, StringComparer.Ordinal)
+                    .Select(group => group.Key.Key + "=" + group.Key.Value.ToString(CultureInfo.InvariantCulture) + " in " + group.Count().ToString(CultureInfo.InvariantCulture) + " file(s)")
+                    .ToList();
+                var text = "limits: " + string.Join(", ", parts);
+                text += inTrees.Count == 0 ? string.Empty : "; set in tree options: " + string.Join(", ", inTrees);
+                text += _ignoredCompilationKeys.Count == 0 ? string.Empty : "; ignored in tree options (they are set for the compilation): " + string.Join(", ", _ignoredCompilationKeys.OrderBy(key => key, StringComparer.Ordinal));
+                return text;
+            }
+        }
 
         public AnalyzerOptions Options { get; }
 

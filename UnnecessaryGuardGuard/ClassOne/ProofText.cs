@@ -13,8 +13,6 @@ namespace UnnecessaryGuardGuard.ClassOne
     /// <summary>The words of the Class 1 messages: parts as written, and the facts that make the proof.</summary>
     internal static class ProofText
     {
-        private const int MostValuesShown = 3;
-
         /// <summary>The source text of a node on one line.</summary>
         public static string Normalize(SyntaxNode node)
         {
@@ -73,11 +71,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
-            // UGG override: UGG7001
-            // Why: the proof text shows a fixed number of clauses: a display format.
             return clauses.Count == 0
                 ? "the facts at this point leave it no way to be true"
-                : string.Join("; ", clauses.Take(MostValuesShown + 1));
+                : string.Join("; ", clauses.Take(UnnecessaryGuardGuard.Analysis.AnalysisLimits.Current.ValuesShown + 1));
         }
 
         /// <summary>The words for a fact beyond what its type says.</summary>
