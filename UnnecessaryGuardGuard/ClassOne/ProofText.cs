@@ -75,7 +75,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 var named = new List<TrackedValue>();
                 foreach (IOperation operand in OperandProof.OperandsOf(part.Source).Where(operand => !operand.ConstantValue.HasValue))
                 {
-                    string brief = Brief(operand.Type, facts.Evaluate(state, operand));
+                    string brief = Brief(operand.Type, OperandProof.FactOf(facts, state, operand));
                     string clause = Normalize(operand.Syntax) + " " + brief;
                     if (brief.Length > 0 && !clauses.Contains(clause))
                     {
@@ -85,6 +85,10 @@ namespace UnnecessaryGuardGuard.ClassOne
                     if (facts.Context.TryGetKey(operand) is { } key)
                     {
                         seen.Add(key);
+                        if (brief.Length > 0)
+                        {
+                            named.Add(key);
+                        }
                     }
                 }
 

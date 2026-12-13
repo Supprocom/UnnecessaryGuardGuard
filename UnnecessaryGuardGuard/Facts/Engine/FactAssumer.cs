@@ -315,7 +315,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         // The values a comparison with a value in the other range allows; NaN is the classes' business.
-        private static FloatInterval RangeAllowed(BinaryOperatorKind kind, FloatInterval other)
+        internal static FloatInterval RangeAllowed(BinaryOperatorKind kind, FloatInterval other)
         {
             if (other.IsEmpty)
             {

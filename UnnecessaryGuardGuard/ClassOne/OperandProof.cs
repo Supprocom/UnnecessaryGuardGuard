@@ -9,9 +9,9 @@ using UnnecessaryGuardGuard.Guards;
 namespace UnnecessaryGuardGuard.ClassOne
 {
     /// <summary>
-    /// The operands of a part and whether their own facts already decide it: a comparison of two values whose facts cannot meet,
-    /// or a null test of a value known to be (not) null. Anything that needs a relation between two values, or a fact the state
-    /// holds for a value the part only reaches through another, is not decided here.
+    /// The operands of a part and whether their own facts already decide it: a comparison or pattern whose operand facts cannot
+    /// meet, or a null test of a value known to be (not) null. Anything that needs a relation between two values is not decided
+    /// here; the engine's own comparisons of facts are used, not a second set of rules.
     /// </summary>
     internal static class OperandProof
     {
@@ -21,7 +21,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// </summary>
         public static IEnumerable<IOperation> OperandsOf(IOperation condition)
         {
-            IOperation operation = ValidityTests.StripConversions(condition) ?? condition;
+            IOperation operation = Strip(condition);
             switch (operation)
             {
                 case IBinaryOperation logical when IsLogical(logical):
@@ -37,10 +37,19 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
         }
 
+        /// <summary>
+        /// The fact of an operand: its value, or for the length of a tracked value (<c>s.Length</c>, <c>list.Count</c>) the length
+        /// the state holds for that value.
+        /// </summary>
+        public static ValueFact FactOf(MethodFacts facts, FactState state, IOperation operand) =>
+            facts.Context.TryGetTarget(operand, FactFamily.Integer) is { IsLength: true } target
+                ? FactTypes.TopOfExpression(operand.Type).WithRange(state.Get(target.Key).Length)
+                : facts.Evaluate(state, operand);
+
         /// <summary>True when the facts of the operands alone make <paramref name="condition"/> impossible to have the truth <paramref name="truth"/>.</summary>
         public static bool Excludes(MethodFacts facts, FactState state, IOperation condition, bool truth)
         {
-            IOperation operation = ValidityTests.StripConversions(condition) ?? condition;
+            IOperation operation = Strip(condition);
             switch (operation)
             {
                 case IBinaryOperation logical when IsAnd(logical):
@@ -55,6 +64,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return Excludes(facts, state, negation.Operand, !truth);
                 case IBinaryOperation comparison when FactRelations.IsComparison(comparison.OperatorKind):
                     return ExcludesComparison(facts, state, comparison, truth);
+                case IIsPatternOperation test:
+                    return ExcludesPattern(facts, state, Strip(test.Value), test.Pattern, truth);
                 default:
                     return false;
             }
@@ -68,26 +79,64 @@ namespace UnnecessaryGuardGuard.ClassOne
             if (equality && (IsNullConstant(left) || IsNullConstant(right)))
             {
                 IOperation tested = IsNullConstant(right) ? left : right;
-                NullState nullness = facts.Evaluate(state, tested).Nullness;
-                return (comparison.OperatorKind == BinaryOperatorKind.Equals) == truth
-                    ? nullness == NullState.NotNull
-                    : nullness == NullState.Null;
+                return ExcludesNull(facts.Evaluate(state, tested).Nullness, wantNull: (comparison.OperatorKind == BinaryOperatorKind.Equals) == truth);
             }
 
-            bool integers = FactTypes.FamilyOf(left.Type) == FactFamily.Integer
-                && FactTypes.FamilyOf(right.Type) == FactFamily.Integer
-                && !FactTypes.IsNullableValue(left.Type)
-                && !FactTypes.IsNullableValue(right.Type);
-            if (!integers)
+            return ExcludesRelation(facts, state, left, comparison.OperatorKind, FactOf(facts, state, right), right, truth);
+        }
+
+        private static bool ExcludesPattern(MethodFacts facts, FactState state, IOperation value, IPatternOperation pattern, bool truth)
+        {
+            switch (pattern)
+            {
+                case INegatedPatternOperation negated:
+                    return ExcludesPattern(facts, state, value, negated.Pattern, !truth);
+                case IBinaryPatternOperation { OperatorKind: BinaryOperatorKind.Or } either:
+                    return truth
+                        ? ExcludesPattern(facts, state, value, either.LeftPattern, true) && ExcludesPattern(facts, state, value, either.RightPattern, true)
+                        : ExcludesPattern(facts, state, value, either.LeftPattern, false) || ExcludesPattern(facts, state, value, either.RightPattern, false);
+                case IBinaryPatternOperation { OperatorKind: BinaryOperatorKind.And } both:
+                    return truth
+                        ? ExcludesPattern(facts, state, value, both.LeftPattern, true) || ExcludesPattern(facts, state, value, both.RightPattern, true)
+                        : ExcludesPattern(facts, state, value, both.LeftPattern, false) && ExcludesPattern(facts, state, value, both.RightPattern, false);
+                case IConstantPatternOperation constant when IsNullConstant(constant.Value):
+                    return ExcludesNull(facts.Evaluate(state, value).Nullness, wantNull: truth);
+                case IConstantPatternOperation constant:
+                    return ExcludesRelation(facts, state, value, BinaryOperatorKind.Equals, FactOf(facts, state, constant.Value), constant.Value, truth);
+                case IRelationalPatternOperation relational:
+                    return ExcludesRelation(facts, state, value, relational.OperatorKind, FactOf(facts, state, relational.Value), relational.Value, truth);
+                default:
+                    return false;
+            }
+        }
+
+        private static bool ExcludesNull(NullState nullness, bool wantNull) =>
+            wantNull ? nullness == NullState.NotNull : nullness == NullState.Null;
+
+        // The engine's own narrowing of a fact by a comparison: integers by range and small set, floats by class and range.
+        private static bool ExcludesRelation(MethodFacts facts, FactState state, IOperation left, BinaryOperatorKind comparison, ValueFact rightFact, IOperation right, bool truth)
+        {
+            FactFamily family = FactTypes.FamilyOf(left.Type);
+            if (family != FactTypes.FamilyOf(right.Type) || FactTypes.IsNullableValue(left.Type) || FactTypes.IsNullableValue(right.Type))
             {
                 return false;
             }
 
-            BinaryOperatorKind kind = truth ? comparison.OperatorKind : FactRelations.Negate(comparison.OperatorKind);
-            ValueFact leftFact = facts.Evaluate(state, left);
-            ValueFact rightFact = facts.Evaluate(state, right);
-            return FactReduction.NarrowInteger(leftFact, kind, rightFact, lifted: false).IsEmpty
-                || FactReduction.NarrowInteger(rightFact, FactRelations.Mirror(kind), leftFact, lifted: false).IsEmpty;
+            ValueFact leftFact = FactOf(facts, state, left);
+            switch (family)
+            {
+                case FactFamily.Integer:
+                    BinaryOperatorKind kind = truth ? comparison : FactRelations.Negate(comparison);
+                    return FactReduction.NarrowInteger(leftFact, kind, rightFact, lifted: false).IsEmpty
+                        || FactReduction.NarrowInteger(rightFact, FactRelations.Mirror(kind), leftFact, lifted: false).IsEmpty;
+                case FactFamily.Float:
+                    return FactRelations.NarrowFloat(leftFact.Floats, comparison, rightFact.Floats, truth).IsEmpty
+                        || FactRelations.NarrowFloat(rightFact.Floats, FactRelations.Mirror(comparison), leftFact.Floats, truth).IsEmpty
+                        || leftFact.FloatRange.Meet(FactAssumer.RangeAllowed(truth ? comparison : FactRelations.Negate(comparison), rightFact.FloatRange)).IsEmpty
+                        || rightFact.FloatRange.Meet(FactAssumer.RangeAllowed(FactRelations.Mirror(truth ? comparison : FactRelations.Negate(comparison)), leftFact.FloatRange)).IsEmpty;
+                default:
+                    return false;
+            }
         }
 
         private static IOperation Strip(IOperation operation) => ValidityTests.StripConversions(operation) ?? operation;
