@@ -143,13 +143,37 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 }
             }
 
-            string result = "programs: " + produced.ToString(CultureInfo.InvariantCulture) + "\nUGG1001/1002 'never true' messages: " + total.ToString(CultureInfo.InvariantCulture)
+            string result = "programs: " + Programs.ToString(CultureInfo.InvariantCulture) + "\nUGG1001/1002 'never true' messages: " + total.ToString(CultureInfo.InvariantCulture)
                 + "\nof which the reason names an 'is not null' fact: " + nullness.ToString(CultureInfo.InvariantCulture)
                 + "\nof which the part reads a member of that variable (and is not a null test): " + memberPart.ToString(CultureInfo.InvariantCulture) + "\n" + string.Join("\n", examples) + "\n";
             if (Environment.GetEnvironmentVariable("UGG_REASON_COUNT_FILE") is { Length: > 0 } file)
             {
                 await File.WriteAllTextAsync(file, result, TestContext.Current.CancellationToken).ConfigureAwait(true);
             }
+        }
+
+        /// <summary>Runs the default seed's programs and returns every reason the Class 1 messages built.</summary>
+        private static async Task<List<ProofReason>> CollectReasonsAsync(int programs)
+        {
+            var generator = new ProgramGenerator(new SoundnessRandom(20260101));
+            var reasons = new System.Collections.Concurrent.ConcurrentQueue<ProofReason>();
+            int produced = 0;
+            ProofText.Observer = reasons.Enqueue;
+            try
+            {
+                while (produced < programs)
+                {
+                    var batch = Enumerable.Range(0, 20).Select(_ => generator.Next()).ToList();
+                    produced += batch.Count;
+                    await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, ProgramRenderer.RenderBatch(batch, new List<PartSpan>())).ConfigureAwait(true);
+                }
+            }
+            finally
+            {
+                ProofText.Observer = null;
+            }
+
+            return reasons.ToList();
         }
 
         /// <summary>The reason as the analyzer built it before: one clause per tracked value the part reads.</summary>
@@ -177,29 +201,13 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         [Fact]
         public async Task EveryNeverTrueReasonNamesFactsThatDecideThePartAsync()
         {
-            var generator = new ProgramGenerator(new SoundnessRandom(20260101));
-            var reasons = new System.Collections.Concurrent.ConcurrentQueue<ProofReason>();
-            int produced = 0;
+            const int Programs = 6000;
+            List<ProofReason> reasons = await CollectReasonsAsync(Programs).ConfigureAwait(true);
             int total = 0;
             int changed = 0;
             int emptyReason = 0;
             var undecided = new List<string>();
             var examples = new List<string>();
-            ProofText.Observer = reasons.Enqueue;
-            try
-            {
-                while (produced < 6000)
-                {
-                    var batch = Enumerable.Range(0, 20).Select(_ => generator.Next()).ToList();
-                    produced += batch.Count;
-                    await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, ProgramRenderer.RenderBatch(batch, new List<PartSpan>())).ConfigureAwait(true);
-                }
-            }
-            finally
-            {
-                ProofText.Observer = null;
-            }
-
             foreach (ProofReason reason in reasons)
             {
                 total++;
@@ -245,7 +253,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 await File.WriteAllTextAsync(file, result, TestContext.Current.CancellationToken).ConfigureAwait(true);
             }
 
-            Assert.Equal(0, undecided.Count);
+            Assert.Empty(undecided);
         }
     }
 }
