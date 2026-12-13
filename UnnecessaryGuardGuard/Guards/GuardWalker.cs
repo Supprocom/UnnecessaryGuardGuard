@@ -376,21 +376,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             try
             {
-                var writes = WritesOf(local);
-                if (writes.Count == 0 && local.DeclaringSyntaxReferences[0].GetSyntax() is CatchDeclarationSyntax)
-                {
-                    // The caught exception comes from the callee, not from an input.
-                    return false;
-                }
-
-                if (writes.Count == 0)
-                {
-                    // No write to the local was found: where its value comes from cannot be told, so it counts as an input.
-                    _sourceUnknown = true;
-                    return true;
-                }
-
-                return writes.Any(write => ReadsInput(write.Value, depth + 1));
+                return WritesOf(local).Any(write => ReadsInput(write.Value, depth + 1));
             }
             finally
             {
