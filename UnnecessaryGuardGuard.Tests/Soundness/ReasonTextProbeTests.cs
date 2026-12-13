@@ -183,7 +183,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             var seen = new HashSet<TrackedValue>();
             foreach (TrackedValue key in context.ReadsOf(part.Source).Where(key => key.Kind != TrackedKind.Capture && seen.Add(key)))
             {
-                string brief = ProofText.Brief(key.Type, state.Get(key));
+                string brief = ProofText.Brief(key.Type, state.Get(key).WithFloatRange(FloatInterval.Top));
                 if (brief.Length > 0)
                 {
                     clauses.Add(key + " " + brief);
@@ -209,6 +209,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             var undecided = new List<string>();
             var examples = new List<string>();
             var categories = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            int lost = 0;
+            var lostExamples = new List<string>();
             foreach (ProofReason reason in reasons)
             {
                 total++;
@@ -243,6 +245,14 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 if (after.StartsWith("the facts at this point", StringComparison.Ordinal))
                 {
                     emptyReason++;
+                    if (!before.StartsWith("the facts at this point", StringComparison.Ordinal))
+                    {
+                        lost++;
+                        if (lostExamples.Count < 10)
+                        {
+                            lostExamples.Add(reason.Part.Text + "   before: " + before);
+                        }
+                    }
                 }
             }
 
@@ -250,6 +260,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 + "\nreasons built: " + total.ToString(CultureInfo.InvariantCulture)
                 + "\nreasons whose named facts do not decide the part by themselves: " + undecided.Count.ToString(CultureInfo.InvariantCulture)
                 + "\nreasons that name no fact: " + emptyReason.ToString(CultureInfo.InvariantCulture)
+                + "\nof which the text before named a fact: " + lost.ToString(CultureInfo.InvariantCulture) + "\n" + string.Join("\n", lostExamples)
                 + "\nreasons whose text changed against the text before: " + changed.ToString(CultureInfo.InvariantCulture)
                 + "\nexamples of a changed text:\n" + string.Join("\n", examples)
                 + "\nwhere the undecided reasons come from: " + string.Join(", ", categories.Select(pair => pair.Key + "=" + pair.Value.ToString(CultureInfo.InvariantCulture)))
