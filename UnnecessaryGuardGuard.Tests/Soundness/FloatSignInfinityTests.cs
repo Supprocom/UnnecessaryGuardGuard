@@ -95,8 +95,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             SemanticModel model = compilation.GetSemanticModel(tree);
             MethodDeclarationSyntax declaration = (await tree.GetRootAsync(token).ConfigureAwait(true)).DescendantNodes().OfType<MethodDeclarationSyntax>().First(m => string.Equals(m.Identifier.Text, "P1783", StringComparison.Ordinal));
             var method = (IMethodSymbol)model.GetDeclaredSymbol(declaration, token)!;
-            var outside = new CompilationFacts(compilation, isPackable: false, Budgets.CrossMethodSteps, Budgets.RefinementDepth);
-            MethodFacts facts = MethodFacts.Create(method, model.GetOperation(declaration, token)!, isPackable: false, outside, Budgets.RefinementDepth)!;
+            var outside = new CompilationFacts(compilation, isPackable: false, AnalysisLimits.Defaults);
+            MethodFacts facts = MethodFacts.Create(method, model.GetOperation(declaration, token)!, isPackable: false, outside)!;
             IOperation v1 = declaration.DescendantNodes().OfType<IdentifierNameSyntax>().Where(n => string.Equals(n.Identifier.Text, "v1", StringComparison.Ordinal)).Select(n => model.GetOperation(n, token)).First(o => o is ILocalReferenceOperation)!;
 
             var text = new StringBuilder();
