@@ -121,7 +121,7 @@ namespace UnnecessaryGuardGuard.Tests.GeneratorProbe
             var compilation = Harness.AnalyzerHarness.Compile(Harness.HarnessOptions.Default, Source);
             var tree = compilation.SyntaxTrees[0];
             var model = compilation.GetSemanticModel(tree);
-            foreach (var method in tree.GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<MethodDeclarationSyntax>().Where(candidate => candidate.Identifier.Text.StartsWith("With", StringComparison.Ordinal) || candidate.Identifier.Text.StartsWith("No", StringComparison.Ordinal)))
+            foreach (var method in (await tree.GetRootAsync(TestContext.Current.CancellationToken).ConfigureAwait(true)).DescendantNodes().OfType<MethodDeclarationSyntax>().Where(candidate => candidate.Identifier.Text.StartsWith("With", StringComparison.Ordinal) || candidate.Identifier.Text.StartsWith("No", StringComparison.Ordinal)))
             {
                 var body = model.GetOperation(method, TestContext.Current.CancellationToken)!;
                 var conditional = body.DescendantsAndSelf().OfType<IConditionalOperation>().First(candidate => candidate.Syntax is IfStatementSyntax);
