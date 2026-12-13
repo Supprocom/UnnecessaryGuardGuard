@@ -60,7 +60,8 @@ namespace UnnecessaryGuardGuard.Tests.Summary
             var summary = await SummaryAsync(new HarnessOptions { PackageReferences = packages }).ConfigureAwait(true);
 
             Assert.DoesNotContain("not skipped as a test project", summary, StringComparison.Ordinal);
-            Assert.EndsWith("generator files not analyzed 0.", summary, StringComparison.Ordinal);
+            Assert.Contains("generator files not analyzed 0; limits: ", summary, StringComparison.Ordinal);
+            Assert.EndsWith("snippet-length 60 (default).", summary, StringComparison.Ordinal);
         }
 
         [Fact]

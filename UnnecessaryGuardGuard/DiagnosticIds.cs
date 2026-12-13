@@ -43,6 +43,9 @@ namespace UnnecessaryGuardGuard
 
         public const string ToolInputsMissing = "UGG9002";
 
+        /// <summary>A limit setting (<c>ugg_limit_*</c>) that is not a non-negative integer or is below the shipped default.</summary>
+        public const string LimitSettingRejected = "UGG9007";
+
         /// <summary>True for Class 1 and Class 2 (UGG1001-UGG1003, UGG2001-UGG2003): errors whatever a project asks (spec 5a).</summary>
         public static bool IsAlwaysError(string id) =>
             id.Length == 7 && id.StartsWith("UGG", System.StringComparison.Ordinal) && (id[3] == '1' || id[3] == '2');

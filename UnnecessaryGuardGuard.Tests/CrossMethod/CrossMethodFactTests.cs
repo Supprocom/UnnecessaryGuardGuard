@@ -295,10 +295,10 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
         }
 
         [Fact]
-        public void TheBudgetAndTheDepthAreReleaseConstants()
+        public void TheDefaultBudgetAndDepthAreTheShippedValues()
         {
-            Assert.Equal(20000, UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.StepBudget);
-            Assert.Equal(8, UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts.MaxDepth);
+            Assert.Equal(20000, UnnecessaryGuardGuard.Analysis.AnalysisLimits.Defaults.CrossMethodSteps);
+            Assert.Equal(8, UnnecessaryGuardGuard.Analysis.AnalysisLimits.Defaults.CrossMethodDepth);
         }
 
         // Fact 8: pure predicates.

@@ -19,7 +19,7 @@ namespace UnnecessaryGuardGuard.ClassOne
     /// </summary>
     internal static class ArmAnalysis
     {
-        private const int MostArms = UnnecessaryGuardGuard.Analysis.Budgets.PathCap;
+        private static int MostArms => UnnecessaryGuardGuard.Analysis.AnalysisLimits.Current.PathCap;
 
         /// <summary>The finding for a part that the plain proof could not cover, or null.</summary>
         public static ClassOneFinding? Check(ProofContext context, GuardScope scope, FirePart part, IReadOnlyList<FirePart> remaining)

@@ -96,7 +96,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
         [Fact]
         public void TheRefinementDepthDialHasItsSlot()
         {
-            Assert.Equal(64, Budgets.RefinementDepth);
+            Assert.Equal(64, AnalysisLimits.Defaults.RefinementDepth);
         }
 
         [Fact]

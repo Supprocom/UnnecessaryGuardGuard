@@ -40,8 +40,8 @@ namespace UnnecessaryGuardGuard.Tests.Facts
         [Fact]
         public void MoreThanSixtyFourValuesBecomeTop()
         {
-            Assert.False(SmallSet.Of(Enumerable.Range(0, SmallSet.MaxSize).Select(static i => (long)i)).IsTop);
-            Assert.True(SmallSet.Of(Enumerable.Range(0, SmallSet.MaxSize + 1).Select(static i => (long)i)).IsTop);
+            Assert.False(SmallSet.Of(Enumerable.Range(0, UnnecessaryGuardGuard.Analysis.AnalysisLimits.Defaults.SmallSetSize).Select(static i => (long)i)).IsTop);
+            Assert.True(SmallSet.Of(Enumerable.Range(0, UnnecessaryGuardGuard.Analysis.AnalysisLimits.Defaults.SmallSetSize + 1).Select(static i => (long)i)).IsTop);
         }
 
         [Fact]

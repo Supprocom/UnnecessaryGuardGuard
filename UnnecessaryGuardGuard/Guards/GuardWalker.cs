@@ -303,14 +303,12 @@ namespace UnnecessaryGuardGuard.Guards
             _ => false,
         };
 
-        private const int InputDepth = 4;
-
         private bool ReadsInput(IOperation operation, int depth) =>
             ReadsLoopElement(operation, _loops)
             || operation.DescendantsAndSelf().Any(node => node switch
             {
                 IParameterReferenceOperation => true,
-                ILocalReferenceOperation local => depth < InputDepth && LocalReadsInput(local.Local, depth + 1),
+                ILocalReferenceOperation local => depth < AnalysisLimits.Current.InputDepth && LocalReadsInput(local.Local, depth + 1),
                 _ => false,
             });
 
