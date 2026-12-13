@@ -49,11 +49,13 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             }
             """;
 
-        // A site is its line and its ID; what is said about it (for example "cap reached") may differ.
+        // What is said about a site beyond that (for example "cap reached") may differ.
         private static bool Covers(string[] sites, string[] of) =>
             of.All(site => sites.Any(other => string.Equals(Identity(other), Identity(site), StringComparison.Ordinal)));
 
-        private static string Identity(string site) => string.Join(" ", site.Split(' ').Take(3));
+        // A site is its line, its ID and whether it is reported; a site that stops being reported at a lower depth does not count as kept.
+        private static string Identity(string site) =>
+            string.Join(" ", site.Split(' ').Take(3)) + (site.Contains("| reported", StringComparison.Ordinal) ? " reported" : " not reported");
 
         private static async Task<string[]> SitesAtAsync(int inputDepth)
         {
