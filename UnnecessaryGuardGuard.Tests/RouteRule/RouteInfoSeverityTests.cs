@@ -57,6 +57,21 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
         }
 
         [Fact]
+        public async Task AnOverrideOnTheGuardHidesTheInfoAndIsListedAsync()
+        {
+            const string Guard = "if (_n < 0) throw new InvalidOperationException();";
+            RouteRow row = RouteRuleRows.All.Single(candidate => string.Equals(candidate.Name, "unresolved-delegate/G3-proves", StringComparison.Ordinal));
+            Assert.Equal(row.Source.IndexOf(Guard, StringComparison.Ordinal), row.Source.LastIndexOf(Guard, StringComparison.Ordinal));
+            string source = row.Source.Replace(Guard, "\n        // UGG override: UGG1004\n        // Why: the start of the delegate is intended.\n        " + Guard + "\n", StringComparison.Ordinal);
+            var analyzers = ImmutableArray.Create<DiagnosticAnalyzer>(new UggAnalyzer(), new OverrideListingAnalyzer());
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, analyzers, source).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, DiagnosticIds.PotentiallyNecessary, StringComparison.Ordinal));
+            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, DiagnosticIds.StaleOverride, StringComparison.Ordinal));
+            Diagnostic listed = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGGO1004", StringComparison.Ordinal));
+            Assert.Equal(DiagnosticSeverity.Info, listed.Severity);
+        }
+
+        [Fact]
         public void TheInfoShareItsCategoryWithNothingThatIsAlwaysAnError()
         {
             DiagnosticDescriptor descriptor = UggDescriptors.PotentiallyNecessary;

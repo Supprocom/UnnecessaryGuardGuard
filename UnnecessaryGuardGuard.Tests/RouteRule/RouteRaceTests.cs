@@ -32,11 +32,16 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
             ["thread/G2"] = Loop("var c = new C(); c.Start();", "Use", "c.Stop();"),
             ["task/G2"] = Loop("var c = new C(); c.Start();", "Use", "c.Stop();"),
             ["fire-and-forget/G2"] = Loop("var c = new C(); c.Start();", "Use", "c.Stop();"),
-            ["timer-callback/G2"] = Loop("var c = new C(); c.Start();", "Get", string.Empty),
+            ["timer-callback/G2"] = "    public static long Run(long n)\n    {\n        var c = new C(); c.Start(); long fired = 0; var watch = System.Diagnostics.Stopwatch.StartNew();\n"
+                + "        while (fired < 1 && watch.ElapsedMilliseconds < 10000) { for (long i = 0; i < n / 10 && fired < 1; i++) { try { c.Get(); } catch (InvalidOperationException) { fired++; } } }\n        return fired;\n    }\n",
             ["library-entry/G2"] = Loop(
                 "var c = new C(); int stop = 0; var writer = new System.Threading.Thread(() => { while (System.Threading.Volatile.Read(ref stop) == 0) { c.Set(-1); c.Set(3); } }); writer.Start();",
                 "Get",
                 "System.Threading.Volatile.Write(ref stop, 1); writer.Join();"),
+            ["parallel-linq/race"] = "    public static long Run(long n)\n    {\n        var c = new C(); var items = Enumerable.Range(0, 3000000).ToArray(); var t = Task.Run(() => c.Start(items)); long fired = 0;\n"
+                + "        for (long i = 0; i < n && !t.IsCompleted && fired < 100; i++) { try { c.Use(); } catch (InvalidOperationException) { fired++; } }\n        t.Wait();\n        return fired;\n    }\n",
+            ["sequential-foreach/race"] = "    public static long Run(long n)\n    {\n        var c = new C(); var items = Enumerable.Range(0, 300000).ToArray(); c.Start(items); long fired = 0;\n"
+                + "        for (long i = 0; i < n && fired < 100; i++) { try { c.Use(); } catch (InvalidOperationException) { fired++; } }\n        return fired;\n    }\n",
             ["unresolved-delegate/G3-proves"] = Loop(
                 "var c = new C(); int stop = 0; c.Start(() => { while (System.Threading.Volatile.Read(ref stop) == 0) { c.Poke(); } });",
                 "Use",
@@ -76,7 +81,7 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
                 }
             }
 
-            _output.WriteLine($"{name}: guard fired, per try (bound {Iterations} iterations): {counts}");
+            _output.WriteLine($"{name}: guard fired, per try (bound {Iterations} iterations): {counts}{(counts.ToString().Contains("returned 0;", StringComparison.Ordinal) && !counts.ToString().Contains("returned 1", StringComparison.Ordinal) && !counts.ToString().Contains("returned 100", StringComparison.Ordinal) ? " NOT SHOWN (0 fires; no evidence either way)" : string.Empty)}");
             Assert.NotEmpty(counts.ToString());
         }
     }

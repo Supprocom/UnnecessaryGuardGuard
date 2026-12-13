@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using Microsoft.CodeAnalysis;
 
@@ -56,6 +57,45 @@ namespace UnnecessaryGuardGuard.Analysis
                 _ => null,
             };
         }
+
+        /// <summary>
+        /// The value of an attribute argument that the compiler has typed as <typeparamref name="T"/> (a string, a type); null when the argument is
+        /// absent, null or in error.
+        /// </summary>
+        [GuardBoundary]
+        public static T? TypedClassOf<T>(TypedConstant constant)
+            where T : class =>
+            constant.Kind is TypedConstantKind.Error or TypedConstantKind.Array
+                ? null
+                : constant.Value switch
+                {
+                    null => null,
+                    T typed => typed,
+                    _ => throw new UnreachableException("The compiler checked the attribute argument against its parameter type, so only that type can arrive."),
+                };
+
+        /// <summary>As <see cref="TypedClassOf{T}"/>, for a value type (an <c>int</c>, an enum's underlying value).</summary>
+        [GuardBoundary]
+        public static T? TypedStructOf<T>(TypedConstant constant)
+            where T : struct =>
+            constant.Kind is TypedConstantKind.Error or TypedConstantKind.Array
+                ? null
+                : constant.Value switch
+                {
+                    null => null,
+                    T typed => typed,
+                    _ => throw new UnreachableException("The compiler checked the attribute argument against its parameter type, so only that type can arrive."),
+                };
+
+        /// <summary>A key that the caller knows is a <typeparamref name="T"/>; <paramref name="why"/> says why only that can arrive.</summary>
+        [GuardBoundary]
+        public static T OnlyOf<T>(object key, string why)
+            where T : class =>
+            key switch
+            {
+                T typed => typed,
+                _ => throw new UnreachableException(why),
+            };
 
         /// <summary>The boolean value of an attribute argument, when it is one.</summary>
         [GuardBoundary]

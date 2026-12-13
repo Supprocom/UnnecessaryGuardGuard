@@ -58,7 +58,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 {
                     if (_topFacts.TryGetValue(symbol.OriginalDefinition, out (ValueFact Fact, DialCuts Cuts, HashSet<(int, object)> Closure) known))
                     {
-                        asked.UnionWith(known.Closure.Where(entry => entry.Item1 == KindFact).Select(entry => (ISymbol)entry.Item2));
+                        asked.UnionWith(known.Closure.Where(entry => entry.Item1 == KindFact).Select(entry => ConstantReads.OnlyOf<ISymbol>(entry.Item2, "a fact key of the request is the symbol the fact is about")));
                     }
                 }
             }

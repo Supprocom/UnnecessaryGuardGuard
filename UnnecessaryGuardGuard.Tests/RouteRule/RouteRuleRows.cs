@@ -52,6 +52,8 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
             Library(rows);
             Contracts(rows);
             NotProving(rows);
+            Followups(rows);
+            OutsideWrite(rows);
             Unsafe(rows);
             return rows;
         }
@@ -394,7 +396,7 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
             const string Run = "    public static string Run() { return new C().Get(); }\n";
             rows.Add(new RouteRow("library-entry/none-proving", Program(Run, Library), Guard, Class1: true, Returned));
             rows.Add(new RouteRow("library-entry/G2", Program(Run, Library), Guard, Class1: false, Returned, Options: Packable));
-            const string Timer = "public class C\n{\n    int _n = 3;\n    public string Get() { if (_n < 0) return \"neg\"; " + Guard + " return \"ok\"; }\n    public void Start() { var t = new System.Timers.Timer(1); t.Elapsed += (_, _) => { _n = -1; _n = 3; }; t.Start(); }\n}\n";
+            const string Timer = "public class C\n{\n    int _n = 3;\n    public string Get() { if (_n < 0) return \"neg\"; " + Guard + " return \"ok\"; }\n    public void Start() { var t = new System.Timers.Timer(1); t.Elapsed += (_, _) => { _n = _n == -1 ? 1 : -1; }; t.Start(); }\n}\n";
             const string NoTimer = "public class C\n{\n    int _n = 3;\n    public string Get() { if (_n < 0) return \"neg\"; " + Guard + " return \"ok\"; }\n    public void Start() { var t = new System.Timers.Timer(1); t.Start(); }\n}\n";
             rows.Add(new RouteRow("timer-callback/none-proving", Program(Run, NoTimer), Guard, Class1: true, Returned));
             rows.Add(new RouteRow("timer-callback/G2", Program(Run, Timer), Guard, Class1: false, Returned));
@@ -445,6 +447,52 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
                 PointerGuard,
                 Class1: false,
                 null));
+        }
+
+        // Rulings of 13 Dec: PLINQ raced against its sequential twin, a returned task started by its caller, Y through a nested method.
+        private static void Followups(List<RouteRow> rows)
+        {
+            string with(string route) => "public class C\n{\n    int _n = 3;\n    public string Use() { if (_n < 0) return \"neg\"; " + CheckTwice + " return \"ok\"; }\n" + route + "}\n";
+            rows.Add(new RouteRow(
+                "parallel-linq/race",
+                Program(RunNew, with("    public void Start(int[] items) { items.AsParallel().ForAll(x => { _n = -1; _n = 3; }); }\n")),
+                CheckTwice,
+                Class1: false,
+                Returned));
+            rows.Add(new RouteRow(
+                "sequential-foreach/race",
+                Program(RunNew, with("    public void Start(int[] items) { items.ToList().ForEach(x => { _n = -1; _n = 3; }); }\n")),
+                CheckTwice,
+                Class1: true,
+                Returned));
+            const string Write = "    async Task WriteAsync() { await Task.Yield(); _n = -1; _n = 3; }\n    Task Wrapper() => WriteAsync();\n";
+            rows.Add(new RouteRow("returned-task/none-proving", Program(RunNew, with(Write + "    public async Task Start() { await Wrapper(); }\n")), CheckTwice, Class1: true, Returned));
+            rows.Add(new RouteRow("returned-task/G2", Program(RunNew, with(Write + "    public void Start() { Wrapper(); }\n")), CheckTwice, Class1: false, Returned));
+
+            // The unresolved start is met only through the facts of a callee: the callee's argument is proved from a field the caller reads twice.
+            const string Callee = "if (x < 0) " + Throw;
+            string nested(string start) =>
+                "public class C\n{\n    int _n = 3;\n    string Callee(int x) { " + Callee + " return \"ok\"; }\n    public string Caller() { if (_n < 0) return \"neg\"; return Callee(_n); }\n"
+                + start + "    public void Poke() { _n = -1; _n = 3; }\n}\n";
+            const string RunCaller = "    public static string Run() { return new C().Caller(); }\n";
+            rows.Add(new RouteRow("nested-shared/none-proving", Program(RunCaller, nested(string.Empty)), Callee, Class1: true, Returned));
+            rows.Add(new RouteRow(
+                "nested-shared/G3-proves",
+                Program(RunCaller, nested("    public void Start(Action work) { Task.Run(work); }\n")),
+                Callee,
+                Class1: false,
+                Returned,
+                InfoRoute: "thread or task start"));
+        }
+
+        // A public non-readonly field of a packable library is written by its consumers: no source write is needed to make it shared.
+        private static void OutsideWrite(List<RouteRow> rows)
+        {
+            const string Check = "if (N < 0) " + Throw;
+            const string Type = "public class C\n{\n    public int N = 3;\n    public string Use(Action a) { a(); if (N < 0) return \"neg\"; " + Check + " return \"ok\"; }\n}\n";
+            const string Run = "    public static string Run() { return new C().Use(() => { }); }\n";
+            rows.Add(new RouteRow("outside-write/none-proving", Program(Run, Type), Check, Class1: true, Returned));
+            rows.Add(new RouteRow("outside-write/G2", Program(Run, Type), Check, Class1: false, Returned, Options: Packable));
         }
 
         private static void Unsafe(List<RouteRow> rows)

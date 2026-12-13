@@ -84,7 +84,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             private readonly Dictionary<IMethodSymbol, HashSet<IMethodSymbol>> _nested = new(SymbolEqualityComparer.Default);
             private readonly Dictionary<IMethodSymbol, HashSet<IFieldSymbol>> _accessed = new(SymbolEqualityComparer.Default);
             private readonly HashSet<IFieldSymbol> _writtenAnywhere = new(SymbolEqualityComparer.Default);
-            private readonly HashSet<IMethodSymbol> _opaque = new(SymbolEqualityComparer.Default);
             private readonly List<(RouteSite Site, List<IMethodSymbol> Functions)> _starts = new();
             private readonly List<(RouteSite Site, List<IMethodSymbol> Functions)> _callbacks = new();
             private readonly Dictionary<IMethodSymbol, List<IFieldSymbol>> _addresses = new(SymbolEqualityComparer.Default);
@@ -217,10 +216,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 if (function is not null)
                 {
                     GetSet(_calls, function).Add(target.OriginalDefinition);
-                    if (target.MethodKind == MethodKind.DelegateInvoke)
-                    {
-                        _opaque.Add(function);
-                    }
                 }
 
                 INamedTypeSymbol? owner = target.ContainingType;

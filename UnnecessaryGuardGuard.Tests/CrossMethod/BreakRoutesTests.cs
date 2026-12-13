@@ -378,5 +378,68 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
             var closed = Compile(Source);
             Assert.Empty(closed.Routes.UnresolvedSitesOf(closed.Parameter("Derived", "M")));
         }
+
+        // Pairs for the branches of the route finder that no row ran.
+
+        [Fact]
+        public void AwaitedThroughConfigureAwaitIsNotAStart()
+        {
+            var probe = Compile("public class C { int _n = 3; async Task WriteAsync() { await Task.Yield(); _n = -1; } async Task CheckAsync() { await Task.Yield(); } public async Task Run() { await WriteAsync().ConfigureAwait(false); await CheckAsync().ConfigureAwait(false); } public int Use() { return _n; } }");
+            Assert.False(probe.Routes.IsSharedResolved(probe.Field("C", "_n"), RouteMode.Strict));
+        }
+
+        [Fact]
+        public void AnyOtherMemberOfTypeReachesEveryMemberOfThatType()
+        {
+            var probe = Compile("public class C { static void M(int x) { } public static void Run(object o) { typeof(C).IsInstanceOfType(o); } } public class D { static void N(int y) { } }");
+            Assert.NotEmpty(probe.Routes.UnresolvedSitesOf(probe.Parameter("C", "M")));
+            Assert.Empty(probe.Routes.UnresolvedSitesOf(probe.Parameter("D", "N")));
+        }
+
+        [Fact]
+        public void AnEventLookupReachesNoParameterOrField()
+        {
+            var probe = Compile("public class C { static void M(int x) { } public event Action? E; public static void Run() { typeof(C).GetEvent(\"E\"); } }");
+            Assert.Empty(probe.Routes.UnresolvedSitesOf(probe.Parameter("C", "M")));
+            Assert.Empty(probe.Routes.EdgesOf(probe.Parameter("C", "M")));
+        }
+
+        [Fact]
+        public void AnEmptyArgumentArrayGivesTheParameterNoKnownValue()
+        {
+            var probe = Compile("public class C { static void M(int x) { } public static void Run() { typeof(C).GetMethod(\"M\", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, new object?[0]); } }");
+            Assert.Null(Assert.Single(probe.Routes.EdgesOf(probe.Parameter("C", "M"))).Value);
+        }
+
+        [Fact]
+        public void AnUnsafeAccessorToAMethodGivesItsParametersTheCallSitesArguments()
+        {
+            var probe = Compile("public class C { void M(int x) { } void Other(int y) { } } public static class A { [UnsafeAccessor(UnsafeAccessorKind.Method, Name = \"M\")] static extern void Call(C c, int x); public static void Run(C c) { Call(c, -1); } }");
+            var edge = Assert.Single(probe.Routes.EdgesOf(probe.Parameter("C", "M")));
+            Assert.Equal("-1", edge.Value!.Expression.Syntax.ToString());
+            Assert.Empty(probe.Routes.EdgesOf(probe.Parameter("C", "Other")));
+        }
+
+        [Fact]
+        public void AnExpressionNodeWithoutANameIsNoRouteByName()
+        {
+            var probe = Compile("public class C { int _f = 3; public static void Run() { System.Linq.Expressions.Expression.Field(System.Linq.Expressions.Expression.Constant(new C()), typeof(C).GetField(\"_f\", BindingFlags.NonPublic | BindingFlags.Instance)!); } }");
+            Assert.Single(probe.Routes.EdgesOf(probe.Field("C", "_f")));
+        }
+
+        [Fact]
+        public void AStructPassedByRefToNativeCodeReachesItsFields()
+        {
+            var probe = Compile("public struct S { public int A; } public class C { S _s; int _n = 3; [DllImport(\"libc\")] static extern IntPtr memset(ref S s, int c, nuint n); public void Run() { memset(ref _s, 0, 4); } }");
+            Assert.NotEmpty(probe.Routes.EdgesOf(probe.Field("S", "A")));
+            Assert.Empty(probe.Routes.EdgesOf(probe.Field("C", "_n")));
+        }
+
+        [Fact]
+        public void APointerHandedToNativeCodeThatPointsNowhereKnownReachesEveryField()
+        {
+            var probe = Compile("public unsafe class C { int _n = 3; [DllImport(\"libc\")] static extern IntPtr memset(int* p, int c, nuint n); public void Run(int* p) { memset(p, 0, 4); } }");
+            Assert.NotEmpty(probe.Routes.UnresolvedSitesOf(probe.Field("C", "_n")));
+        }
     }
 }

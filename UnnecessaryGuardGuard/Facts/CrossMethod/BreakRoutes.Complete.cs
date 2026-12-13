@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
@@ -185,13 +186,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 {
                     AttributeData? attribute = accessor.GetAttributes().FirstOrDefault(candidate =>
                         candidate.AttributeClass is { } cls && IsNamed(cls, "System.Runtime.CompilerServices.UnsafeAccessorAttribute"));
-                    if (attribute is null || attribute.ConstructorArguments.Length < 1 || attribute.ConstructorArguments[0].Value is not int kind)
+                    // UGG override: UGG7001
+                    // Why: [UnsafeAccessor] has exactly one positional argument, the kind: the literal is the attribute's arity, not a limit.
+                    if (attribute is null || attribute.ConstructorArguments.Length < 1 || ConstantReads.TypedStructOf<int>(attribute.ConstructorArguments[0]) is not { } kind)
                     {
                         continue;
                     }
 
                     var site = new RouteSite(RouteKind.Reflection, LocationOf(attribute, accessor));
-                    string name = attribute.NamedArguments.FirstOrDefault(pair => string.Equals(pair.Key, "Name", StringComparison.Ordinal)).Value.Value as string ?? accessor.Name;
+                    string name = ConstantReads.TypedClassOf<string>(attribute.NamedArguments.FirstOrDefault(pair => string.Equals(pair.Key, "Name", StringComparison.Ordinal)).Value) ?? accessor.Name;
                     bool isConstructor = kind == 0;
                     bool isMethod = kind is 1 or 2;
                     ITypeSymbol? targetType = isConstructor ? accessor.ReturnType : accessor.Parameters.FirstOrDefault()?.Type;
@@ -391,8 +394,32 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return reached;
             }
 
+            // Writes the walk did not see: an initializer writes its field once; in a packable project a consumer can assign a non-readonly field
+            // that is externally visible, with no write in the compilation.
+            private void AddInitializedFields()
+            {
+                foreach (IFieldSymbol field in SourceTypes.SelectMany(type => type.GetMembers().OfType<IFieldSymbol>()))
+                {
+                    if (field.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.VariableDeclaratorSyntax { Initializer: not null }))
+                    {
+                        _writtenAnywhere.Add(field.OriginalDefinition);
+                    }
+
+                    if (_isPackable && !field.IsReadOnly && !field.IsConst && IsExternallyVisibleField(field))
+                    {
+                        _writtenAnywhere.Add(field.OriginalDefinition);
+                        _routes._writtenOutsideConstructors.Add(field.OriginalDefinition);
+                    }
+                }
+            }
+
+            private static bool IsExternallyVisibleField(IFieldSymbol field) =>
+                field.DeclaredAccessibility is Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal
+                && IsExternallyVisible(field.ContainingType);
+
             private void AddStartsAndEntries()
             {
+                AddInitializedFields();
                 foreach ((RouteSite site, List<IMethodSymbol> functions) in _starts)
                 {
                     ShareFields(Reach(functions), site, requireWrittenOutsideConstructors: false, _routes._sharedByCode);
@@ -409,7 +436,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
             }
 
-            // A field is shared when a route reaches code that accesses it and some code writes it. A method that calls through an unresolved delegate shares all it accesses.
+            // A field is shared when a route reaches code that accesses it and some code writes it: a field no code writes cannot change between two reads.
             private void ShareFields(HashSet<IMethodSymbol> reached, RouteSite site, bool requireWrittenOutsideConstructors, Dictionary<IFieldSymbol, List<RouteSite>> into)
             {
                 foreach (IMethodSymbol function in reached)
@@ -419,11 +446,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         continue;
                     }
 
-                    bool opaque = _opaque.Contains(function);
                     foreach (IFieldSymbol field in fields)
                     {
                         bool written = requireWrittenOutsideConstructors ? _routes._writtenOutsideConstructors.Contains(field) : _writtenAnywhere.Contains(field);
-                        if (field.IsReadOnly || field.IsConst || !(written || opaque))
+                        if (field.IsReadOnly || field.IsConst || !written)
                         {
                             continue;
                         }
