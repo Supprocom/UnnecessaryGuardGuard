@@ -29,5 +29,11 @@ namespace UnnecessaryGuardGuard.Analysis
 
         /// <summary>For the narrowing IDs: the name of the trace or traceless rule that matched (for example <c>trace:logs</c>, <c>traceless:constant</c>).</summary>
         public const string SiteRule = "UggSiteRule";
+
+        /// <summary>For a skip: "true" when the input test stopped at its depth cap and counted a local as an input.</summary>
+        public const string SiteCapReached = "UggSiteCapReached";
+
+        /// <summary>For a skip: "true" when the input test could not find where a local's value comes from and counted it as an input.</summary>
+        public const string SiteSourceUnknown = "UggSiteSourceUnknown";
     }
 }

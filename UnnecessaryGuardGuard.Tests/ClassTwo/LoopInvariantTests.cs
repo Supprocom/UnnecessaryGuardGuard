@@ -22,6 +22,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             """);
 
         [Fact]
+        // Skip site since the bypassed-code rule (12 Dec): the branch exits and passes over `more` and `s` (lines 37-41 of the markup).
         public Task InvariantCheckInProvenNonEmptyForeachWhileAndDoLoopsIsFlaggedAsync() => VerifyAsync("""
             public void A(string? s, [UnnecessaryGuardGuard.NotEmpty] List<int> list)
             {
@@ -33,7 +34,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void B(string? s, bool more)
             {
-                if (!more) return;
+                {|UGG3105:if (!more)|} return;
                 while (more)
                 {
                     {|UGG2001:if (s == null)|} throw new InvalidOperationException();

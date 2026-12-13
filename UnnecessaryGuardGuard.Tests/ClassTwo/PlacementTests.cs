@@ -123,12 +123,13 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             """);
 
         [Fact]
+        // Skip site since the bypassed-code rule (12 Dec): the branch exits and passes over `x` (the `x < 0` check on the next line).
         public Task ThePathThatReturnsEarlyCountsAsMissingAsync() => VerifyAsync("""
             public void M(bool c, bool early, int x)
             {
                 if (c)
                 {
-                    if (early) return;
+                    {|UGG3105:if (early)|} return;
                     if (x < 0) throw new InvalidOperationException();
                 }
                 else
