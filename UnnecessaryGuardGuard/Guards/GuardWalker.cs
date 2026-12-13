@@ -605,11 +605,6 @@ namespace UnnecessaryGuardGuard.Guards
             foreach (var (operation, value) in WritesOf(local))
             {
                 var from = (operation.Syntax.FirstAncestorOrSelf<StatementSyntax>() ?? operation.Syntax).Span.End;
-                if (from > _exitStart)
-                {
-                    continue;
-                }
-
                 foreach (var field in value.DescendantsAndSelf().OfType<IFieldReferenceOperation>().Select(reference => reference.Field).Distinct(SymbolEqualityComparer.Default).OfType<IFieldSymbol>())
                 {
                     if (IsDestroyedBetween(field, from, _exitStart))
