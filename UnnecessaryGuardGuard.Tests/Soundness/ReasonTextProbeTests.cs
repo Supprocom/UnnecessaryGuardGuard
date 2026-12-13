@@ -209,7 +209,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         private static string Explain(ProofReason reason, string text) =>
             reason.Part.Text + ": " + text + "   [" + reason.Part.Source.Kind + " "
             + string.Join(", ", reason.Part.Operands.Select(operand => operand.Syntax + ":" + operand.Type + ":" + ProofText.Brief(operand.Type, OperandProof.FactOf(reason.Facts, reason.State, operand))))
-            + "; decided by operands=" + (reason.Part.Deciding(reason.Facts, reason.State) is not null).ToString() + "; state: " + reason.State + "]";
+            + "; decided by operands=" + (reason.Part.Deciding(reason.Facts, reason.State) is not null).ToString() + "; state: " + reason.State + "]\n"
+            + reason.Part.Syntax.Ancestors().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MemberDeclarationSyntax>().First().ToFullString();
 
         /// <summary>
         /// Over the default seed's 6000 programs: every reason a never-true message gives must be decided by the facts it names.
