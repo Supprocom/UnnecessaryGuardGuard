@@ -139,6 +139,13 @@ namespace UnnecessaryGuardGuard.ClassOne
                 words.Add("is " + fact.Floats);
             }
 
+            if (FactTypes.FamilyOf(type) == FactFamily.Float && !fact.FloatRange.IsTop && !fact.FloatRange.IsEmpty)
+            {
+                words.Add(fact.FloatRange.Lo == fact.FloatRange.Hi
+                    ? "is " + FloatBound(fact.FloatRange.Lo)
+                    : "is in [" + FloatBound(fact.FloatRange.Lo) + ", " + FloatBound(fact.FloatRange.Hi) + "]");
+            }
+
             if (fact.Length != Interval.AtLeast(0))
             {
                 words.Add("has length " + Span(fact.Length));
@@ -146,6 +153,9 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             return string.Join(", ", words);
         }
+
+        private static string FloatBound(double bound) =>
+            double.IsNegativeInfinity(bound) ? "-inf" : double.IsPositiveInfinity(bound) ? "+inf" : bound.ToString("R", CultureInfo.InvariantCulture);
 
         /// <summary>An interval in words.</summary>
         public static string Span(Interval range)
