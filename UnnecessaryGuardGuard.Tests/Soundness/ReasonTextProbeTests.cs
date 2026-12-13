@@ -221,7 +221,6 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         {
             const int Programs = 6000;
             List<ProofReason> reasons = await CollectReasonsAsync(Programs).ConfigureAwait(true);
-            int total = 0;
             int changed = 0;
             int emptyReason = 0;
             var undecided = new List<string>();
@@ -231,7 +230,6 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             var lostExamples = new List<string>();
             foreach (ProofReason reason in reasons)
             {
-                total++;
                 string before = DescribeBefore(reason.State, reason.Facts.Context, reason.Part);
                 string after = ProofText.Describe(reason.State, reason.Facts, new[] { reason.Part });
                 if (!string.Equals(before, after, StringComparison.Ordinal))
@@ -265,7 +263,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             }
 
             string result = "programs: " + Programs.ToString(CultureInfo.InvariantCulture)
-                + "\nreasons built: " + total.ToString(CultureInfo.InvariantCulture)
+                + "\nreasons built: " + reasons.Count.ToString(CultureInfo.InvariantCulture)
                 + "\nreasons whose named facts do not decide the part by themselves: " + undecided.Count.ToString(CultureInfo.InvariantCulture)
                 + "\nreasons that name no fact: " + emptyReason.ToString(CultureInfo.InvariantCulture)
                 + "\nof which the text before named a fact: " + lost.ToString(CultureInfo.InvariantCulture) + "\n" + string.Join("\n", lostExamples)
