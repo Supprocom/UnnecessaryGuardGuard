@@ -106,6 +106,21 @@ namespace UnnecessaryGuardGuard.ClassOne
             (Deciding(facts, state, logical.LeftOperand, truth) ?? OperandsOf(logical.LeftOperand))
                 .Concat(Deciding(facts, state, logical.RightOperand, truth) ?? OperandsOf(logical.RightOperand));
 
+        /// <summary>The value, when its nullness alone makes "is (not) null" impossible; otherwise null.</summary>
+        public static IEnumerable<IOperation>? DecidingNull(MethodFacts facts, FactState state, IOperation value, bool wantNull) =>
+            ExcludesNull(facts.Evaluate(state, value).Nullness, wantNull) ? new[] { value } : null;
+
+        /// <summary>The value, when it is known to be neither null nor empty (so <c>IsNullOrEmpty</c> is impossible); otherwise null.</summary>
+        public static IEnumerable<IOperation>? DecidingNotEmpty(MethodFacts facts, FactState state, IOperation value)
+        {
+            ValueFact fact = facts.Evaluate(state, value);
+            return fact.Nullness == NullState.NotNull && fact.Length.Lo is > 0 ? new[] { value } : null;
+        }
+
+        /// <summary>The two operands, when their facts alone make <c>left kind right</c> impossible; otherwise null.</summary>
+        public static IEnumerable<IOperation>? DecidingRelation(MethodFacts facts, FactState state, IOperation left, BinaryOperatorKind kind, IOperation right, bool truth) =>
+            ExcludesRelation(facts, state, Strip(left), kind, FactOf(facts, state, Strip(right)), Strip(right), truth) ? new[] { left, right } : null;
+
         private static bool ExcludesComparison(MethodFacts facts, FactState state, IBinaryOperation comparison, bool truth)
         {
             IOperation left = Strip(comparison.LeftOperand);

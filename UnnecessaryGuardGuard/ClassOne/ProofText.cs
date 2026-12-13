@@ -73,8 +73,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             foreach (FirePart part in parts)
             {
                 var named = new List<TrackedValue>();
-                IEnumerable<IOperation>? deciding = OperandProof.Deciding(facts, state, part.Source, truth: true);
-                foreach (IOperation operand in (deciding ?? OperandProof.OperandsOf(part.Source)).Where(operand => !operand.ConstantValue.HasValue))
+                IEnumerable<IOperation>? deciding = part.Deciding(facts, state);
+                foreach (IOperation operand in (deciding ?? part.Operands).Where(operand => !operand.ConstantValue.HasValue))
                 {
                     string brief = Brief(operand.Type, OperandProof.FactOf(facts, state, operand));
                     string clause = Normalize(operand.Syntax) + " " + brief;
