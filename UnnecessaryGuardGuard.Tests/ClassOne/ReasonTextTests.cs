@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.ClassOne;
 using UnnecessaryGuardGuard.Facts;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
