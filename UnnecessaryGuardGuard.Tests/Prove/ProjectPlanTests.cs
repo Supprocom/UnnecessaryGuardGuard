@@ -54,7 +54,7 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         [Fact]
         public void ManyHittingTestsRunTheWholeProject()
         {
-            var trace = string.Concat(Enumerable.Range(0, ProjectPlan.MaxSelectedTests + 1).Select(i => "1\tNs.A.T" + i + "\n"));
+            var trace = string.Concat(Enumerable.Range(0, ProveLimits.Defaults.MaxSelectedTests + 1).Select(i => "1\tNs.A.T" + i + "\n"));
 
             var plan = ProjectPlan.Choose(Hits(trace), 1);
 

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,7 +14,7 @@ namespace UnnecessaryGuardGuard.Cli
         /// <summary>Runs <c>ugg report --sites</c> (against an earlier listing when <paramref name="diffPath"/> is set) and returns the exit code.</summary>
         Task<int> SitesAsync(string path, string? diffPath, TextWriter output, TextWriter error, CancellationToken cancellationToken);
 
-        /// <summary>Runs <c>ugg prove</c> (with the <c>--delete</c> project glob, if given) and returns the exit code.</summary>
-        Task<int> ProveAsync(string path, string? deleteGlob, TextWriter output, TextWriter error, CancellationToken cancellationToken);
+        /// <summary>Runs <c>ugg prove</c> (with the <c>--delete</c> project glob and the limit settings of the command line, if given) and returns the exit code.</summary>
+        Task<int> ProveAsync(string path, string? deleteGlob, IReadOnlyDictionary<string, string>? settings, TextWriter output, TextWriter error, CancellationToken cancellationToken);
     }
 }

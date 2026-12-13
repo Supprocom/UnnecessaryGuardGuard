@@ -26,6 +26,19 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             CancellationToken cancellationToken = default)
         {
             var solution = Path.GetFullPath(solutionPath);
+            var limitProblems = new List<string>();
+            var (limits, limitsLine) = ProveLimits.Resolve(Path.GetFullPath(Path.Combine(solution, "..")), options.Settings, limitProblems);
+            if (limitProblems.Count > 0)
+            {
+                foreach (var problem in limitProblems)
+                {
+                    await output.WriteLineAsync(problem).ConfigureAwait(false);
+                }
+
+                return 1;
+            }
+
+            options = options with { Limits = limits };
             var projects = await SolutionLoader.LoadAsync(solution, cancellationToken).ConfigureAwait(false);
             var failures = new List<string>();
             var plan = Plan(projects, solution, options, failures);
@@ -55,6 +68,13 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 await output.WriteLineAsync(line).ConfigureAwait(false);
             }
 
+            foreach (var line in deletion.UnknownBranches.IsDefault ? System.Collections.Immutable.ImmutableArray<string>.Empty : deletion.UnknownBranches)
+            {
+                await output.WriteLineAsync(line).ConfigureAwait(false);
+            }
+
+            await output.WriteLineAsync(limitsLine).ConfigureAwait(false);
+
             await output.WriteLineAsync(string.Create(
                 CultureInfo.InvariantCulture,
                 $"ugg prove: {proven} guard(s) proven, {plan.AlreadyProven} already proven (cache), {failures.Count} problem(s).")).ConfigureAwait(false);
@@ -63,7 +83,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 await output.WriteLineAsync(deletion.Summary()).ConfigureAwait(false);
             }
 
-            return failures.Count == 0 && deletion.Undefended.Length == 0 ? 0 : 1;
+            return ExitCode(failures.Count, deletion);
         }
 
         /// <summary>Whether a project name matches a glob whose only wildcard is <c>*</c>.</summary>
@@ -72,6 +92,10 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         // match timeout is a required backstop against catastrophic backtracking, not a limit on the domain.
         public static bool MatchesGlob(string name, string glob) =>
             Regex.IsMatch(name, "^" + Regex.Escape(glob).Replace("\\*", ".*", StringComparison.Ordinal) + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
+        /// <summary>0 when nothing failed and every branch is defended; 1 for a problem, an undefended branch or an unknown one (its runs timed out).</summary>
+        internal static int ExitCode(int failures, DeletionResult deletion) =>
+            failures == 0 && deletion.Undefended.Length == 0 && deletion.Unknown == 0 ? 0 : 1;
 
         private static ProofPlan Plan(IReadOnlyList<LoadedProject> projects, string solution, ProveOptions options, List<string> failures)
         {

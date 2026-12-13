@@ -31,16 +31,10 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         public static DeletionCache Parse(string text)
         {
             var entries = new Dictionary<string, DeletionEntry>(StringComparer.Ordinal);
-            foreach (var line in text.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0))
+            foreach (var (identity, hash, redTests) in text.Split('\n').Select(l => l.TrimEnd('\r').Split(Field)).Where(fields => fields is [_, _, _]).Select(fields => (fields[0], fields[1], fields[2])))
             {
-                var fields = line.Split(Field);
-                if (fields.Length != 3)
-                {
-                    continue;
-                }
-
                 var red = ImmutableArray.CreateBuilder<RedTest>();
-                foreach (var test in fields[2].Split(TestSeparator, StringSplitOptions.RemoveEmptyEntries))
+                foreach (var test in redTests.Split(TestSeparator, StringSplitOptions.RemoveEmptyEntries))
                 {
                     var parts = test.Split(PartSeparator);
                     if (parts.Length == 4)
@@ -49,7 +43,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                     }
                 }
 
-                entries[fields[0]] = new DeletionEntry(fields[0], fields[1], red.ToImmutable());
+                entries[identity] = new DeletionEntry(identity, hash, red.ToImmutable());
             }
 
             return new DeletionCache(entries);

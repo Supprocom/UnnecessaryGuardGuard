@@ -33,6 +33,6 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
         /// <summary>True when a relative path has a skipped folder among its directories.</summary>
         public static bool IsSkipped(string relativePath) =>
-            relativePath.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).SkipLast(1).Any(SkippedFolders.Contains);
+            (Path.GetDirectoryName(relativePath) ?? string.Empty).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(SkippedFolders.Contains);
     }
 }

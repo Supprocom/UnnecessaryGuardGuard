@@ -131,7 +131,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
                 return Task.FromResult(ReportCode);
             }
 
-            public Task<int> ProveAsync(string path, string? deleteGlob, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+            public Task<int> ProveAsync(string path, string? deleteGlob, IReadOnlyDictionary<string, string>? settings, TextWriter output, TextWriter error, CancellationToken cancellationToken)
             {
                 Calls.Add("prove " + path + " " + deleteGlob);
                 return Task.FromResult(ProveCode);
