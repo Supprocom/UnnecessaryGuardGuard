@@ -111,6 +111,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return facts;
         }
 
+        /// <summary>The symbols this engine asked the outside facts about, so the proof can name the routes its answer rested on.</summary>
+        public QueriedSymbols Queried => _recordedFacts.Queried;
+
         /// <summary>The context: keys of operations and the declared defaults.</summary>
         public FactContext Context => _context;
 
@@ -613,8 +616,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             public DialCuts Cuts { get; private set; }
 
+            /// <summary>The symbols the engine asked the outside facts about.</summary>
+            public QueriedSymbols Queried { get; } = new();
+
             public ValueFact FactOf(ISymbol symbol)
             {
+                Queried.Facts.Add(symbol);
                 ValueFact fact = _inner.FactOf(symbol);
                 Cuts |= _inner.CutsOfFact(symbol);
                 return fact;
@@ -631,7 +638,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             public DialCuts CutsOfPure(IMethodSymbol method) => _inner.CutsOfPure(method);
 
-            public ValueFact ElementFactOf(ISymbol symbol) => _inner.ElementFactOf(symbol);
+            public ValueFact ElementFactOf(ISymbol symbol)
+            {
+                Queried.Elements.Add(symbol);
+                return _inner.ElementFactOf(symbol);
+            }
+
+            public bool IsShared(IFieldSymbol field)
+            {
+                Queried.Fields.Add(field);
+                return _inner.IsShared(field);
+            }
 
             public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
 

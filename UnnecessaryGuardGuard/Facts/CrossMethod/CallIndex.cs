@@ -19,9 +19,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private readonly List<CreationSite> _creations = new();
 
+        private BreakRoutes.Collector? _collector;
+
         private CallIndex()
         {
         }
+
+        /// <summary>The routes that can break a caller or write fact: reflection, deserialization, unsafe code and interop, concurrency.</summary>
+        public BreakRoutes Routes { get; private set; } = BreakRoutes.Empty;
 
         /// <summary>Every object creation, <c>with</c> expression and constructor call, with the member that holds it.</summary>
         public IReadOnlyList<CreationSite> Creations => _creations;
@@ -35,9 +40,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>True when an init-only property is written by an object initializer, a <c>with</c> or another type's code.</summary>
         public bool HasForeignInitWrite(IPropertySymbol property) => _foreignInitWrites.Contains(property.OriginalDefinition);
 
-        public static CallIndex Build(Compilation compilation, BodySource bodies)
+        public static CallIndex Build(Compilation compilation, BodySource bodies, bool isPackable = false)
         {
-            var index = new CallIndex();
+            var index = new CallIndex { _collector = new BreakRoutes.Collector(compilation, isPackable) };
             foreach (var tree in compilation.SyntaxTrees)
             {
                 var model = bodies.ModelOf(tree);
@@ -47,6 +52,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
             }
 
+            index.Routes = index._collector.Complete(index);
+            index._collector = null;
             return index;
         }
 
@@ -140,6 +147,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     break;
             }
 
+            _collector?.Visit(operation, function, root);
             foreach (var child in operation.ChildOperations)
             {
                 Visit(child, function, root);

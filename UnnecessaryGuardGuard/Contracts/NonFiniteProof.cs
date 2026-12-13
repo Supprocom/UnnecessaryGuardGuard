@@ -125,6 +125,8 @@ namespace UnnecessaryGuardGuard.Contracts
 
             public ValueFact ElementFactOf(ISymbol symbol) => _inner.ElementFactOf(symbol);
 
+            public bool IsShared(IFieldSymbol field) => _inner.IsShared(field);
+
             public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
 
             public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => _inner.ThrowHelperOf(method);

@@ -9,6 +9,9 @@ namespace UnnecessaryGuardGuard
         public const string CoveredByLaterCheck = "UGG1002";
         public const string CoveredInSomeCases = "UGG1003";
 
+        /// <summary>The Info where only a route whose target cannot be resolved keeps a guard from being proven unnecessary.</summary>
+        public const string PotentiallyNecessary = "UGG1004";
+
         public const string LoopInvariant = "UGG2001";
         public const string SameGuardOnEveryPath = "UGG2002";
         public const string OutsideItsBoundary = "UGG2003";
@@ -43,9 +46,10 @@ namespace UnnecessaryGuardGuard
 
         public const string ToolInputsMissing = "UGG9002";
 
-        /// <summary>True for Class 1 and Class 2 (UGG1001-UGG1003, UGG2001-UGG2003): errors whatever a project asks (spec 5a).</summary>
+        /// <summary>True for Class 1 and Class 2 (UGG1001-UGG1003, UGG2001-UGG2003): errors whatever a project asks (spec 5a). UGG1004 is an Info a project may raise, never lower.</summary>
         public static bool IsAlwaysError(string id) =>
-            id.Length == 7 && id.StartsWith("UGG", System.StringComparison.Ordinal) && (id[3] == '1' || id[3] == '2');
+            id.Length == 7 && id.StartsWith("UGG", System.StringComparison.Ordinal) && (id[3] == '1' || id[3] == '2')
+            && !string.Equals(id, PotentiallyNecessary, System.StringComparison.Ordinal);
 
         /// <summary>True for UGG7001-UGG7005, the limits (Class 7): at least a warning whatever a project asks (spec 5a).</summary>
         public static bool IsLimits(string id) =>

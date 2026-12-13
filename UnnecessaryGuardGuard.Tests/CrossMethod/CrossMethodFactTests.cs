@@ -132,11 +132,20 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
         }
 
         [Fact]
-        public void ReadonlyFieldNeverWrittenCarriesNoNullFactUnderTheInterimRule()
+        public void ReadonlyFieldNeverWrittenIsItsDefaultWhenNoRouteReachesIt()
         {
             var probe = CrossProbe.Create("readonly int _n; readonly string? _s; public C() { }");
             Assert.Equal(Interval.Point(0), probe.Facts.FactOf(probe.Field("_n")).Range);
-            // B: field null facts are dropped until the route rule; reflection can write a readonly field.
+            Assert.Equal(NullState.Null, probe.Facts.FactOf(probe.Field("_s")).Nullness);
+        }
+
+        [Fact]
+        public void ReadonlyFieldNeverWrittenCanHoldAValueWhenReflectionWritesIt()
+        {
+            var probe = CrossProbe.Create(
+                "readonly int _n; readonly string? _s; public C() { } "
+                + "static void Poke(C c) { typeof(C).GetField(\"_s\", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(c, \"x\"); }");
+            Assert.Equal(Interval.Point(0), probe.Facts.FactOf(probe.Field("_n")).Range);
             Assert.Equal(NullState.Either, probe.Facts.FactOf(probe.Field("_s")).Nullness);
         }
 

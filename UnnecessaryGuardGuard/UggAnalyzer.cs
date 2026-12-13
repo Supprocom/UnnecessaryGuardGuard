@@ -7,6 +7,7 @@ using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.ClassOne;
 using UnnecessaryGuardGuard.ClassTwo;
 using UnnecessaryGuardGuard.Contracts;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Guards;
 using UnnecessaryGuardGuard.Limits;
 using UnnecessaryGuardGuard.NullSafety;
@@ -23,6 +24,7 @@ namespace UnnecessaryGuardGuard
         private readonly int? _refinementDepth;
 
         private readonly Action<Analysis.NarrowingSite>? _siteObserver;
+        private readonly RouteMode _proofMode;
 
         /// <summary>The analyzer as the compiler loads it.</summary>
         public UggAnalyzer()
@@ -39,6 +41,9 @@ namespace UnnecessaryGuardGuard
             _refinementDepth = refinementDepth;
         }
 
+        /// <summary>An analyzer whose Class 1 proof takes the routes as <paramref name="proofMode"/> says (tests of Prove(guard, mode)).</summary>
+        internal UggAnalyzer(RouteMode proofMode) => _proofMode = proofMode;
+
         /// <summary>An analyzer that also tells <paramref name="siteObserver"/> of every narrowing and what became of it (<c>ugg report --sites</c>).</summary>
         internal UggAnalyzer(Action<Analysis.NarrowingSite> siteObserver) => _siteObserver = siteObserver;
 
@@ -50,7 +55,7 @@ namespace UnnecessaryGuardGuard
         {
             context.EnableConcurrentExecution();
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
-            context.RegisterCompilationStartAction(start => Start(start, _crossMethodSteps, _refinementDepth, _siteObserver));
+            context.RegisterCompilationStartAction(start => Start(start, _crossMethodSteps, _refinementDepth, _siteObserver, _proofMode));
         }
 
         /// <summary>Areas in registration order. Each spec area adds one entry; Finish runs after all of them.</summary>
@@ -70,7 +75,8 @@ namespace UnnecessaryGuardGuard
             CompilationStartAnalysisContext context,
             int? crossMethodSteps,
             int? refinementDepth,
-            Action<Analysis.NarrowingSite>? siteObserver)
+            Action<Analysis.NarrowingSite>? siteObserver,
+            RouteMode proofMode)
         {
             var build = BuildProperties.Read(context.Options.AnalyzerConfigOptionsProvider);
             if (!build.TargetsImported)
@@ -94,7 +100,7 @@ namespace UnnecessaryGuardGuard
 
             var provider = context.Options.AnalyzerConfigOptionsProvider;
             var overrides = new OverrideIndex(context.Compilation.SyntaxTrees.Where(tree => BuildProperties.IsCompileItem(provider, tree)));
-            var state = new UggCompilationState(context.Compilation, context.Options, build, overrides, crossMethodSteps, refinementDepth, siteObserver);
+            var state = new UggCompilationState(context.Compilation, context.Options, build, overrides, crossMethodSteps, refinementDepth, siteObserver, proofMode);
             var areas = CreateAreas();
             foreach (var area in areas)
             {

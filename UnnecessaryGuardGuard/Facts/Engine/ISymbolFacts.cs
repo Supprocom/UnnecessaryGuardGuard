@@ -26,6 +26,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>What a contract attribute says about every element of an array, span or list (spec section 18).</summary>
         ValueFact ElementFactOf(ISymbol symbol);
 
+        /// <summary>
+        /// True when the field may be accessed by several threads while one of them writes it (a thread, a task, a callback or an entry
+        /// point of a library the code starts or offers): a read of it is then never narrowed by an earlier read or check.
+        /// </summary>
+        bool IsShared(IFieldSymbol field);
+
         /// <summary>True when a non-finite value of the parameter always gives a non-finite result (spec section 18).</summary>
         bool PropagatesNonFinite(IParameterSymbol parameter);
 

@@ -98,9 +98,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             switch (key.Kind)
             {
                 case TrackedKind.Parameter when key.Symbol is IParameterSymbol parameter:
-                    return unknown.Meet(FactTypes.WithoutOutsideNullness(parameter.Type, SymbolFacts.FactOf(parameter)));
+                    return unknown.Meet(SymbolFacts.FactOf(parameter));
                 case TrackedKind.Field when key.Symbol is IFieldSymbol field:
-                    return unknown.Meet(FactTypes.WithoutOutsideNullness(field.Type, SymbolFacts.FactOf(field)));
+                    return unknown.Meet(SymbolFacts.FactOf(field));
                 case TrackedKind.Element when key.Array is { Symbol: IParameterSymbol or IFieldSymbol } array && array.Symbol is not null:
                     return unknown.Meet(SymbolFacts.ElementFactOf(array.Symbol));
                 default:
@@ -279,7 +279,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private bool IsTrackedField(IFieldReferenceOperation reference)
         {
             IFieldSymbol field = reference.Field;
-            if (field.IsConst || field.IsVolatile || _untracked.Contains(field))
+            if (field.IsConst || field.IsVolatile || _untracked.Contains(field) || SymbolFacts.IsShared(field))
             {
                 return false;
             }
