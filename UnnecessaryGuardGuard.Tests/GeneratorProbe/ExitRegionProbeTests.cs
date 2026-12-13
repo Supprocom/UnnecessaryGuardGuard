@@ -39,8 +39,20 @@ namespace UnnecessaryGuardGuard.Tests.GeneratorProbe
                 return;
             }
 
-            var detail = Environment.GetEnvironmentVariable("UGG_PROBE_DETAIL");
             var lines = new ConcurrentQueue<(string Sort, string Line)>();
+            await ProbeAsync(target, Environment.GetEnvironmentVariable("UGG_PROBE_DETAIL"), lines).ConfigureAwait(true);
+
+            var ordered = lines.OrderBy(entry => entry.Sort, StringComparer.Ordinal).Select(entry => entry.Line).ToList();
+            var summary = new StringBuilder();
+            var sites = ordered.Where(line => !line.StartsWith("  ", StringComparison.Ordinal)).ToList();
+            summary.AppendLine(CultureInfo.InvariantCulture, $"exit sites: {sites.Count}");
+            summary.AppendLine(CultureInfo.InvariantCulture, $"  validity path: {sites.Count(line => line.Contains("\tvalidity\t", StringComparison.Ordinal))}, other: {sites.Count(line => line.Contains("\tother\t", StringComparison.Ordinal))}");
+            summary.AppendLine(CultureInfo.InvariantCulture, $"  empty region: validity {sites.Count(line => line.Contains("\tvalidity\t", StringComparison.Ordinal) && line.Contains("\tregion=0\t", StringComparison.Ordinal))}, other {sites.Count(line => line.Contains("\tother\t", StringComparison.Ordinal) && line.Contains("\tregion=0\t", StringComparison.Ordinal))}");
+            await File.WriteAllTextAsync(outFile, summary + string.Join("\n", ordered) + "\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
+        }
+
+        private static async Task ProbeAsync(string target, string? detail, ConcurrentQueue<(string Sort, string Line)> lines)
+        {
             if (!MSBuildLocator.IsRegistered)
             {
                 MSBuildLocator.RegisterDefaults();
@@ -90,18 +102,11 @@ namespace UnnecessaryGuardGuard.Tests.GeneratorProbe
                 WorkspaceReport.DeleteIfExists(targetsFile);
             }
 
-            var ordered = lines.OrderBy(entry => entry.Sort, StringComparer.Ordinal).Select(entry => entry.Line).ToList();
-            var summary = new StringBuilder();
-            var sites = ordered.Where(line => !line.StartsWith("  ", StringComparison.Ordinal)).ToList();
-            summary.AppendLine(CultureInfo.InvariantCulture, $"exit sites: {sites.Count}");
-            summary.AppendLine(CultureInfo.InvariantCulture, $"  validity path: {sites.Count(line => line.Contains("\tvalidity\t", StringComparison.Ordinal))}, other: {sites.Count(line => line.Contains("\tother\t", StringComparison.Ordinal))}");
-            summary.AppendLine(CultureInfo.InvariantCulture, $"  empty region: validity {sites.Count(line => line.Contains("\tvalidity\t", StringComparison.Ordinal) && line.Contains("\tregion=0\t", StringComparison.Ordinal))}, other {sites.Count(line => line.Contains("\tother\t", StringComparison.Ordinal) && line.Contains("\tregion=0\t", StringComparison.Ordinal))}");
-            File.WriteAllText(outFile, summary + string.Join("\n", ordered) + "\n");
         }
 
         // The reduced loop of ResearchGuidanceFormulaSearch.Variation.cs:240: what the product computes for its break.
         [Fact]
-        public void PrintsTheRegionOfTheReducedVariationLoop()
+        public async Task PrintsTheRegionOfTheReducedVariationLoopAsync()
         {
             var outFile = Environment.GetEnvironmentVariable("UGG_PROBE_C_OUT");
             const string Source =
@@ -130,7 +135,7 @@ namespace UnnecessaryGuardGuard.Tests.GeneratorProbe
             TestContext.Current.TestOutputHelper?.WriteLine(report.ToString());
             if (!string.IsNullOrEmpty(outFile))
             {
-                File.WriteAllText(outFile, report.ToString());
+                await File.WriteAllTextAsync(outFile, report.ToString(), TestContext.Current.CancellationToken).ConfigureAwait(true);
             }
         }
 
