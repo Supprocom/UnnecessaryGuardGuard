@@ -50,6 +50,8 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
             Concurrency(rows);
             ConcurrencyOfTasks(rows);
             Library(rows);
+            Contracts(rows);
+            NotProving(rows);
             Unsafe(rows);
             return rows;
         }
@@ -400,6 +402,49 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
             const string Plain = "public class C\n{\n    int _n = 3;\n    public string Get() { if (_n < 0) return \"neg\"; " + Guard + " return \"ok\"; }\n    public void Dispose() { _n = -1; _n = 3; }\n}\n";
             rows.Add(new RouteRow("framework-override/none-proving", Program(Run, Plain), Guard, Class1: true, Returned));
             rows.Add(new RouteRow("framework-override/G2", Program(Run, Hosted), Guard, Class1: false, Returned));
+        }
+
+        // Q1: a contract on a member a route reaches is no fact: reflection bypasses the check of the source callers.
+        private static void Contracts(List<RouteRow> rows)
+        {
+            const string Declared = "using UnnecessaryGuardGuard;\n" + UnnecessaryGuardGuard.Tests.Contracts.ContractTestSupport.Attributes;
+            const string Ranged = "    static string M([InRange(0, 10)] int x) { " + IntGuard + " return \"ok\"; }\n";
+            rows.Add(new RouteRow("contract/none-proving", Program(Ranged + "    public static string Run() { return M(3); }\n", Declared), IntGuard, Class1: true, Returned));
+            rows.Add(new RouteRow(
+                "contract/G1-breaking",
+                Program(Ranged + "    public static string Run() { M(3); return (string)typeof(Entry).GetMethod(\"M\", " + NonPublicStatic + ")!.Invoke(null, new object?[] { -1 })!; }\n", Declared),
+                IntGuard,
+                Class1: false,
+                Threw));
+            rows.Add(new RouteRow(
+                "contract/G2",
+                Program(Ranged + "    public static string Run(object?[] args) { M(3); return (string)typeof(Entry).GetMethod(\"M\", " + NonPublicStatic + ")!.Invoke(null, args)!; }\n", Declared),
+                IntGuard,
+                Class1: false,
+                Threw,
+                e => new object?[] { new object?[] { -1 } }));
+        }
+
+        // Grade 3 when the callers do not prove the guard: the route is unresolved, no Class 1 and no Info.
+        private static void NotProving(List<RouteRow> rows)
+        {
+            const string Guard = "if (N < 0) " + Throw;
+            const string Dto = "public class C\n{\n    public int N { get; init; }\n    public C(int n) { N = n; }\n    public string Use() { " + Guard + " return \"ok\"; }\n}\n";
+            rows.Add(new RouteRow(
+                "deserialization-int/G3-not-proving",
+                Program("    public static string Run(Type t, int n) { new C(n); var c = (C)JsonSerializer.Deserialize(\"{\\\"N\\\":-1}\", t)!; return c.Use(); }\n", Dto),
+                Guard,
+                Class1: false,
+                null));
+            const string PointerGuard = "if (_n < 0) " + Throw;
+            rows.Add(new RouteRow(
+                "pointer-parameter/G3-not-proving",
+                Program(
+                    "    public static unsafe string Run(int n) { var c = new C(n); fixed (int* p = &c.Dummy) c.Write(p); return c.Use(); }\n",
+                    "public unsafe class C\n{\n    public int Dummy;\n    readonly int _n;\n    public C(int n) { _n = n; }\n    public string Use() { " + PointerGuard + " return \"ok\"; }\n    public void Write(int* p) { *p = -1; }\n}\n"),
+                PointerGuard,
+                Class1: false,
+                null));
         }
 
         private static void Unsafe(List<RouteRow> rows)
