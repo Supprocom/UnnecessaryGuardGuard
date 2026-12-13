@@ -57,8 +57,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             _compilation = core._compilation;
             _isPackable = core._isPackable;
-            _stepBudget = core._stepBudget;
-            _refinementDepth = core._refinementDepth;
+            _limits = core._limits;
             _bodies = core._bodies;
             _index = core._index;
             _mode = mode;
