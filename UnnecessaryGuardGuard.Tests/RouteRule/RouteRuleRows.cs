@@ -42,6 +42,8 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
         {
             var rows = new List<RouteRow>();
             Reflection(rows);
+            Amendments(rows);
+            AmendmentsOfTypes(rows);
             ReflectionOfOtherFacts(rows);
             Deserialization(rows);
             DeserializationWithoutAConstructor(rows);
@@ -148,6 +150,82 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
                 FieldGuard,
                 Class1: false,
                 Threw));
+        }
+
+        // Amendments a to d: parallel LINQ, expression trees by name, [UnsafeAccessor], every overload, GetType() on a base type.
+        private static void Amendments(List<RouteRow> rows)
+        {
+            const string FieldGuard = "if (_f < 0) " + Throw;
+            const string FieldType = "public class C\n{\n    readonly int _f;\n    public C() { _f = 3; }\n    public string Use() { " + FieldGuard + " return \"ok\"; }\n}\n";
+            rows.Add(new RouteRow("unsafe-accessor/none-proving", Program("    public static string Run() { return new C().Use(); }\n", FieldType), FieldGuard, Class1: true, Returned));
+            rows.Add(new RouteRow(
+                "reflection-overloads/none-proving",
+                Program(MethodM + "    static string M(string s) { return s; }\n    public static string Run() { M(3); return M(\"a\"); }\n"),
+                IntGuard,
+                Class1: true,
+                "returned a"));
+            // A member the Type works on through an expression tree, by name.
+            rows.Add(new RouteRow("reflection-expression/none-proving", Program(MethodM + "    public static string Run() { return M(3); }\n"), IntGuard, Class1: true, Returned));
+            rows.Add(new RouteRow(
+                "reflection-expression/G1-breaking",
+                Program(
+                    MethodM + "    public static string Run() { M(3); return System.Linq.Expressions.Expression.Lambda<Func<string>>("
+                    + "System.Linq.Expressions.Expression.Call(typeof(Entry), \"M\", null, System.Linq.Expressions.Expression.Constant(-1))).Compile()(); }\n"),
+                IntGuard,
+                Class1: false,
+                Threw));
+
+            // The accessor that makes the private field writable.
+            rows.Add(new RouteRow(
+                "unsafe-accessor/G1-breaking",
+                Program(
+                    "    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = \"_f\")] static extern ref int F(C c);\n    public static string Run() { var c = new C(); F(c) = -1; return c.Use(); }\n",
+                    FieldType),
+                FieldGuard,
+                Class1: false,
+                Threw));
+
+            // Every overload a name finds.
+            rows.Add(new RouteRow(
+                "reflection-overloads/G1-breaking",
+                Program(
+                    MethodM + "    static string M(string s) { return s; }\n    public static string Run() { M(3); return (string)typeof(Entry).GetMethod(\"M\", " + NonPublicStatic + ", new[] { typeof(int) })!.Invoke(null, new object?[] { -1 })!; }\n"),
+                IntGuard,
+                Class1: false,
+                Threw));
+
+        }
+
+        // Amendments a and d: parallel LINQ is concurrent, GetType() on a base type reaches the derived types.
+        private static void AmendmentsOfTypes(List<RouteRow> rows)
+        {
+            const string DerivedGuard = "if (_f < 0) " + Throw;
+            const string Derived = "public class Base { }\npublic class Derived : Base\n{\n    readonly int _f;\n    public Derived() { _f = 3; }\n    public string Use() { " + DerivedGuard + " return \"ok\"; }\n}\n";
+            rows.Add(new RouteRow("reflection-derived/none-proving", Program("    public static string Run() { return new Derived().Use(); }\n", Derived), DerivedGuard, Class1: true, Returned));
+            rows.Add(new RouteRow(
+                "reflection-derived/G1-breaking",
+                Program(
+                    "    public static string Run() { Base b = new Derived(); b.GetType().GetField(\"_f\", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(b, -1); return ((Derived)b).Use(); }\n",
+                    Derived),
+                DerivedGuard,
+                Class1: false,
+                Threw));
+
+            // Parallel LINQ runs its delegate on several threads; the list's ForEach runs it in the calling thread.
+            const string RaceGuard = "if (_n < 0) " + Throw;
+            string once(string route) => "public class C\n{\n    int _n = 3;\n    public string Use() { if (_n < 0) return \"neg\"; " + RaceGuard + " return \"ok\"; }\n" + route + "}\n";
+            rows.Add(new RouteRow(
+                "parallel-linq/G1-breaking",
+                Program("    public static string Run() { return new C().Use(); }\n", once("    public void Start(int[] items) { items.AsParallel().ForAll(x => _n = -1); }\n")),
+                RaceGuard,
+                Class1: false,
+                null));
+            rows.Add(new RouteRow(
+                "sequential-foreach/none-proving",
+                Program("    public static string Run() { return new C().Use(); }\n", once("    public void Start(int[] items) { items.ToList().ForEach(x => _n = -1); }\n")),
+                RaceGuard,
+                Class1: true,
+                Returned));
         }
 
         private static void Deserialization(List<RouteRow> rows)
