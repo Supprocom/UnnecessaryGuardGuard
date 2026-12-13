@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Facts;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 
@@ -52,6 +53,24 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             string message = Assert.Single(messages);
             Assert.Contains(named, message, StringComparison.Ordinal);
             Assert.DoesNotContain(notNamed, message, StringComparison.Ordinal);
+        }
+
+        // [draft text] A float class is written so that "positive" cannot be read to include +infinity.
+        [Theory]
+        [InlineData(FloatClass.NaNBit, "is NaN")]
+        [InlineData(FloatClass.NegativeInfinityBit, "is -infinity")]
+        [InlineData(FloatClass.NegativeBit, "is finite negative")]
+        [InlineData(FloatClass.ZeroBit, "is zero")]
+        [InlineData(FloatClass.PositiveBit, "is finite positive")]
+        [InlineData(FloatClass.PositiveInfinityBit, "is +infinity")]
+        [InlineData(FloatClass.NaNBit | FloatClass.PositiveBit | FloatClass.PositiveInfinityBit, "is NaN or finite positive or +infinity, in [0.5, +infinity]")]
+        public void AFloatClassIsWrittenWithoutLettingPositiveIncludeInfinity(int bits, string expected)
+        {
+            FloatInterval range = bits == (FloatClass.NaNBit | FloatClass.PositiveBit | FloatClass.PositiveInfinityBit)
+                ? FloatInterval.Range(0.5, double.PositiveInfinity)
+                : FloatInterval.Top;
+
+            Assert.Equal(expected, ProofText.DescribeFloat(FloatClass.FromBits(bits), range));
         }
     }
 }
