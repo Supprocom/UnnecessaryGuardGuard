@@ -45,6 +45,35 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             new ProveKey("ugg_prove_minimum_test_limit", "--minimum-test-limit", "minimum-test-limit (seconds)", limits => limits.MinimumTestLimitSeconds, (limits, value) => limits with { MinimumTestLimitSeconds = value }),
             new ProveKey("ugg_prove_unknown_baseline_limit", "--unknown-baseline-limit", "unknown-baseline-limit (minutes)", limits => limits.UnknownBaselineLimitMinutes, (limits, value) => limits with { UnknownBaselineLimitMinutes = value }));
 
+        // Every line of the .editorconfig that begins with ugg_prove_ is read: a line that is not 'key = value', or names no setting of ugg prove, is a problem.
+        private static void ReadEditorConfig(string editorConfig, Dictionary<string, (string Value, string Source)> found, ICollection<string> problems)
+        {
+            var lines = File.Exists(editorConfig) ? File.ReadAllLines(editorConfig) : Array.Empty<string>();
+            for (var number = 1; number <= lines.Length; number++)
+            {
+                var line = lines[number - 1].Trim();
+
+                // A line that does not begin with ugg_prove_ is other .editorconfig content and is none of this reading's business.
+                if (line.StartsWith("ugg_prove_", StringComparison.Ordinal))
+                {
+                    var at = line.IndexOfAny(Assignment);
+                    var key = at < 0 ? line : line[..at].Trim();
+                    if (at < 0)
+                    {
+                        problems.Add(string.Create(CultureInfo.InvariantCulture, $"ugg prove: .editorconfig line {number}: '{line}' is not 'key = value'."));
+                    }
+                    else if (!Keys.Any(known => string.Equals(known.Key, key, StringComparison.Ordinal)))
+                    {
+                        problems.Add(string.Create(CultureInfo.InvariantCulture, $"ugg prove: .editorconfig line {number}: '{key}' is not a setting of ugg prove ({string.Join(", ", Keys.Select(known => known.Key))})."));
+                    }
+                    else
+                    {
+                        found[key] = (line[(at + 1)..].Trim(), ".editorconfig");
+                    }
+                }
+            }
+        }
+
         /// <summary>
         /// Reads the limits: the solution folder's .editorconfig, then the command-line settings over it. A value that is not a
         /// non-negative integer, or is below the default, is added to <paramref name="problems"/> and the default is kept.
@@ -52,12 +81,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         public static (ProveLimits Limits, string Description) Resolve(string solutionDirectory, IReadOnlyDictionary<string, string>? commandLine, ICollection<string> problems)
         {
             var found = new Dictionary<string, (string Value, string Source)>(StringComparer.Ordinal);
-            var editorConfig = Path.Combine(solutionDirectory, ".editorconfig");
-            var lines = File.Exists(editorConfig) ? File.ReadAllLines(editorConfig) : Array.Empty<string>();
-            foreach (var assignment in lines.Select(line => line.Trim()).Where(line => line.StartsWith("ugg_prove_", StringComparison.Ordinal)).Select(line => line.Split(Assignment, 2)).Where(parts => parts is [_, _]))
-            {
-                found[assignment[0].Trim()] = (assignment[1].Trim(), ".editorconfig");
-            }
+            ReadEditorConfig(Path.Combine(solutionDirectory, ".editorconfig"), found, problems);
 
             foreach (var pair in commandLine ?? ImmutableDictionary<string, string>.Empty)
             {

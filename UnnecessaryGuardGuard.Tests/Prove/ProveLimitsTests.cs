@@ -119,6 +119,53 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         public void AnOptionWithoutAValueOrAnUnknownOptionIsAUsageError(params string[] arguments) =>
             Assert.Null(CommandLine.Parse(arguments));
 
+        [Theory]
+        [InlineData("ugg_prove_timeout_factor", "line 3: 'ugg_prove_timeout_factor' is not 'key = value'.")]
+        [InlineData("ugg_prove_nonsense = 3", "line 3: 'ugg_prove_nonsense' is not a setting of ugg prove (")]
+        [InlineData("ugg_prove_timeout_factor =", "'ugg_prove_timeout_factor' = '' is not a non-negative integer")]
+        [InlineData("ugg_prove_timeout_factor = fast", "'ugg_prove_timeout_factor' = 'fast' is not a non-negative integer")]
+        [InlineData("ugg_prove_timeout_factor = -2", "'ugg_prove_timeout_factor' = '-2' is not a non-negative integer")]
+        [InlineData("ugg_prove_timeout_factor = 4", "'ugg_prove_timeout_factor' = 4 is below ugg prove's default 5; a lower value would hide findings. Remove the setting or raise it.")]
+        public async System.Threading.Tasks.Task AMalformedEditorConfigLineIsAPrintedProblemAndExitCode1Async(string line, string expected)
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "ugg-prove-malformed-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                await File.WriteAllTextAsync(Path.Combine(directory, ".editorconfig"), "root = true\n[*]\n" + line + "\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
+                using var output = new StringWriter();
+
+                var code = await ProveCommand.RunAsync(Path.Combine(directory, "x.slnx"), new ProveOptions(), output, null, null, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+                Assert.Equal(1, code);
+                Assert.Contains(expected, output.ToString(), StringComparison.Ordinal);
+            }
+            finally
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task AValueBelowTheDefaultOnTheCommandLineIsAPrintedProblemAndExitCode1Async()
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "ugg-prove-cli-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                using var output = new StringWriter();
+
+                var code = await ProveCommand.RunAsync(Path.Combine(directory, "x.slnx"), new ProveOptions(Settings: Setting("ugg_prove_max_selected_tests", "99")), output, null, null, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+                Assert.Equal(1, code);
+                Assert.Contains("'ugg_prove_max_selected_tests' = 99 is below ugg prove's default 100", output.ToString(), StringComparison.Ordinal);
+            }
+            finally
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+
         [Fact]
         public void AnUnknownBranchMakesTheExitCodeNonZeroAndAnUndefendedOneDoesToo()
         {
