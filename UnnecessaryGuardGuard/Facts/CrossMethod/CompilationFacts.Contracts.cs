@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using UnnecessaryGuardGuard.Facts.Engine;
@@ -33,7 +34,49 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             var key = symbol.OriginalDefinition;
             var type = TypeOf(key);
-            return type is not null && ContractOf(key) is { } contract && contract.ElementFact(type) is { } fact ? fact : ValueFact.Top;
+            return type is not null && !IsReached(key) && ContractOf(key) is { } contract && contract.ElementFact(type) is { } fact ? fact : ValueFact.Top;
+        }
+
+        /// <inheritdoc />
+        public bool IsShared(IFieldSymbol field) =>
+            Routes.IsSharedResolved(field, _mode) || (_mode != RouteMode.AssumeUnresolvedMiss && Routes.SharedUnresolvedSitesOf(field).Count > 0);
+
+        // A route reaches a parameter, field or property: what a contract promises about it can be bypassed, so it is no fact.
+        private bool IsReached(ISymbol key) =>
+            key is IParameterSymbol or IFieldSymbol or IPropertySymbol && Routes.IsReached(key, _mode);
+
+        /// <summary>
+        /// The routes whose target cannot be resolved that a proof rested on: the unresolved routes that reach a symbol the engine asked about,
+        /// directly or through the facts that answer needed. A proof that assumed such a route a miss is named by these.
+        /// </summary>
+        public IReadOnlyList<RouteSite> UnresolvedConsulted(QueriedSymbols queried)
+        {
+            var asked = new HashSet<ISymbol>(queried.Facts.Concat(queried.Elements), SymbolEqualityComparer.Default);
+            lock (_gate)
+            {
+                foreach (ISymbol symbol in queried.Facts)
+                {
+                    if (_topFacts.TryGetValue(symbol.OriginalDefinition, out (ValueFact Fact, DialCuts Cuts, HashSet<(int, object)> Closure) known))
+                    {
+                        asked.UnionWith(known.Closure.Where(entry => entry.Item1 == KindFact).Select(entry => (ISymbol)entry.Item2));
+                    }
+                }
+            }
+
+            var sites = new List<RouteSite>();
+            foreach (ISymbol symbol in asked)
+            {
+                sites.AddRange(Routes.UnresolvedSitesOf(symbol));
+            }
+
+            foreach (IFieldSymbol field in queried.Fields)
+            {
+                sites.AddRange(Routes.SharedUnresolvedSitesOf(field));
+            }
+
+            sites = sites.Distinct().ToList();
+            sites.Sort(RouteSite.Compare);
+            return sites;
         }
 
         /// <inheritdoc />
@@ -54,7 +97,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             var key = symbol.OriginalDefinition;
             var type = TypeOf(key);
-            return type is not null && ContractOf(key) is { } contract ? contract.FactOfValue(type) : ValueFact.Top;
+            return type is not null && !IsReached(key) && ContractOf(key) is { } contract ? contract.FactOfValue(type) : ValueFact.Top;
         }
 
         /// <summary>
@@ -71,7 +114,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             switch (key)
             {
                 case IParameterSymbol { RefKind: RefKind.None, ContainingSymbol: IMethodSymbol method } parameter:
-                    return _isPackable && FactContext.IsExternallyVisible(method) ? null : Contract.Of(parameter);
+                    return OpenToOutside && FactContext.IsExternallyVisible(method) ? null : Contract.Of(parameter);
                 case IFieldSymbol { AssociatedSymbol: IPropertySymbol property }:
                     return Contract.Of(property);
                 case IParameterSymbol:

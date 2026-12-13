@@ -31,7 +31,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly int _refinementDepth;
         private readonly BodySource _bodies;
         private readonly ConcurrentDictionary<ISymbol, ThrowHelperSummary?> _helpers = new(SymbolEqualityComparer.Default);
-        private CallIndex? _index;
+        private readonly Lazy<CallIndex> _index;
+        private readonly RouteMode _mode;
 
         public CompilationFacts(Compilation compilation, bool isPackable)
             : this(compilation, isPackable, StepBudget, UnnecessaryGuardGuard.Analysis.Budgets.RefinementDepth)
@@ -45,7 +46,33 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             _stepBudget = stepBudget;
             _refinementDepth = refinementDepth;
             _bodies = new BodySource(compilation);
+            _index = new Lazy<CallIndex>(() => CallIndex.Build(compilation, _bodies, isPackable), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
+            _mode = RouteMode.Strict;
         }
+
+        // The same compilation, bodies and call index, asked under another mode: its own answers, cached on its own.
+        private CompilationFacts(CompilationFacts core, RouteMode mode)
+        {
+            _compilation = core._compilation;
+            _isPackable = core._isPackable;
+            _stepBudget = core._stepBudget;
+            _refinementDepth = core._refinementDepth;
+            _bodies = core._bodies;
+            _index = core._index;
+            _mode = mode;
+        }
+
+        /// <summary>The same facts under another mode (what the proof may take as fact about the routes).</summary>
+        public CompilationFacts ForMode(RouteMode mode) => mode == _mode ? this : new CompilationFacts(this, mode);
+
+        /// <summary>The mode these facts answer under.</summary>
+        public RouteMode Mode => _mode;
+
+        /// <summary>The routes in the code that can break a caller or write fact.</summary>
+        public BreakRoutes Routes => Index.Routes;
+
+        // A packable library's public members have callers outside, unless the proof takes its entries as closed.
+        private bool OpenToOutside => _isPackable && _mode != RouteMode.AssumeEntriesClosed;
 
         /// <inheritdoc />
         public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method)
@@ -58,7 +85,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return _helpers.GetOrAdd(method.OriginalDefinition, DetectThrowHelper);
         }
 
-        private CallIndex Index => _index ??= CallIndex.Build(_compilation, _bodies, _isPackable);
+        private CallIndex Index => _index.Value;
 
         private ValueFact Compute(Request request, ISymbol symbol) =>
             symbol switch

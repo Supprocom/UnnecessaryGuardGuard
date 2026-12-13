@@ -98,7 +98,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             // A readonly field of another instance: what every constructor leaves in it.
             return operation is IFieldReferenceOperation { Field.IsReadOnly: true } field
-                ? FactTypes.TopOfExpression(operation.Type).Meet(FactTypes.WithoutOutsideNullness(field.Field.Type, _context.SymbolFacts.FactOf(field.Field)))
+                ? FactTypes.TopOfExpression(operation.Type).Meet(_context.SymbolFacts.FactOf(field.Field))
                 : FactTypes.TopOfExpression(operation.Type);
         }
 
@@ -360,7 +360,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             // A get-only or init-only auto-property of another instance: what every constructor leaves in it.
-            return property.Parameters.IsEmpty ? typed.Meet(FactTypes.WithoutOutsideNullness(property.Type, _context.SymbolFacts.FactOf(property))) : typed;
+            return property.Parameters.IsEmpty ? typed.Meet(_context.SymbolFacts.FactOf(property)) : typed;
         }
 
         private ValueFact EvaluateArrayCreation(FactState state, IArrayCreationOperation creation)
