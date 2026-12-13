@@ -28,7 +28,6 @@ namespace UnnecessaryGuardGuard.Guards
         private ImmutableArray<LoopContext> _loops = ImmutableArray<LoopContext>.Empty;
         private IOperation? _body;
         private bool _capReached;
-        private bool _sourceUnknown;
         private int _exitStart = -1;
         private System.Collections.Generic.Dictionary<ILocalSymbol, System.Collections.Generic.List<(IOperation Operation, IOperation Value)>>? _writes;
 
@@ -292,7 +291,6 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var shape = ShapeOf(node);
             _capReached = false;
-            _sourceUnknown = false;
             _exitStart = -1;
             var testsInput = false;
             if (kind == GuardKind.Skip)
@@ -310,7 +308,7 @@ namespace UnnecessaryGuardGuard.Guards
             var applied = TraceRule.Apply(columns, kind, shape, testsInput);
             var site = new GuardSite(
                 node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false,
-                applied with { CapReached = _capReached && applied.Reported, SourceUnknown = _sourceUnknown && applied.Reported }, helper);
+                applied with { CapReached = _capReached && applied.Reported }, helper);
             (narrowingOnly ? _narrowingOnly : _guards).Add(site);
         }
 
@@ -362,13 +360,6 @@ namespace UnnecessaryGuardGuard.Guards
                 return true;
             }
 
-            // Where the local's writes are cannot be told (no declaring syntax, another tree, outside this body): it counts as an input.
-            if (!DeclaredInBody(local))
-            {
-                _sourceUnknown = true;
-                return true;
-            }
-
             if (!_following.Add(local))
             {
                 return false;
@@ -376,33 +367,13 @@ namespace UnnecessaryGuardGuard.Guards
 
             try
             {
-                var writes = WritesOf(local);
-                if (writes.Count == 0 && local.DeclaringSyntaxReferences[0].GetSyntax() is CatchDeclarationSyntax)
-                {
-                    // The caught exception comes from the callee, not from an input.
-                    return false;
-                }
-
-                if (writes.Count == 0)
-                {
-                    // No write to the local was found: where its value comes from cannot be told, so it counts as an input.
-                    _sourceUnknown = true;
-                    return true;
-                }
-
-                return writes.Any(write => ReadsInput(write.Value, depth + 1));
+                return WritesOf(local).Any(write => ReadsInput(write.Value, depth + 1));
             }
             finally
             {
                 _following.Remove(local);
             }
         }
-
-        internal bool DeclaredInBody(ILocalSymbol local) =>
-            _body is not null
-            && !local.DeclaringSyntaxReferences.IsEmpty
-            && local.DeclaringSyntaxReferences[0].SyntaxTree == _model.SyntaxTree
-            && _body.Syntax.Span.Contains(local.DeclaringSyntaxReferences[0].Span);
 
         private System.Collections.Generic.IReadOnlyList<(IOperation Operation, IOperation Value)> WritesOf(ILocalSymbol local)
         {
