@@ -153,9 +153,8 @@ namespace UnnecessaryGuardGuard.Tests.GeneratorProbe
                 _lines = lines;
             }
 
-            private static readonly DiagnosticDescriptor Probe = new("PROBE001", "Probe", "Probe", "Probe", DiagnosticSeverity.Info, isEnabledByDefault: true);
-
-            public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Probe);
+            // A descriptor of UGG itself, never reported: a project's editorconfig that switches other IDs off would skip the analyzer otherwise.
+            public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(UggDescriptors.SkipWithoutOverride);
 
             public override void Initialize(AnalysisContext context)
             {
