@@ -197,9 +197,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         // C2: a local that carries a field's content, where the field is destroyed before the exit, is an input.
         [InlineData("private void M() { var batch = _pending.ToArray(); _pending.Clear(); if (_disconnected) return; Send(batch); }", "traceless:input-skip")]
         [InlineData("private void M() { var batch = _pending.ToArray(); if (_disconnected) return; _pending.Clear(); Send(batch); }", "own-meaning:not-an-input")]
-        // G1: every local the harness can produce resolves to its writes, so none says "input source unknown": an out variable, a
-        // pattern variable, a local of a lambda. A local with no declaring syntax, or declared in another tree or outside the body,
-        // cannot be written in C# source, so that answer has no row (see GuardWalker.DeclaredInBody).
+        // G1: every local the harness can produce resolves to its writes: an out variable, a pattern variable, a local of a lambda.
         [InlineData("private void M(string s) { if (_ready) return; if (int.TryParse(s, out var v)) _sum += v; }", "traceless:input-skip")]
         [InlineData("private void M(int[] items) { if (items is { } arr) { if (_ready) return; _sum += arr[0]; } }", "traceless:input-skip")]
         [InlineData("private void M() { if (_ready) return; try { Take(null!); } catch (Exception ex) { _n += ex.Message.Length; } }", "own-meaning:not-an-input")]
@@ -223,7 +221,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         }
 
         // Forms of local whose writes could be thought missing: each has a source that reads no input, so all of them must be
-        // resolved to their write (own-meaning), never counted as "input source unknown".
+        // resolved to their write (own-meaning). Every local of a member is declared inside the member's body, which is what the
+        // walker is given, so a local of an enclosing member read in a lambda, a local function or a nested block is found too.
         [Theory]
         [InlineData("private void M() { if (_ready) return; if (int.TryParse(_first, out var v)) _sum += v; }")]
         [InlineData("private void M() { if (_ready) return; var (a, b) = Pair(); _sum += a + b; }")]
@@ -243,7 +242,6 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             var rows = (await SiteRowsAsync(Fields + member, member).ConfigureAwait(true)).Where(site => string.Equals(site.Id, SkipId, StringComparison.Ordinal)).ToList();
             Assert.NotEmpty(rows);
             Assert.All(rows, row => Assert.Equal("own-meaning:not-an-input", row.Rule));
-            Assert.All(rows, row => Assert.DoesNotContain("input source unknown", row.Status, StringComparison.Ordinal));
         }
 
         // The narrowing-only site of an exit-only branch never reaches Class 1 or Class 2.
@@ -256,29 +254,6 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             TestContext.Current.TestOutputHelper?.WriteLine(string.Join("\n", diagnostics.Select(d => d.Id + " " + d.GetMessage(CultureInfo.InvariantCulture))));
             Assert.Contains(diagnostics, d => string.Equals(d.Id, SkipId, StringComparison.Ordinal));
             Assert.DoesNotContain(diagnostics, d => d.Id.StartsWith("UGG1", StringComparison.Ordinal) || d.Id.StartsWith("UGG2", StringComparison.Ordinal));
-        }
-
-        // G1: a local of another tree, or of another member, is not declared in the walked body (its source cannot be told).
-        [Fact]
-        public void ALocalOfAnotherTreeOrMemberIsNotDeclaredInTheWalkedBody()
-        {
-            var first = AnalyzerHarness.Compile(HarnessOptions.Default, "class A { void M() { int z = 1; } }");
-            var second = AnalyzerHarness.Compile(HarnessOptions.Default, "class B { void N() { int y = 2; } void O() { int w = 3; } }");
-            var other = LocalNamed(first, "z");
-            var model = second.GetSemanticModel(second.SyntaxTrees[0]);
-            var method = second.SyntaxTrees[0].GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>().First(m => string.Equals(m.Identifier.Text, "N", StringComparison.Ordinal));
-            var walker = new UnnecessaryGuardGuard.Guards.GuardWalker(model, model.GetDeclaredSymbol(method, TestContext.Current.CancellationToken)!, insideBoundary: false);
-            walker.Walk(model.GetOperation(method, TestContext.Current.CancellationToken)!);
-            Assert.True(walker.DeclaredInBody(LocalNamed(second, "y")));
-            Assert.False(walker.DeclaredInBody(LocalNamed(second, "w")));
-            Assert.False(walker.DeclaredInBody(other));
-        }
-
-        private static ILocalSymbol LocalNamed(Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation, string name)
-        {
-            var tree = compilation.SyntaxTrees[0];
-            var declarator = tree.GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.VariableDeclaratorSyntax>().First(v => string.Equals(v.Identifier.Text, name, StringComparison.Ordinal));
-            return (ILocalSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(declarator, TestContext.Current.CancellationToken)!;
         }
 
         private sealed record Row(string Id, string Kind, string Rule, string Status);
