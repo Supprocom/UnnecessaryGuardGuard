@@ -70,14 +70,24 @@ namespace UnnecessaryGuardGuard.Cli
             return CommandLine.Success;
         }
 
+        /// <summary>
+        /// The targets file and the workspace properties of a listing: the same injection as <c>ugg report --inject</c>, the analyzer
+        /// among the project's analyzers. Without it the injected targets fail the design-time build with UGG9002, and the workspace
+        /// then hands the compiler's options over without the project's command line (no <c>Nullable</c>).
+        /// </summary>
+        internal static (string? TargetsFile, Dictionary<string, string> Properties) WorkspaceSetup()
+        {
+            var targetsFile = WorkspaceReport.WriteInjectTargetsFile(includeAnalyzer: true);
+            return (targetsFile, WorkspaceReport.CreateWorkspaceProperties(treatWarningsAsErrorsFalse: false, targetsFile));
+        }
+
         // MSBuild types stay out of the caller's method so the locator has registered before they load.
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static async Task<(IReadOnlyList<SiteRow> Sites, IReadOnlyList<string> Failures)> CollectAsync(string path, CancellationToken cancellationToken)
         {
-            var targetsFile = WorkspaceReport.WriteInjectTargetsFile(includeAnalyzer: false);
+            var (targetsFile, properties) = WorkspaceSetup();
             try
             {
-                var properties = WorkspaceReport.CreateWorkspaceProperties(treatWarningsAsErrorsFalse: false, targetsFile);
                 using var workspace = MSBuildWorkspace.Create(properties);
                 var isProject = path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
                 var solution = isProject
