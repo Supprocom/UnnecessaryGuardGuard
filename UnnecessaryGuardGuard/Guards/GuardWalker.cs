@@ -503,14 +503,14 @@ namespace UnnecessaryGuardGuard.Guards
             return null;
         }
 
-        private enum SkipExit
+        internal enum SkipExit
         {
             Return,
             Continue,
             Break,
         }
 
-        private static SkipExit? SkipExitOf(IOperation? branch) => branch switch
+        internal static SkipExit? SkipExitOf(IOperation? branch) => branch switch
         {
             IBlockOperation block => block.Operations.IsEmpty ? null : SkipExitOf(block.Operations[block.Operations.Length - 1]),
             IReturnOperation { ReturnedValue: null } => SkipExit.Return,
@@ -523,14 +523,17 @@ namespace UnnecessaryGuardGuard.Guards
         private System.Collections.Generic.List<IOperation> BypassedRegionOf(IConditionalOperation conditional)
         {
             _exitStart = conditional.Syntax.SpanStart;
-            var exit = SkipExitOf(conditional.WhenTrue) ?? SkipExitOf(conditional.WhenFalse) ?? SkipExit.Return;
-            return BypassedRegion(conditional, exit);
+            return RegionOf(conditional);
         }
+
+        /// <summary>The code a skip's exit bypasses: what runs after the if, and the iterations a return or break leaves.</summary>
+        internal static System.Collections.Generic.List<IOperation> RegionOf(IConditionalOperation conditional) =>
+            BypassedRegion(conditional, SkipExitOf(conditional.WhenTrue) ?? SkipExitOf(conditional.WhenFalse) ?? SkipExit.Return);
 
         // return and yield break: every statement after the if up to the end of the body, at each enclosing loop that loop's whole body
         // and the statements after it. continue: the statements after the if up to the end of the loop's body. break: the loop's whole
         // body. A finally runs anyway, so it is never part of the region.
-        private static System.Collections.Generic.List<IOperation> BypassedRegion(IOperation start, SkipExit exit)
+        internal static System.Collections.Generic.List<IOperation> BypassedRegion(IOperation start, SkipExit exit)
         {
             var region = new System.Collections.Generic.List<IOperation>();
             var current = start;
