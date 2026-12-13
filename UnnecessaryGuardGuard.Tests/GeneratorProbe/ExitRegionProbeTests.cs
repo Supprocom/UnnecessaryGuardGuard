@@ -152,7 +152,9 @@ namespace UnnecessaryGuardGuard.Tests.GeneratorProbe
                 _lines = lines;
             }
 
-            public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray<DiagnosticDescriptor>.Empty;
+            private static readonly DiagnosticDescriptor Probe = new("PROBE001", "Probe", "Probe", "Probe", DiagnosticSeverity.Info, isEnabledByDefault: true);
+
+            public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Probe);
 
             public override void Initialize(AnalysisContext context)
             {
