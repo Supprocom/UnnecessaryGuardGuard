@@ -26,7 +26,21 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             CancellationToken cancellationToken = default)
         {
             var solution = Path.GetFullPath(solutionPath);
-            var projects = await SolutionLoader.LoadAsync(solution, cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<LoadedProject> projects;
+            try
+            {
+                projects = await SolutionLoader.LoadAsync(solution, cancellationToken, progress).ConfigureAwait(false);
+            }
+            catch (WorkspaceLoadException problem)
+            {
+                foreach (var failure in problem.Failures)
+                {
+                    await (progress ?? output).WriteLineAsync(failure).ConfigureAwait(false);
+                }
+
+                return CommandLine.UsageError;
+            }
+
             var failures = new List<string>();
             var plan = Plan(projects, solution, options, failures);
             var proven = 0;

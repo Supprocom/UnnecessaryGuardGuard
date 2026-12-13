@@ -22,7 +22,7 @@ namespace UnnecessaryGuardGuard.Cli
     /// </summary>
     internal static class SitesReport
     {
-        /// <summary>Runs the listing and returns the exit code: 0 when it ran, 1 when a project could not be loaded, 2 for a bad path.</summary>
+        /// <summary>Runs the listing and returns the exit code: 0 when it ran, 1 when a project has no compilation, 2 for a bad path or a project the workspace could not load as the compiler builds it.</summary>
         public static async Task<int> RunAsync(string path, string? previousPath, TextWriter output, TextWriter error, CancellationToken cancellationToken)
         {
             var full = Path.GetFullPath(path);
@@ -51,7 +51,22 @@ namespace UnnecessaryGuardGuard.Cli
                 MSBuildLocator.RegisterDefaults();
             }
 
-            var (sites, failures) = await CollectAsync(full, cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<SiteRow> sites;
+            IReadOnlyList<string> failures;
+            try
+            {
+                (sites, failures) = await CollectAsync(full, error, cancellationToken).ConfigureAwait(false);
+            }
+            catch (WorkspaceLoadException problem)
+            {
+                foreach (var failure in problem.Failures)
+                {
+                    await error.WriteLineAsync(failure).ConfigureAwait(false);
+                }
+
+                return CommandLine.UsageError;
+            }
+
             foreach (var failure in failures)
             {
                 await error.WriteLineAsync("ugg report --sites: " + failure).ConfigureAwait(false);
@@ -70,19 +85,30 @@ namespace UnnecessaryGuardGuard.Cli
             return CommandLine.Success;
         }
 
+        /// <summary>
+        /// The targets file and the workspace properties of a listing: the same injection as <c>ugg report --inject</c>, the analyzer
+        /// among the project's analyzers. Without it the injected targets fail the design-time build with UGG9002, and the workspace
+        /// then hands the compiler's options over without the project's command line (no <c>Nullable</c>).
+        /// </summary>
+        internal static (string? TargetsFile, Dictionary<string, string> Properties) WorkspaceSetup()
+        {
+            var targetsFile = WorkspaceReport.WriteInjectTargetsFile(includeAnalyzer: true);
+            return (targetsFile, WorkspaceReport.CreateWorkspaceProperties(treatWarningsAsErrorsFalse: false, targetsFile));
+        }
+
         // MSBuild types stay out of the caller's method so the locator has registered before they load.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static async Task<(IReadOnlyList<SiteRow> Sites, IReadOnlyList<string> Failures)> CollectAsync(string path, CancellationToken cancellationToken)
+        private static async Task<(IReadOnlyList<SiteRow> Sites, IReadOnlyList<string> Failures)> CollectAsync(string path, TextWriter error, CancellationToken cancellationToken)
         {
-            var targetsFile = WorkspaceReport.WriteInjectTargetsFile(includeAnalyzer: false);
+            var (targetsFile, properties) = WorkspaceSetup();
             try
             {
-                var properties = WorkspaceReport.CreateWorkspaceProperties(treatWarningsAsErrorsFalse: false, targetsFile);
                 using var workspace = MSBuildWorkspace.Create(properties);
                 var isProject = path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
                 var solution = isProject
                     ? (await workspace.OpenProjectAsync(path, progress: null, cancellationToken).ConfigureAwait(false)).Solution
                     : await workspace.OpenSolutionAsync(path, progress: null, cancellationToken).ConfigureAwait(false);
+                await WorkspaceLoadCheck.EnsureLoadedAsync(workspace.Diagnostics, error).ConfigureAwait(false);
                 var ordered = WorkspaceReport.OrderByDependencies(solution);
                 if (ordered.Count == 0)
                 {
