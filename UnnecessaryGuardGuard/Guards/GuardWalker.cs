@@ -298,7 +298,7 @@ namespace UnnecessaryGuardGuard.Guards
             if (kind == GuardKind.Skip)
             {
                 var region = operation is IConditionalOperation { Syntax: IfStatementSyntax } conditional ? BypassedRegionOf(conditional) : null;
-                if (region is { Count: 0 } && (narrowingOnly || DropsEmptyBypassOnValidityPath))
+                if (region is { Count: 0 } && narrowingOnly)
                 {
                     // An exit that bypasses nothing is no skip.
                     return;
@@ -520,8 +520,6 @@ namespace UnnecessaryGuardGuard.Guards
         };
 
         // The ruling (spec 2.2): a skip is traceless shape 2 when the code it bypasses reads an input, whatever its condition reads.
-        private const bool DropsEmptyBypassOnValidityPath = false;
-
         private System.Collections.Generic.List<IOperation> BypassedRegionOf(IConditionalOperation conditional)
         {
             _exitStart = conditional.Syntax.SpanStart;
