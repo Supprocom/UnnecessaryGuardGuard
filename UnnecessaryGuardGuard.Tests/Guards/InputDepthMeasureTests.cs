@@ -10,8 +10,8 @@ using Xunit;
 namespace UnnecessaryGuardGuard.Tests.Guards
 {
     /// <summary>
-    /// Measurement (asserts only that the run works): what <c>ugg_limit_input_depth</c> 0, 3 and 4 give on a fixture whose skips reach
-    /// their input only through a chain of locals. The three lists are printed with the sites' kind, rule and status.
+    /// What <c>ugg_limit_input_depth</c> 0, 3 and 4 give on a fixture whose skips reach
+    /// their input only through a chain of locals. A lower depth reports every site the default reports (none disappears); the three lists are printed with the sites' kind, rule and status.
     /// </summary>
     [Trait("Area", "CapAudit")]
     public sealed class InputDepthMeasureTests
@@ -49,6 +49,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             }
             """;
 
+        // A site is its line and its ID; what is said about it (for example "cap reached") may differ.
+        private static bool Covers(string[] sites, string[] of) =>
+            of.All(site => sites.Any(other => string.Equals(Identity(other), Identity(site), StringComparison.Ordinal)));
+
+        private static string Identity(string site) => string.Join(" ", site.Split(' ').Take(3));
+
         private static async Task<string[]> SitesAtAsync(int inputDepth)
         {
             var seen = new ConcurrentQueue<NarrowingSite>();
@@ -61,7 +67,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         }
 
         [Fact]
-        public async Task PrintTheSitesAtInputDepth0And3And4()
+        public async Task ALowerInputDepthKeepsEverySiteOfTheDefaultAndPrintsTheLists()
         {
             var at4 = await SitesAtAsync(4);
             var at3 = await SitesAtAsync(3);
@@ -69,10 +75,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             var text = "=== input_depth 4 (default): " + at4.Length + " site(s)\n" + string.Join("\n", at4)
                 + "\n=== input_depth 3: " + at3.Length + " site(s)\n" + string.Join("\n", at3)
                 + "\n=== input_depth 0: " + at0.Length + " site(s)\n" + string.Join("\n", at0)
-                + "\n=== superset of the sites at 4: depth 3 " + at4.All(site => at3.Contains(site, StringComparer.Ordinal)) + ", depth 0 " + at4.All(site => at0.Contains(site, StringComparer.Ordinal)) + "\n";
+                + "\n=== superset of the sites at 4: depth 3 " + Covers(at3, at4) + ", depth 0 " + Covers(at0, at4) + "\n";
             TestContext.Current.SendDiagnosticMessage("{0}", text);
             TestContext.Current.TestOutputHelper?.WriteLine(text);
             Assert.NotEmpty(at4);
+            Assert.True(Covers(at3, at4), text);
+            Assert.True(Covers(at0, at4), text);
         }
     }
 }
