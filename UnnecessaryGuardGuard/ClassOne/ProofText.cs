@@ -134,16 +134,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 words.Add(range);
             }
 
-            if (FactTypes.FamilyOf(type) == FactFamily.Float && fact.Floats != FloatClass.All)
+            if (FactTypes.FamilyOf(type) == FactFamily.Float && DescribeFloat(fact.Floats, fact.FloatRange) is { Length: > 0 } floatWords)
             {
-                words.Add("is " + fact.Floats);
-            }
-
-            if (FactTypes.FamilyOf(type) == FactFamily.Float && !fact.FloatRange.IsTop && !fact.FloatRange.IsEmpty)
-            {
-                words.Add(fact.FloatRange.Lo == fact.FloatRange.Hi
-                    ? "is " + FloatBound(fact.FloatRange.Lo)
-                    : "is in [" + FloatBound(fact.FloatRange.Lo) + ", " + FloatBound(fact.FloatRange.Hi) + "]");
+                words.Add(floatWords);
             }
 
             if (fact.Length != Interval.AtLeast(0))
@@ -154,8 +147,62 @@ namespace UnnecessaryGuardGuard.ClassOne
             return string.Join(", ", words);
         }
 
+        /// <summary>
+        /// A float fact in words that cannot be misread: "positive" is the finite values above zero, so it is written
+        /// "finite positive", and an infinity is written as one. The range is added when it is narrower than the classes imply.
+        /// [draft text] for the owner's review of the message texts.
+        /// </summary>
+        public static string DescribeFloat(FloatClass classes, FloatInterval range)
+        {
+            bool anyClass = classes == FloatClass.All;
+            bool rangeKnown = !range.IsEmpty && !range.IsTop;
+            if (anyClass && !rangeKnown)
+            {
+                return string.Empty;
+            }
+
+            var names = new List<string>();
+            AddClass(names, classes, FloatClass.NaNBit, "NaN");
+            AddClass(names, classes, FloatClass.NegativeInfinityBit, "-infinity");
+            AddClass(names, classes, FloatClass.NegativeBit, "finite negative");
+            AddClass(names, classes, FloatClass.ZeroBit, "zero");
+            AddClass(names, classes, FloatClass.PositiveBit, "finite positive");
+            AddClass(names, classes, FloatClass.PositiveInfinityBit, "+infinity");
+            string text = anyClass ? string.Empty : "is " + string.Join(" or ", names);
+            if (!rangeKnown || !NarrowerThanClasses(classes, range))
+            {
+                return text;
+            }
+
+            string span = range.Lo == range.Hi ? "is " + FloatBound(range.Lo) : "in [" + FloatBound(range.Lo) + ", " + FloatBound(range.Hi) + "]";
+            return text.Length == 0 ? span : text + ", " + span;
+        }
+
+        private static bool NarrowerThanClasses(FloatClass classes, FloatInterval range)
+        {
+            double impliedLo = HasBit(classes, FloatClass.NegativeInfinityBit) ? double.NegativeInfinity
+                : HasBit(classes, FloatClass.NegativeBit) ? -double.MaxValue
+                : HasBit(classes, FloatClass.ZeroBit) ? 0
+                : HasBit(classes, FloatClass.PositiveBit) ? double.Epsilon : double.PositiveInfinity;
+            double impliedHi = HasBit(classes, FloatClass.PositiveInfinityBit) ? double.PositiveInfinity
+                : HasBit(classes, FloatClass.PositiveBit) ? double.MaxValue
+                : HasBit(classes, FloatClass.ZeroBit) ? 0
+                : HasBit(classes, FloatClass.NegativeBit) ? -double.Epsilon : double.NegativeInfinity;
+            return range.Lo > impliedLo || range.Hi < impliedHi;
+        }
+
+        private static bool HasBit(FloatClass classes, int bit) => (classes.Bits & bit) != 0;
+
+        private static void AddClass(List<string> names, FloatClass classes, int bit, string name)
+        {
+            if (HasBit(classes, bit))
+            {
+                names.Add(name);
+            }
+        }
+
         private static string FloatBound(double bound) =>
-            double.IsNegativeInfinity(bound) ? "-inf" : double.IsPositiveInfinity(bound) ? "+inf" : bound.ToString("R", CultureInfo.InvariantCulture);
+            double.IsNegativeInfinity(bound) ? "-infinity" : double.IsPositiveInfinity(bound) ? "+infinity" : bound.ToString("R", CultureInfo.InvariantCulture);
 
         /// <summary>An interval in words.</summary>
         public static string Span(Interval range)
