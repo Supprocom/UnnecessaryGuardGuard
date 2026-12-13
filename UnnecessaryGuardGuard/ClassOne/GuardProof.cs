@@ -121,7 +121,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return new ClassOneFinding(
                         DiagnosticIds.NeverFires,
                         part.Syntax,
-                        "'" + part.Text + "' is never true here: " + ProofText.Describe(start, context.Facts.Context, new[] { part }) + ".");
+                        "'" + part.Text + "' is never true here: " + ProofText.Describe(start, context.Facts, new[] { part }) + ".");
                 case ProofStatus.Needed:
                     return ArmAnalysis.Check(context, scope, part, remaining);
                 case ProofStatus.CoveredByParts:

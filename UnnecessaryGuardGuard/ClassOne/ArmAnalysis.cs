@@ -95,7 +95,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (covered.All(outcome => outcome.Result.Status == ProofStatus.Never))
             {
-                string facts = ProofText.Describe(covered[0].Result.Basis, context.Facts.Context, new[] { part });
+                string facts = ProofText.Describe(covered[0].Result.Basis, context.Facts, new[] { part });
                 return new ClassOneFinding(DiagnosticIds.NeverFires, part.Syntax, "'" + part.Text + "' is never true here, in every case of " + arms.Subject + ": " + facts + ".");
             }
 

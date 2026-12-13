@@ -56,21 +56,50 @@ namespace UnnecessaryGuardGuard.ClassOne
             return string.Join(", ", items.Take(items.Count - 1)) + " or " + items[items.Count - 1];
         }
 
-        /// <summary>What the state knows about the values the parts read, one clause per value.</summary>
-        public static string Describe(FactState state, FactContext context, IEnumerable<FirePart> parts)
+        /// <summary>
+        /// Seen by a test that checks the reasons the messages give: each reason as it is built. Null in a build of the analyzer.
+        /// </summary>
+        internal static System.Action<ProofReason>? Observer { get; set; }
+
+        /// <summary>
+        /// What makes the parts impossible: the fact of each operand the part compares or tests ("c.G is -1", "grown.Length is
+        /// in [2, 3]"). The tracked values the part reads are named only for a part its operands' facts do not decide by
+        /// themselves (a proof that needs a relation between two values).
+        /// </summary>
+        public static string Describe(FactState state, MethodFacts facts, IEnumerable<FirePart> parts)
         {
             var clauses = new List<string>();
             var seen = new HashSet<TrackedValue>();
             foreach (FirePart part in parts)
             {
-                foreach (TrackedValue key in context.ReadsOf(part.Source).Where(key => key.Kind != TrackedKind.Capture && seen.Add(key)))
+                var named = new List<TrackedValue>();
+                foreach (IOperation operand in OperandProof.OperandsOf(part.Source).Where(operand => !operand.ConstantValue.HasValue))
+                {
+                    string brief = Brief(operand.Type, facts.Evaluate(state, operand));
+                    string clause = Normalize(operand.Syntax) + " " + brief;
+                    if (brief.Length > 0 && !clauses.Contains(clause))
+                    {
+                        clauses.Add(clause);
+                    }
+
+                    if (facts.Context.TryGetKey(operand) is { } key)
+                    {
+                        seen.Add(key);
+                    }
+                }
+
+                bool decidedByOperands = OperandProof.Excludes(facts, state, part.Source, truth: true);
+                foreach (TrackedValue key in facts.Context.ReadsOf(part.Source).Where(key => !decidedByOperands && key.Kind != TrackedKind.Capture && seen.Add(key)))
                 {
                     string brief = Brief(key.Type, state.Get(key));
                     if (brief.Length > 0)
                     {
                         clauses.Add(key + " " + brief);
+                        named.Add(key);
                     }
                 }
+
+                Observer?.Invoke(new ProofReason(part, state, facts, decidedByOperands, named));
             }
 
             // UGG override: UGG7001
@@ -155,4 +184,12 @@ namespace UnnecessaryGuardGuard.ClassOne
             return upperKnown ? "is at most " + Number(range.Hi) : string.Empty;
         }
     }
+
+    /// <summary>One part's reason as built: whether its operands' facts decide it, and the tracked values named otherwise.</summary>
+    /// <param name="Part">The part.</param>
+    /// <param name="State">The state the facts were read from.</param>
+    /// <param name="Facts">The method's facts.</param>
+    /// <param name="DecidedByOperands">True when the operands' facts alone make the part impossible.</param>
+    /// <param name="NamedKeys">The tracked values the reason names besides the operands.</param>
+    internal sealed record ProofReason(FirePart Part, FactState State, MethodFacts Facts, bool DecidedByOperands, IReadOnlyList<TrackedValue> NamedKeys);
 }
