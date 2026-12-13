@@ -151,6 +151,9 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         private const string Fields =
             "private int _sum;\nprivate int _n;\nprivate bool _ready;\nprivate bool _stop;\nprivate string? _first;\nprivate int _cache;\nprivate int _counted;\n"
             + "public int Counted => _counted;\n"
+            + "private readonly System.Collections.Generic.List<(int, int)> _pairs = new System.Collections.Generic.List<(int, int)>();\n"
+            + "private object? _obj;\n"
+            + "private static (int, int) Pair() => (1, 2);\n"
             + "private readonly System.Collections.Generic.List<int> _pending = new System.Collections.Generic.List<int>();\n"
             + "private bool _disconnected;\n"
             + "private static string Key(int e) => e.ToString(System.Globalization.CultureInfo.InvariantCulture);\n"
@@ -217,6 +220,25 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 ? row.Rule + (row.Status.EndsWith("; cap reached", StringComparison.Ordinal) ? "; cap reached" : string.Empty)
                 : row.Rule;
             Assert.Equal(expected, actual);
+        }
+
+        // Forms of local whose writes could be thought missing: each has a source that reads no input, so all of them must be
+        // resolved to their write (own-meaning), never counted as "input source unknown".
+        [Theory]
+        [InlineData("private void M() { if (_ready) return; if (int.TryParse(_first, out var v)) _sum += v; }")]
+        [InlineData("private void M() { if (_ready) return; var (a, b) = Pair(); _sum += a + b; }")]
+        [InlineData("private void M() { if (_ready) return; foreach (var (a, b) in _pairs) { _sum += a + b; } }")]
+        [InlineData("private void M() { if (_ready) return; using var d = new System.IO.StringReader(\"x\"); _sum += d.Read(); }")]
+        [InlineData("private unsafe void M() { if (_ready) return; fixed (int* p = &_sum) { *p = 1; _n += *p; } }")]
+        [InlineData("private void M() { if (_ready) return; ref int r = ref _sum; r++; _n += r; }")]
+        [InlineData("private void M() { if (_ready) return; switch (_obj) { case int n when n > 0: _sum += n; break; } }")]
+        [InlineData("private void M() { if (_ready) return; for (int i = 0, j = 10; i < j; i++, j--) { _sum += j; } }")]
+        public async Task EveryFormOfLocalIsResolvedToItsWriteAsync(string member)
+        {
+            var rows = (await SiteRowsAsync(Fields + member, member).ConfigureAwait(true)).Where(site => string.Equals(site.Id, SkipId, StringComparison.Ordinal)).ToList();
+            Assert.NotEmpty(rows);
+            Assert.All(rows, row => Assert.Equal("own-meaning:not-an-input", row.Rule));
+            Assert.All(rows, row => Assert.DoesNotContain("input source unknown", row.Status, StringComparison.Ordinal));
         }
 
         // The narrowing-only site of an exit-only branch never reaches Class 1 or Class 2.
