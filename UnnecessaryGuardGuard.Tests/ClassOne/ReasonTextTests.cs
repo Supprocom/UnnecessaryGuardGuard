@@ -37,5 +37,22 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 Assert.DoesNotContain("c is not null", message, StringComparison.Ordinal);
             }
         }
+
+        // The length of a value is a fact of its own; nullness is named only when the proof needs it.
+        [Theory]
+        [InlineData("var a = new int[1]; if (a.Length > 3) throw new InvalidOperationException();", "a.Length is 1", "a is not null")]
+        [InlineData("var s = \"a\"; if (s != null && s.Length > 2) throw new InvalidOperationException();", "s.Length is 1", "s is not null")]
+        [InlineData("string? t = null; if (t != null && t.Length > 2) throw new InvalidOperationException();", "t is null", "t is not null")]
+        [InlineData("var list = new System.Collections.Generic.List<int>(); if (list.Count > 3) throw new InvalidOperationException();", "list.Count is 0", "list is not null")]
+        public async Task TheLengthClauseStaysAndNullnessIsNamedOnlyWhenTheProofNeedsItAsync(string body, string named, string notNamed)
+        {
+            string source = "using System;\npublic static class Probe\n{\n    public static void A()\n    {\n        " + body + "\n    }\n}\n";
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
+            List<string> messages = diagnostics.Where(d => d.Id is "UGG1001").Select(d => d.GetMessage(CultureInfo.InvariantCulture)).ToList();
+
+            string message = Assert.Single(messages);
+            Assert.Contains(named, message, StringComparison.Ordinal);
+            Assert.DoesNotContain(notNamed, message, StringComparison.Ordinal);
+        }
     }
 }

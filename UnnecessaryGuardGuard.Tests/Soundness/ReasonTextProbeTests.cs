@@ -151,5 +151,101 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 await File.WriteAllTextAsync(file, result, TestContext.Current.CancellationToken).ConfigureAwait(true);
             }
         }
+
+        /// <summary>The reason as the analyzer built it before: one clause per tracked value the part reads.</summary>
+        private static string DescribeBefore(FactState state, FactContext context, FirePart part)
+        {
+            var clauses = new List<string>();
+            var seen = new HashSet<TrackedValue>();
+            foreach (TrackedValue key in context.ReadsOf(part.Source).Where(key => key.Kind != TrackedKind.Capture && seen.Add(key)))
+            {
+                string brief = ProofText.Brief(key.Type, state.Get(key));
+                if (brief.Length > 0)
+                {
+                    clauses.Add(key + " " + brief);
+                }
+            }
+
+            return clauses.Count == 0 ? "the facts at this point leave it no way to be true" : string.Join("; ", clauses.Take(4));
+        }
+
+        /// <summary>
+        /// Over the default seed's 6000 programs: every reason a never-true message gives must be decided by the facts it names.
+        /// A reason built from the operands is checked with the operand facts; one that names tracked values is checked on a
+        /// state that holds only those values. The count of reasons that fail must be 0. Prints how many reasons changed text.
+        /// </summary>
+        [Fact]
+        public async Task EveryNeverTrueReasonNamesFactsThatDecideThePartAsync()
+        {
+            var generator = new ProgramGenerator(new SoundnessRandom(20260101));
+            var reasons = new System.Collections.Concurrent.ConcurrentQueue<ProofReason>();
+            int produced = 0;
+            int total = 0;
+            int changed = 0;
+            int emptyReason = 0;
+            var undecided = new List<string>();
+            var examples = new List<string>();
+            ProofText.Observer = reasons.Enqueue;
+            try
+            {
+                while (produced < 6000)
+                {
+                    var batch = Enumerable.Range(0, 20).Select(_ => generator.Next()).ToList();
+                    produced += batch.Count;
+                    await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, ProgramRenderer.RenderBatch(batch, new List<PartSpan>())).ConfigureAwait(true);
+                }
+            }
+            finally
+            {
+                ProofText.Observer = null;
+            }
+
+            foreach (ProofReason reason in reasons)
+            {
+                total++;
+                var context = new ProofContext(reason.Facts);
+                string before = DescribeBefore(reason.State, reason.Facts.Context, reason.Part);
+                string after = ProofText.Describe(reason.State, reason.Facts, new[] { reason.Part });
+                if (!string.Equals(before, after, StringComparison.Ordinal))
+                {
+                    changed++;
+                    if (examples.Count < 10)
+                    {
+                        examples.Add(reason.Part.Text + "\n    before: " + before + "\n    after:  " + after);
+                    }
+                }
+
+                bool decides = reason.DecidedByOperands;
+                if (!decides)
+                {
+                    FactState only = reason.NamedKeys.Aggregate(FactState.Entry(reason.Facts.Context), (state, key) => state.With(key, reason.State.Get(key)));
+                    decides = reason.NamedKeys.Count > 0 && reason.Part.Assume(context, only, truth: true).IsBottom;
+                }
+
+                if (!decides)
+                {
+                    undecided.Add(reason.Part.Text + ": " + after);
+                }
+
+                if (after.StartsWith("the facts at this point", StringComparison.Ordinal))
+                {
+                    emptyReason++;
+                }
+            }
+
+            string result = "programs: " + produced.ToString(CultureInfo.InvariantCulture)
+                + "\nreasons built: " + total.ToString(CultureInfo.InvariantCulture)
+                + "\nreasons whose named facts do not decide the part by themselves: " + undecided.Count.ToString(CultureInfo.InvariantCulture)
+                + "\nreasons that name no fact: " + emptyReason.ToString(CultureInfo.InvariantCulture)
+                + "\nreasons whose text changed against the text before: " + changed.ToString(CultureInfo.InvariantCulture)
+                + "\nexamples of a changed text:\n" + string.Join("\n", examples)
+                + "\nexamples that do not decide:\n" + string.Join("\n", undecided.Take(10)) + "\n";
+            if (Environment.GetEnvironmentVariable("UGG_REASON_CHECK_FILE") is { Length: > 0 } file)
+            {
+                await File.WriteAllTextAsync(file, result, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            }
+
+            Assert.Equal(0, undecided.Count);
+        }
     }
 }
