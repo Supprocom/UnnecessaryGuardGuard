@@ -175,6 +175,10 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("private void M(int[] items) { if (_stop) return; }", "no site")]
         [InlineData("private void M(int[] items) { foreach (var e in items) { _sum += e; if (_stop) continue; } }", "no site")]
         [InlineData("private void M(int[] items) { _sum += items[0]; if (_stop) return; }", "no site")]
+        // An exit that is not a skip makes no UGG3105 site; an exit in the else branch is the same skip as one in the then branch.
+        [InlineData("private void M(int[] items) { if (_ready) throw new InvalidOperationException(); Take(items); }", "no site")]
+        [InlineData("private void M(int[] items) { if (_ready) { _n++; } else return; _sum += items[0]; }", "traceless:input-skip")]
+        [InlineData("private void M(int[] items) { if (_ready) { _n++; } else return; }", "no site")]
         // R3: the iterations not run read what the loop iterates over.
         // The loop of ResearchGuidanceFormulaSearch.Variation.cs:240 reduced: only the for-loop condition (budget, a parameter) reads an input.
         [InlineData("private void M(int budget) { var opened = 0; for (var attempt = 0; opened < budget && attempt < budget * 8; attempt++) { var move = DrawMove(); if (move < 0) break; opened++; } }", "traceless:input-skip")]
