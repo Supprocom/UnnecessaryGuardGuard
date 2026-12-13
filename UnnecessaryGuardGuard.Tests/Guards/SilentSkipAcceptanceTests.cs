@@ -233,6 +233,11 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("private void M() { if (_ready) return; ref int r = ref _sum; r++; _n += r; }")]
         [InlineData("private void M() { if (_ready) return; switch (_obj) { case int n when n > 0: _sum += n; break; } }")]
         [InlineData("private void M() { if (_ready) return; for (int i = 0, j = 10; i < j; i++, j--) { _sum += j; } }")]
+        // A local of the enclosing method read inside a lambda, a local function and a nested block.
+        [InlineData("private void M() { var limit = _n; System.Action a = () => { if (_ready) return; _sum += limit; }; a(); }")]
+        [InlineData("private void M() { var limit = _n; void Run() { if (_ready) return; _sum += limit; } Run(); }")]
+        [InlineData("private void M() { { var limit = _n; { if (_ready) return; _sum += limit; } } }")]
+        [InlineData("private System.Action<int> _handler => x => { var limit = _n; if (_ready) return; _sum += limit; };")]
         public async Task EveryFormOfLocalIsResolvedToItsWriteAsync(string member)
         {
             var rows = (await SiteRowsAsync(Fields + member, member).ConfigureAwait(true)).Where(site => string.Equals(site.Id, SkipId, StringComparison.Ordinal)).ToList();
