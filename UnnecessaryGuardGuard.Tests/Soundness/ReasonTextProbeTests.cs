@@ -234,8 +234,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 if (!decides)
                 {
                     undecided.Add(reason.Part.Text + ": " + after + "   [" + reason.Part.Source.Kind + " "
-                        + string.Join(", ", OperandProof.OperandsOf(reason.Part.Source).Select(operand => operand.Syntax + ":" + operand.Type + ":" + ProofText.Brief(operand.Type, OperandProof.FactOf(reason.Facts, reason.State, operand))))
-                        + "; excludes=" + OperandProof.Excludes(reason.Facts, reason.State, reason.Part.Source, truth: true).ToString() + "]");
+                        + string.Join(", ", reason.Part.Operands.Select(operand => operand.Syntax + ":" + operand.Type + ":" + ProofText.Brief(operand.Type, OperandProof.FactOf(reason.Facts, reason.State, operand))))
+                        + "; decided by operands=" + (reason.Part.Deciding(reason.Facts, reason.State) is not null).ToString() + "]");
                     string category = reason.Part.Source.Kind + "/" + (reason.NamedKeys.Count > 0 ? "named keys" : "no key");
                     categories[category] = categories.GetValueOrDefault(category) + 1;
                 }
