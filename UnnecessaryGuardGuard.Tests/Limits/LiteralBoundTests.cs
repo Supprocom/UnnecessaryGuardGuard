@@ -218,5 +218,77 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 "This Take bound is the literal 16. A limit must come from configuration, not from a literal in code.",
                 finding.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
         }
+
+        [Fact]
+        public Task TracelessSkipOfFieldCountQuantityReportsUgg7001Async() => VerifyAsync("""
+            public void Parse(string[] lines)
+            {
+                foreach (var line in lines)
+                {
+                    var fields = line.Split('\t');
+                    if (fields.Length != {|UGG7001:2|} || !int.TryParse(fields[0], out _))
+                    {
+                        continue;
+                    }
+                }
+            }
+            """);
+
+        [Fact]
+        public Task TracedSkipOfFieldCountQuantityStillReportsUgg7001Async() => VerifyAsync("""
+            private int _malformed;
+
+            public int Malformed => _malformed;
+
+            public void Parse(string[] lines)
+            {
+                foreach (var line in lines)
+                {
+                    var fields = line.Split('\t');
+                    if (fields.Length != {|UGG7001:2|} || !int.TryParse(fields[0], out _))
+                    {
+                        _malformed++;
+                        continue;
+                    }
+                }
+            }
+            """);
+
+        // Spec 20.2 ("Not bound positions: Refusals"): a comparison that leads to throw fails loudly rather than silently capping,
+        // cutting, or skipping data, so GuardKind.Refuse is not a B5 bound position (unlike Skip above, even when traced).
+        [Fact]
+        public Task RefusalOfFieldCountQuantityIsNotABoundPositionAsync() => VerifyAsync("""
+            public void Parse(string[] lines)
+            {
+                foreach (var line in lines)
+                {
+                    var fields = line.Split('\t');
+                    if (fields.Length != 2 || !int.TryParse(fields[0], out _))
+                    {
+                        throw new InvalidDataException("expected two tab-separated fields");
+                    }
+                }
+            }
+            """);
+
+        [Fact]
+        public Task RefusalsOfAConfiguredLimitPropertyAtMultipleSitesStillReportUgg7005Async() => VerifyAsync("""
+            public void Use(Settings o, IEnumerable<int> seq)
+            {
+                _ = seq.Take(o.Max);
+                {|UGG7005:if (o.Max != 2)|}
+                {
+                    throw new InvalidDataException("bad max");
+                }
+            }
+
+            public void CheckAgain(Settings o)
+            {
+                {|UGG7005:if (o.Max > 8)|}
+                {
+                    throw new InvalidDataException("too large");
+                }
+            }
+            """);
     }
 }
