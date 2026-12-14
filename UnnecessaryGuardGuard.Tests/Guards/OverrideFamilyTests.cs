@@ -66,7 +66,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 + OverrideOf1001
                 + "        int y = Math.Max(x, 0);\n        return y;\n    }\n").ConfigureAwait(true);
             Assert.True(
-                text.StartsWith("diagnostics: [UGG3104 Error", StringComparison.Ordinal)
+                text.StartsWith("diagnostics: [UGG3104 Warning", StringComparison.Ordinal)
+                && text.Contains("reported as warning", StringComparison.Ordinal)
                 && !text.Contains("UGG3004", StringComparison.Ordinal),
                 "row 3a " + text);
         }
@@ -82,7 +83,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
             var bothOverridden = await RunAsync("    public int M(int x)\n    {\n" + ClampBody + OverrideOf1001And7001 + "        int y = Math.Min(x, 10);\n        return y;\n    }\n").ConfigureAwait(true);
             Assert.True(
-                bothOverridden.StartsWith("diagnostics: [UGG3104 Error", StringComparison.Ordinal)
+                bothOverridden.StartsWith("diagnostics: [UGG3104 Warning", StringComparison.Ordinal)
+                && bothOverridden.Contains("reported as warning", StringComparison.Ordinal)
                 && !bothOverridden.Contains("UGG3004", StringComparison.Ordinal),
                 "row 3c " + bothOverridden);
         }
