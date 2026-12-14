@@ -1,38 +1,16 @@
 # Supprocom.UnnecessaryGuardGuard
 
-Code is increasingly written by people or agents other than the person who designed the architecture and wrote the spec.
-That distance between designer and implementer means code can do something other than what was intended without being a
-compile-time error, or even a run-time error. One of the most common ways this happens is an implementer, often an AI
-agent, adding a limit or a check nobody asked for:
-- a cap on how many rows are read;
-- a default that quietly replaces a bad value;
-- an exception that is caught and dropped.
+Code is increasingly written by people or agents other than the ones who designed it, and they add limits and checks
+nobody asked for: a cap on rows read, a default that replaces a bad value, an exception caught and dropped. The program
+keeps running, and nothing shows it.
 
-The program keeps running, and nothing shows that anything happened.
+Some of these lines are needed, so no rule can reject them all. UnnecessaryGuardGuard (UGG), a Roslyn analyzer for C#,
+makes that unintended behaviour detectable instead. It reports checks that never fire or sit in the wrong place,
+narrowings that leave no trace, literal limits that should be configuration, and gaps in type and null safety. Even the
+harmless ones don't stay harmless: a check that can't fire today starts changing results once new code reaches it, and a
+hidden limit becomes a bug once the program outgrows it.
 
-There is no one-size-fits-all solution to this. Sometimes these lines are necessary and correct, and a rule-based analyzer
-that rejected all of them would reject many good ones too. UnnecessaryGuardGuard (UGG) may instead force that undetectable,
-unintended behaviour to become detectable behaviour.
-
-UGG is a Roslyn analyzer for C#. At compile time it reports:
-
-- checks that can never change anything, or that a later check already covers;
-- checks in the wrong place, such as inside a loop they don't depend on;
-- checks that replace, clamp, skip or swallow a value without leaving any trace;
-- limits written as literals instead of being read from configuration;
-- untyped values read outside the code that receives them, and breaks in null safety.
-
-Some of these do no harm today, but they don't stay harmless:
-- a check that can never fire stays in the code while the code grows around it. Once new code starts sending it the values
-  it was written to stop, it changes what the program does, and nobody chose that change;
-- a limit that is needed today becomes a bug once the program outgrows it, because it is a literal hidden in the code
-  instead of a setting anyone can see and change.
-
-A finding goes away in one of two ways:
-- the code is fixed;
-- an override comment directly above it explains why the code has to stay.
-
-No setting hides a finding.
+A finding goes away when the code is fixed, or when an override comment explains why it stays.
 
 ## Install
 
