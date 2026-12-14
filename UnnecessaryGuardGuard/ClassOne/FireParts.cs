@@ -76,7 +76,13 @@ namespace UnnecessaryGuardGuard.ClassOne
             SyntaxNode syntax = (shown ?? operation).Syntax;
             string written = ProofText.Normalize(syntax);
             string text = shown is null && !want ? ProofText.Negate(written, operation) : written;
-            return new FirePart(syntax, text, operation, (context, state, truth) => context.Assume(state, operation, truth == want));
+            return new FirePart(
+                syntax,
+                text,
+                operation,
+                (context, state, truth) => context.Assume(state, operation, truth == want),
+                OperandProof.OperandsOf(operation).ToList(),
+                (facts, state) => OperandProof.Deciding(facts, state, operation, want));
         }
 
         private static FirePart NullPart(IOperation value, SyntaxNode syntax) =>
@@ -84,14 +90,20 @@ namespace UnnecessaryGuardGuard.ClassOne
                 syntax,
                 ProofText.Normalize(value.Syntax) + " is null",
                 value,
-                (context, state, truth) => context.AssumeNull(state, value, wantNull: truth));
+                (context, state, truth) => context.AssumeNull(state, value, wantNull: truth),
+                deciding: (facts, state) => OperandProof.DecidingNull(facts, state, value, wantNull: true));
 
         private static FirePart StringPart(IOperation argument, string name, SyntaxNode syntax)
         {
             string text = string.Equals(name, "IsNullOrEmpty", StringComparison.Ordinal)
                 ? ProofText.Normalize(argument.Syntax) + " is null or empty"
                 : ProofText.Normalize(argument.Syntax) + " is null or white space";
-            return new FirePart(syntax, text, argument, (context, state, truth) => context.AssumeString(state, argument, name, truth));
+            return new FirePart(
+                syntax,
+                text,
+                argument,
+                (context, state, truth) => context.AssumeString(state, argument, name, truth),
+                deciding: string.Equals(name, "IsNullOrEmpty", StringComparison.Ordinal) ? (facts, state) => OperandProof.DecidingNotEmpty(facts, state, argument) : null);
         }
 
         private static FirePart RelationPart(IOperation operand, BinaryOperatorKind kind, IOperation other, SyntaxNode syntax) =>
@@ -99,7 +111,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 syntax,
                 ProofText.Normalize(operand.Syntax) + " " + ProofText.Symbol(kind) + " " + ProofText.Normalize(other.Syntax),
                 operand,
-                (context, state, truth) => context.AssumeRelation(state, operand, kind, other, truth));
+                (context, state, truth) => context.AssumeRelation(state, operand, kind, other, truth),
+                new[] { operand, other },
+                (facts, state) => OperandProof.DecidingRelation(facts, state, operand, kind, other, truth: true));
 
         private static FirePart AgainstZeroPart(IOperation operand, BinaryOperatorKind kind, SyntaxNode syntax)
         {

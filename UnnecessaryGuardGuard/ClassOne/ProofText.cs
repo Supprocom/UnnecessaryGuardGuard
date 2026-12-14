@@ -54,21 +54,55 @@ namespace UnnecessaryGuardGuard.ClassOne
             return string.Join(", ", items.Take(items.Count - 1)) + " or " + items[items.Count - 1];
         }
 
-        /// <summary>What the state knows about the values the parts read, one clause per value.</summary>
-        public static string Describe(FactState state, FactContext context, IEnumerable<FirePart> parts)
+        /// <summary>
+        /// Seen by a test that checks the reasons the messages give: each reason as it is built. Null in a build of the analyzer.
+        /// </summary>
+        internal static System.Action<ProofReason>? Observer { get; set; }
+
+        /// <summary>
+        /// What makes the parts impossible: the fact of each operand the part compares or tests ("c.G is -1", "grown.Length is
+        /// in [2, 3]"). The tracked values the part reads are named only for a part its operands' facts do not decide by
+        /// themselves (a proof that needs a relation between two values).
+        /// </summary>
+        public static string Describe(FactState state, MethodFacts facts, IEnumerable<FirePart> parts)
         {
             var clauses = new List<string>();
             var seen = new HashSet<TrackedValue>();
             foreach (FirePart part in parts)
             {
-                foreach (TrackedValue key in context.ReadsOf(part.Source).Where(key => key.Kind != TrackedKind.Capture && seen.Add(key)))
+                var named = new List<TrackedValue>();
+                IEnumerable<IOperation>? deciding = part.Deciding(facts, state);
+                foreach (IOperation operand in (deciding ?? part.Operands).Where(operand => !operand.ConstantValue.HasValue))
+                {
+                    string brief = Brief(operand.Type, OperandProof.FactOf(facts, state, operand));
+                    string clause = Normalize(operand.Syntax) + " " + brief;
+                    if (brief.Length > 0 && !clauses.Contains(clause))
+                    {
+                        clauses.Add(clause);
+                    }
+
+                    if (OperandProof.KeyOf(facts, state, operand) is { } key)
+                    {
+                        seen.Add(key);
+                        if (brief.Length > 0)
+                        {
+                            named.Add(key);
+                        }
+                    }
+                }
+
+                bool decidedByOperands = deciding is not null;
+                foreach (TrackedValue key in facts.Context.ReadsOf(part.Source).Where(key => !decidedByOperands && key.Kind != TrackedKind.Capture && seen.Add(key)))
                 {
                     string brief = Brief(key.Type, state.Get(key));
                     if (brief.Length > 0)
                     {
                         clauses.Add(key + " " + brief);
+                        named.Add(key);
                     }
                 }
+
+                Observer?.Invoke(new ProofReason(part, state, facts, decidedByOperands, named));
             }
 
             return clauses.Count == 0
@@ -96,9 +130,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 words.Add(range);
             }
 
-            if (FactTypes.FamilyOf(type) == FactFamily.Float && fact.Floats != FloatClass.All)
+            if (FactTypes.FamilyOf(type) == FactFamily.Float && DescribeFloat(fact.Floats, fact.FloatRange) is { Length: > 0 } floatWords)
             {
-                words.Add("is " + fact.Floats);
+                words.Add(floatWords);
             }
 
             if (fact.Length != Interval.AtLeast(0))
@@ -108,6 +142,63 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             return string.Join(", ", words);
         }
+
+        /// <summary>
+        /// A float fact in words that cannot be misread: "positive" is the finite values above zero, so it is written
+        /// "finite positive", and an infinity is written as one. The range is added when it is narrower than the classes imply.
+        /// [draft text] for the owner's review of the message texts.
+        /// </summary>
+        public static string DescribeFloat(FloatClass classes, FloatInterval range)
+        {
+            bool anyClass = classes == FloatClass.All;
+            bool rangeKnown = !range.IsEmpty && !range.IsTop;
+            if (anyClass && !rangeKnown)
+            {
+                return string.Empty;
+            }
+
+            var names = new List<string>();
+            AddClass(names, classes, FloatClass.NaNBit, "NaN");
+            AddClass(names, classes, FloatClass.NegativeInfinityBit, "-infinity");
+            AddClass(names, classes, FloatClass.NegativeBit, "finite negative");
+            AddClass(names, classes, FloatClass.ZeroBit, "zero");
+            AddClass(names, classes, FloatClass.PositiveBit, "finite positive");
+            AddClass(names, classes, FloatClass.PositiveInfinityBit, "+infinity");
+            string text = anyClass ? string.Empty : "is " + string.Join(" or ", names);
+            if (!rangeKnown || !NarrowerThanClasses(classes, range))
+            {
+                return text;
+            }
+
+            string span = range.Lo == range.Hi ? "is " + FloatBound(range.Lo) : "in [" + FloatBound(range.Lo) + ", " + FloatBound(range.Hi) + "]";
+            return text.Length == 0 ? span : text + ", " + span;
+        }
+
+        private static bool NarrowerThanClasses(FloatClass classes, FloatInterval range)
+        {
+            double impliedLo = HasBit(classes, FloatClass.NegativeInfinityBit) ? double.NegativeInfinity
+                : HasBit(classes, FloatClass.NegativeBit) ? -double.MaxValue
+                : HasBit(classes, FloatClass.ZeroBit) ? 0
+                : HasBit(classes, FloatClass.PositiveBit) ? double.Epsilon : double.PositiveInfinity;
+            double impliedHi = HasBit(classes, FloatClass.PositiveInfinityBit) ? double.PositiveInfinity
+                : HasBit(classes, FloatClass.PositiveBit) ? double.MaxValue
+                : HasBit(classes, FloatClass.ZeroBit) ? 0
+                : HasBit(classes, FloatClass.NegativeBit) ? -double.Epsilon : double.NegativeInfinity;
+            return range.Lo > impliedLo || range.Hi < impliedHi;
+        }
+
+        private static bool HasBit(FloatClass classes, int bit) => (classes.Bits & bit) != 0;
+
+        private static void AddClass(List<string> names, FloatClass classes, int bit, string name)
+        {
+            if (HasBit(classes, bit))
+            {
+                names.Add(name);
+            }
+        }
+
+        private static string FloatBound(double bound) =>
+            double.IsNegativeInfinity(bound) ? "-infinity" : double.IsPositiveInfinity(bound) ? "+infinity" : bound.ToString("R", CultureInfo.InvariantCulture);
 
         /// <summary>An interval in words.</summary>
         public static string Span(Interval range)
