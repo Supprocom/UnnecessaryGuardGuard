@@ -37,6 +37,16 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
         }
 
+        private static readonly int[] FloatClassBits =
+        {
+            FloatClass.NaNBit,
+            FloatClass.NegativeInfinityBit,
+            FloatClass.NegativeBit,
+            FloatClass.ZeroBit,
+            FloatClass.PositiveBit,
+            FloatClass.PositiveInfinityBit,
+        };
+
         /// <summary>
         /// The fact of an operand: its value, or for the length of a tracked value (<c>s.Length</c>, <c>list.Count</c>) the length
         /// the state holds for that value.
@@ -44,7 +54,30 @@ namespace UnnecessaryGuardGuard.ClassOne
         public static ValueFact FactOf(MethodFacts facts, FactState state, IOperation operand) =>
             facts.Context.TryGetTarget(operand, FactFamily.Integer) is { IsLength: true } target
                 ? FactTypes.TopOfExpression(operand.Type).WithRange(state.Get(target.Key).Length)
-                : KeyOf(facts, state, operand) is { } key ? state.Get(key) : facts.Evaluate(state, operand);
+                : KeyOf(facts, state, operand) is { } key ? RefineFloatClasses(facts, state, key, state.Get(key)) : facts.Evaluate(state, operand);
+
+        // A definition in the state (such as v1 = Math.Tanh(a[i]) after v1 was narrowed to NaN) can rule out float classes of an
+        // operand without having narrowed the operand's stored entry yet; testing each class through the definitions recovers it.
+        private static ValueFact RefineFloatClasses(MethodFacts facts, FactState state, TrackedValue key, ValueFact stored)
+        {
+            if (FactTypes.FamilyOf(key.Type) != FactFamily.Float || !state.Definitions.Any())
+            {
+                return stored;
+            }
+
+            int surviving = FloatClassBits
+                .Where(bit => (stored.Floats.Bits & bit) != 0 && !facts.Refine(state.With(key, WithSingleFloatClass(stored, bit))).IsBottom)
+                .Aggregate(0, static (acc, bit) => acc | bit);
+            return surviving == stored.Floats.Bits ? stored : stored.WithFloats(FloatClass.FromBits(surviving));
+        }
+
+        private static ValueFact WithSingleFloatClass(ValueFact stored, int bit) =>
+            bit switch
+            {
+                FloatClass.NegativeInfinityBit => stored.WithFloats(FloatClass.NegativeInfinity).WithFloatRange(stored.FloatRange.Meet(FloatInterval.Range(double.NegativeInfinity, double.NegativeInfinity))),
+                FloatClass.PositiveInfinityBit => stored.WithFloats(FloatClass.PositiveInfinity).WithFloatRange(stored.FloatRange.Meet(FloatInterval.Range(double.PositiveInfinity, double.PositiveInfinity))),
+                _ => stored.WithFloats(FloatClass.FromBits(bit)),
+            };
 
         /// <summary>
         /// The tracked value an operand is: the value a flow capture is a copy of, while the state still holds that copy, or the

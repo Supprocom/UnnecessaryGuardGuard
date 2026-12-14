@@ -27,6 +27,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
     /// The second counts, over the default seed's programs, the messages that name a nullness fact for a part that reads a member.
     /// </summary>
     [Trait("Area", "GeneratorProbe")]
+    [Trait("Slow", "true")]
     public sealed class ReasonTextProbeTests
     {
         private const string Source = "using System;\n"
@@ -207,10 +208,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         }
 
         private static string Explain(ProofReason reason, string text) =>
-            reason.Part.Text + ": " + text + "   [" + reason.Part.Source.Kind + " "
-            + string.Join(", ", reason.Part.Operands.Select(operand => operand.Syntax + ":" + operand.Type + ":" + ProofText.Brief(operand.Type, OperandProof.FactOf(reason.Facts, reason.State, operand))))
-            + "; decided by operands=" + (reason.Part.Deciding(reason.Facts, reason.State) is not null).ToString() + "; state: " + reason.State + "]\n"
-            + reason.Part.Syntax.Ancestors().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MemberDeclarationSyntax>().First().ToFullString();
+            reason.Part.Text + ": " + text;
 
         /// <summary>
         /// Over the default seed's 6000 programs: every reason a never-true message gives must be decided by the facts it names.

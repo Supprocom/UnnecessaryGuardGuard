@@ -157,6 +157,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The state when a condition has the given truth.</summary>
         public FactState Assume(FactState state, IOperation condition, bool truth) => _assumer.Assume(state, condition, truth);
 
+        /// <summary>Re-evaluates the state's definitions against its current facts.</summary>
+        public FactState Refine(FactState state) => _assumer.Refine(state);
+
         /// <summary>
         /// The state just before an operation runs: the state at the entry of its basic block, then the effect of the
         /// block's earlier operations. An operation inside another operation gets the state before the outer one.

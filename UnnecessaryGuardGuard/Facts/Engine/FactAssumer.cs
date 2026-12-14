@@ -663,11 +663,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return narrowed.AliasOf(key.Capture) is { } source ? narrowed.With(source, narrowed.Get(source).Meet(fact)) : narrowed;
         }
 
-        // Re-evaluates the definitions of the tracked values against what the state now knows. Evaluating a definition
-        // can itself assume a condition (a boolean local defined from a comparison), and that assumption would refine
-        // the same definitions again, without end: a refinement inside a refinement is skipped, which only costs
-        // precision, because what it would add the outer refinement derives by its own rounds.
-        private FactState Refine(FactState state)
+        /// <summary>
+        /// Re-evaluates the definitions of the tracked values against what the state now knows. Evaluating a definition
+        /// can itself assume a condition (a boolean local defined from a comparison), and that assumption would refine
+        /// the same definitions again, without end: a refinement inside a refinement is skipped, which only costs
+        /// precision, because what it would add the outer refinement derives by its own rounds.
+        /// </summary>
+        public FactState Refine(FactState state)
         {
             using var scope = EngineScope.Enter(this);
             if (_refineDepth > 0)

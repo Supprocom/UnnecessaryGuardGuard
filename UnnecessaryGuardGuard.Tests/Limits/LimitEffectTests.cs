@@ -132,7 +132,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     if (c < 0 || c > 10) throw new ArgumentException("c");
                     if (d < 0 || d > 10) throw new ArgumentException("d");
                     if (e < 0 || e > 10) throw new ArgumentException("e");
-                    if (a + b + c + d + e > 50) throw new ArgumentException("sum");
+                    if (!(a >= 0 & b >= 0 & c >= 0 & d >= 0 & e >= 0)) throw new InvalidOperationException("all");
                 }
             }
             """;
