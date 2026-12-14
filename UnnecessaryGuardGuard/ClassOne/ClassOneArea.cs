@@ -84,23 +84,20 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
 
                 ImmutableArray<ClassOneFinding> findings = Analyze(facts, guard, statementGuards);
-                foreach (ClassOneFinding finding in findings)
-                {
-                    state.Sink.Report(CreateDiagnostic(finding), context.ReportDiagnostic);
-                }
+                int reportedCount = findings.Count(finding => !state.Sink.Report(CreateDiagnostic(finding), context.ReportDiagnostic));
 
                 if (findings.IsEmpty && state.ProofMode == RouteMode.Strict && state.Facts.Routes.HasUnresolved)
                 {
                     ReportPotentiallyNecessary(context, state, guard, function, assumedEngines, statementGuards);
                 }
 
-                if (!findings.IsEmpty)
+                if (reportedCount > 0)
                 {
                     reported.Add(function);
                     // A clamp every side of which Class 1 reported changes no value: that is its one error, so its narrowing
                     // and a limits error at its bound are not reported (one cause, one error). A clamp with a side that
-                    // still narrows keeps the errors of that side.
-                    if (guard.Kind == GuardKind.Clamp && findings.Length == FireParts.Build(guard).Length)
+                    // still narrows, or whose Class 1 finding an override covered, keeps the errors of that side.
+                    if (guard.Kind == GuardKind.Clamp && reportedCount == FireParts.Build(guard).Length)
                     {
                         state.MarkClassOneGuard(guard.Location);
                     }
