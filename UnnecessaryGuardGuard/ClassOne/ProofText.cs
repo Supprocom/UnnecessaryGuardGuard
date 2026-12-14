@@ -124,7 +124,9 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             FactTypes.TryGetRange(type, out Interval typeRange);
-            string range = RangeWords(fact.Range, typeRange);
+            bool isBoolean = type?.SpecialType == SpecialType.System_Boolean
+                || (type is not null && fact.Nullness == NullState.NotNull && FactTypes.Unwrap(type).SpecialType == SpecialType.System_Boolean);
+            string range = RangeWords(fact.Range, typeRange, isBoolean);
             if (range.Length > 0)
             {
                 words.Add(range);
@@ -215,16 +217,17 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static string Number(long? value) => value?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
 
-        private static string RangeWords(Interval range, Interval typeRange)
+        private static string RangeWords(Interval range, Interval typeRange, bool isBoolean)
         {
             if (range.IsEmpty || range == typeRange || range.IsTop)
             {
                 return string.Empty;
             }
 
+            // [draft text] A settled boolean fact is written "is true" or "is false" rather than "is 1" or "is 0".
             if (range.IsPoint && range.Lo is { } point)
             {
-                return "is " + point.ToString(CultureInfo.InvariantCulture);
+                return isBoolean ? (point != 0 ? "is true" : "is false") : "is " + point.ToString(CultureInfo.InvariantCulture);
             }
 
             bool lowerKnown = range.Lo is { } lo && typeRange.Lo != lo;
