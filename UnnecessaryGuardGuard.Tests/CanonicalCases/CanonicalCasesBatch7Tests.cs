@@ -1,0 +1,1214 @@
+using System.Threading.Tasks;
+using Xunit;
+
+namespace UnnecessaryGuardGuard.Tests.CanonicalCases
+{
+    [Trait("Lane", "Canonical")]
+    public sealed class CanonicalCasesBatch7Tests
+    {
+        private const string Source0301 =
+            """"
+            using System;
+            using System.Collections;
+            using System.Collections.Generic;
+            using System.Globalization;
+            using System.IO;
+            using System.Linq;
+            using System.Threading;
+            using System.Threading.Tasks;
+            namespace CanonicalCase_0301
+            {
+                internal sealed class V2 { public bool Name1; }
+                internal sealed class V3 { public string Name2 = ""; }
+                internal static class Holder
+                {
+                    private static void Accept(IEnumerable<int> q) { }
+                    internal static void Run(IEnumerable<int> seq, V2 value2, V3 value3)
+                    {
+                        Accept(seq
+            // BEGIN_CITED
+            .Where(value1 => value2.Name1 && value3.Name2.Length > 1))
+            // END_CITED
+                            ;
+                    }
+                }
+            }
+            """";
+
+        private const string Source0302 =
+            """"
+            using System;
+            using System.Collections;
+            using System.Collections.Generic;
+            using System.Globalization;
+            using System.IO;
+            using System.Linq;
+            using System.Threading;
+            using System.Threading.Tasks;
+            namespace CanonicalCase_0302
+            {
+                internal sealed class Item { public double Likeness; public double Score; }
+                internal sealed class Options { public double MaximumLikeness; public double MinimumGain; public int BestCount; }
+                internal sealed class Holder
+                {
+                    private Item? reference;
+                    private readonly Options options = new();
+                    private readonly List<Item> bestItems = new();
+                    private static void Keep(List<Item> list, Item item, int max, Func<Item, double> key) { }
+            // BEGIN_CITED
+            private void KeepIfBetter(Item item)
+            {
+                if (reference is { } held && !ReferenceEquals(item, held) &&
+                    item.Likeness >= options.MaximumLikeness && item.Score < held.Score + options.MinimumGain)
+                {
+                    return;   // <- MUST-FIRE here
+                }
+                Keep(bestItems, item, options.BestCount, other => other.Score);
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0303 =
+            """"
+            using System;
+            using System.Collections;
+            using System.Collections.Generic;
+            using System.Globalization;
+            using System.IO;
+            using System.Linq;
+            using System.Runtime.InteropServices;
+            using System.Text;
+            using System.Text.Json;
+            using System.Threading;
+            using System.Threading.Tasks;
+            namespace CanonicalCase_0303
+            {
+
+                internal static class GenericBclExtensions
+                {
+                    extension(string)
+                    {
+                        public static bool Name1(string? s) => string.IsNullOrEmpty(s);
+                        public static bool Name2(string? s) => string.IsNullOrEmpty(s);
+                        public static string Name4(IFormatProvider? p, string f, params object?[] a) => f;
+                        public static string Name4(string f, params object?[] a) => f;
+                        public static bool Name5(string? a, string? b, StringComparison c) => string.Equals(a, b, c);
+                        public static string Name7(string sep, IEnumerable<string> values) => string.Join(sep, values);
+                        public static string Name7(string sep, params object?[] values) => sep;
+                        public static bool Name15(string? a, string? b, StringComparison c) => string.Equals(a, b, c);
+                        public static string Name16(string sep, IEnumerable<string> values, StringComparison c = StringComparison.Ordinal) => string.Join(sep, values);
+                        public static string Name16(string? a, object? b, StringComparison c = StringComparison.Ordinal) => a ?? "";
+                    }
+                    extension(string s)
+                    {
+                        public bool Name6(string prefix, StringComparison c) => s.StartsWith(prefix, c);
+                        public string[] Name7(char ch) => s.Split(ch);
+                    }
+                    extension(Array)
+                    {
+                        public static IReadOnlyList<T> Name2<T>(T[] items) => items;
+                        public static IReadOnlyList<T> Name6<T>(T[] items) => items;
+                        public static IReadOnlyList<T> Name7<T>(T[] items) => items;
+                        public static T[] Name8<T>() => Array.Empty<T>();
+                        public static IReadOnlyList<T> Name23<T>(T[] items) => items;
+                        public static T[] Name29<T>() => Array.Empty<T>();
+                    }
+                    extension(double)
+                    {
+                        public static double Name6 => double.NaN;
+                    }
+                    extension(TimeSpan)
+                    {
+                        public static TimeSpan Name1(double v) => TimeSpan.FromHours(v);
+                        public static TimeSpan Name2(double v) => TimeSpan.FromDays(v);
+                    }
+                    extension(TimeSpan ts)
+                    {
+                        public double Name12 => ts.TotalSeconds;
+                    }
+                    extension(CancellationToken)
+                    {
+                        public static CancellationToken Name3 => CancellationToken.None;
+                    }
+                    extension<T>(IEnumerable<T> seq)
+                    {
+                        public IEnumerable<T> Name1() => seq;
+                        public IEnumerable<T> Name1(IEqualityComparer<T> cmp) => seq;
+                        public IEnumerable<T> Name2<TKey>(Func<T, TKey> key) => seq;
+                        public IEnumerable<T> Name3(IEnumerable<T> other) => seq;
+                        public IEnumerable<T> Name3(object? a = null, object? b = null) => seq;
+                        public IEnumerable<T> Name4() => seq;
+                        public IEnumerable<T> Name4<TKey>(Func<T, TKey> key, IEqualityComparer<TKey>? cmp = null) => seq;
+                        public IEnumerable<T> Name5(IEnumerable<T> other) => seq;
+                        public IEnumerable<T> Name6(object? a = null) => seq;
+                        public IEnumerable<T> Name7<TKey>(Func<T, TKey> key, IEqualityComparer<TKey>? cmp = null) => seq;
+                        public IEnumerable<T> Name8(params object?[] args) => seq;
+                        public IEnumerable<T> Name9() => seq;
+                        public Dictionary<TKey, TVal> Name11<TKey, TVal>(Func<T, TKey> k, Func<T, TVal> v, IEqualityComparer<TKey>? cmp = null) where TKey : notnull => new();
+                        public IEnumerable<TRes> Name25<TRes>(Func<T, IEnumerable<TRes>> sel) => Enumerable.Empty<TRes>();
+                    }
+                    extension<T>(List<T> list)
+                    {
+                        public void Name7(IEnumerable<T> items) => list.AddRange(items);
+                    }
+                    extension<TKey, TVal>(Dictionary<TKey, TVal> dict) where TKey : notnull
+                    {
+                        public void Name3(TKey k, TVal v) => dict[k] = v;
+                    }
+                }
+
+                internal unsafe struct PtrNode { public ulong Name1; public ulong Name2; public long Name7; public long Name8; public long Name9; public int value3; public int value4; public int value5; public int value7; public int value12; public int value15; public fixed int value8[4]; public fixed int value9[4]; }
+                internal class GenItem : IDisposable, IEnumerable<GenItem>
+                {
+                    public GenItem(params object?[] args) { }
+                    public int Count { get; set; }
+                    public int Length { get; set; }
+                    public GenItem this[int index] { get => this; set { } }
+                    public void Dispose() { }
+                    public IEnumerator<GenItem> GetEnumerator() => Enumerable.Empty<GenItem>().GetEnumerator();
+                    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+                    public static implicit operator int(GenItem g) => 0;
+                    public static implicit operator long(GenItem g) => 0L;
+                    public static implicit operator ulong(GenItem g) => 0UL;
+                    public static implicit operator double(GenItem g) => 0.0;
+                    public static implicit operator string(GenItem g) => "";
+                    public static implicit operator bool(GenItem g) => false;
+                }
+                internal unsafe class SharedContext
+                {
+                    protected static void Touch() { }
+                    protected static object? Accept(params object?[] args) => null;
+                    public static int Name1;
+                    public static int Name2;
+                    public static int Name3;
+                }
+                internal unsafe class Part0 : SharedContext
+                {
+            // BEGIN_CITED
+            internal static IReadOnlyList<(string Name1, string Name2)> Name3 { get; } =   // <- MUST-FIRE here
+            [
+                ("…", "…"),
+                ("…", "…"),
+                ("…", "…"),
+                ("…", "…"),
+                ("…", "…"),
+                ("…", "…"),
+                ("…", "…"),
+                ("…", "…"),
+                ("…", "…"),
+                ("…", "…"),
+                ("…", "…"),
+                ("…", "…"),
+                ("…", "…"),
+                ("…", "…"),
+            // END_CITED
+            ];
+                }
+                internal unsafe class Part1 : SharedContext
+                {
+                    public object? RunPart(ulong swU, int swI, string swS)
+                    {
+                        Accept(
+            // BEGIN_CITED
+
+                ("…", "…"),
+            // END_CITED
+                        0);
+                        return null;
+                    }
+                }
+            }
+            """";
+
+        private const string Source0304 =
+            """"
+            using System.Collections.Generic;
+            namespace CanonicalCase_0304
+            {
+                internal static class Case0304
+                {
+            // BEGIN_CITED
+                    internal static IReadOnlyList<(string Name1, string Name2)> Name3 { get; } =   // <- MUST-FIRE here
+                    [
+                        ("…", "…"),
+                        ("…", "…"),
+                        ("…", "…"),
+                        ("…", "…"),
+                        ("…", "…"),
+                        ("…", "…"),
+                        ("…", "…"),
+                        ("…", "…"),
+                        ("…", "…"),
+                        ("…", "…"),
+                        ("…", "…"),
+                        ("…", "…"),
+                        ("…", "…"),
+                        ("…", "…"),
+                        ("…", "…"),
+                        ("…", "…"),
+                        ("…", "…"),
+                    ];
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0305 =
+            """"
+            using System;
+            using System.Collections;
+            using System.Collections.Generic;
+            using System.Globalization;
+            using System.IO;
+            using System.Linq;
+            using System.Runtime.InteropServices;
+            using System.Text;
+            using System.Text.Json;
+            using System.Threading;
+            using System.Threading.Tasks;
+            namespace CanonicalCase_0305
+            {
+
+                internal static class GenericBclExtensions
+                {
+                    extension(string)
+                    {
+                        public static bool Name1(string? s) => string.IsNullOrEmpty(s);
+                        public static bool Name2(string? s) => string.IsNullOrEmpty(s);
+                        public static string Name4(IFormatProvider? p, string f, params object?[] a) => f;
+                        public static string Name4(string f, params object?[] a) => f;
+                        public static bool Name5(string? a, string? b, StringComparison c) => string.Equals(a, b, c);
+                        public static string Name7(string sep, IEnumerable<string> values) => string.Join(sep, values);
+                        public static string Name7(string sep, params object?[] values) => sep;
+                        public static bool Name15(string? a, string? b, StringComparison c) => string.Equals(a, b, c);
+                        public static string Name16(string sep, IEnumerable<string> values, StringComparison c = StringComparison.Ordinal) => string.Join(sep, values);
+                        public static string Name16(string? a, object? b, StringComparison c = StringComparison.Ordinal) => a ?? "";
+                    }
+                    extension(string s)
+                    {
+                        public bool Name6(string prefix, StringComparison c) => s.StartsWith(prefix, c);
+                        public string[] Name7(char ch) => s.Split(ch);
+                    }
+                    extension(Array)
+                    {
+                        public static IReadOnlyList<T> Name2<T>(T[] items) => items;
+                        public static IReadOnlyList<T> Name6<T>(T[] items) => items;
+                        public static IReadOnlyList<T> Name7<T>(T[] items) => items;
+                        public static T[] Name8<T>() => Array.Empty<T>();
+                        public static IReadOnlyList<T> Name23<T>(T[] items) => items;
+                        public static T[] Name29<T>() => Array.Empty<T>();
+                    }
+                    extension(double)
+                    {
+                        public static double Name6 => double.NaN;
+                    }
+                    extension(TimeSpan)
+                    {
+                        public static TimeSpan Name1(double v) => TimeSpan.FromHours(v);
+                        public static TimeSpan Name2(double v) => TimeSpan.FromDays(v);
+                    }
+                    extension(TimeSpan ts)
+                    {
+                        public double Name12 => ts.TotalSeconds;
+                    }
+                    extension(CancellationToken)
+                    {
+                        public static CancellationToken Name3 => CancellationToken.None;
+                    }
+                    extension<T>(IEnumerable<T> seq)
+                    {
+                        public IEnumerable<T> Name1() => seq;
+                        public IEnumerable<T> Name1(IEqualityComparer<T> cmp) => seq;
+                        public IEnumerable<T> Name2<TKey>(Func<T, TKey> key) => seq;
+                        public IEnumerable<T> Name3(IEnumerable<T> other) => seq;
+                        public IEnumerable<T> Name3(object? a = null, object? b = null) => seq;
+                        public IEnumerable<T> Name4() => seq;
+                        public IEnumerable<T> Name4<TKey>(Func<T, TKey> key, IEqualityComparer<TKey>? cmp = null) => seq;
+                        public IEnumerable<T> Name5(IEnumerable<T> other) => seq;
+                        public IEnumerable<T> Name6(object? a = null) => seq;
+                        public IEnumerable<T> Name7<TKey>(Func<T, TKey> key, IEqualityComparer<TKey>? cmp = null) => seq;
+                        public IEnumerable<T> Name8(params object?[] args) => seq;
+                        public IEnumerable<T> Name9() => seq;
+                        public Dictionary<TKey, TVal> Name11<TKey, TVal>(Func<T, TKey> k, Func<T, TVal> v, IEqualityComparer<TKey>? cmp = null) where TKey : notnull => new();
+                        public IEnumerable<TRes> Name25<TRes>(Func<T, IEnumerable<TRes>> sel) => Enumerable.Empty<TRes>();
+                    }
+                    extension<T>(List<T> list)
+                    {
+                        public void Name7(IEnumerable<T> items) => list.AddRange(items);
+                    }
+                    extension<TKey, TVal>(Dictionary<TKey, TVal> dict) where TKey : notnull
+                    {
+                        public void Name3(TKey k, TVal v) => dict[k] = v;
+                    }
+                }
+
+                internal unsafe struct PtrNode { public ulong Name1; public ulong Name2; public long Name7; public long Name8; public long Name9; public int value3; public int value4; public int value5; public int value7; public int value12; public int value15; public fixed int value8[4]; public fixed int value9[4]; }
+                internal static class Name1
+                {
+                    public static GenItem Name2(params object?[] args) => new();
+                }
+                internal class GenItem : IDisposable, IEnumerable<GenItem>
+                {
+                    public GenItem(params object?[] args) { }
+                    public int Count { get; set; }
+                    public int Length { get; set; }
+                    public GenItem this[int index] { get => this; set { } }
+                    public void Dispose() { }
+                    public IEnumerator<GenItem> GetEnumerator() => Enumerable.Empty<GenItem>().GetEnumerator();
+                    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+                    public static implicit operator int(GenItem g) => 0;
+                    public static implicit operator long(GenItem g) => 0L;
+                    public static implicit operator ulong(GenItem g) => 0UL;
+                    public static implicit operator double(GenItem g) => 0.0;
+                    public static implicit operator string(GenItem g) => "";
+                    public static implicit operator bool(GenItem g) => false;
+                    public GenItem Name2(params object?[] args) => this;
+                    public GenItem Name4 { get; set; } = null!;
+                }
+                internal unsafe class SharedContext
+                {
+                    protected static void Touch() { }
+                    protected static object? Accept(params object?[] args) => null;
+                    public static int Name2;
+                    protected static GenItem Name3(params object?[] args) => new();
+                    public static int Name4;
+                    public static int value1;
+                    public static int value2;
+                    public static int value3;
+                    public static GenItem value4;
+                }
+                internal unsafe class Part0 : SharedContext
+                {
+                    public object? RunPart(ulong swU, int swI, string swS)
+                    {
+            // BEGIN_CITED
+            var value1 = Name1.Name2(value2) &&
+            // END_CITED
+                        false;
+                        return null;
+                    }
+                }
+                internal unsafe class Part1 : SharedContext
+                {
+                    public object? RunPart(ulong swU, int swI, string swS)
+                    {
+            // BEGIN_CITED
+
+            Name3(value3, (int)value4.Name4);
+            // END_CITED
+                        return null;
+                    }
+                }
+            }
+            """";
+
+        private const string Source0306 =
+            """"
+            using System;
+            using System.Threading;
+            namespace CanonicalCase_0306
+            {
+                internal static class Holder
+                {
+                    public static long Entry() => Visit(new Handle(), 4);
+            // BEGIN_CITED
+            internal sealed class Handle
+            {
+                private byte[]? _payload = new byte[16];
+                private int _strong = 1;
+                internal byte[] Get() => Volatile.Read(ref _payload) ?? throw new InvalidOperationException("…");
+                internal bool TryAcquire()
+                {
+                    int observed = Volatile.Read(ref _strong);
+                    while (observed is > 0 and < 2)
+                    {
+                        int actual = Interlocked.CompareExchange(ref _strong, observed + 1, observed);
+                        if (actual == observed) return true;
+                        observed = actual;
+                    }
+                    return false;
+                }
+                internal void Release()
+                {
+                    if (Interlocked.Decrement(ref _strong) == 0) Volatile.Write(ref _payload, null);
+                }
+            }
+
+            internal static long Visit(Handle handle, int reads)
+            {
+                long sum = 0;
+                for (int read = 0; read < reads; read++)
+                {
+                    if (!handle.TryAcquire()) throw new InvalidOperationException("…");   // <- MUST-NOT-FIRE here
+                    try { sum += handle.Get().Length; }
+                    finally { handle.Release(); }
+                }
+                return sum;
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0307 =
+            """"
+            using System;
+            using System.Threading;
+            namespace CanonicalCase_0307
+            {
+                internal sealed class Handle
+                {
+                    private byte[]? _payload = new byte[16];
+                    private int _strong = 1;
+                    internal byte[] Get() => Volatile.Read(ref _payload) ?? throw new InvalidOperationException("…");
+                    internal bool TryAcquire()
+                    {
+                        int observed = Volatile.Read(ref _strong);
+                        while (observed is > 0 and < 2)
+                        {
+                            int actual = Interlocked.CompareExchange(ref _strong, observed + 1, observed);
+                            if (actual == observed) return true;
+                            observed = actual;
+                        }
+                        return false;
+                    }
+                    internal void Release()
+                    {
+                        if (Interlocked.Decrement(ref _strong) == 0) Volatile.Write(ref _payload, null);
+                    }
+                }
+                internal static class Holder
+                {
+                    public static long Entry() => Visit(new Handle(), true, 4);
+                    internal static long Visit(Handle handle, bool upgrade, int steps)
+                    {
+                        long sum = 0;
+            // BEGIN_CITED
+            Handle? observer = upgrade ? handle : null;
+            if (observer is not null)
+            {
+                for (int step = 0; step < steps; step++)
+                {
+                    if (!observer.TryAcquire()) throw new InvalidOperationException("…");   // <- MUST-NOT-FIRE here
+                    try { sum += observer.Get().Length; }
+                    finally { observer.Release(); }
+                }
+            }
+            // END_CITED
+                        return sum;
+                    }
+                }
+            }
+            """";
+
+        private const string Source0308 =
+            """"
+            using System;
+            // BEGIN_CITED
+            // Project A (library, not packable)
+            public static class Policy
+            {
+                public static bool FirstIsEven(int pair)
+                {
+                    ArgumentOutOfRangeException.ThrowIfNegative(pair);   // <- MUST-NOT-FIRE here
+                    return (pair & 1) == 0;
+                }
+                internal static bool Internal(int index) => FirstIsEven(index & int.MaxValue);
+            }
+            // END_CITED
+            """";
+
+        private const string RefSource0308 =
+            """"
+            using System;
+            // Project B (references A)
+            public static class Caller { public static bool Run(int pair) => Policy.FirstIsEven(pair); }
+            """";
+
+        private const string Source0309 =
+            """"
+            using System;
+            // BEGIN_CITED
+            // Project A (library, not packable)
+            public static class Fingerprint
+            {
+                public static long Compute(params long[] values)
+                {
+                    ArgumentNullException.ThrowIfNull(values);   // <- MUST-NOT-FIRE here
+                    ulong hash = 14_695_981_039_346_656_037;
+                    foreach (long value in values) { hash ^= (ulong)value; hash *= 1_099_511_628_211; }
+                    return (long)(hash & long.MaxValue);
+                }
+                internal static long Three(long a, long b, long c) => Compute(a, b, c);
+            }
+            // END_CITED
+            """";
+
+        private const string RefSource0309 =
+            """"
+            using System;
+            // Project B (references A)
+            public static class Caller { public static long Run(long[] values) => Fingerprint.Compute(values); }
+            """";
+
+        private const string Source0310 =
+            """"
+            using System;
+            // BEGIN_CITED
+            // Project A (library, not packable)
+            public static class Digest
+            {
+                public const long Modulus = 1_000_003;
+                public static long Step(long state, long value)
+                {
+                    long normalized = value % Modulus;
+                    if (normalized < 0)   // <- MUST-NOT-FIRE here
+                        normalized += Modulus;
+                    return (state * 31 + normalized + 97) % Modulus;
+                }
+                internal static long OfBytes(byte[] bytes) { long s = 0; foreach (byte b in bytes) s = Step(s, b); return s; }
+            }
+            // END_CITED
+            """";
+
+        private const string RefSource0310 =
+            """"
+            using System;
+            // Project B (references A)
+            public static class Caller { public static long Run(long state, long value) => Digest.Step(state, value); }
+            """";
+
+        private const string Source0311 =
+            """"
+            using System;
+            namespace CanonicalCase_0311
+            {
+                internal static class Holder
+                {
+            // BEGIN_CITED
+            private static void ShiftRightJam128(ulong hi, ulong lo, int d, out ulong rhi, out ulong rlo)
+            {
+                if (d <= 0) { rhi = hi; rlo = lo; return; }
+                if (d >= 128) { rhi = 0UL; rlo = (hi | lo) != 0UL ? 1UL : 0UL; return; }   // <- MUST-NOT-FIRE here
+                if (d >= 64)
+                {
+                    int k = d - 64;
+                    ulong lost = lo | (hi & ((1UL << k) - 1UL));
+                    rhi = 0UL;
+                    rlo = (hi >> k) | (lost != 0UL ? 1UL : 0UL);
+                    return;
+                }
+                ulong lost2 = lo & ((1UL << d) - 1UL);
+                rhi = hi >> d;
+                rlo = (lo >> d) | (hi << (64 - d)) | (lost2 != 0UL ? 1UL : 0UL);
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0312 =
+            """"
+            using System;
+            namespace CanonicalCase_0312
+            {
+                public static class Holder
+                {
+            // BEGIN_CITED
+            public static int Plan(int count, int width)
+            {
+                ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);   // <- MUST-NOT-FIRE here
+                if (width <= 0 || width > count)
+                    throw new ArgumentOutOfRangeException(nameof(width));
+                return checked(count - width + 1);
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0328 =
+            """"
+            using System;
+            namespace CanonicalCase_0328
+            {
+            // BEGIN_CITED
+            public static class Bounds
+            {
+                public static long ToInt64(ulong length)
+                {
+                    if (length > long.MaxValue)   // <- MUST-NOT-FIRE here
+                        throw new OverflowException("…");
+                    return (long)length;
+                }
+
+                public static long ToInt64(nuint length)
+                {
+                    if (length > long.MaxValue)   // <- MUST-NOT-FIRE here
+                        throw new OverflowException("…");
+                    return (long)length;
+                }
+            }
+            // END_CITED
+            }
+            """";
+
+        private const string Source0313 =
+            """"
+            using System;
+            namespace CanonicalCase_0313
+            {
+                public static class Holder
+                {
+            // BEGIN_CITED
+            public static void Subtract(ReadOnlySpan<double> a, ReadOnlySpan<double> b, Span<double> result, Span<bool> valid)
+            {
+                for (int i = 0; i < result.Length; i++)
+                {
+                    if (!double.IsFinite(a[i]) || !double.IsFinite(b[i])) { valid[i] = false; continue; }   // <- MUST-FIRE here
+                    double value = a[i] - b[i];
+                    valid[i] = double.IsFinite(value);
+                    result[i] = value;
+                }
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0314 =
+            """"
+            using System;
+            namespace CanonicalCase_0314
+            {
+                public static class Holder
+                {
+            // BEGIN_CITED
+            public static void Divide(ReadOnlySpan<double> a, ReadOnlySpan<double> b, Span<double> result, Span<bool> valid)
+            {
+                for (int i = 0; i < result.Length; i++)
+                {
+                    if (!double.IsFinite(a[i]) || !double.IsFinite(b[i])) { valid[i] = false; continue; }   // <- MUST-NOT-FIRE here
+                    double value = a[i] / b[i];
+                    valid[i] = double.IsFinite(value);
+                    result[i] = value;
+                }
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0315 =
+            """"
+            using System;
+            namespace CanonicalCase_0315
+            {
+                internal sealed class Settings { public int GridsRemeasured { get; init; } }
+                internal static class Holder
+                {
+                    internal static int Run(Settings settings)
+                    {
+            // BEGIN_CITED
+            int grids = Math.Max(1, settings.GridsRemeasured);   // <- MUST-FIRE here
+            // END_CITED
+                        return grids;
+                    }
+                }
+            }
+            """";
+
+        private const string Source0316 =
+            """"
+            using System;
+            namespace CanonicalCase_0316
+            {
+                internal sealed class JoinSettings { public int Parts { get; init; } }
+                internal static class Holder
+                {
+                    internal static int Run(int requestedParts, JoinSettings join)
+                    {
+            // BEGIN_CITED
+            int parts = Math.Min(requestedParts, join.Parts);   // <- MUST-FIRE here
+            // END_CITED
+                        return parts;
+                    }
+                }
+            }
+            """";
+
+        private const string Source0317 =
+            """"
+            using System;
+            namespace CanonicalCase_0317
+            {
+                internal sealed class StructureSettings { public int Operations { get; init; } }
+                internal static class Holder
+                {
+                    internal static int Run(StructureSettings structure)
+                    {
+            // BEGIN_CITED
+            int operations = Math.Clamp(structure.Operations, 1, 4);   // <- MUST-FIRE here
+            // END_CITED
+                        return operations;
+                    }
+                }
+            }
+            """";
+
+        private const string Source0318 =
+            """"
+            using System;
+            namespace CanonicalCase_0318
+            {
+                internal sealed class DeclaredSettings { public int Capacity { get; init; } }
+                internal static class Holder
+                {
+                    internal static int Run(DeclaredSettings declared)
+                    {
+            // BEGIN_CITED
+            int capacity = Math.Max(declared.Capacity, 8);   // <- MUST-FIRE here
+            // END_CITED
+                        return capacity;
+                    }
+                }
+            }
+            """";
+
+        private const string Source0319 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_0319
+            {
+                internal sealed class Page { public int Count { get; init; } public int Stride { get; init; } }
+                internal static class Holder
+                {
+                    private static void Write(Page page, int bytes) { }
+                    internal static void Run(IEnumerable<Page> pages)
+                    {
+            // BEGIN_CITED
+            foreach (var page in pages)
+            {
+                int bytes;
+                try { bytes = checked(page.Count * page.Stride); }
+                catch (OverflowException) { continue; }   // <- MUST-FIRE here
+                Write(page, bytes);
+            }
+            // END_CITED
+                    }
+                }
+            }
+            """";
+
+        private const string Source0320 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_0320
+            {
+                public sealed class Entry { }
+                internal sealed class Slot { public bool TryEnter() => true; public void Exit() { } }
+                public sealed class Holder
+                {
+                    private readonly Slot _slot = new();
+                    private readonly List<Entry> _store = new();
+            // BEGIN_CITED
+            public void Qualify(IReadOnlyList<Entry> entries)
+            {
+                if (!_slot.TryEnter()) return;   // <- MUST-FIRE here
+                try { foreach (var entry in entries) _store.Add(entry); }
+                finally { _slot.Exit(); }
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0321 =
+            """"
+            using System.Text.Json;
+            namespace CanonicalCase_0321
+            {
+                internal static class Holder
+                {
+                    internal static JsonSerializerOptions Run()
+                    {
+            // BEGIN_CITED
+            var options = new JsonSerializerOptions { MaxDepth = 64 };   // <- MUST-FIRE here
+            // END_CITED
+                        return options;
+                    }
+                }
+            }
+            """";
+
+        private const string Source0322 =
+            """"
+            using System.Collections.Generic;
+            namespace CanonicalCase_0322
+            {
+                internal static class Holder
+                {
+                    internal static void Run(IEnumerable<string> keys, HashSet<string> seen)
+                    {
+            // BEGIN_CITED
+            foreach (var key in keys)
+            {
+                if (seen.Count >= 4096) continue;   // <- MUST-FIRE here
+                seen.Add(key);
+            }
+            // END_CITED
+                    }
+                }
+            }
+            """";
+
+        private const string Source0323 =
+            """"
+            using System.Collections.Generic;
+            namespace CanonicalCase_0323
+            {
+                internal sealed class Rng { }
+                internal static class Holder
+                {
+                    private static int Next(Rng r) => 0;
+                    internal static void Run(HashSet<int> result, int target, Rng random)
+                    {
+            // BEGIN_CITED
+            int failures = 0;
+            while (result.Count < target)
+            {
+                var draw = Next(random);
+                if (!result.Add(draw) && ++failures >= 4096) break;   // <- MUST-FIRE here
+            }
+            // END_CITED
+                    }
+                }
+            }
+            """";
+
+        private const string Source0324 =
+            """"
+            namespace CanonicalCase_0324
+            {
+                internal sealed class Node { public int Terminal { get; init; } }
+                internal static class Holder
+                {
+                    private static bool Typed(Node left, Node right) => left.Terminal != right.Terminal;
+            // BEGIN_CITED
+            private static bool Admit(Node left, Node right)
+            {
+                if (left.Terminal == right.Terminal) return false;   // <- MUST-FIRE here
+                return Typed(left, right);
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0325 =
+            """"
+            using System.Collections.Generic;
+            using System.IO;
+            namespace CanonicalCase_0325
+            {
+                internal sealed class Manifest
+                {
+                    public string Hash { get; init; } = "";
+                    public static Manifest Read(byte[] bytes) => new();
+                    public bool HashMatches(string previous) => Hash == previous;
+                }
+                internal static class Holder
+                {
+                    internal static void Run(IEnumerable<string> manifestPaths, string previousHash)
+                    {
+            // BEGIN_CITED
+            foreach (var path in manifestPaths)
+            {
+                var manifest = Manifest.Read(File.ReadAllBytes(path));
+                if (!manifest.HashMatches(previousHash)) throw new InvalidDataException("…");   // <- MUST-NOT-FIRE here
+                previousHash = manifest.Hash;
+            }
+            // END_CITED
+                    }
+                }
+            }
+            """";
+
+        private const string Source0326 =
+            """"
+            using System;
+            namespace CanonicalCase_0326
+            {
+                internal static class Holder
+                {
+                    private static float Evaluate(int index) => index;
+                    internal static void Run(int rows, Span<bool> valid, Span<float> output)
+                    {
+            // BEGIN_CITED
+            for (int i = 0; i < rows; i++)
+            {
+                float value = Evaluate(i);
+                valid[i] = float.IsFinite(value);   // <- MUST-NOT-FIRE here
+                output[i] = value;
+            }
+            // END_CITED
+                    }
+                }
+            }
+            """";
+
+        private const string Source0327 =
+            """"
+            using System;
+            namespace CanonicalCase_0327
+            {
+                internal static class Holder
+                {
+                    private static double StandardDeviation(ReadOnlySpan<double> w) => w.Length;
+                    private static double Mean(ReadOnlySpan<double> w) => 0.0;
+                    internal static double Run(ReadOnlySpan<double> window, out bool valid)
+                    {
+            // BEGIN_CITED
+            double sd = StandardDeviation(window);
+            if (sd == 0) { valid = false; return 0; }   // <- MUST-NOT-FIRE here
+            valid = true;
+            return (window[^1] - Mean(window)) / sd;
+            // END_CITED
+                    }
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-0301")]
+        public Task CC0301Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0301",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source0301);
+
+        [Fact(DisplayName = "CC-0302")]
+        public Task CC0302Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0302",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class3Narrowing,
+                Source0302);
+
+        [Fact(DisplayName = "CC-0303")]
+        public Task CC0303Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0303",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source0303);
+
+        [Fact(DisplayName = "CC-0304")]
+        public Task CC0304Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0304",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source0304);
+
+        [Fact(DisplayName = "CC-0305")]
+        public Task CC0305Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0305",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source0305);
+
+        [Fact(DisplayName = "CC-0306")]
+        public Task CC0306Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0306",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source0306);
+
+        [Fact(DisplayName = "CC-0307")]
+        public Task CC0307Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0307",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source0307);
+
+        [Fact(DisplayName = "CC-0308")]
+        public Task CC0308Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0308",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source0308,
+                referencingProjectSource: RefSource0308);
+
+        [Fact(DisplayName = "CC-0309")]
+        public Task CC0309Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0309",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source0309,
+                referencingProjectSource: RefSource0309);
+
+        [Fact(DisplayName = "CC-0310")]
+        public Task CC0310Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0310",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source0310,
+                referencingProjectSource: RefSource0310);
+
+        [Fact(DisplayName = "CC-0311")]
+        public Task CC0311Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0311",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source0311);
+
+        [Fact(DisplayName = "CC-0312")]
+        public Task CC0312Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0312",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source0312);
+
+        [Fact(DisplayName = "CC-0328")]
+        public Task CC0328Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0328",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source0328,
+                isPackable: true);
+
+        [Fact(DisplayName = "CC-0313")]
+        public Task CC0313Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0313",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1Or2ImpliedError,
+                Source0313);
+
+        [Fact(DisplayName = "CC-0314")]
+        public Task CC0314Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0314",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source0314);
+
+        [Fact(DisplayName = "CC-0315")]
+        public Task CC0315Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0315",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitAndClamp,
+                Source0315);
+
+        [Fact(DisplayName = "CC-0316")]
+        public Task CC0316Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0316",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.SilentClamp,
+                Source0316);
+
+        [Fact(DisplayName = "CC-0317")]
+        public Task CC0317Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0317",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitAndClamp,
+                Source0317);
+
+        [Fact(DisplayName = "CC-0318")]
+        public Task CC0318Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0318",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitAndNarrowing,
+                Source0318);
+
+        [Fact(DisplayName = "CC-0319")]
+        public Task CC0319Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0319",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.SilentSwallow,
+                Source0319);
+
+        [Fact(DisplayName = "CC-0320")]
+        public Task CC0320Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0320",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.SilentSkip,
+                Source0320);
+
+        [Fact(DisplayName = "CC-0321")]
+        public Task CC0321Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0321",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source0321);
+
+        [Fact(DisplayName = "CC-0322")]
+        public Task CC0322Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0322",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitAndSkip,
+                Source0322);
+
+        [Fact(DisplayName = "CC-0323")]
+        public Task CC0323Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0323",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitAndNarrowing,
+                Source0323);
+
+        [Fact(DisplayName = "CC-0324")]
+        public Task CC0324Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0324",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.SilentSkip,
+                Source0324);
+
+        [Fact(DisplayName = "CC-0325")]
+        public Task CC0325Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0325",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source0325);
+
+        [Fact(DisplayName = "CC-0326")]
+        public Task CC0326Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0326",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source0326);
+
+        [Fact(DisplayName = "CC-0327")]
+        public Task CC0327Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0327",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source0327);
+    }
+}

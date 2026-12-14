@@ -1,0 +1,361 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using UnnecessaryGuardGuard.Tests.Harness;
+using Xunit;
+
+namespace UnnecessaryGuardGuard.Tests.CanonicalCases
+{
+    internal static class CanonicalCaseHarness
+    {
+        internal enum Verdict
+        {
+            MustFire,
+            MustNotFire,
+        }
+
+        internal enum Expectation
+        {
+            LimitOrChoice,
+            LimitOrClamp,
+            LimitAndClamp,
+            LimitAndNoClass12,
+            LimitAndNarrowing,
+            LimitAndSkip,
+            Class3Narrowing,
+            SilentClamp,
+            SilentSkip,
+            SilentSwallow,
+            Class1Or2ImpliedError,
+            NoLimit,
+            NoClass3Or7,
+            NoErrorOrWarning,
+            NoClass1Or2,
+        }
+
+        private static readonly Lazy<PortableExecutableReference> AliasHelperReference = new(BuildAliasHelperReference);
+
+        public static async Task VerifyAsync(
+            string caseId,
+            Verdict verdict,
+            Expectation expectation,
+            string source,
+            string? referencingProjectSource = null,
+            bool externAlias = false,
+            bool isPackable = false)
+        {
+            var extraRefs = externAlias
+                ? new MetadataReference[] { AliasHelperReference.Value }
+                : Array.Empty<MetadataReference>();
+
+            var options = HarnessOptions.Default with
+            {
+                AssemblyName = referencingProjectSource is null ? "CanonicalCaseAssembly" : "ProjectA",
+                IsPackable = isPackable,
+                OutputKind = OutputKind.DynamicallyLinkedLibrary,
+                ExtraReferences = extraRefs,
+            };
+
+            var compilation = CompileAndCheck(caseId, verdict, expectation, options, source);
+            if (referencingProjectSource is not null)
+            {
+                CompileReferencingProject(caseId, verdict, expectation, compilation, referencingProjectSource);
+            }
+
+            var allDiagnostics = await AnalyzerHarness.RunOnAsync(compilation, options, new UggAnalyzer()).ConfigureAwait(false);
+            var diagnostics = allDiagnostics
+                .Where(d => !string.Equals(d.Id, DiagnosticIds.Summary, StringComparison.Ordinal))
+                .ToImmutableArray();
+
+            var (citedLines, mustFireLines, mustNotFireLines) = ParseLines(source);
+            var failureReason = Evaluate(verdict, expectation, diagnostics, citedLines, mustFireLines, mustNotFireLines);
+            if (failureReason is not null)
+            {
+                FailExpectation(caseId, verdict, expectation, failureReason, diagnostics, citedLines, mustFireLines, mustNotFireLines);
+            }
+        }
+
+        private static CSharpCompilation CompileAndCheck(string caseId, Verdict verdict, Expectation expectation, HarnessOptions options, string source)
+        {
+            var compilation = AnalyzerHarness.Compile(options, source);
+            var compilerErrors = AnalyzerHarness.CompilerErrors(compilation);
+            if (!compilerErrors.IsEmpty)
+            {
+                var errorText = string.Join("\n", compilerErrors.Select(FormatCompilerError));
+                Assert.Fail(string.Create(CultureInfo.InvariantCulture, $"[{caseId}] ({verdict} / {expectation}) COMPILE_ERROR:\n{errorText}"));
+            }
+
+            return compilation;
+        }
+
+        private static void CompileReferencingProject(string caseId, Verdict verdict, Expectation expectation, CSharpCompilation compilationA, string sourceB)
+        {
+            using var peStream = new MemoryStream();
+            var emitResult = compilationA.Emit(peStream);
+            if (!emitResult.Success)
+            {
+                var emitErrors = string.Join("\n", emitResult.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(FormatCompilerError));
+                Assert.Fail(string.Create(CultureInfo.InvariantCulture, $"[{caseId}] ({verdict} / {expectation}) COMPILE_ERROR (ProjectA emit):\n{emitErrors}"));
+            }
+
+            peStream.Position = 0;
+            var projectARef = MetadataReference.CreateFromStream(peStream);
+            var optionsB = HarnessOptions.Default with
+            {
+                AssemblyName = "ProjectB",
+                IsPackable = false,
+                OutputKind = OutputKind.DynamicallyLinkedLibrary,
+                ProjectReferences = new[] { "ProjectA" },
+                ExtraReferences = new MetadataReference[] { projectARef },
+            };
+            var compilationB = AnalyzerHarness.Compile(optionsB, sourceB);
+            var errorsB = AnalyzerHarness.CompilerErrors(compilationB);
+            if (!errorsB.IsEmpty)
+            {
+                var errorTextB = string.Join("\n", errorsB.Select(FormatCompilerError));
+                Assert.Fail(string.Create(CultureInfo.InvariantCulture, $"[{caseId}] ({verdict} / {expectation}) COMPILE_ERROR (ProjectB):\n{errorTextB}"));
+            }
+        }
+
+        private static void FailExpectation(
+            string caseId,
+            Verdict verdict,
+            Expectation expectation,
+            string failureReason,
+            ImmutableArray<Diagnostic> diagnostics,
+            HashSet<int> citedLines,
+            HashSet<int> mustFireLines,
+            HashSet<int> mustNotFireLines)
+        {
+            var report = new StringBuilder();
+            report.AppendLine(CultureInfo.InvariantCulture, $"[{caseId}] ({verdict} / {expectation}) EXPECTATION_FAILED: {failureReason}");
+            report.AppendLine(CultureInfo.InvariantCulture, $"MustFire lines: [{string.Join(", ", mustFireLines.OrderBy(x => x))}] | MustNotFire lines: [{string.Join(", ", mustNotFireLines.OrderBy(x => x))}] | Cited lines: [{string.Join(", ", citedLines.OrderBy(x => x))}]");
+            if (diagnostics.IsEmpty)
+            {
+                report.AppendLine("Actual UGG output: <none>");
+            }
+            else
+            {
+                report.AppendLine("Actual UGG output:");
+                foreach (var d in diagnostics)
+                {
+                    var line = LineOf(d);
+                    var tag = mustFireLines.Contains(line)
+                        ? "MUST-FIRE"
+                        : mustNotFireLines.Contains(line)
+                            ? "MUST-NOT-FIRE"
+                            : citedLines.Contains(line)
+                                ? "CITED"
+                                : "WRAPPER";
+                    report.AppendLine(CultureInfo.InvariantCulture, $"  {d.Id} | {d.Severity} | line {line} ({tag}) | {d.GetMessage(CultureInfo.InvariantCulture)}");
+                }
+            }
+
+            Assert.Fail(report.ToString());
+        }
+
+        private static string? Evaluate(
+            Verdict verdict,
+            Expectation expectation,
+            ImmutableArray<Diagnostic> diagnostics,
+            HashSet<int> citedLines,
+            HashSet<int> mustFireLines,
+            HashSet<int> mustNotFireLines)
+        {
+            var fireRegion = mustNotFireLines.Count > 0 && mustFireLines.Count > 0
+                ? mustFireLines
+                : citedLines;
+            var exactFireLines = mustFireLines.Count > 0 ? mustFireLines : citedLines;
+            var forbidLines = mustNotFireLines.Count > 0 ? mustNotFireLines : citedLines;
+
+            string? primary = expectation switch
+            {
+                Expectation.LimitOrChoice => HasLimit(diagnostics, fireRegion) ? null : "Expected Class 7 limit/choice finding (>= Warning) on target lines.",
+                Expectation.LimitOrClamp => (HasLimit(diagnostics, fireRegion) || HasNarrowing(diagnostics, fireRegion)) ? null : "Expected Class 7 or Class 3 finding (>= Warning) on target lines.",
+                Expectation.LimitAndClamp => EvaluatePair(HasLimit(diagnostics, fireRegion), HasId(diagnostics, fireRegion, "UGG3104"), "Class 7 limit", "UGG3104 clamp"),
+                Expectation.LimitAndNoClass12 => EvaluateLimitNoClass12(diagnostics, fireRegion),
+                Expectation.LimitAndNarrowing => EvaluatePair(HasLimit(diagnostics, fireRegion), HasNarrowing(diagnostics, fireRegion), "Class 7 limit", "Class 3 narrowing"),
+                Expectation.LimitAndSkip => EvaluatePair(HasLimit(diagnostics, fireRegion), HasId(diagnostics, fireRegion, "UGG3105"), "Class 7 limit", "UGG3105 skip"),
+                Expectation.Class3Narrowing => HasNarrowing(diagnostics, exactFireLines) ? null : "Expected Class 3 narrowing finding (>= Warning) on target line.",
+                Expectation.SilentClamp => HasId(diagnostics, exactFireLines, "UGG3104") ? null : "Expected UGG3104 silent clamp (>= Warning) on target line.",
+                Expectation.SilentSkip => HasId(diagnostics, exactFireLines, "UGG3105") ? null : "Expected UGG3105 silent skip (>= Warning) on target line.",
+                Expectation.SilentSwallow => HasId(diagnostics, exactFireLines, "UGG3106") ? null : "Expected UGG3106 silent swallow (>= Warning) on target line.",
+                Expectation.Class1Or2ImpliedError => HasOn(diagnostics, exactFireLines, d => IsClass1Or2(d) && d.Severity == DiagnosticSeverity.Error) ? null : "Expected Class 1 or Class 2 Error on target line.",
+                Expectation.NoLimit => HasLimit(diagnostics, forbidLines) ? "Expected no UGG7* Error or Warning on target lines." : null,
+                Expectation.NoClass3Or7 => (HasLimit(diagnostics, forbidLines) || HasNarrowing(diagnostics, forbidLines)) ? "Expected no Class 3 or Class 7 Error or Warning on target lines." : null,
+                Expectation.NoErrorOrWarning => HasOn(diagnostics, forbidLines, AtLeastWarning) ? "Expected no Error or Warning on target line." : null,
+                Expectation.NoClass1Or2 => HasOn(diagnostics, forbidLines, d => IsClass1Or2(d) && AtLeastWarning(d)) ? "Expected no Class 1 or Class 2 Error or Warning on target line." : null,
+                _ => throw new InvalidOperationException("Unhandled expectation."),
+            };
+
+            if (primary is not null)
+            {
+                return primary;
+            }
+
+            if (verdict == Verdict.MustFire && mustNotFireLines.Count > 0 && HasOn(diagnostics, mustNotFireLines, AtLeastWarning))
+            {
+                return "Unexpected Error or Warning on a MUST-NOT-FIRE line inside a dual-marked MUST-FIRE case.";
+            }
+
+            return null;
+        }
+
+        private static string? EvaluatePair(bool firstOk, bool secondOk, string firstLabel, string secondLabel) =>
+            firstOk && secondOk
+                ? null
+                : string.Create(CultureInfo.InvariantCulture, $"Expected both {firstLabel} (got={firstOk}) and {secondLabel} (got={secondOk}) on target lines.");
+
+        private static string? EvaluateLimitNoClass12(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines)
+        {
+            bool hasLimit = HasLimit(diagnostics, lines);
+            bool hasClass12 = HasOn(diagnostics, lines, d => IsClass1Or2(d) && AtLeastWarning(d));
+            return hasLimit && !hasClass12
+                ? null
+                : string.Create(CultureInfo.InvariantCulture, $"Expected Class 7 limit (got={hasLimit}) and no Class 1/2 Error/Warning (got={hasClass12}) on target lines.");
+        }
+
+        private static bool HasLimit(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines) =>
+            HasOn(diagnostics, lines, d => IsClass(d, "UGG7") && AtLeastWarning(d));
+
+        private static bool HasNarrowing(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines) =>
+            HasOn(diagnostics, lines, d => IsClass(d, "UGG3") && AtLeastWarning(d));
+
+        private static bool HasId(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines, string id) =>
+            HasOn(diagnostics, lines, d => IsId(d, id) && AtLeastWarning(d));
+
+        private static bool HasOn(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines, Func<Diagnostic, bool> predicate)
+        {
+            foreach (var diagnostic in diagnostics)
+            {
+                if (!predicate(diagnostic))
+                {
+                    continue;
+                }
+
+                var span = diagnostic.Location.GetLineSpan();
+                int startLine = span.StartLinePosition.Line + 1;
+                int endLine = span.EndLinePosition.Line + 1;
+                for (int line = startLine; line <= endLine; line++)
+                {
+                    if (lines.Contains(line))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static int LineOf(Diagnostic diagnostic) =>
+            diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1;
+
+        private static bool AtLeastWarning(Diagnostic diagnostic) =>
+            diagnostic.Severity is DiagnosticSeverity.Warning or DiagnosticSeverity.Error;
+
+        private static bool IsId(Diagnostic diagnostic, string id) =>
+            string.Equals(diagnostic.Id, id, StringComparison.Ordinal);
+
+        private static bool IsClass(Diagnostic diagnostic, string prefix) =>
+            diagnostic.Id.StartsWith(prefix, StringComparison.Ordinal);
+
+        private static bool IsClass1Or2(Diagnostic diagnostic) =>
+            IsClass(diagnostic, "UGG1") || IsClass(diagnostic, "UGG2");
+
+        private static (HashSet<int> CitedLines, HashSet<int> MustFireLines, HashSet<int> MustNotFireLines) ParseLines(string source)
+        {
+            var cited = new HashSet<int>();
+            var mustFire = new HashSet<int>();
+            var mustNotFire = new HashSet<int>();
+            var lines = source.Split('\n');
+            bool inCited = false;
+            for (int index = 0; index < lines.Length; index++)
+            {
+                int lineNumber = index + 1;
+                string trimmed = lines[index].Trim();
+                if (string.Equals(trimmed, "// BEGIN_CITED", StringComparison.Ordinal))
+                {
+                    inCited = true;
+                    continue;
+                }
+
+                if (string.Equals(trimmed, "// END_CITED", StringComparison.Ordinal))
+                {
+                    inCited = false;
+                    continue;
+                }
+
+                if (inCited)
+                {
+                    cited.Add(lineNumber);
+                }
+
+                if (lines[index].Contains("<- MUST-FIRE here", StringComparison.Ordinal))
+                {
+                    mustFire.Add(lineNumber);
+                }
+
+                if (lines[index].Contains("<- MUST-NOT-FIRE here", StringComparison.Ordinal))
+                {
+                    mustNotFire.Add(lineNumber);
+                }
+            }
+
+            return (cited, mustFire, mustNotFire);
+        }
+
+        private static string FormatCompilerError(Diagnostic diagnostic)
+        {
+            var span = diagnostic.Location.GetLineSpan();
+            int line = span.StartLinePosition.Line + 1;
+            int col = span.StartLinePosition.Character + 1;
+            return string.Create(CultureInfo.InvariantCulture, $"  line {line}:{col} {diagnostic.Id}: {diagnostic.GetMessage(CultureInfo.InvariantCulture)}");
+        }
+
+        private static PortableExecutableReference BuildAliasHelperReference()
+        {
+            const string helperSource = """
+                namespace Name1
+                {
+                    public static class ArgumentOutOfRangeException
+                    {
+                        public static void ThrowIfLessThan<T>(T value, T other, string? paramName = null)
+                        {
+                        }
+                    }
+                }
+
+                namespace Name2
+                {
+                    public static class ArgumentOutOfRangeException
+                    {
+                        public static void ThrowIfLessThan<T>(T value, T other, string? paramName = null)
+                        {
+                        }
+                    }
+                }
+                """;
+            var options = HarnessOptions.Default with
+            {
+                AssemblyName = "AliasHelperAssembly",
+                OutputKind = OutputKind.DynamicallyLinkedLibrary,
+            };
+            var compilation = AnalyzerHarness.Compile(options, helperSource);
+            using var peStream = new MemoryStream();
+            var result = compilation.Emit(peStream);
+            Assert.True(result.Success, "Failed to emit AliasHelperAssembly.");
+            peStream.Position = 0;
+            return MetadataReference.CreateFromStream(
+                peStream,
+                new MetadataReferenceProperties(MetadataImageKind.Assembly, ImmutableArray.Create("value6", "value3", "value1")));
+        }
+    }
+}
