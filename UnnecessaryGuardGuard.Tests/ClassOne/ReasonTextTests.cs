@@ -101,5 +101,21 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.Contains("a[i] is NaN", message, StringComparison.Ordinal);
             Assert.DoesNotContain("a has length", message, StringComparison.Ordinal);
         }
+
+        // [draft text] A boolean operand fact is written "is true" or "is false", never "is 1" or "is 0".
+        [Theory]
+        [InlineData("double v3 = 1.5; if (!double.IsFinite(v3)) throw new InvalidOperationException();", "double.IsFinite(v3) is true", "is 1")]
+        [InlineData("int? nn = 5; if (!nn.HasValue) throw new InvalidOperationException();", "nn.HasValue is true", "is 1")]
+        [InlineData("double v3 = 1.5; if (double.IsInfinity(v3)) throw new InvalidOperationException();", "double.IsInfinity(v3) is false", "is 0")]
+        [InlineData("int? nn = null; if (nn.HasValue) throw new InvalidOperationException();", "nn.HasValue is false", "is 0")]
+        public async Task ABooleanOperandReasonSaysIsTrueOrIsFalseRatherThanOneOrZeroAsync(string body, string expected, string forbidden)
+        {
+            string source = "using System;\npublic static class Probe\n{\n    public static void A()\n    {\n        " + body + "\n    }\n}\n";
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
+            string message = Assert.Single(diagnostics.Where(d => d.Id is "UGG1001")).GetMessage(CultureInfo.InvariantCulture);
+
+            Assert.Contains(expected, message, StringComparison.Ordinal);
+            Assert.DoesNotContain(forbidden, message, StringComparison.Ordinal);
+        }
     }
 }
