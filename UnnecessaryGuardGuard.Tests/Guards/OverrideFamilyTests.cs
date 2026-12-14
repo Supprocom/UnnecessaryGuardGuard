@@ -11,7 +11,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 {
     /// <summary>
     /// Every place where one finding's report depends on another finding at the same site, with a row for whether an override of the
-    /// subsuming ID hides the subsumed one. Each row records the behaviour of today (the name says which).
+    /// subsuming ID leaves the subsumed one reported.
     /// </summary>
     public sealed class OverrideFamilyTests
     {
@@ -35,7 +35,9 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         private const string ClampBody = "        if (x > 5) { throw new ArgumentException(); }\n        Use();\n";
 
-        private const string OverrideOf1001 = "        // UGG override: UGG1001\n        // Why: row\n        // Guard: row\n        // From: row\n        // Not fixed there: row\n        // Proof: row\n        // Trace: row\n";
+        private const string OverrideOf1001 = "        // UGG override: UGG1001\n        // Why: row\n";
+
+        private const string OverrideOf1001And7001 = "        // UGG override: UGG1001, UGG7001\n        // Why: row\n";
 
         private const string OverrideOf7001 = "        // UGG override: UGG7001\n        // Why: row\n";
 
@@ -55,27 +57,53 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.True(text.StartsWith("diagnostics: [UGG1001 Error", StringComparison.Ordinal) && !text.Contains("UGG7001", StringComparison.Ordinal), "row 2 " + text);
         }
 
-        // CURRENT BEHAVIOUR, not a ruling: an override of UGG1001 on a clamp hides the clamp's UGG3104 and its UGG7001 (the site rows say
-        // "Class 1 reports this guard" although the UGG1001 is overridden). The coordinator decides whether this is a defect.
         [Fact]
-        public async Task RowClassOneClampWithAnOverriddenClassOneCurrentlyHidesItsUgg3104AndUgg7001Async()
+        public async Task RowClassOneClampWithNoLimitsErrorKeepsItsUgg3104WhenClassOneIsOverriddenAsync()
         {
-            var text = await RunAsync("    public int M(int x)\n    {\n" + ClampBody + OverrideOf1001 + "        int y = Math.Min(x, 10);\n        return y;\n    }\n").ConfigureAwait(true);
-            Assert.True(text.StartsWith("diagnostics: []", StringComparison.Ordinal) && text.Contains("UGG3104 line", StringComparison.Ordinal) && text.Contains("not reported: Class 1 reports this guard", StringComparison.Ordinal), "row 3 " + text);
+            var text = await RunAsync(
+                "    public int M(int x)\n    {\n"
+                + "        if (x < 0) { throw new ArgumentException(); }\n        Use();\n"
+                + OverrideOf1001
+                + "        int y = Math.Max(x, 0);\n        return y;\n    }\n").ConfigureAwait(true);
+            Assert.True(
+                text.StartsWith("diagnostics: [UGG3104 Error", StringComparison.Ordinal)
+                && !text.Contains("UGG3004", StringComparison.Ordinal),
+                "row 3a " + text);
+        }
+
+        [Fact]
+        public async Task RowClassOneLiteralClampWithAnOverriddenClassOneLeavesLimitsErrorAndOverridingBothLeavesUgg3104Async()
+        {
+            var onlyClassOneOverridden = await RunAsync("    public int M(int x)\n    {\n" + ClampBody + OverrideOf1001 + "        int y = Math.Min(x, 10);\n        return y;\n    }\n").ConfigureAwait(true);
+            Assert.True(
+                onlyClassOneOverridden.StartsWith("diagnostics: [UGG7001 Error", StringComparison.Ordinal)
+                && onlyClassOneOverridden.Contains("not reported: a limits error stands for it", StringComparison.Ordinal),
+                "row 3b " + onlyClassOneOverridden);
+
+            var bothOverridden = await RunAsync("    public int M(int x)\n    {\n" + ClampBody + OverrideOf1001And7001 + "        int y = Math.Min(x, 10);\n        return y;\n    }\n").ConfigureAwait(true);
+            Assert.True(
+                bothOverridden.StartsWith("diagnostics: [UGG3104 Error", StringComparison.Ordinal)
+                && !bothOverridden.Contains("UGG3004", StringComparison.Ordinal),
+                "row 3c " + bothOverridden);
         }
 
         [Fact]
         public async Task RowASecondClassOneFindingInTheSameFunctionIsReportedAfterTheFirstIsOverriddenAsync()
         {
             var text = await RunAsync(
-                "    public void M(int x, int y)\n    {\n"
-                + OverrideOf1001.Replace("row", "first", StringComparison.Ordinal)
+                "    public void M(int x)\n    {\n"
                 + "        if (x > 5) { throw new ArgumentException(); }\n"
                 + "        Use();\n"
+                + OverrideOf1001.Replace("row", "first", StringComparison.Ordinal)
                 + "        if (x > 10) { throw new ArgumentException(); }\n"
                 + "        Use();\n"
+                + "        if (x > 20) { throw new ArgumentException(); }\n"
+                + "        Use();\n"
                 + "    }\n").ConfigureAwait(true);
-            Assert.True(text.Contains("UGG1001 Error", StringComparison.Ordinal), "row 4 " + text);
+            Assert.True(
+                text.StartsWith("diagnostics: [UGG1001 Error", StringComparison.Ordinal)
+                && !text.Contains("UGG3004", StringComparison.Ordinal),
+                "row 4 " + text);
         }
 
         [Fact]

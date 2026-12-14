@@ -198,10 +198,10 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             """));
 
         [Fact]
-        public Task OverrideOfTheLimitsErrorOnAClampAlsoClearsTheGuardErrorAsync() => VerifyAsync(Method("""
+        public Task OverrideOfTheLimitsErrorOnAClampLeavesTheGuardErrorReportedAsync() => VerifyAsync(Method("""
             // UGG override: UGG7001
             // Why: a device maximum.
-            var r = Math.Min(a.Length, 6);
+            var r = {|UGG3104:Math.Min(a.Length, 6)|};
             """));
 
         [Fact]
