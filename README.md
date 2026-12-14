@@ -96,16 +96,16 @@ check can't fire, so delete it.
 
 ## What UGG reports
 
-| Findings | What they report | Severity |
+| Findings | What they report | Default severity |
 |---|---|---|
-| UGG1001-UGG1003 | A guard, or a part of one, that never fires, or that a later check covers always or in some cases | Always an error |
-| UGG2001-UGG2003 | A guard in the wrong place: inside a loop it doesn't depend on, repeated on every path from one point, or outside the boundary that creates the value | Always an error |
+| UGG1001-UGG1003 | A guard, or a part of one, that never fires, or that a later check covers always or in some cases | Error |
+| UGG2001-UGG2003 | A guard in the wrong place: inside a loop it doesn't depend on, repeated on every path from one point, or outside the boundary that creates the value | Error |
 | UGG3103-UGG3106, UGG3002 | A replace, clamp, skip, swallow or drop that leaves no trace (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Warning |
-| UGG3003, UGG3004 | An override missing a line its ID requires; an override that is no longer needed | Error; UGG3004 always |
+| UGG3003, UGG3004 | An override missing a line its ID requires; an override that is no longer needed | Error |
 | UGG4001-UGG4003 | Dynamic dispatch; an untyped value read outside a boundary; type checking switched off (`#nullable disable`, `!`) | Error |
 | UGG5001-UGG5003 | A value that may be null is dereferenced, or written into a non-null declaration; a non-null member is unset when a constructor exits | Error |
 | UGG6001-UGG6003 | A value not proven to meet a `[Finite]`, `[InRange]`, `[NotEmpty]` or `[PropagatesNonFinite]` contract | Error |
-| UGG7001-UGG7005 | A limit written as a literal instead of read from configuration (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Error; never below a warning |
+| UGG7001-UGG7005 | A limit written as a literal instead of read from configuration (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Error |
 | UGG9002, UGG9004, UGG9005 | Analyzers switched off or UGG's build inputs missing; a test project referenced by production code, or a test project that is packable | Error |
 | UGG0001 | One summary line per project | Information |
 

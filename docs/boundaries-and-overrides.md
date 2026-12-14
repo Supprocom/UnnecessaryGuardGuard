@@ -20,8 +20,8 @@ method) whose failure is traced, or it is reported. The contract attributes `Fin
 
 ## Overrides
 
-When the code has to stay as it is, an override is the only way past a UGG finding. It is also the only comment UGG
-reads. It is a block of `//` lines directly above
+When the code has to stay as it is, an override comment explains why, and the finding goes away. It is the only
+comment UGG reads. It is a block of `//` lines directly above
 the flagged statement. Its first line names the finding:
 
 ```
@@ -59,18 +59,13 @@ review overrides in build output, exempt them from warnings-as-errors:
 </PropertyGroup>
 ```
 
-## Severity: chosen, never hidden
+## Severity
 
-You choose each finding's severity, by ID or by category: error, warning or suggestion. A setting that would hide a finding
-gives a suggestion instead. Such settings include:
-- severity `none` or `silent`;
-- `NoWarn`;
-- `#pragma warning disable`;
-- `[SuppressMessage]`;
-- a ruleset;
-- a diagnostic suppressor.
+Every severity UGG gives is a default. You can raise or lower any finding, by ID or by category, or switch it off, with
+the usual .NET settings: an `.editorconfig` or global config, a ruleset, `NoWarn`, `#pragma warning disable`,
+`[SuppressMessage]` or a diagnostic suppressor. Warnings-as-errors applies as usual.
 
-Warnings-as-errors applies as usual. Three floors hold whatever you choose:
-- unnecessary and misplaced guards (UGG1001-UGG2003) are always errors;
-- an unneeded override (UGG3004) is always an error;
-- limit findings (UGG7001-UGG7005) are at least warnings.
+By default:
+- unnecessary and misplaced guards (UGG1001-UGG2003) are errors;
+- an override that is no longer needed (UGG3004) is an error;
+- limit findings (UGG7001-UGG7005) are errors.

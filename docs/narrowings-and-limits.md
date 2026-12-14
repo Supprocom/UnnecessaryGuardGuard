@@ -30,21 +30,23 @@ the reason; log it. Any one of them clears it. Only if the branch really can't d
 explain why (see Overrides): it is the last resort.
 
 A narrowing that can never change a value (for example `Math.Min((long)i, int.MaxValue)` with an `int i`) is an
-unnecessary guard, and is always an error.
+unnecessary guard, and is an error by default.
 
-Not reported in 0.1.0: `??` defaults, `?.` and LINQ `Where`. `ugg report` counts them.
+`??`, `?.`, `&&` and `||`, and LINQ `Where` are treated the same way wherever they silently narrow, for example
+`count ?? 0` putting a constant in place of a missing value.
 
 ## Limits
 
-**Limits are always configuration.** A literal limit is reported until it comes from configuration, even when the code
-throws, logs or records what happens when the limit is reached. That covers:
+**Limits are always configuration.** A literal limit is reported until it comes from configuration or is written as its source
+(`items.Length`, `int.MaxValue`, `sizeof(T)`), even when the code throws, logs or records what happens when the limit
+is reached. A literal 0 is not a limit, and neither is a check on a configuration value when it is loaded. That covers:
 - a timeout;
 - a retry count;
 - a maximum count;
 - a page size;
 - a cut length.
 
-The trace rule above is for narrowings only. Limit findings are at least warnings: no setting lowers them further.
+The trace rule above is for narrowings only. Limit findings are errors by default.
 
 A value comes from configuration when it is a property of a configuration type. A type is one when it is loaded through
 any of these:
