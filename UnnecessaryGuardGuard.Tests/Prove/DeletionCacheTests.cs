@@ -8,6 +8,7 @@ namespace UnnecessaryGuardGuard.Tests.Prove
 {
     public sealed class DeletionCacheTests
     {
+        private static readonly int[] MalformedAt = { 1, 3, 5 };
         private static readonly RedTest First = new("Tests", "Ns.Gate", "A", "h1");
         private static readonly RedTest Second = new("Tests", "Ns.Gate", "B", "h2");
 
@@ -37,8 +38,30 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         }
 
         [Fact]
-        public void MalformedLinesAreIgnored() =>
-            Assert.Null(DeletionCache.Parse("only one field\nid\tm\n").Find("id"));
+        public void ASavedCacheReadsBackWithNoMalformedLine()
+        {
+            var cache = DeletionCache.Parse(string.Empty);
+            cache.ReplaceAll(new[] { Entry(), Entry() with { Identity = "Lib/G.cs|G.N|skip|def|0" } });
+
+            var again = DeletionCache.Parse(cache.Serialize());
+
+            Assert.Empty(again.Malformed);
+            Assert.NotNull(again.Find("Lib/G.cs|G.M|skip|abc|0"));
+            Assert.NotNull(again.Find("Lib/G.cs|G.N|skip|def|0"));
+        }
+
+        [Fact]
+        public void AMalformedLineIsACacheMissRecordedWithItsNumber()
+        {
+            var good = Entry().Identity + "\tm1\tTests|Ns.Gate|A|h1\n";
+            var cache = DeletionCache.Parse("only one field\n" + good + "id\tm\n\n" + "id2\tm\tnot|four|parts\n", "/p/deletions.txt");
+
+            Assert.Null(cache.Find("id"));
+            Assert.Null(cache.Find("id2"));
+            Assert.NotNull(cache.Find(Entry().Identity));
+            Assert.Equal(MalformedAt, cache.Malformed.ToArray());
+            Assert.Equal("/p/deletions.txt", cache.SourcePath);
+        }
 
         [Fact]
         public void AnUnchangedBranchReRunsOnlyTheTestsThatWentRedWhoseMethodsAreUnchanged()

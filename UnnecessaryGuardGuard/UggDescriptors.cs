@@ -23,6 +23,12 @@ namespace UnnecessaryGuardGuard
         /// <summary>Category of the silent narrowings (replace, clamp, skip, swallow, drop). Public: documentation quotes it.</summary>
         public const string SilentCategory = "UnnecessaryGuardGuard.Narrowing.Silent";
 
+        /// <summary>
+        /// Category of every Info about uncertainty (a route or a smell): one editorconfig line,
+        /// <c>dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.Uncertainty.severity = error</c>, raises them all. [draft name]
+        /// </summary>
+        public const string UncertaintyCategory = "UnnecessaryGuardGuard.Uncertainty";
+
         private static readonly string[] ErrorTags = { WellKnownDiagnosticTags.NotConfigurable, WellKnownDiagnosticTags.Compiler };
 
         private static readonly Dictionary<string, DiagnosticDescriptor> ById = new(StringComparer.Ordinal);
@@ -41,6 +47,17 @@ namespace UnnecessaryGuardGuard
         public static readonly DiagnosticDescriptor NeverFires = Error(DiagnosticIds.NeverFires, "A part of this guard never fires", "{0}");
         public static readonly DiagnosticDescriptor CoveredByLaterCheck = Error(DiagnosticIds.CoveredByLaterCheck, "A part of this guard is covered by a later check", "{0}");
         public static readonly DiagnosticDescriptor CoveredInSomeCases = Error(DiagnosticIds.CoveredInSomeCases, "A part of this guard is covered in some cases only", "{0}");
+
+        /// <summary>
+        /// Info by default; a project may raise it (by ID or by its category) and never lower it: a request for none, silent or a suggestion
+        /// leaves it an Info (<see cref="Analysis.SeverityPolicy"/>). The message is the owner's approved wording, built by the Class 1 proof: "Guard X here is considered potentially necessary because Y and may be unnecessary; consider if Y is intended."
+        /// </summary>
+        public static readonly DiagnosticDescriptor PotentiallyNecessary = Finding(
+            DiagnosticIds.PotentiallyNecessary,
+            "A guard is potentially necessary because of a route whose target cannot be resolved",
+            "{0}",
+            UncertaintyCategory,
+            DiagnosticSeverity.Info);
 
         public static readonly DiagnosticDescriptor LoopInvariant = Error(DiagnosticIds.LoopInvariant, "This guard does not depend on the loop", "{0}");
         public static readonly DiagnosticDescriptor SameGuardOnEveryPath = Error(DiagnosticIds.SameGuardOnEveryPath, "The same guard stands on every path from one point", "{0}");
@@ -75,6 +92,7 @@ namespace UnnecessaryGuardGuard
         public static readonly DiagnosticDescriptor LimitRefusedAtSeveralSites = Error(DiagnosticIds.LimitRefusedAtSeveralSites, "A limit is refused against literals at more than one site", "{0}");
 
         public static readonly DiagnosticDescriptor ToolInputsMissing = Error(DiagnosticIds.ToolInputsMissing, "UnnecessaryGuardGuard's build inputs are missing", "{0}");
+        public static readonly DiagnosticDescriptor LimitSettingRejected = Error(DiagnosticIds.LimitSettingRejected, "A limit setting is not accepted", "{0}");
 
         public static ImmutableArray<DiagnosticDescriptor> All { get; } = BuildAll();
 

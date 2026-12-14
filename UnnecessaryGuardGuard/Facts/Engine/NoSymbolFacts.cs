@@ -30,6 +30,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public ValueFact ElementFactOf(ISymbol symbol) => ValueFact.Top;
 
         /// <inheritdoc />
+        public bool IsShared(IFieldSymbol field) => false;
+
+        /// <inheritdoc />
         public bool PropagatesNonFinite(IParameterSymbol parameter) => false;
 
         /// <inheritdoc />

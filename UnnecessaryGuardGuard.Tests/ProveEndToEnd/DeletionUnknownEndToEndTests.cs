@@ -1,0 +1,92 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using UnnecessaryGuardGuard.Cli.Prove;
+using UnnecessaryGuardGuard.Tests.Targets;
+using Xunit;
+
+namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
+{
+    /// <summary>
+    /// A deletion run that times out proves nothing: <c>ugg prove</c> names the branch as unknown and exits non-zero. The runs that
+    /// switch a branch off time out (a fake runner stands in for the stopped process); the build and the baseline run for real.
+    /// Run alone with --filter-trait "Lane=ProveEndToEnd".
+    /// </summary>
+    [Trait("Lane", "ProveEndToEnd")]
+    [Trait("Slow", "true")]
+    public sealed class DeletionUnknownEndToEndTests
+    {
+        private const string Library = """
+            namespace E2E;
+
+            public static class Gate
+            {
+                public static int Skipped;
+
+                public static int Defended(string? s)
+                {
+                    if (s == null) { Skipped++; return -1; }
+                    return s.Length;
+                }
+            }
+            """;
+
+        private const string Tests = """
+            using Xunit;
+
+            namespace E2E;
+
+            public class GateTests
+            {
+                [Fact] public void DefendedCountsNull() => Assert.Equal(-1, Gate.Defended(null));
+                [Fact] public void DefendedMeasures() => Assert.Equal(1, Gate.Defended("x"));
+            }
+            """;
+
+        private sealed class TimeOutWhenASwitchIsOffRunner : IDotnetRunner
+        {
+            private readonly ProcessDotnetRunner _inner;
+
+            public TimeOutWhenASwitchIsOffRunner(TextWriter log) => _inner = new ProcessDotnetRunner(log);
+
+            public Task<int> RunAsync(string workingDirectory, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+            {
+                if (string.Equals(arguments[0], "test", StringComparison.Ordinal) && arguments.Any(a => a.Contains("UGG_SWITCH_OFF=", StringComparison.Ordinal)))
+                {
+                    throw new OperationCanceledException("simulated timeout");
+                }
+
+                return _inner.RunAsync(workingDirectory, arguments, cancellationToken);
+            }
+        }
+
+        public DeletionUnknownEndToEndTests() => MsBuildRegistration.EnsureRegistered();
+
+        [Fact]
+        public async Task ARunThatTimesOutTwiceGivesAnUnknownBranchAndExitCode1()
+        {
+            using var solution = new TinySolution(Frameworks.XunitV2OnVsTest);
+            solution.WriteLibrary(Library);
+            solution.WriteTests(Tests);
+            using var log = new StringWriter();
+            var cancellation = TestContext.Current.CancellationToken;
+            Assert.Equal(0, await new ProcessDotnetRunner(log).RunAsync(solution.Root, new[] { "restore", solution.SolutionPath }, cancellation).ConfigureAwait(true));
+            using var output = new StringWriter();
+            using var progress = new StringWriter();
+
+            var code = await ProveCommand.RunAsync(solution.SolutionPath, new ProveOptions(), output, new TimeOutWhenASwitchIsOffRunner(log), progress, cancellation).ConfigureAwait(true);
+
+            var text = output.ToString();
+            var line = Assert.Single(text.Split('\n'), l => l.StartsWith("Unknown (the test runs timed out", StringComparison.Ordinal));
+            Assert.Contains("Lib/Gate.cs:", line, StringComparison.Ordinal);
+            Assert.Contains("1 unknown (timed out)", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("No test fails without this branch", text, StringComparison.Ordinal);
+            Assert.Contains("unknown (timeout)", progress.ToString(), StringComparison.Ordinal);
+            Assert.Contains("ugg prove: limits: ", text, StringComparison.Ordinal);
+            Assert.Equal(1, code);
+        }
+    }
+}

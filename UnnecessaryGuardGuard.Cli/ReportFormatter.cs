@@ -21,16 +21,19 @@ namespace UnnecessaryGuardGuard.Cli
         /// <param name="coreCompileMilliseconds">The summed CoreCompile target time, or null when the log had none.</param>
         /// <param name="dialHits">Per project, the <c>dial hits: ...</c> text of its UGG0001 summary; projects that hit no dial are absent.</param>
         /// <param name="inToolProjects">Projects the build did not reach, analyzed in the tool with no compile-time share.</param>
+        /// <param name="limits">Per project, the <c>limits: ...</c> text of its UGG0001 summary: every resolved limit with its source.</param>
         public static IReadOnlyList<string> Format(
             IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> findingsByProject,
             IReadOnlyList<AnalyzerTime> analyzerTimes,
             long? coreCompileMilliseconds,
             IReadOnlyDictionary<string, string>? dialHits = null,
-            IReadOnlySet<string>? inToolProjects = null)
+            IReadOnlySet<string>? inToolProjects = null,
+            IReadOnlyDictionary<string, string>? limits = null)
         {
             var lines = new List<string> { "UnnecessaryGuardGuard report" };
             AddFindings(lines, findingsByProject, inToolProjects);
             AddDialHits(lines, dialHits);
+            AddLimits(lines, limits);
             AddTiming(lines, analyzerTimes, coreCompileMilliseconds);
             return lines;
         }
@@ -72,6 +75,16 @@ namespace UnnecessaryGuardGuard.Cli
                 counts.Replaces,
                 counts.Skips,
                 counts.Total);
+
+        // Every limit that was in force, with its value and where the value came from (the shipped default, or a setting).
+        private static void AddLimits(List<string> lines, IReadOnlyDictionary<string, string>? limits)
+        {
+            if (limits is { Count: > 0 })
+            {
+                lines.Add("Limits in force (the UGG0001 summary of each project; a value is the shipped default unless it names a setting):");
+                lines.AddRange(limits.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => "  " + pair.Key + ": " + pair.Value));
+            }
+        }
 
         private static void AddDialHits(List<string> lines, IReadOnlyDictionary<string, string>? dialHits)
         {

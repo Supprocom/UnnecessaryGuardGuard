@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Facts.Engine;
 using UnnecessaryGuardGuard.Guards;
 
@@ -55,16 +56,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 top = parent;
             }
 
-            var statementGuards = new Dictionary<IOperation, GuardSite>();
-            foreach (GuardSite guard in guards)
-            {
-                if (GuardScope.StatementOf(guard) is { } statement)
-                {
-                    statementGuards[statement] = guard;
-                }
-            }
-
+            Dictionary<IOperation, GuardSite> statementGuards = StatementGuardsOf(guards);
             var engines = new Dictionary<IOperation, MethodFacts?>();
+            var assumedEngines = new Dictionary<IOperation, MethodFacts?>();
 
             // Once a guard of a member body has a finding, no later guard of that body gets one. The user may delete what
             // the finding names, and a later proof may rest on the facts that guard established, or be the very check
@@ -80,7 +74,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
                 if (!engines.TryGetValue(function, out MethodFacts? facts))
                 {
-                    facts = CreateFacts(function, context.OwningSymbol, state);
+                    facts = CreateFacts(function, context.OwningSymbol, state, state.ProofMode);
                     engines[function] = facts;
                 }
 
@@ -90,22 +84,81 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
 
                 ImmutableArray<ClassOneFinding> findings = Analyze(facts, guard, statementGuards);
-                foreach (ClassOneFinding finding in findings)
+                int reportedCount = findings.Count(finding => !state.Sink.Report(CreateDiagnostic(finding), context.ReportDiagnostic));
+
+                if (findings.IsEmpty && state.ProofMode == RouteMode.Strict && state.Facts.Routes.HasUnresolved)
                 {
-                    state.Sink.Report(CreateDiagnostic(finding), context.ReportDiagnostic);
+                    ReportPotentiallyNecessary(context, state, guard, function, assumedEngines, statementGuards);
                 }
 
-                if (!findings.IsEmpty)
+                if (reportedCount > 0)
                 {
                     reported.Add(function);
                     // A clamp every side of which Class 1 reported changes no value: that is its one error, so its narrowing
                     // and a limits error at its bound are not reported (one cause, one error). A clamp with a side that
-                    // still narrows keeps the errors of that side.
-                    if (guard.Kind == GuardKind.Clamp && findings.Length == FireParts.Build(guard).Length)
+                    // still narrows, or whose Class 1 finding an override covered, keeps the errors of that side.
+                    if (guard.Kind == GuardKind.Clamp && reportedCount == FireParts.Build(guard).Length)
                     {
                         state.MarkClassOneGuard(guard.Location);
                     }
                 }
+            }
+        }
+
+        private static Dictionary<IOperation, GuardSite> StatementGuardsOf(ImmutableArray<GuardSite> guards)
+        {
+            var statementGuards = new Dictionary<IOperation, GuardSite>();
+            foreach (GuardSite guard in guards)
+            {
+                if (GuardScope.StatementOf(guard) is { } statement)
+                {
+                    statementGuards[statement] = guard;
+                }
+            }
+
+            return statementGuards;
+        }
+
+        // Prove(guard, AssumeUnresolvedMiss): a guard that no fact proves unnecessary because a route whose target cannot be resolved may reach
+        // what the proof needs, but that the same proof finds unnecessary when those routes are taken to miss, is considered potentially
+        // necessary: an Info names the routes the proof rested on. A guard no fact proves stays silent.
+        private static void ReportPotentiallyNecessary(
+            OperationBlockAnalysisContext context,
+            UggCompilationState state,
+            GuardSite guard,
+            IOperation function,
+            Dictionary<IOperation, MethodFacts?> assumedEngines,
+            IReadOnlyDictionary<IOperation, GuardSite> statementGuards)
+        {
+            if (!assumedEngines.TryGetValue(function, out MethodFacts? assumedFacts))
+            {
+                assumedFacts = CreateFacts(function, context.OwningSymbol, state, RouteMode.AssumeUnresolvedMiss);
+                assumedEngines[function] = assumedFacts;
+            }
+
+            if (assumedFacts is null)
+            {
+                return;
+            }
+
+            ImmutableArray<ClassOneFinding> assumed = Analyze(assumedFacts, guard, statementGuards);
+            if (assumed.IsEmpty)
+            {
+                return;
+            }
+
+            IReadOnlyList<RouteSite> sites = state.FactsFor(RouteMode.AssumeUnresolvedMiss).UnresolvedConsulted(assumedFacts.Queried);
+            if (sites.Count == 0)
+            {
+                return;
+            }
+
+            string routes = string.Join(", and ", sites.Select(site => site.DescribeUnresolved()).Distinct(System.StringComparer.Ordinal));
+            foreach (ClassOneFinding finding in assumed)
+            {
+                string text = "Guard " + finding.Part.Text + " here is considered potentially necessary because " + routes
+                    + " and may be unnecessary; consider if " + routes + " is intended.";
+                state.Sink.Report(Diagnostic.Create(UggDescriptors.PotentiallyNecessary, finding.Syntax.GetLocation(), text), context.ReportDiagnostic);
             }
         }
 
@@ -160,7 +213,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             return null;
         }
 
-        private static MethodFacts? CreateFacts(IOperation function, ISymbol owner, UggCompilationState state)
+        private static MethodFacts? CreateFacts(IOperation function, ISymbol owner, UggCompilationState state, RouteMode mode)
         {
             IMethodSymbol? symbol = function switch
             {
@@ -173,7 +226,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
-            MethodFacts? facts = MethodFacts.Create(symbol, function, state.Build.IsPackable, state.Facts, state.RefinementDepth);
+            MethodFacts? facts = MethodFacts.Create(symbol, function, state.Build.IsPackable, state.FactsFor(mode));
             return facts is { Converged: true } ? facts : null;
         }
 

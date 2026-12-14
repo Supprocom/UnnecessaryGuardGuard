@@ -2,6 +2,7 @@ using System;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Analysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts.Engine;
@@ -58,7 +59,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 method,
                 conditions.ToImmutable(),
                 exceptionType,
-                new Lazy<MethodFacts?>(() => Detached(() => MethodFacts.Create(method, body.Root, _isPackable, this, _refinementDepth))));
+                new Lazy<MethodFacts?>(() => Detached(() =>
+                {
+                    using var scope = AnalysisLimits.Enter(_limits);
+                    return MethodFacts.Create(method, body.Root, _isPackable, this);
+                })));
         }
 
         // A cheap syntactic test first, so most methods never reach the operation tree.

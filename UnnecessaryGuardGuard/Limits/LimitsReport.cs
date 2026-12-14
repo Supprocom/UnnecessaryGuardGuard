@@ -20,7 +20,7 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly CompilationAnalysisContext _context;
         private readonly UggCompilationState _state;
         private readonly LimitsStore _store;
-        private readonly HashSet<(SyntaxTree? Tree, int Start, string Id)> _reported = new();
+        private readonly Dictionary<(SyntaxTree? Tree, int Start, string Id), bool> _covered = new();
         private HashSet<IPropertySymbol> _limitProperties = new(SymbolEqualityComparer.Default);
         private readonly LimitResolver _resolver;
 
@@ -38,7 +38,7 @@ namespace UnnecessaryGuardGuard.Limits
         {
             _limitProperties = new HashSet<IPropertySymbol>(_store.ReachedValues.SelectMany(value => _resolver.ReachedBy(value)), SymbolEqualityComparer.Default);
 
-            var narrowings = new List<(IPropertySymbol Property, Location At, string Text, string How)>();
+            var narrowings = new List<(IPropertySymbol Property, Location At, string Text, string How, Location? Guard)>();
             RecursionDepthBounds();
             MemberDepthBounds();
             LiteralBounds(narrowings);
@@ -47,7 +47,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if (LimitOf(site.From) is { } property)
                 {
-                    narrowings.Add((property, site.At, site.Text, site.How));
+                    narrowings.Add((property, site.At, site.Text, site.How, Guard: null));
                 }
             }
 
@@ -85,11 +85,20 @@ namespace UnnecessaryGuardGuard.Limits
         private IPropertySymbol? LimitOf(ImmutableArray<IPropertySymbol> properties) =>
             properties.Where(property => _limitProperties.Contains(property)).OrderBy(DisplayOf, StringComparer.Ordinal).FirstOrDefault();
 
-        private void Emit(DiagnosticDescriptor descriptor, Location location, string message)
+        // The guard, when given, is the guard whose own finding this limits error replaces (one cause, one error). It is
+        // replaced only while the limits error stands: an override of the limits error leaves the guard's own verdict to the guard.
+        private void Emit(DiagnosticDescriptor descriptor, Location location, string message, Location? replaces = null)
         {
-            if (_reported.Add((location.SourceTree, location.SourceSpan.Start, descriptor.Id)))
+            var key = (location.SourceTree, location.SourceSpan.Start, descriptor.Id);
+            if (!_covered.TryGetValue(key, out var covered))
             {
-                _state.Sink.Report(Diagnostic.Create(descriptor, location, message), _context.ReportDiagnostic);
+                covered = _state.Sink.Report(Diagnostic.Create(descriptor, location, message), _context.ReportDiagnostic);
+                _covered[key] = covered;
+            }
+
+            if (!covered && replaces is not null)
+            {
+                _state.SubsumeGuard(replaces);
             }
         }
 
@@ -173,7 +182,7 @@ namespace UnnecessaryGuardGuard.Limits
                 SymbolEqualityComparer.Default.GetHashCode(value.Parameter) * 2 + (value.Stepped ? 1 : 0);
         }
 
-        private void LiteralBounds(List<(IPropertySymbol Property, Location At, string Text, string How)> narrowings)
+        private void LiteralBounds(List<(IPropertySymbol Property, Location At, string Text, string How, Location? Guard)> narrowings)
         {
             foreach (var site in _store.LiteralBounds.Where(site => Resolved(site.PendingFields)).OrderBy(site => Order(site.At)))
             {
@@ -192,16 +201,15 @@ namespace UnnecessaryGuardGuard.Limits
                 }
                 else if (LimitOf(site.NarrowedFrom) is { } property)
                 {
-                    narrowings.Add((property, site.At, site.Text, site.Position));
-                    Subsume(site);
+                    narrowings.Add((property, site.At, site.Text, site.Position, site.GuardLocation));
                 }
                 else
                 {
                     Emit(
                         UggDescriptors.LiteralBound,
                         site.At,
-                        string.Format(CultureInfo.InvariantCulture, "This {0} bound is the literal {1}. A limit must come from configuration, not from a literal in code.", site.Position, site.Text));
-                    Subsume(site);
+                        string.Format(CultureInfo.InvariantCulture, "This {0} bound is the literal {1}. A limit must come from configuration, not from a literal in code.", site.Position, site.Text),
+                        site.GuardLocation);
                 }
             }
         }
@@ -217,7 +225,7 @@ namespace UnnecessaryGuardGuard.Limits
                     Emit(
                         UggDescriptors.LiteralBound,
                         site.At,
-                        string.Format(CultureInfo.InvariantCulture, "The source of this {0} bound can't be resolved: it passes through more than {1} callers. A limit must come from configuration.", site.Position, CompilationFacts.MaxDepth));
+                        string.Format(CultureInfo.InvariantCulture, "The source of this {0} bound can't be resolved: it passes through more than {1} callers. A limit must come from configuration.", site.Position, _state.Facts.MaxDepth));
                 }
 
                 foreach (var literal in found.OrderBy(literal => Order(literal.Origin.Syntax.GetLocation())))
@@ -235,15 +243,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private void Subsume(LiteralBoundSite site)
-        {
-            if (site.GuardLocation is { } guard)
-            {
-                _state.SubsumeGuard(guard);
-            }
-        }
-
-        private void ReportNarrowings(List<(IPropertySymbol Property, Location At, string Text, string How)> narrowings)
+        private void ReportNarrowings(List<(IPropertySymbol Property, Location At, string Text, string How, Location? Guard)> narrowings)
         {
             foreach (var group in narrowings.GroupBy(site => site.Property, SymbolEqualityComparer.Default))
             {
@@ -259,7 +259,8 @@ namespace UnnecessaryGuardGuard.Limits
                             DisplayOf(site.Property),
                             site.Text,
                             site.How,
-                            siblings));
+                            siblings),
+                        site.Guard);
                 }
             }
         }

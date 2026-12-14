@@ -16,7 +16,7 @@ namespace UnnecessaryGuardGuard.Overrides
 
         private static readonly string[] Numbers =
         {
-            "1001", "1002", "1003",
+            "1001", "1002", "1003", "1004",
             "2001", "2002", "2003",
             "3002", "3101", "3102", "3103", "3104", "3105", "3106",
             "4001", "4002", "4003",

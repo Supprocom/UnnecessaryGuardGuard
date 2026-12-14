@@ -17,14 +17,15 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         /// <summary>The marker the trace file holds for a hit no test is known for.</summary>
         public const string UnknownTest = "?";
 
-        /// <summary>More hitting tests than this run as the whole project: a long filter saves nothing.</summary>
-        public const int MaxSelectedTests = 100;
-
         /// <summary>
         /// The plan for branch <paramref name="number"/>. <paramref name="projectHits"/> is null when the project has no traced
         /// baseline (its run wrote no result, or delete mode): the whole project runs.
         /// </summary>
-        public static ProjectPlan Choose(IReadOnlyDictionary<int, ISet<string>>? projectHits, int number)
+        public static ProjectPlan Choose(IReadOnlyDictionary<int, ISet<string>>? projectHits, int number) =>
+            Choose(projectHits, number, ProveLimits.Defaults.MaxSelectedTests);
+
+        /// <summary>As the plan with the shipped limit, with <paramref name="maxSelectedTests"/> as the most tests a filter may name.</summary>
+        public static ProjectPlan Choose(IReadOnlyDictionary<int, ISet<string>>? projectHits, int number, int maxSelectedTests)
         {
             if (projectHits is null)
             {
@@ -36,26 +37,29 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 return new ProjectPlan(false, ImmutableArray<string>.Empty, false);
             }
 
-            return tests.Contains(UnknownTest) || tests.Count > MaxSelectedTests
+            return tests.Contains(UnknownTest) || tests.Count > maxSelectedTests
                 ? new ProjectPlan(true, ImmutableArray<string>.Empty, tests.Contains(UnknownTest))
                 : new ProjectPlan(true, tests.OrderBy(t => t, StringComparer.Ordinal).ToImmutableArray(), false);
         }
 
-        /// <summary>Reads a trace file: one <c>N TAB test</c> line per hit.</summary>
-        public static Dictionary<int, ISet<string>> ParseTrace(string text)
+        /// <summary>
+        /// Reads a trace file: one <c>N TAB test</c> line per hit. A line that is not in that shape is an error naming the file and the
+        /// line: a dropped line would lose a hit, and a branch with a lost hit can look as if no test reaches it.
+        /// </summary>
+        public static Dictionary<int, ISet<string>> ParseTrace(string text, string path = "the trace file")
         {
             var hits = new Dictionary<int, ISet<string>>();
-            foreach (var line in text.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0))
+            foreach (var (number, line) in text.Split('\n').Select((l, i) => (Number: i + 1, Line: l.TrimEnd('\r'))).Where(l => l.Line.Length > 0))
             {
                 var fields = line.Split('\t');
-                if (fields.Length != 2 || !int.TryParse(fields[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number))
+                if (fields.Length != 2 || !int.TryParse(fields[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var hit))
                 {
-                    continue;
+                    throw new System.IO.InvalidDataException($"trace file {path} line {number}: expected 'N<TAB>test', got '{line}'");
                 }
 
-                if (!hits.TryGetValue(number, out var tests))
+                if (!hits.TryGetValue(hit, out var tests))
                 {
-                    hits[number] = tests = new HashSet<string>(StringComparer.Ordinal);
+                    hits[hit] = tests = new HashSet<string>(StringComparer.Ordinal);
                 }
 
                 tests.Add(fields[1]);

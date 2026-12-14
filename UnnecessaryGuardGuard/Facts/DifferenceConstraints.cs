@@ -6,24 +6,29 @@ namespace UnnecessaryGuardGuard.Facts
     /// <summary>
     /// A small store of constraints <c>x - y &lt;= c</c> over integer variable IDs, for pairs that appear together in
     /// a condition. ID 0 is the zero variable: <c>x &lt;= c</c> is <c>x - 0 &lt;= c</c>, so no other variable may use
-    /// ID 0. At most <see cref="MaxVariables"/> variables are kept; a constraint that needs more is dropped, which
+    /// ID 0. At most the limit of variables (32 by default) are kept; a constraint that needs more is dropped, which
     /// only loses precision. <see cref="HasDroppedConstraints"/> says whether that happened.
     /// </summary>
     internal sealed class DifferenceConstraints
     {
-        /// <summary>The most variables (including the zero variable, when used) a store keeps.</summary>
-        public const int MaxVariables = 32;
-
         /// <summary>The ID that stands for the constant zero.</summary>
         public const int ZeroVariable = 0;
 
         private const long Unknown = long.MaxValue;
 
-        private readonly int[] _ids = new int[MaxVariables];
-        private readonly long[] _bounds = CreateBounds();
+        private readonly int _size = Analysis.AnalysisLimits.Current.DifferenceVariables;
+        private readonly int[] _ids;
+        private readonly long[] _bounds;
         private int _count;
         private bool _closed = true;
         private bool _infeasible;
+
+        /// <summary>An empty store, sized by the current limit.</summary>
+        public DifferenceConstraints()
+        {
+            _ids = new int[_size];
+            _bounds = CreateBounds(_size);
+        }
 
         /// <summary>True when a constraint was dropped because the store was full.</summary>
         public bool HasDroppedConstraints { get; private set; }
@@ -45,7 +50,7 @@ namespace UnnecessaryGuardGuard.Facts
         public bool Add(int x, int y, long c)
         {
             int needed = (IndexOf(x) < 0 ? 1 : 0) + (y != x && IndexOf(y) < 0 ? 1 : 0);
-            if (_count + needed > MaxVariables)
+            if (_count + needed > _size)
             {
                 HasDroppedConstraints = true;
                 return false;
@@ -63,7 +68,7 @@ namespace UnnecessaryGuardGuard.Facts
                 iy = Register(y);
             }
 
-            int slot = (ix * MaxVariables) + iy;
+            int slot = (ix * _size) + iy;
             if (c < _bounds[slot])
             {
                 _bounds[slot] = c;
@@ -96,7 +101,7 @@ namespace UnnecessaryGuardGuard.Facts
                 return null;
             }
 
-            long bound = _bounds[(ix * MaxVariables) + iy];
+            long bound = _bounds[(ix * _size) + iy];
             return bound == Unknown ? null : bound;
         }
 
@@ -118,7 +123,7 @@ namespace UnnecessaryGuardGuard.Facts
 
             for (int i = 0; i < _count; i++)
             {
-                if (_bounds[(i * MaxVariables) + i] < 0)
+                if (_bounds[(i * _size) + i] < 0)
                 {
                     _infeasible = true;
                 }
@@ -169,7 +174,7 @@ namespace UnnecessaryGuardGuard.Facts
             {
                 for (int k = 0; k < result._count; k++)
                 {
-                    result._bounds[(i * MaxVariables) + k] = WeakerBound(this, other, result._ids[i], result._ids[k]);
+                    result._bounds[(i * _size) + k] = WeakerBound(this, other, result._ids[i], result._ids[k]);
                 }
             }
 
@@ -195,7 +200,7 @@ namespace UnnecessaryGuardGuard.Facts
                 for (int k = 0; k < _count; k++)
                 {
                     int ok = other.IndexOf(_ids[k]);
-                    if (ok < 0 || _bounds[(i * MaxVariables) + k] != other._bounds[(oi * MaxVariables) + ok])
+                    if (ok < 0 || _bounds[(i * _size) + k] != other._bounds[(oi * _size) + ok])
                     {
                         return false;
                     }
@@ -234,7 +239,7 @@ namespace UnnecessaryGuardGuard.Facts
                 {
                     if (k != index)
                     {
-                        _bounds[(ni * MaxVariables) + nk] = old[(i * MaxVariables) + k];
+                        _bounds[(ni * _size) + nk] = old[(i * _size) + k];
                         nk++;
                     }
                 }
@@ -248,14 +253,14 @@ namespace UnnecessaryGuardGuard.Facts
 
         private static long WeakerBound(DifferenceConstraints a, DifferenceConstraints b, int x, int y)
         {
-            long first = a._bounds[(a.IndexOf(x) * MaxVariables) + a.IndexOf(y)];
-            long second = b._bounds[(b.IndexOf(x) * MaxVariables) + b.IndexOf(y)];
+            long first = a._bounds[(a.IndexOf(x) * a._size) + a.IndexOf(y)];
+            long second = b._bounds[(b.IndexOf(x) * b._size) + b.IndexOf(y)];
             return first == Unknown || second == Unknown ? Unknown : Math.Max(first, second);
         }
 
-        private static long[] CreateBounds()
+        private static long[] CreateBounds(int size)
         {
-            var bounds = new long[MaxVariables * MaxVariables];
+            var bounds = new long[size * size];
             for (int i = 0; i < bounds.Length; i++)
             {
                 bounds[i] = Unknown;
@@ -278,7 +283,7 @@ namespace UnnecessaryGuardGuard.Facts
 
         private void RelaxThrough(int k, int i)
         {
-            long viaStart = _bounds[(i * MaxVariables) + k];
+            long viaStart = _bounds[(i * _size) + k];
             if (viaStart == Unknown)
             {
                 return;
@@ -286,14 +291,14 @@ namespace UnnecessaryGuardGuard.Facts
 
             for (int j = 0; j < _count; j++)
             {
-                long viaEnd = _bounds[(k * MaxVariables) + j];
+                long viaEnd = _bounds[(k * _size) + j];
                 if (viaEnd == Unknown)
                 {
                     continue;
                 }
 
                 long candidate = SaturatingAdd(viaStart, viaEnd);
-                int slot = (i * MaxVariables) + j;
+                int slot = (i * _size) + j;
                 if (candidate < _bounds[slot])
                 {
                     _bounds[slot] = candidate;
@@ -318,7 +323,7 @@ namespace UnnecessaryGuardGuard.Facts
         {
             int index = _count;
             _ids[index] = id;
-            _bounds[(index * MaxVariables) + index] = 0;
+            _bounds[(index * _size) + index] = 0;
             _count++;
             _closed = false;
             return index;

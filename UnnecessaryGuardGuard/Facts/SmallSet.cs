@@ -6,14 +6,11 @@ using System.Linq;
 namespace UnnecessaryGuardGuard.Facts
 {
     /// <summary>
-    /// The possible values of an enum, a bool or an integer compared with constants: up to 64 values, or Top (any
-    /// value). A set that would exceed 64 values becomes Top.
+    /// The possible values of an enum, a bool or an integer compared with constants: up to the small-set limit of values (64
+    /// by default), or Top (any value). A set that would exceed the limit becomes Top.
     /// </summary>
     internal sealed class SmallSet
     {
-        /// <summary>The most values a set keeps before it becomes Top.</summary>
-        public const int MaxSize = 64;
-
         private readonly long[]? _values;
 
         private SmallSet()
@@ -40,11 +37,11 @@ namespace UnnecessaryGuardGuard.Facts
         /// <summary>The set holding only <paramref name="value"/>.</summary>
         public static SmallSet Of(long value) => new(new[] { value });
 
-        /// <summary>The set of the given values; Top when there are more than <see cref="MaxSize"/> distinct values.</summary>
+        /// <summary>The set of the given values; Top when there are more distinct values than the small-set limit.</summary>
         public static SmallSet Of(IEnumerable<long> values)
         {
             long[] sorted = values.Distinct().OrderBy(static v => v).ToArray();
-            return sorted.Length > MaxSize ? Top : new SmallSet(sorted);
+            return sorted.Length > Analysis.AnalysisLimits.Current.SmallSetSize ? Top : new SmallSet(sorted);
         }
 
         /// <summary>True when <paramref name="value"/> is possible.</summary>

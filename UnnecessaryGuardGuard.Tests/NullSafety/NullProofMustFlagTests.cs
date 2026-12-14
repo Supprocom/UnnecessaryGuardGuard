@@ -12,6 +12,24 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
     public sealed class NullProofMustFlagTests
     {
         [Fact]
+        public Task ThrowIfNullOnAParameterEveryCallerGivesANewValueIsReportedAsync() => VerifyAsync("""
+            private string P(Row p) { {|UGG1001:ArgumentNullException.ThrowIfNull(p)|}; return "ok"; }
+            public string M() { return P(new Row()); }
+            """);
+
+        [Fact]
+        public Task IsNullThrowOnAParameterEveryCallerGivesANewValueIsReportedAsync() => VerifyAsync("""
+            private string P(Row p) { if ({|UGG1001:p is null|}) throw new InvalidOperationException(); return "ok"; }
+            public string M() { return P(new Row()); }
+            """);
+
+        [Fact]
+        public Task CoalesceThrowOnAParameterEveryCallerGivesANewValueIsReportedAsync() => VerifyAsync("""
+            private string P(Row p) { _ = {|UGG1001:p|} ?? throw new InvalidOperationException(); return "ok"; }
+            public string M() { return P(new Row()); }
+            """);
+
+        [Fact]
         public Task ThrowIfNullOnANewValueIsReportedAsync() => VerifyAsync("""
             public string M()
             {

@@ -18,7 +18,7 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         {
             var guards = Find(
                 "public void M(string? s)\n{\n"
-                + ProveTestSource.Override("Tests.A, Ns.Tests.B", "    ")
+                + ProveTestSource.Override("Tests.A, Ns.Tests.B", "    ", "throw")
                 + "    if (s == null) throw new InvalidOperationException();\n}\n");
 
             var guard = Assert.Single(guards);
@@ -59,10 +59,10 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         public void FindsEachKindOfGuardShape()
         {
             var guards = Find(
-                "public void A(string? s)\n{\n" + ProveTestSource.Override("T.A", "    ") + "    ArgumentNullException.ThrowIfNull(s);\n}\n"
-                + "public int B(int i)\n{\n" + ProveTestSource.Override("T.B", "    ") + "    return Math.Clamp(i, 0, 5);\n}\n"
-                + "public void C()\n{\n" + ProveTestSource.Override("T.C", "    ") + "    try { Use(); } catch (InvalidOperationException) { }\n}\n"
-                + "public string D(string? s)\n{\n" + ProveTestSource.Override("T.D", "    ") + "    return s ?? throw new ArgumentNullException(nameof(s));\n}\n");
+                "public void A(string? s)\n{\n" + ProveTestSource.Override("T.A", "    ", "throw") + "    ArgumentNullException.ThrowIfNull(s);\n}\n"
+                + "public int B(int i)\n{\n" + ProveTestSource.Override("T.B", "    ", "Clamp") + "    return Math.Clamp(i, 0, 5);\n}\n"
+                + "public void C()\n{\n" + ProveTestSource.Override("T.C", "    ", "try") + "    try { Use(); } catch (InvalidOperationException) { }\n}\n"
+                + "public string D(string? s)\n{\n" + ProveTestSource.Override("T.D", "    ", "throw") + "    return s ?? throw new ArgumentNullException(nameof(s));\n}\n");
 
             Assert.Equal(new[] { GuardKind.Refuse, GuardKind.Clamp, GuardKind.Swallow, GuardKind.Refuse }, guards.Select(g => g.Site.Kind).ToArray());
             TestAssert.SameStrings(guards.SelectMany(g => g.TestNames), "T.A", "T.B", "T.C", "T.D");

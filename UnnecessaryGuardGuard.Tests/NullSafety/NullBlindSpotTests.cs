@@ -32,7 +32,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
 
             """;
 
-        private static readonly string[] NeverFires = { "UGG1001", "UGG1002", "UGG1003" };
+        private static readonly string[] NeverFires = { "UGG1001", "UGG1002", "UGG1003", "UGG1004" };
 
         private readonly ITestOutputHelper _output;
 

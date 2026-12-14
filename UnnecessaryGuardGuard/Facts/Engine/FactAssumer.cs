@@ -12,7 +12,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     /// </summary>
     internal sealed class FactAssumer
     {
-        private const int RefineSteps = 32;
 
         // The nesting of Assume and Refine, per thread (one engine may be asked from several analysis threads) and per
         // engine: an engine built while another one is assuming (a cross-method summary computed on demand) starts at depth
@@ -37,11 +36,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly int _refinementDepth;
 
         /// <summary>Builds an assumer and connects it to its evaluator.</summary>
-        public FactAssumer(FactContext context, FactEvaluator evaluator, int refinementDepth = Analysis.Budgets.RefinementDepth)
+        public FactAssumer(FactContext context, FactEvaluator evaluator)
         {
             _context = context;
             _evaluator = evaluator;
-            _refinementDepth = refinementDepth;
+            _refinementDepth = Analysis.AnalysisLimits.Current.RefinementDepth;
             evaluator.Attach(this);
         }
 
@@ -690,7 +689,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private FactState RefineDefinitions(FactState state)
         {
             FactState current = state;
-            for (int round = 0; round < RefineSteps && !current.IsBottom; round++)
+            for (int round = 0; round < Analysis.AnalysisLimits.Current.RefineSteps && !current.IsBottom; round++)
             {
                 bool changed = false;
                 foreach (KeyValuePair<TrackedValue, FactDefinition> pair in current.Definitions)

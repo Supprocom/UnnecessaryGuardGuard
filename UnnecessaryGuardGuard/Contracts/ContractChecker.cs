@@ -43,7 +43,7 @@ namespace UnnecessaryGuardGuard.Contracts
         {
             if (_owner is IMethodSymbol method)
             {
-                _facts = MethodFacts.Create(method, _root, _state.Build.IsPackable, _state.Facts, _state.RefinementDepth);
+                _facts = MethodFacts.Create(method, _root, _state.Build.IsPackable, _state.Facts);
             }
 
             Visit(_block, _owner as IMethodSymbol, _facts, _root);
@@ -105,7 +105,7 @@ namespace UnnecessaryGuardGuard.Contracts
         {
             if (!_nested.TryGetValue(function, out var facts))
             {
-                facts = MethodFacts.Create(symbol, function, _state.Build.IsPackable, _state.Facts, _state.RefinementDepth);
+                facts = MethodFacts.Create(symbol, function, _state.Build.IsPackable, _state.Facts);
                 _nested[function] = facts;
             }
 

@@ -45,8 +45,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             SemanticModel model = compilation.GetSemanticModel(tree);
             MethodDeclarationSyntax declaration = (await tree.GetRootAsync(token).ConfigureAwait(true)).DescendantNodes().OfType<MethodDeclarationSyntax>().First(m => string.Equals(m.Identifier.Text, "A", StringComparison.Ordinal));
             var method = (IMethodSymbol)model.GetDeclaredSymbol(declaration, token)!;
-            var outside = new CompilationFacts(compilation, isPackable: false, Budgets.CrossMethodSteps, Budgets.RefinementDepth);
-            MethodFacts facts = MethodFacts.Create(method, model.GetOperation(declaration, token)!, isPackable: false, outside, Budgets.RefinementDepth)!;
+            var outside = new CompilationFacts(compilation, isPackable: false, AnalysisLimits.Defaults);
+            MethodFacts facts = MethodFacts.Create(method, model.GetOperation(declaration, token)!, isPackable: false, outside)!;
             IfStatementSyntax ifStatement = declaration.DescendantNodes().OfType<IfStatementSyntax>().First();
             IOperation condition = model.GetOperation(ifStatement.Condition, token)!;
             FactState state = facts.FactsBefore(model.GetOperation(ifStatement, token)!)!;

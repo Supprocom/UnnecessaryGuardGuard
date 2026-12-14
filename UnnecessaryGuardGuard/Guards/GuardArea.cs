@@ -171,11 +171,6 @@ namespace UnnecessaryGuardGuard.Guards
                 properties[DiagnosticProperties.SiteCapReached] = "true";
             }
 
-            if (guard.Columns.SourceUnknown)
-            {
-                properties[DiagnosticProperties.SiteSourceUnknown] = "true";
-            }
-
             var id = GuardKinds.DiagnosticId(guard.Kind);
             return Diagnostic.Create(
                 UggDescriptors.Find(id) ?? throw new System.Diagnostics.UnreachableException("Every narrowing ID has a descriptor."),

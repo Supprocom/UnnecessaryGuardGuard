@@ -70,8 +70,17 @@ namespace UnnecessaryGuardGuard.Cli
         /// <summary>Extracts <c>dial hits: ...</c> from a UGG0001 summary message, or null when no dial was hit.</summary>
         public static string? DialHitsFromMessage(string message) =>
             message.IndexOf("dial hits: ", StringComparison.Ordinal) is var start and >= 0
+                ? message.Substring(start, LimitsStart(message, start) - start).TrimEnd('.')
+                : null;
+
+        /// <summary>Extracts <c>limits: ...</c> (every resolved limit with its value and source) from a UGG0001 summary message, or null when it has none.</summary>
+        public static string? LimitsFromMessage(string message) =>
+            message.IndexOf("limits: ", StringComparison.Ordinal) is var start and >= 0
                 ? message.Substring(start).TrimEnd('.')
                 : null;
+
+        private static int LimitsStart(string message, int from) =>
+            message.IndexOf("; limits: ", from, StringComparison.Ordinal) is var limits and >= 0 ? limits : message.Length;
 
         /// <summary>The project name of a report file: its name without the extension and without the <c>@framework</c> part.</summary>
         public static string ProjectOf(string sarifFileName)

@@ -42,7 +42,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            return !(_isPackable && IsExternallyVisible(property)) && !Index.HasForeignInitWrite(property);
+            return !(OpenToOutside && IsExternallyVisible(property)) && !Index.HasForeignInitWrite(property);
         }
 
         private static bool IsExternallyVisible(ISymbol member)
@@ -125,7 +125,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             var seeds = new SeededFacts(this, constructor.ContainingType, constructor.IsStatic, field => chained.Of(field, TrackedValue.ForField(field), InitialValue));
-            var facts = Charged(request, MethodFacts.Create(constructor, body.Root, _isPackable, seeds, _refinementDepth));
+            var facts = Charged(request, MethodFacts.Create(constructor, body.Root, _isPackable, seeds));
             if (facts is null || !facts.TryGetExitState(out var state))
             {
                 return ConstructorExit.Unknown;
@@ -268,6 +268,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             public UnnecessaryGuardGuard.Analysis.DialCuts CutsOfPure(IMethodSymbol method) => _inner.CutsOfPure(method);
 
             public ValueFact ElementFactOf(ISymbol symbol) => _inner.ElementFactOf(symbol);
+
+            public bool IsShared(IFieldSymbol field) => _inner.IsShared(field);
 
             public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
 
