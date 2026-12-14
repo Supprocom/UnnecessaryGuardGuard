@@ -42,6 +42,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         }
 
         private static readonly Lazy<PortableExecutableReference> AliasHelperReference = new(BuildAliasHelperReference);
+        private static readonly Lazy<ImmutableArray<MetadataReference>> RoslynReferences = new(() =>
+            ImmutableArray.Create<MetadataReference>(
+                MetadataReference.CreateFromFile(typeof(Compilation).Assembly.Location),
+                MetadataReference.CreateFromFile(typeof(CSharpCompilation).Assembly.Location)));
 
         public static async Task VerifyAsync(
             string caseId,
@@ -50,11 +54,19 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             string source,
             string? referencingProjectSource = null,
             bool externAlias = false,
-            bool isPackable = false)
+            bool isPackable = false,
+            bool roslynReferences = false)
         {
-            var extraRefs = externAlias
-                ? new MetadataReference[] { AliasHelperReference.Value }
-                : Array.Empty<MetadataReference>();
+            var extraRefs = new List<MetadataReference>();
+            if (externAlias)
+            {
+                extraRefs.Add(AliasHelperReference.Value);
+            }
+
+            if (roslynReferences)
+            {
+                extraRefs.AddRange(RoslynReferences.Value);
+            }
 
             var options = HarnessOptions.Default with
             {

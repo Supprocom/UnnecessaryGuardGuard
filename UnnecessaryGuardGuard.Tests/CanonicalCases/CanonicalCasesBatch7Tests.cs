@@ -983,6 +983,408 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        private const string Source0329 =
+            """"
+            using System;
+            namespace CanonicalCase_0329
+            {
+                public sealed class Holder
+                {
+                    private static bool IsAlive(int peerId) => peerId > 0;
+                    private static long LastBeat(int peerId) => peerId;
+                    public bool Entry(int peerId) => IsPeerGone(peerId);
+            // BEGIN_CITED
+            public bool IsPeerGone(int peerId, TimeSpan timeout = default)   // <- MUST-NOT-FIRE here
+            {
+                ArgumentOutOfRangeException.ThrowIfLessThan(timeout, TimeSpan.Zero);
+                if (!IsAlive(peerId))
+                    return true;
+                if (timeout > TimeSpan.Zero)
+                {
+                    long elapsedMs = Environment.TickCount64 - LastBeat(peerId);
+                    if (elapsedMs > (long)Math.Ceiling(timeout.TotalMilliseconds))
+                        return true;
+                }
+                return false;
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0330 =
+            """"
+            using System;
+            namespace CanonicalCase_0330
+            {
+            // BEGIN_CITED
+            internal sealed class SlotBank
+            {
+                internal static SlotBank Empty { get; } = new(0);   // <- MUST-NOT-FIRE here
+                private readonly int[] _next;
+
+                internal SlotBank(int capacity)
+                {
+                    ArgumentOutOfRangeException.ThrowIfNegative(capacity);
+                    _next = capacity == 0 ? [] : new int[capacity];
+                    for (int index = 0; index < capacity; index++)
+                        _next[index] = index + 1 < capacity ? index + 1 : -1;
+                }
+            }
+            // END_CITED
+            }
+            """";
+
+        private const string Source0331 =
+            """"
+            using System;
+            using System.Runtime.CompilerServices;
+            namespace CanonicalCase_0331
+            {
+                internal static class Holder
+                {
+            // BEGIN_CITED
+            static int CapacityOf<T>(nuint byteLength) where T : unmanaged
+            {
+                return (int)Math.Min(int.MaxValue, byteLength / (nuint)Unsafe.SizeOf<T>());   // <- MUST-NOT-FIRE here
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0332 =
+            """"
+            using System;
+            using System.Runtime.CompilerServices;
+            namespace CanonicalCase_0332
+            {
+                internal static class Holder
+                {
+            // BEGIN_CITED
+            static int CapacityOf<T>(nuint bytes) where T : unmanaged
+            {
+                nuint elements = bytes / (nuint)Unsafe.SizeOf<T>();
+                int capacity = elements > int.MaxValue ? int.MaxValue : (int)elements;   // <- MUST-NOT-FIRE here
+                return capacity;
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0333 =
+            """"
+            using System;
+            namespace CanonicalCase_0333
+            {
+                internal static class Holder
+                {
+                    private static int Mix(int key, byte seed) => key ^ seed;
+            // BEGIN_CITED
+            static void FillTable(int[] table, int key)
+            {
+                for (int seed = 0; seed <= byte.MaxValue; seed++)   // <- MUST-NOT-FIRE here
+                    table[seed] = Mix(key, (byte)seed);
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0334 =
+            """"
+            using System;
+            namespace CanonicalCase_0334
+            {
+                public sealed class Holder
+                {
+                    private struct Slot
+                    {
+                        public bool Retired;
+                    }
+                    private static int FindFree(ReadOnlySpan<Slot> span) => span.Length;
+            // BEGIN_CITED
+            private Slot[]? _slots;
+            private int _count;
+
+            private int Reserve()
+            {
+                Slot[]? table = _slots;
+                if (table is null)   // <- MUST-NOT-FIRE here
+                {
+                    _slots = new Slot[4];
+                    _slots[0].Retired = true;
+                    _count = 1;
+                    return 0;
+                }
+                return FindFree(table.AsSpan(0, _count));
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0335 =
+            """"
+            using System;
+            namespace CanonicalCase_0335
+            {
+                public unsafe sealed class Holder<T> where T : unmanaged
+                {
+                    private T* _data;
+                    private int _count;
+            // BEGIN_CITED
+            public unsafe void Clear()
+            {
+                if (_count > 0)   // <- MUST-NOT-FIRE here
+                {
+                    new Span<T>(_data, _count).Clear();
+                    _count = 0;
+                }
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0336 =
+            """"
+            using System;
+            namespace CanonicalCase_0336
+            {
+                public unsafe sealed class Holder
+                {
+                    private struct Segment
+                    {
+                        public int Slot1Based;
+                    }
+                    private int[]? _slots;
+                    private static void Release(Segment* segment) { }
+            // BEGIN_CITED
+            private unsafe void Free(Segment* segment)
+            {
+                if (segment->Slot1Based != 0 && _slots != null)   // <- MUST-NOT-FIRE here
+                {
+                    _slots[segment->Slot1Based - 1] = 0;
+                    segment->Slot1Based = 0;
+                }
+                Release(segment);
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0337 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_0337
+            {
+                public static class Holder
+                {
+            // BEGIN_CITED
+            static bool IsSubMultiset(IEnumerable<string> smaller, IEnumerable<string> larger)
+            {
+                var remaining = new Dictionary<string, int>(StringComparer.Ordinal);
+                foreach (var key in larger)
+                {
+                    remaining.TryGetValue(key, out int count);
+                    remaining[key] = count + 1;
+                }
+                foreach (var key in smaller)
+                {
+                    if (!remaining.TryGetValue(key, out int count) || count == 0) return false;   // <- MUST-NOT-FIRE here
+                    remaining[key] = count - 1;
+                }
+                return true;
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0338 =
+            """"
+            using System;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Threading;
+            namespace CanonicalCase_0338
+            {
+                public sealed class Holder
+                {
+                    private void EnterShared(string operation) { }
+            // BEGIN_CITED
+            private int _state;
+            private int _lone;
+
+            public bool TryBorrowAlone(int expected, string operation)
+            {
+                if (Interlocked.CompareExchange(ref _lone, 1, 0) == 0)
+                {
+                    if (Volatile.Read(ref _state) == expected)   // <- MUST-NOT-FIRE here
+                        return true;
+                    LeaveRefused(operation);
+                }
+                EnterShared(operation);
+                return false;
+            }
+
+            private void LeaveRefused(string operation)
+            {
+                Interlocked.Exchange(ref _lone, 0);
+                ThrowInactive(operation, Volatile.Read(ref _state));
+            }
+
+            [DoesNotReturn]
+            private static void ThrowInactive(string operation, int state) =>
+                throw new InvalidOperationException(operation);
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0339 =
+            """"
+            using System;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Threading;
+            namespace CanonicalCase_0339
+            {
+                public sealed class Holder
+                {
+                    private const int Active = 1;
+                    private int _admission;
+                    private int _state;
+                    private long _version;
+                    private void RecordPeak(int count) { }
+                    private void ExitShared() { }
+                    [DoesNotReturn]
+                    private static void ThrowInactive(string operation, int state) =>
+                        throw new InvalidOperationException(operation);
+            // BEGIN_CITED
+            private void EnterShared(long version, string operation)
+            {
+                int entered = Interlocked.Increment(ref _admission);
+                int state = Volatile.Read(ref _state);
+                if (state == Active && Volatile.Read(ref _version) == version)   // <- MUST-NOT-FIRE here
+                {
+                    RecordPeak(entered + 1);
+                    return;
+                }
+                ExitShared();
+                ThrowInactive(operation, state);
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0340 =
+            """"
+            using System;
+            using System.Runtime.InteropServices;
+            namespace CanonicalCase_0340
+            {
+                public static class Holder
+                {
+                    private readonly struct Point
+                    {
+                        public readonly int X;
+                        public readonly int Y;
+                    }
+                    private static void WriteInt32(Span<byte> destination, ref int offset, int value)
+                    {
+                        offset += 4;
+                    }
+            // BEGIN_CITED
+            private static void WriteAll(ReadOnlySpan<Point> values, Span<byte> destination, ref int offset)
+            {
+                if (BitConverter.IsLittleEndian)   // <- MUST-NOT-FIRE here
+                {
+                    ReadOnlySpan<byte> bytes = MemoryMarshal.AsBytes(values);
+                    bytes.CopyTo(destination[offset..]);
+                    offset += bytes.Length;
+                    return;
+                }
+                foreach (ref readonly Point value in values)
+                {
+                    WriteInt32(destination, ref offset, value.X);
+                    WriteInt32(destination, ref offset, value.Y);
+                }
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0341 =
+            """"
+            using Microsoft.CodeAnalysis;
+            using Microsoft.CodeAnalysis.Diagnostics;
+            namespace CanonicalCase_0341
+            {
+                internal static class Descriptors
+                {
+                    public static readonly DiagnosticDescriptor Escape = new("ID0001", "T", "{0}", "C", DiagnosticSeverity.Warning, true);
+                }
+                public sealed class Holder
+                {
+                    private readonly OperationAnalysisContext _context;
+                    private void Track(ILocalSymbol local) { }
+            // BEGIN_CITED
+            private void CheckTarget(IOperation operation, ISymbol symbol)
+            {
+                if (symbol is not ILocalSymbol)   // <- MUST-NOT-FIRE here
+                {
+                    Report(Descriptors.Escape, operation.Syntax, symbol.Name);
+                    return;
+                }
+                Track((ILocalSymbol)symbol);
+            }
+
+            private void Report(DiagnosticDescriptor descriptor, SyntaxNode syntax, params object[] arguments) =>
+                _context.ReportDiagnostic(Diagnostic.Create(descriptor, syntax.GetLocation(), arguments));
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0342 =
+            """"
+            using System;
+            using System.Text;
+            namespace CanonicalCase_0342
+            {
+                public sealed class Holder
+                {
+                    private void AddBytes(byte[] bytes) { }
+                    private void AddAscii(string text) { }
+            // BEGIN_CITED
+            public void Add(string value)
+            {
+                bool ascii = true;
+                for (int index = 0; index < value.Length; index++)
+                {
+                    if (value[index] > 0x7F)   // <- MUST-NOT-FIRE here
+                    {
+                        ascii = false;
+                        break;
+                    }
+                }
+                if (!ascii)
+                {
+                    AddBytes(Encoding.UTF8.GetBytes(value));
+                    return;
+                }
+                AddAscii(value);
+            }
+            // END_CITED
+                }
+            }
+            """";
+
         [Fact(DisplayName = "CC-0301")]
         public Task CC0301Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -1210,5 +1612,118 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source0327);
+
+        [Fact(DisplayName = "CC-0329")]
+        public Task CC0329Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0329",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source0329);
+
+        [Fact(DisplayName = "CC-0330")]
+        public Task CC0330Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0330",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source0330);
+
+        [Fact(DisplayName = "CC-0331")]
+        public Task CC0331Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0331",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source0331);
+
+        [Fact(DisplayName = "CC-0332")]
+        public Task CC0332Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0332",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source0332);
+
+        [Fact(DisplayName = "CC-0333")]
+        public Task CC0333Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0333",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source0333);
+
+        [Fact(DisplayName = "CC-0334")]
+        public Task CC0334Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0334",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
+                Source0334);
+
+        [Fact(DisplayName = "CC-0335")]
+        public Task CC0335Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0335",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
+                Source0335);
+
+        [Fact(DisplayName = "CC-0336")]
+        public Task CC0336Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0336",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
+                Source0336);
+
+        [Fact(DisplayName = "CC-0337")]
+        public Task CC0337Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0337",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
+                Source0337);
+
+        [Fact(DisplayName = "CC-0338")]
+        public Task CC0338Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0338",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
+                Source0338);
+
+        [Fact(DisplayName = "CC-0339")]
+        public Task CC0339Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0339",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
+                Source0339);
+
+        [Fact(DisplayName = "CC-0340")]
+        public Task CC0340Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0340",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
+                Source0340);
+
+        [Fact(DisplayName = "CC-0341")]
+        public Task CC0341Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0341",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
+                Source0341,
+                roslynReferences: true);
+
+        [Fact(DisplayName = "CC-0342")]
+        public Task CC0342Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0342",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
+                Source0342);
     }
 }
