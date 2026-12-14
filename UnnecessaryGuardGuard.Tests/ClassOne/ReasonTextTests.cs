@@ -73,5 +73,33 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
 
             Assert.Equal(expected, ProofText.DescribeFloat(FloatClass.FromBits(bits), range));
         }
+
+        [Fact]
+        public async Task TheReasonOfAnOperandRestrictedThroughADefinitionNamesItsDerivedFloatClassAsync()
+        {
+            const string source = """
+                using System;
+                public static class Probe
+                {
+                    public static void M(double[] a)
+                    {
+                        double[] result = new double[a.Length];
+                        for (int i = 0; i < a.Length; i++)
+                        {
+                            double v1 = Math.Tanh(a[i]);
+                            if (v1 < 10d) continue;
+                            if (v1 >= 0d) continue;
+                            result[i] = v1;
+                            if (a[i] > 100d) continue;
+                        }
+                    }
+                }
+                """;
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
+            string message = Assert.Single(diagnostics.Where(d => d.Id is "UGG1001")).GetMessage(CultureInfo.InvariantCulture);
+
+            Assert.Contains("a[i] is NaN", message, StringComparison.Ordinal);
+            Assert.DoesNotContain("a has length", message, StringComparison.Ordinal);
+        }
     }
 }
