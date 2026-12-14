@@ -552,6 +552,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Threading.Tasks;
             namespace CanonicalCase_0005
             {
+                internal static class Name4 { public const int Name1 = 3; }
+                internal sealed class V3 { public int Name3; }
                 internal static class Holder
                 {
             // BEGIN_CITED
@@ -569,6 +571,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 int value1 = 3,
             // END_CITED
                         int tail = 0) { }
+                    internal static int M3(V3? value3)
+                    {
+            // BEGIN_CITED
+
+            var value2 = Math.Min(value3?.Name3 ?? Name4.Name1, 6);   // <- MUST-FIRE here
+            // END_CITED
+                        return value2;
+                    }
                 }
             }
             """";
@@ -1576,9 +1586,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
             private static int Name1(Name2 value1) => value1.Name3 switch
             {
-                "…" or "…" => Name4,
-                "…" => Name5,
-                "…" => Name6,
+                "…1" or "…2" => Name4,
+                "…3" => Name5,
+                "…4" => Name6,
                 value2 => 0
             };
             // END_CITED
@@ -1938,6 +1948,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Threading.Tasks;
             namespace CanonicalCase_0021
             {
+                internal static class Name6 { public const int Name1 = 65; }
                 internal sealed class Node2 { public int Name3 { get; set; } public int Name4 { get; set; } }
                 internal static class Holder
                 {
@@ -1948,13 +1959,21 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             public const int Name5 = 65;
             // END_CITED
-                    internal static void Run(Node2 Name2)
+                    internal static void Run(Node2 Name2, int value1)
                     {
             // BEGIN_CITED
 
                 if (Name2.Name3 is < 0 or > 65 || Name2.Name4 < 0 ||
             // END_CITED
                             false) { }
+            // BEGIN_CITED
+            if (value1 is <= 0 or > Name1)   // <- MUST-FIRE here
+            // END_CITED
+                        { }
+            // BEGIN_CITED
+            if (value1 is <= 0 or > Name6.Name1)   // <- MUST-FIRE here
+            // END_CITED
+                        { }
                     }
                 }
             }
@@ -2050,6 +2069,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
 
                 internal unsafe struct PtrNode { public ulong Name1; public ulong Name2; public long Name7; public long Name8; public long Name9; public int value3; public int value4; public int value5; public int value7; public int value12; public int value15; public fixed int value8[4]; public fixed int value9[4]; }
+                internal static class Name2
+                {
+                    public const int Name3 = 1;
+                }
                 internal class GenItem : IDisposable, IEnumerable<GenItem>
                 {
                     public GenItem(params object?[] args) { }
@@ -2065,18 +2088,42 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static implicit operator double(GenItem g) => 0.0;
                     public static implicit operator string(GenItem g) => "";
                     public static implicit operator bool(GenItem g) => false;
+                    public GenItem Name3 { get; set; } = null!;
+                    public GenItem Name5(params object?[] args) => this;
+                    public GenItem Name6 { get; set; } = null!;
                 }
                 internal unsafe class SharedContext
                 {
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public static int Name1;
+                    public static int[] Name1;
+                    public static int Name3;
+                    public static GenItem Name4;
+                    public static int Name5;
+                    public static int Name6;
+                    public static int value1;
+                    public static GenItem value2;
+                    public static int value3;
                 }
                 internal unsafe class Part0 : SharedContext
                 {
             // BEGIN_CITED
             internal static readonly int[] Name1 = [3, 5, 8, 13, 21, 34, 55, 89];   // <- MUST-FIRE here
             // END_CITED
+                }
+                internal unsafe class Part1 : SharedContext
+                {
+                    public object? RunPart(ulong swU, int swI, string swS)
+                    {
+                        object _sw = swI switch {
+            // BEGIN_CITED
+
+            Name2.Name3 => value1 = Name1[(int)(   // <- MUST-FIRE here
+            Name4.Name5(value2.Name6, (ulong)value3++) % (ulong)Name1.Length)],   // <- MUST-FIRE here
+            // END_CITED
+                        _ => 0 };
+                        return null;
+                    }
                 }
             }
             """";
@@ -2194,6 +2241,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public const int Name1 = 1;
                     public const int Name2 = 1;
                     public const int Name3 = 1;
+                    public static List<GenItem> value1;
                 }
                 internal unsafe class Part0 : SharedContext
                 {
@@ -2214,6 +2262,17 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             internal const int Name3 = 3;
             // END_CITED
+                }
+                internal unsafe class Part3 : SharedContext
+                {
+                    public object? RunPart(ulong swU, int swI, string swS)
+                    {
+            // BEGIN_CITED
+
+            return value1.Count / 2 <= Name1;   // <- MUST-FIRE here
+            // END_CITED
+                        return null;
+                    }
                 }
             }
             """";
@@ -2267,8 +2326,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // END_CITED
                         return null;
                     }
-                    internal static bool Step(Name2 value1, Name17 value3, List<Name18> value4, double[] value5, int value6, double[] Name28)
+                    internal static bool Step(Name2 value1, Name17 value3, List<Name18> value4, int value6, double[] Name28)
                     {
+            // BEGIN_CITED
+
+            var value5 = new double[Name29];   // <- MUST-FIRE here
+            // END_CITED
             // BEGIN_CITED
 
                         switch (value3)
@@ -2417,6 +2480,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public const int Name2 = 1;
                     public static GenItem Name4;
                     public static int value1;
+                    public static int value2;
                 }
                 internal unsafe class Part0 : SharedContext
                 {
@@ -2440,6 +2504,18 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 if (value1 is < 0 or > Name3.Name4.Name2)
             // END_CITED
                         { }
+                        return null;
+                    }
+                }
+                internal unsafe class Part3 : SharedContext
+                {
+                    public object? RunPart(ulong swU, int swI, string swS)
+                    {
+            // BEGIN_CITED
+
+            if (value2 is < 0 or > Name1 ||   // <- MUST-FIRE here
+            // END_CITED
+                        false) { }
                         return null;
                     }
                 }
@@ -2873,7 +2949,6 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         private const string Source0031 =
             """"
-            extern alias value6;
             using System;
             using System.Collections;
             using System.Collections.Generic;
@@ -2896,8 +2971,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 int value4,
                 int value5)
             {
-                value6::Name1.ArgumentOutOfRangeException.ThrowIfLessThan<int>(value2, 0, nameof(value2));
-                value6::Name1.ArgumentOutOfRangeException.ThrowIfLessThan<int>(value5, 2, nameof(value5));   // <- MUST-FIRE here
+                global::System.ArgumentOutOfRangeException.ThrowIfLessThan<int>(value2, 0, nameof(value2));
+                global::System.ArgumentOutOfRangeException.ThrowIfLessThan<int>(value5, 2, nameof(value5));   // <- MUST-FIRE here
                 var value7 = Name2(
                     value3,
                     value4);
@@ -3433,6 +3508,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         "…");
             // END_CITED
                         }
+            // BEGIN_CITED
+
+            for (var value3 = 0; value3 < Name8; value3++)   // <- MUST-FIRE here
+            // END_CITED
+                        { }
                         return new Name1();
                     }
                 }
@@ -3967,6 +4047,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static int value4;
                     public static int value5;
                     public static int value6;
+                    public static int value7;
                 }
                 internal unsafe class Part0 : SharedContext
                 {
@@ -3983,6 +4064,17 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     for (Name2.Name3.Name4 value1 = 0; value1 < value2 && value3.Count - value4 < value5 && value6 < value5 * 256; value1++, value6++)
             // END_CITED
                         { }
+                        return null;
+                    }
+                }
+                internal unsafe class Part2 : SharedContext
+                {
+                    public object? RunPart(ulong swU, int swI, string swS)
+                    {
+            // BEGIN_CITED
+
+            var value7 = Math.Max(1, value5 / Name1);   // <- MUST-FIRE here
+            // END_CITED
                         return null;
                     }
                 }
@@ -4015,7 +4107,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
             public const int Name1 = 768;   // <- MUST-FIRE here
             // END_CITED
-                    internal static void Run(object? value1, int value2, Root value3)
+                    internal static void Run(object? value1, int value2, Root value3, int value5, int value6)
                     {
             // BEGIN_CITED
 
@@ -4030,6 +4122,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     value3.Name5.Name6.Name7 ?? 1,
             // END_CITED
                             0);
+            // BEGIN_CITED
+
+            global::System.ArgumentOutOfRangeException.ThrowIfLessThan<int>(value5, Name1, nameof(value5));   // <- MUST-FIRE here
+            if (value6 < Name2.Name1)   // <- MUST-FIRE here
+            // END_CITED
+                        { }
                     }
                 }
             }
@@ -5104,8 +5202,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 "CC-0031",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
-                Source0031,
-                externAlias: true);
+                Source0031);
 
         [Fact(DisplayName = "CC-0032")]
         public Task CC0032Async() =>

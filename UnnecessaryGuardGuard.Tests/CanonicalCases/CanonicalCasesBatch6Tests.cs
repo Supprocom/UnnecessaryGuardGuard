@@ -14,143 +14,34 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Globalization;
             using System.IO;
             using System.Linq;
-            using System.Runtime.InteropServices;
-            using System.Text;
-            using System.Text.Json;
             using System.Threading;
             using System.Threading.Tasks;
             namespace CanonicalCase_0251
             {
-
-                internal static class GenericBclExtensions
-                {
-                    extension(string)
-                    {
-                        public static bool Name1(string? s) => string.IsNullOrEmpty(s);
-                        public static bool Name2(string? s) => string.IsNullOrEmpty(s);
-                        public static string Name4(IFormatProvider? p, string f, params object?[] a) => f;
-                        public static string Name4(string f, params object?[] a) => f;
-                        public static bool Name5(string? a, string? b, StringComparison c) => string.Equals(a, b, c);
-                        public static string Name7(string sep, IEnumerable<string> values) => string.Join(sep, values);
-                        public static string Name7(string sep, params object?[] values) => sep;
-                        public static bool Name15(string? a, string? b, StringComparison c) => string.Equals(a, b, c);
-                        public static string Name16(string sep, IEnumerable<string> values, StringComparison c = StringComparison.Ordinal) => string.Join(sep, values);
-                        public static string Name16(string? a, object? b, StringComparison c = StringComparison.Ordinal) => a ?? "";
-                    }
-                    extension(string s)
-                    {
-                        public bool Name6(string prefix, StringComparison c) => s.StartsWith(prefix, c);
-                        public string[] Name7(char ch) => s.Split(ch);
-                    }
-                    extension(Array)
-                    {
-                        public static IReadOnlyList<T> Name2<T>(T[] items) => items;
-                        public static IReadOnlyList<T> Name6<T>(T[] items) => items;
-                        public static IReadOnlyList<T> Name7<T>(T[] items) => items;
-                        public static T[] Name8<T>() => Array.Empty<T>();
-                        public static IReadOnlyList<T> Name23<T>(T[] items) => items;
-                        public static T[] Name29<T>() => Array.Empty<T>();
-                    }
-                    extension(double)
-                    {
-                        public static double Name6 => double.NaN;
-                    }
-                    extension(TimeSpan)
-                    {
-                        public static TimeSpan Name1(double v) => TimeSpan.FromHours(v);
-                        public static TimeSpan Name2(double v) => TimeSpan.FromDays(v);
-                    }
-                    extension(TimeSpan ts)
-                    {
-                        public double Name12 => ts.TotalSeconds;
-                    }
-                    extension(CancellationToken)
-                    {
-                        public static CancellationToken Name3 => CancellationToken.None;
-                    }
-                    extension<T>(IEnumerable<T> seq)
-                    {
-                        public IEnumerable<T> Name1() => seq;
-                        public IEnumerable<T> Name1(IEqualityComparer<T> cmp) => seq;
-                        public IEnumerable<T> Name2<TKey>(Func<T, TKey> key) => seq;
-                        public IEnumerable<T> Name3(IEnumerable<T> other) => seq;
-                        public IEnumerable<T> Name3(object? a = null, object? b = null) => seq;
-                        public IEnumerable<T> Name4() => seq;
-                        public IEnumerable<T> Name4<TKey>(Func<T, TKey> key, IEqualityComparer<TKey>? cmp = null) => seq;
-                        public IEnumerable<T> Name5(IEnumerable<T> other) => seq;
-                        public IEnumerable<T> Name6(object? a = null) => seq;
-                        public IEnumerable<T> Name7<TKey>(Func<T, TKey> key, IEqualityComparer<TKey>? cmp = null) => seq;
-                        public IEnumerable<T> Name8(params object?[] args) => seq;
-                        public IEnumerable<T> Name9() => seq;
-                        public Dictionary<TKey, TVal> Name11<TKey, TVal>(Func<T, TKey> k, Func<T, TVal> v, IEqualityComparer<TKey>? cmp = null) where TKey : notnull => new();
-                        public IEnumerable<TRes> Name25<TRes>(Func<T, IEnumerable<TRes>> sel) => Enumerable.Empty<TRes>();
-                    }
-                    extension<T>(List<T> list)
-                    {
-                        public void Name7(IEnumerable<T> items) => list.AddRange(items);
-                    }
-                    extension<TKey, TVal>(Dictionary<TKey, TVal> dict) where TKey : notnull
-                    {
-                        public void Name3(TKey k, TVal v) => dict[k] = v;
-                    }
-                }
-
-                internal unsafe struct PtrNode { public ulong Name1; public ulong Name2; public long Name7; public long Name8; public long Name9; public int value3; public int value4; public int value5; public int value7; public int value12; public int value15; public fixed int value8[4]; public fixed int value9[4]; }
-                internal class GenItem : IDisposable, IEnumerable<GenItem>
-                {
-                    public GenItem(params object?[] args) { }
-                    public int Count { get; set; }
-                    public int Length { get; set; }
-                    public GenItem this[int index] { get => this; set { } }
-                    public void Dispose() { }
-                    public IEnumerator<GenItem> GetEnumerator() => Enumerable.Empty<GenItem>().GetEnumerator();
-                    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-                    public static implicit operator int(GenItem g) => 0;
-                    public static implicit operator long(GenItem g) => 0L;
-                    public static implicit operator ulong(GenItem g) => 0UL;
-                    public static implicit operator double(GenItem g) => 0.0;
-                    public static implicit operator string(GenItem g) => "";
-                    public static implicit operator bool(GenItem g) => false;
-                }
-                internal unsafe class SharedContext
-                {
-                    protected static void Touch() { }
-                    protected static object? Accept(params object?[] args) => null;
-                    protected static GenItem Name1(params object?[] args) => new();
-                    public static int Name2;
-                    public static int Name3;
-                    public static int value1;
-                    public static int value2;
-                }
-                internal unsafe class Part0 : SharedContext
-                {
-                    public object? RunPart(ulong swU, int swI, string swS)
-                    {
-            // BEGIN_CITED
-                Name1(value1, TimeSpan.FromSeconds(600),   // <- MUST-FIRE here
-                    "…", value2);
-            // END_CITED
-                        return null;
-                    }
-                }
-                internal unsafe class Part1 : SharedContext
-                {
-                    public object? RunPart(ulong swU, int swI, string swS)
-                    {
-            // BEGIN_CITED
-
-                Name1(value1, Name2,
-            // END_CITED
-                        0);
-                        return null;
-                    }
-                }
-                internal unsafe class Part2 : SharedContext
+                internal static class Name4 { public static TimeSpan Name3 { get; } = TimeSpan.FromSeconds(120); }
+                internal static class Holder
                 {
             // BEGIN_CITED
 
             internal static TimeSpan Name3 { get; } = TimeSpan.FromSeconds(120);
             // END_CITED
+            // BEGIN_CITED
+
+            internal static TimeSpan Name2 => Name4.Name3;   // <- MUST-FIRE here
+            // END_CITED
+                    private static void Name1(int a, TimeSpan b, string c, int d) { }
+                    internal static void Run(int value1, int value2)
+                    {
+            // BEGIN_CITED
+                Name1(value1, TimeSpan.FromSeconds(600),   // <- MUST-FIRE here
+                    "…", value2);
+            // END_CITED
+            // BEGIN_CITED
+
+                Name1(value1, Name2,
+            // END_CITED
+                            "", value2);
+                    }
                 }
             }
             """";
@@ -234,20 +125,20 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
             var value1 = value2.Name1[value3];
             if (value1.Name2 < 0 || value1.Name2 >= value4.Name3.Count)
-                throw new InvalidDataException("…");
+                throw new InvalidDataException("…1");
             var value5 = value4.Name3[value1.Name2].Name4;
             var value6 = value7.Name5[value3];
             var value8 = value5 switch
             {
-                "…" => Name6(value1, value6, value9: true, value10: false),
-                "…" => Name6(value1, value6, value9: false, value10: false),
-                "…" => Name6(value1, value6, value9: false, value10: true),
-                "…" => Name7(value1, value6),
-                "…" => Name8(value1, value6, Name9.Name10),
-                "…" => Name8(value1, value6, Name9.Name11),
-                "…" => Name8(value1, value6, Name9.Name12),
+                "…2" => Name6(value1, value6, value9: true, value10: false),
+                "…3" => Name6(value1, value6, value9: false, value10: false),
+                "…4" => Name6(value1, value6, value9: false, value10: true),
+                "…5" => Name7(value1, value6),
+                "…6" => Name8(value1, value6, Name9.Name10),
+                "…7" => Name8(value1, value6, Name9.Name11),
+                "…8" => Name8(value1, value6, Name9.Name12),
                 value11 => throw new NotSupportedException(
-                    "…")
+                    "…9")
             // END_CITED
                         };
                         return value8;
@@ -256,14 +147,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
             // BEGIN_CITED
 
-                throw new NotSupportedException("…");
+                throw new NotSupportedException("…10");
             // END_CITED
                     }
                     internal static void M2()
                     {
             // BEGIN_CITED
 
-                throw new NotSupportedException("…");
+                throw new NotSupportedException("…11");
             // END_CITED
                     }
                 }
@@ -725,6 +616,17 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             private const long Name3 = 65536;   // <- MUST-FIRE here
             // END_CITED
+                    internal static void Run(object? value1, int value2, int value3, int value4)
+                    {
+            // BEGIN_CITED
+            if (value1 is null || value2 < value3 || value2 - value3 >= Name1)   // <- MUST-FIRE here
+            // END_CITED
+                        { }
+            // BEGIN_CITED
+            if (value4 % Name1 == 0)   // <- MUST-FIRE here
+            // END_CITED
+                        { }
+                    }
                 }
             }
             """";
@@ -782,115 +684,32 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Globalization;
             using System.IO;
             using System.Linq;
-            using System.Runtime.InteropServices;
-            using System.Text;
-            using System.Text.Json;
             using System.Threading;
             using System.Threading.Tasks;
             namespace CanonicalCase_0259
             {
-
-                internal static class GenericBclExtensions
+                internal static class Ext
                 {
-                    extension(string)
+                    extension(Math)
                     {
-                        public static bool Name1(string? s) => string.IsNullOrEmpty(s);
-                        public static bool Name2(string? s) => string.IsNullOrEmpty(s);
-                        public static string Name4(IFormatProvider? p, string f, params object?[] a) => f;
-                        public static string Name4(string f, params object?[] a) => f;
-                        public static bool Name5(string? a, string? b, StringComparison c) => string.Equals(a, b, c);
-                        public static string Name7(string sep, IEnumerable<string> values) => string.Join(sep, values);
-                        public static string Name7(string sep, params object?[] values) => sep;
-                        public static bool Name15(string? a, string? b, StringComparison c) => string.Equals(a, b, c);
-                        public static string Name16(string sep, IEnumerable<string> values, StringComparison c = StringComparison.Ordinal) => string.Join(sep, values);
-                        public static string Name16(string? a, object? b, StringComparison c = StringComparison.Ordinal) => a ?? "";
-                    }
-                    extension(string s)
-                    {
-                        public bool Name6(string prefix, StringComparison c) => s.StartsWith(prefix, c);
-                        public string[] Name7(char ch) => s.Split(ch);
-                    }
-                    extension(Array)
-                    {
-                        public static IReadOnlyList<T> Name2<T>(T[] items) => items;
-                        public static IReadOnlyList<T> Name6<T>(T[] items) => items;
-                        public static IReadOnlyList<T> Name7<T>(T[] items) => items;
-                        public static T[] Name8<T>() => Array.Empty<T>();
-                        public static IReadOnlyList<T> Name23<T>(T[] items) => items;
-                        public static T[] Name29<T>() => Array.Empty<T>();
-                    }
-                    extension(double)
-                    {
-                        public static double Name6 => double.NaN;
-                    }
-                    extension(TimeSpan)
-                    {
-                        public static TimeSpan Name1(double v) => TimeSpan.FromHours(v);
-                        public static TimeSpan Name2(double v) => TimeSpan.FromDays(v);
-                    }
-                    extension(TimeSpan ts)
-                    {
-                        public double Name12 => ts.TotalSeconds;
-                    }
-                    extension(CancellationToken)
-                    {
-                        public static CancellationToken Name3 => CancellationToken.None;
-                    }
-                    extension<T>(IEnumerable<T> seq)
-                    {
-                        public IEnumerable<T> Name1() => seq;
-                        public IEnumerable<T> Name1(IEqualityComparer<T> cmp) => seq;
-                        public IEnumerable<T> Name2<TKey>(Func<T, TKey> key) => seq;
-                        public IEnumerable<T> Name3(IEnumerable<T> other) => seq;
-                        public IEnumerable<T> Name3(object? a = null, object? b = null) => seq;
-                        public IEnumerable<T> Name4() => seq;
-                        public IEnumerable<T> Name4<TKey>(Func<T, TKey> key, IEqualityComparer<TKey>? cmp = null) => seq;
-                        public IEnumerable<T> Name5(IEnumerable<T> other) => seq;
-                        public IEnumerable<T> Name6(object? a = null) => seq;
-                        public IEnumerable<T> Name7<TKey>(Func<T, TKey> key, IEqualityComparer<TKey>? cmp = null) => seq;
-                        public IEnumerable<T> Name8(params object?[] args) => seq;
-                        public IEnumerable<T> Name9() => seq;
-                        public Dictionary<TKey, TVal> Name11<TKey, TVal>(Func<T, TKey> k, Func<T, TVal> v, IEqualityComparer<TKey>? cmp = null) where TKey : notnull => new();
-                        public IEnumerable<TRes> Name25<TRes>(Func<T, IEnumerable<TRes>> sel) => Enumerable.Empty<TRes>();
-                    }
-                    extension<T>(List<T> list)
-                    {
-                        public void Name7(IEnumerable<T> items) => list.AddRange(items);
-                    }
-                    extension<TKey, TVal>(Dictionary<TKey, TVal> dict) where TKey : notnull
-                    {
-                        public void Name3(TKey k, TVal v) => dict[k] = v;
+                        public static double Name2(double x) => Math.Ceiling(x);
                     }
                 }
-
-                internal unsafe struct PtrNode { public ulong Name1; public ulong Name2; public long Name7; public long Name8; public long Name9; public int value3; public int value4; public int value5; public int value7; public int value12; public int value15; public fixed int value8[4]; public fixed int value9[4]; }
-                internal class GenItem : IDisposable, IEnumerable<GenItem>
-                {
-                    public GenItem(params object?[] args) { }
-                    public int Count { get; set; }
-                    public int Length { get; set; }
-                    public GenItem this[int index] { get => this; set { } }
-                    public void Dispose() { }
-                    public IEnumerator<GenItem> GetEnumerator() => Enumerable.Empty<GenItem>().GetEnumerator();
-                    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-                    public static implicit operator int(GenItem g) => 0;
-                    public static implicit operator long(GenItem g) => 0L;
-                    public static implicit operator ulong(GenItem g) => 0UL;
-                    public static implicit operator double(GenItem g) => 0.0;
-                    public static implicit operator string(GenItem g) => "";
-                    public static implicit operator bool(GenItem g) => false;
-                }
-                internal unsafe class SharedContext
-                {
-                    protected static void Touch() { }
-                    protected static object? Accept(params object?[] args) => null;
-                    public const int Name1 = 1;
-                }
-                internal unsafe class Part0 : SharedContext
+                internal static class Holder
                 {
             // BEGIN_CITED
             internal const int Name1 = 20;   // <- MUST-FIRE here
             // END_CITED
+                    internal static void Run(List<int> value2, List<List<int>> value3)
+                    {
+            // BEGIN_CITED
+            var value1 = Math.Max(1, (int)Math.Name2(value2.Count / (double)Name1));   // <- MUST-FIRE here
+            // END_CITED
+            // BEGIN_CITED
+            if (value3.Count == 0 || value3[^1].Count >= value1 && value3.Count < Name1)   // <- MUST-FIRE here
+            // END_CITED
+                        { }
+                    }
                 }
             }
             """";
@@ -923,7 +742,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     ((ulong)value3 & 0xFFUL) << 8 |
                     ((ulong)value4 & 0xFFUL);
             // END_CITED
-                        return value1;
+                        ulong extra =
+            // BEGIN_CITED
+            (ulong)(byte)value3 << Name1 |   // <- MUST-FIRE here
+            // END_CITED
+                            0UL;
+            // BEGIN_CITED
+            var value5 = (int)((value1 >> Name1) & byte.MaxValue);   // <- MUST-FIRE here
+            // END_CITED
+                        return value1 + extra + (ulong)value5;
                     }
                 }
             }
@@ -1099,7 +926,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             internal const double Name1 = 10_000;   // <- MUST-FIRE here
             // END_CITED
                     private static void Accept(IEnumerable<Item> q) { }
-                    internal static Item[] Run(List<Item> seq, List<Item> value3)
+                    private static void Sink(string s) { }
+                    internal static Item[] Run(List<Item> seq, List<Item> value3, double value4, int value5)
                     {
                         Accept(seq
             // BEGIN_CITED
@@ -1110,6 +938,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
 
                 var value2 = value3.Take(25).ToArray();   // <- MUST-FIRE here
+            // END_CITED
+                        Sink((
+            // BEGIN_CITED
+
+            value4 <= 0 ? "…" : value5 == 0 && value4 >= Name1 ? "…" : "…"));   // <- MUST-FIRE here
             // END_CITED
                         return value2;
                     }
@@ -1944,6 +1777,19 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         return null;
                     }
                 }
+                internal unsafe class Part3 : SharedContext
+                {
+                    public object? RunPart(ulong swU, int swI, string swS)
+                    {
+            // BEGIN_CITED
+
+            if (value1.Length > Name3)   // <- MUST-FIRE here
+            if (value1.Length > Name3)   // <- MUST-FIRE here
+            // END_CITED
+                        { }
+                        return null;
+                    }
+                }
             }
             """";
 
@@ -2051,11 +1897,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             internal const int Count = 337;   // <- MUST-NOT-FIRE here
             // END_CITED
-                    internal static void Run(Inner value1)
+                    internal static void Run(Inner value1, int value2, int value3)
                     {
             // BEGIN_CITED
 
                 if (value1.Name3.Count != 337)   // <- MUST-FIRE here
+            // END_CITED
+                        { }
+            // BEGIN_CITED
+
+            if (value2 < Name1 || (value2 == Name1 && value3 < Name2))   // <- MUST-FIRE here
             // END_CITED
                         { }
                     }
@@ -2359,8 +2210,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     continue;
                 value1.Name10(Name1.Name11, value7.Name4, value9, value7.Name7);
                 value3.Add(value7.Name7);
+            }
             // END_CITED
-                        }
                         return null;
                     }
                 }
@@ -3810,7 +3661,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     ? Name1.Name9
             #else
                     ? Name10.Name11(value1)
-            #value3
+            #endif
                     : Name1.Name12;
                 internal static string? Name7(string value1, int value4, int value5, int value2 = Name3.Name4.Name5.Name6)
             // END_CITED
@@ -4040,7 +3891,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0278",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                CanonicalCaseHarness.Expectation.NoClass3,
                 Source0278);
 
         [Fact(DisplayName = "CC-0279")]
