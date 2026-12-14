@@ -1,0 +1,542 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.Engine;
+
+namespace UnnecessaryGuardGuard.Facts.CrossMethod
+{
+    internal sealed partial class BreakRoutes
+    {
+        internal sealed partial class Collector
+        {
+            private Dictionary<IMethodSymbol, List<IMethodSymbol>>? _overriders;
+
+            /// <summary>Joins what the walk saw with what the declarations say, and closes the starts and entries over the calls.</summary>
+            public BreakRoutes Complete(CallIndex index)
+            {
+                AddDeclaredDeserializable();
+                CloseUninvited();
+                AddUninvitedEdges();
+                AddUnsafeAccessors(index);
+                AddCallbackEdges();
+                AddPointerWrites();
+                AddPointerCalls();
+                AddWritesByType();
+                AddStartsAndEntries();
+                return _routes;
+            }
+
+            private static Location LocationOf(ISymbol symbol) =>
+                symbol.Locations.FirstOrDefault(location => location.IsInSource) ?? Location.None;
+
+            private static Location LocationOf(AttributeData attribute, ISymbol fallback) =>
+                attribute.ApplicationSyntaxReference?.GetSyntax().GetLocation() ?? fallback.Locations.FirstOrDefault() ?? Location.None;
+
+            // R2: a type that declares itself deserializable, with no call needed. The attribute's namespace says so.
+            private void AddDeclaredDeserializable()
+            {
+                foreach (INamedTypeSymbol type in SourceTypes)
+                {
+                    foreach (ISymbol symbol in new ISymbol[] { type }.Concat(type.GetMembers().Where(member => member is IFieldSymbol or IPropertySymbol or IMethodSymbol { MethodKind: MethodKind.Constructor })))
+                    {
+                        foreach (AttributeData attribute in symbol.GetAttributes())
+                        {
+                            if (IsDeserializerAttribute(attribute))
+                            {
+                                var site = new RouteSite(RouteKind.DeclaredDeserializable, LocationOf(attribute, symbol));
+                                AddUninvited(type, site);
+                                AddNamedByAttribute(attribute, site);
+                            }
+                        }
+                    }
+                }
+
+                foreach (AttributeData attribute in _compilation.Assembly.GetAttributes().Where(IsDeserializerAttribute))
+                {
+                    AddNamedByAttribute(attribute, new RouteSite(RouteKind.DeclaredDeserializable, LocationOf(attribute, _compilation.Assembly)));
+                }
+            }
+
+            private static bool IsDeserializerAttribute(AttributeData attribute) =>
+                attribute.AttributeClass is { } cls
+                && (UnderAny(NamespaceOf(cls), DeserializerNamespaces) || string.Equals(FullName(cls), "System.SerializableAttribute", StringComparison.Ordinal));
+
+            private void AddNamedByAttribute(AttributeData attribute, RouteSite site)
+            {
+                foreach (TypedConstant argument in attribute.ConstructorArguments)
+                {
+                    if (argument is { Kind: TypedConstantKind.Type, Value: INamedTypeSymbol named } && IsInSource(named))
+                    {
+                        AddUninvited(named, site);
+                    }
+                }
+            }
+
+            // The types of the fields and properties of an uninvited type are uninvited too: the deserializer fills them.
+            private void CloseUninvited()
+            {
+                var pending = new Queue<INamedTypeSymbol>(_routes.Uninvited.Keys);
+                while (pending.Count > 0)
+                {
+                    INamedTypeSymbol type = pending.Dequeue();
+                    List<RouteSite> sites = _routes.Uninvited[type];
+                    var reached = new List<INamedTypeSymbol>();
+                    foreach (ISymbol member in type.GetMembers())
+                    {
+                        switch (member)
+                        {
+                            case IFieldSymbol { IsStatic: false, IsConst: false } field:
+                                DeepTypes(field.Type, reached);
+                                break;
+                            case IPropertySymbol { IsStatic: false } property:
+                                DeepTypes(property.Type, reached);
+                                break;
+                            default:
+                                break;
+                        }
+                    }
+
+                    foreach (INamedTypeSymbol next in reached)
+                    {
+                        bool changed = false;
+                        foreach (RouteSite site in sites)
+                        {
+                            if (!_routes.Uninvited.TryGetValue(next, out List<RouteSite>? nextSites))
+                            {
+                                nextSites = new List<RouteSite>();
+                                _routes.Uninvited.Add(next, nextSites);
+                            }
+
+                            if (!nextSites.Contains(site))
+                            {
+                                nextSites.Add(site);
+                                changed = true;
+                            }
+                        }
+
+                        if (changed)
+                        {
+                            pending.Enqueue(next);
+                        }
+                    }
+                }
+            }
+
+            // An uninvited type: its instance fields and properties may hold any value, and its constructors' parameters may get any argument.
+            private void AddUninvitedEdges()
+            {
+                foreach (KeyValuePair<INamedTypeSymbol, List<RouteSite>> uninvited in _routes.Uninvited)
+                {
+                    foreach (RouteSite site in uninvited.Value)
+                    {
+                        AddEdgesToMembers(uninvited.Key, site);
+                    }
+                }
+            }
+
+            private void AddEdgesToMembers(INamedTypeSymbol type, RouteSite site)
+            {
+                foreach (ISymbol member in type.GetMembers())
+                {
+                    switch (member)
+                    {
+                        case IFieldSymbol { IsStatic: false, IsConst: false } field:
+                            _routes.AddEdge(field, site, null);
+                            break;
+                        case IPropertySymbol { IsStatic: false } property:
+                            _routes.AddEdge(property, site, null);
+                            break;
+                        case IMethodSymbol { MethodKind: MethodKind.Constructor } constructor:
+                            foreach (IParameterSymbol parameter in constructor.Parameters)
+                            {
+                                _routes.AddEdge(parameter, site, null);
+                            }
+
+                            break;
+                        default:
+                            break;
+                    }
+                }
+            }
+
+            private void AddCallbackEdges()
+            {
+                foreach (IMethodSymbol method in SourceTypes.SelectMany(type => type.GetMembers().OfType<IMethodSymbol>()))
+                {
+                    if (method.GetAttributes().Any(attribute => attribute.AttributeClass is { } cls && IsNamed(cls, "System.Runtime.InteropServices.UnmanagedCallersOnlyAttribute")))
+                    {
+                        var site = new RouteSite(RouteKind.Interop, LocationOf(method));
+                        foreach (IParameterSymbol parameter in method.Parameters)
+                        {
+                            _routes.AddEdge(parameter, site, null);
+                        }
+
+                        _callbacks.Add((new RouteSite(RouteKind.Entry, LocationOf(method)), new List<IMethodSymbol> { method.OriginalDefinition }));
+                    }
+                }
+            }
+
+            // Amendment c: a method with [UnsafeAccessor] is a route to the member it names, with the values at its call sites.
+            private void AddUnsafeAccessors(CallIndex index)
+            {
+                foreach (IMethodSymbol accessor in SourceTypes.SelectMany(type => type.GetMembers().OfType<IMethodSymbol>()))
+                {
+                    AttributeData? attribute = accessor.GetAttributes().FirstOrDefault(candidate =>
+                        candidate.AttributeClass is { } cls && IsNamed(cls, "System.Runtime.CompilerServices.UnsafeAccessorAttribute"));
+                    // UGG override: UGG7001
+                    // Why: [UnsafeAccessor] has exactly one positional argument, the kind: the literal is the attribute's arity, not a limit.
+                    if (attribute is null || attribute.ConstructorArguments.Length < 1 || ConstantReads.TypedStructOf<int>(attribute.ConstructorArguments[0]) is not { } kind)
+                    {
+                        continue;
+                    }
+
+                    var site = new RouteSite(RouteKind.Reflection, LocationOf(attribute, accessor));
+                    string name = ConstantReads.TypedClassOf<string>(attribute.NamedArguments.FirstOrDefault(pair => string.Equals(pair.Key, "Name", StringComparison.Ordinal)).Value) ?? accessor.Name;
+                    bool isConstructor = kind == 0;
+                    bool isMethod = kind is 1 or 2;
+                    ITypeSymbol? targetType = isConstructor ? accessor.ReturnType : accessor.Parameters.FirstOrDefault()?.Type;
+                    if (targetType is not INamedTypeSymbol owner || !IsInSource(owner))
+                    {
+                        continue;
+                    }
+
+                    IEnumerable<ISymbol> members = MembersOf(
+                        new[] { owner.OriginalDefinition },
+                        isConstructor ? null : name,
+                        isConstructor ? MemberKinds.Constructor : isMethod ? MemberKinds.Method : MemberKinds.Field,
+                        instance: true,
+                        isStatic: true,
+                        inherited: true).ToList();
+                    if (!members.Any())
+                    {
+                        _routes.AddUnresolved(site, ScopeOf(new[] { owner }), isMethod || isConstructor ? ReachMask.Parameters : ReachMask.Members);
+                        continue;
+                    }
+
+                    foreach (ISymbol member in members)
+                    {
+                        foreach (CallSite call in index.SitesOf(accessor))
+                        {
+                            AddAccessorEdges(site, member, call, isMethod || isConstructor, skipFirst: kind == 1);
+                        }
+                    }
+                }
+            }
+
+            private void AddAccessorEdges(RouteSite site, ISymbol member, CallSite call, bool passesArguments, bool skipFirst)
+            {
+                if (!passesArguments)
+                {
+                    // A field accessor returns a ref: the value written is the right side of an assignment to the call.
+                    IOperation? parent = call.Call.Parent;
+                    IOperation? written = parent is ISimpleAssignmentOperation assignment && ReferenceEquals(assignment.Target, call.Call) ? Strip(assignment.Value) : null;
+                    AddMemberEdges(site, member, written is null ? Values.Unknown : new Values(null, written, call.Function, call.FunctionRoot));
+                    return;
+                }
+
+                var passed = new List<IOperation?>();
+                foreach (IArgumentOperation argument in call.Arguments.Skip(skipFirst ? 1 : 0))
+                {
+                    passed.Add(Strip(argument.Value));
+                }
+
+                AddMemberEdges(site, member, new Values(passed, null, call.Function, call.FunctionRoot));
+            }
+
+            // R3: a write through a pointer reaches the fields whose address the method took (&_n, fixed (int* p = &_n)); otherwise any field.
+            private void AddPointerWrites()
+            {
+                foreach (PointerWrite write in _pointerWrites)
+                {
+                    IMethodSymbol? function = write.Function;
+                    bool hasPointerParameter = function is not null && function.Parameters.Any(parameter => parameter.Type is IPointerTypeSymbol);
+                    if (function is null || hasPointerParameter || !_addresses.TryGetValue(function, out List<IFieldSymbol>? fields) || fields.Count == 0)
+                    {
+                        _routes.AddUnresolved(write.Site, null, ReachMask.Members);
+                        continue;
+                    }
+
+                    IEnumerable<IFieldSymbol> targets = fields.Distinct(SymbolEqualityComparer.Default).OfType<IFieldSymbol>().ToList();
+                    bool single = targets.Count() == 1;
+                    foreach (IFieldSymbol field in targets)
+                    {
+                        IOperation? value = single && write.Value is { } written ? Strip(written) : null;
+                        _routes.AddEdge(field, write.Site, ValueFor(new Values(null, value, write.Function, write.Root), value, field.Type));
+                    }
+                }
+            }
+
+            // A pointer handed to a call points at the fields whose address the method took; when it took none, anywhere.
+            private void AddPointerCalls()
+            {
+                foreach ((RouteSite site, IMethodSymbol? function) in _pendingPointerCalls)
+                {
+                    if (function is null || !_addresses.TryGetValue(function, out List<IFieldSymbol>? fields) || fields.Count == 0)
+                    {
+                        _routes.AddUnresolved(site, null, ReachMask.Members);
+                        continue;
+                    }
+
+                    foreach (IFieldSymbol field in fields.Distinct(SymbolEqualityComparer.Default).OfType<IFieldSymbol>())
+                    {
+                        _routes.AddEdge(field, site, null);
+                    }
+                }
+            }
+
+            // A type argument or a struct passed by reference: the fields of that type, and the fields declared with that type.
+            private void AddWritesByType()
+            {
+                foreach ((RouteSite site, INamedTypeSymbol type) in _writtenByType)
+                {
+                    if (IsInSource(type))
+                    {
+                        foreach (IFieldSymbol field in type.GetMembers().OfType<IFieldSymbol>().Where(field => !field.IsStatic && !field.IsConst))
+                        {
+                            _routes.AddEdge(field, site, null);
+                        }
+                    }
+
+                    foreach (IFieldSymbol field in SourceTypes.SelectMany(owner => owner.GetMembers().OfType<IFieldSymbol>())
+                        .Where(field => !field.IsConst && SymbolEqualityComparer.Default.Equals(field.Type, type)))
+                    {
+                        _routes.AddEdge(field, site, null);
+                    }
+                }
+            }
+
+            private Dictionary<IMethodSymbol, List<IMethodSymbol>> Overriders()
+            {
+                if (_overriders is not null)
+                {
+                    return _overriders;
+                }
+
+                var map = new Dictionary<IMethodSymbol, List<IMethodSymbol>>(SymbolEqualityComparer.Default);
+                void Add(IMethodSymbol declared, IMethodSymbol implementation)
+                {
+                    if (!map.TryGetValue(declared.OriginalDefinition, out List<IMethodSymbol>? list))
+                    {
+                        list = new List<IMethodSymbol>();
+                        map.Add(declared.OriginalDefinition, list);
+                    }
+
+                    list.Add(implementation.OriginalDefinition);
+                }
+
+                foreach (INamedTypeSymbol type in SourceTypes)
+                {
+                    foreach (IMethodSymbol method in type.GetMembers().OfType<IMethodSymbol>())
+                    {
+                        for (IMethodSymbol? current = method.OverriddenMethod; current is not null; current = current.OverriddenMethod)
+                        {
+                            Add(current, method);
+                        }
+                    }
+
+                    foreach (INamedTypeSymbol contract in type.AllInterfaces)
+                    {
+                        foreach (IMethodSymbol member in contract.GetMembers().OfType<IMethodSymbol>())
+                        {
+                            if (type.FindImplementationForInterfaceMember(member) is IMethodSymbol implementation && IsInSource(implementation))
+                            {
+                                Add(member, implementation);
+                            }
+                        }
+                    }
+                }
+
+                _overriders = map;
+                return map;
+            }
+
+            // Every method that running the roots can run: the lambdas and local functions in them, what they call (all overrides of a virtual call).
+            private HashSet<IMethodSymbol> Reach(IEnumerable<IMethodSymbol> roots)
+            {
+                Dictionary<IMethodSymbol, List<IMethodSymbol>> overriders = Overriders();
+                var reached = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+                var pending = new Stack<IMethodSymbol>(roots.Select(root => root.OriginalDefinition));
+                while (pending.Count > 0)
+                {
+                    IMethodSymbol current = pending.Pop();
+                    if (!reached.Add(current))
+                    {
+                        continue;
+                    }
+
+                    if (_nested.TryGetValue(current, out HashSet<IMethodSymbol>? inner))
+                    {
+                        foreach (IMethodSymbol function in inner)
+                        {
+                            pending.Push(function);
+                        }
+                    }
+
+                    if (_calls.TryGetValue(current, out HashSet<IMethodSymbol>? callees))
+                    {
+                        foreach (IMethodSymbol callee in callees)
+                        {
+                            pending.Push(callee);
+                            if (overriders.TryGetValue(callee, out List<IMethodSymbol>? overrides))
+                            {
+                                foreach (IMethodSymbol overridden in overrides)
+                                {
+                                    pending.Push(overridden);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                return reached;
+            }
+
+            // Writes the walk did not see: an initializer writes its field once; in a packable project a consumer can assign a non-readonly field
+            // that is externally visible, with no write in the compilation.
+            private void AddInitializedFields()
+            {
+                foreach (IFieldSymbol field in SourceTypes.SelectMany(type => type.GetMembers().OfType<IFieldSymbol>()))
+                {
+                    if (field.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.VariableDeclaratorSyntax { Initializer: not null }))
+                    {
+                        _writtenAnywhere.Add(field.OriginalDefinition);
+                    }
+
+                    if (_isPackable && !field.IsReadOnly && !field.IsConst && IsExternallyVisibleField(field))
+                    {
+                        _writtenAnywhere.Add(field.OriginalDefinition);
+                        _routes._writtenOutsideConstructors.Add(field.OriginalDefinition);
+                    }
+                }
+            }
+
+            private static bool IsExternallyVisibleField(IFieldSymbol field) =>
+                field.DeclaredAccessibility is Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal
+                && IsExternallyVisible(field.ContainingType);
+
+            private void AddStartsAndEntries()
+            {
+                AddInitializedFields();
+                foreach ((RouteSite site, List<IMethodSymbol> functions) in _starts)
+                {
+                    ShareFields(Reach(functions), site, requireWrittenOutsideConstructors: false, _routes._sharedByCode);
+                }
+
+                foreach ((RouteSite site, List<IMethodSymbol> functions) in _callbacks)
+                {
+                    ShareFields(Reach(functions), site, requireWrittenOutsideConstructors: true, _routes._sharedByCode);
+                }
+
+                foreach ((IMethodSymbol method, RouteSite site, bool library) in EntryMethods())
+                {
+                    ShareFields(Reach(new[] { method }), site, requireWrittenOutsideConstructors: true, library ? _routes._sharedByLibrary : _routes._sharedByCode);
+                }
+            }
+
+            // A field is shared when a route reaches code that accesses it and some code writes it: a field no code writes cannot change between two reads.
+            private void ShareFields(HashSet<IMethodSymbol> reached, RouteSite site, bool requireWrittenOutsideConstructors, Dictionary<IFieldSymbol, List<RouteSite>> into)
+            {
+                foreach (IMethodSymbol function in reached)
+                {
+                    if (!_accessed.TryGetValue(function, out HashSet<IFieldSymbol>? fields))
+                    {
+                        continue;
+                    }
+
+                    foreach (IFieldSymbol field in fields)
+                    {
+                        bool written = requireWrittenOutsideConstructors ? _routes._writtenOutsideConstructors.Contains(field) : _writtenAnywhere.Contains(field);
+                        if (field.IsReadOnly || field.IsConst || !written)
+                        {
+                            continue;
+                        }
+
+                        if (!into.TryGetValue(field, out List<RouteSite>? sites))
+                        {
+                            sites = new List<RouteSite>();
+                            into.Add(field, sites);
+                        }
+
+                        sites.Add(site);
+                    }
+                }
+            }
+
+            // R1: the methods that code outside the compilation may call, perhaps on several threads at once.
+            private IEnumerable<(IMethodSymbol Method, RouteSite Site, bool Library)> EntryMethods()
+            {
+                foreach (INamedTypeSymbol type in SourceTypes)
+                {
+                    bool framework = IsFrameworkHost(type);
+                    foreach (IMethodSymbol method in type.GetMembers().OfType<IMethodSymbol>())
+                    {
+                        var site = new RouteSite(RouteKind.Entry, LocationOf(method));
+                        if (_isPackable && FactContext.IsExternallyVisible(method))
+                        {
+                            yield return (method, site, true);
+                        }
+
+                        if (OverridesOutside(method) || ImplementsOutside(type, method) || (framework && method.DeclaredAccessibility == Accessibility.Public) || IsHostAttributed(method))
+                        {
+                            yield return (method, site, false);
+                        }
+                    }
+                }
+            }
+
+            private bool OverridesOutside(IMethodSymbol method)
+            {
+                for (IMethodSymbol? current = method.OverriddenMethod; current is not null; current = current.OverriddenMethod)
+                {
+                    if (IsOutside(current))
+                    {
+                        return true;
+                    }
+                }
+
+                return method.ExplicitInterfaceImplementations.Any(IsOutside);
+            }
+
+            private bool ImplementsOutside(INamedTypeSymbol type, IMethodSymbol method)
+            {
+                foreach (INamedTypeSymbol contract in type.AllInterfaces.Where(IsOutside))
+                {
+                    foreach (IMethodSymbol member in contract.GetMembers().OfType<IMethodSymbol>())
+                    {
+                        if (SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(member), method))
+                        {
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
+            }
+
+            // A type that derives from a type outside the compilation, where that base type carries a web host attribute.
+            private bool IsFrameworkHost(INamedTypeSymbol type)
+            {
+                for (INamedTypeSymbol? current = type.BaseType; current is not null; current = current.BaseType)
+                {
+                    if (IsOutside(current) && current.GetAttributes().Any(IsHostAttribute))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            private static bool IsHostAttributed(IMethodSymbol method) =>
+                method.ContainingType.BaseType is { } baseType
+                && !SymbolEqualityComparer.Default.Equals(baseType.ContainingAssembly, method.ContainingAssembly)
+                && method.GetAttributes().Any(IsHostAttribute);
+
+            private static bool IsHostAttribute(AttributeData attribute) =>
+                attribute.AttributeClass is { } cls && (Under(NamespaceOf(cls), "Microsoft.AspNetCore") || Under(NamespaceOf(cls), "System.Web"));
+        }
+    }
+}

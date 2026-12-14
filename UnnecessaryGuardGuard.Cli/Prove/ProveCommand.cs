@@ -17,16 +17,56 @@ namespace UnnecessaryGuardGuard.Cli.Prove
     /// </summary>
     internal static class ProveCommand
     {
-        public static async Task<int> RunAsync(
+        public static Task<int> RunAsync(
             string solutionPath,
             ProveOptions options,
             TextWriter output,
             IDotnetRunner? runner = null,
             TextWriter? progress = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default) =>
+            PrintingAProblemAsync(output, () => RunCoreAsync(solutionPath, options, output, runner, progress, cancellationToken));
+
+        /// <summary>Runs <paramref name="run"/>; a file of the run that is not in its shape (a trace line that is not <c>N TAB test</c>) is printed with its file and line, and the exit code is 1.</summary>
+        internal static async Task<int> PrintingAProblemAsync(TextWriter output, Func<Task<int>> run)
+        {
+            try
+            {
+                return await run().ConfigureAwait(false);
+            }
+            catch (InvalidDataException problem)
+            {
+                await output.WriteLineAsync(problem.Message).ConfigureAwait(false);
+                return 1;
+            }
+        }
+
+        private static async Task<int> RunCoreAsync(
+            string solutionPath,
+            ProveOptions options,
+            TextWriter output,
+            IDotnetRunner? runner,
+            TextWriter? progress,
+            CancellationToken cancellationToken)
         {
             var solution = Path.GetFullPath(solutionPath);
-            var projects = await SolutionLoader.LoadAsync(solution, cancellationToken).ConfigureAwait(false);
+            var (limits, limitsLine, limitProblems) = ResolveLimits(solution, options);
+            if (limitProblems.Count > 0)
+            {
+                foreach (var problem in limitProblems)
+                {
+                    await output.WriteLineAsync(problem).ConfigureAwait(false);
+                }
+
+                return 1;
+            }
+
+            options = options with { Limits = limits };
+            var (projects, loadFailed) = await LoadProjectsAsync(solution, output, progress, cancellationToken).ConfigureAwait(false);
+            if (loadFailed)
+            {
+                return CommandLine.UsageError;
+            }
+
             var failures = new List<string>();
             var plan = Plan(projects, solution, options, failures);
             var proven = 0;
@@ -37,9 +77,9 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             }
 
             var deletion = await DeletionTest.RunAsync(projects, solution, options, runner ?? new ProcessDotnetRunner(), failures, progress, cancellationToken).ConfigureAwait(false);
-            foreach (var failure in failures)
+            foreach (var line in failures.Concat(deletion.Undefended).Concat(Lines(deletion.UnknownBranches)).Concat(Lines(deletion.CacheNotes)).Append(limitsLine))
             {
-                await output.WriteLineAsync(failure).ConfigureAwait(false);
+                await output.WriteLineAsync(line).ConfigureAwait(false);
             }
 
             if (progress is not null && !deletion.Breakdown.IsDefault)
@@ -50,11 +90,6 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 }
             }
 
-            foreach (var line in deletion.Undefended)
-            {
-                await output.WriteLineAsync(line).ConfigureAwait(false);
-            }
-
             await output.WriteLineAsync(string.Create(
                 CultureInfo.InvariantCulture,
                 $"ugg prove: {proven} guard(s) proven, {plan.AlreadyProven} already proven (cache), {failures.Count} problem(s).")).ConfigureAwait(false);
@@ -63,7 +98,28 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 await output.WriteLineAsync(deletion.Summary()).ConfigureAwait(false);
             }
 
-            return failures.Count == 0 && deletion.Undefended.Length == 0 ? 0 : 1;
+            return ExitCode(failures.Count, deletion);
+        }
+
+        private static async Task<(IReadOnlyList<LoadedProject> Projects, bool Failed)> LoadProjectsAsync(
+            string solution,
+            TextWriter output,
+            TextWriter? progress,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                return (await SolutionLoader.LoadAsync(solution, cancellationToken, progress).ConfigureAwait(false), false);
+            }
+            catch (WorkspaceLoadException problem)
+            {
+                foreach (var failure in problem.Failures)
+                {
+                    await (progress ?? output).WriteLineAsync(failure).ConfigureAwait(false);
+                }
+
+                return (Array.Empty<LoadedProject>(), true);
+            }
         }
 
         /// <summary>Whether a project name matches a glob whose only wildcard is <c>*</c>.</summary>
@@ -72,6 +128,20 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         // match timeout is a required backstop against catastrophic backtracking, not a limit on the domain.
         public static bool MatchesGlob(string name, string glob) =>
             Regex.IsMatch(name, "^" + Regex.Escape(glob).Replace("\\*", ".*", StringComparison.Ordinal) + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
+        private static System.Collections.Generic.IEnumerable<string> Lines(System.Collections.Immutable.ImmutableArray<string> lines) =>
+            lines.IsDefault ? System.Linq.Enumerable.Empty<string>() : lines;
+
+        private static (ProveLimits Limits, string Line, List<string> Problems) ResolveLimits(string solution, ProveOptions options)
+        {
+            var problems = new List<string>();
+            var (limits, line) = ProveLimits.Resolve(Path.GetFullPath(Path.Combine(solution, "..")), options.Settings, problems);
+            return (limits, line, problems);
+        }
+
+        /// <summary>0 when nothing failed and every branch is defended; 1 for a problem, an undefended branch or an unknown one (its runs timed out).</summary>
+        internal static int ExitCode(int failures, DeletionResult deletion) =>
+            failures == 0 && deletion.Undefended.Length == 0 && deletion.Unknown == 0 ? 0 : 1;
 
         private static ProofPlan Plan(IReadOnlyList<LoadedProject> projects, string solution, ProveOptions options, List<string> failures)
         {

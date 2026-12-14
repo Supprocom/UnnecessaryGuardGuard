@@ -118,13 +118,13 @@ namespace UnnecessaryGuardGuard.Tests.Facts
         public void BeyondThirtyTwoVariablesConstraintsAreDroppedAndTheStoreStaysSound()
         {
             var store = new DifferenceConstraints();
-            for (int id = 1; id <= DifferenceConstraints.MaxVariables; id++)
+            for (int id = 1; id <= UnnecessaryGuardGuard.Analysis.AnalysisLimits.Defaults.DifferenceVariables; id++)
             {
-                Assert.True(store.Add(id, id + 1, 1) || id == DifferenceConstraints.MaxVariables);
+                Assert.True(store.Add(id, id + 1, 1) || id == UnnecessaryGuardGuard.Analysis.AnalysisLimits.Defaults.DifferenceVariables);
             }
 
             Assert.True(store.HasDroppedConstraints);
-            Assert.True(store.VariableCount <= DifferenceConstraints.MaxVariables);
+            Assert.True(store.VariableCount <= UnnecessaryGuardGuard.Analysis.AnalysisLimits.Defaults.DifferenceVariables);
             Assert.False(store.IsInfeasible);
             Assert.Equal(1, store.GetBound(1, 2));
         }
@@ -133,7 +133,7 @@ namespace UnnecessaryGuardGuard.Tests.Facts
         public void DroppedConstraintCannotCreateAFalseInfeasibility()
         {
             var store = new DifferenceConstraints();
-            for (int id = 1; id <= DifferenceConstraints.MaxVariables; id++)
+            for (int id = 1; id <= UnnecessaryGuardGuard.Analysis.AnalysisLimits.Defaults.DifferenceVariables; id++)
             {
                 store.Add(id, id, 0);
             }

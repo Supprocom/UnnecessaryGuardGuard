@@ -12,13 +12,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
     /// <summary>Runs the test projects of one built copy for the deletion test (spec 10.3).</summary>
     internal sealed class DeletionRunner
     {
-        /// <summary>A run may take this many times the no-switch run of the same project.</summary>
-        internal const int TimeoutFactor = 5;
-
-        private static readonly TimeSpan MinimumLimit = TimeSpan.FromSeconds(30);
-        // The traced baseline has no earlier run to scale from, and tracing slows a test project down: it gets a generous fixed limit.
-        private static readonly TimeSpan UnknownBaselineLimit = TimeSpan.FromMinutes(90);
-
+        private readonly ProveLimits _limits;
         private readonly IDotnetRunner _dotnet;
         private readonly string _copy;
         private readonly string _solutionDirectory;
@@ -38,8 +32,10 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             string configuration,
             IReadOnlyDictionary<string, TestPlatform> platforms,
             Dictionary<string, DeletionBaseline> baselines,
-            IReadOnlyDictionary<(string Project, string ClassName, string MethodName), string> testIndex)
+            IReadOnlyDictionary<(string Project, string ClassName, string MethodName), string> testIndex,
+            ProveLimits? limits = null)
         {
+            _limits = limits ?? ProveLimits.Defaults;
             _dotnet = dotnet;
             _copy = copy;
             _solutionDirectory = solutionDirectory;
@@ -69,7 +65,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 }
 
                 _baselineRows[project.Name] = rows;
-                _hits[project.Name] = ProjectPlan.ParseTrace(File.Exists(traceFile) ? await File.ReadAllTextAsync(traceFile, cancellationToken).ConfigureAwait(false) : string.Empty);
+                _hits[project.Name] = ProjectPlan.ParseTrace(File.Exists(traceFile) ? await File.ReadAllTextAsync(traceFile, cancellationToken).ConfigureAwait(false) : string.Empty, traceFile);
                 _baselines[project.Name] = new DeletionBaseline(
                     rows.Length,
                     rows.Where(r => string.Equals(r.Outcome, "Failed", StringComparison.OrdinalIgnoreCase)).Select(r => (r.ClassName, r.MethodName)).ToImmutableHashSet(),
@@ -97,7 +93,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             var whole = false;
             foreach (var project in candidate.TestProjects.OrderBy(p => _baselines.TryGetValue(p.Name, out var b) ? b.Elapsed : TimeSpan.MaxValue))
             {
-                var plan = ProjectPlan.Choose(candidate.Delete || !_hits.TryGetValue(project.Name, out var hits) ? null : hits, candidate.Number);
+                var plan = ProjectPlan.Choose(candidate.Delete || !_hits.TryGetValue(project.Name, out var hits) ? null : hits, candidate.Number, _limits.MaxSelectedTests);
                 if (!plan.Run)
                 {
                     continue;
@@ -201,7 +197,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
         /// <summary>
         /// Runs a test project, one class of it, or the named tests with <c>dotnet test --no-build</c>. A run past its limit (the
-        /// no-switch run's duration times <see cref="TimeoutFactor"/>) is stopped and rechecked once on its own.
+        /// no-switch run's duration times the timeout factor) is stopped and rechecked once on its own.
         /// </summary>
         private async Task<ProjectRun> RunAsync(
             LoadedProject project,
@@ -212,7 +208,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             string? traceFile,
             CancellationToken cancellationToken)
         {
-            var limit = baseline is null ? UnknownBaselineLimit : TimeSpan.FromTicks(Math.Max(baseline.Elapsed.Ticks * TimeoutFactor, MinimumLimit.Ticks));
+            var limit = baseline is null ? _limits.UnknownBaselineLimit : TimeSpan.FromTicks(Math.Max(baseline.Elapsed.Ticks * _limits.TimeoutFactor, _limits.MinimumTestLimit.Ticks));
             var projectInCopy = Path.Combine(_copy, Path.GetRelativePath(_solutionDirectory, project.FilePath));
             ProjectRun run = new(null, 0, false);
             for (var attempt = 0; attempt < 2; attempt++)

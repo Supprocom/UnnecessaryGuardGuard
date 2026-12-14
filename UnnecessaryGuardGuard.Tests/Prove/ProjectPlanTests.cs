@@ -54,7 +54,7 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         [Fact]
         public void ManyHittingTestsRunTheWholeProject()
         {
-            var trace = string.Concat(Enumerable.Range(0, ProjectPlan.MaxSelectedTests + 1).Select(i => "1\tNs.A.T" + i + "\n"));
+            var trace = string.Concat(Enumerable.Range(0, ProveLimits.Defaults.MaxSelectedTests + 1).Select(i => "1\tNs.A.T" + i + "\n"));
 
             var plan = ProjectPlan.Choose(Hits(trace), 1);
 
@@ -62,9 +62,46 @@ namespace UnnecessaryGuardGuard.Tests.Prove
             Assert.True(plan.Tests.IsEmpty);
         }
 
+        [Theory]
+        [InlineData("x\tA\n", 1, "x\tA")]
+        [InlineData("1\tNs.A.One\nno tab\n", 2, "no tab")]
+        [InlineData("1\tNs.A.One\n\n1\n", 3, "1")]
+        [InlineData("1\tNs.A.One\n1 Ns.B.Two\n", 2, "1 Ns.B.Two")]
+        [InlineData("1\tNs.A.One\textra\tfield\n", 1, "1\tNs.A.One\textra\tfield")]
+        public void AMalformedTraceLineIsAnErrorNamingTheFileAndTheLine(string trace, int line, string text)
+        {
+            var problem = Assert.Throws<System.IO.InvalidDataException>(() => ProjectPlan.ParseTrace(trace, "/t/trace.txt"));
+
+            Assert.Equal("trace file /t/trace.txt line " + line + ": expected 'N<TAB>test', got '" + text + "'", problem.Message);
+        }
+
         [Fact]
-        public void MalformedTraceLinesAreIgnored() =>
-            Assert.Empty(Hits("x\tA\nno tab\n\n1\n"));
+        public async System.Threading.Tasks.Task ACorruptTraceLineIsPrintedWithItsFileAndLineAndTheRunExitsWith1Async()
+        {
+            using var output = new System.IO.StringWriter();
+
+            var code = await ProveCommand.PrintingAProblemAsync(output, () => System.Threading.Tasks.Task.FromResult(ParseAndReturn0("1\tNs.A.One\n1 Ns.B.Two\n", "/t/trace.txt"))).ConfigureAwait(true);
+
+            Assert.Equal(1, code);
+            Assert.Equal("trace file /t/trace.txt line 2: expected 'N<TAB>test', got '1 Ns.B.Two'" + System.Environment.NewLine, output.ToString());
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task ARunThatFindsNothingToPrintKeepsItsExitCodeAsync()
+        {
+            using var output = new System.IO.StringWriter();
+
+            var code = await ProveCommand.PrintingAProblemAsync(output, () => System.Threading.Tasks.Task.FromResult(ParseAndReturn0("1\tNs.A.One\n", "/t/trace.txt"))).ConfigureAwait(true);
+
+            Assert.Equal(0, code);
+            Assert.Empty(output.ToString());
+        }
+
+        private static int ParseAndReturn0(string trace, string path)
+        {
+            ProjectPlan.ParseTrace(trace, path);
+            return 0;
+        }
 
         [Fact]
         public void TheTestFilterNamesTheTestsWithoutTheClassFilter()

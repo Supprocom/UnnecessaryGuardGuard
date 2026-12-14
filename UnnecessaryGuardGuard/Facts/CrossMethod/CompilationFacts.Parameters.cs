@@ -43,23 +43,27 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         // The fact of an argument at its call; null when the call cannot run.
-        private ValueFact? ArgumentFact(Request request, CallSite site, IArgumentOperation argument)
+        private ValueFact? ArgumentFact(Request request, CallSite site, IArgumentOperation argument) =>
+            ExpressionFact(request, site.Function, site.FunctionRoot, argument.Value);
+
+        // The fact of an expression where it is evaluated, in the method that holds it; null when that code cannot run.
+        private ValueFact? ExpressionFact(Request request, IMethodSymbol? function, IOperation? functionRoot, IOperation expression)
         {
-            if (site.FunctionRoot is null || site.Function is null)
+            if (functionRoot is null || function is null)
             {
-                return argument.Value.ConstantValue.HasValue
-                    ? FactEvaluator.FromConstant(argument.Value.Type, argument.Value.ConstantValue.Value)
+                return expression.ConstantValue.HasValue
+                    ? FactEvaluator.FromConstant(expression.Type, expression.ConstantValue.Value)
                     : ValueFact.Top;
             }
 
-            var facts = MethodFactsOf(request, site.Function, site.FunctionRoot);
-            var state = facts?.FactsBefore(argument.Value);
+            var facts = MethodFactsOf(request, function, functionRoot);
+            var state = facts?.FactsBefore(expression);
             if (facts is null || state is null)
             {
                 return ValueFact.Top;
             }
 
-            return state.IsBottom ? null : facts.Evaluate(state, argument.Value);
+            return state.IsBottom ? null : facts.Evaluate(state, expression);
         }
 
         /// <summary>
@@ -90,7 +94,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 || !method.ExplicitInterfaceImplementations.IsEmpty
                 || method.ContainingType is not { } owner
                 || owner.TypeKind == TypeKind.Interface
-                || (_isPackable && FactContext.IsExternallyVisible(method))
+                || (OpenToOutside && FactContext.IsExternallyVisible(method))
                 || IsEntryPoint(method)
                 || IsAttributeConstructor(method)
                 || HasImplicitCalls(method)

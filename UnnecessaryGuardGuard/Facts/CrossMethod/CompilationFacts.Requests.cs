@@ -24,7 +24,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private const int KindMethodFacts = 2;
         private const int KindExit = 3;
 
-        private readonly Dictionary<ISymbol, (ValueFact Fact, DialCuts Cuts)> _topFacts = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<ISymbol, (ValueFact Fact, DialCuts Cuts, HashSet<(int, object)> Closure)> _topFacts = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<ISymbol, (bool IsPure, DialCuts Cuts)> _topPure = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<ISymbol, Shared<ValueFact>> _sharedFacts = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<ISymbol, Shared<bool>> _sharedPure = new(SymbolEqualityComparer.Default);
@@ -61,19 +61,21 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return FactIn(running, key);
                 }
 
-                if (_topFacts.TryGetValue(key, out (ValueFact Fact, DialCuts Cuts) known))
+                if (_topFacts.TryGetValue(key, out (ValueFact Fact, DialCuts Cuts, HashSet<(int, object)> Closure) known))
                 {
                     return known.Fact;
                 }
 
                 DialCuts cuts = DialCuts.None;
+                HashSet<(int, object)> closure = new();
                 ValueFact result = RunRequest(request =>
                 {
                     ValueFact computed = FactIn(request, key);
                     cuts = request.Cuts;
+                    closure = request.Facts.TryGetValue(key, out Entry<ValueFact>? entry) ? entry.Closure : closure;
                     return computed;
                 });
-                _topFacts[key] = (result, cuts);
+                _topFacts[key] = (result, cuts, closure);
                 return result;
             }
         }
@@ -94,7 +96,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return running.Facts.TryGetValue(key, out Entry<ValueFact>? entry) ? entry.Cuts : running.Cuts;
                 }
 
-                return _topFacts.TryGetValue(key, out (ValueFact Fact, DialCuts Cuts) known) ? known.Cuts : DialCuts.None;
+                return _topFacts.TryGetValue(key, out (ValueFact Fact, DialCuts Cuts, HashSet<(int, object)> Closure) known) ? known.Cuts : DialCuts.None;
             }
         }
 
@@ -143,8 +145,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private T RunRequest<T>(Func<Request, T> body)
         {
-            var request = new Request(_stepBudget);
+            var request = new Request(_limits.CrossMethodSteps, _limits.CrossMethodDepth);
             _request = request;
+            using var scope = AnalysisLimits.Enter(_limits);
             try
             {
                 return body(request);
@@ -179,7 +182,36 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         // A cut-off answer is the symbol's contract (or Top); a computed one is met with the contract (spec section 18).
         private ValueFact FactIn(Request request, ISymbol key) =>
-            Evaluate(request, KindFact, key, request.Facts, _sharedFacts, () => WithContract(Compute(request, key), key), ContractFactOf(key), cyclicIsCut: true);
+            Evaluate(request, KindFact, key, request.Facts, _sharedFacts, () => Gated(request, key), ContractFactOf(key), cyclicIsCut: true);
+
+        // The single gate for caller and write facts: what the callers and writers in the code say, the contract when no route can bypass it,
+        // and what each route that reaches the member gives it. A route whose target cannot be resolved gives it any value (unless the proof
+        // takes such a route to miss).
+        private ValueFact Gated(Request request, ISymbol key)
+        {
+            ValueFact fact = WithContract(Compute(request, key), key);
+            if (key is not (IParameterSymbol or IFieldSymbol or IPropertySymbol) || TypeOf(key) is not { } type)
+            {
+                return fact;
+            }
+
+            BreakRoutes routes = Routes;
+            if (_mode != RouteMode.AssumeUnresolvedMiss && routes.UnresolvedSitesOf(key).Count > 0)
+            {
+                return FactTypes.TopOf(type);
+            }
+
+            foreach (RouteEdge edge in routes.EdgesOf(key))
+            {
+                ValueFact? routed = edge.Value is { } value ? ExpressionFact(request, value.Function, value.Root, value.Expression) : FactTypes.TopOf(type);
+                if (routed is not null)
+                {
+                    fact = fact.Join(routed);
+                }
+            }
+
+            return fact;
+        }
 
         private ValueFact WithContract(ValueFact computed, ISymbol key)
         {
@@ -204,7 +236,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 root.Syntax,
                 request.Methods,
                 _sharedMethodFacts,
-                () => Charged(request, MethodFacts.Create(method, root, _isPackable, this, _refinementDepth)),
+                () => Charged(request, MethodFacts.Create(method, root, _isPackable, this)),
                 null,
                 cyclicIsCut: false);
 
@@ -325,8 +357,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private sealed class Request
         {
             private readonly int _budget;
+            private readonly int _maxDepth;
 
-            public Request(int budget) => _budget = budget;
+            public Request(int budget, int maxDepth)
+            {
+                _budget = budget;
+                _maxDepth = maxDepth;
+            }
 
             public long Steps { get; set; }
 
@@ -374,7 +411,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             public bool TryBegin((int, object) id, bool cyclicIsCut, out Frame frame)
             {
                 frame = default;
-                if (Depth >= MaxDepth)
+                if (Depth >= _maxDepth)
                 {
                     Cutoffs++;
                     return false;
@@ -440,7 +477,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             /// <summary>True when a shared result is what computing it here would give.</summary>
             public bool CanReuse<T>(Shared<T> cached) =>
-                Depth + cached.Height <= MaxDepth
+                Depth + cached.Height <= _maxDepth
                 && Steps + cached.Peak < _budget
                 && !Active.Overlaps(cached.Closure)
                 && !Tainted.Overlaps(cached.Closure);

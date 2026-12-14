@@ -8,7 +8,7 @@ namespace UnnecessaryGuardGuard.Tests.Prove
     public sealed class SwitchRewriterTests
     {
         private static string Method(string signature, string statement) =>
-            signature + "\n{\n" + Override("T.A", "    ") + "    " + statement + "\n}\n";
+            signature + "\n{\n" + Override("T.A", "    ", statement) + "    " + statement + "\n}\n";
 
         private static string Rewritten(string members, SwitchMode mode)
         {
@@ -42,7 +42,7 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         public void SkipAndReplaceIfsAreSwitchedTheSameWay()
         {
             var skip = Rewritten(
-                "public void M(int[] a, string? s)\n{\n    foreach (var x in a)\n    {\n" + Override("T.A", "        ") + "        if (s == null) continue;\n        Use();\n    }\n}\n",
+                "public void M(int[] a, string? s)\n{\n    foreach (var x in a)\n    {\n" + Override("T.A", "        ", "continue") + "        if (s == null) continue;\n        Use();\n    }\n}\n",
                 SwitchMode.Switch);
             var replace = Rewritten(Method("public void M(string s)", "if (s.Length == 0) s = \"x\";"), SwitchMode.Switch);
 
@@ -54,7 +54,7 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         public void CoalesceThrowGetsADefaultWhenItsSwitchIsOff()
         {
             var text = Rewritten(
-                "public string M(string? s)\n{\n" + Override("T.A", "    ") + "    return s ?? throw new ArgumentNullException(nameof(s));\n}\n",
+                "public string M(string? s)\n{\n" + Override("T.A", "    ", "throw") + "    return s ?? throw new ArgumentNullException(nameof(s));\n}\n",
                 SwitchMode.Switch);
 
             Assert.Contains("s??(global::UggSwitch.Off(1)?default:thrownewArgumentNullException(nameof(s)))", text, System.StringComparison.Ordinal);
@@ -64,10 +64,10 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         public void ConditionalWithAThrowingArmIsSwitchedOnTheThrowingSide()
         {
             var whenFalse = Rewritten(
-                "public int M(int? n)\n{\n" + Override("T.A", "    ") + "    return n.HasValue ? n.Value : throw new InvalidOperationException();\n}\n",
+                "public int M(int? n)\n{\n" + Override("T.A", "    ", "throw") + "    return n.HasValue ? n.Value : throw new InvalidOperationException();\n}\n",
                 SwitchMode.Switch);
             var whenTrue = Rewritten(
-                "public int M(int? n)\n{\n" + Override("T.A", "    ") + "    return n == null ? throw new InvalidOperationException() : n.Value;\n}\n",
+                "public int M(int? n)\n{\n" + Override("T.A", "    ", "throw") + "    return n == null ? throw new InvalidOperationException() : n.Value;\n}\n",
                 SwitchMode.Switch);
 
             Assert.Contains("((n.HasValue)||global::UggSwitch.Off(1))?n.Value:throw", whenFalse, System.StringComparison.Ordinal);
@@ -86,7 +86,7 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         public void HelperInsideAnIfKeepsAnElseWhereItWas()
         {
             var members = "public void M(string? s, bool flag)\n{\n    if (flag)\n"
-                + Override("T.A", "        ") + "        ArgumentNullException.ThrowIfNull(s);\n    else\n        Use();\n}\n";
+                + Override("T.A", "        ", "ThrowIf") + "        ArgumentNullException.ThrowIfNull(s);\n    else\n        Use();\n}\n";
 
             var text = Rewritten(members, SwitchMode.Switch);
 
@@ -117,7 +117,7 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         public void CatchWithAFilterKeepsItAndAddsTheSwitch()
         {
             var text = Rewritten(
-                "public void M(bool flag)\n{\n" + Override("T.A", "    ") + "    try { Use(); } catch (InvalidOperationException) when (flag) { }\n}\n",
+                "public void M(bool flag)\n{\n" + Override("T.A", "    ", "try") + "    try { Use(); } catch (InvalidOperationException) when (flag) { }\n}\n",
                 SwitchMode.Switch);
 
             Assert.Contains("catch(InvalidOperationException)when((flag)&&!global::UggSwitch.Off(1)){}", text, System.StringComparison.Ordinal);
@@ -142,7 +142,7 @@ namespace UnnecessaryGuardGuard.Tests.Prove
             var clamp = Rewritten(Method("public int M(int i)", "return Math.Clamp(i, 0, 5);"), SwitchMode.Delete);
             var swallow = Rewritten(Method("public void M()", "try { Use(); } catch (InvalidOperationException) { }"), SwitchMode.Delete);
             var coalesce = Rewritten(
-                "public string M(string? s)\n{\n" + Override("T.A", "    ") + "    return s ?? throw new ArgumentNullException(nameof(s));\n}\n",
+                "public string M(string? s)\n{\n" + Override("T.A", "    ", "throw") + "    return s ?? throw new ArgumentNullException(nameof(s));\n}\n",
                 SwitchMode.Delete);
 
             Assert.DoesNotContain("ThrowIfNull(s)", helper, System.StringComparison.Ordinal);

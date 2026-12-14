@@ -1,3 +1,6 @@
+using UnnecessaryGuardGuard.Cli.Prove;
+using System.Linq;
+using System.Collections.Generic;
 using System;
 using System.IO;
 using System.Threading;
@@ -17,14 +20,14 @@ namespace UnnecessaryGuardGuard.Cli
         /// <summary>Exit code: the arguments are wrong.</summary>
         public const int UsageError = 2;
 
-        public const string Usage = "usage: ugg report <solution|project> [--inject] | ugg report <solution|project> --sites [--diff <earlier listing>] | ugg prove <solution> [--delete <project glob>]";
+        public const string Usage = "usage: ugg report <solution|project> [--inject] | ugg report <solution|project> --sites [--diff <earlier listing>] | ugg prove <solution> [--delete <project glob>] [--max-selected-tests N] [--timeout-factor N] [--minimum-test-limit SECONDS] [--unknown-baseline-limit MINUTES]";
 
         /// <summary>Reads the arguments. Null when they are not exactly a known command and one path.</summary>
         public static ParsedCommand? Parse(string[] args)
         {
-            if (args.Length == 4 && string.Equals(args[0], "prove", StringComparison.Ordinal) && string.Equals(args[2], "--delete", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(args[1]) && !string.IsNullOrWhiteSpace(args[3]))
+            if (args.Length >= 2 && string.Equals(args[0], "prove", StringComparison.Ordinal))
             {
-                return new ParsedCommand(CommandKind.Prove, args[1], args[3]);
+                return ParseProve(args);
             }
 
             if (args.Length >= 3 && string.Equals(args[0], "report", StringComparison.Ordinal) && string.Equals(args[2], "--sites", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(args[1]))
@@ -49,12 +52,43 @@ namespace UnnecessaryGuardGuard.Cli
                 return null;
             }
 
-            return args[0] switch
+            return string.Equals(args[0], "report", StringComparison.Ordinal) ? new ParsedCommand(CommandKind.Report, args[1]) : null;
+        }
+
+        // ugg prove <path> [--delete <project glob>] [--max-selected-tests N] [--timeout-factor N] [--minimum-test-limit SECONDS] [--unknown-baseline-limit MINUTES]
+        private static ParsedCommand? ParseProve(string[] args)
+        {
+            if (string.IsNullOrWhiteSpace(args[1]) || args.Length % 2 != 0)
             {
-                "report" => new ParsedCommand(CommandKind.Report, args[1]),
-                "prove" => new ParsedCommand(CommandKind.Prove, args[1]),
-                _ => null,
-            };
+                return null;
+            }
+
+            string? glob = null;
+            var settings = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (var index = 2; index < args.Length; index += 2)
+            {
+                var option = args[index];
+                var value = args[index + 1];
+                if (string.IsNullOrWhiteSpace(value))
+                {
+                    return null;
+                }
+
+                if (string.Equals(option, "--delete", StringComparison.Ordinal))
+                {
+                    glob = value;
+                }
+                else if (ProveLimits.Keys.FirstOrDefault(key => string.Equals(key.Option, option, StringComparison.Ordinal)) is { } key)
+                {
+                    settings[key.Key] = value;
+                }
+                else
+                {
+                    return null;
+                }
+            }
+
+            return new ParsedCommand(CommandKind.Prove, args[1], glob, ProveSettings: settings);
         }
 
         /// <summary>Runs the command named by the arguments and returns the exit code.</summary>
@@ -74,7 +108,7 @@ namespace UnnecessaryGuardGuard.Cli
                 case CommandKind.Report:
                     return await services.ReportAsync(command.Path, command.Inject, output, error, cancellationToken).ConfigureAwait(false);
                 default:
-                    return await services.ProveAsync(command.Path, command.DeleteGlob, output, error, cancellationToken).ConfigureAwait(false);
+                    return await services.ProveAsync(command.Path, command.DeleteGlob, command.ProveSettings, output, error, cancellationToken).ConfigureAwait(false);
             }
         }
     }

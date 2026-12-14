@@ -118,7 +118,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 return;
             }
 
-            var runner = new DeletionRunner(dotnet, copy, solutionDirectory, options.Configuration, state.Platforms, state.Baselines, state.TestIndex);
+            var runner = new DeletionRunner(dotnet, copy, solutionDirectory, options.Configuration, state.Platforms, state.Baselines, state.TestIndex, options.Limits);
             await runner.MeasureBaselinesAsync(switched.SelectMany(c => c.TestProjects).Distinct(), failures, cancellationToken).ConfigureAwait(false);
             foreach (var candidate in switched.Where(c => !unsupported.Contains(c.Number)))
             {
@@ -181,7 +181,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 {
                     if (unsupported.Count == 0 && await ProveCommand.BuildAsync(dotnet, copy, solution, solutionDirectory, options, failures, cancellationToken).ConfigureAwait(false))
                     {
-                        var runner = new DeletionRunner(dotnet, copy, solutionDirectory, options.Configuration, state.Platforms, state.Baselines, state.TestIndex);
+                        var runner = new DeletionRunner(dotnet, copy, solutionDirectory, options.Configuration, state.Platforms, state.Baselines, state.TestIndex, options.Limits);
                         await EvaluateAsync(runner, candidate, state, cancellationToken).ConfigureAwait(false);
                     }
                 }
@@ -199,7 +199,8 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         {
             var outcomes = state.Outcomes;
             var undefended = candidates.Where(c => outcomes.TryGetValue(c, out var o) && !o.Defended && !o.Unknown).ToList();
-            var unknown = outcomes.Values.Count(o => o.Unknown);
+            var unknownBranches = candidates.Where(c => outcomes.TryGetValue(c, out var o) && o.Unknown).ToList();
+            var unknown = unknownBranches.Count;
             var lines = ImmutableArray.CreateBuilder<string>();
             lines.AddRange(undefended
                 .GroupBy(c => (c.Site.Project.Name, c.Site.KindName))
@@ -221,7 +222,13 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 undefended.Select(c => c.Site.Undefended()).ToImmutableArray(),
                 fallbacks,
                 lines.ToImmutable(),
-                unknown);
+                unknown,
+                unknownBranches.Select(c => c.Site.Unknown()).ToImmutableArray(),
+                state.Caches.Values
+                    .Where(cache => cache.Malformed.Count > 0)
+                    .OrderBy(cache => cache.SourcePath, StringComparer.Ordinal)
+                    .Select(cache => string.Create(CultureInfo.InvariantCulture, $"deletion cache {cache.SourcePath}: {cache.Malformed.Count} malformed line(s), first at line {cache.Malformed[0]}; those sites are tested again"))
+                    .ToImmutableArray());
         }
 
         /// <summary>The traced branches, numbered from 1. The one place that picks them is <see cref="TracedSites"/>.</summary>

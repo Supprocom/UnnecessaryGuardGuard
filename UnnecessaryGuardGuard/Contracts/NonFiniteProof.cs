@@ -48,7 +48,7 @@ namespace UnnecessaryGuardGuard.Contracts
             }
 
             var seeds = new AssumedParameter(state.Facts, method, parameter);
-            var facts = MethodFacts.Create(method, root, state.Build.IsPackable, seeds, state.RefinementDepth);
+            var facts = MethodFacts.Create(method, root, state.Build.IsPackable, seeds);
             if (facts is null)
             {
                 return "no flow graph";
@@ -124,6 +124,8 @@ namespace UnnecessaryGuardGuard.Contracts
             public DialCuts CutsOfPure(IMethodSymbol method) => _inner.CutsOfPure(method);
 
             public ValueFact ElementFactOf(ISymbol symbol) => _inner.ElementFactOf(symbol);
+
+            public bool IsShared(IFieldSymbol field) => _inner.IsShared(field);
 
             public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
 

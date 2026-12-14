@@ -133,14 +133,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         /// <summary>
-        /// A fact that comes from outside the method body (a caller's argument, a write to a field or property) without
-        /// its nullness: reflection, deserializers, creation that skips constructors and other threads can all put null
-        /// there, so these facts are not run-time proof. A non-nullable value type keeps its fact.
-        /// </summary>
-        public static ValueFact WithoutOutsideNullness(ITypeSymbol? type, ValueFact fact) =>
-            type is { IsValueType: true } && !IsNullableValue(type) ? fact : fact.WithNullness(NullState.Either);
-
-        /// <summary>
         /// The result of integer arithmetic done on mathematical integers: unchanged when it fits in the type; when it
         /// does not, the full range of the type, since C# arithmetic wraps, or the part inside the range in a checked
         /// context, where an overflow throws.

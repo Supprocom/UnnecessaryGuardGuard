@@ -77,7 +77,8 @@ namespace UnnecessaryGuardGuard.Analysis
             !string.Equals(id, DiagnosticIds.Summary, StringComparison.Ordinal)
             && !string.Equals(id, DiagnosticIds.OverrideMissingLine, StringComparison.Ordinal)
             && !string.Equals(id, DiagnosticIds.StaleOverride, StringComparison.Ordinal)
-            && !string.Equals(id, DiagnosticIds.ToolInputsMissing, StringComparison.Ordinal);
+            && !string.Equals(id, DiagnosticIds.ToolInputsMissing, StringComparison.Ordinal)
+            && !string.Equals(id, DiagnosticIds.LimitSettingRejected, StringComparison.Ordinal);
 
         private Diagnostic WithChosenSeverity(Diagnostic diagnostic) => _policy is null ? diagnostic : _policy.Apply(diagnostic);
     }

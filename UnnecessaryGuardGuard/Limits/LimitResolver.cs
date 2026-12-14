@@ -74,7 +74,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private ImmutableArray<IPropertySymbol> Resolve(Provenance value, int depth, bool requireEvery)
         {
-            if (depth > CompilationFacts.MaxDepth)
+            if (depth > _state.Facts.MaxDepth)
             {
                 return ImmutableArray<IPropertySymbol>.Empty;
             }
@@ -181,8 +181,8 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void CollectLiterals(IParameterSymbol parameter, int depth, List<CallerLiteral> found)
         {
-            _cut |= depth > CompilationFacts.MaxDepth;
-            if (depth > CompilationFacts.MaxDepth
+            _cut |= depth > _state.Facts.MaxDepth;
+            if (depth > _state.Facts.MaxDepth
                 || parameter.ContainingSymbol is not IMethodSymbol method
                 || _state.Facts.AnalyzedCallersOf(method) is not { } sites
                 || !_active.Add(parameter))
