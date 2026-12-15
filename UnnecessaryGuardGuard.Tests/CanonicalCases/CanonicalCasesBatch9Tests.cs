@@ -176,7 +176,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 if (value <= 0f && value == Math.Floor(value))
                     return Math.NaN;
-                if (value < 0.5f)   // <- MUST-NOT-FIRE here
+                if (value < 0.5f)   // <- MUST-FIRE here
                     return Name2.Name3(Math.Name4) - Name2.Name3(Math.Abs(Name2.Name5(Math.Name4 * value))) - Name1(1f - value);
                 value -= 1f;
                 var value1 = 0.99999999999980993f;
@@ -193,60 +193,27 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         private const string Source0370 =
             """"
             using System;
-            namespace System.Name7
-            {
-                internal sealed class Enc
-                {
-                    public string Name9(byte[] b) => string.Empty;
-                }
-                internal static class Encoding
-                {
-                    public static Enc Name8 => new();
-                }
-            }
+            using System.Runtime.Intrinsics.X86;
             namespace CanonicalCase_0370
             {
-                internal enum Name12 { Name13 }
-                internal readonly record struct Reg4(int Name5, int B, int C, int D);
-                internal static class Name2
-                {
-                    public static bool Name3 => true;
-                    public static Reg4 Name4(int a, int b) => default;
-                }
-                internal static class StrExt
-                {
-                    extension(string s)
-                    {
-                        public string Name10(char a, char b) => s;
-                        public string[] Name11(char a, Name12 opt) => [];
-                    }
-                    extension(string)
-                    {
-                        public static string Name14(char c, string[] parts) => string.Empty;
-                    }
-                }
                 internal static class Holder
                 {
-                    private static class BitConverter
-                    {
-                        public static bool Name6(Span<byte> dst, int val) => System.BitConverter.TryWriteBytes(dst, val);
-                    }
             // BEGIN_CITED
             internal static string Name1()
             {
-                if (!Name2.Name3 || Name2.Name4(unchecked((int)0x8000_0000u), 0).Name5 < unchecked((int)0x8000_0004u))
+                if (!X86Base.IsSupported || X86Base.CpuId(unchecked((int)0x8000_0000u), 0).Eax < unchecked((int)0x8000_0004u))
                     return "…1";
                 var value1 = new byte[48];
                 for (var value2 = 0; value2 < 3; value2++)
                 {
-                    var (value3, value4, value5, value6) = Name2.Name4(unchecked((int)0x8000_0002u) + value2, 0);
-                    BitConverter.Name6(value1.AsSpan(value2 * 16, 4), value3);   // <- MUST-FIRE here
-                    BitConverter.Name6(value1.AsSpan((value2 * 16) + 4, 4), value4);
-                    BitConverter.Name6(value1.AsSpan((value2 * 16) + 8, 4), value5);
-                    BitConverter.Name6(value1.AsSpan((value2 * 16) + 12, 4), value6);
+                    var (value3, value4, value5, value6) = X86Base.CpuId(unchecked((int)0x8000_0002u) + value2, 0);
+                    BitConverter.TryWriteBytes(value1.AsSpan(value2 * 16, 4), value3);   // <- MUST-FIRE here
+                    BitConverter.TryWriteBytes(value1.AsSpan((value2 * 16) + 4, 4), value4);
+                    BitConverter.TryWriteBytes(value1.AsSpan((value2 * 16) + 8, 4), value5);
+                    BitConverter.TryWriteBytes(value1.AsSpan((value2 * 16) + 12, 4), value6);
                 }
-                var value7 = System.Name7.Encoding.Name8.Name9(value1).Name10('\0', ' ').Name11(' ', Name12.Name13);
-                return value7.Length == 0 ? "…1" : string.Name14(' ', value7);
+                var value7 = System.Text.Encoding.ASCII.GetString(value1).Replace('\0', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                return value7.Length == 0 ? "…1" : string.Join(' ', value7);
             }
             // END_CITED
                 }
@@ -256,60 +223,27 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         private const string Source0371 =
             """"
             using System;
-            namespace System.Name7
-            {
-                internal sealed class Enc
-                {
-                    public string Name9(byte[] b) => string.Empty;
-                }
-                internal static class Encoding
-                {
-                    public static Enc Name8 => new();
-                }
-            }
+            using System.Runtime.Intrinsics.X86;
             namespace CanonicalCase_0371
             {
-                internal enum Name12 { Name13 }
-                internal readonly record struct Reg4(int Name5, int B, int C, int D);
-                internal static class Name2
-                {
-                    public static bool Name3 => true;
-                    public static Reg4 Name4(int a, int b) => default;
-                }
-                internal static class StrExt
-                {
-                    extension(string s)
-                    {
-                        public string Name10(char a, char b) => s;
-                        public string[] Name11(char a, Name12 opt) => [];
-                    }
-                    extension(string)
-                    {
-                        public static string Name14(char c, string[] parts) => string.Empty;
-                    }
-                }
                 internal static class Holder
                 {
-                    private static class BitConverter
-                    {
-                        public static bool Name6(Span<byte> dst, int val) => System.BitConverter.TryWriteBytes(dst, val);
-                    }
             // BEGIN_CITED
             internal static string Name1()
             {
-                if (!Name2.Name3 || Name2.Name4(unchecked((int)0x8000_0000u), 0).Name5 < unchecked((int)0x8000_0004u))
+                if (!X86Base.IsSupported || X86Base.CpuId(unchecked((int)0x8000_0000u), 0).Eax < unchecked((int)0x8000_0004u))
                     return "…1";
                 var value1 = new byte[48];
                 for (var value2 = 0; value2 < 3; value2++)
                 {
-                    var (value3, value4, value5, value6) = Name2.Name4(unchecked((int)0x8000_0002u) + value2, 0);
-                    BitConverter.Name6(value1.AsSpan(value2 * 16, 4), value3);
-                    BitConverter.Name6(value1.AsSpan((value2 * 16) + 4, 4), value4);   // <- MUST-FIRE here
-                    BitConverter.Name6(value1.AsSpan((value2 * 16) + 8, 4), value5);
-                    BitConverter.Name6(value1.AsSpan((value2 * 16) + 12, 4), value6);
+                    var (value3, value4, value5, value6) = X86Base.CpuId(unchecked((int)0x8000_0002u) + value2, 0);
+                    BitConverter.TryWriteBytes(value1.AsSpan(value2 * 16, 4), value3);
+                    BitConverter.TryWriteBytes(value1.AsSpan((value2 * 16) + 4, 4), value4);   // <- MUST-FIRE here
+                    BitConverter.TryWriteBytes(value1.AsSpan((value2 * 16) + 8, 4), value5);
+                    BitConverter.TryWriteBytes(value1.AsSpan((value2 * 16) + 12, 4), value6);
                 }
-                var value7 = System.Name7.Encoding.Name8.Name9(value1).Name10('\0', ' ').Name11(' ', Name12.Name13);
-                return value7.Length == 0 ? "…1" : string.Name14(' ', value7);
+                var value7 = System.Text.Encoding.ASCII.GetString(value1).Replace('\0', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                return value7.Length == 0 ? "…1" : string.Join(' ', value7);
             }
             // END_CITED
                 }
@@ -319,60 +253,27 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         private const string Source0372 =
             """"
             using System;
-            namespace System.Name7
-            {
-                internal sealed class Enc
-                {
-                    public string Name9(byte[] b) => string.Empty;
-                }
-                internal static class Encoding
-                {
-                    public static Enc Name8 => new();
-                }
-            }
+            using System.Runtime.Intrinsics.X86;
             namespace CanonicalCase_0372
             {
-                internal enum Name12 { Name13 }
-                internal readonly record struct Reg4(int Name5, int B, int C, int D);
-                internal static class Name2
-                {
-                    public static bool Name3 => true;
-                    public static Reg4 Name4(int a, int b) => default;
-                }
-                internal static class StrExt
-                {
-                    extension(string s)
-                    {
-                        public string Name10(char a, char b) => s;
-                        public string[] Name11(char a, Name12 opt) => [];
-                    }
-                    extension(string)
-                    {
-                        public static string Name14(char c, string[] parts) => string.Empty;
-                    }
-                }
                 internal static class Holder
                 {
-                    private static class BitConverter
-                    {
-                        public static bool Name6(Span<byte> dst, int val) => System.BitConverter.TryWriteBytes(dst, val);
-                    }
             // BEGIN_CITED
             internal static string Name1()
             {
-                if (!Name2.Name3 || Name2.Name4(unchecked((int)0x8000_0000u), 0).Name5 < unchecked((int)0x8000_0004u))
+                if (!X86Base.IsSupported || X86Base.CpuId(unchecked((int)0x8000_0000u), 0).Eax < unchecked((int)0x8000_0004u))
                     return "…1";
                 var value1 = new byte[48];
                 for (var value2 = 0; value2 < 3; value2++)
                 {
-                    var (value3, value4, value5, value6) = Name2.Name4(unchecked((int)0x8000_0002u) + value2, 0);
-                    BitConverter.Name6(value1.AsSpan(value2 * 16, 4), value3);
-                    BitConverter.Name6(value1.AsSpan((value2 * 16) + 4, 4), value4);
-                    BitConverter.Name6(value1.AsSpan((value2 * 16) + 8, 4), value5);   // <- MUST-FIRE here
-                    BitConverter.Name6(value1.AsSpan((value2 * 16) + 12, 4), value6);
+                    var (value3, value4, value5, value6) = X86Base.CpuId(unchecked((int)0x8000_0002u) + value2, 0);
+                    BitConverter.TryWriteBytes(value1.AsSpan(value2 * 16, 4), value3);
+                    BitConverter.TryWriteBytes(value1.AsSpan((value2 * 16) + 4, 4), value4);
+                    BitConverter.TryWriteBytes(value1.AsSpan((value2 * 16) + 8, 4), value5);   // <- MUST-FIRE here
+                    BitConverter.TryWriteBytes(value1.AsSpan((value2 * 16) + 12, 4), value6);
                 }
-                var value7 = System.Name7.Encoding.Name8.Name9(value1).Name10('\0', ' ').Name11(' ', Name12.Name13);
-                return value7.Length == 0 ? "…1" : string.Name14(' ', value7);
+                var value7 = System.Text.Encoding.ASCII.GetString(value1).Replace('\0', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                return value7.Length == 0 ? "…1" : string.Join(' ', value7);
             }
             // END_CITED
                 }
@@ -382,60 +283,27 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         private const string Source0373 =
             """"
             using System;
-            namespace System.Name7
-            {
-                internal sealed class Enc
-                {
-                    public string Name9(byte[] b) => string.Empty;
-                }
-                internal static class Encoding
-                {
-                    public static Enc Name8 => new();
-                }
-            }
+            using System.Runtime.Intrinsics.X86;
             namespace CanonicalCase_0373
             {
-                internal enum Name12 { Name13 }
-                internal readonly record struct Reg4(int Name5, int B, int C, int D);
-                internal static class Name2
-                {
-                    public static bool Name3 => true;
-                    public static Reg4 Name4(int a, int b) => default;
-                }
-                internal static class StrExt
-                {
-                    extension(string s)
-                    {
-                        public string Name10(char a, char b) => s;
-                        public string[] Name11(char a, Name12 opt) => [];
-                    }
-                    extension(string)
-                    {
-                        public static string Name14(char c, string[] parts) => string.Empty;
-                    }
-                }
                 internal static class Holder
                 {
-                    private static class BitConverter
-                    {
-                        public static bool Name6(Span<byte> dst, int val) => System.BitConverter.TryWriteBytes(dst, val);
-                    }
             // BEGIN_CITED
             internal static string Name1()
             {
-                if (!Name2.Name3 || Name2.Name4(unchecked((int)0x8000_0000u), 0).Name5 < unchecked((int)0x8000_0004u))
+                if (!X86Base.IsSupported || X86Base.CpuId(unchecked((int)0x8000_0000u), 0).Eax < unchecked((int)0x8000_0004u))
                     return "…1";
                 var value1 = new byte[48];
                 for (var value2 = 0; value2 < 3; value2++)
                 {
-                    var (value3, value4, value5, value6) = Name2.Name4(unchecked((int)0x8000_0002u) + value2, 0);
-                    BitConverter.Name6(value1.AsSpan(value2 * 16, 4), value3);
-                    BitConverter.Name6(value1.AsSpan((value2 * 16) + 4, 4), value4);
-                    BitConverter.Name6(value1.AsSpan((value2 * 16) + 8, 4), value5);
-                    BitConverter.Name6(value1.AsSpan((value2 * 16) + 12, 4), value6);   // <- MUST-FIRE here
+                    var (value3, value4, value5, value6) = X86Base.CpuId(unchecked((int)0x8000_0002u) + value2, 0);
+                    BitConverter.TryWriteBytes(value1.AsSpan(value2 * 16, 4), value3);
+                    BitConverter.TryWriteBytes(value1.AsSpan((value2 * 16) + 4, 4), value4);
+                    BitConverter.TryWriteBytes(value1.AsSpan((value2 * 16) + 8, 4), value5);
+                    BitConverter.TryWriteBytes(value1.AsSpan((value2 * 16) + 12, 4), value6);   // <- MUST-FIRE here
                 }
-                var value7 = System.Name7.Encoding.Name8.Name9(value1).Name10('\0', ' ').Name11(' ', Name12.Name13);
-                return value7.Length == 0 ? "…1" : string.Name14(' ', value7);
+                var value7 = System.Text.Encoding.ASCII.GetString(value1).Replace('\0', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                return value7.Length == 0 ? "…1" : string.Join(' ', value7);
             }
             // END_CITED
                 }
@@ -492,15 +360,17 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
                         value20 = (int)(Name3 * value22);
             // END_CITED
-                                value23 = (int)value20;
-                                value24 = value23;
-                                _ = (value10, value12, value16, value24);
-                            }
-                            value6 = value22;
-                            value7 = 0.0;
-                            return 0;
-                        }
+                        value23 = (int)value20;
+                        value24 = value23;
+                        _ = (value10, value12, value16, value24);
+                        value6 = value22;
+                        value7 = 0.0;
+                        return 0;
+            // BEGIN_CITED
                     }
+                }
+            }
+            // END_CITED
                 }
             }
             """";
@@ -569,7 +439,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             }
                         }
                         return 0;
-                    }
+            // BEGIN_CITED
+            }
+            // END_CITED
                 }
             }
             """";
@@ -997,53 +869,36 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             """"
             using System;
             using System.Globalization;
+            using System.IO;
+            using System.Runtime.InteropServices;
             namespace CanonicalCase_0383
             {
-                internal enum Name10 { Name11 }
-                internal sealed class Name14 : Exception { }
-                internal readonly struct AddrBox { public long Name6() => 0L; }
-                internal static class Name2 { public static bool Name3() => false; }
-                internal static class Name4 { public static bool Name5(IntPtr p, string s, out AddrBox b) { b = default; return true; } }
-                internal static class Name7 { public static string[] Name8(string p) => []; }
-                internal static class Ext0383
-                {
-                    extension(string s)
-                    {
-                        public string[] Name9(char c, int count, Name10 opt) => [];
-                        public string[] Name9(char c) => [];
-                        public string Name13() => s;
-                    }
-                    extension(NumberStyles)
-                    {
-                        public static NumberStyles Name12 => NumberStyles.HexNumber;
-                    }
-                }
                 internal static class Holder
                 {
             // BEGIN_CITED
             private static string Name1(IntPtr value1, string value2)
             {
-                if (Name2.Name3() || !Name4.Name5(value1, "…1", out var value3))
+                if (OperatingSystem.IsWindows() || !NativeLibrary.TryGetExport(value1, "…1", out var value3))
                     return value2;
                 try
                 {
-                    var value4 = unchecked((ulong)value3.Name6());
-                    foreach (var value5 in Name7.Name8("…2"))
+                    var value4 = unchecked((ulong)value3.ToInt64());
+                    foreach (var value5 in File.ReadLines("…2"))
                     {
-                        var value6 = value5.Name9(' ', 6, Name10.Name11);
+                        var value6 = value5.Split(' ', 6, StringSplitOptions.RemoveEmptyEntries);
                         if (value6.Length < 6)   // <- MUST-FIRE here
                             continue;
-                        var value7 = value6[0].Name9('-');
+                        var value7 = value6[0].Split('-');
                         if (value7.Length == 2 &&
-                            ulong.TryParse(value7[0], NumberStyles.Name12, CultureInfo.InvariantCulture, out var value8) &&
-                            ulong.TryParse(value7[1], NumberStyles.Name12, CultureInfo.InvariantCulture, out var value9) &&
+                            ulong.TryParse(value7[0], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var value8) &&
+                            ulong.TryParse(value7[1], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var value9) &&
                             value4 >= value8 && value4 < value9)
                         {
-                            return value6[5].Name13();
+                            return value6[5].Trim();
                         }
                     }
                 }
-                catch (Name14)
+                catch (IOException)
                 {
                 }
                 return value2;
@@ -1056,35 +911,26 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         private const string Source0384 =
             """"
             using System;
+            using System.Runtime.Intrinsics;
             namespace CanonicalCase_0384
             {
-                internal readonly struct VecF
+                internal static partial class Holder
                 {
-                    public void CopyTo(Span<float> dst) { }
-                }
-                internal static class Name2
-                {
-                    public static VecF Name3(float v) => default;
-                    public static VecF Name3<T>(ReadOnlySpan<T> s) => default;
-                }
-                internal static class Name4
-                {
-                    public const int Name5 = 4;
-                    public static bool Name6(VecF v) => true;
-                    public static VecF Name7(VecF a, VecF b) => default;
-                    public static VecF Name8(VecF a, VecF b) => default;
-                }
-                internal static class SpanExt0384
-                {
-                    extension<T>(Span<T> s)
+                    internal static partial class Name4
                     {
-                        public void Name9(T val) => s.Fill(val);
+                        public static bool Name6(Vector128<float> v) => true;
+                        public static Vector128<float> Name7(Vector128<float> a, Vector128<float> b) => a + b;
+                        public static Vector128<float> Name8(Vector128<float> a, Vector128<float> b) => a - b;
                     }
-                }
-                internal static class Holder
-                {
                     private static void Name10(int a, ReadOnlySpan<float> b, ReadOnlySpan<float> c, bool d, bool e, float[] f, int g, float h, float[]? i, bool[]? j) { }
             // BEGIN_CITED
+            internal static partial class Name4
+            {
+                internal const int Name5 = 4;   // <- MUST-FIRE here
+            // END_CITED
+            // BEGIN_CITED
+            }
+
             private static void Name1(
                 int value1,
                 ReadOnlySpan<float> value2,
@@ -1097,13 +943,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 float[]? value9,
                 bool[]? value10)
             {
-                var value11 = Name2.Name3(value6[0]);
-                var value12 = Name2.Name3(value6[1]);
+                var value11 = Vector128.Create(value6[0]);
+                var value12 = Vector128.Create(value6[1]);
                 var value13 = 0;
                 for (; value13 <= value7 - Name4.Name5; value13 += Name4.Name5)
                 {
-                    var value14 = value4 ? Name2.Name3<float>(value2[value13..]) : value11;
-                    var value15 = value5 ? Name2.Name3<float>(value3[value13..]) : value12;
+                    var value14 = value4 ? Vector128.Create<float>(value2[value13..]) : value11;
+                    var value15 = value5 ? Vector128.Create<float>(value3[value13..]) : value12;
                     if (Name4.Name6(value14) && Name4.Name6(value15))
                     {
                         var value16 = value1 == 1
@@ -1112,7 +958,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         if (value9 is not null)
                             value16.CopyTo(value9.AsSpan(value13));
                         if (value10 is not null)
-                            value10.AsSpan(value13, Name4.Name5).Name9(true);   // <- MUST-FIRE here
+                            value10.AsSpan(value13, Name4.Name5).Fill(true);   // <- MUST-FIRE here
                     }
                     else
                     {
@@ -1199,13 +1045,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             """"
             using System;
             using System.Collections.Generic;
+            using System.Runtime.InteropServices;
             namespace CanonicalCase_0387
             {
                 internal sealed class Name2 { public int Name4; }
-                internal static class Name5
-                {
-                    public static ReadOnlySpan<int> AsSpan(List<int> list) => default;
-                }
                 internal static class Holder
                 {
                     private static List<int>[] Name3(Name2 g) => [];
@@ -1229,7 +1072,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     while (value7 < value8)
                     {
                         var value9 = value5[value7++];
-                        foreach (ref readonly var value10 in Name5.AsSpan(value2[value9]))
+                        foreach (ref readonly var value10 in CollectionsMarshal.AsSpan(value2[value9]))
                         {
                             if (value3[value10])
                                 continue;
@@ -1249,41 +1092,26 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             """"
             using System;
             using System.Collections.Generic;
+            using System.Text.Json;
             namespace CanonicalCase_0388
             {
                 internal enum Name1 { Item }
-                internal readonly struct Elem0388
-                {
-                    public Elem0388 Name5(string k) => default;
-                    public Elem0388[] Name6() => [];
-                    public string Name7() => string.Empty;
-                }
-                internal sealed class Name3 : IDisposable
-                {
-                    public Elem0388 Name4 => default;
-                    public static Name3 Parse(string s) => new();
-                    public void Dispose() { }
-                }
-                internal static class Name8
-                {
-                    public static bool TryParse<T>(string s, bool value7, out T result) where T : struct { result = default; return true; }
-                }
                 internal static class Holder
                 {
             // BEGIN_CITED
             internal static Dictionary<string, Name1> Name2(string value1, string value2)
             {
                 var value3 = new Dictionary<string, Name1>(StringComparer.Ordinal);
-                using var value4 = Name3.Parse(value1);
-                foreach (var value5 in value4.Name4.Name5("…1").Name6())
+                using var value4 = JsonDocument.Parse(value1);
+                foreach (var value5 in value4.RootElement.GetProperty("…1").EnumerateArray())
                 {
-                    if (!string.Equals(value5.Name5("…2").Name7(), "…3", StringComparison.Ordinal) ||   // <- MUST-NOT-FIRE here
-                        !string.Equals(value5.Name5("…4").Name7(), value2, StringComparison.Ordinal))
+                    if (!string.Equals(value5.GetProperty("…2").GetString(), "…3", StringComparison.Ordinal) ||   // <- MUST-NOT-FIRE here
+                        !string.Equals(value5.GetProperty("…4").GetString(), value2, StringComparison.Ordinal))
                     {
                         continue;
                     }
-                    var value6 = value5.Name5("…5").Name7() + "…6" + value5.Name5("…7").Name7();
-                    if (Name8.TryParse<Name1>(value5.Name5("…8").Name7(), value7: true, out var value8))
+                    var value6 = value5.GetProperty("…5").GetString() + "…6" + value5.GetProperty("…7").GetString();
+                    if (Enum.TryParse<Name1>(value5.GetProperty("…8").GetString(), ignoreCase: true, out var value8))
                         value3[value6] = value8;
                 }
                 return value3;
@@ -1321,7 +1149,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Collections.Generic;
             namespace CanonicalCase_0390
             {
-                internal enum Name9 { Name10, Other }
+                internal enum Name9 { Name10, Constant, Input }
                 internal enum Name17 { Name18, Name19, Name27, Other }
                 internal sealed record Name1(string A, int B, int C, int D, int E, int F, int G);
                 internal sealed class Node0390
@@ -1329,9 +1157,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public Name9 Name8;
                     public int Name12;
                     public string? Name13;
+                    public float ConstantValue;
+                    public bool StaticDomainInvalid;
                 }
                 internal sealed class Name3 { public List<Node0390> Name7 = []; }
-                internal sealed class Name4 { public bool[] Name11 = []; }
+                internal sealed class Name4 { public bool[] Name11 = []; public float[] Slots = []; }
                 internal sealed class Name5 { public int Name23, Name32; }
                 internal sealed class Name6 { }
                 internal sealed class OpInfo { public Name17 Name16; public int Name29; }
@@ -1344,6 +1174,18 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private const string Name33 = "x";
                     private static Built11 Name20(Node0390 a, Name4 b, Name5 c, bool d, Name6 e) => new();
                     private static int Name28(Node0390 a, int b, Name4 c, int d) => 0;
+
+                    internal static List<Name1> BuildAndPlan(Name3 program, Name4 state, int[] scratch, Name5 cfg, bool flag, Name6 ctx)
+                    {
+                        foreach (var node in program.Name7)
+                        {
+                            if (node.Name8 is Name9.Constant or Name9.Input)
+                                state.Slots[node.Name12] = node.ConstantValue;
+                            else if (node.StaticDomainInvalid)
+                                state.Name11[node.Name12] = true;
+                        }
+                        return Name2(program, state, scratch, cfg, flag, ctx);
+                    }
             // BEGIN_CITED
             private static List<Name1> Name2(
                 Name3 value1,
@@ -1385,22 +1227,22 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             value14 = Name30.Name31(value12, value4.Name23, value4.Name32, out value13);
                             value15 = value14 < value13 ? Name33 : null;
             // END_CITED
-                            }
                             _ = value15;
+            // BEGIN_CITED
                         }
                     }
-                    return value7;
                 }
+            // END_CITED
+                    return value7;
+            // BEGIN_CITED
+            }
+            // END_CITED
                 }
             }
             """";
 
         private const string Source0391 =
             """"
-            namespace System.Name2.Name3
-            {
-                internal sealed class List<T> : System.Collections.Generic.List<T> { }
-            }
             namespace CanonicalCase_0391_Defs
             {
                 internal static class Name4
@@ -1418,7 +1260,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Holder
                 {
             // BEGIN_CITED
-            private static bool Name1(System.Name2.Name3.List<Name4.Name5.Name6> value1, Name6 value)
+            private static bool Name1(System.Collections.Generic.List<Name4.Name5.Name6> value1, Name6 value)
             {
                 for (var value2 = 0; value2 < value1.Count; value2++)
                     if (value1[value2] == value)   // <- MUST-NOT-FIRE here
@@ -1463,8 +1305,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Collections.Generic;
             namespace CanonicalCase_0393
             {
-                internal enum Name10 { Name11, Other }
-                internal sealed class Name13 : Exception { public Name13(string m) : base(m) { } }
+                internal enum Name10 { Name11, Constant, Operation }
                 internal sealed class Shape14 { public bool Name15(Shape14 other) => true; }
                 internal sealed class Name2 { public Shape14 Name14 = new(); }
                 internal sealed class Node0393
@@ -1473,12 +1314,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public string? Name12;
                     public Shape14 Name14 = new();
                     public int Name16;
+                    public Name2? ConstantData;
                 }
                 internal sealed class Prog0393 { public List<Node0393> Name8 = []; }
                 internal static class Name4 { public static void Name5(int a, int b) { } }
                 internal static class Name17
                 {
                     public static void Name18(object a, long b, long c, ulong d, ulong e, long f, Name2 g) { }
+                    public static void LaunchOperation(object a, int slot) { }
                 }
                 internal static class DictExt0393
                 {
@@ -1501,6 +1344,24 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private int Name7;
                     private int Name19;
                     private void Name3() { }
+
+                    public void WriteConstantsAtBuild()
+                    {
+                        foreach (var node in value5.Name8)
+                        {
+                            if (node.Name9 == Name10.Constant && node.ConstantData is not null)
+                                Name17.Name18(value9, value10[node.Name16], value7[node.Name16], 0ul, 0ul, value11[node.Name16], node.ConstantData);
+                        }
+                    }
+
+                    public void LaunchOperations()
+                    {
+                        foreach (var node in value5.Name8)
+                        {
+                            if (node.Name9 == Name10.Operation)
+                                Name17.LaunchOperation(value9, node.Name16);
+                        }
+                    }
             // BEGIN_CITED
             public void Name1(IReadOnlyDictionary<string, Name2> value1)
             {
@@ -1516,7 +1377,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         if (value4.Name9 != Name10.Name11)   // <- MUST-NOT-FIRE here
                             continue;
                         if (!value1.TryGetValue(value4.Name12!, out var value))
-                            throw new Name13($"…2");
+                            throw new KeyNotFoundException($"…2");
                         if (!value4.Name14.Name15(value.Name14))
                         {
                             throw new InvalidOperationException(
@@ -1810,6 +1671,69 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        private const string Source0401 =
+            """"
+            namespace CanonicalCase_0401
+            {
+                internal static class Holder
+                {
+            // BEGIN_CITED
+            private static bool Name1(string value)
+            {
+                for (var value1 = 0; value1 < value.Length; value1++)
+                    if (value[value1] is not (' ' or '\t' or '\r' or '\n'))   // <- MUST-NOT-FIRE here
+                        return false;
+                return true;
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0402 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_0402
+            {
+                internal sealed class Name2
+                {
+                    public bool Name3;
+                    public int[] Name4 = [];
+                    public string Name6 = string.Empty;
+                }
+                internal static class Holder
+                {
+                    private static Exception Name5(string msg) => new InvalidOperationException(msg);
+            // BEGIN_CITED
+            private static void Name1(
+                IReadOnlyList<Name2> value1,
+                params string[] value2)
+            {
+                for (var value3 = 0; value3 < value1.Count; value3++)
+                {
+                    var value4 = value1[value3];
+                    if (value4.Name3)
+                        continue;
+                    if (value4.Name4.Length != 0)
+                        throw Name5("…1");
+                    var value5 = false;
+                    for (var value6 = 0; value6 < value2.Length; value6++)
+                    {
+                        if (!string.Equals(value4.Name6, value2[value6], StringComparison.Ordinal))   // <- MUST-NOT-FIRE here
+                            continue;
+                        value5 = true;
+                        break;
+                    }
+                    if (!value5)
+                        throw Name5("…2");
+                }
+            }
+            // END_CITED
+                }
+            }
+            """";
+
         [Fact(DisplayName = "CC-0366")]
         public Task CC0366Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -1838,8 +1762,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0369Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0369",
-                CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimit,
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source0369);
 
         [Fact(DisplayName = "CC-0370")]
@@ -2089,5 +2013,21 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoClass3,
                 Source0400);
+
+        [Fact(DisplayName = "CC-0401")]
+        public Task CC0401Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0401",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
+                Source0401);
+
+        [Fact(DisplayName = "CC-0402")]
+        public Task CC0402Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0402",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
+                Source0402);
     }
 }

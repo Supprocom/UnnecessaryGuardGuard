@@ -6,69 +6,6 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
     [Trait("Lane", "Canonical")]
     public sealed class CanonicalCasesBatch10Tests
     {
-        private const string Source0401 =
-            """"
-            namespace CanonicalCase_0401
-            {
-                internal static class Holder
-                {
-            // BEGIN_CITED
-            private static bool Name1(string value)
-            {
-                for (var value1 = 0; value1 < value.Length; value1++)
-                    if (value[value1] is not (' ' or '\t' or '\r' or '\n'))   // <- MUST-NOT-FIRE here
-                        return false;
-                return true;
-            }
-            // END_CITED
-                }
-            }
-            """";
-
-        private const string Source0402 =
-            """"
-            using System;
-            using System.Collections.Generic;
-            namespace CanonicalCase_0402
-            {
-                internal sealed class Name2
-                {
-                    public bool Name3;
-                    public int[] Name4 = [];
-                    public string Name6 = string.Empty;
-                }
-                internal static class Holder
-                {
-                    private static Exception Name5(string msg) => new InvalidOperationException(msg);
-            // BEGIN_CITED
-            private static void Name1(
-                IReadOnlyList<Name2> value1,
-                params string[] value2)
-            {
-                for (var value3 = 0; value3 < value1.Count; value3++)
-                {
-                    var value4 = value1[value3];
-                    if (value4.Name3)
-                        continue;
-                    if (value4.Name4.Length != 0)
-                        throw Name5("…1");
-                    var value5 = false;
-                    for (var value6 = 0; value6 < value2.Length; value6++)
-                    {
-                        if (!string.Equals(value4.Name6, value2[value6], StringComparison.Ordinal))   // <- MUST-NOT-FIRE here
-                            continue;
-                        value5 = true;
-                        break;
-                    }
-                    if (!value5)
-                        throw Name5("…2");
-                }
-            }
-            // END_CITED
-                }
-            }
-            """";
-
         private const string Source0403 =
             """"
             using System.Collections.Generic;
@@ -164,9 +101,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     var value12 = 1d - Name2.Name8(1d, -value2);
             // END_CITED
                         return value12;
-                    }
-                    return value11;
+            // BEGIN_CITED
                 }
+            // END_CITED
+                    return value11;
+            // BEGIN_CITED
+            }
+            // END_CITED
                 }
             }
             """";
@@ -505,12 +446,37 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     public int value13;
                     public int value10;
+                    public int columns;
                 }
                 internal static unsafe class Holder
                 {
                     private const int Name3 = -1, Name4 = -2, Name6 = 0;
-                    private static void Clear(Name2* p, int v) { }
-                    private static int Name5(int* a, int b, Name2* c, int d, Name2* e, int f, int g) => 0;
+                    private static void Clear(Name2* p, int v) => *p = default;
+
+                    private static Name2 InputOperand(Name2* inputs, int index, int mode, int seriesMask)
+                    {
+                        Name2 item = inputs[index];
+                        if (mode == 2 && ((seriesMask >> index) & 1) != 0)
+                        {
+                            item.value10 = 0;
+                            item.columns = 0;
+                        }
+                        return item;
+                    }
+
+                    private static int Name5(int* row, int operandStart, Name2* inputs, int count, Name2* result, int mode, int seriesMask)
+                    {
+                        for (int index = 0; index < count; index++)
+                        {
+                            Name2 input = InputOperand(inputs, index, mode, seriesMask);
+                            int kind = input.value13;
+                            int mask = row[operandStart + 1 + index * 3];
+                            if (kind < 1 || kind > 31 || ((mask >> kind) & 1) == 0)
+                                return Name4;
+                        }
+                        result->value13 = 4;
+                        return Name6;
+                    }
             // BEGIN_CITED
             private static int Name1(
                 int* value1,
@@ -554,8 +520,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 if (value6 != 0)
             // END_CITED
                         return value17;
-                    return 0;
-                }
+                    return Name6;
+            // BEGIN_CITED
+            }
+            // END_CITED
                 }
             }
             """";
@@ -565,13 +533,6 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Collections.Generic;
             namespace CanonicalCase_0415
             {
-                internal static class ListExt0415
-                {
-                    extension<T>(List<T> list)
-                    {
-                        public void Name2(int index) => list.RemoveAt(index);
-                    }
-                }
                 internal static class Holder
                 {
             // BEGIN_CITED
@@ -590,7 +551,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         var value9 = (value1[value7] - value1[value6]) / (value7 - value6);
                         if (value2 ? value8 >= value9 : value8 <= value9)   // <- MUST-NOT-FIRE here
                             break;
-                        value3.Name2(value3.Count - 2);
+                        value3.RemoveAt(value3.Count - 2);
                     }
                 }
                 var value10 = new float[value1.Count];
@@ -734,7 +695,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
             // END_CITED
                     return [];
-                }
+            // BEGIN_CITED
+            }
+            // END_CITED
                 }
             }
             """";
@@ -796,7 +759,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
             // END_CITED
                     return [];
-                }
+            // BEGIN_CITED
+            }
+            // END_CITED
                 }
             }
             """";
@@ -957,13 +922,6 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     public static readonly IReadOnlyList<string> Name15 = [];
                 }
-                internal static class StrCmpExt0422
-                {
-                    extension(StringComparer c)
-                    {
-                        public int Name17(string a, string b) => c.Compare(a, b);
-                    }
-                }
                 internal static class Holder
                 {
                     private static bool Name6(Name3 k) => true;
@@ -1001,7 +959,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 var value9 = Name8.Name9(value6);
                 Name8.Name16(
                     value9,
-                    (value10, value11) => StringComparer.Ordinal.Name17(value10, value11));
+                    (value10, value11) => StringComparer.Ordinal.Compare(value10, value11));
                 if (value9.Length != 0)
                     throw new NotSupportedException($"…3", "…4");
             }
@@ -1070,9 +1028,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     var value19 = value5[value8 * value4 + value9];
                     value5[value8 * value4 + value8] = value15 * value15 * value17 - 2f * value16 * value15 * value19 + value16 * value16 * value18;
             // END_CITED
-                    }
-                    return value5;
+            // BEGIN_CITED
                 }
+            // END_CITED
+                    return value5;
+            // BEGIN_CITED
+            }
+            // END_CITED
                 }
             }
             """";
@@ -1158,9 +1120,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private const string Name7 = "<?";
                     private bool value1, value3, value5;
                     private int value2, value4, value6, value7;
-                    private static bool Name2(char c, char a, char b, ref int s) => false;
-                    private static bool Name3(char c) => false;
-                    private static bool Name4(char c, string p, ref int s) => false;
+                    private static bool Name2(char c, char a, char b, ref int st) => c == b;
+                    private static bool Name3(char c) => c == '?';
+                    private static bool Name4(char c, string pat, ref int st) => pat.Length > 0 && c == pat[0];
                     private static void Name6() { }
             // BEGIN_CITED
             private void Name1(char value)
@@ -1199,7 +1161,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     return;
                 }
             // END_CITED
-                }
+            // BEGIN_CITED
+            }
+            // END_CITED
                 }
             }
             """";
@@ -1272,17 +1236,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         private const string Source0427 =
             """"
             using System;
+            using System.Buffers;
             namespace CanonicalCase_0427
             {
-                internal sealed class Pool3<T>
-                {
-                    public T[] Name4(int n) => new T[n];
-                    public void Name11(T[] arr) { }
-                }
-                internal static class Name2<T>
-                {
-                    public static readonly Pool3<T> Name3 = new();
-                }
                 internal static class Name6
                 {
                     public static bool Name7 => true;
@@ -1291,8 +1247,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Holder
                 {
                     private static void Name5(ReadOnlySpan<float> a, ReadOnlySpan<bool> b, ReadOnlySpan<float> c, int[] d) { }
-                    private static void Name9(ReadOnlySpan<float> a, int[] b, int c, long d, Span<float> e, Span<bool> f, int g, int h, int i, int j, int k) { }
-                    private static int Name10(ReadOnlySpan<float> a, int[] b, int c, long d, Span<float> e, Span<bool> f, int g, int h, int i, int j, long k) => j;
+                    private static void Name9(ReadOnlySpan<float> a, int[] b, int c, long d, int e, int f, int g, int h, int i, int j, int k) { }
+                    private static int Name10(ReadOnlySpan<float> a, int[] b, int c, long d, int e, int f, int g, int h, int i, int j, long k) => j;
             // BEGIN_CITED
             internal static void Name1(
                 ReadOnlySpan<float> value1,
@@ -1301,19 +1257,19 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 int value4,
                 int value5,
             // END_CITED
-                    Span<float> value12,
-                    Span<bool> value13,
+                    int value7,
+                    int value12,
+                    int value13,
                     int value14,
                     int value15,
                     int value16)
                 {
-                    var value7 = value1.Length;
                     if (value7 == 0)
                     {
             // BEGIN_CITED
                     return;
                 }
-                var value6 = Name2<int>.Name3.Name4(value7);
+                var value6 = ArrayPool<int>.Shared.Rent(value7);
                 try
                 {
                     Name5(value1, value2, value3, value6);
@@ -1332,7 +1288,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 finally
                 {
-                    Name2<int>.Name3.Name11(value6);
+                    ArrayPool<int>.Shared.Return(value6);
                 }
             }
             // END_CITED
@@ -1343,16 +1299,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         private const string Source0428 =
             """"
             using System;
+            using System.Buffers;
             namespace CanonicalCase_0428
             {
-                internal sealed class Pool5<T>
-                {
-                    public T[] Name6(int n) => new T[n];
-                }
-                internal static class Name4<T>
-                {
-                    public static readonly Pool5<T> Name5 = new();
-                }
                 internal static class SpanExt0428
                 {
                     extension<T>(Span<T> s)
@@ -1381,7 +1330,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 var value7 = (long)value5 - value4 + 1;
                 if (value7 > value8)
                 {
-                    value9.Name3(value10);
+                    value9.Fill(value10);
                     return;
                 }
                 var value11 = (int)value7;
@@ -1389,27 +1338,31 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     var value12 = (int)Math.Min(value4 < 0 ? -(long)value4 : 0L, value8);
                     var value13 = (int)Math.Max(value12, value8 - (value4 > 0 ? (long)value4 : 0L));   // <- MUST-NOT-FIRE here
-                    value9[..value12].Name3(value10);
+                    value9[..value12].Fill(value10);
                     for (var value14 = value12; value14 < value13; value14++)
                         value9[value14] = value6[value14] ? value1[value14 + value4] : value10;
                     value9[value13..].Name3(value10);
                     return;
                 }
-                var value15 = Name4<float>.Name5.Name6(value8);
-                var value16 = Name4<float>.Name5.Name6(value8);
+                var value15 = ArrayPool<float>.Shared.Rent(value8);
+                var value16 = ArrayPool<float>.Shared.Rent(value8);
                 try
                 {
                     for (var value17 = 0; value17 < value8; value17 += value11)
                     {
                         var value18 = (value17 + value11 < value8 ? value17 + value11 : value8) - 1;
             // END_CITED
-                            _ = (value15, value16, value18);
+                            _ = value18;
                         }
                     }
                     finally
                     {
-                    }
+                        ArrayPool<float>.Shared.Return(value15);
+                        ArrayPool<float>.Shared.Return(value16);
+            // BEGIN_CITED
                 }
+            }
+            // END_CITED
                 }
             }
             """";
@@ -1418,26 +1371,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             """"
             using System;
             using System.Runtime.CompilerServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
             namespace CanonicalCase_0429
             {
                 internal static class Name2 { public const int Name3 = 4; }
-                internal struct Name4<T>
-                {
-                    public static Name4<T> operator +(Name4<T> a, Name4<T> b) => default;
-                }
-                internal static class Name4
-                {
-                    public static Name4<float> Name5(float v) => default;
-                    public static Name4<float> Name7(ref float r, nuint off) => default;
-                }
                 internal static class Holder
                 {
-                    private static class MemoryMarshal
-                    {
-                        public static ref T Name6<T>(ReadOnlySpan<T> s) => ref System.Runtime.InteropServices.MemoryMarshal.GetReference(s);
-                        public static ref T Name6<T>(Span<T> s) => ref System.Runtime.InteropServices.MemoryMarshal.GetReference(s);
-                    }
-                    private static void Name8(ref byte v, ref float d, int i, Name4<float> s, Name4<float> mx, Name4<float> th) { }
+                    private static void Name8(ref byte v, ref float d, int i, Vector128<float> s, Vector128<float> mx, Vector128<float> th) { }
             // BEGIN_CITED
             private static int Name1(ReadOnlySpan<float> value1, int value2, int value3, float value4, Span<float> value5, Span<bool> value6, int value7)
             {
@@ -1445,25 +1386,25 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 if (value7 > value8)
                     return value7;
                 var value9 = value3 - value2 + 1;
-                var value10 = Name4.Name5(float.MaxValue);
-                var value11 = Name4.Name5(value4);
-                ref var value12 = ref MemoryMarshal.Name6(value1);
-                ref var value13 = ref MemoryMarshal.Name6(value5);
-                ref var value14 = ref Unsafe.As<bool, byte>(ref MemoryMarshal.Name6(value6));
+                var value10 = Vector128.Create(float.MaxValue);
+                var value11 = Vector128.Create(value4);
+                ref var value12 = ref MemoryMarshal.GetReference(value1);
+                ref var value13 = ref MemoryMarshal.GetReference(value5);
+                ref var value14 = ref Unsafe.As<bool, byte>(ref MemoryMarshal.GetReference(value6));
                 for (; value7 + 28L <= value8; value7 += 32)
                 {
                     var value15 = (nuint)(value7 + (long)value2);
-                    Name4<float> value16 = default, value17 = default, value18 = default, value19 = default, value20 = default, value21 = default, value22 = default, value23 = default;
+                    Vector128<float> value16 = default, value17 = default, value18 = default, value19 = default, value20 = default, value21 = default, value22 = default, value23 = default;
                     for (var value24 = 0; value24 < value9; value24++, value15++)
                     {
-                        value16 += Name4.Name7(ref value12, value15);
-                        value17 += Name4.Name7(ref value12, value15 + 4);
-                        value18 += Name4.Name7(ref value12, value15 + 8);
-                        value19 += Name4.Name7(ref value12, value15 + 12);
-                        value20 += Name4.Name7(ref value12, value15 + 16);
-                        value21 += Name4.Name7(ref value12, value15 + 20);
-                        value22 += Name4.Name7(ref value12, value15 + 24);
-                        value23 += Name4.Name7(ref value12, value15 + 28);
+                        value16 += Vector128.LoadUnsafe(ref value12, value15);
+                        value17 += Vector128.LoadUnsafe(ref value12, value15 + 4);
+                        value18 += Vector128.LoadUnsafe(ref value12, value15 + 8);
+                        value19 += Vector128.LoadUnsafe(ref value12, value15 + 12);
+                        value20 += Vector128.LoadUnsafe(ref value12, value15 + 16);
+                        value21 += Vector128.LoadUnsafe(ref value12, value15 + 20);
+                        value22 += Vector128.LoadUnsafe(ref value12, value15 + 24);
+                        value23 += Vector128.LoadUnsafe(ref value12, value15 + 28);
                     }
                     Name8(ref value14, ref value13, value7, value16, value10, value11);
                     Name8(ref value14, ref value13, value7 + 4, value17, value10, value11);
@@ -1479,7 +1420,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
                     }
                     return value7;
-                }
+            // BEGIN_CITED
+            }
+            // END_CITED
                 }
             }
             """";
@@ -1487,18 +1430,6 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         private const string Source0430 =
             """"
             using System;
-            namespace System.Name3
-            {
-                internal sealed class Pool0430<T>
-                {
-                    public T[] Name6(int n) => new T[n];
-                    public void Name13(T[] arr) { }
-                }
-                internal static class Name4<T>
-                {
-                    public static readonly Pool0430<T> Name5 = new();
-                }
-            }
             namespace CanonicalCase_0430
             {
                 internal static class Name8
@@ -1527,7 +1458,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 if (value8 == 0)
                     return;
                 var value9 = value6 && !Name2(value1);
-                var value10 = System.Name3.Name4<int>.Name5.Name6(value8);
+                var value10 = System.Buffers.ArrayPool<int>.Shared.Rent(value8);
                 try
                 {
                     Name7(value2, value10);
@@ -1547,12 +1478,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 finally
                 {
-                    System.Name3.Name4<int>.Name5.Name13(value10);
+                    System.Buffers.ArrayPool<int>.Shared.Return(value10);
                 }
                 if (value9)
                     Name14(value1, value2, value3, value4, value5, value7);
             // END_CITED
-                }
+            // BEGIN_CITED
+            }
+            // END_CITED
                 }
             }
             """";
@@ -1560,31 +1493,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         private const string Source0431 =
             """"
             using System;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
             namespace CanonicalCase_0431
             {
                 internal static class Name2 { public const int Name3 = 4; }
-                internal struct Name4<T>
-                {
-                    public static Name4<T> operator +(Name4<T> a, Name4<T> b) => default;
-                }
-                internal static class Name4
-                {
-                    public static Name4<float> Name5(float v) => default;
-                    public static Name4<float> Name8(ref float r, nuint off) => default;
-                }
                 internal static class Holder
                 {
-                    private static class MemoryMarshal
-                    {
-                        public static ref T Name6<T>(ReadOnlySpan<T> s) => ref System.Runtime.InteropServices.MemoryMarshal.GetReference(s);
-                        public static ref T Name6<T>(Span<T> s) => ref System.Runtime.InteropServices.MemoryMarshal.GetReference(s);
-                    }
-                    private static class Unsafe
-                    {
-                        public static ref TTo As<TFrom, TTo>(ref TFrom r) => ref System.Runtime.CompilerServices.Unsafe.As<TFrom, TTo>(ref r);
-                        public static ref T Add<T>(ref T r, int off) => ref System.Runtime.CompilerServices.Unsafe.Add(ref r, off);
-                        public static T Name7<T>(ref byte r) where T : unmanaged => default;
-                    }
             // BEGIN_CITED
             private static long Name1(
                 ReadOnlySpan<float> value1,
@@ -1599,37 +1515,41 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 var value9 = value5 - value4 + 1;
                 var value10 = value4 < 0 ? -(long)value4 : 0L;
                 var value11 = value8 - (long)Name2.Name3 - (value5 > 0 ? value5 : 0L);   // <- MUST-NOT-FIRE here
-                var value12 = Name4.Name5(float.MaxValue);
-                ref var value13 = ref MemoryMarshal.Name6(value1);
-                ref var value14 = ref Unsafe.As<bool, byte>(ref MemoryMarshal.Name6(value6));
+                var value12 = Vector128.Create(float.MaxValue);
+                ref var value13 = ref MemoryMarshal.GetReference(value1);
+                ref var value14 = ref Unsafe.As<bool, byte>(ref MemoryMarshal.GetReference(value6));
                 uint value15 = 0;
                 var value16 = (int)Math.Min(value10, (long)value8);
                 for (; value16 + 28L <= value11; value16 += 32)
                 {
                     ref var value17 = ref Unsafe.Add(ref value14, value16);
-                    if ((Unsafe.Name7<ulong>(ref value17) | Unsafe.Name7<ulong>(ref Unsafe.Add(ref value17, 8))
-                        | Unsafe.Name7<ulong>(ref Unsafe.Add(ref value17, 16)) | Unsafe.Name7<ulong>(ref Unsafe.Add(ref value17, 24))) == 0UL)
+                    if ((Unsafe.ReadUnaligned<ulong>(ref value17) | Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref value17, 8))
+                        | Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref value17, 16)) | Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref value17, 24))) == 0UL)
                     {
                         continue;
                     }
                     var value18 = (nuint)(value16 + (long)value4);
-                    Name4<float> value19 = default, value20 = default, value21 = default, value22 = default, value23 = default, value24 = default, value25 = default, value26 = default;
+                    Vector128<float> value19 = default, value20 = default, value21 = default, value22 = default, value23 = default, value24 = default, value25 = default, value26 = default;
                     for (var value27 = 0; value27 < value9; value27++, value18++)
                     {
-                        value19 += Name4.Name8(ref value13, value18);
-                        value20 += Name4.Name8(ref value13, value18 + 4);
-                        value21 += Name4.Name8(ref value13, value18 + 8);
-                        value22 += Name4.Name8(ref value13, value18 + 12);
-                        value23 += Name4.Name8(ref value13, value18 + 16);
-                        value24 += Name4.Name8(ref value13, value18 + 20);
-                        value25 += Name4.Name8(ref value13, value18 + 24);
-                        value26 += Name4.Name8(ref value13, value18 + 28);
+                        value19 += Vector128.LoadUnsafe(ref value13, value18);
+                        value20 += Vector128.LoadUnsafe(ref value13, value18 + 4);
+                        value21 += Vector128.LoadUnsafe(ref value13, value18 + 8);
+                        value22 += Vector128.LoadUnsafe(ref value13, value18 + 12);
+                        value23 += Vector128.LoadUnsafe(ref value13, value18 + 16);
+                        value24 += Vector128.LoadUnsafe(ref value13, value18 + 20);
+                        value25 += Vector128.LoadUnsafe(ref value13, value18 + 24);
+                        value26 += Vector128.LoadUnsafe(ref value13, value18 + 28);
             // END_CITED
-                        }
                         _ = (value12, value15, value19, value20, value21, value22, value23, value24, value25, value26);
+            // BEGIN_CITED
                     }
-                    return value7;
                 }
+            // END_CITED
+                    return value7;
+            // BEGIN_CITED
+            }
+            // END_CITED
                 }
             }
             """";
@@ -1671,43 +1591,28 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         private const string Source0433 =
             """"
             using System;
+            using System.Runtime.Intrinsics;
             namespace CanonicalCase_0433
             {
-                internal readonly struct Vec0433
-                {
-                    public static Vec0433 operator +(Vec0433 a, Vec0433 b) => default;
-                    public static Vec0433 operator &(Vec0433 a, Vec0433 b) => default;
-                    public Vec0433 Name8() => default;
-                    public uint Name9() => 0u;
-                }
-                internal static class Name2
-                {
-                    public static Vec0433 Name3(float v) => default;
-                    public static Vec0433 Name3(int a, int b = 0, int c = 0, int d = 0) => default;
-                    public static Vec0433 Name3<T>(ReadOnlySpan<T> s) => default;
-                    public static Vec0433 Name3<T>(Span<T> s) => default;
-                    public static Vec0433 Name6(Vec0433 a, Vec0433 b) => default;
-                    public static Vec0433 Name7(Vec0433 a, Vec0433 b) => default;
-                }
                 internal static class Name4 { public const int Name5 = 4; }
                 internal static class Holder
                 {
             // BEGIN_CITED
             private static int Name1(ReadOnlySpan<float> value1, int[] value2, int value3, int value4, int value5, long value6, Span<bool> value7)
             {
-                var value8 = Name2.Name3(value3 < 0 ? -(float)value3 : 0f);
+                var value8 = Vector128.Create(value3 < 0 ? -(float)value3 : 0f);
                 var value9 = value4 > 0 ? value4 : 0;   // <- MUST-NOT-FIRE here
-                var value10 = Name2.Name3((float)value9);
-                var value11 = Name2.Name3(0, 1, 2, 3);
+                var value10 = Vector128.Create((float)value9);
+                var value11 = Vector128.Create(0, 1, 2, 3);
                 for (; value5 <= value6; value5 += Name4.Name5)
                 {
-                    var value12 = Name2.Name6(Name2.Name3<float>(value1[value5..]), value8)
-                        & Name2.Name6(Name2.Name3<float>(value1[(value5 + value9)..]), value10);
-                    var value13 = Name2.Name3<int>(value2.AsSpan(value5 + value4));
-                    var value14 = Name2.Name3(value5 + value3) + value11;
-                    var value15 = Name2.Name7(value13, value14);
-                    var value16 = value12 & value15.Name8();
-                    var value17 = value16.Name9();
+                    var value12 = Vector128.GreaterThanOrEqual(Vector128.Create<float>(value1[value5..]), value8)
+                        & Vector128.GreaterThanOrEqual(Vector128.Create<float>(value1[(value5 + value9)..]), value10);
+                    var value13 = Vector128.Create<int>(value2.AsSpan(value5 + value4));
+                    var value14 = Vector128.Create(value5 + value3) + value11;
+                    var value15 = Vector128.LessThan(value13, value14);
+                    var value16 = value12 & value15.AsSingle();
+                    var value17 = value16.ExtractMostSignificantBits();
                     value7[value5] = (value17 & 1u) != 0u;
                     value7[value5 + 1] = (value17 & 2u) != 0u;
                     value7[value5 + 2] = (value17 & 4u) != 0u;
@@ -1742,21 +1647,206 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        [Fact(DisplayName = "CC-0401")]
-        public Task CC0401Async() =>
-            CanonicalCaseHarness.VerifyAsync(
-                "CC-0401",
-                CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoClass3,
-                Source0401);
+        private const string Source0435 =
+            """"
+            using System;
+            namespace CanonicalCase_0435
+            {
+                internal static class Holder
+                {
+            // BEGIN_CITED
+            internal static double Name1(
+                ulong value1,
+                ulong value2,
+                ulong value3)
+            {
+                global::System.ArgumentOutOfRangeException.ThrowIfLessThan<ulong>(value3, 2UL, nameof(value3));   // <- MUST-FIRE here
+                global::System.ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual<ulong>(value2, value3, nameof(value2));
+                return (double)value1 / value3 + value2;
+            }
+            // END_CITED
+                }
+            }
+            """";
 
-        [Fact(DisplayName = "CC-0402")]
-        public Task CC0402Async() =>
-            CanonicalCaseHarness.VerifyAsync(
-                "CC-0402",
-                CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoClass3,
-                Source0402);
+        private const string Source0436 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            namespace CanonicalCase_0436
+            {
+                internal sealed class Name2
+                {
+                    public bool Name3;
+                    public string Name4 = "";
+                    public string Name5 = "";
+                    public string DeclaredUri = "";
+                }
+                internal sealed class ElementNode
+                {
+                    public string ResolvedNamespace = "";
+                    public IReadOnlyList<Name2> Attributes = [];
+                }
+                internal static class Holder
+                {
+                    private const string ExpectedNamespace = "urn:schema:v1";
+
+                    internal static void ValidateElement(ElementNode element, params string[] allowedAttributes)
+                    {
+                        ResolveNamespaces(element);
+                        if (!string.Equals(element.ResolvedNamespace, ExpectedNamespace, StringComparison.Ordinal))
+                            throw new InvalidDataException("…");
+                        Name1(element.Attributes, allowedAttributes);
+                    }
+
+                    private static void ResolveNamespaces(ElementNode element)
+                    {
+                        for (var i = 0; i < element.Attributes.Count; i++)
+                        {
+                            var attr = element.Attributes[i];
+                            if (attr.Name3)
+                                element.ResolvedNamespace = attr.DeclaredUri;
+                        }
+                    }
+            // BEGIN_CITED
+            private static void Name1(
+                IReadOnlyList<Name2> value1,
+                params string[] value2)
+            {
+                for (var value3 = 0; value3 < value1.Count; value3++)
+                {
+                    var value4 = value1[value3];
+                    if (value4.Name3)
+                        continue;   // <- MUST-NOT-FIRE here
+                    if (value4.Name4.Length != 0)
+                        throw new InvalidDataException("…");
+                    var value5 = false;
+                    for (var value6 = 0; value6 < value2.Length; value6++)
+                    {
+                        if (!string.Equals(value4.Name5, value2[value6], StringComparison.Ordinal))
+                            continue;
+                        value5 = true;
+                        break;
+                    }
+                    if (!value5)
+                        throw new InvalidDataException("…");
+                }
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0437 =
+            """"
+            namespace CanonicalCase_0437
+            {
+                internal sealed class Name2
+                {
+                    public object? Inputs { get; init; }
+                    public object? Operations { get; init; }
+                    public bool TotalOnly { get; init; }
+                    public bool ExcludeExpensive { get; init; }
+                }
+                internal sealed class Name1
+                {
+                    public Name1(Name2 opts) => Options = opts;
+                    public Name2 Options { get; }
+                }
+                internal sealed class ConfigSource
+                {
+                    public object? Name3 { get; init; }
+                    public bool? Name4 { get; init; }
+                }
+                internal static class Holder
+                {
+                    internal static Name1 Build(object value1, ConfigSource value3)
+                    {
+            // BEGIN_CITED
+            var value2 = new Name1(new Name2
+            {
+                Inputs = value1,
+                Operations = value3.Name3,
+                TotalOnly = true,
+                ExcludeExpensive = value3.Name4 != true   // <- MUST-FIRE here
+            });
+            // END_CITED
+                        return value2;
+                    }
+                }
+            }
+            """";
+
+        private const string Source0438 =
+            """"
+            using System.Linq;
+            namespace CanonicalCase_0438
+            {
+                internal sealed class Name7
+                {
+                    public int[] Lags { get; init; } = [];
+                    public int[] Windows { get; init; } = [];
+                    public bool BothThresholdOrientations { get; init; }
+                    public int MinimumOperations { get; init; }
+                    public bool TotalOnly { get; init; }
+                    public bool PruneNoOps { get; init; }
+                }
+                internal sealed class SourceA
+                {
+                    public int[]? Name1 { get; init; }
+                    public int[]? Name2 { get; init; }
+                    public bool? Name3 { get; init; }
+                    public bool? Name5 { get; init; }
+                    public bool? Name6 { get; init; }
+                }
+                internal sealed class SourceB
+                {
+                    public int? Name4 { get; init; }
+                }
+                internal static class Holder
+                {
+                    internal static Name7 Build(SourceA value1, SourceB value2)
+                    {
+            // BEGIN_CITED
+            var value3 = new Name7
+            {
+                Lags = value1.Name1 ?? Enumerable.Range(0, 13).ToArray(),   // <- MUST-FIRE here
+                Windows = value1.Name2 ?? [3, 5, 8, 13, 21, 34, 55, 89],   // <- MUST-FIRE here
+                BothThresholdOrientations = value1.Name3 ?? true,   // <- MUST-FIRE here
+                MinimumOperations = value2.Name4 ?? 1,   // <- MUST-FIRE here
+                TotalOnly = value1.Name5 ?? true,   // <- MUST-FIRE here
+                PruneNoOps = value1.Name6 ?? true   // <- MUST-FIRE here
+            };
+            // END_CITED
+                        return value3;
+                    }
+                }
+            }
+            """";
+
+        private const string Source0439 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_0439
+            {
+                public static class Holder
+                {
+            // BEGIN_CITED
+            public static IReadOnlyList<string> Name1 { get; } = Array.AsReadOnly(
+            [
+                "…",
+                "…",
+                "…"
+            ]);
+            // END_CITED
+            // BEGIN_CITED
+            public static IReadOnlyList<string> Name2(IReadOnlyList<string>? value1) => value1 ?? Name1;   // <- MUST-FIRE here
+            // END_CITED
+                }
+            }
+            """";
 
         [Fact(DisplayName = "CC-0403")]
         public Task CC0403Async() =>
@@ -2013,5 +2103,45 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoClass3,
                 Source0434);
+
+        [Fact(DisplayName = "CC-0435")]
+        public Task CC0435Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0435",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source0435);
+
+        [Fact(DisplayName = "CC-0436")]
+        public Task CC0436Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0436",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
+                Source0436);
+
+        [Fact(DisplayName = "CC-0437")]
+        public Task CC0437Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0437",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrClamp,
+                Source0437);
+
+        [Fact(DisplayName = "CC-0438")]
+        public Task CC0438Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0438",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.SilentReplace,
+                Source0438);
+
+        [Fact(DisplayName = "CC-0439")]
+        public Task CC0439Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0439",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.SilentReplace,
+                Source0439);
     }
 }

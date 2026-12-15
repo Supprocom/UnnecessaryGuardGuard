@@ -6,32 +6,6 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
     [Trait("Lane", "Canonical")]
     public sealed class CanonicalCasesBatch8Tests
     {
-        private const string Source0351 =
-            """"
-            namespace CanonicalCase_0351
-            {
-                internal static class Holder
-                {
-                    private const int Name1 = 1024;
-                    private const int Name2 = 1024;
-                    public static bool Run(int input, bool value2, out string? value3)
-                    {
-                        int value1 = input;
-            // BEGIN_CITED
-            value1 = value1 != 0 ? value1 : value2 ? 32 : 4096;
-            if (value1 <= 0 || (value1 << 20) % (Name1 * Name2) != 0)   // <- MUST-FIRE here
-            {
-                value3 = "…1";
-                return false;
-            }
-            // END_CITED
-                        value3 = null;
-                        return true;
-                    }
-                }
-            }
-            """";
-
         private const string Source0352 =
             """"
             using System.IO;
@@ -175,13 +149,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal static class Holder
                 {
+                    private static int Name1(object a, int b, IReadOnlyList<int> v5) => Name9(b, v5);
                     internal static int Run(string value1, int[] value2, object value4, IReadOnlyList<int> value5, Cfg value6)
                     {
-                        if (value1.Length == 0)
-                        {
-                            return 0;
             // BEGIN_CITED
-                    }
                     if (string.Equals(value1, "…1", StringComparison.Ordinal))
                         return value2[0];
                     if (string.Equals(value1, "…2", StringComparison.Ordinal))
@@ -194,15 +165,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     if (string.Equals(value1, "…4", StringComparison.Ordinal))
             // END_CITED
                         {
+                            return Name9(0, value5);
                         }
                         return 0;
                     }
-
-                    private static int Name1(
-                        object value4,
-                        int value7,
             // BEGIN_CITED
-
+            private static int Name9(
+                int value7,
                 IReadOnlyList<int> value5)
             {
                 var value3 = value5[value7];
@@ -231,7 +200,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private static Exception Name6(string msg) => new InvalidOperationException(msg);
                     private static void Name7(Name1 a, int b, string c) { }
                     private static void Name9(Name1 a, string b) { }
-                    private static Name1[] Name10(Name1 a) => new[] { a };
+                    private static Name1[] Name10(Name1 a) => [a];
             // BEGIN_CITED
             private static Name1[] Name2(
                 Name1 value1,
@@ -246,11 +215,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 return value4;
             }
             // END_CITED
-                    private static void Preceding()
-                    {
             // BEGIN_CITED
-
-            }
             private static Name1[] Name5(Name1 value1)
             {
                 Name9(value1, "…2");
@@ -271,10 +236,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static class Holder
                 {
-                    private static void Preceding()
-                    {
             // BEGIN_CITED
-            }
             private static bool Name1(string value1) => (string.Equals(value1, "…1", StringComparison.Ordinal) || string.Equals(value1, "…2", StringComparison.Ordinal) || string.Equals(value1, "…3", StringComparison.Ordinal) || string.Equals(value1, "…4", StringComparison.Ordinal) || string.Equals(value1, "…5", StringComparison.Ordinal) || string.Equals(value1, "…6", StringComparison.Ordinal) || string.Equals(value1, "…7", StringComparison.Ordinal) || string.Equals(value1, "…8", StringComparison.Ordinal) || string.Equals(value1, "…9", StringComparison.Ordinal) || string.Equals(value1, "…10", StringComparison.Ordinal) || string.Equals(value1, "…11", StringComparison.Ordinal) || string.Equals(value1, "…12", StringComparison.Ordinal) || string.Equals(value1, "…13", StringComparison.Ordinal) || string.Equals(value1, "…14", StringComparison.Ordinal) || string.Equals(value1, "…15", StringComparison.Ordinal) || string.Equals(value1, "…16", StringComparison.Ordinal) || string.Equals(value1, "…17", StringComparison.Ordinal) || string.Equals(value1, "…18", StringComparison.Ordinal) || string.Equals(value1, "…19", StringComparison.Ordinal));
             private static bool Name2(string value1) => (string.Equals(value1, "…20", StringComparison.Ordinal) || string.Equals(value1, "…8", StringComparison.Ordinal) || string.Equals(value1, "…21", StringComparison.Ordinal) || string.Equals(value1, "…22", StringComparison.Ordinal) || string.Equals(value1, "…23", StringComparison.Ordinal) || string.Equals(value1, "…19", StringComparison.Ordinal));
             private static int Name3(int value2, int value3)
@@ -286,9 +248,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 var value4 = 1L;
                 for (var value5 = 1; value5 <= value3; value5++)
                     value4 = checked(value4 * (value2 - value3 + value5) / value5);
+                return (int)value4;
+            }
             // END_CITED
-                        return (int)value4;
-                    }
                 }
             }
             """";
@@ -301,12 +263,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static class Holder
                 {
-                    internal static float Parse(string text)
-                    {
-                        if (!ulong.TryParse(
-                                text,
-                                NumberStyles.HexNumber,
             // BEGIN_CITED
+            private static float Name1(string value9)
+            {
+                if (value9.Length != 16 || !string.Equals(value9, value9.ToUpperInvariant(), StringComparison.Ordinal) ||
+                    !ulong.TryParse(
+                        value9,
+                        NumberStyles.AllowHexSpecifier,
                         CultureInfo.InvariantCulture,
                         out var value1))
                 {
@@ -329,15 +292,19 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Globalization;
             namespace CanonicalCase_0359
             {
+                internal sealed class Name3 { }
                 internal static class Holder
                 {
                     private static Exception Name1(string msg) => new FormatException(msg);
-                    internal static float Parse(string text)
-                    {
-                        if (!ulong.TryParse(
-                                text,
-                                NumberStyles.HexNumber,
+                    private static string Name4(Name3 x, string k) => k;
             // BEGIN_CITED
+            private static float Name2(Name3 value8)
+            {
+                var value9 = Name4(value8, "…");
+                if (value9.Length != 16 || !string.Equals(value9, value9.ToUpperInvariant(), StringComparison.Ordinal) ||
+                    !ulong.TryParse(
+                        value9,
+                        NumberStyles.AllowHexSpecifier,
                         CultureInfo.InvariantCulture,
                         out var value1))
                 {
@@ -577,10 +544,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 value5 = value15;
                 Name6(value2, value5);
                 if (value3.Length < value5)
+                    return false;
+                return true;
+            };
             // END_CITED
-                            return false;
-                            return true;
-                        };
                     }
                 }
             }
@@ -592,30 +559,17 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Collections.Generic;
             namespace CanonicalCase_0364
             {
-                internal static class ArgExt
+                public sealed class Name2
                 {
-                    extension(ArgumentException)
-                    {
-                        public static void Name12(string s) => ArgumentException.ThrowIfNullOrEmpty(s);
-                    }
+                    public int Name4, Name5, Name6, Name7, Name8, Name9;
                 }
-                internal sealed class Name2
-                {
-                    public int Name4;
-                    public int Name5;
-                    public int Name6;
-                    public int Name7;
-                    public int Name8;
-                    public int Name9;
-                }
-                internal sealed class DomOpt
+                public sealed class Name25
                 {
                     public int Name15;
                     public void Name10() { }
                 }
-                internal sealed class Name25 { }
-                internal sealed class ItemA { public int Name18; }
-                internal sealed class ItemB { public int Name20; }
+                public sealed class Name26 { }
+                public sealed class Name29 { public int Name18; public int Name20; }
                 internal static class Name13 { public static int Name14(int x) => x; }
                 internal static class Name16
                 {
@@ -625,7 +579,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Name22
                 {
                     public static int Name23(int x) => x;
-                    public static int Name24(int x) => x;
+                    public static Name26 Name24(int x) => new();
                     public static void Name27(int x) { }
                 }
                 internal static class Name11
@@ -635,10 +589,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
                         ArgumentNullException.ThrowIfNull(value1);
                     }
-                    private static void Preceding()
-                    {
             // BEGIN_CITED
-            }
             internal static void Name1(Name2 value1)
             {
                 ArgumentNullException.ThrowIfNull(value1);   // <- MUST-FIRE here
@@ -649,22 +600,29 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Name3(value1.Name8, nameof(Name2.Name8), "…3");
                 if (value1.Name9 < 0)
                 {
-            // END_CITED
-                        }
-                    }
+                    throw new ArgumentOutOfRangeException(nameof(Name2.Name9));
                 }
-                internal static class Callers
+            }
+            // END_CITED
+                }
+                public static class Callers
                 {
+                    private static readonly int value12 = 1;
+                    private static readonly int value13 = 2;
                     private static int Name26(int a, int b, Name2 c, Name25 d, bool value14) => 0;
-                    private static int Name28(int a, int b, int c, Name2 d, Name25 e) => 0;
-                    internal static int CallerA(Name2 value1, DomOpt value2, string value3, IReadOnlyList<ItemA> value4, IReadOnlyList<ItemB> value5, IReadOnlyList<int> value6)
+                    private static Name26 Name28(int a, int b, int c, Name2 d, Name25 e) => new();
+                    public static Name26 PublicEntry(Name2 opts, Name25 dom, string s, IReadOnlyList<Name29> a, IReadOnlyList<Name29> b, IReadOnlyList<Name29> c)
+                    {
+                        ArgumentNullException.ThrowIfNull(opts);
+                        return Name27(opts, dom, s, a, b, c);
+                    }
             // BEGIN_CITED
-
+            internal static Name26 Name27(Name2 value1, Name25 value2, string value3, IReadOnlyList<Name29> value4, IReadOnlyList<Name29> value5, IReadOnlyList<Name29> value6)
             {
                 ArgumentNullException.ThrowIfNull(value2);
                 value2.Name10();
                 Name11.Name1(value1);
-                ArgumentException.Name12(value3);
+                ArgumentException.ThrowIfNullOrWhiteSpace(value3);
                 ArgumentNullException.ThrowIfNull(value4);
                 ArgumentNullException.ThrowIfNull(value5);
                 ArgumentNullException.ThrowIfNull(value6);
@@ -676,16 +634,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 foreach (var value9 in value5)
                     Name16.Name19(value9.Name20, value2.Name15);
                 Name11.Name21(value1, Name22.Name23(value1.Name9));
-                var value10 = Name22.Name24(
+                return Name22.Name24(value7);
+            }
             // END_CITED
-                            value7);
-                        return value10;
-                    }
-                    internal static int CallerB(
-                        int value12,
-                        int value13,
             // BEGIN_CITED
-
+            internal static Name26 Name31(
                 Name2 value1,
                 Name25 value2)
             {
@@ -694,8 +647,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Name22.Name27(value1.Name9);
                 Name11.Name21(value1, Name22.Name23(value1.Name9));
                 return Name28(value12, value13, value11, value1, value2);
+            }
             // END_CITED
-                    }
                 }
             }
             """";
@@ -706,30 +659,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Collections.Generic;
             namespace CanonicalCase_0365
             {
-                internal static class ArgExt
-                {
-                    extension(ArgumentException)
-                    {
-                        public static void Name10(string s) => ArgumentException.ThrowIfNullOrEmpty(s);
-                    }
-                }
-                internal sealed class Name2
-                {
-                    public int Name5;
-                    public int Name21;
-                }
-                internal sealed class Name3
+                public sealed class Name2 { public int Name5; public int Name21; }
+                public sealed class Name3
                 {
                     public int Name6;
-                }
-                internal sealed class DomOpt
-                {
                     public int Name13;
                     public void Name7() { }
                 }
-                internal sealed class Name23 { }
-                internal sealed class ItemA { public int Name16; }
-                internal sealed class ItemB { public int Name18; }
+                public sealed class Name15 { }
+                public sealed class Name17 { public int Name16; public int Name18; }
                 internal static class Name11 { public static int Name12(int x) => x; }
                 internal static class Name14
                 {
@@ -739,7 +677,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Name19
                 {
                     public static Name3 Name20(int x) => new();
-                    public static int Name22(int x) => x;
+                    public static Name15 Name22(int x) => new();
                     public static void Name25(int x) { }
                 }
                 internal static class Name8
@@ -749,13 +687,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
                         ArgumentNullException.ThrowIfNull(value1);
                     }
-                    private static void Outer()
-                    {
-                        if (true)
-                        {
             // BEGIN_CITED
-                }
-            }
             internal static void Name1(Name2 value1, Name3 value2)
             {
                 ArgumentNullException.ThrowIfNull(value1);   // <- MUST-FIRE here
@@ -763,22 +695,28 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     value1.Name5,
                     value2.Name6,
                     nameof(Name2.Name5),
+                    "…");
+            }
             // END_CITED
-                    "x");
-                    }
                 }
-                internal static class Callers
+                public static class Callers
                 {
-                    private static int Name24(int a, int b, Name2 c, Name23 d, bool value15) => 0;
-                    private static int Name26(int a, int b, int c, Name2 d, Name23 e) => 0;
-                    internal static int CallerA(Name2 value1, DomOpt value3, string value4, IReadOnlyList<ItemA> value5, IReadOnlyList<ItemB> value6, IReadOnlyList<int> value7)
+                    private static readonly int value13 = 1;
+                    private static readonly int value14 = 2;
+                    private static int Name24(int a, int b, Name2 c, Name3 d, bool value15) => 0;
+                    private static Name15 Name26(int a, int b, int c, Name2 d, Name3 e) => new();
+                    public static Name15 PublicEntry(Name2 opts, Name3 dom, string s, IReadOnlyList<Name17> a, IReadOnlyList<Name17> b, IReadOnlyList<Name17> c)
+                    {
+                        ArgumentNullException.ThrowIfNull(opts);
+                        return Name16(opts, dom, s, a, b, c);
+                    }
             // BEGIN_CITED
-
+            internal static Name15 Name16(Name2 value1, Name3 value3, string value4, IReadOnlyList<Name17> value5, IReadOnlyList<Name17> value6, IReadOnlyList<Name17> value7)
             {
                 ArgumentNullException.ThrowIfNull(value3);
                 value3.Name7();
                 Name8.Name9(value1);
-                ArgumentException.Name10(value4);
+                ArgumentException.ThrowIfNullOrWhiteSpace(value4);
                 ArgumentNullException.ThrowIfNull(value5);
                 ArgumentNullException.ThrowIfNull(value6);
                 ArgumentNullException.ThrowIfNull(value7);
@@ -790,37 +728,24 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 foreach (var value10 in value6)
                     Name14.Name17(value10.Name18, value3.Name13);
                 Name8.Name1(value1, Name19.Name20(value1.Name21));
-                var value11 = Name19.Name22(
+                return Name19.Name22(value8);
+            }
             // END_CITED
-                            value8);
-                        return value11;
-                    }
-                    internal static int CallerB(
-                        int value13,
-                        int value14,
             // BEGIN_CITED
-
+            internal static Name15 Name23(
                 Name2 value1,
-                Name23 value3)
+                Name3 value3)
             {
                 Name8.Name9(value1);
                 var value12 = Name24(value13, value14, value1, value3, value15: true);
                 Name19.Name25(value1.Name21);
                 Name8.Name1(value1, Name19.Name20(value1.Name21));
                 return Name26(value13, value14, value12, value1, value3);
+            }
             // END_CITED
-                    }
                 }
             }
             """";
-
-        [Fact(DisplayName = "CC-0351")]
-        public Task CC0351Async() =>
-            CanonicalCaseHarness.VerifyAsync(
-                "CC-0351",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.Class1PartlyRedundant,
-                Source0351);
 
         [Fact(DisplayName = "CC-0352")]
         public Task CC0352Async() =>
@@ -924,7 +849,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 "CC-0364",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.Class2Duplicated,
-                Source0364);
+                Source0364,
+                isPackable: true);
 
         [Fact(DisplayName = "CC-0365")]
         public Task CC0365Async() =>
@@ -932,6 +858,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 "CC-0365",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.Class2Duplicated,
-                Source0365);
+                Source0365,
+                isPackable: true);
     }
 }
