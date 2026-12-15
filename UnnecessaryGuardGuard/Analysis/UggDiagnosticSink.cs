@@ -55,14 +55,18 @@ namespace UnnecessaryGuardGuard.Analysis
                 return false;
             }
 
-            report(WithChosenSeverity(diagnostic));
+            if (WithChosenSeverity(diagnostic) is { } reported)
+            {
+                report(reported);
+            }
+
             return false;
         }
 
         /// <summary>Reports a kept-back narrowing (see <see cref="Deferred"/>) at the severity the project chose, and returns what it reported.</summary>
         public Diagnostic ReportDeferred(Diagnostic diagnostic, Action<Diagnostic> report)
         {
-            var reported = WithChosenSeverity(diagnostic);
+            var reported = WithChosenSeverity(diagnostic) ?? diagnostic;
             report(reported);
             return reported;
         }
@@ -80,6 +84,6 @@ namespace UnnecessaryGuardGuard.Analysis
             && !string.Equals(id, DiagnosticIds.ToolInputsMissing, StringComparison.Ordinal)
             && !string.Equals(id, DiagnosticIds.LimitSettingRejected, StringComparison.Ordinal);
 
-        private Diagnostic WithChosenSeverity(Diagnostic diagnostic) => _policy is null ? diagnostic : _policy.Apply(diagnostic);
+        private Diagnostic? WithChosenSeverity(Diagnostic diagnostic) => _policy is null ? diagnostic : _policy.Apply(diagnostic);
     }
 }

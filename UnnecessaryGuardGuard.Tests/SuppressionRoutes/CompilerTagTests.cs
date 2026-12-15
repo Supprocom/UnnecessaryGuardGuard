@@ -13,6 +13,9 @@ namespace UnnecessaryGuardGuard.Tests.SuppressionRoutes
     /// </summary>
     public sealed class CompilerTagTests
     {
+        private static DiagnosticDescriptor LockedNeverFires =>
+            UggDescriptors.ForLocked(DiagnosticIds.NeverFires, DiagnosticSeverity.Error);
+
         private static readonly DiagnosticDescriptor NotConfigurableOnly = new(
             DiagnosticIds.NeverFires,
             UggDescriptors.NeverFires.Title,
@@ -30,7 +33,7 @@ namespace UnnecessaryGuardGuard.Tests.SuppressionRoutes
         [Fact]
         public void TheTwoDescriptorsDifferOnlyInTheCompilerTag()
         {
-            var planA = UggDescriptors.NeverFires;
+            var planA = LockedNeverFires;
 
             Assert.Equal(new[] { WellKnownDiagnosticTags.NotConfigurable, WellKnownDiagnosticTags.Compiler }, planA.CustomTags, StringComparer.Ordinal);
             Assert.Equal(new[] { WellKnownDiagnosticTags.NotConfigurable }, NotConfigurableOnly.CustomTags, StringComparer.Ordinal);
@@ -46,7 +49,7 @@ namespace UnnecessaryGuardGuard.Tests.SuppressionRoutes
             var setup = Routes.Get(route);
             foreach (var reportSuppressed in new[] { false, true })
             {
-                var planA = await RouteRunner.RunAsync(setup, UggDescriptors.NeverFires, reportSuppressed);
+                var planA = await RouteRunner.RunAsync(setup, LockedNeverFires, reportSuppressed);
                 var planB = await RouteRunner.RunAsync(setup, NotConfigurableOnly, reportSuppressed);
 
                 Assert.True(planA.IsUnsuppressedErrorFromBoth, planA.Summary);
@@ -95,7 +98,7 @@ namespace UnnecessaryGuardGuard.Tests.SuppressionRoutes
             foreach (var data in Routes.Names())
             {
                 var route = data.Data;
-                var planA = await RouteRunner.RunAsync(Routes.Get(route), UggDescriptors.NeverFires, reportSuppressed: true);
+                var planA = await RouteRunner.RunAsync(Routes.Get(route), LockedNeverFires, reportSuppressed: true);
                 var planB = await RouteRunner.RunAsync(Routes.Get(route), NotConfigurableOnly, reportSuppressed: true);
                 if (!string.Equals(planA.Summary, planB.Summary, StringComparison.Ordinal))
                 {

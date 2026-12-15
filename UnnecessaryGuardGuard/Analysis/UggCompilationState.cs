@@ -41,13 +41,16 @@ namespace UnnecessaryGuardGuard.Analysis
                 CrossMethodSteps = crossMethodSteps ?? read.CrossMethodSteps,
                 RefinementDepth = refinementDepth ?? read.RefinementDepth,
             };
-            Sink = new UggDiagnosticSink(overrides, new SeverityPolicy(compilation, options.AnalyzerConfigOptionsProvider, build));
+            Policy = new SeverityPolicy(compilation, options.AnalyzerConfigOptionsProvider, build);
+            Sink = new UggDiagnosticSink(overrides, Policy);
             Facts = new CompilationFacts(compilation, build.IsPackable, GlobalLimits);
             HasBoundaryAttribute = Analysis.Boundaries.ExistsIn(compilation);
             HasContractAttributes = Contract.ExistsIn(compilation);
         }
 
         public Compilation Compilation { get; }
+
+        public SeverityPolicy Policy { get; }
 
         /// <summary>True when <see cref="Analysis.Boundaries.AttributeFullName"/> exists in this compilation or its referenced assemblies.</summary>
         public bool HasBoundaryAttribute { get; }

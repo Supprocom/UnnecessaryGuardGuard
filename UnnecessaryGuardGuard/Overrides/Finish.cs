@@ -183,7 +183,10 @@ namespace UnnecessaryGuardGuard.Overrides
                 message += " " + NotSkippedAsTestProject;
             }
 
-            context.ReportDiagnostic(Diagnostic.Create(UggDescriptors.Summary, Location.None, message));
+            if (state.Policy.Apply(Diagnostic.Create(UggDescriptors.Summary, Location.None, message)) is { } summary)
+            {
+                context.ReportDiagnostic(summary);
+            }
         }
     }
 }

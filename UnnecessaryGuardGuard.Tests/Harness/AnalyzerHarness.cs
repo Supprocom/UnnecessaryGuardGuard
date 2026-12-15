@@ -26,16 +26,44 @@ namespace UnnecessaryGuardGuard.Tests.Harness
     {
         private static readonly Lazy<ImmutableArray<MetadataReference>> FrameworkReferences = new(LoadFrameworkReferences);
 
+        private static readonly char[] OptionSeparators = { ';', ',' };
+
         public static CSharpCompilation Compile(HarnessOptions options, params string[] sources)
         {
             var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
             var trees = sources.Select((source, index) => CSharpSyntaxTree.ParseText(source, parseOptions, path: $"/src/File{index}.cs", encoding: Encoding.UTF8));
+            var generalOption = options.GeneralDiagnosticOption == ReportDiagnostic.Default && options.TreatWarningsAsErrors
+                ? ReportDiagnostic.Error
+                : options.GeneralDiagnosticOption;
+            var specific = BuildSpecificOptions(options, generalOption);
             var compilationOptions = new CSharpCompilationOptions(options.OutputKind, nullableContextOptions: options.Nullable, allowUnsafe: true)
-                .WithGeneralDiagnosticOption(options.GeneralDiagnosticOption)
+                .WithGeneralDiagnosticOption(generalOption)
                 .WithWarningLevel(options.WarningLevel)
-                .WithSpecificDiagnosticOptions(options.SpecificDiagnosticOptions)
+                .WithSpecificDiagnosticOptions(specific)
                 .WithSyntaxTreeOptionsProvider(new TestSyntaxTreeOptions(ParseConfig(options).TreeOptions));
             return CSharpCompilation.Create(options.AssemblyName, trees, FrameworkReferences.Value.AddRange(options.ExtraReferences), compilationOptions);
+        }
+
+        private static Dictionary<string, ReportDiagnostic> BuildSpecificOptions(HarnessOptions options, ReportDiagnostic generalOption)
+        {
+            var specific = new Dictionary<string, ReportDiagnostic>(options.SpecificDiagnosticOptions, StringComparer.Ordinal);
+            if (!string.IsNullOrWhiteSpace(options.WarningsAsErrors))
+            {
+                foreach (var id in options.WarningsAsErrors.Split(OptionSeparators, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    specific.TryAdd(id.Trim(), ReportDiagnostic.Error);
+                }
+            }
+
+            if (generalOption == ReportDiagnostic.Error && !string.IsNullOrWhiteSpace(options.WarningsNotAsErrors))
+            {
+                foreach (var id in options.WarningsNotAsErrors.Split(OptionSeparators, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    specific.TryAdd(id.Trim(), ReportDiagnostic.Warn);
+                }
+            }
+
+            return specific;
         }
 
         private static AnalyzerConfigOptionsResult ParseConfig(HarnessOptions options)

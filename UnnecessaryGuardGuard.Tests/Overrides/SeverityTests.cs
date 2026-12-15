@@ -27,13 +27,13 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         {
             { "dotnet_diagnostic.UGG3105.severity = error", "UGG3105", DiagnosticSeverity.Error },
             { "dotnet_diagnostic.UGG3105.severity = warning", "UGG3105", DiagnosticSeverity.Warning },
-            { "dotnet_diagnostic.UGG3105.severity = suggestion", "UGG3105", DiagnosticSeverity.Info },
-            { "dotnet_diagnostic.UGG3105.severity = silent", "UGG3105", DiagnosticSeverity.Info },
-            { "dotnet_diagnostic.UGG3105.severity = none", "UGG3105", DiagnosticSeverity.Info },
+            { "dotnet_diagnostic.UGG3105.severity = suggestion", "UGG3105", DiagnosticSeverity.Warning },
+            { "dotnet_diagnostic.UGG3105.severity = silent", "UGG3105", DiagnosticSeverity.Warning },
+            { "dotnet_diagnostic.UGG3105.severity = none", "UGG3105", DiagnosticSeverity.Warning },
             { "dotnet_diagnostic.UGG4002.severity = warning", "UGG4002", DiagnosticSeverity.Warning },
             { "dotnet_diagnostic.UGG4002.severity = none", "UGG4002", DiagnosticSeverity.Info },
             { "dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.Narrowing.Silent.severity = error", "UGG3105", DiagnosticSeverity.Error },
-            { "dotnet_analyzer_diagnostic.severity = none", "UGG3105", DiagnosticSeverity.Info },
+            { "dotnet_analyzer_diagnostic.severity = none", "UGG3105", DiagnosticSeverity.Warning },
             { "dotnet_analyzer_diagnostic.severity = none", "UGG4002", DiagnosticSeverity.Info },
             { "dotnet_diagnostic.UGG1001.severity = none", "UGG1001", DiagnosticSeverity.Error },
             { "dotnet_analyzer_diagnostic.severity = suggestion", "UGG1001", DiagnosticSeverity.Error },
@@ -51,19 +51,19 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
 
         [Theory]
         [MemberData(nameof(Requests))]
-        public async Task TheChosenSeverityIsAppliedAndNeverHidesAFindingAsync(string config, string id, DiagnosticSeverity expected)
+        public async Task TheChosenSeverityIsAppliedAndNeverHidesAFindingInLockedModeAsync(string config, string id, DiagnosticSeverity expected)
         {
-            var severities = await SeveritiesAsync(new HarnessOptions { AnalyzerConfig = config }).ConfigureAwait(true);
+            var severities = await SeveritiesAsync(new HarnessOptions { NarrowingLocked = true, AnalyzerConfig = config }).ConfigureAwait(true);
             Assert.Equal(expected, severities[id]);
         }
 
         [Theory]
-        [InlineData(ReportDiagnostic.Suppress, DiagnosticSeverity.Info)]
-        [InlineData(ReportDiagnostic.Hidden, DiagnosticSeverity.Info)]
+        [InlineData(ReportDiagnostic.Suppress, DiagnosticSeverity.Warning)]
+        [InlineData(ReportDiagnostic.Hidden, DiagnosticSeverity.Warning)]
         [InlineData(ReportDiagnostic.Error, DiagnosticSeverity.Error)]
-        public async Task ARulesetOrNoWarnIsAppliedAndNeverHidesAFindingAsync(ReportDiagnostic option, DiagnosticSeverity expected)
+        public async Task ARulesetOrNoWarnIsAppliedAndNeverHidesAFindingInLockedModeAsync(ReportDiagnostic option, DiagnosticSeverity expected)
         {
-            var options = new HarnessOptions { SpecificDiagnosticOptions = new Dictionary<string, ReportDiagnostic>(StringComparer.Ordinal) { ["UGG3105"] = option } };
+            var options = new HarnessOptions { NarrowingLocked = true, SpecificDiagnosticOptions = new Dictionary<string, ReportDiagnostic>(StringComparer.Ordinal) { ["UGG3105"] = option } };
             var severities = await SeveritiesAsync(options).ConfigureAwait(true);
             Assert.Equal(expected, severities["UGG3105"]);
         }
@@ -122,20 +122,20 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         }
 
         [Fact]
-        public async Task APragmaDoesNotHideANarrowingAsync()
+        public async Task APragmaDoesNotHideANarrowingInLockedModeAsync()
         {
             const string members = "public void Skip(int x)\n{\n#pragma warning disable UGG3105\n    if (x < 0) return;\n#pragma warning restore UGG3105\n    Use();\n}\n";
-            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(members)).ConfigureAwait(true);
+            var diagnostics = await AnalyzerHarness.RunAsync(new HarnessOptions { NarrowingLocked = true }, null, Wrap(members)).ConfigureAwait(true);
             var skip = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG3105", StringComparison.Ordinal));
             Assert.False(skip.IsSuppressed);
             Assert.Equal(DiagnosticSeverity.Warning, skip.Severity);
         }
 
         [Fact]
-        public async Task ASuppressMessageAttributeDoesNotHideANarrowingAsync()
+        public async Task ASuppressMessageAttributeDoesNotHideANarrowingInLockedModeAsync()
         {
             const string members = "[System.Diagnostics.CodeAnalysis.SuppressMessage(\"UnnecessaryGuardGuard.Narrowing.Silent\", \"UGG3105\")]\npublic void Skip(int x) { if (x < 0) return; Use(); }\n";
-            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(members)).ConfigureAwait(true);
+            var diagnostics = await AnalyzerHarness.RunAsync(new HarnessOptions { NarrowingLocked = true }, null, Wrap(members)).ConfigureAwait(true);
             var skip = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG3105", StringComparison.Ordinal));
             Assert.False(skip.IsSuppressed);
         }
@@ -160,6 +160,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             // MSBuild passes /warnaserror-:ID alongside WarningsNotAsErrors, setting SpecificDiagnosticOptions[ID] = Warn.
             var options = new HarnessOptions
             {
+                NarrowingLocked = true,
                 TreatWarningsAsErrors = true,
                 WarningsNotAsErrors = "UGG4002;UGG3105",
                 SpecificDiagnosticOptions = new Dictionary<string, ReportDiagnostic>(StringComparer.Ordinal)
@@ -175,20 +176,21 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         }
 
         [Fact]
-        public async Task WarningsAsErrorsWithCompilerSpecificErrorDoesNotRaiseACategorySuggestionAsync()
+        public async Task WarningsAsErrorsWithCompilerSpecificErrorDoesNotRaiseACategorySuggestionInLockedModeAsync()
         {
             // MSBuild passes /warnaserror+:ID alongside WarningsAsErrors, setting SpecificDiagnosticOptions[ID] = Error.
             var options = new HarnessOptions
             {
-                WarningsAsErrors = "UGG3105",
+                NarrowingLocked = true,
+                WarningsAsErrors = "UGG4002",
                 SpecificDiagnosticOptions = new Dictionary<string, ReportDiagnostic>(StringComparer.Ordinal)
                 {
-                    ["UGG3105"] = ReportDiagnostic.Error,
+                    ["UGG4002"] = ReportDiagnostic.Error,
                 },
-                AnalyzerConfig = "dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.Narrowing.Silent.severity = suggestion",
+                AnalyzerConfig = "dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.severity = suggestion",
             };
             var severities = await SeveritiesAsync(options).ConfigureAwait(true);
-            Assert.Equal(DiagnosticSeverity.Info, severities["UGG3105"]);
+            Assert.Equal(DiagnosticSeverity.Info, severities["UGG4002"]);
         }
 
         [Fact]
@@ -196,6 +198,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         {
             var options = new HarnessOptions
             {
+                NarrowingLocked = true,
                 WarningLevel = 0,
                 GeneralDiagnosticOption = ReportDiagnostic.Suppress,
             };
@@ -263,19 +266,19 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
 
         [Theory]
         [MemberData(nameof(LimitsRoutes))]
-        public async Task ALimitsFindingIsAtLeastAWarningAsync(string route)
+        public async Task ALimitsFindingIsAtLeastAWarningInLockedModeAsync(string route)
         {
             var (options, expected) = LimitsRouteTable[route];
-            var diagnostics = await AnalyzerHarness.RunAsync(options, null, Limits.LimitsTestSupport.Wrap(LimitsMembers)).ConfigureAwait(true);
+            var diagnostics = await AnalyzerHarness.RunAsync(options with { NarrowingLocked = true }, null, Limits.LimitsTestSupport.Wrap(LimitsMembers)).ConfigureAwait(true);
             var finding = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal));
             Assert.True(expected == finding.Severity, route + ": " + finding.Severity);
             Assert.False(finding.IsSuppressed);
         }
 
         [Fact]
-        public async Task ALimitsFindingIsReportedAtWarningWhenNoWarnNamesItAsync()
+        public async Task ALimitsFindingIsReportedAtWarningWhenNoWarnNamesItInLockedModeAsync()
         {
-            var options = new HarnessOptions { SpecificDiagnosticOptions = Specific("UGG7001", ReportDiagnostic.Suppress), WarningLevel = 0 };
+            var options = new HarnessOptions { NarrowingLocked = true, SpecificDiagnosticOptions = Specific("UGG7001", ReportDiagnostic.Suppress), WarningLevel = 0 };
             var diagnostics = await AnalyzerHarness.RunAsync(options, null, Limits.LimitsTestSupport.Wrap(LimitsMembers)).ConfigureAwait(true);
             Assert.Equal(DiagnosticSeverity.Warning, Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal)).Severity);
         }
@@ -296,9 +299,9 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
 
         [Theory]
         [MemberData(nameof(StaleRoutes))]
-        public async Task AStaleOverrideIsAlwaysAnErrorAsync(string route)
+        public async Task AStaleOverrideIsAlwaysAnErrorInLockedModeAsync(string route)
         {
-            var options = StaleRouteTable[route];
+            var options = StaleRouteTable[route] with { NarrowingLocked = true };
             const string members = "public void M(int x)\n{\n// UGG override: UGG1002\n// Why: nothing is reported here\nint y = x;\n}\n";
             var diagnostics = await AnalyzerHarness.RunAsync(options, null, Limits.LimitsTestSupport.Wrap(members)).ConfigureAwait(true);
             var finding = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG3004", StringComparison.Ordinal));

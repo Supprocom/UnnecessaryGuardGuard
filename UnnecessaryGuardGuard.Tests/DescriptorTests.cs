@@ -10,9 +10,16 @@ namespace UnnecessaryGuardGuard.Tests
         private static readonly string[] Narrowings = { "UGG3101", "UGG3102", "UGG3103", "UGG3104", "UGG3105", "UGG3106", "UGG3002" };
 
         [Fact]
-        public void EveryDescriptorIsEnabledNotConfigurableAndCompilerTagged()
+        public void DefaultDescriptorsAreEnabledAndConfigurableWhileLockedDescriptorsCarryLockTags()
         {
-            Assert.All(UggDescriptors.All, descriptor =>
+            Assert.All(UggDescriptors.Configurable, descriptor =>
+            {
+                Assert.True(descriptor.IsEnabledByDefault, descriptor.Id);
+                Assert.DoesNotContain(WellKnownDiagnosticTags.NotConfigurable, descriptor.CustomTags, StringComparer.Ordinal);
+                Assert.DoesNotContain(WellKnownDiagnosticTags.Compiler, descriptor.CustomTags, StringComparer.Ordinal);
+            });
+
+            Assert.All(UggDescriptors.Locked, descriptor =>
             {
                 Assert.True(descriptor.IsEnabledByDefault, descriptor.Id);
                 Assert.Contains(WellKnownDiagnosticTags.NotConfigurable, descriptor.CustomTags, StringComparer.Ordinal);

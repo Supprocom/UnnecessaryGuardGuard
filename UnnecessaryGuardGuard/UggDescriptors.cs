@@ -6,12 +6,10 @@ using Microsoft.CodeAnalysis;
 namespace UnnecessaryGuardGuard
 {
     /// <summary>
-    /// Descriptors of the main analyzer. Every descriptor is enabled, NotConfigurable and Compiler-tagged: NotConfigurable
-    /// blocks pragmas, NoWarn, rulesets, editorconfig severities and suppressors; the Compiler tag keeps SuppressMessage
-    /// attributes from applying (spec 5a and 12). The severity a project chooses is applied by UGG itself
-    /// (<see cref="Analysis.SeverityPolicy"/>), which reports each finding through the descriptor of that severity: every
-    /// finding ID has one descriptor per severity (error, warning, suggestion). The static fields are the descriptors of
-    /// each ID's default severity.
+    /// Descriptors of the main analyzer. By default every descriptor is configurable (no NotConfigurable or Compiler tag), so
+    /// standard compiler and editorconfig severity and suppression settings apply. Locked descriptors carrying NotConfigurable
+    /// and Compiler tags are used only when <c>UnnecessaryGuardGuardNarrowingLocked=true</c> (<see cref="Analysis.SeverityPolicy"/>).
+    /// The static fields are the configurable descriptors at each ID's default severity.
     /// </summary>
     internal static class UggDescriptors
     {
@@ -29,28 +27,40 @@ namespace UnnecessaryGuardGuard
         /// </summary>
         public const string UncertaintyCategory = "UnnecessaryGuardGuard.Uncertainty";
 
-        private static readonly string[] ErrorTags = { WellKnownDiagnosticTags.NotConfigurable, WellKnownDiagnosticTags.Compiler };
+        private static readonly string[] LockedTags = { WellKnownDiagnosticTags.NotConfigurable, WellKnownDiagnosticTags.Compiler };
+
+        private static readonly string[] SummaryTags = { WellKnownDiagnosticTags.CompilationEnd };
+
+        private static readonly string[] SummaryLockedTags = { WellKnownDiagnosticTags.NotConfigurable, WellKnownDiagnosticTags.Compiler, WellKnownDiagnosticTags.CompilationEnd };
+
+        private static readonly DiagnosticSeverity[] Severities =
+        {
+            DiagnosticSeverity.Error,
+            DiagnosticSeverity.Warning,
+            DiagnosticSeverity.Info,
+        };
 
         private static readonly Dictionary<string, DiagnosticDescriptor> ById = new(StringComparer.Ordinal);
 
         private static readonly Dictionary<(string Id, DiagnosticSeverity Severity), DiagnosticDescriptor> BySeverity = new();
 
-        public static readonly DiagnosticDescriptor Summary = new(
+        private static readonly Dictionary<(string Id, DiagnosticSeverity Severity), DiagnosticDescriptor> LockedBySeverity = new();
+
+        public static readonly DiagnosticDescriptor Summary = Finding(
             DiagnosticIds.Summary,
             "UnnecessaryGuardGuard summary",
             "{0}",
             Category,
             DiagnosticSeverity.Info,
-            isEnabledByDefault: true,
-            customTags: ErrorTags);
+            compilationEnd: true);
 
         public static readonly DiagnosticDescriptor NeverFires = Error(DiagnosticIds.NeverFires, "A part of this guard never fires", "{0}");
         public static readonly DiagnosticDescriptor CoveredByLaterCheck = Error(DiagnosticIds.CoveredByLaterCheck, "A part of this guard is covered by a later check", "{0}");
         public static readonly DiagnosticDescriptor CoveredInSomeCases = Error(DiagnosticIds.CoveredInSomeCases, "A part of this guard is covered in some cases only", "{0}");
 
         /// <summary>
-        /// Info by default; a project may raise it (by ID or by its category) and never lower it: a request for none, silent or a suggestion
-        /// leaves it an Info (<see cref="Analysis.SeverityPolicy"/>). The message is the owner's approved wording, built by the Class 1 proof: "Guard X here is considered potentially necessary because Y and may be unnecessary; consider if Y is intended."
+        /// Info by default, in category <see cref="UncertaintyCategory"/>. The message is the owner's approved wording, built by
+        /// the Class 1 proof: "Guard X here is considered potentially necessary because Y and may be unnecessary; consider if Y is intended."
         /// </summary>
         public static readonly DiagnosticDescriptor PotentiallyNecessary = Finding(
             DiagnosticIds.PotentiallyNecessary,
@@ -91,28 +101,38 @@ namespace UnnecessaryGuardGuard
         public static readonly DiagnosticDescriptor ConfiguredValueNarrowed = Error(DiagnosticIds.ConfiguredValueNarrowed, "A configured value is narrowed or replaced by a literal", "{0}");
         public static readonly DiagnosticDescriptor LimitRefusedAtSeveralSites = Error(DiagnosticIds.LimitRefusedAtSeveralSites, "A limit is refused against literals at more than one site", "{0}");
 
-        public static readonly DiagnosticDescriptor ToolInputsMissing = Error(DiagnosticIds.ToolInputsMissing, "UnnecessaryGuardGuard's build inputs are missing", "{0}");
-        public static readonly DiagnosticDescriptor LimitSettingRejected = Error(DiagnosticIds.LimitSettingRejected, "A limit setting is not accepted", "{0}");
+        public static readonly DiagnosticDescriptor ToolInputsMissing = Error(DiagnosticIds.ToolInputsMissing, "UnnecessaryGuardGuard's build inputs are missing", "{0}", compilationEnd: true);
+        public static readonly DiagnosticDescriptor LimitSettingRejected = Error(DiagnosticIds.LimitSettingRejected, "A limit setting is not accepted", "{0}", compilationEnd: true);
 
-        public static ImmutableArray<DiagnosticDescriptor> All { get; } = BuildAll();
+        public static ImmutableArray<DiagnosticDescriptor> Configurable { get; } = BuildConfigurable();
 
-        /// <summary>The descriptor of a finding ID at the given severity (error, warning or info).</summary>
+        public static ImmutableArray<DiagnosticDescriptor> Locked { get; } = BuildLocked();
+
+        public static ImmutableArray<DiagnosticDescriptor> All { get; } = Configurable.AddRange(Locked);
+
+        /// <summary>The configurable descriptor of a finding ID at the given severity (error, warning or info).</summary>
         public static DiagnosticDescriptor For(string id, DiagnosticSeverity severity) => BySeverity[(id, severity)];
 
-        /// <summary>The default descriptor for an ID, or null when the ID is not one of the main analyzer's.</summary>
+        /// <summary>The locked descriptor of a finding ID at the given severity (error, warning or info).</summary>
+        public static DiagnosticDescriptor ForLocked(string id, DiagnosticSeverity severity) => LockedBySeverity[(id, severity)];
+
+        /// <summary>The default configurable descriptor for an ID, or null when the ID is not one of the main analyzer's.</summary>
         public static DiagnosticDescriptor? Find(string id) => ById.TryGetValue(id, out var descriptor) ? descriptor : null;
 
         private static DiagnosticDescriptor Narrowing(string id, string title, bool loud) =>
             Finding(id, title, "{0}", loud ? LoudCategory : SilentCategory, DiagnosticSeverity.Warning);
 
-        private static DiagnosticDescriptor Error(string id, string title, string message) =>
-            Finding(id, title, message, Category, DiagnosticSeverity.Error);
+        private static DiagnosticDescriptor Error(string id, string title, string message, bool compilationEnd = false) =>
+            Finding(id, title, message, Category, DiagnosticSeverity.Error, compilationEnd);
 
-        private static DiagnosticDescriptor Finding(string id, string title, string message, string category, DiagnosticSeverity defaultSeverity)
+        private static DiagnosticDescriptor Finding(string id, string title, string message, string category, DiagnosticSeverity defaultSeverity, bool compilationEnd = false)
         {
-            foreach (var severity in new[] { DiagnosticSeverity.Error, DiagnosticSeverity.Warning, DiagnosticSeverity.Info })
+            var unlockedTags = compilationEnd ? SummaryTags : Array.Empty<string>();
+            var lockedTags = compilationEnd ? SummaryLockedTags : LockedTags;
+            foreach (var severity in Severities)
             {
-                BySeverity[(id, severity)] = new DiagnosticDescriptor(id, title, message, category, severity, isEnabledByDefault: true, customTags: ErrorTags);
+                BySeverity[(id, severity)] = new DiagnosticDescriptor(id, title, message, category, severity, isEnabledByDefault: true, customTags: unlockedTags);
+                LockedBySeverity[(id, severity)] = new DiagnosticDescriptor(id, title, message, category, severity, isEnabledByDefault: true, customTags: lockedTags);
             }
 
             var descriptor = BySeverity[(id, defaultSeverity)];
@@ -120,13 +140,8 @@ namespace UnnecessaryGuardGuard
             return descriptor;
         }
 
-        private static ImmutableArray<DiagnosticDescriptor> BuildAll()
-        {
-            ById[Summary.Id] = Summary;
-            var builder = ImmutableArray.CreateBuilder<DiagnosticDescriptor>(BySeverity.Count + 1);
-            builder.Add(Summary);
-            builder.AddRange(BySeverity.Values);
-            return builder.ToImmutable();
-        }
+        private static ImmutableArray<DiagnosticDescriptor> BuildConfigurable() => BySeverity.Values.ToImmutableArray();
+
+        private static ImmutableArray<DiagnosticDescriptor> BuildLocked() => LockedBySeverity.Values.ToImmutableArray();
     }
 }

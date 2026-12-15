@@ -22,10 +22,10 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
         private static string Source { get; } = RouteRuleRows.All.Single(row => string.Equals(row.Name, "unresolved-delegate/G3-proves", StringComparison.Ordinal)).Source
             + "class Listed\n{\n    void M(int x)\n    {\n        // UGG override: UGG1002\n        // Why: a reason\n        if (x > 0) { }\n    }\n}\n";
 
-        private static async Task<ImmutableArray<Diagnostic>> RunAsync(string? config)
+        private static async Task<ImmutableArray<Diagnostic>> RunAsync(string? config, bool locked = false)
         {
             var analyzers = ImmutableArray.Create<DiagnosticAnalyzer>(new UggAnalyzer(), new OverrideListingAnalyzer());
-            return await AnalyzerHarness.RunAsync(new HarnessOptions { AnalyzerConfig = config }, analyzers, Source).ConfigureAwait(false);
+            return await AnalyzerHarness.RunAsync(new HarnessOptions { AnalyzerConfig = config, NarrowingLocked = locked }, analyzers, Source).ConfigureAwait(false);
         }
 
         [Theory]
@@ -39,11 +39,18 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
         [InlineData("dotnet_diagnostic.UGG1004.severity = suggestion", DiagnosticSeverity.Info)]
         [InlineData(Category + " = none", DiagnosticSeverity.Info)]
         [InlineData("dotnet_analyzer_diagnostic.severity = none", DiagnosticSeverity.Info)]
-        public async Task AProjectMayRaiseTheInfoAndNeverLowerItAsync(string? config, DiagnosticSeverity expected)
+        public async Task InLockedModeAProjectMayRaiseTheInfoAndNeverLowerItAsync(string? config, DiagnosticSeverity expected)
         {
-            var diagnostics = await RunAsync(config).ConfigureAwait(true);
+            var diagnostics = await RunAsync(config, locked: true).ConfigureAwait(true);
             Diagnostic info = Assert.Single(diagnostics, d => string.Equals(d.Id, DiagnosticIds.PotentiallyNecessary, StringComparison.Ordinal));
             Assert.Equal(expected, info.Severity);
+        }
+
+        [Fact]
+        public async Task WithoutLockedModeTheInfoHonoursSuppressionAsync()
+        {
+            var suppressed = await RunAsync("dotnet_diagnostic.UGG1004.severity = none", locked: false).ConfigureAwait(true);
+            Assert.DoesNotContain(suppressed, d => string.Equals(d.Id, DiagnosticIds.PotentiallyNecessary, StringComparison.Ordinal));
         }
 
         [Fact]
