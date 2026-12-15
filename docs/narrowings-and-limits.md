@@ -10,11 +10,8 @@ it did?**
 
 - **Yes.** Nothing is reported. The branch does one of these:
   - throws;
-  - returns the failure its return type declares (`false`, `null` from a nullable return, a result type's failure member);
-  - returns a value that carries the reason (an error tuple, a result made with the reason, or a step recorded with
-    it), when that reason is read somewhere;
-  - counts or stores a reason that is read somewhere;
-  - logs at Information level or above.
+  - logs at Information level or above, or writes to the console;
+  - counts what it dropped, or stores the reason, and the code then throws on that count or reason, logs it or prints it.
 
   `ugg prove` still checks that a test fails when the branch is removed. A branch no test needs is either untested or
   unnecessary.
@@ -25,8 +22,11 @@ it did?**
   - ends a `catch` normally;
   - clamps a value that is not a configured limit.
 
-The warning names the fixes, strongest first: throw or return the failure the return type declares; count it or store
-the reason; log it. Any one of them clears it. Only if the branch really can't do any of these does an override comment
+  Returning `false`, `null` or a result type's failure is not a trace on its own: nothing is thrown, logged or printed,
+  and the caller can ignore it. The same holds for a count or a stored reason that nothing prints, logs or throws on.
+
+The warning names the fixes, strongest first: throw; log it; count it or store the reason, and log, print or throw on
+that. Any one of them clears it. Only if the branch really can't do any of these does an override comment
 explain why (see Overrides): it is the last resort.
 
 A narrowing that can never change a value (for example `Math.Min((long)i, int.MaxValue)` with an `int i`) is an
@@ -39,7 +39,11 @@ unnecessary guard, and is an error by default.
 
 **Limits are always configuration.** A literal limit is reported until it comes from configuration or is written as its source
 (`items.Length`, `int.MaxValue`, `sizeof(T)`), even when the code throws, logs or records what happens when the limit
-is reached. A literal 0 is not a limit, and neither is a check on a configuration value when it is loaded. That covers:
+is reached. A limit is a number that bounds or decides something: a comparison, a loop bound, a clamp, a cap, a size, a
+step or a default. A number that only takes part in a calculation, such as a unit conversion or a hash constant, is not
+a limit. A literal 0 at the start of a range (`i > 0`, `count > 0`) is not a limit either; a 0 that picks something,
+such as a device number, is. A check on a configuration value when it is loaded stays, and a literal bound in it is
+reported like any other. That covers:
 - a timeout;
 - a retry count;
 - a maximum count;
