@@ -350,38 +350,66 @@ namespace UnnecessaryGuardGuard.Limits
             var counters = CountersOf(loop);
             CollectLoopModulusBounds(loop, counters, found);
             var retry = loop.Body.DescendantsAndSelf().OfType<ITryOperation>().Any(tryOperation => !tryOperation.Catches.IsEmpty);
-            foreach (var part in AndParts(condition))
+            var usage = BodyUsage(loop, counters, flow);
+            foreach (var part in LogicalParts(condition))
             {
-                if (part is not IBinaryOperation comparison || !IsComparison(comparison) || !TryCounterAndBound(comparison, counters, out var bound))
+                if (part is not IBinaryOperation comparison || !IsComparison(comparison))
                 {
                     continue;
                 }
 
-                if (Literals.IsZero(bound))
+                if (TryCounterAndBound(comparison, counters, out var bound))
                 {
-                    return;
-                }
+                    if (Literals.IsZero(bound))
+                    {
+                        continue;
+                    }
 
-                var usage = BodyUsage(loop, counters, flow);
-                if (retry)
-                {
-                    Add(found, bound, "retry loop", ImmutableArray<long>.Empty);
+                    if (retry)
+                    {
+                        Add(found, bound, "retry loop", ImmutableArray<long>.Empty);
+                    }
+                    else if (usage.UsesCounter)
+                    {
+                        Add(found, bound, "loop", usage.FixedSizes);
+                    }
                 }
-                else if (usage.UsesCounter)
+                else if (TryQuantityLoopBound(comparison, out var qtyBound) && !Literals.IsZero(qtyBound))
                 {
-                    Add(found, bound, "loop", usage.FixedSizes);
+                    Add(found, qtyBound, "loop", ImmutableArray<long>.Empty);
                 }
-
-                return;
             }
         }
 
-        private static IEnumerable<IOperation> AndParts(IOperation condition)
+        private static bool TryQuantityLoopBound(IBinaryOperation comparison, out IOperation bound)
+        {
+            var left = ValidityTests.StripConversions(comparison.LeftOperand);
+            var right = ValidityTests.StripConversions(comparison.RightOperand);
+            if (IsCollectionSizeRead(left) && !IsCollectionSizeRead(right))
+            {
+                bound = comparison.RightOperand;
+                return true;
+            }
+
+            if (IsCollectionSizeRead(right) && !IsCollectionSizeRead(left))
+            {
+                bound = comparison.LeftOperand;
+                return true;
+            }
+
+            bound = comparison;
+            return false;
+        }
+
+        private static bool IsCollectionSizeRead(IOperation? operation) =>
+            operation is IPropertyReferenceOperation { Property.Name: "Count" or "Length" or "LongLength" };
+
+        private static IEnumerable<IOperation> LogicalParts(IOperation condition)
         {
             var stripped = ValidityTests.StripConversions(condition);
-            if (stripped is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd } and)
+            if (stripped is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } logical)
             {
-                foreach (var part in AndParts(and.LeftOperand).Concat(AndParts(and.RightOperand)))
+                foreach (var part in LogicalParts(logical.LeftOperand).Concat(LogicalParts(logical.RightOperand)))
                 {
                     yield return part;
                 }
@@ -458,6 +486,10 @@ namespace UnnecessaryGuardGuard.Limits
                     case IInlineArrayAccessOperation inlineArray when ReadsCounter(inlineArray.Argument):
                         uses = true;
                         sizes.AddRange(FixedShape.SizesOf(inlineArray.Instance, flow));
+                        break;
+                    case IRangeOperation rangeOp when (rangeOp.LeftOperand is not null && ReadsCounter(rangeOp.LeftOperand))
+                        || (rangeOp.RightOperand is not null && ReadsCounter(rangeOp.RightOperand)):
+                        uses = true;
                         break;
                     case IReturnOperation { Kind: OperationKind.YieldReturn }:
                         uses = true;

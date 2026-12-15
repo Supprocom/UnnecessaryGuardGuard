@@ -17,6 +17,7 @@ namespace UnnecessaryGuardGuard.Limits
     /// <param name="IsNameAssumption">True when the bound position was matched only by a member or parameter name on a non-BCL type.</param>
     /// <param name="IsRefusal">True when the literal sits in a check that throws (spec 20.2 rule (a)).</param>
     /// <param name="ContainingType">For a refusal check, the enclosing type so load-time checks inside a configuration type stay exempt.</param>
+    /// <param name="ContainingMethodName">For a refusal check, the enclosing method name so options validator methods stay exempt.</param>
     internal sealed record LiteralBoundSite(
         Location At,
         string Text,
@@ -27,5 +28,6 @@ namespace UnnecessaryGuardGuard.Limits
         IPropertySymbol? WrittenProperty,
         bool IsNameAssumption = false,
         bool IsRefusal = false,
-        INamedTypeSymbol? ContainingType = null);
+        INamedTypeSymbol? ContainingType = null,
+        string? ContainingMethodName = null);
 }

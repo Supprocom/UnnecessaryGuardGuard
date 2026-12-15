@@ -1,8 +1,10 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Build.Locator;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.MSBuild;
 
 namespace UnnecessaryGuardGuard.Cli.Prove
@@ -23,8 +25,22 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         // Kept apart so no Microsoft.Build type loads before the locator has registered an SDK.
         private static async Task<IReadOnlyList<LoadedProject>> LoadRegisteredAsync(string solutionPath, TextWriter? warnings, CancellationToken cancellationToken)
         {
-            using var workspace = MSBuildWorkspace.Create();
-            var solution = await workspace.OpenSolutionAsync(solutionPath, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var priorSkip = Environment.GetEnvironmentVariable(WorkspaceReport.ChildExecSkipVariable);
+            Solution solution;
+            MSBuildWorkspace? created = null;
+            try
+            {
+                var openProperties = new Dictionary<string, string>(StringComparer.Ordinal) { [WorkspaceReport.ChildExecSkipVariable] = "0" };
+                Environment.SetEnvironmentVariable(WorkspaceReport.ChildExecSkipVariable, "1");
+                created = MSBuildWorkspace.Create(openProperties);
+                solution = await created.OpenSolutionAsync(solutionPath, cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(WorkspaceReport.ChildExecSkipVariable, priorSkip);
+            }
+
+            using var workspace = created;
             await WorkspaceLoadCheck.EnsureLoadedAsync(workspace.Diagnostics, warnings).ConfigureAwait(false);
             var loaded = new List<LoadedProject>();
             foreach (var project in solution.Projects)

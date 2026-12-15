@@ -85,13 +85,13 @@ namespace UnnecessaryGuardGuard.Limits
         /// source-declared <c>const</c> field (Owner ruling, 14 Dec 22:53:19Z).
         /// </summary>
         public static bool ContainsNamedSource(IOperation? operation, Compilation? compilation = null, Func<SyntaxTree, SemanticModel>? modelProvider = null) =>
-            ContainsNamedSource(operation, compilation, modelProvider, visitedConsts: null);
+            ContainsNamedSource(operation, compilation, modelProvider, visitedSymbols: null);
 
         private static bool ContainsNamedSource(
             IOperation? operation,
             Compilation? compilation,
             Func<SyntaxTree, SemanticModel>? modelProvider,
-            HashSet<IFieldSymbol>? visitedConsts)
+            HashSet<ISymbol>? visitedSymbols)
         {
             var stripped = ValidityTests.StripConversions(operation);
             if (stripped is null)
@@ -107,8 +107,16 @@ namespace UnnecessaryGuardGuard.Limits
                 }
 
                 if (compilation is not null
-                    && node is IFieldReferenceOperation { Field: { IsConst: true } constField }
-                    && ConstInitializerHasNamedSource(constField, compilation, modelProvider, ref visitedConsts))
+                    && node is IFieldReferenceOperation { Field: { IsStatic: true } staticField }
+                    && (staticField.IsConst || staticField.IsReadOnly)
+                    && FieldInitializerHasNamedSource(staticField, compilation, modelProvider, ref visitedSymbols))
+                {
+                    return true;
+                }
+
+                if (compilation is not null
+                    && node is IPropertyReferenceOperation { Property: { IsStatic: true } staticProp }
+                    && PropertyExpressionHasNamedSource(staticProp, compilation, modelProvider, ref visitedSymbols))
                 {
                     return true;
                 }
@@ -120,7 +128,27 @@ namespace UnnecessaryGuardGuard.Limits
         private static bool IsDirectNamedSource(IOperation node) =>
             node is ISizeOfOperation
             || IsTypeExtremeField(node)
+            || IsArrayMaxLengthProperty(node)
+            || IsSimdVectorCountProperty(node)
             || (node is IInvocationOperation invocation && IsSizeOfCall(invocation.TargetMethod));
+
+        private static bool IsArrayMaxLengthProperty(IOperation node) =>
+            ValidityTests.StripConversions(node) is IPropertyReferenceOperation
+            {
+                Property: { IsStatic: true, Name: "MaxLength", ContainingType.SpecialType: SpecialType.System_Array },
+            };
+
+        private static bool IsSimdVectorCountProperty(IOperation node) =>
+            ValidityTests.StripConversions(node) is IPropertyReferenceOperation
+            {
+                Property: { IsStatic: true, Name: "Count", ContainingType: { } owner },
+            }
+            && LimitNames.QualifiedName(owner) is
+                "System.Numerics.Vector"
+                or "System.Runtime.Intrinsics.Vector64"
+                or "System.Runtime.Intrinsics.Vector128"
+                or "System.Runtime.Intrinsics.Vector256"
+                or "System.Runtime.Intrinsics.Vector512";
 
         private static bool IsSizeOfCall(IMethodSymbol method) =>
             method.IsStatic
@@ -129,14 +157,14 @@ namespace UnnecessaryGuardGuard.Limits
                 "System.Runtime.CompilerServices.Unsafe"
                 or "System.Runtime.InteropServices.Marshal";
 
-        private static bool ConstInitializerHasNamedSource(
+        private static bool FieldInitializerHasNamedSource(
             IFieldSymbol constField,
             Compilation compilation,
             Func<SyntaxTree, SemanticModel>? modelProvider,
-            ref HashSet<IFieldSymbol>? visited)
+            ref HashSet<ISymbol>? visited)
         {
             var definition = constField.OriginalDefinition;
-            visited ??= new HashSet<IFieldSymbol>(SymbolEqualityComparer.Default);
+            visited ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default);
             if (!visited.Add(definition))
             {
                 return false;
@@ -151,6 +179,48 @@ namespace UnnecessaryGuardGuard.Limits
             SemanticModel model = modelProvider is not null ? modelProvider(initSyntax.SyntaxTree) : compilation.GetSemanticModel(initSyntax.SyntaxTree);
             var initOperation = model.GetOperation(initSyntax);
             return ContainsNamedSource(initOperation, compilation, modelProvider, visited);
+        }
+
+        private static bool PropertyExpressionHasNamedSource(
+            IPropertySymbol property,
+            Compilation compilation,
+            Func<SyntaxTree, SemanticModel>? modelProvider,
+            ref HashSet<ISymbol>? visited)
+        {
+            var definition = property.OriginalDefinition;
+            visited ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            if (!visited.Add(definition))
+            {
+                return false;
+            }
+
+            if (definition.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not PropertyDeclarationSyntax propSyntax)
+            {
+                return false;
+            }
+
+            if (propSyntax.ExpressionBody is { } arrow)
+            {
+                return ExpressionSyntaxHasNamedSource(arrow.Expression, compilation, modelProvider, visited);
+            }
+
+            return propSyntax.Initializer is { } initializer
+                && ExpressionSyntaxHasNamedSource(initializer.Value, compilation, modelProvider, visited);
+        }
+
+        private static bool ExpressionSyntaxHasNamedSource(
+            ExpressionSyntax expr,
+            Compilation compilation,
+            Func<SyntaxTree, SemanticModel>? modelProvider,
+            HashSet<ISymbol> visited)
+        {
+            if (!compilation.ContainsSyntaxTree(expr.SyntaxTree))
+            {
+                return false;
+            }
+
+            SemanticModel model = modelProvider is not null ? modelProvider(expr.SyntaxTree) : compilation.GetSemanticModel(expr.SyntaxTree);
+            return ContainsNamedSource(model.GetOperation(expr), compilation, modelProvider, visited);
         }
 
         private static bool IsSystemExtremeOwner(INamedTypeSymbol? owner) =>

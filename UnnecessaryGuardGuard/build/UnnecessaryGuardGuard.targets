@@ -3,6 +3,9 @@
   <PropertyGroup>
     <UnnecessaryGuardGuardTargets>0.1.0</UnnecessaryGuardGuardTargets>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(UNNECESSARYGUARDGUARD_CHILD_EXEC_SKIP)' == '1'">
+    <RunAnalyzers>false</RunAnalyzers>
+  </PropertyGroup>
   <ItemGroup>
     <CompilerVisibleProperty Include="UnnecessaryGuardGuardTargets" />
     <CompilerVisibleProperty Include="IsPackable" />
@@ -38,7 +41,7 @@
   </Target>
 
   <!-- UGG9002: analyzers are off, or the UnnecessaryGuardGuard analyzer is not among them. -->
-  <Target Name="UnnecessaryGuardGuardCheckAnalyzers" BeforeTargets="CoreCompile" Condition="'$(IsImplicitlyTriggeredBuild)' != 'true'">
+  <Target Name="UnnecessaryGuardGuardCheckAnalyzers" BeforeTargets="CoreCompile" Condition="'$(IsImplicitlyTriggeredBuild)' != 'true' and '$(UNNECESSARYGUARDGUARD_CHILD_EXEC_SKIP)' != '1'">
     <PropertyGroup>
       <_UnnecessaryGuardGuardAnalyzerCount>@(Analyzer->WithMetadataValue('Filename', 'UnnecessaryGuardGuard')->WithMetadataValue('Extension', '.dll')->Count())</_UnnecessaryGuardGuardAnalyzerCount>
     </PropertyGroup>

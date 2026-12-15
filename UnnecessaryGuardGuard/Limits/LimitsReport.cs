@@ -218,7 +218,11 @@ namespace UnnecessaryGuardGuard.Limits
                 }
                 else if (LimitOf(site.NarrowedFrom) is { } property)
                 {
-                    narrowings.Add((property, site.At, site.Text, site.Position, site.GuardLocation));
+                    if (!string.Equals(site.Position, "replace", StringComparison.Ordinal))
+                    {
+                        var subsumedGuard = string.Equals(site.Position, "clamp", StringComparison.Ordinal) ? site.GuardLocation : null;
+                        narrowings.Add((property, site.At, site.Text, site.Position, subsumedGuard));
+                    }
                 }
                 else if (site.IsNameAssumption)
                 {
@@ -239,7 +243,9 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void ReportRefusalLiteralBound(LiteralBoundSite site)
         {
-            if (!_resolver.PropertiesOf(site.NarrowedFrom).IsEmpty || _resolver.IsConfigurationType(site.ContainingType))
+            if (!_resolver.PropertiesOf(site.NarrowedFrom).IsEmpty
+                || _resolver.IsConfigurationType(site.ContainingType)
+                || IsOptionsOrValidatorRefusal(site))
             {
                 // Load-time check on a configuration value (owner ruling, 14 Dec 22:53:19Z); repeated refusals of a limit property are UGG7005.
                 return;
@@ -250,6 +256,37 @@ namespace UnnecessaryGuardGuard.Limits
                 site.At,
                 string.Format(CultureInfo.InvariantCulture, "This {0} bound is the literal {1}. A limit must come from configuration, not from a literal in code.", site.Position, site.Text));
         }
+
+        private static bool IsOptionsOrValidatorRefusal(LiteralBoundSite site)
+        {
+            if (site.NarrowedFrom.Properties.Any(prop => IsOptionsLikeName(prop.ContainingType?.Name)))
+            {
+                return true;
+            }
+
+            return IsOptionsValidatorName(site.ContainingType?.Name) && IsValidationMethodName(site.ContainingMethodName);
+        }
+
+        private static bool IsOptionsLikeName(string? name) =>
+            name is not null
+            && (name.EndsWith("Options", StringComparison.Ordinal) || name.EndsWith("Settings", StringComparison.Ordinal))
+            && !string.Equals(name, "Options", StringComparison.Ordinal)
+            && !string.Equals(name, "Settings", StringComparison.Ordinal);
+
+        private static bool IsOptionsValidatorName(string? name) =>
+            IsOptionsLikeName(name)
+            || (name is not null
+                && (name.EndsWith("OptionsValidator", StringComparison.Ordinal) || name.EndsWith("SettingsValidator", StringComparison.Ordinal)));
+
+        private static bool IsValidationMethodName(string? name) =>
+            name is not null
+            && (string.Equals(name, ".ctor", StringComparison.Ordinal)
+                || name.StartsWith("set_", StringComparison.Ordinal)
+                || name.StartsWith("Validate", StringComparison.Ordinal)
+                || name.StartsWith("Require", StringComparison.Ordinal)
+                || name.StartsWith("Ensure", StringComparison.Ordinal)
+                || name.StartsWith("Check", StringComparison.Ordinal)
+                || name.StartsWith("AtLeast", StringComparison.Ordinal));
 
         // A literal an analyzed caller passes to a parameter that holds a bound is reported at the caller (spec 20.4).
         private void LiteralsPassedThroughParameters()
