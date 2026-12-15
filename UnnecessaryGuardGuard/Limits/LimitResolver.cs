@@ -31,6 +31,20 @@ namespace UnnecessaryGuardGuard.Limits
             _writes = store.PropertyWrites.ToLookup<PropertyWriteSite, IPropertySymbol>(write => write.Property, SymbolEqualityComparer.Default);
         }
 
+        /// <summary>True when <paramref name="type"/> is one of the resolved configuration types or derives from one.</summary>
+        public bool IsConfigurationType(INamedTypeSymbol? type)
+        {
+            for (var current = type; current is not null; current = current.BaseType)
+            {
+                if (_configurationTypes.Contains(current.OriginalDefinition))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>The configuration properties a value is from, when every caller and every write it goes through is from one.</summary>
         public ImmutableArray<IPropertySymbol> PropertiesOf(Provenance value) => Resolve(value, 0, requireEvery: true);
 
@@ -65,7 +79,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             if (!_flows.TryGetValue(root, out var flow))
             {
-                flow = new ValueFlow(new[] { root });
+                flow = new ValueFlow(new[] { root }, _state.Compilation);
                 _flows.Add(root, flow);
             }
 

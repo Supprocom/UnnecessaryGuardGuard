@@ -165,20 +165,20 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             """);
 
         [Fact]
-        public Task LiteralClampAndLiteralSkipBoundGetTheLimitsErrorInsteadOfTheGuardErrorAsync() => VerifyAsync(Method("""
-            var r = Math.Min(a.Length, {|UGG7001:6|});
+        public Task LiteralClampAndLiteralSkipBoundKeepBothTheLimitsErrorAndTheGuardErrorAsync() => VerifyAsync(Method("""
+            var r = {|UGG3104:Math.Min(a.Length, {|UGG7001:6|})|};
             foreach (var x in seq)
             {
                 list.Add(x);
-                if (list.Count >= {|UGG7001:200_000|}) break;
+                {|UGG3105:if (list.Count >= {|UGG7001:200_000|})|} break;
             }
             """));
 
         [Fact]
-        public Task ClipWrittenAsAConditionalGetsTheLimitsErrorToAsync() => VerifyAsync("""
-            public int Clip(int x) => x > {|UGG7001:32|} ? 32 : x;
+        public Task ClipWrittenAsAConditionalGetsBothTheLimitsErrorAndTheClampErrorAsync() => VerifyAsync("""
+            public int Clip(int x) => {|UGG3104:x > {|UGG7001:32|} ? 32 : x|};
 
-            public int ClipBoth(int x) => Math.Clamp(x, 0, {|UGG7001:16|});
+            public int ClipBoth(int x) => {|UGG3104:Math.Clamp(x, 0, {|UGG7001:16|})|};
             """);
 
         [Fact]
@@ -220,13 +220,13 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
-        public Task TracelessSkipOfFieldCountQuantityReportsUgg7001Async() => VerifyAsync("""
+        public Task TracelessSkipOfFieldCountQuantityReportsBothUgg7001AndUgg3105Async() => VerifyAsync("""
             public void Parse(string[] lines)
             {
                 foreach (var line in lines)
                 {
                     var fields = line.Split('\t');
-                    if (fields.Length != {|UGG7001:2|} || !int.TryParse(fields[0], out _))
+                    {|UGG3105:if (fields.Length != {|UGG7001:2|} || !int.TryParse(fields[0], out _))|}
                     {
                         continue;
                     }
@@ -254,19 +254,49 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             }
             """);
 
-        // Spec 20.2 ("Not bound positions: Refusals"): a comparison that leads to throw fails loudly rather than silently capping,
-        // cutting, or skipping data, so GuardKind.Refuse is not a B5 bound position (unlike Skip above, even when traced).
+        // Spec 20.2 rule (a) (Owner ruling, 14 Dec 22:53:19Z): a literal bound in a check that throws is a Class 7 finding like any
+        // other literal bound unless the value comes from configuration or the bound is 0 or written as its named source.
         [Fact]
-        public Task RefusalOfFieldCountQuantityIsNotABoundPositionAsync() => VerifyAsync("""
+        public Task RefusalOfFieldCountQuantityReportsUgg7001UnderRuleAAsync() => VerifyAsync("""
             public void Parse(string[] lines)
             {
                 foreach (var line in lines)
                 {
                     var fields = line.Split('\t');
-                    if (fields.Length != 2 || !int.TryParse(fields[0], out _))
+                    if (fields.Length != {|UGG7001:2|} || !int.TryParse(fields[0], out _))
                     {
                         throw new InvalidDataException("expected two tab-separated fields");
                     }
+                }
+            }
+            """);
+
+        [Fact]
+        public Task NamedSourcesAndLoadTimeConfigurationChecksStayExemptUnderRuleAAsync() => VerifyAsync("""
+            public void ValidateSettings(Settings cfg)
+            {
+                var min = cfg.Max;
+                if (min <= 1)
+                {
+                    throw new InvalidDataException("minimum must exceed 1");
+                }
+            }
+
+            public void CheckNamedSources(List<int> items, TimeSpan elapsed)
+            {
+                if (items.Count > int.MaxValue - 1)
+                {
+                    throw new InvalidDataException("overflow");
+                }
+
+                if (items.Count > sizeof(ulong) * 8)
+                {
+                    throw new InvalidDataException("word bits");
+                }
+
+                if (elapsed > {|UGG7001:TimeSpan.FromSeconds(5)|})
+                {
+                    throw new TimeoutException();
                 }
             }
             """);

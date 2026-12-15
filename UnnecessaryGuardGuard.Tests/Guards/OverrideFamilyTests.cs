@@ -33,8 +33,6 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             return "diagnostics: [" + string.Join("; ", diagnostics) + "] sites: [" + string.Join("; ", sites) + "]";
         }
 
-        private const string ClampBody = "        if (x > 5) { throw new ArgumentException(); }\n        Use();\n";
-
         private const string OverrideOf1001 = "        // UGG override: UGG1001\n        // Why: row\n";
 
         private const string OverrideOf1001And7001 = "        // UGG override: UGG1001, UGG7001\n        // Why: row\n";
@@ -53,7 +51,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Fact]
         public async Task RowClassOneClampWithoutOverrideReportsOnlyClassOneAsync()
         {
-            var text = await RunAsync("    public int M(int x)\n    {\n" + ClampBody + "        int y = Math.Min(x, 10);\n        return y;\n    }\n").ConfigureAwait(true);
+            var text = await RunAsync("    public int M(int x)\n    {\n        if (x <= 0) { throw new ArgumentException(); }\n        Use();\n        int y = Math.Max(x, 1);\n        return y;\n    }\n").ConfigureAwait(true);
             Assert.True(text.StartsWith("diagnostics: [UGG1001 Error", StringComparison.Ordinal) && !text.Contains("UGG7001", StringComparison.Ordinal), "row 2 " + text);
         }
 
@@ -73,15 +71,16 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         }
 
         [Fact]
-        public async Task RowClassOneLiteralClampWithAnOverriddenClassOneLeavesLimitsErrorAndOverridingBothLeavesUgg3104Async()
+        public async Task RowClassOneLiteralClampWithAnOverriddenClassOneLeavesBothLimitsAndClampAndOverridingBothLeavesUgg3104Async()
         {
-            var onlyClassOneOverridden = await RunAsync("    public int M(int x)\n    {\n" + ClampBody + OverrideOf1001 + "        int y = Math.Min(x, 10);\n        return y;\n    }\n").ConfigureAwait(true);
+            var onlyClassOneOverridden = await RunAsync("    public int M(int x)\n    {\n        if (x <= 0) { throw new ArgumentException(); }\n        Use();\n" + OverrideOf1001 + "        int y = Math.Max(x, 1);\n        return y;\n    }\n").ConfigureAwait(true);
             Assert.True(
-                onlyClassOneOverridden.StartsWith("diagnostics: [UGG7001 Error", StringComparison.Ordinal)
-                && onlyClassOneOverridden.Contains("not reported: a limits error stands for it", StringComparison.Ordinal),
+                onlyClassOneOverridden.Contains("UGG7001 Error", StringComparison.Ordinal)
+                && onlyClassOneOverridden.Contains("UGG3104 Warning", StringComparison.Ordinal)
+                && onlyClassOneOverridden.Contains("reported as warning", StringComparison.Ordinal),
                 "row 3b " + onlyClassOneOverridden);
 
-            var bothOverridden = await RunAsync("    public int M(int x)\n    {\n" + ClampBody + OverrideOf1001And7001 + "        int y = Math.Min(x, 10);\n        return y;\n    }\n").ConfigureAwait(true);
+            var bothOverridden = await RunAsync("    public int M(int x)\n    {\n        if (x <= 0) { throw new ArgumentException(); }\n        Use();\n" + OverrideOf1001And7001 + "        int y = Math.Max(x, 1);\n        return y;\n    }\n").ConfigureAwait(true);
             Assert.True(
                 bothOverridden.StartsWith("diagnostics: [UGG3104 Warning", StringComparison.Ordinal)
                 && bothOverridden.Contains("reported as warning", StringComparison.Ordinal)
@@ -94,12 +93,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         {
             var text = await RunAsync(
                 "    public void M(int x)\n    {\n"
-                + "        if (x > 5) { throw new ArgumentException(); }\n"
+                + "        if (x < 0) { throw new ArgumentException(); }\n"
                 + "        Use();\n"
                 + OverrideOf1001.Replace("row", "first", StringComparison.Ordinal)
-                + "        if (x > 10) { throw new ArgumentException(); }\n"
+                + "        if (x < 0) { throw new ArgumentException(); }\n"
                 + "        Use();\n"
-                + "        if (x > 20) { throw new ArgumentException(); }\n"
+                + "        if (x < 0) { throw new ArgumentException(); }\n"
                 + "        Use();\n"
                 + "    }\n").ConfigureAwait(true);
             Assert.True(

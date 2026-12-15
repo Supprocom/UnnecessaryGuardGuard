@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Guards;
 using UnnecessaryGuardGuard.Analysis;
@@ -67,12 +69,80 @@ namespace UnnecessaryGuardGuard.Limits
 
         /// <summary>
         /// True when the operation is written directly as a BCL numeric, character or <c>TimeSpan</c> type's own
-        /// <c>MaxValue</c> or <c>MinValue</c> field (for example <c>int.MaxValue</c> or <c>byte.MaxValue</c>): named as its
-        /// type-domain source rather than a bare literal (Owner ruling, 14 Dec 22:53:19Z).
+        /// <c>MaxValue</c>, <c>MinValue</c>, <c>PositiveInfinity</c> or <c>NegativeInfinity</c> field (for example <c>int.MaxValue</c>
+        /// or <c>byte.MaxValue</c>): named as its type-domain source rather than a bare literal (Owner ruling, 14 Dec 22:53:19Z).
         /// </summary>
         public static bool IsTypeExtremeField(IOperation? operation) =>
-            ValidityTests.StripConversions(operation) is IFieldReferenceOperation { Field: { IsStatic: true, Name: "MaxValue" or "MinValue" } field }
+            ValidityTests.StripConversions(operation) is IFieldReferenceOperation
+            {
+                Field: { IsStatic: true, Name: "MaxValue" or "MinValue" or "PositiveInfinity" or "NegativeInfinity" } field,
+            }
             && IsSystemExtremeOwner(field.ContainingType);
+
+        /// <summary>
+        /// True when the operation is written from a named type-domain or size source (<c>T.MaxValue</c>, <c>T.MinValue</c>,
+        /// <c>sizeof(T)</c>, <c>Unsafe.SizeOf&lt;T&gt;()</c>, <c>Marshal.SizeOf</c>), directly or through constant arithmetic or a
+        /// source-declared <c>const</c> field (Owner ruling, 14 Dec 22:53:19Z).
+        /// </summary>
+        public static bool ContainsNamedSource(IOperation? operation, Compilation? compilation = null) =>
+            ContainsNamedSource(operation, compilation, visitedConsts: null);
+
+        private static bool ContainsNamedSource(IOperation? operation, Compilation? compilation, HashSet<IFieldSymbol>? visitedConsts)
+        {
+            var stripped = ValidityTests.StripConversions(operation);
+            if (stripped is null)
+            {
+                return false;
+            }
+
+            foreach (var node in stripped.DescendantsAndSelf())
+            {
+                if (IsDirectNamedSource(node))
+                {
+                    return true;
+                }
+
+                if (compilation is not null
+                    && node is IFieldReferenceOperation { Field: { IsConst: true } constField }
+                    && ConstInitializerHasNamedSource(constField, compilation, ref visitedConsts))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsDirectNamedSource(IOperation node) =>
+            node is ISizeOfOperation
+            || IsTypeExtremeField(node)
+            || (node is IInvocationOperation invocation && IsSizeOfCall(invocation.TargetMethod));
+
+        private static bool IsSizeOfCall(IMethodSymbol method) =>
+            method.IsStatic
+            && string.Equals(method.Name, "SizeOf", StringComparison.Ordinal)
+            && LimitNames.QualifiedName(method.ContainingType) is
+                "System.Runtime.CompilerServices.Unsafe"
+                or "System.Runtime.InteropServices.Marshal";
+
+        private static bool ConstInitializerHasNamedSource(IFieldSymbol constField, Compilation compilation, ref HashSet<IFieldSymbol>? visited)
+        {
+            var definition = constField.OriginalDefinition;
+            visited ??= new HashSet<IFieldSymbol>(SymbolEqualityComparer.Default);
+            if (!visited.Add(definition))
+            {
+                return false;
+            }
+
+            if (definition.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not VariableDeclaratorSyntax { Initializer.Value: { } initSyntax }
+                || !compilation.ContainsSyntaxTree(initSyntax.SyntaxTree))
+            {
+                return false;
+            }
+
+            var initOperation = compilation.GetSemanticModel(initSyntax.SyntaxTree).GetOperation(initSyntax);
+            return ContainsNamedSource(initOperation, compilation, visited);
+        }
 
         private static bool IsSystemExtremeOwner(INamedTypeSymbol? owner) =>
             owner is not null

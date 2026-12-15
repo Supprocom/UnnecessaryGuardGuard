@@ -947,12 +947,17 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Threading.Tasks;
             namespace CanonicalCase_0059
             {
-                internal sealed class N1 { public object? Name2; }
-                internal sealed class N3 { public int Name4; }
-                internal static class Holder
+                internal sealed class N1 { public object? Name2 { get; init; } }
+                internal sealed class N3 { public int Name4 { get; init; } }
+                internal sealed class Holder
                 {
-                    internal static void Run(bool bad, N1? Name1, N3 Name3, int value1)
+                    public N1? Name1 { get; init; }
+                    public N3 Name3 { get; init; } = new();
+                    public int Value1 { get; init; }
+                    internal static Holder? Load(string json) => System.Text.Json.JsonSerializer.Deserialize<Holder>(json);
+                    internal void Run(bool bad)
                     {
+                        var value1 = Value1;
                         if (bad)
             // BEGIN_CITED
                 throw new InvalidDataException("…");

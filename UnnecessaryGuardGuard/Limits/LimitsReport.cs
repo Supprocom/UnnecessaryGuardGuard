@@ -199,13 +199,17 @@ namespace UnnecessaryGuardGuard.Limits
         {
             foreach (var site in _store.LiteralBounds.Where(site => Resolved(site.PendingFields)).OrderBy(site => Order(site.At)))
             {
-                if (site.GuardLocation is { } clamp && _state.IsClassOneGuard(clamp))
+                if ((site.GuardLocation is { } clamp && _state.IsClassOneGuard(clamp)) || _state.IsInsideClassOnePart(site.At))
                 {
-                    // Class 1 already reported this guard as useless: one cause, one error.
+                    // Class 1 already reported this guard or condition part as useless: one cause, one error.
                     continue;
                 }
 
-                if (site.WrittenProperty is { } written && _limitProperties.Contains(written))
+                if (site.IsRefusal)
+                {
+                    ReportRefusalLiteralBound(site);
+                }
+                else if (site.WrittenProperty is { } written && _limitProperties.Contains(written))
                 {
                     Emit(
                         UggDescriptors.LiteralWrittenIntoLimit,
@@ -228,10 +232,23 @@ namespace UnnecessaryGuardGuard.Limits
                     Emit(
                         UggDescriptors.LiteralBound,
                         site.At,
-                        string.Format(CultureInfo.InvariantCulture, "This {0} bound is the literal {1}. A limit must come from configuration, not from a literal in code.", site.Position, site.Text),
-                        site.GuardLocation);
+                        string.Format(CultureInfo.InvariantCulture, "This {0} bound is the literal {1}. A limit must come from configuration, not from a literal in code.", site.Position, site.Text));
                 }
             }
+        }
+
+        private void ReportRefusalLiteralBound(LiteralBoundSite site)
+        {
+            if (!_resolver.PropertiesOf(site.NarrowedFrom).IsEmpty || _resolver.IsConfigurationType(site.ContainingType))
+            {
+                // Load-time check on a configuration value (owner ruling, 14 Dec 22:53:19Z); repeated refusals of a limit property are UGG7005.
+                return;
+            }
+
+            Emit(
+                UggDescriptors.LiteralBound,
+                site.At,
+                string.Format(CultureInfo.InvariantCulture, "This {0} bound is the literal {1}. A limit must come from configuration, not from a literal in code.", site.Position, site.Text));
         }
 
         // A literal an analyzed caller passes to a parameter that holds a bound is reported at the caller (spec 20.4).
@@ -252,6 +269,7 @@ namespace UnnecessaryGuardGuard.Limits
                 {
                     if (!Resolved(literal.PendingFields)
                         || Literals.IsZero(literal.Origin)
+                        || Literals.ContainsNamedSource(literal.Origin, _state.Compilation)
                         || (Literals.IntegerValue(literal.Origin) is { } size && site.FixedSizes.Contains(size)))
                     {
                         continue;
@@ -305,7 +323,7 @@ namespace UnnecessaryGuardGuard.Limits
                 if (syntax?.Default?.Value is { } value && _state.IsAnalyzed(value.SyntaxTree))
                 {
                     var defaultOp = _state.Compilation.GetSemanticModel(value.SyntaxTree).GetOperation(value);
-                    if (defaultOp is null || Literals.IsZero(defaultOp) || Literals.IsTypeExtremeField(defaultOp))
+                    if (defaultOp is null || Literals.IsZero(defaultOp) || Literals.ContainsNamedSource(defaultOp, _state.Compilation))
                     {
                         continue;
                     }

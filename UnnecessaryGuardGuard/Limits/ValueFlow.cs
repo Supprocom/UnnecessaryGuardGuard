@@ -17,9 +17,11 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly Dictionary<ILocalSymbol, List<IOperation?>> _assignments = new(SymbolEqualityComparer.Default);
         private readonly HashSet<IParameterSymbol> _writtenParameters = new(SymbolEqualityComparer.Default);
         private readonly HashSet<ILocalSymbol> _resolving = new(SymbolEqualityComparer.Default);
+        private readonly Compilation? _compilation;
 
-        public ValueFlow(IEnumerable<IOperation> roots)
+        public ValueFlow(IEnumerable<IOperation> roots, Compilation? compilation = null)
         {
+            _compilation = compilation;
             foreach (var root in roots)
             {
                 foreach (var operation in root.DescendantsAndSelf())
@@ -45,7 +47,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return Provenance.Unknown;
             }
 
-            if (Literals.IsTypeExtremeField(operation))
+            if (Literals.ContainsNamedSource(operation, _compilation))
             {
                 return Provenance.Unknown;
             }

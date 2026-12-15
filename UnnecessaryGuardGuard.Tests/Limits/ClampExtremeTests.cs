@@ -52,15 +52,15 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         {
             string ids = await IdsAsync("public int A(int x) => Math.Clamp(x, int.MinValue, 100);").ConfigureAwait(true);
 
-            Assert.Equal("UGG1001 UGG7001", ids);
+            Assert.Equal("UGG1001 UGG3104 UGG7001", ids);
         }
 
         [Fact]
-        public async Task AClampWithAnotherLiteralSideKeepsItsLimitErrorAsync()
+        public async Task AClampWithAnotherLiteralSideKeepsBothItsClampAndLimitErrorsAsync()
         {
             string ids = await IdsAsync("public int A(int x) => Math.Clamp(x, 0, 100);").ConfigureAwait(true);
 
-            Assert.Equal("UGG7001", ids);
+            Assert.Equal("UGG3104 UGG7001", ids);
         }
 
         private static async Task<string> IdsAsync(string member)

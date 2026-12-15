@@ -85,7 +85,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
 
                 ImmutableArray<ClassOneFinding> findings = Analyze(facts, guard, statementGuards);
-                int reportedCount = findings.Count(finding => !state.Sink.Report(CreateDiagnostic(finding), context.ReportDiagnostic));
+                int reportedCount = ReportFindings(findings, guard, state, context.ReportDiagnostic);
 
                 if (findings.IsEmpty && state.ProofMode == RouteMode.Strict)
                 {
@@ -100,10 +100,10 @@ namespace UnnecessaryGuardGuard.ClassOne
                 if (reportedCount > 0)
                 {
                     reported.Add(function);
-                    // A clamp every side of which Class 1 reported changes no value: that is its one error, so its narrowing
-                    // and a limits error at its bound are not reported (one cause, one error). A clamp with a side that
-                    // still narrows, or whose Class 1 finding an override covered, keeps the errors of that side.
-                    if (guard.Kind == GuardKind.Clamp && reportedCount == FireParts.Build(guard).Length)
+                    // A guard every part of which Class 1 reported is useless as a whole: that is its one error, so its
+                    // narrowing and a limits error at its bound are not reported (one cause, one error). A guard with a
+                    // part that still stands, or whose Class 1 finding an override covered, keeps the errors of that part.
+                    if (reportedCount == FireParts.Build(guard).Length)
                     {
                         state.MarkClassOneGuard(guard.Location);
                     }
@@ -123,6 +123,28 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             return statementGuards;
+        }
+
+        private static int ReportFindings(
+            ImmutableArray<ClassOneFinding> findings,
+            GuardSite guard,
+            UggCompilationState state,
+            System.Action<Diagnostic> report)
+        {
+            int reportedCount = 0;
+            foreach (ClassOneFinding finding in findings)
+            {
+                if (!state.Sink.Report(CreateDiagnostic(finding), report))
+                {
+                    reportedCount++;
+                    if (guard.Kind != GuardKind.Clamp)
+                    {
+                        state.MarkClassOnePart(finding.Syntax.GetLocation());
+                    }
+                }
+            }
+
+            return reportedCount;
         }
 
         // Prove(guard, AssumeUnresolvedMiss): a guard that no fact proves unnecessary because a route whose target cannot be resolved may reach

@@ -158,6 +158,7 @@ namespace UnnecessaryGuardGuard.Analysis
         }
 
         private readonly ConcurrentDictionary<(SyntaxTree Tree, Microsoft.CodeAnalysis.Text.TextSpan Span), byte> _classOneGuards = new();
+        private readonly ConcurrentBag<(SyntaxTree Tree, Microsoft.CodeAnalysis.Text.TextSpan Span)> _classOneSpans = new();
 
         /// <summary>
         /// Marks a guard that Class 1 reported: its narrowing diagnostic and the limits error at its bound are dropped
@@ -172,9 +173,23 @@ namespace UnnecessaryGuardGuard.Analysis
             }
         }
 
+        /// <summary>Marks a non-clamp condition part that Class 1 reported as dead so Class 7 does not also report a literal inside that dead part.</summary>
+        public void MarkClassOnePart(Location location)
+        {
+            if (location.SourceTree is { } tree)
+            {
+                _classOneSpans.Add((tree, location.SourceSpan));
+            }
+        }
+
         /// <summary>True when Class 1 reported the guard at this location.</summary>
         public bool IsClassOneGuard(Location location) =>
             location.SourceTree is { } tree && _classOneGuards.ContainsKey((tree, location.SourceSpan));
+
+        /// <summary>True when <paramref name="location"/> lies inside a non-clamp condition part that Class 1 already reported.</summary>
+        public bool IsInsideClassOnePart(Location location) =>
+            location.SourceTree is { } tree
+            && _classOneSpans.Any(entry => entry.Tree == tree && entry.Span.Contains(location.SourceSpan));
 
         /// <summary>True when the diagnostic sits at a guard whose UGG3101-UGG3106 a limits error covers.</summary>
         public bool IsSubsumedGuard(Diagnostic diagnostic) =>

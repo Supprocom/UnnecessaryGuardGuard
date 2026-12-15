@@ -56,7 +56,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
 
         [Fact]
         public Task BroaderCheckWithAPureLocalBetweenIsToBeMovedUpAsync() => VerifyAsync("""
-            public int M(int x) { if ({|UGG1002:x < 0|}) throw new ArgumentOutOfRangeException(nameof(x)); int t = x + 1; if (x < 0 || x > 10) throw new ArgumentOutOfRangeException(nameof(x)); return x + t; }
+            public int M(int x) { if ({|UGG1002:x < 0|}) throw new ArgumentOutOfRangeException(nameof(x)); int t = x + 1; if (x < 0 || x > {|UGG7001:10|}) throw new ArgumentOutOfRangeException(nameof(x)); return x + t; }
             """);
 
         [Fact]
@@ -75,18 +75,18 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
 
         [Fact]
         public Task BroaderCheckReadingAValueMadeBetweenIsCoveredByTheLaterOneAsync() => VerifyAsync("""
-            public int M(int x) { if ({|UGG1002:x < 0|}) throw new ArgumentOutOfRangeException(nameof(x)); int t = x * 2; if (x < 0 || t > 20) throw new ArgumentOutOfRangeException(nameof(x)); return t; }
+            public int M(int x) { if ({|UGG1002:x < 0|}) throw new ArgumentOutOfRangeException(nameof(x)); int t = x * 2; if (x < 0 || t > {|UGG7001:20|}) throw new ArgumentOutOfRangeException(nameof(x)); return t; }
             """);
 
         [Fact]
         public Task BroaderCheckWithACallBetweenKeepsTodaysOutcomeAsync() => VerifyAsync("""
-            public int M(int x) { if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); Use(); if ({|UGG1001:x < 0|} || x > 10) throw new ArgumentOutOfRangeException(nameof(x)); return x; }
+            public int M(int x) { if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); Use(); if ({|UGG1001:x < 0|} || x > {|UGG7001:10|}) throw new ArgumentOutOfRangeException(nameof(x)); return x; }
             """);
 
         [Fact]
         public Task BroaderCheckWithAFieldWriteBetweenKeepsTodaysOutcomeAsync() => VerifyAsync("""
             private int _count;
-            public int M(int x) { if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); _count++; if ({|UGG1001:x < 0|} || x > 10) throw new ArgumentOutOfRangeException(nameof(x)); return x; }
+            public int M(int x) { if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); _count++; if ({|UGG1001:x < 0|} || x > {|UGG7001:10|}) throw new ArgumentOutOfRangeException(nameof(x)); return x; }
             """);
 
         [Theory]

@@ -36,7 +36,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
 
             Assert.Contains("UGG3103 replace guard | reported as warning | { return 0; }", described, StringComparer.Ordinal);
             Assert.Contains("UGG3105 skip guard | overridden | continue;", described, StringComparer.Ordinal);
-            Assert.Contains("UGG3104 clamp guard | not reported: a limits error stands for it | Math.Min(x, 10)", described, StringComparer.Ordinal);
+            Assert.Contains("UGG3104 clamp guard | reported as warning | Math.Min(x, 10)", described, StringComparer.Ordinal);
             Assert.Contains("- replace ?? | counted, not reported in 0.1.0 | \"none\"", described, StringComparer.Ordinal);
             Assert.Contains("- skip ?. | counted, not reported in 0.1.0 | .Length", described, StringComparer.Ordinal);
             Assert.Contains("- skip Where | counted, not reported in 0.1.0 | (values, v => v > 0)", described, StringComparer.Ordinal);
