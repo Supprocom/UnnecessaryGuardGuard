@@ -318,9 +318,16 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static IEnumerable<IParameterSymbol> SteppedParameters(IOperation? operation)
         {
-            if (operation is IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum)
+            if (operation is IBinaryOperation { OperatorKind: BinaryOperatorKind.Add } sum)
             {
                 foreach (var parameter in ParametersBesideConstant(sum.LeftOperand, sum.RightOperand).Concat(ParametersBesideConstant(sum.RightOperand, sum.LeftOperand)))
+                {
+                    yield return parameter;
+                }
+            }
+            else if (operation is IBinaryOperation { OperatorKind: BinaryOperatorKind.Subtract } difference)
+            {
+                foreach (var parameter in ParametersBesideConstant(difference.LeftOperand, difference.RightOperand))
                 {
                     yield return parameter;
                 }
