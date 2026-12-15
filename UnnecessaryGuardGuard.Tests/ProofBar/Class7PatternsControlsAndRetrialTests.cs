@@ -77,44 +77,10 @@ namespace UnnecessaryGuardGuard.Tests.ProofBar
             using System.IO;
             using System.Runtime.Intrinsics;
 
-            public sealed class EngineOptions
-            {
-                public int WindowBudgetBytes { get; init; }
-
-                public void Validate()
-                {
-                    if (WindowBudgetBytes < 1)
-                    {
-                        throw new ArgumentOutOfRangeException(nameof(WindowBudgetBytes));
-                    }
-                }
-            }
-
-            public static class EngineOptionsValidator
-            {
-                public static void ValidateRanges(EngineOptions options)
-                {
-                    if (options.WindowBudgetBytes < 1)
-                    {
-                        throw new ArgumentOutOfRangeException(nameof(options));
-                    }
-                }
-            }
-
             public static class RetrialShapes
             {
                 private static int BlockWidth => Vector128<float>.Count;
                 private static int MaxStringChars => Array.MaxLength;
-
-                public static float StepGamma(float value)
-                {
-                    if (value < 0.5f)
-                    {
-                        return StepGamma(value + 1f) - MathF.Log(value);
-                    }
-
-                    return value;
-                }
 
                 public static void CheckEofAndHardwareLimits(Stream stream, Span<bool> valid, string text)
                 {

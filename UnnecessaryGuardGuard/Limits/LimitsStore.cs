@@ -49,7 +49,13 @@ namespace UnnecessaryGuardGuard.Limits
 
         public ConcurrentBag<RefusalSite> Refusals { get; } = new();
 
-        /// <summary><c>static readonly</c> fields initialized from a literal.</summary>
-        public ConcurrentDictionary<IFieldSymbol, byte> LiteralFields { get; } = new(SymbolEqualityComparer.Default);
+        /// <summary><c>static readonly</c> fields initialized from a literal, mapped to their formatted initializer value.</summary>
+        public ConcurrentDictionary<IFieldSymbol, string> LiteralFields { get; } = new(SymbolEqualityComparer.Default);
+
+        /// <summary>Parameters whose meaning for a literal value is defined directly by an overridden or consumed .NET API.</summary>
+        public ConcurrentBag<(IParameterSymbol Parameter, long Value)> DotNetDefinedParameters { get; } = new();
+
+        /// <summary>Direct unwritten parameter-to-parameter forwarding edges inside the compilation.</summary>
+        public ConcurrentBag<(IParameterSymbol From, IParameterSymbol To)> ParameterForwardings { get; } = new();
     }
 }

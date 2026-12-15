@@ -22,6 +22,7 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly LimitsStore _store;
         private readonly Dictionary<(SyntaxTree? Tree, int Start, string Id), bool> _covered = new();
         private HashSet<IPropertySymbol> _limitProperties = new(SymbolEqualityComparer.Default);
+        private HashSet<(IParameterSymbol Parameter, long Value)> _dotNetParameters = new(DotNetMeaning.ParameterValueComparer.Instance);
         private readonly LimitResolver _resolver;
 
         public LimitsReport(CompilationAnalysisContext context, UggCompilationState state, LimitsStore store)
@@ -37,8 +38,9 @@ namespace UnnecessaryGuardGuard.Limits
         public void Run()
         {
             _limitProperties = new HashSet<IPropertySymbol>(_store.ReachedValues.SelectMany(value => _resolver.ReachedBy(value)), SymbolEqualityComparer.Default);
+            _dotNetParameters = DotNetMeaning.ResolveDotNetDefinedParameters(_store, _state.Facts.MaxDepth);
 
-            var narrowings = new List<(IPropertySymbol Property, Location At, string Text, string How, Location? Guard)>();
+            var narrowings = new List<(IPropertySymbol Property, Location At, string Text, string How, Location? Guard, IOperation? Origin)>();
             RecursionDepthBounds();
             MemberDepthBounds();
             LiteralBounds(narrowings);
@@ -47,7 +49,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if (LimitOf(site.From) is { } property)
                 {
-                    narrowings.Add((property, site.At, site.Text, site.How, Guard: null));
+                    narrowings.Add((property, site.At, site.Text, site.How, Guard: null, site.Origin));
                 }
             }
 
@@ -122,7 +124,7 @@ namespace UnnecessaryGuardGuard.Limits
             var next = _store.DepthEdges.ToLookup<DepthEdge, IParameterSymbol, DepthEdge>(edge => edge.From, edge => edge, SymbolEqualityComparer.Default);
             foreach (var site in _store.RecursionBounds.Where(site => ReachesItself(site.Parameter, next)))
             {
-                _store.LiteralBounds.Add(new LiteralBoundSite(site.At, site.Text, "recursion depth", site.PendingFields, Provenance.Unknown, GuardLocation: null, WrittenProperty: null));
+                _store.LiteralBounds.Add(new LiteralBoundSite(site.At, site.Text, "recursion depth", site.PendingFields, Provenance.Unknown, GuardLocation: null, WrittenProperty: null, Origin: site.Origin));
             }
         }
 
@@ -136,7 +138,7 @@ namespace UnnecessaryGuardGuard.Limits
             var underRecursion = new Dictionary<IMethodSymbol, bool>(SymbolEqualityComparer.Default);
             foreach (var site in _store.MemberBounds.Where(site => changers[site.Member].Any(owner => UnderRecursion(owner, calls, callers, underRecursion))))
             {
-                _store.LiteralBounds.Add(new LiteralBoundSite(site.At, site.Text, "recursion depth", site.PendingFields, Provenance.Unknown, GuardLocation: null, WrittenProperty: null));
+                _store.LiteralBounds.Add(new LiteralBoundSite(site.At, site.Text, "recursion depth", site.PendingFields, Provenance.Unknown, GuardLocation: null, WrittenProperty: null, Origin: site.Origin));
             }
         }
 
@@ -195,13 +197,15 @@ namespace UnnecessaryGuardGuard.Limits
                 SymbolEqualityComparer.Default.GetHashCode(value.Parameter) * 2 + (value.Stepped ? 1 : 0);
         }
 
-        private void LiteralBounds(List<(IPropertySymbol Property, Location At, string Text, string How, Location? Guard)> narrowings)
+        private void LiteralBounds(List<(IPropertySymbol Property, Location At, string Text, string How, Location? Guard, IOperation? Origin)> narrowings)
         {
             foreach (var site in _store.LiteralBounds.Where(site => Resolved(site.PendingFields)).OrderBy(site => Order(site.At)))
             {
-                if ((site.GuardLocation is { } clamp && _state.IsClassOneGuard(clamp)) || _state.IsInsideClassOnePart(site.At))
+                if ((site.GuardLocation is { } clamp && _state.IsClassOneGuard(clamp))
+                    || _state.IsInsideClassOnePart(site.At)
+                    || (site.ComparedParameter is { } comparedParam && site.LiteralValue is { } literalVal && _dotNetParameters.Contains((comparedParam, literalVal))))
                 {
-                    // Class 1 already reported this guard or condition part as useless: one cause, one error.
+                    // Class 1 already reported this guard or condition part as useless, or a .NET API defines the value.
                     continue;
                 }
 
@@ -211,32 +215,35 @@ namespace UnnecessaryGuardGuard.Limits
                 }
                 else if (site.WrittenProperty is { } written && _limitProperties.Contains(written))
                 {
+                    var capitalPhrase = Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields, capitalize: true);
                     Emit(
                         UggDescriptors.LiteralWrittenIntoLimit,
                         site.At,
-                        string.Format(CultureInfo.InvariantCulture, "The literal {0} is written into the limit property {1}. Set a limit from configuration; the property's default initializer is the one place for a default.", site.Text, DisplayOf(written)));
+                        string.Format(CultureInfo.InvariantCulture, "{0} is written into the limit property {1}. Set a limit from configuration; the property's default initializer is the one place for a default.", capitalPhrase, DisplayOf(written)));
                 }
                 else if (LimitOf(site.NarrowedFrom) is { } property)
                 {
                     if (!string.Equals(site.Position, "replace", StringComparison.Ordinal))
                     {
                         var subsumedGuard = string.Equals(site.Position, "clamp", StringComparison.Ordinal) ? site.GuardLocation : null;
-                        narrowings.Add((property, site.At, site.Text, site.Position, subsumedGuard));
+                        narrowings.Add((property, site.At, site.Text, site.Position, subsumedGuard, site.Origin));
                     }
                 }
                 else if (site.IsNameAssumption)
                 {
+                    var phrase = Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields);
                     EmitInfo(
                         DiagnosticIds.LiteralBound,
                         site.At,
-                        string.Format(CultureInfo.InvariantCulture, "This {0} argument is the literal {1} and may act as a bound by its name; consider moving it to configuration if it is a limit. [draft text]", site.Position, site.Text));
+                        string.Format(CultureInfo.InvariantCulture, "This {0} argument is {1} and may act as a bound by its name; consider moving it to configuration if it is a limit. [draft text]", site.Position, phrase));
                 }
                 else
                 {
+                    var phrase = Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields);
                     Emit(
                         UggDescriptors.LiteralBound,
                         site.At,
-                        string.Format(CultureInfo.InvariantCulture, "This {0} bound is the literal {1}. A limit must come from configuration, not from a literal in code.", site.Position, site.Text));
+                        string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. A limit must come from configuration, not from a literal in code.", site.Position, phrase));
                 }
             }
         }
@@ -244,49 +251,18 @@ namespace UnnecessaryGuardGuard.Limits
         private void ReportRefusalLiteralBound(LiteralBoundSite site)
         {
             if (!_resolver.PropertiesOf(site.NarrowedFrom).IsEmpty
-                || _resolver.IsConfigurationType(site.ContainingType)
-                || IsOptionsOrValidatorRefusal(site))
+                || _resolver.IsConfigurationType(site.ContainingType))
             {
-                // Load-time check on a configuration value (owner ruling, 14 Dec 22:53:19Z); repeated refusals of a limit property are UGG7005.
+                // Repeated refusals of a configured limit property are UGG7005; checks inside a loaded configuration type stay exempt.
                 return;
             }
 
+            var phrase = Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields);
             Emit(
                 UggDescriptors.LiteralBound,
                 site.At,
-                string.Format(CultureInfo.InvariantCulture, "This {0} bound is the literal {1}. A limit must come from configuration, not from a literal in code.", site.Position, site.Text));
+                string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. A limit must come from configuration, not from a literal in code.", site.Position, phrase));
         }
-
-        private static bool IsOptionsOrValidatorRefusal(LiteralBoundSite site)
-        {
-            if (site.NarrowedFrom.Properties.Any(prop => IsOptionsLikeName(prop.ContainingType?.Name)))
-            {
-                return true;
-            }
-
-            return IsOptionsValidatorName(site.ContainingType?.Name) && IsValidationMethodName(site.ContainingMethodName);
-        }
-
-        private static bool IsOptionsLikeName(string? name) =>
-            name is not null
-            && (name.EndsWith("Options", StringComparison.Ordinal) || name.EndsWith("Settings", StringComparison.Ordinal))
-            && !string.Equals(name, "Options", StringComparison.Ordinal)
-            && !string.Equals(name, "Settings", StringComparison.Ordinal);
-
-        private static bool IsOptionsValidatorName(string? name) =>
-            IsOptionsLikeName(name)
-            || (name is not null
-                && (name.EndsWith("OptionsValidator", StringComparison.Ordinal) || name.EndsWith("SettingsValidator", StringComparison.Ordinal)));
-
-        private static bool IsValidationMethodName(string? name) =>
-            name is not null
-            && (string.Equals(name, ".ctor", StringComparison.Ordinal)
-                || name.StartsWith("set_", StringComparison.Ordinal)
-                || name.StartsWith("Validate", StringComparison.Ordinal)
-                || name.StartsWith("Require", StringComparison.Ordinal)
-                || name.StartsWith("Ensure", StringComparison.Ordinal)
-                || name.StartsWith("Check", StringComparison.Ordinal)
-                || name.StartsWith("AtLeast", StringComparison.Ordinal));
 
         // A literal an analyzed caller passes to a parameter that holds a bound is reported at the caller (spec 20.4).
         private void LiteralsPassedThroughParameters()
@@ -307,30 +283,34 @@ namespace UnnecessaryGuardGuard.Limits
                     if (!Resolved(literal.PendingFields)
                         || Literals.IsZero(literal.Origin)
                         || Literals.ContainsNamedSource(literal.Origin, _state.Compilation, _state.GetSemanticModel)
-                        || (Literals.IntegerValue(literal.Origin) is { } size && site.FixedSizes.Contains(size)))
+                        || (Literals.IntegerValue(literal.Origin) is { } size && (site.FixedSizes.Contains(size) || IsDotNetDefinedForParameters(site.Value.Parameters, size))))
                     {
                         continue;
                     }
 
+                    var phrase = Literals.DemonstrativeNounPhrase(literal.Origin, Literals.TextOf(literal.Origin), _store.LiteralFields);
                     if (site.IsNameAssumption)
                     {
                         EmitInfo(
                             DiagnosticIds.LiteralBound,
                             literal.Origin.Syntax.GetLocation(),
-                            string.Format(CultureInfo.InvariantCulture, "This literal {0} is passed to a parameter that may act as a {1} bound by its name; consider moving it to configuration if it is a limit. [draft text]", Literals.TextOf(literal.Origin), site.Position));
+                            string.Format(CultureInfo.InvariantCulture, "{0} is passed to a parameter that may act as a {1} bound by its name; consider moving it to configuration if it is a limit. [draft text]", phrase, site.Position));
                     }
                     else
                     {
                         Emit(
                             UggDescriptors.LiteralBound,
                             literal.Origin.Syntax.GetLocation(),
-                            string.Format(CultureInfo.InvariantCulture, "This literal {0} is passed to a parameter that is a {1} bound. A limit must come from configuration, not from a literal in code.", Literals.TextOf(literal.Origin), site.Position));
+                            string.Format(CultureInfo.InvariantCulture, "{0} is passed to a parameter that is a {1} bound. A limit must come from configuration, not from a literal in code.", phrase, site.Position));
                     }
                 }
             }
         }
 
-        private void ReportNarrowings(List<(IPropertySymbol Property, Location At, string Text, string How, Location? Guard)> narrowings)
+        private bool IsDotNetDefinedForParameters(ImmutableArray<IParameterSymbol> parameters, long value) =>
+            !parameters.IsEmpty && parameters.All(parameter => _dotNetParameters.Contains((parameter.OriginalDefinition, value)));
+
+        private void ReportNarrowings(List<(IPropertySymbol Property, Location At, string Text, string How, Location? Guard, IOperation? Origin)> narrowings)
         {
             foreach (var group in narrowings.GroupBy(site => site.Property, SymbolEqualityComparer.Default))
             {
@@ -342,9 +322,9 @@ namespace UnnecessaryGuardGuard.Limits
                         site.At,
                         string.Format(
                             CultureInfo.InvariantCulture,
-                            "A value from the limit property {0} is narrowed or replaced by the literal {1} ({2}). Every narrowing of {0}: {3}.",
+                            "A value from the limit property {0} is narrowed or replaced by {1} ({2}). Every narrowing of {0}: {3}.",
                             DisplayOf(site.Property),
-                            site.Text,
+                            Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields),
                             site.How,
                             siblings),
                         site.Guard);
@@ -360,7 +340,10 @@ namespace UnnecessaryGuardGuard.Limits
                 if (syntax?.Default?.Value is { } value && _state.IsAnalyzed(value.SyntaxTree))
                 {
                     var defaultOp = _state.GetSemanticModel(value.SyntaxTree).GetOperation(value);
-                    if (defaultOp is null || Literals.IsZero(defaultOp) || Literals.ContainsNamedSource(defaultOp, _state.Compilation, _state.GetSemanticModel))
+                    if (defaultOp is null
+                        || Literals.IsZero(defaultOp)
+                        || Literals.ContainsNamedSource(defaultOp, _state.Compilation, _state.GetSemanticModel)
+                        || (Literals.IntegerValue(defaultOp) is { } defVal && _dotNetParameters.Contains((site.Parameter.OriginalDefinition, defVal))))
                     {
                         continue;
                     }
@@ -387,10 +370,11 @@ namespace UnnecessaryGuardGuard.Limits
         {
             foreach (var site in _store.LiteralWrites.Where(site => Resolved(site.PendingFields) && _limitProperties.Contains(site.Property)).OrderBy(site => Order(site.At)))
             {
+                var capitalPhrase = Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields, capitalize: true);
                 Emit(
                     UggDescriptors.LiteralWrittenIntoLimit,
                     site.At,
-                    string.Format(CultureInfo.InvariantCulture, "The literal {0} is written into the limit property {1}. Set a limit from configuration; the property's default initializer is the one place for a default.", site.Text, DisplayOf(site.Property)));
+                    string.Format(CultureInfo.InvariantCulture, "{0} is written into the limit property {1}. Set a limit from configuration; the property's default initializer is the one place for a default.", capitalPhrase, DisplayOf(site.Property)));
             }
 
             foreach (var site in _store.LiteralDefaults.Where(site => Resolved(site.PendingFields)).OrderBy(site => Order(site.At)))

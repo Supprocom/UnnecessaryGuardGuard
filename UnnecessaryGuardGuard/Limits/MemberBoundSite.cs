@@ -11,5 +11,6 @@ namespace UnnecessaryGuardGuard.Limits
     /// <param name="At">The literal (or the use of the constant).</param>
     /// <param name="Text">The literal's source text.</param>
     /// <param name="PendingFields">The <c>static readonly</c> fields the literal depends on.</param>
-    internal sealed record MemberBoundSite(ISymbol Member, Location At, string Text, ImmutableArray<IFieldSymbol> PendingFields);
+    /// <param name="Origin">The literal or constant operation.</param>
+    internal sealed record MemberBoundSite(ISymbol Member, Location At, string Text, ImmutableArray<IFieldSymbol> PendingFields, IOperation? Origin = null);
 }

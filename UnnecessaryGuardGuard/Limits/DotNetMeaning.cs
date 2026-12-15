@@ -1,0 +1,336 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Guards;
+
+namespace UnnecessaryGuardGuard.Limits
+{
+    /// <summary>
+    /// Recognizes literals whose meaning is defined by an external .NET (<c>System</c> / <c>System.*</c>) API rather than chosen by the
+    /// analyzed code: return sentinels (such as <c>Stream.ReadByte() == -1</c> or <c>IndexOf == -1</c>), parameters of overrides of .NET
+    /// members (such as <c>MemoryPool&lt;T&gt;.Rent(int minBufferSize = -1)</c>), and values flowing into .NET parameters or properties that
+    /// define that value (such as <c>ParallelOptions.MaxDegreeOfParallelism = -1</c> or <c>SemaphoreSlim.Wait(-1)</c>).
+    /// </summary>
+    internal static class DotNetMeaning
+    {
+        public sealed class ParameterValueComparer : IEqualityComparer<(IParameterSymbol Parameter, long Value)>
+        {
+            public static readonly ParameterValueComparer Instance = new();
+
+            public bool Equals((IParameterSymbol Parameter, long Value) x, (IParameterSymbol Parameter, long Value) y) =>
+                x.Value == y.Value && SymbolEqualityComparer.Default.Equals(x.Parameter, y.Parameter);
+
+            public int GetHashCode((IParameterSymbol Parameter, long Value) obj) =>
+                (SymbolEqualityComparer.Default.GetHashCode(obj.Parameter) * 397) ^ obj.Value.GetHashCode();
+        }
+
+        public static bool IsDefinedComparison(
+            IOperation valueOperation,
+            IOperation literalOrigin,
+            ValueFlow flow,
+            ImmutableArray<IOperation> memberBlocks,
+            Compilation compilation,
+            out IParameterSymbol? comparedParameter,
+            out long? comparedLiteral)
+        {
+            comparedParameter = null;
+            comparedLiteral = Literals.IntegerValue(literalOrigin);
+            if (comparedLiteral is not { } literalValue)
+            {
+                return false;
+            }
+
+            var stripped = ValidityTests.StripConversions(valueOperation);
+            if (stripped is IParameterReferenceOperation { Parameter: var parameter } && !flow.IsParameterWritten(parameter))
+            {
+                comparedParameter = parameter.OriginalDefinition;
+                return DefinesParameterLiteral(parameter, literalValue, compilation)
+                    || FlowsToDotNetSinkInBlocks(parameter, literalValue, memberBlocks, flow, compilation);
+            }
+
+            if (ComesFromDotNetReturn(stripped, literalValue, flow, compilation, seen: null))
+            {
+                return true;
+            }
+
+            return stripped is ILocalReferenceOperation { Local: var local }
+                && FlowsToDotNetSinkInBlocks(local, literalValue, memberBlocks, flow, compilation);
+        }
+
+        public static bool IsDirectDotNetBound(IOperation candidateValue, IOperation literalOrigin, Compilation compilation)
+        {
+            if (Literals.IntegerValue(literalOrigin) is not { } literalValue)
+            {
+                return false;
+            }
+
+            var current = candidateValue;
+            while (current.Parent is IConversionOperation or IParenthesizedOperation)
+            {
+                current = current.Parent;
+            }
+
+            if (current.Parent is IArgumentOperation { Parameter: { } parameter })
+            {
+                return DefinesParameterLiteral(parameter, literalValue, compilation);
+            }
+
+            return current.Parent is ISimpleAssignmentOperation assignment
+                && ReferenceEquals(assignment.Value, current)
+                && ValidityTests.StripConversions(assignment.Target) is IPropertyReferenceOperation { Property: var property }
+                && DefinesPropertyLiteral(property, literalValue, compilation);
+        }
+
+        public static void CollectMemberParameterFacts(
+            ISymbol owner,
+            ImmutableArray<IOperation> memberBlocks,
+            ValueFlow flow,
+            Compilation compilation,
+            LimitsStore store)
+        {
+            if (owner is IMethodSymbol method)
+            {
+                foreach (var parameter in method.Parameters)
+                {
+                    if (!flow.IsParameterWritten(parameter)
+                        && (DefinesParameterLiteral(parameter, -1L, compilation)
+                            || FlowsToDotNetSinkInBlocks(parameter, -1L, memberBlocks, flow, compilation)))
+                    {
+                        store.DotNetDefinedParameters.Add((parameter.OriginalDefinition, -1L));
+                    }
+                }
+
+                foreach (var block in memberBlocks)
+                {
+                    foreach (var argument in block.DescendantsAndSelf().OfType<IArgumentOperation>())
+                    {
+                        if (argument.Parameter is { } calleeParam
+                            && SymbolEqualityComparer.Default.Equals(calleeParam.ContainingAssembly, compilation.Assembly)
+                            && ValidityTests.StripConversions(argument.Value) is IParameterReferenceOperation { Parameter: var callerParam }
+                            && !flow.IsParameterWritten(callerParam))
+                        {
+                            store.ParameterForwardings.Add((callerParam.OriginalDefinition, calleeParam.OriginalDefinition));
+                        }
+                    }
+                }
+            }
+        }
+
+        public static HashSet<(IParameterSymbol Parameter, long Value)> ResolveDotNetDefinedParameters(LimitsStore store, int maxDepth)
+        {
+            var resolved = new HashSet<(IParameterSymbol Parameter, long Value)>(store.DotNetDefinedParameters, ParameterValueComparer.Instance);
+            var callersOf = store.ParameterForwardings
+                .ToLookup<
+                    (IParameterSymbol From, IParameterSymbol To),
+                    IParameterSymbol,
+                    IParameterSymbol>(edge => edge.To, edge => edge.From, SymbolEqualityComparer.Default);
+            var frontier = resolved.ToList();
+            for (var depth = 0; depth < maxDepth && frontier.Count > 0; depth++)
+            {
+                var next = new List<(IParameterSymbol Parameter, long Value)>();
+                foreach (var (callee, value) in frontier)
+                {
+                    foreach (var caller in callersOf[callee])
+                    {
+                        if (resolved.Add((caller, value)))
+                        {
+                            next.Add((caller, value));
+                        }
+                    }
+                }
+
+                frontier = next;
+            }
+
+            return resolved;
+        }
+
+        public static bool DefinesParameterLiteral(IParameterSymbol parameter, long literalValue, Compilation compilation) =>
+            parameter.ContainingSymbol is IMethodSymbol method
+            && EnumerateSelfAndBaseParameters(method, parameter.Ordinal)
+                .Any(candidate => IsDotNetSymbol(candidate.ContainingSymbol, compilation) && IsDotNetParameterDefiningLiteral(candidate, literalValue));
+
+        private static bool IsDotNetParameterDefiningLiteral(IParameterSymbol dotNetParameter, long literalValue) =>
+            ConstantReads.IntegerOfDefault(dotNetParameter) == literalValue
+            || (literalValue == -1L
+                && dotNetParameter.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64
+                && (LimitNames.HasWordPart(dotNetParameter.Name, "timeout")
+                    || dotNetParameter.Name is "millisecondsDelay" or "dueTime" or "period"));
+
+        private static bool DefinesPropertyLiteral(IPropertySymbol property, long literalValue, Compilation compilation) =>
+            literalValue == -1L
+            && property.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64
+            && EnumerateSelfAndBaseProperties(property)
+                .Any(candidate => IsDotNetSymbol(candidate, compilation)
+                    && (candidate.Name is "MaxDegreeOfParallelism" or "BoundedCapacity" or "MaxMessagesPerTask"
+                        || LimitNames.HasWordPart(candidate.Name, "timeout")));
+
+        private static bool DefinesReturnLiteral(IMethodSymbol method, long literalValue, Compilation compilation) =>
+            literalValue == -1L
+            && method.ReturnType.SpecialType == SpecialType.System_Int32
+            && EnumerateSelfAndBaseMethods(method)
+                .Any(candidate => IsDotNetSymbol(candidate, compilation) && IsMinusOneReturnMethod(candidate));
+
+        private static bool IsMinusOneReturnMethod(IMethodSymbol method) =>
+            method.Name is "ReadByte" or "Peek" or "FindIndex" or "FindLastIndex"
+            || (string.Equals(method.Name, "Read", StringComparison.Ordinal) && method.Parameters.Length == 0)
+            || method.Name.StartsWith("IndexOf", StringComparison.Ordinal)
+            || method.Name.StartsWith("LastIndexOf", StringComparison.Ordinal)
+            || (string.Equals(method.Name, "WaitAny", StringComparison.Ordinal)
+                && string.Equals(LimitNames.QualifiedName(method.ContainingType), "System.Threading.Tasks.Task", StringComparison.Ordinal));
+
+        private static bool ComesFromDotNetReturn(
+            IOperation? valueOperation,
+            long literalValue,
+            ValueFlow flow,
+            Compilation compilation,
+            HashSet<ILocalSymbol>? seen)
+        {
+            var stripped = ValidityTests.StripConversions(valueOperation);
+            switch (stripped)
+            {
+                case ISimpleAssignmentOperation assignment:
+                    return ComesFromDotNetReturn(assignment.Value, literalValue, flow, compilation, seen);
+                case IInvocationOperation invocation:
+                    return DefinesReturnLiteral(invocation.TargetMethod, literalValue, compilation);
+                case ILocalReferenceOperation { Local: var local }:
+                    seen ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+                    if (!seen.Add(local))
+                    {
+                        return false;
+                    }
+
+                    var writes = flow.AssignmentsOf(local);
+                    return writes.Count > 0 && writes.All(write => write is not null && ComesFromDotNetReturn(write, literalValue, flow, compilation, seen));
+                default:
+                    return false;
+            }
+        }
+
+        private static bool FlowsToDotNetSinkInBlocks(
+            ISymbol symbol,
+            long literalValue,
+            ImmutableArray<IOperation> memberBlocks,
+            ValueFlow flow,
+            Compilation compilation) =>
+            memberBlocks.Any(block => block.DescendantsAndSelf().Any(operation => IsSinkForSymbol(operation, symbol, literalValue, flow, compilation)));
+
+        private static bool IsSinkForSymbol(IOperation operation, ISymbol symbol, long literalValue, ValueFlow flow, Compilation compilation)
+        {
+            if (operation is ISimpleAssignmentOperation assignment
+                && ValidityTests.StripConversions(assignment.Target) is IPropertyReferenceOperation { Property: var property }
+                && DefinesPropertyLiteral(property, literalValue, compilation))
+            {
+                return ReadsSymbolDirectly(assignment.Value, symbol, flow, seen: null);
+            }
+
+            return operation is IArgumentOperation { Parameter: { } parameter } argument
+                && DefinesParameterLiteral(parameter, literalValue, compilation)
+                && ReadsSymbolDirectly(argument.Value, symbol, flow, seen: null);
+        }
+
+        private static bool ReadsSymbolDirectly(IOperation? value, ISymbol target, ValueFlow flow, HashSet<ILocalSymbol>? seen)
+        {
+            var stripped = ValidityTests.StripConversions(value);
+            switch (stripped)
+            {
+                case IParameterReferenceOperation { Parameter: var parameter } when !flow.IsParameterWritten(parameter):
+                    return SymbolEqualityComparer.Default.Equals(parameter.OriginalDefinition, target.OriginalDefinition);
+                case ILocalReferenceOperation { Local: var local }:
+                    if (SymbolEqualityComparer.Default.Equals(local, target))
+                    {
+                        return true;
+                    }
+
+                    seen ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+                    if (!seen.Add(local))
+                    {
+                        return false;
+                    }
+
+                    var writes = flow.AssignmentsOf(local);
+                    return writes.Count == 1 && writes[0] is { } single && ReadsSymbolDirectly(single, target, flow, seen);
+                default:
+                    return false;
+            }
+        }
+
+        private static bool IsDotNetSymbol(ISymbol? symbol, Compilation compilation) =>
+            symbol is not null
+            && symbol is not IMethodSymbol { IsExtern: true }
+            && symbol.ContainingAssembly is { } assembly
+            && !SymbolEqualityComparer.Default.Equals(assembly, compilation.Assembly)
+            && IsSystemType(symbol.ContainingType);
+
+        private static bool IsSystemType(INamedTypeSymbol? type)
+        {
+            if (type is null)
+            {
+                return false;
+            }
+
+            var qualified = LimitNames.QualifiedName(type);
+            return string.Equals(qualified, "System", StringComparison.Ordinal)
+                || qualified.StartsWith("System.", StringComparison.Ordinal);
+        }
+
+        private static IEnumerable<IMethodSymbol> EnumerateSelfAndBaseMethods(IMethodSymbol method)
+        {
+            for (var current = method.OriginalDefinition; current is not null; current = current.OverriddenMethod?.OriginalDefinition)
+            {
+                yield return current;
+            }
+
+            if (method.ContainingType is { } containingType)
+            {
+                foreach (var iface in containingType.AllInterfaces)
+                {
+                    foreach (var ifaceMethod in iface.GetMembers(method.Name).OfType<IMethodSymbol>())
+                    {
+                        if (SymbolEqualityComparer.Default.Equals(containingType.FindImplementationForInterfaceMember(ifaceMethod), method.OriginalDefinition))
+                        {
+                            yield return ifaceMethod.OriginalDefinition;
+                        }
+                    }
+                }
+            }
+        }
+
+        private static IEnumerable<IParameterSymbol> EnumerateSelfAndBaseParameters(IMethodSymbol method, int ordinal)
+        {
+            foreach (var candidate in EnumerateSelfAndBaseMethods(method))
+            {
+                if (ordinal >= 0 && ordinal < candidate.Parameters.Length)
+                {
+                    yield return candidate.Parameters[ordinal];
+                }
+            }
+        }
+
+        private static IEnumerable<IPropertySymbol> EnumerateSelfAndBaseProperties(IPropertySymbol property)
+        {
+            for (var current = property.OriginalDefinition; current is not null; current = current.OverriddenProperty?.OriginalDefinition)
+            {
+                yield return current;
+            }
+
+            if (property.ContainingType is { } containingType)
+            {
+                foreach (var iface in containingType.AllInterfaces)
+                {
+                    foreach (var ifaceProp in iface.GetMembers(property.Name).OfType<IPropertySymbol>())
+                    {
+                        if (SymbolEqualityComparer.Default.Equals(containingType.FindImplementationForInterfaceMember(ifaceProp), property.OriginalDefinition))
+                        {
+                            yield return ifaceProp.OriginalDefinition;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
