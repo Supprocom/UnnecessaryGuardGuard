@@ -128,9 +128,17 @@ namespace UnnecessaryGuardGuard.Limits
         private static bool IsDirectNamedSource(IOperation node) =>
             node is ISizeOfOperation
             || IsTypeExtremeField(node)
+            || IsTimeoutInfiniteField(node)
             || IsArrayMaxLengthProperty(node)
             || IsSimdVectorCountProperty(node)
             || (node is IInvocationOperation invocation && IsSizeOfCall(invocation.TargetMethod));
+
+        private static bool IsTimeoutInfiniteField(IOperation node) =>
+            ValidityTests.StripConversions(node) is IFieldReferenceOperation
+            {
+                Field: { IsStatic: true, Name: "Infinite" or "InfiniteTimeSpan" } field,
+            }
+            && string.Equals(LimitNames.QualifiedName(field.ContainingType), "System.Threading.Timeout", StringComparison.Ordinal);
 
         private static bool IsArrayMaxLengthProperty(IOperation node) =>
             ValidityTests.StripConversions(node) is IPropertyReferenceOperation
@@ -269,5 +277,69 @@ namespace UnnecessaryGuardGuard.Limits
 
         /// <summary>The source text of the expression, for messages.</summary>
         public static string TextOf(IOperation operation) => operation.Syntax.ToString();
+
+        /// <summary>
+        /// Formats a bound expression for diagnostic messages: <c>"the constant &lt;name&gt; (&lt;value&gt;)"</c> when the expression is a
+        /// named <c>const</c> local, <c>const</c> field, enum member, or literal-initialized <c>static readonly</c> field, and
+        /// <c>"the literal &lt;text&gt;"</c> otherwise.
+        /// </summary>
+        public static string NounPhrase(
+            IOperation? origin,
+            string fallbackText,
+            IReadOnlyDictionary<IFieldSymbol, string>? literalFields = null,
+            bool capitalize = false)
+        {
+            if (TryNamedConstantDisplay(origin, literalFields, out var nameText, out var valueText))
+            {
+                return (capitalize ? "The constant " : "the constant ") + nameText + " (" + valueText + ")";
+            }
+
+            return (capitalize ? "The literal " : "the literal ") + fallbackText;
+        }
+
+        /// <summary>As <see cref="NounPhrase"/>, starting with <c>"This constant …"</c> or <c>"This literal …"</c>.</summary>
+        public static string DemonstrativeNounPhrase(
+            IOperation? origin,
+            string fallbackText,
+            IReadOnlyDictionary<IFieldSymbol, string>? literalFields = null) =>
+            TryNamedConstantDisplay(origin, literalFields, out var nameText, out var valueText)
+                ? "This constant " + nameText + " (" + valueText + ")"
+                : "This literal " + fallbackText;
+
+        private static bool TryNamedConstantDisplay(
+            IOperation? origin,
+            IReadOnlyDictionary<IFieldSymbol, string>? literalFields,
+            out string nameText,
+            out string valueText)
+        {
+            nameText = string.Empty;
+            valueText = string.Empty;
+            var stripped = ValidityTests.StripConversions(origin);
+            switch (stripped)
+            {
+                case ILocalReferenceOperation { Local: { IsConst: true, HasConstantValue: true } local }:
+                    nameText = stripped.Syntax.ToString();
+                    valueText = ConstantReads.DisplayOfSymbolConstant(local) ?? ConstantReads.DisplayOfOperationConstant(stripped) ?? string.Empty;
+                    return valueText.Length > 0;
+                case IFieldReferenceOperation { Field: { IsConst: true, HasConstantValue: true } constField }:
+                    nameText = stripped.Syntax.ToString();
+                    valueText = ConstantReads.DisplayOfSymbolConstant(constField) ?? ConstantReads.DisplayOfOperationConstant(stripped) ?? string.Empty;
+                    return valueText.Length > 0;
+                case IFieldReferenceOperation { Field: var field } when IsStaticReadonly(field)
+                    && literalFields is not null
+                    && literalFields.TryGetValue(field.OriginalDefinition, out var initText)
+                    && initText.Length > 0:
+                    nameText = stripped.Syntax.ToString();
+                    valueText = initText;
+                    return true;
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Minus or UnaryOperatorKind.Plus } unary
+                    when TryNamedConstantDisplay(unary.Operand, literalFields, out _, out _):
+                    nameText = stripped.Syntax.ToString();
+                    valueText = ConstantReads.DisplayOfOperationConstant(stripped) ?? string.Empty;
+                    return valueText.Length > 0;
+                default:
+                    return false;
+            }
+        }
     }
 }

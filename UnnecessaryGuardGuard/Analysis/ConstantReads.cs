@@ -43,20 +43,52 @@ namespace UnnecessaryGuardGuard.Analysis
 
         /// <summary>The integer value of a constant, when it is one.</summary>
         [GuardBoundary]
-        public static long? IntegerOf(IOperation operation)
-        {
-            if (!operation.ConstantValue.HasValue)
-            {
-                return null;
-            }
+        public static long? IntegerOf(IOperation operation) =>
+            operation.ConstantValue.HasValue ? IntegerOfValue(operation.ConstantValue.Value) : null;
 
-            return operation.ConstantValue.Value switch
+        /// <summary>The integer value of an explicit parameter default, when it has one.</summary>
+        [GuardBoundary]
+        public static long? IntegerOfDefault(IParameterSymbol parameter) =>
+            parameter.HasExplicitDefaultValue ? IntegerOfValue(parameter.ExplicitDefaultValue) : null;
+
+        /// <summary>Invariant display text of an operation's compile-time constant value, or null when it has none.</summary>
+        [GuardBoundary]
+        public static string? DisplayOfOperationConstant(IOperation operation) =>
+            operation.ConstantValue.HasValue ? FormatValue(operation.ConstantValue.Value) : null;
+
+        /// <summary>Invariant display text of a <c>const</c> field or local symbol's value, or null when it has none.</summary>
+        [GuardBoundary]
+        public static string? DisplayOfSymbolConstant(ISymbol symbol) =>
+            symbol switch
             {
-                sbyte or byte or short or ushort or int or uint or long => Convert.ToInt64(operation.ConstantValue.Value, CultureInfo.InvariantCulture),
+                IFieldSymbol { HasConstantValue: true } field => FormatValue(field.ConstantValue),
+                ILocalSymbol { HasConstantValue: true } local => FormatValue(local.ConstantValue),
+                _ => null,
+            };
+
+        [GuardBoundary]
+        private static long? IntegerOfValue(object? value) =>
+            value switch
+            {
+                sbyte or byte or short or ushort or int or uint or long => Convert.ToInt64(value, CultureInfo.InvariantCulture),
                 ulong u when u <= long.MaxValue => (long)u,
                 _ => null,
             };
-        }
+
+        [GuardBoundary]
+        private static string? FormatValue(object? value) =>
+            value switch
+            {
+                null => null,
+                bool b => b ? "true" : "false",
+                string s => "\"" + s + "\"",
+                char c => "'" + c + "'",
+                float f => f.ToString("R", CultureInfo.InvariantCulture),
+                double d => d.ToString("R", CultureInfo.InvariantCulture),
+                decimal m => m.ToString(CultureInfo.InvariantCulture),
+                IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
+                _ => Convert.ToString(value, CultureInfo.InvariantCulture),
+            };
 
         /// <summary>
         /// The value of an attribute argument that the compiler has typed as <typeparamref name="T"/> (a string, a type); null when the argument is

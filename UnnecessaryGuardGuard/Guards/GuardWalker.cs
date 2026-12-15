@@ -408,9 +408,7 @@ namespace UnnecessaryGuardGuard.Guards
             capReached
             || (kind == GuardKind.Replace && (IsNullableStringAmbiguousPolarity() || IsUnprovenReplaceCondition(shape, operation)))
             || (kind == GuardKind.Clamp && IsZeroConditionalClamp(operation))
-            || (kind == GuardKind.Skip && ((shape == SiteShape.ImplicitDefault && operation is ISwitchOperation sw && IsExhaustiveEnumCoverage(sw.Value.Type, SwitchPatterns(sw), SwitchSingleValues(sw)))
-                || TestsLocalWithStringFallback(operation)
-                || IsUnprovenSkipCondition(operation, firesWhenConditionFalse)));
+            || (kind == GuardKind.Skip && (TestsLocalWithStringFallback(operation) || IsUnprovenSkipCondition(operation, firesWhenConditionFalse)));
 
         private static SiteShape ShapeOf(SyntaxNode node) => node switch
         {
