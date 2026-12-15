@@ -117,12 +117,21 @@ namespace UnnecessaryGuardGuard.Cli
             }
 
             var path = Path.Combine(Path.GetTempPath(), "ugg-ws-" + Guid.NewGuid().ToString("N") + ".targets");
-            var analyzerItem = includeAnalyzer
+            File.WriteAllText(path, InjectTargetsXml(includeAnalyzer ? analyzerPath : null, uggTargets));
+            return path;
+        }
+
+        internal static string InjectTargetsXml(string? analyzerPath, string uggTargets)
+        {
+            var analyzerItem = analyzerPath is not null
                 ? "<ItemGroup><Analyzer Include=\"" + SecurityElement.Escape(analyzerPath) + "\" /></ItemGroup>"
                 : string.Empty;
-            var xml = "<Project>" + analyzerItem + "<Import Project=\"" + SecurityElement.Escape(uggTargets) + "\" Condition=\"'$(UnnecessaryGuardGuardTargets)' == ''\" /></Project>";
-            File.WriteAllText(path, xml);
-            return path;
+            return "<Project>"
+                + analyzerItem
+                + "<Import Project=\"" + SecurityElement.Escape(uggTargets) + "\" Condition=\"'$(UnnecessaryGuardGuardTargets)' == ''\" />"
+                + "<PropertyGroup><UnnecessaryGuardGuardNarrowingLocked>true</UnnecessaryGuardGuardNarrowingLocked></PropertyGroup>"
+                + "<Target Name=\"UnnecessaryGuardGuardForceInjectedLock\" BeforeTargets=\"GenerateMSBuildEditorConfigFileShouldRun;CoreCompile\"><PropertyGroup><UnnecessaryGuardGuardNarrowingLocked>true</UnnecessaryGuardGuardNarrowingLocked></PropertyGroup></Target>"
+                + "</Project>";
         }
 
         internal static void DeleteIfExists(string? filePath)
@@ -316,9 +325,14 @@ namespace UnnecessaryGuardGuard.Cli
                 CopyProperty(queried, "WarningsNotAsErrors", BuildProperties.WarningsNotAsErrorsKey, builder);
             }
 
-            if (forceTargets && !hasTargets)
+            if (forceTargets)
             {
-                builder[BuildProperties.TargetsVersionKey] = "0.1.0";
+                if (!hasTargets)
+                {
+                    builder[BuildProperties.TargetsVersionKey] = "0.1.0";
+                }
+
+                builder[BuildProperties.NarrowingLockedKey] = "true";
             }
 
             if (workspaceProperties.TryGetValue("TreatWarningsAsErrors", out var forcedWarningsAsErrors))

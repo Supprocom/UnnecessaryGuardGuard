@@ -43,13 +43,16 @@ namespace UnnecessaryGuardGuard.Cli
 
         /// <summary>
         /// The same file for a code base that doesn't reference UGG: with the analyzer assembly and UGG's targets file given, it adds
-        /// the analyzer as an <c>Analyzer</c> item and imports the targets, as the package's assets would.
+        /// the analyzer as an <c>Analyzer</c> item, imports the targets, and sets <c>UnnecessaryGuardGuardNarrowingLocked=true</c>.
         /// </summary>
         public static string ReportTargets(string directory, string? injectAnalyzerPath, string? injectTargetsPath) =>
             "<Project>"
             + (injectAnalyzerPath is null || injectTargetsPath is null
                 ? string.Empty
-                : "<ItemGroup><Analyzer Include=\"" + SecurityElement.Escape(injectAnalyzerPath) + "\" /></ItemGroup><Import Project=\"" + SecurityElement.Escape(injectTargetsPath) + "\" />")
+                : "<ItemGroup><Analyzer Include=\"" + SecurityElement.Escape(injectAnalyzerPath) + "\" /></ItemGroup>"
+                    + "<Import Project=\"" + SecurityElement.Escape(injectTargetsPath) + "\" />"
+                    + "<PropertyGroup><UnnecessaryGuardGuardNarrowingLocked>true</UnnecessaryGuardGuardNarrowingLocked></PropertyGroup>"
+                    + "<Target Name=\"UnnecessaryGuardGuardForceInjectedLock\" BeforeTargets=\"GenerateMSBuildEditorConfigFileShouldRun;CoreCompile\"><PropertyGroup><UnnecessaryGuardGuardNarrowingLocked>true</UnnecessaryGuardGuardNarrowingLocked></PropertyGroup></Target>")
             + "<PropertyGroup><ErrorLog>"
             + SecurityElement.Escape(directory.TrimEnd('/', '\\') + "/")
             + "$(MSBuildProjectName)" + SarifReader.FrameworkSeparator + "$(TargetFramework).sarif,version=2.1</ErrorLog></PropertyGroup></Project>";

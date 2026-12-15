@@ -38,7 +38,19 @@ namespace UnnecessaryGuardGuard.Tests.Cli
 
             Assert.Contains("<Analyzer Include=\"/tool/UnnecessaryGuardGuard.dll\" />", targets, StringComparison.Ordinal);
             Assert.Contains("<Import Project=\"/tool/inject/UnnecessaryGuardGuard.targets\" />", targets, StringComparison.Ordinal);
+            Assert.Contains("<UnnecessaryGuardGuardNarrowingLocked>true</UnnecessaryGuardGuardNarrowingLocked>", targets, StringComparison.Ordinal);
+            Assert.Contains("UnnecessaryGuardGuardForceInjectedLock", targets, StringComparison.Ordinal);
             Assert.Contains("<ErrorLog>", targets, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void WorkspaceInjectTargetsSetNarrowingLockedTrue()
+        {
+            var targets = WorkspaceReport.InjectTargetsXml("/tool/UnnecessaryGuardGuard.dll", "/tool/inject/UnnecessaryGuardGuard.targets");
+
+            Assert.Contains("<Analyzer Include=\"/tool/UnnecessaryGuardGuard.dll\" />", targets, StringComparison.Ordinal);
+            Assert.Contains("<UnnecessaryGuardGuardNarrowingLocked>true</UnnecessaryGuardGuardNarrowingLocked>", targets, StringComparison.Ordinal);
+            Assert.Contains("UnnecessaryGuardGuardForceInjectedLock", targets, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -48,6 +60,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
 
             Assert.DoesNotContain("<Analyzer", targets, StringComparison.Ordinal);
             Assert.DoesNotContain("<Import", targets, StringComparison.Ordinal);
+            Assert.DoesNotContain("UnnecessaryGuardGuardNarrowingLocked", targets, StringComparison.Ordinal);
         }
     }
 }
