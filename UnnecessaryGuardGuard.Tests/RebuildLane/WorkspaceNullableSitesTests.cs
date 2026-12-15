@@ -11,8 +11,8 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
 {
     /// <summary>
     /// A project whose nullable context comes from <c>&lt;Nullable&gt;enable&lt;/Nullable&gt;</c> must get the same verdict from
-    /// <c>ugg report --sites</c> (workspace mode) as from the compile: a null default arm of a nullable return is the declared
-    /// failure there, so it raises no UGG3103.
+    /// <c>ugg report --sites</c> (workspace mode) as from the compile: a null default arm of a nullable return is a reject
+    /// (UGG3102, reported as a traceless constant narrowing), not a replace (UGG3103).
     /// </summary>
     [Trait("Lane", "Rebuild")]
     [Trait("Slow", "true")]
@@ -26,7 +26,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             + "    }\n}\n";
 
         [Fact]
-        public async Task ANullDefaultArmOfAProjectLevelNullableReturnIsTheDeclaredFailureInWorkspaceModeAsync()
+        public async Task ANullDefaultArmOfAProjectLevelNullableReturnIsReportedAsARejectInWorkspaceModeAsync()
         {
             MsBuildRegistration.EnsureRegistered();
             var cancellation = TestContext.Current.CancellationToken;
@@ -47,6 +47,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 Assert.True(exit == 0, "sites failed: " + error);
                 var narrowings = output.ToString().Split('\n').Where(line => line.StartsWith("site\tlisted\t", StringComparison.Ordinal)).ToList();
                 Assert.DoesNotContain(narrowings, line => line.Contains("\tUGG3103\t", StringComparison.Ordinal));
+                Assert.Contains(narrowings, line => line.Contains("\tUGG3102\t", StringComparison.Ordinal) && line.Contains("\ttraceless:constant", StringComparison.Ordinal));
             }
             finally
             {

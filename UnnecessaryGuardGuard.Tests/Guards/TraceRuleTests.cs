@@ -15,14 +15,19 @@ namespace UnnecessaryGuardGuard.Tests.Guards
     {
         private const string Helpers =
             "public sealed class Slot { public int valid; }\n"
+            + "public sealed class QuietSlot { public int valid; }\n"
             + "public enum Outcome { Ok, Failed }\n"
+            + "public interface ISink { void Send(int count); }\n"
             + "public sealed class Logger { public void LogWarning(string m) { } public void LogInformation(string m) { } public void LogDebug(string m) { } }\n"
             + "private readonly Logger _logger = new Logger();\n"
             + "private int _seen;\n"
+            + "private int _unprinted;\n"
             + "private int _lost;\n"
             + "private string _reason = string.Empty;\n"
-            + "public int Seen => _seen;\n"
-            + "public string Why => _reason;\n"
+            + "private string _storedOnly = string.Empty;\n"
+            + "public int Unprinted => _unprinted;\n"
+            + "public string StoredOnly => _storedOnly;\n"
+            + "public void ReportRecorded(Slot s) { _logger.LogInformation(_seen.ToString(System.Globalization.CultureInfo.InvariantCulture)); _logger.LogWarning(_reason); _logger.LogWarning(s.valid.ToString(System.Globalization.CultureInfo.InvariantCulture)); }\n"
             + "public static int One(int x) => x;\n"
             + "public static int Compute(string s) => s.Length * 2;\n";
 
@@ -31,9 +36,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         {
             // throws
             { "public void M(int[] xs) { foreach (var x in xs) { if (x < 0) throw new ArgumentException(); Use(); } }", "", "trace:throws" },
-            // returns-failure: the declared failure, and a failure member of the result type
-            { "public bool M(object? o) { if (o == null) return false; return true; }", "", "trace:returns-failure" },
-            { "public Outcome M(object? o) { if (o == null) return Outcome.Failed; return Outcome.Ok; }", "", "trace:returns-failure:failure-member" },
+            // returned failure values (15 Dec reversal): false, null, a failure member and Try-pattern false are not traces; IsPositive is the answer itself
+            { "public bool M(object? o) { if (o == null) return false; return true; }", "UGG3102", "traceless:constant" },
+            { "public bool TryRead(object? o, out int v) { v = 0; if (o == null) return false; v = 1; return true; }", "UGG3102", "traceless:constant" },
+            { "public string? Find(object? o) { if (o == null) return null; return \"ok\"; }", "UGG3102", "traceless:constant" },
+            { "public bool IsPositive(int x) { if (x <= 0) return false; return true; }", "", "own-meaning:answer-itself" },
+            { "public Outcome M(object? o) { if (o == null) return Outcome.Failed; return Outcome.Ok; }", "UGG3103", "traceless:constant" },
             { "public Outcome M(object? o) { if (o == null) return Outcome.Ok; return Outcome.Failed; }", "UGG3103", "traceless:constant" },
             // logs: Information and above traces, Debug and a [Conditional] method do not
             { "public int M(object? o) { if (o == null) { _logger.LogWarning(\"none\"); return 0; } return 1; }", "", "trace:logs" },
@@ -41,12 +49,15 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             { "public int M(object? o) { if (o == null) { _logger.LogDebug(\"none\"); return 0; } return 1; }", "UGG3103", "traceless:constant" },
             { "public int M(object? o) { if (o == null) { Debug.WriteLine(\"none\"); return 0; } return 1; }", "UGG3103", "traceless:constant" },
             { "public int M(object? o) { if (o == null) { Math.Log(2); return 0; } return 1; }", "UGG3103", "traceless:constant" },
-            // counts: only a count that is read elsewhere
+            // counts: only a count that the code then logs, prints or throws on
             { "public int M(object? o) { if (o == null) { _seen++; return 0; } return 1; }", "", "trace:counts" },
+            { "public int M(object? o) { if (o == null) { _unprinted++; return 0; } return 1; }", "UGG3103", "traceless:constant" },
             { "public int M(object? o) { if (o == null) { _lost++; return 0; } return 1; }", "UGG3103", "traceless:constant" },
-            // reason
+            // reason: only a stored reason that the code then logs, prints or throws on
             { "public int M(object? o) { if (o == null) { _reason = \"none\"; return 0; } return 1; }", "", "trace:reason" },
+            { "public int M(object? o) { if (o == null) { _storedOnly = \"none\"; return 0; } return 1; }", "UGG3103", "traceless:constant" },
             { "public int M(object? o, Slot output) { if (o == null) { output.valid = 0; return 0; } return 1; }", "", "trace:reason" },
+            { "public int M(object? o, QuietSlot output) { if (o == null) { output.valid = 0; return 0; } return 1; }", "UGG3103", "traceless:constant" },
             // shape 1: a constant, default or empty value in place; a computed one only in a default or discard arm
             { "public int M(object? o) { if (o == null) return 0; return 1; }", "UGG3103", "traceless:constant" },
             { "public int M(object? o) { if (o == null) return default; return 1; }", "UGG3103", "traceless:default" },
@@ -130,7 +141,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("int", "if (o == null) { _logger.LogWarning(\"none\"); return 0; }", "UGG3103")]
         [InlineData("int", "if (o == null) { _seen++; return 0; }", "UGG3103")]
         [InlineData("int", "if (o == null) throw new ArgumentException();", "UGG3101")]
-        [InlineData("bool", "if (o == null) return false;", "UGG3102")]
+        [InlineData("bool", "if (o == null) { _logger.LogWarning(\"none\"); return false; }", "UGG3102")]
         public async Task AnOverrideAtATracedNarrowingIsStaleAsync(string returnType, string statement, string id)
         {
             var member =
@@ -161,10 +172,48 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             const string member =
                 "public int M(object? o)\n{\n"
                 + "    // UGG override: UGG3103\n    // Guard: g\n    // From: f\n    // Not fixed there: n\n    // Proof: T.M\n    // Trace: t\n"
-                + "    if (o == null) return 0;\n    return 1;\n}\n";
+                + "    if (o == null) return 0;\n    return 1;\n}\n"
+                + "public bool N(object? o)\n{\n"
+                + "    // UGG override: UGG3102\n    // Guard: g\n    // From: f\n    // Not fixed there: n\n    // Proof: T.N\n"
+                + "    if (o == null) return false;\n    return true;\n}\n";
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(member)).ConfigureAwait(true);
             Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, "UGG3004", StringComparison.Ordinal));
             Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, "UGG3103", StringComparison.Ordinal));
+            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, "UGG3102", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task ACountSentToAnUnresolvableSinkReportsAnInfoWordedConsiderAsync()
+        {
+            const string member =
+                "private int _forwarded;\n"
+                + "public void Forward(ISink sink) => sink.Send(_forwarded);\n"
+                + "public int M(object? o) { if (o == null) { _forwarded++; return 0; } return 1; }\n";
+            var diagnostics = await GuardDiagnosticsAsync(Helpers + member).ConfigureAwait(true);
+            var finding = Assert.Single(diagnostics);
+            Assert.Equal("UGG3103", finding.Id);
+            Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Info, finding.Severity);
+            Assert.Contains("consider", finding.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+
+        [Theory]
+        [InlineData("Error", "", "trace:reason")]
+        [InlineData("Warning", "", "trace:reason")]
+        [InlineData("Info", "", "trace:reason")]
+        [InlineData("Hidden", "UGG3105", "traceless:input-skip")]
+        public async Task AReportedDiagnosticTracesWhenItsDefaultSeverityIsNotHiddenAsync(string severity, string expectedId, string expectedRule)
+        {
+            var member =
+                "public enum DiagnosticSeverity { Hidden = 0, Info = 1, Warning = 2, Error = 3 }\n"
+                + "public sealed class DiagnosticDescriptor { public DiagnosticDescriptor(string id, DiagnosticSeverity defaultSeverity) { DefaultSeverity = defaultSeverity; } public DiagnosticSeverity DefaultSeverity { get; } }\n"
+                + "public sealed class Diagnostic { public static Diagnostic Create(DiagnosticDescriptor d) => new Diagnostic(); }\n"
+                + "public sealed class AnalysisContext { public void ReportDiagnostic(Diagnostic d) { } }\n"
+                + "private static readonly DiagnosticDescriptor Rule = new DiagnosticDescriptor(\"X0001\", DiagnosticSeverity." + severity + ");\n"
+                + "public void Check(AnalysisContext ctx, string? s) { if (s is null) { ctx.ReportDiagnostic(Diagnostic.Create(Rule)); return; } Use(); }\n";
+            var diagnostics = await GuardDiagnosticsAsync(member).ConfigureAwait(true);
+            var sites = await SitesAsync(member).ConfigureAwait(true);
+            Assert.Equal(expectedId, string.Join(",", diagnostics.Select(d => d.Id)));
+            Assert.Equal(expectedRule, string.Join(",", sites.Select(site => site.Rule)));
         }
 
         [Fact]
@@ -178,7 +227,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 + "public int E(string? s) { if (s == null) throw new UnreachableException(\"never\"); return s.Length; }\n";
             var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(members)).ConfigureAwait(true);
             var summary = Assert.Single(all, d => string.Equals(d.Id, "UGG0001", StringComparison.Ordinal)).GetMessage(System.Globalization.CultureInfo.InvariantCulture);
-            Assert.Contains("narrowings: traceless replace 1, skip 1; traced returns-failure 1, throws 1; assertions 1;", summary, StringComparison.Ordinal);
+            Assert.Contains("narrowings: traceless reject 1, replace 1, skip 1; traced throws 1; assertions 1;", summary, StringComparison.Ordinal);
         }
     }
 }

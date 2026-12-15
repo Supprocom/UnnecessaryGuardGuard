@@ -22,6 +22,10 @@ namespace UnnecessaryGuardGuard.Analysis
         [GuardBoundary]
         public static bool IsFalse(IOperation operation) => operation.ConstantValue.HasValue && operation.ConstantValue.Value is false;
 
+        /// <summary>True for the constant <c>true</c>.</summary>
+        [GuardBoundary]
+        public static bool IsTrue(IOperation operation) => operation.ConstantValue.HasValue && operation.ConstantValue.Value is true;
+
         /// <summary>True for a numeric constant that equals zero.</summary>
         [GuardBoundary]
         public static bool IsZero(IOperation operation)

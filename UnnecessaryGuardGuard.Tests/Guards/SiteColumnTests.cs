@@ -11,16 +11,21 @@ namespace UnnecessaryGuardGuard.Tests.Guards
     {
         private const string Helpers =
             "public sealed class Slot { public int valid; }\n"
+            + "public sealed class QuietSlot { public int valid; }\n"
             + "public enum Outcome { Ok, Failed }\n"
             + "public sealed class Logger { public void LogWarning(string m) { } public void LogDebug(string m) { } public void LogTrace(string m) { } }\n"
             + "private readonly Logger _logger = new Logger();\n"
             + "private int _seen;\n"
+            + "private int _unprinted;\n"
             + "private int _lost;\n"
             + "private string _reason = string.Empty;\n"
+            + "private string _quietReason = string.Empty;\n"
             + "private readonly List<string> _problems = new List<string>();\n"
-            + "public int Seen => _seen;\n"
-            + "public string Why => _reason;\n"
-            + "public int ProblemCount => _problems.Count;\n";
+            + "private readonly List<string> _quietProblems = new List<string>();\n"
+            + "public int Unprinted => _unprinted;\n"
+            + "public string QuietReason => _quietReason;\n"
+            + "public int QuietProblemCount => _quietProblems.Count;\n"
+            + "public void FlushRecorded(Slot s) { _logger.LogWarning(_seen.ToString(System.Globalization.CultureInfo.InvariantCulture)); _logger.LogWarning(_reason); Console.WriteLine(string.Join(\",\", _problems)); _logger.LogWarning(s.valid.ToString(System.Globalization.CultureInfo.InvariantCulture)); }\n";
 
         [Theory]
         [InlineData("public int M(object? o) { if (o == null) { return 0; } return 1; }", "known")]
@@ -33,8 +38,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Theory]
         [InlineData("public int M(int x) { if (x < 0) { throw new ArgumentException(); } return x; }", "throws")]
         [InlineData("public void M(int[] xs) { foreach (var x in xs) { if (x < 0) { if (xs.Length > 5) { throw new ArgumentException(); } continue; } Use(); } }", "throws")]
-        [InlineData("public Outcome M(object? o) { if (o == null) { return Outcome.Failed; } return Outcome.Ok; }", "returns-failure")]
-        [InlineData("public bool M(object? o) { if (o == null) { return false; } return true; }", "returns-failure")]
+        [InlineData("public Outcome M(object? o) { if (o == null) { return Outcome.Failed; } return Outcome.Ok; }", "none")]
+        [InlineData("public bool M(object? o) { if (o == null) { return false; } return true; }", "none")]
         [InlineData("public int M(object? o) { if (o == null) { _logger.LogWarning(\"none\"); return 0; } return 1; }", "logs")]
         [InlineData("public int M(object? o) { if (o == null) { Console.WriteLine(\"none\"); return 0; } return 1; }", "logs")]
         [InlineData("public int M(object? o) { if (o == null) { Math.Log(2); return 0; } return 1; }", "none")]
@@ -42,12 +47,18 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("public int M(object? o) { if (o == null) { _logger.LogTrace(\"none\"); return 0; } return 1; }", "none")]
         [InlineData("public int M(object? o) { if (o == null) { Debug.WriteLine(\"none\"); return 0; } return 1; }", "none")]
         [InlineData("public int M(object? o) { if (o == null) { _seen++; return 0; } return 1; }", "counts")]
+        [InlineData("public int M(object? o) { if (o == null) { _unprinted++; return 0; } return 1; }", "none")]
         [InlineData("public int M(object? o) { if (o == null) { _lost++; return 0; } return 1; }", "none")]
         [InlineData("public int M(object? o) { if (o == null) { System.Threading.Interlocked.Increment(ref _seen); return 0; } return 1; }", "counts")]
+        [InlineData("public int M(object? o) { if (o == null) { System.Threading.Interlocked.Increment(ref _unprinted); return 0; } return 1; }", "none")]
         [InlineData("public int M(object? o) { if (o == null) { _reason = \"none\"; return 0; } return 1; }", "reason")]
+        [InlineData("public int M(object? o) { if (o == null) { _quietReason = \"none\"; return 0; } return 1; }", "none")]
         [InlineData("public int M(object? o) { if (o == null) { _problems.Add(\"none\"); return 0; } return 1; }", "reason")]
-        [InlineData("public int M(object? o, out string error) { error = string.Empty; if (o == null) { error = \"none\"; return 0; } return 1; }", "reason")]
+        [InlineData("public int M(object? o) { if (o == null) { _quietProblems.Add(\"none\"); return 0; } return 1; }", "none")]
+        [InlineData("public int M(object? o, out string error) { error = string.Empty; if (o == null) { error = \"none\"; return 0; } return 1; } public void Caller(object? o) { M(o, out var e); Console.WriteLine(e); }", "reason")]
+        [InlineData("public int M(object? o, out string error) { error = string.Empty; if (o == null) { error = \"none\"; return 0; } return 1; }", "none")]
         [InlineData("public int M(object? o, Slot output) { if (o == null) { output.valid = 0; return 0; } return 1; }", "reason")]
+        [InlineData("public int M(object? o, QuietSlot output) { if (o == null) { output.valid = 0; return 0; } return 1; }", "none")]
         [InlineData("public int M(object? o) { if (o == null) { return 0; } return 1; }", "none")]
         public async Task TheTraceColumnAsync(string member, string expected) =>
             Assert.Equal(expected, (await ColumnsAsync(member).ConfigureAwait(true)).Trace);

@@ -280,7 +280,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task ABareTypeTestThatReturnsNullStaysARejectAsync() => VerifyAsync("""
             public object? M(object? parent)
             {
-                if ({|UGG4002:parent is Row or string|})
+                {|UGG3102:if ({|UGG4002:parent is Row or string|})|}
                 {
                     return null;
                 }
@@ -295,7 +295,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task AConjunctionWithACallKeepsTheThenThatExitsAsync() => VerifyAsync("""
             public bool M(object? symbol, string target)
             {
-                if ({|UGG4002:symbol is Row local|} && !Check(local, target)) return false;
+                {|UGG3102:if ({|UGG4002:symbol is Row local|} && !Check(local, target))|} return false;
                 return true;
             }
             private static bool Check(Row r, string t) => r != null && t != null;
@@ -305,7 +305,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task ABindingPatternWithAMethodTestKeepsTheThenThatExitsAsync() => VerifyAsync("""
             public bool M(string? s, string x)
             {
-                if (s is { } t && !t.Contains(x, StringComparison.Ordinal)) return false;
+                {|UGG3102:if (s is { } t && !t.Contains(x, StringComparison.Ordinal))|} return false;
                 return true;
             }
             """);
@@ -319,7 +319,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             }
             """);
 
-        // "Null means fine" (a reason, an error): the branch that throws or returns the declared failure is the guard.
+        // "Null means fine" (a reason, an error): the branch that throws or returns false is the guard.
         [Fact]
         public Task ANotNullReasonThatThrowsIsARefuseAsync() => VerifyAsync("""
             public int M(string? input)
@@ -339,7 +339,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task ANotNullErrorThatReturnsFalseIsARejectAsync() => VerifyAsync("""
             public bool M(string? error)
             {
-                if (error is not null) return false;
+                {|UGG3102:if (error is not null)|} return false;
                 return true;
             }
             """);
@@ -363,7 +363,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task APassingHitReturnThenNullIsARejectOnTheIfAsync() => VerifyAsync("""
             public string? M(Dictionary<string, string> d, string k)
             {
-                if (d.TryGetValue(k, out var v)) return v;
+                {|UGG3102:if (d.TryGetValue(k, out var v))|} return v;
                 return null;
             }
             """);

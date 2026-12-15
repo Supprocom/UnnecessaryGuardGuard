@@ -21,7 +21,7 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>For the narrowing IDs: whether the failing side of the condition is known (known, unknown or n/a).</summary>
         public const string SiteFailing = "UggSiteFailing";
 
-        /// <summary>For the narrowing IDs: what the diverting branch does about the failure (throws, returns-failure, logs, counts, reason or none).</summary>
+        /// <summary>For the narrowing IDs: what the diverting branch does about the failure (throws, logs, counts, reason, result-reason or none).</summary>
         public const string SiteTrace = "UggSiteTrace";
 
         /// <summary>For the narrowing IDs: the value put in place of the tested one (constant, default, empty, computed or none).</summary>

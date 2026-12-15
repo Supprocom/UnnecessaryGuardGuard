@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 
 namespace UnnecessaryGuardGuard.Guards
@@ -10,8 +11,6 @@ namespace UnnecessaryGuardGuard.Guards
     /// <summary>Reads the trace and value columns of a site off its diverting branch (spec 2.2).</summary>
     internal static class SiteColumnRules
     {
-        private static readonly string[] FailurePrefixes = { "Fail", "Fault", "Error", "Invalid", "Refus", "Reject", "Unsupported", "NotFound" };
-
         private static readonly char[] Space = { ' ' };
 
         private static readonly string[] ValidityWords = { "valid" };
@@ -21,14 +20,18 @@ namespace UnnecessaryGuardGuard.Guards
         private static readonly string[] ReasonWords = { "Reason", "Error", "Failure", "Problem", "Warning", "Message", "Diagnostic", "Rejected", "Skipped", "Dropped" };
 
         /// <summary>The columns of a site whose diverting branch is <paramref name="branch"/> and whose substitute value is <paramref name="value"/>.</summary>
-        /// <param name="compilation">The compilation the site is in: what a branch writes counts only when it is read in it.</param>
-        /// <param name="failing">The failing column.</param>
-        /// <param name="kind">The guard's kind.</param>
-        /// <param name="branch">The statements of the diverting branch.</param>
-        /// <param name="returnType">The containing method's return type.</param>
-        /// <param name="value">The value the branch returns or writes in place of the tested one, when it has one.</param>
-        public static SiteColumns Of(Compilation compilation, string failing, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, IOperation? value) =>
-            new(failing, TraceOf(compilation, kind, branch, returnType, branchIsValue: false, value), ValueOf(kind, value));
+        public static SiteColumns Of(Compilation compilation, string failing, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, IOperation? value)
+        {
+            var (trace, unproven) = EvaluateTrace(compilation, kind, branch, returnType, branchIsValue: false, value);
+            return new SiteColumns(failing, trace, ValueOf(kind, value), UnprovenMaybe: unproven);
+        }
+
+        /// <summary>The columns of an expression arm whose value is <paramref name="value"/>.</summary>
+        public static SiteColumns OfExpression(Compilation compilation, string failing, GuardKind kind, IOperation value, ITypeSymbol? returnType)
+        {
+            var (trace, unproven) = EvaluateTrace(compilation, kind, Branch(value), returnType, branchIsValue: true, value);
+            return new SiteColumns(failing, trace, ValueOf(kind, value), UnprovenMaybe: unproven);
+        }
 
         /// <summary>The branch as a list of statements: none for a branch the site does not have.</summary>
         public static ImmutableArray<IOperation> Branch(IOperation? branch) =>
@@ -63,24 +66,98 @@ namespace UnnecessaryGuardGuard.Guards
                 ? "computed"
                 : "constant";
 
-        /// <summary>The trace column of a branch (the first that holds): throws, returns-failure, logs, counts, reason, result-reason, none.</summary>
-        public static string TraceOf(Compilation compilation, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue, IOperation? value = null)
+        /// <summary>The trace column of a branch (the first that holds): throws, logs, counts, reason, result-reason, none.</summary>
+        public static string TraceOf(Compilation compilation, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue, IOperation? value = null) =>
+            EvaluateTrace(compilation, kind, branch, returnType, branchIsValue, value).Trace;
+
+        private static (string Trace, bool UnprovenTrace) EvaluateTrace(
+            Compilation compilation,
+            GuardKind kind,
+            ImmutableArray<IOperation> branch,
+            ITypeSymbol? returnType,
+            bool branchIsValue,
+            IOperation? value)
         {
+            _ = returnType;
             var nodes = branch.SelectMany(Nodes).ToList();
             var calls = nodes.OfType<IInvocationOperation>().ToList();
-            var returned = nodes.OfType<IReturnOperation>().Where(statement => statement.Kind == OperationKind.Return).Select(statement => statement.ReturnedValue).ToList();
-            var failureValues = branchIsValue ? returned.Concat(branch).ToList() : returned;
-            var replacements = kind == GuardKind.Replace ? returned.Concat(branchIsValue ? branch : Enumerable.Empty<IOperation>()).Append(value).OfType<IOperation>().Distinct().ToList() : new List<IOperation>();
-            return kind == GuardKind.Refuse || nodes.Any(node => IsThrowing(compilation, node)) ? "throws"
-                : kind == GuardKind.Reject || failureValues.Any(value => IsFailureValue(value, returnType)) ? "returns-failure"
-                : calls.Any(IsLogging) ? "logs"
-                : nodes.Any(node => IsCount(compilation, node)) || calls.Any(call => IsInterlockedObserved(compilation, call)) ? "counts"
-                : calls.Any(call => IsDiagnosticReport(compilation, call)) || nodes.Any(IsValidityFlagWrite) || nodes.Any(node => IsReasonWrite(compilation, node)) || calls.Any(call => IsReasonAdd(compilation, call)) ? "reason"
-                : ResultReason.Holds(compilation, replacements) ? "result-reason"
-                : "none";
+            if (kind == GuardKind.Refuse || nodes.Any(node => IsThrowing(compilation, node)))
+            {
+                return ("throws", false);
+            }
+
+            if (calls.Any(IsLogging))
+            {
+                return ("logs", false);
+            }
+
+            var countOutcome = EvaluateCountsOutcome(compilation, nodes, calls);
+            if (countOutcome == LoudSinkOutcome.ProvenLoud)
+            {
+                return ("counts", false);
+            }
+
+            if (calls.Any(call => IsDiagnosticReport(compilation, call)))
+            {
+                return ("reason", false);
+            }
+
+            var reasonOutcome = EvaluateReasonWritesOutcome(compilation, nodes, calls);
+            if (reasonOutcome == LoudSinkOutcome.ProvenLoud)
+            {
+                return ("reason", false);
+            }
+
+            var returned = nodes.OfType<IReturnOperation>().Where(statement => statement.Kind == OperationKind.Return).Select(statement => statement.ReturnedValue);
+            var replacements = kind == GuardKind.Replace
+                ? returned.Concat(branchIsValue ? branch : Enumerable.Empty<IOperation>()).Append(value).OfType<IOperation>().Distinct().ToList()
+                : new List<IOperation>();
+            var resultReasonOutcome = ResultReason.Evaluate(compilation, replacements);
+            if (resultReasonOutcome == LoudSinkOutcome.ProvenLoud)
+            {
+                return ("result-reason", false);
+            }
+
+            var unproven = countOutcome == LoudSinkOutcome.Unproven
+                || reasonOutcome == LoudSinkOutcome.Unproven
+                || resultReasonOutcome == LoudSinkOutcome.Unproven;
+            return ("none", unproven);
         }
 
-        private static IEnumerable<IOperation> Nodes(IOperation root)
+        private static LoudSinkOutcome EvaluateCountsOutcome(Compilation compilation, List<IOperation> nodes, List<IInvocationOperation> calls)
+        {
+            var best = LoudSinkOutcome.ProvenSilent;
+            foreach (var node in nodes)
+            {
+                best = SymbolReads.Max(best, CountNodeOutcome(compilation, node));
+            }
+
+            foreach (var call in calls)
+            {
+                best = SymbolReads.Max(best, InterlockedOutcome(compilation, call));
+            }
+
+            return best;
+        }
+
+        private static LoudSinkOutcome EvaluateReasonWritesOutcome(Compilation compilation, List<IOperation> nodes, List<IInvocationOperation> calls)
+        {
+            var best = LoudSinkOutcome.ProvenSilent;
+            foreach (var node in nodes)
+            {
+                best = SymbolReads.Max(best, ValidityFlagOutcome(compilation, node));
+                best = SymbolReads.Max(best, ReasonWriteOutcome(compilation, node));
+            }
+
+            foreach (var call in calls)
+            {
+                best = SymbolReads.Max(best, ReasonAddOutcome(compilation, call));
+            }
+
+            return best;
+        }
+
+        internal static IEnumerable<IOperation> Nodes(IOperation root)
         {
             yield return root;
             foreach (var child in root.ChildOperations.Where(child => child is not (IAnonymousFunctionOperation or ILocalFunctionOperation)))
@@ -92,7 +169,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
-        private static bool IsThrowing(Compilation compilation, IOperation node, int depth = 0)
+        internal static bool IsThrowing(Compilation compilation, IOperation node, int depth = 0)
         {
             if (node is IThrowOperation)
             {
@@ -118,7 +195,7 @@ namespace UnnecessaryGuardGuard.Guards
                 && Nodes(helperOp!).Any(inner => !ReferenceEquals(inner, helperOp) && IsThrowing(compilation, inner, depth + 1));
         }
 
-        private static bool CanInspectHelperBody(Compilation compilation, IMethodSymbol method, out IOperation? bodyOperation)
+        internal static bool CanInspectHelperBody(Compilation compilation, IMethodSymbol method, out IOperation? bodyOperation)
         {
             bodyOperation = null;
             var definition = method.OriginalDefinition;
@@ -142,94 +219,191 @@ namespace UnnecessaryGuardGuard.Guards
             return bodyOperation is not null;
         }
 
-        private static ISymbol? StaticMemberOf(IOperation? value) =>
-            value is IFieldReferenceOperation field ? field.Field
-            : value is IPropertyReferenceOperation property ? property.Property
-            : value is IInvocationOperation invocation ? invocation.TargetMethod
-            : null;
-
-        private static ITypeSymbol? Unwrapped(ITypeSymbol? type)
-        {
-            var unwrapped = GuardWalker.EffectiveReturnType(type);
-            return unwrapped is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : unwrapped;
-        }
-
-        // A returned static member, or call, of the method's return type whose name says it failed.
-        private static bool IsFailureValue(IOperation? value, ITypeSymbol? returnType) =>
-            StaticMemberOf(ValidityTests.StripConversions(value)) is { IsStatic: true } member
-            && FailurePrefixes.Any(prefix => member.Name.StartsWith(prefix, StringComparison.Ordinal))
-            && Unwrapped(returnType) is { } expected
-            && SymbolEqualityComparer.Default.Equals(member.ContainingType?.OriginalDefinition, expected.OriginalDefinition);
-
         private static SyntaxNode WritingStatement(IOperation node) =>
-            node.Syntax.FirstAncestorOrSelf<Microsoft.CodeAnalysis.CSharp.Syntax.StatementSyntax>() ?? node.Syntax;
+            node.Syntax.FirstAncestorOrSelf<StatementSyntax>() ?? node.Syntax;
 
-        private static ISymbol? SymbolOfTarget(IOperation? target) =>
+        internal static ISymbol? SymbolOfTarget(IOperation? target) =>
             target is IFieldReferenceOperation field ? field.Field
             : target is IPropertyReferenceOperation property ? property.Property
             : target is IParameterReferenceOperation { Parameter.RefKind: RefKind.Out or RefKind.Ref } parameter ? parameter.Parameter
             : null;
 
-        private static ISymbol? SymbolOfCollection(IOperation? collection) =>
+        internal static ISymbol? SymbolOfCollection(IOperation? collection) =>
             collection is ILocalReferenceOperation local ? local.Local
             : collection is IParameterReferenceOperation parameter ? parameter.Parameter
             : SymbolOfTarget(collection);
 
-        // A count counts only when the field or property it moves is read elsewhere or visible outside the assembly.
-        private static bool IsCount(Compilation compilation, IOperation node)
+        // A count traces only when the field or property it moves is then logged, printed or thrown on.
+        private static LoudSinkOutcome CountNodeOutcome(Compilation compilation, IOperation node)
         {
             var target = node is IIncrementOrDecrementOperation increment ? increment.Target
                 : node is ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } compound ? compound.Target
                 : null;
-            return target is IFieldReferenceOperation or IPropertyReferenceOperation
-                && SymbolOfTarget(target) is { } symbol
-                && SymbolReads.IsObserved(compilation, symbol, WritingStatement(node));
+            return target is IFieldReferenceOperation or IPropertyReferenceOperation && SymbolOfTarget(target) is { } symbol
+                ? SymbolReads.EvaluateLoudSink(compilation, symbol, WritingStatement(node))
+                : LoudSinkOutcome.ProvenSilent;
         }
 
-        private static bool IsInterlockedObserved(Compilation compilation, IInvocationOperation call) =>
-            string.Equals(call.TargetMethod.ContainingType?.ToDisplayString(), "System.Threading.Interlocked", StringComparison.Ordinal)
-            && (call.Arguments.IsEmpty || SymbolOfTarget(ValidityTests.StripConversions(call.Arguments[0].Value)) is not { } symbol || SymbolReads.IsObserved(compilation, symbol, WritingStatement(call)));
+        private static LoudSinkOutcome InterlockedOutcome(Compilation compilation, IInvocationOperation call)
+        {
+            if (!string.Equals(call.TargetMethod.ContainingType?.ToDisplayString(), "System.Threading.Interlocked", StringComparison.Ordinal)
+                || call.Arguments.IsEmpty
+                || SymbolOfTarget(ValidityTests.StripConversions(call.Arguments[0].Value)) is not { } symbol)
+            {
+                return LoudSinkOutcome.ProvenSilent;
+            }
 
-        private static bool IsDiagnosticReport(Compilation compilation, IInvocationOperation call, int depth = 0)
+            return SymbolReads.EvaluateLoudSink(compilation, symbol, WritingStatement(call));
+        }
+
+        internal static bool IsDiagnosticReport(Compilation compilation, IInvocationOperation call, int depth = 0, IOperation? outerDescriptor = null)
         {
             if (string.Equals(call.TargetMethod.Name, "ReportDiagnostic", StringComparison.Ordinal))
+            {
+                return !IsHiddenDiagnosticReport(compilation, call, outerDescriptor);
+            }
+
+            if (depth >= 2 || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp))
+            {
+                return false;
+            }
+
+            var forwarded = outerDescriptor ?? FindDescriptorArgument(call);
+            return Nodes(helperOp!).OfType<IInvocationOperation>().Any(inner => IsDiagnosticReport(compilation, inner, depth + 1, forwarded));
+        }
+
+        private static IOperation? FindDescriptorArgument(IInvocationOperation call) =>
+            call.Arguments
+                .Select(arg => ValidityTests.StripConversions(arg.Value))
+                .FirstOrDefault(val => string.Equals(val?.Type?.Name, "DiagnosticDescriptor", StringComparison.Ordinal));
+
+        private static bool IsHiddenDiagnosticReport(Compilation compilation, IInvocationOperation reportCall, IOperation? outerDescriptor)
+        {
+            IOperation? descriptorOp = null;
+            if (!reportCall.Arguments.IsEmpty
+                && ValidityTests.StripConversions(reportCall.Arguments[0].Value) is IInvocationOperation { TargetMethod.Name: "Create" } createCall
+                && !createCall.Arguments.IsEmpty)
+            {
+                descriptorOp = ValidityTests.StripConversions(createCall.Arguments[0].Value);
+            }
+
+            if (descriptorOp is null or IParameterReferenceOperation)
+            {
+                descriptorOp = outerDescriptor ?? descriptorOp;
+            }
+
+            return ResolveDescriptorCreation(compilation, descriptorOp) is { } creation
+                && IsHiddenDescriptorCreation(creation);
+        }
+
+        private static IObjectCreationOperation? ResolveDescriptorCreation(Compilation compilation, IOperation? descriptorOp)
+        {
+            var stripped = ValidityTests.StripConversions(descriptorOp);
+            if (stripped is IObjectCreationOperation direct)
+            {
+                return direct;
+            }
+
+            var symbol = stripped switch
+            {
+                IFieldReferenceOperation field => (ISymbol)field.Field,
+                IPropertyReferenceOperation property => property.Property,
+                ILocalReferenceOperation local => local.Local,
+                _ => null,
+            };
+            if (symbol is null || symbol.DeclaringSyntaxReferences.IsEmpty)
+            {
+                return null;
+            }
+
+            var declSyntax = symbol.DeclaringSyntaxReferences[0].GetSyntax();
+            if (!compilation.ContainsSyntaxTree(declSyntax.SyntaxTree))
+            {
+                return null;
+            }
+
+            var initSyntax = declSyntax switch
+            {
+                VariableDeclaratorSyntax declarator => declarator.Initializer?.Value,
+                PropertyDeclarationSyntax prop => prop.Initializer?.Value ?? prop.ExpressionBody?.Expression,
+                _ => null,
+            };
+            return initSyntax is null
+                ? null
+                : ValidityTests.StripConversions(compilation.GetSemanticModel(initSyntax.SyntaxTree).GetOperation(initSyntax)) as IObjectCreationOperation;
+        }
+
+        private static bool IsHiddenDescriptorCreation(IObjectCreationOperation creation)
+        {
+            var arg = creation.Arguments.FirstOrDefault(a =>
+                string.Equals(a.Parameter?.Name, "defaultSeverity", StringComparison.Ordinal)
+                || string.Equals(a.Value.Type?.Name, "DiagnosticSeverity", StringComparison.Ordinal));
+            if (arg is null)
+            {
+                return false;
+            }
+
+            var value = ValidityTests.StripConversions(arg.Value);
+            if (value is IFieldReferenceOperation { Field.Name: "Hidden" })
             {
                 return true;
             }
 
-            return depth < 2
-                && CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp)
-                && Nodes(helperOp!).OfType<IInvocationOperation>().Any(inner => IsDiagnosticReport(compilation, inner, depth + 1));
+            return value is { ConstantValue.HasValue: true } && IsZeroSeverity(value.ConstantValue.Value);
         }
+
+        [GuardBoundary]
+        private static bool IsZeroSeverity(object? value) =>
+            value is int number && number == 0;
 
         private static bool HasWord(string? name, string[] words) =>
             name is not null && words.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase));
 
-        private static bool IsReasonWrite(Compilation compilation, IOperation node) =>
+        private static LoudSinkOutcome ReasonWriteOutcome(Compilation compilation, IOperation node) =>
             node is IAssignmentOperation assignment
             && SymbolOfTarget(assignment.Target) is { } symbol
             && HasWord(symbol.Name, ReasonWords)
-            && SymbolReads.IsObserved(compilation, symbol, WritingStatement(node));
+                ? SymbolReads.EvaluateLoudSink(compilation, symbol, WritingStatement(node))
+                : LoudSinkOutcome.ProvenSilent;
 
-        private static bool IsReasonAdd(Compilation compilation, IInvocationOperation call) =>
+        private static LoudSinkOutcome ReasonAddOutcome(Compilation compilation, IInvocationOperation call) =>
             call.TargetMethod.Name is "Add" or "TryAdd" or "Insert" or "Enqueue" or "Push"
             && SymbolOfCollection(call.Instance) is { } symbol
             && HasWord(symbol.Name, ReasonWords)
-            && SymbolReads.IsObserved(compilation, symbol, WritingStatement(call));
+                ? SymbolReads.EvaluateLoudSink(compilation, symbol, WritingStatement(call))
+                : LoudSinkOutcome.ProvenSilent;
 
-        // Device code: a write of a validity flag, through a pointer or to a field, property or element named for it.
-        private static bool IsValidityFlagWrite(IOperation node) =>
-            node is IAssignmentOperation assignment
-            && assignment.Target.DescendantsAndSelf().Any(part => HasWord(
-                part is IFieldReferenceOperation field ? field.Field.Name
-                : part is IPropertyReferenceOperation property ? property.Property.Name
-                : part is IArrayElementReferenceOperation { ArrayReference: ILocalReferenceOperation local } ? local.Local.Name
-                : part is IArrayElementReferenceOperation { ArrayReference: IParameterReferenceOperation parameter } ? parameter.Parameter.Name
-                : null,
-                ValidityWords));
+        // Device code: a write of a validity flag, through a pointer or to a field, property or element named for it, followed to a loud sink.
+        private static LoudSinkOutcome ValidityFlagOutcome(Compilation compilation, IOperation node)
+        {
+            if (node is not IAssignmentOperation assignment)
+            {
+                return LoudSinkOutcome.ProvenSilent;
+            }
+
+            var statement = WritingStatement(node);
+            var best = LoudSinkOutcome.ProvenSilent;
+            foreach (var part in assignment.Target.DescendantsAndSelf())
+            {
+                var symbol = part switch
+                {
+                    IFieldReferenceOperation field when HasWord(field.Field.Name, ValidityWords) => (ISymbol)field.Field,
+                    IPropertyReferenceOperation property when HasWord(property.Property.Name, ValidityWords) => property.Property,
+                    IArrayElementReferenceOperation { ArrayReference: ILocalReferenceOperation local } when HasWord(local.Local.Name, ValidityWords) => local.Local,
+                    IArrayElementReferenceOperation { ArrayReference: IParameterReferenceOperation parameter } when HasWord(parameter.Parameter.Name, ValidityWords) => parameter.Parameter,
+                    _ => null,
+                };
+                if (symbol is not null)
+                {
+                    best = SymbolReads.Max(best, SymbolReads.EvaluateLoudSink(compilation, symbol, statement));
+                }
+            }
+
+            return best;
+        }
 
         // Whole words only (Math.Log, Catalog and Dialog are not logging); a call below Information level, or conditional, is not.
-        private static bool IsLogging(IInvocationOperation call)
+        internal static bool IsLogging(IInvocationOperation call)
         {
             var method = call.TargetMethod;
             var words = WordsOf(method.Name);

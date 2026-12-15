@@ -28,7 +28,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         private static string Source(string overrideBlock, string skipBody) =>
             "using System;\nusing System.Collections.Generic;\npublic class C\n{\n"
-            + "    private static void Use(string[] f) { }\n    private int _counted;\n    public int Counted => _counted;\n\n"
+            + "    private static void Use(string[] f) { }\n    private int _counted;\n    public void PrintCounted() => Console.WriteLine(_counted);\n\n"
             + "    public void M(string[] lines, List<int> malformed)\n    {\n"
             + "        var number = 0;\n        foreach (var line in lines)\n        {\n"
             + "            number++;\n            var f = line.Split(',');\n"
