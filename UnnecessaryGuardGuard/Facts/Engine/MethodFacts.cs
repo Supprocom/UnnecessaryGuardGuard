@@ -610,19 +610,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private sealed class RecordedSymbolFacts : ISymbolFacts
         {
             private readonly ISymbolFacts _inner;
+            private int _cuts;
 
             public RecordedSymbolFacts(ISymbolFacts inner) => _inner = inner;
 
-            public DialCuts Cuts { get; private set; }
+            public DialCuts Cuts => (DialCuts)System.Threading.Volatile.Read(ref _cuts);
 
             /// <summary>The symbols the engine asked the outside facts about.</summary>
             public QueriedSymbols Queried { get; } = new();
 
             public ValueFact FactOf(ISymbol symbol)
             {
-                Queried.Facts.Add(symbol);
+                Queried.RecordFact(symbol);
                 ValueFact fact = _inner.FactOf(symbol);
-                Cuts |= _inner.CutsOfFact(symbol);
+                AddCuts(_inner.CutsOfFact(symbol));
                 return fact;
             }
 
@@ -631,7 +632,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             public bool IsPure(IMethodSymbol method)
             {
                 bool pure = _inner.IsPure(method);
-                Cuts |= _inner.CutsOfPure(method);
+                AddCuts(_inner.CutsOfPure(method));
                 return pure;
             }
 
@@ -639,14 +640,29 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             public ValueFact ElementFactOf(ISymbol symbol)
             {
-                Queried.Elements.Add(symbol);
+                Queried.RecordElement(symbol);
                 return _inner.ElementFactOf(symbol);
             }
 
             public bool IsShared(IFieldSymbol field)
             {
-                Queried.Fields.Add(field);
+                Queried.RecordField(field);
                 return _inner.IsShared(field);
+            }
+
+            private void AddCuts(DialCuts added)
+            {
+                if (added == DialCuts.None)
+                {
+                    return;
+                }
+
+                int current;
+                do
+                {
+                    current = System.Threading.Volatile.Read(ref _cuts);
+                }
+                while (System.Threading.Interlocked.CompareExchange(ref _cuts, current | (int)added, current) != current);
             }
 
             public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);

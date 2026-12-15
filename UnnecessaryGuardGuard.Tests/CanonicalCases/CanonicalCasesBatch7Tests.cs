@@ -178,13 +178,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public static int Name1;
                     public static int Name2;
                     public static int Name3;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             internal static IReadOnlyList<(string Name1, string Name2)> Name3 { get; } =   // <- MUST-FIRE here
@@ -206,9 +206,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // END_CITED
             ];
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
                         Accept(
             // BEGIN_CITED
@@ -369,6 +369,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
                     public static int Name2;
@@ -379,9 +380,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static int value3;
                     public static GenItem value4;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart0(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
             var value1 = Name1.Name2(value2) &&
@@ -390,9 +391,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         return null;
                     }
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 

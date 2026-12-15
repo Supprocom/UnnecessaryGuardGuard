@@ -274,5 +274,15 @@ namespace UnnecessaryGuardGuard.Tests.Targets
             Assert.Contains("build/" + packageId + ".targets", packagePaths, StringComparer.Ordinal);
             Assert.Contains("buildTransitive/" + packageId + ".targets", packagePaths, StringComparer.Ordinal);
         }
+
+        [Fact]
+        public void ChildExecSkipPropertyDisablesAnalyzersWithoutRaisingUgg9002()
+        {
+            var outcome = Compile(Analyzed().Property("UNNECESSARYGUARDGUARD_CHILD_EXEC_SKIP", "1"));
+
+            Assert.True(outcome.Success);
+            Assert.Empty(outcome.Errors);
+            Assert.Equal("false", outcome.Project.GetPropertyValue("RunAnalyzers"));
+        }
     }
 }

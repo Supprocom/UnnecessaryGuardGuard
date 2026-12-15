@@ -101,13 +101,17 @@ namespace UnnecessaryGuardGuard.Cli
         private static async Task<(IReadOnlyList<SiteRow> Sites, IReadOnlyList<string> Failures)> CollectAsync(string path, TextWriter error, CancellationToken cancellationToken)
         {
             var (targetsFile, properties) = WorkspaceSetup();
+            var priorSkip = Environment.GetEnvironmentVariable(WorkspaceReport.ChildExecSkipVariable);
             try
             {
-                using var workspace = MSBuildWorkspace.Create(properties);
+                var openProperties = new Dictionary<string, string>(properties, StringComparer.Ordinal) { [WorkspaceReport.ChildExecSkipVariable] = "0" };
+                Environment.SetEnvironmentVariable(WorkspaceReport.ChildExecSkipVariable, "1");
+                using var workspace = MSBuildWorkspace.Create(openProperties);
                 var isProject = path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
                 var solution = isProject
                     ? (await workspace.OpenProjectAsync(path, progress: null, cancellationToken).ConfigureAwait(false)).Solution
                     : await workspace.OpenSolutionAsync(path, progress: null, cancellationToken).ConfigureAwait(false);
+                Environment.SetEnvironmentVariable(WorkspaceReport.ChildExecSkipVariable, priorSkip);
                 await WorkspaceLoadCheck.EnsureLoadedAsync(workspace.Diagnostics, error).ConfigureAwait(false);
                 var ordered = WorkspaceReport.OrderByDependencies(solution);
                 if (ordered.Count == 0)
@@ -125,6 +129,7 @@ namespace UnnecessaryGuardGuard.Cli
             }
             finally
             {
+                Environment.SetEnvironmentVariable(WorkspaceReport.ChildExecSkipVariable, priorSkip);
                 WorkspaceReport.DeleteIfExists(targetsFile);
             }
         }

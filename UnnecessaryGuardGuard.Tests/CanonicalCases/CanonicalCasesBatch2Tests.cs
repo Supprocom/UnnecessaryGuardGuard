@@ -114,12 +114,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart0(ulong swU, int swI, string swS)
                     {
                         Accept(
             // BEGIN_CITED
@@ -173,7 +174,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
                             value.Name6 is < 0 or > Name7.Name1 ||
             // END_CITED
-                            false) { }
+                            false) { throw new InvalidDataException("…"); }
                     }
                 }
             }
@@ -290,6 +291,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
                     public static GenItem? Name1;
@@ -304,9 +306,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static int Name9;
                     public static GenItem value;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart0(ulong swU, int swI, string swS)
                     {
                         Accept(
             // BEGIN_CITED
@@ -317,9 +319,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         return null;
                     }
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
                         void LocalParams(
             // BEGIN_CITED
@@ -366,7 +368,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
                     Name1.Name2 is < 1 or > 1_048_576 ||   // <- MUST-FIRE here
             // END_CITED
-                            false) { }
+                            false) { throw new InvalidDataException("…"); }
                     }
             // BEGIN_CITED
 
@@ -498,9 +500,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const int Name1 = 1;
                     public static object? Name10;
                     public static int Name11;
                     public static int Name12;
@@ -510,16 +512,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static int Name16;
                     public static int Name17;
                     public static int Name18;
-                    public const int Name2 = 1;
-                    public const int Name3 = 1;
-                    public const int Name4 = 1;
-                    public const int Name5 = 1;
-                    public const int Name6 = 1;
-                    public const int Name7 = 1;
                     public static int? Name8;
                     public static bool? Name9;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             public const int Name1 = 4_096;   // <- MUST-FIRE here
@@ -531,9 +527,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             public const int Name7 = 100_000_000;
             // END_CITED
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 
@@ -549,7 +545,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     Name17 is <= 0 or > Name5 ||
                     Name18 is <= 1 or > Name6 ||
             // END_CITED
-                        false) { }
+                        false) { throw new InvalidDataException("…"); }
                         return null;
                     }
                 }
@@ -736,42 +732,43 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
                     public static int value1;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart0(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
             if (value1 > 128)   // <- MUST-FIRE here
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
                         return null;
                     }
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 
             if (value1 > 128)
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
                         return null;
                     }
                 }
-                internal unsafe class Part2 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart2(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 
             if (value1 > 128)
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
                         return null;
                     }
                 }
@@ -891,44 +888,42 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const int Name1 = 1;
-                    public const int Name2 = 1;
-                    public const int Name3 = 1;
                     public static int value1;
                     public static object? value2;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             internal const int Name1 = 4096;   // <- MUST-FIRE here
             // END_CITED
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
 
             public const int Name2 = 32;
             // END_CITED
                 }
-                internal unsafe class Part2 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
 
             public const int Name3 = 384;
             // END_CITED
                 }
-                internal unsafe class Part3 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart3(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 
             if (value1 is < 1 or > Name1)   // <- MUST-FIRE here
             if (value2 is null && value1 is < 0 or > Name4.Name1)   // <- MUST-FIRE here
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
                         return null;
                     }
                 }
@@ -1004,18 +999,18 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
             if (Name1.Count is < 1 or > 128)   // <- MUST-FIRE here
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
             // BEGIN_CITED
 
                 if (string.Name2(value1.Name3) || value1.Name3.Length > 128 ||
             // END_CITED
-                            false) { }
+                            false) { throw new InvalidDataException("…"); }
                         if (
             // BEGIN_CITED
 
                 (value2.Count is < 1 or > 128 ||
             // END_CITED
-                            false)) { }
+                            false)) { throw new InvalidDataException("…"); }
                     }
                 }
             }
@@ -1076,7 +1071,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 if (Name11.Length is < 1 or > 128 ||
                     Name11.Any(value2 => !(
             // END_CITED
-                            char.IsAscii(value2)))) { }
+                            char.IsAscii(value2)))) { throw new InvalidDataException("…"); }
                     }
             // BEGIN_CITED
 
@@ -1096,7 +1091,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     Name28 is null || Name28.Count > 256 ||
                     Name28.Any(value => string.Name1(value) || value.Length > 256) ||
             // END_CITED
-                            false) { }
+                            false) { throw new InvalidDataException("…"); }
                     }
                 }
             }
@@ -1131,7 +1126,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 if (value1 is < 0 or > Name2 ||
                     (value1 != 0 && value2 is < 1 or > Name1))
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
                         Call(
             // BEGIN_CITED
 
@@ -1251,20 +1246,20 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const int Name1 = 1;
                     public static List<GenItem> value1;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             internal const int Name1 = 8;   // <- MUST-FIRE here
             // END_CITED
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 
@@ -1391,9 +1386,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public static int[] Name1;
                     public static int Name3;
                     public static GenItem Name4;
                     public static int Name5;
@@ -1402,15 +1397,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static GenItem value2;
                     public static int value3;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             internal static readonly int[] Name1 = [3, 5, 8, 13, 21, 34, 55, 89];   // <- MUST-FIRE here
             // END_CITED
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
                         object _sw = swI switch {
             // BEGIN_CITED
@@ -1556,7 +1551,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
             if (value1.Name3.Count > Name1)   // <- MUST-FIRE here
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
             // BEGIN_CITED
             var value2 = new int[Name1];   // <- MUST-FIRE here
             // END_CITED
@@ -1602,11 +1597,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
             if (value1 is <= 0 or > Name1)   // <- MUST-FIRE here
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
             // BEGIN_CITED
             if (value1 is <= 0 or > Name2.Name1)   // <- MUST-FIRE here
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
                     }
                 }
             }
@@ -1720,6 +1715,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
                     public static int value1;
@@ -1727,20 +1723,20 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static int value3;
                     public static int value4;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart0(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
             if (value1 < 2 || value1 > 16)   // <- MUST-FIRE here
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
                         return null;
                     }
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 
@@ -1749,9 +1745,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         return null;
                     }
                 }
-                internal unsafe class Part2 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart2(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 
@@ -1872,21 +1868,21 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const int Name1 = 1;
                     public static int value1;
                     public static int value2;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             internal const int Name1 = 8;   // <- MUST-FIRE here
             // END_CITED
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 
@@ -2006,36 +2002,36 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const int Name1 = 1;
                     public static int value1;
                     public static int value2;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart0(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
                         if (value1 > 255)   // <- MUST-FIRE here
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
                         return null;
                     }
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 
                         if (Name1 + value2 > 255)
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
                         return null;
                     }
                 }
-                internal unsafe class Part2 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
 
@@ -2160,23 +2156,23 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const int Name1 = 1;
                     public static int Name3;
                     public static int value1;
                     public static int value2;
                     public static int value3;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             internal const int Name1 = 4;   // <- MUST-FIRE here
             // END_CITED
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 
@@ -2185,16 +2181,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         return null;
                     }
                 }
-                internal unsafe class Part2 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart2(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 
             var value2 = new int[Name2.Name1];   // <- MUST-FIRE here
             if (value3 is >= Name2.Name3 and < Name2.Name3 + Name2.Name1)   // <- MUST-FIRE here
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
                         return null;
                     }
                 }
@@ -2313,6 +2309,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal class Name3 : GenItem { public Name3(params object?[] args) : base(args) { }  }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
                     public static int value1;
@@ -2322,14 +2319,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static int value5;
                     public static int value6;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart0(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
             for (Name1.Name2.Name3 value1 = 0; value1 < value2 && value3.Count - value4 < value5 && value6 < value5 * 256; value1++, value6++)   // <- MUST-FIRE here
             // END_CITED
-                        { }
+                        { _loopSink.Add(0); }
                         return null;
                     }
                 }
@@ -2444,31 +2441,30 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const int Name1 = 1;
-                    public const int Name2 = 1;
                     public static int value1;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             public const int Name1 = 4_096;   // <- MUST-FIRE here
             // END_CITED
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 
                 if (value1 is < 0 or > Name1 ||
             // END_CITED
-                        false) { }
+                        false) { throw new InvalidDataException("…"); }
                         return null;
                     }
                 }
-                internal unsafe class Part2 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
 
@@ -2586,30 +2582,30 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const int Name1 = 1;
                     public static int value1;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             public const int Name1 = 64;   // <- MUST-FIRE here
             // END_CITED
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 
                 if (value1 is < 0 or > Name1 ||
             // END_CITED
-                        false) { }
+                        false) { throw new InvalidDataException("…"); }
                         return null;
                     }
                 }
-                internal unsafe class Part2 : SharedContext
+                internal unsafe class ExtraPart2 : SharedContext
                 {
             // BEGIN_CITED
 
@@ -2772,26 +2768,24 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const int Name1 = 1;
-                    public const int Name2 = 1;
-                    public const int Name3 = 1;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             public const int Name1 = 3;   // <- MUST-FIRE here
             // END_CITED
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
 
             public const int Name2 = 768;
             // END_CITED
                 }
-                internal unsafe class Part2 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
 
@@ -2911,26 +2905,25 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const int Name1 = 1;
-                    public const int Name2 = 1;
                     public static GenItem Name3;
                     protected static GenItem Name4(params object?[] args) => new();
                     public static int value1;
                     public static int value2;
                     public static int value3;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             public const int Name1 = 4;   // <- MUST-FIRE here
             public const int Name2 = 1;
             // END_CITED
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
                         Accept(Accept(Accept(
             // BEGIN_CITED
@@ -3063,24 +3056,24 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const int Name1 = 1;
                     public static GenItem? Name2;
                     public static int Name3;
                     public static int Name4;
                     public static int value1;
                     public static GenItem value2;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             public const int Name1 = 1;   // <- MUST-FIRE here
             // END_CITED
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 
@@ -3090,16 +3083,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         return null;
                     }
                 }
-                internal unsafe class Part2 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart2(ulong swU, int swI, string swS)
                     {
                         if (
             // BEGIN_CITED
 
             Name4 <= Name5.Name1 ||   // <- MUST-FIRE here
             // END_CITED
-                        false) { }
+                        false) { throw new InvalidDataException("…"); }
                         return null;
                     }
                 }
@@ -3214,19 +3207,19 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const long Name1 = 1;
                     protected static GenItem Name2(params object?[] args) => new();
                     public static int value1;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             internal const long Name1 = 1L << 33;   // <- MUST-FIRE here
             // END_CITED
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
 
@@ -3279,11 +3272,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
             if (value1.All(value => value <= Name1))   // <- MUST-FIRE here
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
             // BEGIN_CITED
             if (value <= Name1)   // <- MUST-FIRE here
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
                     }
                 }
             }
@@ -3398,29 +3391,28 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const ulong Name1 = 1;
-                    public const ulong Name2 = 1;
                     public static int Name3;
                     public static GenItem value1;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             internal const ulong Name1 = 256UL << 20;   // <- MUST-FIRE here
             internal const ulong Name2 = 64UL << 20;
             // END_CITED
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 
             if (value1.Name3 <= Name1 + Name2)   // <- MUST-FIRE here
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
                         return null;
                     }
                 }
@@ -3592,19 +3584,17 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
                     public static int Name1;
-                    public const int Name3 = 1;
-                    public const int Name4 = 1;
-                    public const int Name5 = 1;
                     public static int value1;
                     public static GenItem value2;
                     public static int value4;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart0(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
                 if (value1 <= 0 || value1 > value2.Name1)
@@ -3614,19 +3604,19 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         return null;
                     }
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 
                 if (value1 <= 0 || value1 > value2.Name1)
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
                         return null;
                     }
                 }
-                internal unsafe class Part2 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
 
@@ -3635,16 +3625,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             public const int Name5 = 65_536;
             // END_CITED
                 }
-                internal unsafe class Part3 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart3(ulong swU, int swI, string swS)
                     {
                         if (
             // BEGIN_CITED
 
             Name1 is <= 0 or > Name3 ||   // <- MUST-FIRE here
             // END_CITED
-                        false) { }
+                        false) { throw new InvalidDataException("…"); }
                         return null;
                     }
                 }
@@ -3760,20 +3750,20 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const int Name1 = 1;
                     public static int Name2;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             private const int Name1 = 256;   // <- MUST-FIRE here
             // END_CITED
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 
@@ -3893,20 +3883,19 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const int Name1 = 1;
                     protected static GenItem Name2(params object?[] args) => new();
-                    public const int Name3 = 1;
                     public static int value1;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             internal const int Name1 = 4;   // <- MUST-FIRE here
             // END_CITED
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
 
@@ -3917,7 +3906,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             // END_CITED
                 }
-                internal unsafe class Part2 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
 
@@ -4035,17 +4024,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const int Name1 = 1;
-                    public const int Name2 = 1;
-                    public const int Name3 = 1;
-                    public const int Name4 = 1;
-                    public const int Name5 = 1;
                     public static int value1;
                     public static int value2;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             public const int Name1 = 64;   // <- MUST-FIRE here
@@ -4055,16 +4040,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             public const int Name5 = 2;
             // END_CITED
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 
                 if (value1 is < 0 or > 63 ||
                     (value2 == 0 && value1 != 63))
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
                         return null;
                     }
                 }
@@ -4179,20 +4164,18 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const int Name1 = 1;
-                    public const int Name2 = 1;
-                    public const int Name3 = 1;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             public const int Name1 = 150_000;   // <- MUST-FIRE here
             public const int Name2 = 300_000;
             // END_CITED
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
 
@@ -4224,7 +4207,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
             if (value <= 0 || value > 1 << 30)   // <- MUST-FIRE here
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
             // BEGIN_CITED
 
             Name1 = checked(160 + value1.Name2 * 136);   // <- MUST-NOT-FIRE here
@@ -4348,24 +4331,24 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const int Name1 = 1;
                     public static int Name2;
                     public static int value1;
                     public static GenItem? value2;
                     public static ulong value3;
                     public static int value4;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             internal const int Name1 = 8_192;   // <- MUST-FIRE here
             // END_CITED
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 
@@ -4376,15 +4359,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         return null;
                     }
                 }
-                internal unsafe class Part2 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart2(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
 
                 if (value3 < 16UL || value4 <= 0)
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
                         return null;
                     }
                 }
@@ -4499,11 +4482,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const int Name1 = 1;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             internal const int Name1 = 256 * 1024;   // <- MUST-FIRE here
@@ -4524,13 +4507,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Threading.Tasks;
             namespace CanonicalCase_0092
             {
-                public static class Part0
+                public class Part0
                 {
             // BEGIN_CITED
             public const int Name1 = 65_536;   // <- MUST-FIRE here
             // END_CITED
                 }
-                internal static unsafe class Part1
+                internal unsafe class Part1 : Part0
                 {
             // BEGIN_CITED
 
@@ -4543,12 +4526,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
                     *value1 is < 0 or > 128 ||   // <- MUST-FIRE here
             // END_CITED
-                            false) { }
+                            false) { throw new InvalidDataException("…"); }
             // BEGIN_CITED
 
             if (value2 is < 1 or > Name1)   // <- MUST-FIRE here
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
                     }
                 }
             }
@@ -4581,7 +4564,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
             else if (value1 <= Name1 && Name5(value1))   // <- MUST-FIRE here
             // END_CITED
-                        { }
+                        { throw new InvalidDataException("…"); }
             // BEGIN_CITED
             while (value2.Count >= Name3 || value3 > Name1 - value1)   // <- MUST-FIRE here
             // END_CITED
@@ -5018,9 +5001,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal class Name3 : GenItem { public Name3(params object?[] args) : base(args) { }  }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const long Name1 = 1;
                     public static int value1;
                     public static int value2;
                     public static int value3;
@@ -5029,15 +5012,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static int value6;
                     public static int value7;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             internal const long Name1 = 256L * 1024 * 1024;   // <- MUST-FIRE here
             // END_CITED
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
-                    public object? RunPart(ulong swU, int swI, string swS)
+                    public object? RunPart1(ulong swU, int swI, string swS)
                     {
                         { { 
             // BEGIN_CITED
@@ -5164,18 +5147,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe class SharedContext
                 {
+                    protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
-                    public const int Name1 = 1;
-                    public const int Name2 = 1;
-                    public const int Name3 = 1;
-                    public const int Name4 = 1;
-                    public const int Name5 = 1;
-                    public const int Name6 = 1;
-                    public const int Name7 = 1;
-                    public const int Name8 = 1;
                 }
-                internal unsafe class Part0 : SharedContext
+                internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
             public const int Name1 = 48;   // <- MUST-FIRE here
@@ -5188,14 +5164,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             public const int Name8 = 36;
             // END_CITED
                 }
-                internal unsafe class Part1 : SharedContext
+                internal unsafe class ExtraPart1 : SharedContext
                 {
             // BEGIN_CITED
 
             public const int Name1 = 16;
             // END_CITED
                 }
-                internal unsafe class Part2 : SharedContext
+                internal unsafe class ExtraPart2 : SharedContext
                 {
             // BEGIN_CITED
 

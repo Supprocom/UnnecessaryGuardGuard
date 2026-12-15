@@ -394,7 +394,9 @@ namespace UnnecessaryGuardGuard.Guards
                 return applied with { Rule = TraceRule.OwnMeaningPrefix + "computed-out-return", Reported = false };
             }
 
-            if (IsGeneratorCompletionYieldBreak(operation, firesWhenConditionFalse) || IsIdempotentRelaxationContinue(operation, firesWhenConditionFalse))
+            if (IsGeneratorCompletionYieldBreak(operation, firesWhenConditionFalse)
+                || IsIdempotentRelaxationContinue(operation, firesWhenConditionFalse)
+                || IsStreamReadEofBreak(operation, firesWhenConditionFalse))
             {
                 return applied with { Rule = TraceRule.OwnMeaningPrefix + "algorithmic-completion", Reported = false };
             }
@@ -406,7 +408,9 @@ namespace UnnecessaryGuardGuard.Guards
             capReached
             || (kind == GuardKind.Replace && (IsNullableStringAmbiguousPolarity() || IsUnprovenReplaceCondition(shape, operation)))
             || (kind == GuardKind.Clamp && IsZeroConditionalClamp(operation))
-            || (kind == GuardKind.Skip && (TestsLocalWithStringFallback(operation) || IsUnprovenSkipCondition(operation, firesWhenConditionFalse)));
+            || (kind == GuardKind.Skip && ((shape == SiteShape.ImplicitDefault && operation is ISwitchOperation sw && IsExhaustiveEnumCoverage(sw.Value.Type, SwitchPatterns(sw), SwitchSingleValues(sw)))
+                || TestsLocalWithStringFallback(operation)
+                || IsUnprovenSkipCondition(operation, firesWhenConditionFalse)));
 
         private static SiteShape ShapeOf(SyntaxNode node) => node switch
         {
@@ -2238,7 +2242,87 @@ namespace UnnecessaryGuardGuard.Guards
 
             return _effectiveReturnType?.SpecialType == SpecialType.System_Boolean
                 || IsFloatingPointType(_effectiveReturnType)
-                || IsExactNumericEqualityCondition(conditional.Condition);
+                || IsExactNumericEqualityCondition(conditional.Condition)
+                || IsThreeWayOrderingComparator();
+        }
+
+        private bool IsThreeWayOrderingComparator()
+        {
+            if (_body is null
+                || _containing is not IMethodSymbol { ReturnsVoid: false } method
+                || method.ReturnType.SpecialType != SpecialType.System_Int32
+                || !(method.Name is "Compare" or "CompareTo"
+                    || (method.Parameters.Length == 2 && SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, method.Parameters[1].Type))))
+            {
+                return false;
+            }
+
+            bool hasMinusOne = false;
+            bool hasPlusOne = false;
+            foreach (var ret in _body.DescendantsAndSelf().OfType<IReturnOperation>())
+            {
+                if (ret.Kind != OperationKind.Return || ret.ReturnedValue is not { } val)
+                {
+                    continue;
+                }
+
+                var stripped = ValidityTests.StripConversions(val);
+                if (stripped is { ConstantValue.HasValue: true } c)
+                {
+                    hasMinusOne |= ConstantReads.CompareNumbers(c.ConstantValue.Value, -1) == 0;
+                    hasPlusOne |= ConstantReads.CompareNumbers(c.ConstantValue.Value, 1) == 0;
+                }
+            }
+
+            return hasMinusOne && hasPlusOne;
+        }
+
+        private bool IsStreamReadEofBreak(IOperation operation, bool firesWhenConditionFalse)
+        {
+            if (operation is not IConditionalOperation conditional || EnclosingLoopOfBreak(conditional) is null)
+            {
+                return false;
+            }
+
+            var branch = firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
+            if (branch is null || SkipExitOf(branch) != SkipExit.Break)
+            {
+                return false;
+            }
+
+            if (ValidityTests.StripConversions(conditional.Condition) is not IBinaryOperation
+                {
+                    OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.LessThanOrEqual,
+                } cmp)
+            {
+                return false;
+            }
+
+            var left = ValidityTests.StripConversions(cmp.LeftOperand);
+            var right = ValidityTests.StripConversions(cmp.RightOperand);
+            var localOp = left is { ConstantValue.HasValue: true } ? right : (right is { ConstantValue.HasValue: true } ? left : null);
+            var constOp = ReferenceEquals(localOp, left) ? right : left;
+            if (localOp is not ILocalReferenceOperation { Local: var local }
+                || constOp is not { ConstantValue.HasValue: true }
+                || ConstantReads.CompareNumbers(constOp.ConstantValue.Value, 0) != 0)
+            {
+                return false;
+            }
+
+            var writes = WritesOf(local);
+            return writes.Count > 0 && writes.All(w => IsStreamOrReaderReadCall(w.Value));
+        }
+
+        private static bool IsStreamOrReaderReadCall(IOperation operation)
+        {
+            var stripped = ValidityTests.StripConversions(operation);
+            if (stripped is IAwaitOperation awaited)
+            {
+                stripped = ValidityTests.StripConversions(awaited.Operation);
+            }
+
+            return stripped is IInvocationOperation { TargetMethod: { Name: "Read" or "ReadAsync", ContainingType: { } owner } }
+                && UnnecessaryGuardGuard.Facts.Engine.FactTypes.IsInSystemNamespace(owner);
         }
 
         private static bool IsFloatingPointType(ITypeSymbol? type) =>

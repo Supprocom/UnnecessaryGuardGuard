@@ -26,6 +26,7 @@ namespace UnnecessaryGuardGuard.Cli
     /// </summary>
     internal static class WorkspaceReport
     {
+        internal const string ChildExecSkipVariable = "UNNECESSARYGUARDGUARD_CHILD_EXEC_SKIP";
         private const string MarkerSource = "[assembly: System.Reflection.AssemblyMetadata(\"UnnecessaryGuardGuard.Analyzed\", \"0.1.0\")]\n";
         private const string MarkerFileName = "__UggAnalyzedMarker.g.cs";
 
@@ -69,18 +70,23 @@ namespace UnnecessaryGuardGuard.Cli
             var targetFile = ResolveTargetFile(path);
             var isProject = targetFile.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
             var injectFile = inject ? WriteInjectTargetsFile() : null;
+            var priorSkip = Environment.GetEnvironmentVariable(ChildExecSkipVariable);
             try
             {
                 var properties = CreateWorkspaceProperties(treatWarningsAsErrorsFalse: true, injectFile);
-                using var workspace = MSBuildWorkspace.Create(properties);
+                var openProperties = new Dictionary<string, string>(properties, StringComparer.Ordinal) { [ChildExecSkipVariable] = "0" };
+                Environment.SetEnvironmentVariable(ChildExecSkipVariable, "1");
+                using var workspace = MSBuildWorkspace.Create(openProperties);
                 var solution = isProject
                     ? (await workspace.OpenProjectAsync(targetFile, progress: null, cancellationToken).ConfigureAwait(false)).Solution
                     : await workspace.OpenSolutionAsync(targetFile, progress: null, cancellationToken).ConfigureAwait(false);
+                Environment.SetEnvironmentVariable(ChildExecSkipVariable, priorSkip);
                 await WorkspaceLoadCheck.EnsureLoadedAsync(workspace.Diagnostics, error).ConfigureAwait(false);
                 return await AnalyzeSolutionAsync(solution, targetFile, isProject, inject, properties, reachedCompilations, reachedProjects, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
+                Environment.SetEnvironmentVariable(ChildExecSkipVariable, priorSkip);
                 DeleteIfExists(injectFile);
             }
         }
