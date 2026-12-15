@@ -1,5 +1,9 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
@@ -8,14 +12,15 @@ using UnnecessaryGuardGuard.Facts.Engine;
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
     /// <summary>
-    /// The deterministic evaluation of cross-method facts. One analyzer question (a top-level call) is one request with its own
-    /// step budget, depth and cycle bookkeeping, so its answer is a function of the question alone: not of the order in which
-    /// threads ask, not of the clock, and not of what earlier requests happened to cache.
+    /// The deterministic, lock-free evaluation of cross-method facts. One analyzer question (a top-level call) is one request
+    /// with its own step budget, depth and cycle bookkeeping on its worker thread, so its answer is a function of the question
+    /// alone: not of the order in which threads ask, not of the clock, and not of what earlier requests happened to cache.
     /// </summary>
     /// <remarks>
-    /// A result is shared between requests only when no cut-off (depth, budget, cycle, refinement depth) shaped it. Such a result
-    /// equals the unrestricted answer, so it is the same whether it was cached or computed; a request that reuses it is charged the
-    /// steps, depth and budget checks its computation used, and does not reuse it when computing it afresh would have been cut.
+    /// Untainted results are shared across all depths whenever re-evaluating from scratch would hit no outer cut-off.
+    /// Context-free tainted subproblems (shaped only by depth or internal cycles, with no budget cut-off, no outer active-cycle
+    /// dependency and no outer intra-request cache read) are shared at their exact starting depth and replay their exact step
+    /// cost, reach, cut-offs, intra-request entries and dial hits.
     /// </remarks>
     internal sealed partial class CompilationFacts
     {
@@ -24,24 +29,27 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private const int KindMethodFacts = 2;
         private const int KindExit = 3;
 
-        private readonly Dictionary<ISymbol, (ValueFact Fact, DialCuts Cuts, HashSet<(int, object)> Closure)> _topFacts = new(SymbolEqualityComparer.Default);
-        private readonly Dictionary<ISymbol, (bool IsPure, DialCuts Cuts)> _topPure = new(SymbolEqualityComparer.Default);
-        private readonly Dictionary<ISymbol, Shared<ValueFact>> _sharedFacts = new(SymbolEqualityComparer.Default);
-        private readonly Dictionary<ISymbol, Shared<bool>> _sharedPure = new(SymbolEqualityComparer.Default);
-        private readonly Dictionary<SyntaxNode, Shared<MethodFacts?>> _sharedMethodFacts = new();
-        private readonly Dictionary<IMethodSymbol, Shared<ConstructorExit>> _sharedExits = new(SymbolEqualityComparer.Default);
-        private Request? _request;
+        [ThreadStatic]
+        private static Dictionary<CompilationFacts, Request?>? _threadRequests;
+
+        private readonly ConcurrentDictionary<ISymbol, Lazy<TopFactEntry>> _topFacts = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<ISymbol, Lazy<TopPureEntry>> _topPure = new(SymbolEqualityComparer.Default);
+        private readonly CacheSlot<ISymbol, ValueFact> _factSlot = new(KindFact, static r => r.Facts, SymbolEqualityComparer.Default, cyclicIsCut: true);
+        private readonly CacheSlot<ISymbol, bool> _pureSlot = new(KindPure, static r => r.Pure, SymbolEqualityComparer.Default, cyclicIsCut: false);
+        private readonly CacheSlot<SyntaxNode, MethodFacts?> _methodSlot = new(KindMethodFacts, static r => r.Methods, EqualityComparer<SyntaxNode>.Default, cyclicIsCut: false);
+        private readonly CacheSlot<IMethodSymbol, ConstructorExit> _exitSlot = new(KindExit, static r => r.Exits, SymbolEqualityComparer.Default, cyclicIsCut: false);
         private int _exhaustedRequests;
 
         /// <summary>How many requests (questions to the facts) ended with a budget cut-off. For tests and measurement.</summary>
-        internal int ExhaustedRequests
+        internal int ExhaustedRequests => Volatile.Read(ref _exhaustedRequests);
+
+        private Request? CurrentRequest
         {
             get
             {
-                lock (_gate)
-                {
-                    return _exhaustedRequests;
-                }
+                Dictionary<CompilationFacts, Request?> map = _threadRequests ??= new Dictionary<CompilationFacts, Request?>();
+                _ = map.TryGetValue(this, out Request? running);
+                return running;
             }
         }
 
@@ -54,30 +62,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return ValueFact.Top;
             }
 
-            lock (_gate)
+            if (CurrentRequest is { } running)
             {
-                if (_request is { } running)
-                {
-                    return FactIn(running, key);
-                }
-
-                if (_topFacts.TryGetValue(key, out (ValueFact Fact, DialCuts Cuts, HashSet<(int, object)> Closure) known))
-                {
-                    return known.Fact;
-                }
-
-                DialCuts cuts = DialCuts.None;
-                HashSet<(int, object)> closure = new();
-                ValueFact result = RunRequest(request =>
-                {
-                    ValueFact computed = FactIn(request, key);
-                    cuts = request.Cuts;
-                    closure = request.Facts.TryGetValue(key, out Entry<ValueFact>? entry) ? entry.Closure : closure;
-                    return computed;
-                });
-                _topFacts[key] = (result, cuts, closure);
-                return result;
+                return FactIn(running, key);
             }
+
+            return GetTopFact(key).Fact;
         }
 
         /// <inheritdoc />
@@ -89,64 +79,88 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return DialCuts.None;
             }
 
-            lock (_gate)
+            if (CurrentRequest is { } running)
             {
-                if (_request is { } running)
-                {
-                    return running.Facts.TryGetValue(key, out Entry<ValueFact>? entry) ? entry.Cuts : running.Cuts;
-                }
-
-                return _topFacts.TryGetValue(key, out (ValueFact Fact, DialCuts Cuts, HashSet<(int, object)> Closure) known) ? known.Cuts : DialCuts.None;
+                return running.Facts.TryGetValue(key, out Entry<ValueFact>? entry) ? entry.Cuts : running.Cuts;
             }
+
+            return _topFacts.TryGetValue(key, out Lazy<TopFactEntry>? lazy) ? lazy.Value.Cuts : DialCuts.None;
         }
 
         /// <inheritdoc />
         public bool IsPure(IMethodSymbol method)
         {
             ISymbol key = method.OriginalDefinition;
-            lock (_gate)
+            if (CurrentRequest is { } running)
             {
-                if (_request is { } running)
-                {
-                    return PureIn(running, key);
-                }
-
-                if (_topPure.TryGetValue(key, out (bool IsPure, DialCuts Cuts) known))
-                {
-                    return known.IsPure;
-                }
-
-                DialCuts cuts = DialCuts.None;
-                bool result = RunRequest(request =>
-                {
-                    bool computed = PureIn(request, key);
-                    cuts = request.Cuts;
-                    return computed;
-                });
-                _topPure[key] = (result, cuts);
-                return result;
+                return PureIn(running, key);
             }
+
+            return GetTopPure(key).IsPure;
         }
 
         /// <inheritdoc />
         public DialCuts CutsOfPure(IMethodSymbol method)
         {
             ISymbol key = method.OriginalDefinition;
-            lock (_gate)
+            if (CurrentRequest is { } running)
             {
-                if (_request is { } running)
-                {
-                    return running.Pure.TryGetValue(key, out Entry<bool>? entry) ? entry.Cuts : running.Cuts;
-                }
-
-                return _topPure.TryGetValue(key, out (bool IsPure, DialCuts Cuts) known) ? known.Cuts : DialCuts.None;
+                return running.Pure.TryGetValue(key, out Entry<bool>? entry) ? entry.Cuts : running.Cuts;
             }
+
+            return _topPure.TryGetValue(key, out Lazy<TopPureEntry>? lazy) ? lazy.Value.Cuts : DialCuts.None;
+        }
+
+        private TopFactEntry GetTopFact(ISymbol key) =>
+            _topFacts.GetOrAdd(
+                key,
+                target => new Lazy<TopFactEntry>(() => ComputeTopFact(target), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+
+        private TopFactEntry ComputeTopFact(ISymbol key)
+        {
+            DialHits? outerDials = DialHits.Current;
+            var requestDials = new DialHits();
+            using DialHits.Scope dialScope = requestDials.Enter();
+            DialCuts cuts = DialCuts.None;
+            var closure = new HashSet<(int, object)>();
+            ValueFact result = RunRequest(request =>
+            {
+                ValueFact computed = FactIn(request, key);
+                cuts = request.Cuts;
+                closure = request.Facts.TryGetValue(key, out Entry<ValueFact>? entry) ? entry.Closure : closure;
+                return computed;
+            });
+            outerDials?.AddEngineHits(requestDials.RefinementDepth, requestDials.NonConvergence);
+            return new TopFactEntry(result, cuts, closure);
+        }
+
+        private TopPureEntry GetTopPure(ISymbol key) =>
+            _topPure.GetOrAdd(
+                key,
+                target => new Lazy<TopPureEntry>(() => ComputeTopPure(target), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+
+        private TopPureEntry ComputeTopPure(ISymbol key)
+        {
+            DialHits? outerDials = DialHits.Current;
+            var requestDials = new DialHits();
+            using DialHits.Scope dialScope = requestDials.Enter();
+            DialCuts cuts = DialCuts.None;
+            bool result = RunRequest(request =>
+            {
+                bool computed = PureIn(request, key);
+                cuts = request.Cuts;
+                return computed;
+            });
+            outerDials?.AddEngineHits(requestDials.RefinementDepth, requestDials.NonConvergence);
+            return new TopPureEntry(result, cuts);
         }
 
         private T RunRequest<T>(Func<Request, T> body)
         {
+            Dictionary<CompilationFacts, Request?> map = _threadRequests ??= new Dictionary<CompilationFacts, Request?>();
+            bool hadSaved = map.TryGetValue(this, out Request? saved);
             var request = new Request(_limits.CrossMethodSteps, _limits.CrossMethodDepth);
-            _request = request;
+            map[this] = request;
             using var scope = AnalysisLimits.Enter(_limits);
             try
             {
@@ -154,10 +168,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
             finally
             {
-                _request = null;
+                RestoreRequest(map, hadSaved, saved);
                 if (request.BudgetHit)
                 {
-                    _exhaustedRequests++;
+                    Interlocked.Increment(ref _exhaustedRequests);
                 }
             }
         }
@@ -165,24 +179,34 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>Runs <paramref name="body"/> outside any running request, so what it asks of the facts is answered afresh.</summary>
         private T Detached<T>(Func<T> body)
         {
-            lock (_gate)
+            Dictionary<CompilationFacts, Request?> map = _threadRequests ??= new Dictionary<CompilationFacts, Request?>();
+            bool hadSaved = map.TryGetValue(this, out Request? saved);
+            map[this] = null;
+            try
             {
-                Request? saved = _request;
-                _request = null;
-                try
-                {
-                    return body();
-                }
-                finally
-                {
-                    _request = saved;
-                }
+                return body();
+            }
+            finally
+            {
+                RestoreRequest(map, hadSaved, saved);
+            }
+        }
+
+        private void RestoreRequest(Dictionary<CompilationFacts, Request?> map, bool hadSaved, Request? saved)
+        {
+            if (hadSaved)
+            {
+                map[this] = saved;
+            }
+            else
+            {
+                _ = map.Remove(this);
             }
         }
 
         // A cut-off answer is the symbol's contract (or Top); a computed one is met with the contract (spec section 18).
         private ValueFact FactIn(Request request, ISymbol key) =>
-            Evaluate(request, KindFact, key, request.Facts, _sharedFacts, () => Gated(request, key), ContractFactOf(key), cyclicIsCut: true);
+            Evaluate(request, _factSlot, key, () => Gated(request, key), ContractFactOf(key));
 
         // The single gate for caller and write facts: what the callers and writers in the code say, the contract when no route can bypass it,
         // and what each route that reaches the member gives it. A route whose target cannot be resolved gives it any value (unless the proof
@@ -226,22 +250,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         private bool PureIn(Request request, ISymbol key) =>
-            Evaluate(request, KindPure, key, request.Pure, _sharedPure, () => ComputePurity((IMethodSymbol)key), false, cyclicIsCut: false);
+            Evaluate(request, _pureSlot, key, () => ComputePurity((IMethodSymbol)key), cut: false);
 
         /// <summary>The facts of a method body, computed once; null when the engine has no graph for the body.</summary>
         private MethodFacts? MethodFactsOf(Request request, IMethodSymbol method, IOperation root) =>
             Evaluate(
                 request,
-                KindMethodFacts,
+                _methodSlot,
                 root.Syntax,
-                request.Methods,
-                _sharedMethodFacts,
                 () => Charged(request, MethodFacts.Create(method, root, _isPackable, this)),
-                null,
-                cyclicIsCut: false);
+                cut: null);
 
         private ConstructorExit ExitIn(Request request, IMethodSymbol constructor) =>
-            Evaluate(request, KindExit, constructor, request.Exits, _sharedExits, () => ComputeExit(request, constructor), ConstructorExit.Unknown, cyclicIsCut: false);
+            Evaluate(request, _exitSlot, constructor, () => ComputeExit(request, constructor), ConstructorExit.Unknown);
 
         /// <summary>Charges the steps and dial cuts an engine run took to the running request.</summary>
         private static MethodFacts? Charged(Request request, MethodFacts? facts)
@@ -264,30 +285,34 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private static T Evaluate<TKey, T>(
             Request request,
-            int kind,
+            CacheSlot<TKey, T> slot,
             TKey key,
-            Dictionary<TKey, Entry<T>> local,
-            Dictionary<TKey, Shared<T>> shared,
             Func<T> compute,
-            T cut,
-            bool cyclicIsCut)
+            T cut)
             where TKey : notnull
         {
-            var id = (kind, (object)key);
+            Dictionary<TKey, Entry<T>> local = slot.SelectLocal(request);
             if (local.TryGetValue(key, out Entry<T>? seen))
             {
-                request.Seen(seen.Tainted, seen.Cuts, seen.Closure);
+                request.Seen(seen);
                 return seen.Value;
             }
 
-            if (shared.TryGetValue(key, out Shared<T>? cached) && request.CanReuse(cached))
+            var id = (slot.Kind, (object)key);
+            if (slot.Shared.TryGetValue(key, out Shared<T>? cached) && request.CanReuse(cached))
             {
                 request.Reuse(cached);
-                local[key] = new Entry<T>(cached.Value, Tainted: false, DialCuts.None, cached.Closure);
+                request.RecordLocal(slot.SelectLocal, id, key, new Entry<T>(cached.Value, Tainted: false, DialCuts.None, cached.Closure, request.NextOrder()));
                 return cached.Value;
             }
 
-            if (!request.TryBegin(id, cyclicIsCut, out Frame frame))
+            if (slot.SharedAtDepth.TryGetValue((key, request.Depth), out SharedAtDepth<T>? depthCached) && request.CanReuseAtDepth(depthCached))
+            {
+                request.ReuseAtDepth(depthCached);
+                return depthCached.Value;
+            }
+
+            if (!request.TryBegin(id, slot.CyclicIsCut, out Frame frame))
             {
                 return cut;
             }
@@ -299,7 +324,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
             finally
             {
-                request.Active.Remove(id);
+                request.LeaveActive(id);
             }
 
             if (request.Cyclic.Remove(id))
@@ -307,57 +332,122 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 result = cut;
             }
 
-            request.End(frame, out bool tainted, out DialCuts subCuts, out long cost, out int height, out long peak);
-            local[key] = new Entry<T>(result, tainted, subCuts, frame.Visited);
-            if (tainted)
-            {
-                request.Tainted.Add(id);
-            }
-            else
-            {
-                shared[key] = new Shared<T>(result, cost, height, peak, frame.Visited);
-            }
-
+            request.FinishFrame(frame, slot, id, key, result);
             return result;
         }
 
-        /// <summary>The bookkeeping of one computation in progress.</summary>
-        private readonly struct Frame
+        private sealed record TopFactEntry(ValueFact Fact, DialCuts Cuts, HashSet<(int, object)> Closure);
+
+        private sealed record TopPureEntry(bool IsPure, DialCuts Cuts);
+
+        private sealed class CacheSlot<TKey, T>
+            where TKey : notnull
         {
-            public Frame(long stepsBefore, int cutoffs, DialCuts outerCuts, long outerPeak, int outerDeepest, HashSet<(int, object)> outerVisited, HashSet<(int, object)> visited, int startDepth)
+            public CacheSlot(
+                int kind,
+                Func<Request, Dictionary<TKey, Entry<T>>> selectLocal,
+                IEqualityComparer<TKey> comparer,
+                bool cyclicIsCut)
             {
-                StepsBefore = stepsBefore;
-                Cutoffs = cutoffs;
-                OuterCuts = outerCuts;
-                OuterPeak = outerPeak;
-                OuterDeepest = outerDeepest;
-                OuterVisited = outerVisited;
-                Visited = visited;
-                StartDepth = startDepth;
+                Kind = kind;
+                SelectLocal = selectLocal;
+                CyclicIsCut = cyclicIsCut;
+                Shared = new ConcurrentDictionary<TKey, Shared<T>>(comparer);
+                SharedAtDepth = new ConcurrentDictionary<(TKey Key, int Depth), SharedAtDepth<T>>(new DepthKeyComparer<TKey>(comparer));
             }
 
-            public long StepsBefore { get; }
+            public int Kind { get; }
 
-            public int Cutoffs { get; }
+            public Func<Request, Dictionary<TKey, Entry<T>>> SelectLocal { get; }
 
-            public DialCuts OuterCuts { get; }
+            public bool CyclicIsCut { get; }
 
-            public long OuterPeak { get; }
+            public ConcurrentDictionary<TKey, Shared<T>> Shared { get; }
 
-            public int OuterDeepest { get; }
-
-            public HashSet<(int, object)> OuterVisited { get; }
-
-            public HashSet<(int, object)> Visited { get; }
-
-            public int StartDepth { get; }
+            public ConcurrentDictionary<(TKey Key, int Depth), SharedAtDepth<T>> SharedAtDepth { get; }
         }
+
+        private sealed class DepthKeyComparer<TKey> : IEqualityComparer<(TKey Key, int Depth)>
+            where TKey : notnull
+        {
+            private readonly IEqualityComparer<TKey> _comparer;
+
+            public DepthKeyComparer(IEqualityComparer<TKey> comparer) => _comparer = comparer;
+
+            public bool Equals((TKey Key, int Depth) x, (TKey Key, int Depth) y) =>
+                x.Depth == y.Depth && _comparer.Equals(x.Key, y.Key);
+
+            public int GetHashCode((TKey Key, int Depth) obj) =>
+                unchecked((_comparer.GetHashCode(obj.Key) * 397) ^ obj.Depth);
+        }
+
+        private abstract class LocalWrite
+        {
+            public abstract void Replay(Request target);
+        }
+
+        private sealed class TypedLocalWrite<TKey, T> : LocalWrite
+            where TKey : notnull
+        {
+            private readonly Func<Request, Dictionary<TKey, Entry<T>>> _selectLocal;
+            private readonly (int, object) _id;
+            private readonly TKey _key;
+            private readonly T _value;
+            private readonly bool _tainted;
+            private readonly DialCuts _cuts;
+            private readonly HashSet<(int, object)> _closure;
+
+            public TypedLocalWrite(
+                Func<Request, Dictionary<TKey, Entry<T>>> selectLocal,
+                (int, object) id,
+                TKey key,
+                Entry<T> entry)
+            {
+                _selectLocal = selectLocal;
+                _id = id;
+                _key = key;
+                _value = entry.Value;
+                _tainted = entry.Tainted;
+                _cuts = entry.Cuts;
+                _closure = entry.Closure;
+            }
+
+            public override void Replay(Request target)
+            {
+                Dictionary<TKey, Entry<T>> local = _selectLocal(target);
+                local[_key] = new Entry<T>(_value, _tainted, _cuts, _closure, target.NextOrder());
+                if (_tainted)
+                {
+                    target.Tainted.Add(_id);
+                }
+
+                target.Writes.Add(this);
+            }
+        }
+
+        /// <summary>The bookkeeping of one computation in progress.</summary>
+        private readonly record struct Frame(
+            long StepsBefore,
+            int CutoffsBefore,
+            DialCuts OuterCuts,
+            long OuterPeak,
+            int OuterDeepest,
+            HashSet<(int, object)> OuterVisited,
+            HashSet<(int, object)> Visited,
+            int StartDepth,
+            int OuterMinCycleDepth,
+            int OuterMinReadOrder,
+            int EntryOrderBefore,
+            int WriteIndexBefore,
+            int RefinementBefore,
+            int NonConvergenceBefore);
 
         /// <summary>One evaluation's state: the budget, the depth, the cycle bookkeeping and the answers it has computed.</summary>
         private sealed class Request
         {
             private readonly int _budget;
             private readonly int _maxDepth;
+            private int _nextOrder;
 
             public Request(int budget, int maxDepth)
             {
@@ -379,13 +469,21 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             public bool BudgetHit { get; private set; }
 
+            public int MinOuterCycleDepth { get; set; } = int.MaxValue;
+
+            public int MinReadOrder { get; set; } = int.MaxValue;
+
             public HashSet<(int, object)> Active { get; } = new();
+
+            public Dictionary<(int, object), int> ActiveDepth { get; } = new();
 
             public HashSet<(int, object)> Cyclic { get; } = new();
 
             public HashSet<(int, object)> Tainted { get; } = new();
 
             public HashSet<(int, object)> Visited { get; set; } = new();
+
+            public List<LocalWrite> Writes { get; } = new();
 
             public Dictionary<ISymbol, Entry<ValueFact>> Facts { get; } = new(SymbolEqualityComparer.Default);
 
@@ -395,16 +493,36 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             public Dictionary<IMethodSymbol, Entry<ConstructorExit>> Exits { get; } = new(SymbolEqualityComparer.Default);
 
-            /// <summary>Notes a use of an answer already computed in this request.</summary>
-            public void Seen(bool tainted, DialCuts cuts, HashSet<(int, object)> closure)
+            public int NextOrder() => _nextOrder++;
+
+            public void RecordLocal<TKey, T>(
+                Func<Request, Dictionary<TKey, Entry<T>>> selectLocal,
+                (int, object) id,
+                TKey key,
+                Entry<T> entry)
+                where TKey : notnull
             {
-                if (tainted)
+                Dictionary<TKey, Entry<T>> local = selectLocal(this);
+                local[key] = entry;
+                if (entry.Tainted)
+                {
+                    Tainted.Add(id);
+                }
+
+                Writes.Add(new TypedLocalWrite<TKey, T>(selectLocal, id, key, entry));
+            }
+
+            /// <summary>Notes a use of an answer already computed in this request.</summary>
+            public void Seen<T>(Entry<T> seen)
+            {
+                if (seen.Tainted)
                 {
                     Cutoffs++;
                 }
 
-                Cuts |= cuts;
-                Visited.UnionWith(closure);
+                Cuts |= seen.Cuts;
+                Visited.UnionWith(seen.Closure);
+                MinReadOrder = Math.Min(MinReadOrder, seen.Order);
             }
 
             /// <summary>Starts a computation unless a cut-off (depth, budget, cycle) stops it first.</summary>
@@ -424,40 +542,107 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
                 if (!Active.Add(id))
                 {
-                    if (cyclicIsCut)
-                    {
-                        Cyclic.Add(id);
-                    }
-
-                    Cutoffs++;
+                    RecordCycleHit(id, cyclicIsCut);
                     return false;
                 }
 
+                ActiveDepth[id] = Depth;
                 var visited = new HashSet<(int, object)> { id };
-                frame = new Frame(Steps, Cutoffs, Cuts, Peak, Deepest, Visited, visited, Depth);
+                DialHits? dials = DialHits.Current;
+                frame = new Frame(
+                    Steps,
+                    Cutoffs,
+                    Cuts,
+                    Peak,
+                    Deepest,
+                    Visited,
+                    visited,
+                    Depth,
+                    MinOuterCycleDepth,
+                    MinReadOrder,
+                    _nextOrder,
+                    Writes.Count,
+                    dials?.RefinementDepth ?? 0,
+                    dials?.NonConvergence ?? 0);
                 Cuts = DialCuts.None;
                 Visited = visited;
                 Peak = Steps;
+                MinOuterCycleDepth = int.MaxValue;
+                MinReadOrder = int.MaxValue;
                 Depth++;
                 Deepest = Depth;
                 Steps++;
                 return true;
             }
 
-            /// <summary>Ends a computation: merges what it visited and reached into the enclosing one.</summary>
-            public void End(Frame frame, out bool tainted, out DialCuts subCuts, out long cost, out int height, out long peak)
+            public void LeaveActive((int, object) id)
+            {
+                Active.Remove(id);
+                ActiveDepth.Remove(id);
+            }
+
+            private void RecordCycleHit((int, object) id, bool cyclicIsCut)
+            {
+                if (cyclicIsCut)
+                {
+                    Cyclic.Add(id);
+                }
+
+                Visited.Add(id);
+                if (ActiveDepth.TryGetValue(id, out int targetDepth))
+                {
+                    MinOuterCycleDepth = Math.Min(MinOuterCycleDepth, targetDepth);
+                }
+
+                Cutoffs++;
+            }
+
+            /// <summary>Ends a computation, records its intra-request entry, and publishes it to the appropriate shared cache.</summary>
+            public void FinishFrame<TKey, T>(Frame frame, CacheSlot<TKey, T> slot, (int, object) id, TKey key, T result)
+                where TKey : notnull
             {
                 Depth--;
-                subCuts = Cuts;
+                DialCuts subCuts = Cuts;
                 Cuts = frame.OuterCuts | subCuts;
-                tainted = Cutoffs != frame.Cutoffs || subCuts != DialCuts.None;
-                cost = Steps - frame.StepsBefore;
-                height = Deepest - frame.StartDepth;
-                peak = Peak - frame.StepsBefore;
+                int cutoffsDelta = Cutoffs - frame.CutoffsBefore;
+                bool tainted = cutoffsDelta != 0 || subCuts != DialCuts.None;
+                long cost = Steps - frame.StepsBefore;
+                int height = Deepest - frame.StartDepth;
+                long peak = Peak - frame.StepsBefore;
+                bool contextFree = !BudgetHit
+                    && MinOuterCycleDepth >= frame.StartDepth
+                    && MinReadOrder >= frame.EntryOrderBefore;
+                MinOuterCycleDepth = Math.Min(frame.OuterMinCycleDepth, MinOuterCycleDepth);
+                MinReadOrder = Math.Min(frame.OuterMinReadOrder, MinReadOrder);
                 Visited = frame.OuterVisited;
                 frame.OuterVisited.UnionWith(frame.Visited);
                 Peak = Math.Max(frame.OuterPeak, Peak);
                 Deepest = Math.Max(frame.OuterDeepest, Deepest);
+
+                DialHits? dials = DialHits.Current;
+                int refHits = (dials?.RefinementDepth ?? 0) - frame.RefinementBefore;
+                int nonConvHits = (dials?.NonConvergence ?? 0) - frame.NonConvergenceBefore;
+                RecordLocal(slot.SelectLocal, id, key, new Entry<T>(result, tainted, subCuts, frame.Visited, NextOrder()));
+
+                if (!tainted)
+                {
+                    slot.Shared[key] = new Shared<T>(result, cost, height, peak, frame.Visited, refHits, nonConvHits);
+                }
+                else if (contextFree)
+                {
+                    ImmutableArray<LocalWrite> slice = Writes.Skip(frame.WriteIndexBefore).ToImmutableArray();
+                    slot.SharedAtDepth[(key, frame.StartDepth)] = new SharedAtDepth<T>(
+                        result,
+                        subCuts,
+                        cutoffsDelta,
+                        cost,
+                        height,
+                        peak,
+                        frame.Visited,
+                        slice,
+                        refHits,
+                        nonConvHits);
+                }
             }
 
             /// <summary>The budget check: false while steps remain. A check that fails is a cut-off.</summary>
@@ -475,27 +660,81 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            /// <summary>True when a shared result is what computing it here would give.</summary>
+            /// <summary>True when a shared untainted result is what computing it here would give.</summary>
             public bool CanReuse<T>(Shared<T> cached) =>
                 Depth + cached.Height <= _maxDepth
                 && Steps + cached.Peak < _budget
                 && !Active.Overlaps(cached.Closure)
                 && !Tainted.Overlaps(cached.Closure);
 
-            /// <summary>Takes a shared result as if it had been computed here: its steps, its reach and its visited keys.</summary>
+            /// <summary>Takes a shared untainted result as if it had been computed here.</summary>
             public void Reuse<T>(Shared<T> cached)
             {
                 Peak = Math.Max(Peak, Steps + cached.Peak);
                 Deepest = Math.Max(Deepest, Depth + cached.Height);
                 Steps += cached.Cost;
                 Visited.UnionWith(cached.Closure);
+                DialHits.Current?.AddEngineHits(cached.RefinementHits, cached.NonConvergenceHits);
             }
+
+            /// <summary>True when a depth-keyed context-free result is identical to computing it afresh at this depth.</summary>
+            public bool CanReuseAtDepth<T>(SharedAtDepth<T> cached) =>
+                Steps + cached.Peak < _budget
+                && !Active.Overlaps(cached.Closure)
+                && !HasLocalIn(cached.Closure);
+
+            /// <summary>Replays a depth-keyed context-free result and every intra-request entry it produced.</summary>
+            public void ReuseAtDepth<T>(SharedAtDepth<T> cached)
+            {
+                Peak = Math.Max(Peak, Steps + cached.Peak);
+                Deepest = Math.Max(Deepest, Depth + cached.Height);
+                Steps += cached.Cost;
+                Cutoffs += cached.CutoffsDelta;
+                Cuts |= cached.SubCuts;
+                Visited.UnionWith(cached.Closure);
+                DialHits.Current?.AddEngineHits(cached.RefinementHits, cached.NonConvergenceHits);
+                foreach (LocalWrite write in cached.Writes)
+                {
+                    write.Replay(this);
+                }
+            }
+
+            private bool HasLocalIn(HashSet<(int, object)> closure) =>
+                Facts.Count + Pure.Count + Methods.Count + Exits.Count <= closure.Count
+                    ? Facts.Keys.Any(k => closure.Contains((KindFact, k)))
+                        || Pure.Keys.Any(k => closure.Contains((KindPure, k)))
+                        || Methods.Keys.Any(k => closure.Contains((KindMethodFacts, k)))
+                        || Exits.Keys.Any(k => closure.Contains((KindExit, k)))
+                    : closure.Any(item => ContainsLocal(item.Item1, item.Item2));
+
+            private bool ContainsLocal(int kind, object key) =>
+                kind switch
+                {
+                    KindFact => key is ISymbol s && Facts.ContainsKey(s),
+                    KindPure => key is ISymbol p && Pure.ContainsKey(p),
+                    KindMethodFacts => key is SyntaxNode n && Methods.ContainsKey(n),
+                    KindExit => key is IMethodSymbol m && Exits.ContainsKey(m),
+                    _ => false,
+                };
         }
 
         /// <summary>An answer inside one request; <c>Tainted</c> when a cut-off shaped it.</summary>
-        private sealed record Entry<T>(T Value, bool Tainted, DialCuts Cuts, HashSet<(int, object)> Closure);
+        private sealed record Entry<T>(T Value, bool Tainted, DialCuts Cuts, HashSet<(int, object)> Closure, int Order);
 
         /// <summary>An answer no cut-off shaped, with what computing it used.</summary>
-        private sealed record Shared<T>(T Value, long Cost, int Height, long Peak, HashSet<(int, object)> Closure);
+        private sealed record Shared<T>(T Value, long Cost, int Height, long Peak, HashSet<(int, object)> Closure, int RefinementHits, int NonConvergenceHits);
+
+        /// <summary>A context-free answer at a fixed starting depth, with every intra-request entry and dial hit it produced.</summary>
+        private sealed record SharedAtDepth<T>(
+            T Value,
+            DialCuts SubCuts,
+            int CutoffsDelta,
+            long Cost,
+            int Height,
+            long Peak,
+            HashSet<(int, object)> Closure,
+            ImmutableArray<LocalWrite> Writes,
+            int RefinementHits,
+            int NonConvergenceHits);
     }
 }

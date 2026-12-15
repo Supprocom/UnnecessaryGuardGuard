@@ -24,7 +24,7 @@ namespace UnnecessaryGuardGuard.Guards
                     continue;
                 }
 
-                if (owner is IMethodSymbol method && Boundaries.IsBoundary(method))
+                if (state.HasBoundaryAttribute && owner is IMethodSymbol method && Boundaries.IsBoundary(method))
                 {
                     state.Boundaries.TryAdd(method.ToDisplayString(), value: 0);
                 }

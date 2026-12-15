@@ -8,6 +8,10 @@ namespace UnnecessaryGuardGuard.Analysis
     {
         public const string AttributeFullName = "UnnecessaryGuardGuard.GuardBoundaryAttribute";
 
+        /// <summary>True when <see cref="AttributeFullName"/> exists in <paramref name="compilation"/> or its referenced assemblies.</summary>
+        public static bool ExistsIn(Compilation compilation) =>
+            !compilation.GetTypesByMetadataName(AttributeFullName).IsEmpty;
+
         /// <summary>True when the method itself carries the attribute, matched by full name.</summary>
         public static bool IsBoundary(IMethodSymbol method)
         {

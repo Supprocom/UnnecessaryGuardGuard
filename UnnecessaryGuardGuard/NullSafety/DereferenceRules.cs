@@ -89,15 +89,17 @@ namespace UnnecessaryGuardGuard.NullSafety
             var invocation = (InvocationExpressionSyntax)context.Node;
             if (invocation.Expression is MemberBindingExpressionSyntax
                 || invocation.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Invoke" }
+                || CannotBeNull(invocation.Expression)
                 || !_state.IsAnalyzed(invocation.SyntaxTree))
             {
                 return;
             }
 
-            // Calling a delegate value: the delegate itself is dereferenced.
-            if (context.SemanticModel.GetSymbolInfo(invocation, context.CancellationToken).Symbol is IMethodSymbol { MethodKind: MethodKind.DelegateInvoke })
+            // Calling a delegate value: the delegate itself is dereferenced. The flow state is checked first so normal calls skip overload resolution.
+            if (NullFlow.IsMaybeNullReference(context.SemanticModel, invocation.Expression, context.CancellationToken)
+                && context.SemanticModel.GetSymbolInfo(invocation, context.CancellationToken).Symbol is IMethodSymbol { MethodKind: MethodKind.DelegateInvoke })
             {
-                CheckReceiver(context, invocation.Expression);
+                Report(context, invocation.Expression);
             }
         }
 

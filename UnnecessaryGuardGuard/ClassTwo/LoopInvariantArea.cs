@@ -37,7 +37,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 }
 
                 var (guards, _) = state.FindGuards(block, model, context.OwningSymbol);
-                if (guards.IsEmpty || !block.DescendantsAndSelf().Any(operation => operation is ILoopOperation))
+                if (guards.IsEmpty || !guards.Any(guard => InnermostLoop(guard.Operation) is not null))
                 {
                     continue;
                 }
@@ -97,7 +97,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 return null;
             }
 
-            MethodFacts? facts = MethodFacts.Create(symbol, function, state.Build.IsPackable, state.Facts);
+            MethodFacts? facts = state.GetOrCreateStrictMethodFacts(symbol, function);
             return facts is { Converged: true } ? facts : null;
         }
 

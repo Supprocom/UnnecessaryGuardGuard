@@ -269,7 +269,7 @@ namespace UnnecessaryGuardGuard.Limits
                 {
                     if (!Resolved(literal.PendingFields)
                         || Literals.IsZero(literal.Origin)
-                        || Literals.ContainsNamedSource(literal.Origin, _state.Compilation)
+                        || Literals.ContainsNamedSource(literal.Origin, _state.Compilation, _state.GetSemanticModel)
                         || (Literals.IntegerValue(literal.Origin) is { } size && site.FixedSizes.Contains(size)))
                     {
                         continue;
@@ -322,8 +322,8 @@ namespace UnnecessaryGuardGuard.Limits
                 var syntax = site.Parameter.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() as ParameterSyntax;
                 if (syntax?.Default?.Value is { } value && _state.IsAnalyzed(value.SyntaxTree))
                 {
-                    var defaultOp = _state.Compilation.GetSemanticModel(value.SyntaxTree).GetOperation(value);
-                    if (defaultOp is null || Literals.IsZero(defaultOp) || Literals.ContainsNamedSource(defaultOp, _state.Compilation))
+                    var defaultOp = _state.GetSemanticModel(value.SyntaxTree).GetOperation(value);
+                    if (defaultOp is null || Literals.IsZero(defaultOp) || Literals.ContainsNamedSource(defaultOp, _state.Compilation, _state.GetSemanticModel))
                     {
                         continue;
                     }

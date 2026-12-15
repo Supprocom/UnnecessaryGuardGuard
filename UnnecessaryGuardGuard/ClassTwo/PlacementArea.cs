@@ -41,6 +41,11 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             SameGuardAcrossCalls.Run(blocks, state, reported, (guard, message) => Report(guard, UggDescriptors.SameGuardOnEveryPath, message));
+            if (!state.HasBoundaryAttribute)
+            {
+                return;
+            }
+
             OutsideBoundary.Run(blocks, state, (guard, message, isUnprovenMaybe) =>
             {
                 if (isUnprovenMaybe)
@@ -77,7 +82,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     continue;
                 }
 
-                var (guards, _) = GuardFinder.Find(block, model, context.OwningSymbol, state.Build.IsPackable, state.Facts);
+                var (guards, _) = state.FindGuards(block, model, context.OwningSymbol);
                 if (!guards.IsEmpty)
                 {
                     _blocks.Add(new GuardBlock(block, context.OwningSymbol, guards));

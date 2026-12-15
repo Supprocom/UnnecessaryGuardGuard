@@ -10,12 +10,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// not show (the rules of fact 5: public or protected in a packable project, overrides, interface members, methods used as
         /// delegates, the entry point).
         /// </summary>
-        public IReadOnlyList<CallSite>? AnalyzedCallersOf(IMethodSymbol method)
-        {
-            lock (_gate)
-            {
-                return HasNoUnknownCallers(method.OriginalDefinition) ? Index.SitesOf(method) : null;
-            }
-        }
+        public IReadOnlyList<CallSite>? AnalyzedCallersOf(IMethodSymbol method) =>
+            HasNoUnknownCallers(method.OriginalDefinition) ? Index.SitesOf(method) : null;
     }
 }

@@ -21,7 +21,7 @@ namespace UnnecessaryGuardGuard.Contracts
     internal static class CalleeRefusal
     {
         /// <summary>True when the body of <paramref name="callee"/> refuses every violation of <paramref name="contract"/> by <paramref name="parameter"/>.</summary>
-        public static bool Refuses(Compilation compilation, IMethodSymbol? callee, IParameterSymbol parameter, Contract contract)
+        public static bool Refuses(UggCompilationState state, IMethodSymbol? callee, IParameterSymbol parameter, Contract contract)
         {
             if (callee is null || IsReplaceable(callee) || parameter.Type is not { } type || contract.ClaimsElements(type))
             {
@@ -31,9 +31,9 @@ namespace UnnecessaryGuardGuard.Contracts
             var method = callee.OriginalDefinition;
             if (method.DeclaringSyntaxReferences.Length != 1
                 || method.DeclaringSyntaxReferences[0].GetSyntax() is not BaseMethodDeclarationSyntax { Body: { } body } declaration
-                || !compilation.ContainsSyntaxTree(declaration.SyntaxTree)
+                || !state.Compilation.ContainsSyntaxTree(declaration.SyntaxTree)
                 || parameter.Ordinal >= method.Parameters.Length
-                || compilation.GetSemanticModel(declaration.SyntaxTree).GetOperation(body) is not IBlockOperation block)
+                || state.GetSemanticModel(declaration.SyntaxTree).GetOperation(body) is not IBlockOperation block)
             {
                 return false;
             }

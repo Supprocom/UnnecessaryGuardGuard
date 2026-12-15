@@ -252,6 +252,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             {
                 public int M(int n)
                 {
+                    if (n < 0) throw new System.ArgumentOutOfRangeException(nameof(n));
                     var sum = 0;
                     for (var i = 0; i < n; i++) { if (i % 2 == 0) { sum += i; } else { sum -= i; } }
                     return sum;

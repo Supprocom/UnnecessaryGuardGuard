@@ -38,7 +38,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     continue;
                 }
 
-                var (guards, _) = GuardFinder.Find(block, model, context.OwningSymbol, state.Build.IsPackable, state.Facts);
+                var (guards, _) = state.FindGuards(block, model, context.OwningSymbol);
                 if (guards.IsEmpty)
                 {
                     continue;
@@ -68,7 +68,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             foreach (GuardSite guard in guards)
             {
                 IOperation function = EnclosingFunction(guard.Operation) ?? top;
-                if (reported.Contains(function))
+                if (reported.Contains(function) || !CanAnalyzeGuard(guard, out ImmutableArray<FirePart> parts))
                 {
                     continue;
                 }
@@ -84,26 +84,23 @@ namespace UnnecessaryGuardGuard.ClassOne
                     continue;
                 }
 
-                ImmutableArray<ClassOneFinding> findings = Analyze(facts, guard, statementGuards);
+                ImmutableArray<ClassOneFinding> findings = AnalyzeParts(facts, guard, parts, statementGuards);
                 int reportedCount = ReportFindings(findings, guard, state, context.ReportDiagnostic);
 
                 if (findings.IsEmpty && state.ProofMode == RouteMode.Strict)
                 {
                     bool reportedInfo = state.Facts.Routes.HasUnresolved
-                        && ReportPotentiallyNecessary(context, state, guard, function, assumedEngines, statementGuards);
+                        && ReportPotentiallyNecessary(context, state, guard, parts, function, assumedEngines, statementGuards);
                     if (!reportedInfo && state.Facts.HasClosedEntryCandidate(facts.Queried))
                     {
-                        ReportEntriesClosedInfo(context, state, guard, function, closedEngines, statementGuards);
+                        ReportEntriesClosedInfo(context, state, guard, parts, function, closedEngines, statementGuards);
                     }
                 }
 
                 if (reportedCount > 0)
                 {
                     reported.Add(function);
-                    // A guard every part of which Class 1 reported is useless as a whole: that is its one error, so its
-                    // narrowing and a limits error at its bound are not reported (one cause, one error). A guard with a
-                    // part that still stands, or whose Class 1 finding an override covered, keeps the errors of that part.
-                    if (reportedCount == FireParts.Build(guard).Length)
+                    if (reportedCount == parts.Length)
                     {
                         state.MarkClassOneGuard(guard.Location);
                     }
@@ -154,6 +151,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             OperationBlockAnalysisContext context,
             UggCompilationState state,
             GuardSite guard,
+            ImmutableArray<FirePart> parts,
             IOperation function,
             Dictionary<IOperation, MethodFacts?> assumedEngines,
             IReadOnlyDictionary<IOperation, GuardSite> statementGuards)
@@ -169,7 +167,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return false;
             }
 
-            ImmutableArray<ClassOneFinding> assumed = Analyze(assumedFacts, guard, statementGuards);
+            ImmutableArray<ClassOneFinding> assumed = AnalyzeParts(assumedFacts, guard, parts, statementGuards);
             if (assumed.IsEmpty)
             {
                 return false;
@@ -196,6 +194,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             OperationBlockAnalysisContext context,
             UggCompilationState state,
             GuardSite guard,
+            ImmutableArray<FirePart> parts,
             IOperation function,
             Dictionary<IOperation, MethodFacts?> closedEngines,
             IReadOnlyDictionary<IOperation, GuardSite> statementGuards)
@@ -211,7 +210,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return;
             }
 
-            ImmutableArray<ClassOneFinding> closed = Analyze(closedFacts, guard, statementGuards);
+            ImmutableArray<ClassOneFinding> closed = AnalyzeParts(closedFacts, guard, parts, statementGuards);
             if (closed.IsEmpty)
             {
                 return;
@@ -232,14 +231,18 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
         }
 
-        private static ImmutableArray<ClassOneFinding> Analyze(MethodFacts facts, GuardSite guard, IReadOnlyDictionary<IOperation, GuardSite> statementGuards)
+        private static bool CanAnalyzeGuard(GuardSite guard, out ImmutableArray<FirePart> parts)
         {
-            ImmutableArray<FirePart> parts = FireParts.Build(guard);
-            if (parts.IsEmpty || !PartsAreSafe(parts, guard.ThrowHelper is not null))
-            {
-                return ImmutableArray<ClassOneFinding>.Empty;
-            }
+            parts = FireParts.Build(guard);
+            return !parts.IsEmpty && PartsAreSafe(parts, guard.ThrowHelper is not null);
+        }
 
+        private static ImmutableArray<ClassOneFinding> AnalyzeParts(
+            MethodFacts facts,
+            GuardSite guard,
+            ImmutableArray<FirePart> parts,
+            IReadOnlyDictionary<IOperation, GuardSite> statementGuards)
+        {
             FactState? start = facts.FactsBefore(guard.Operation);
             if (start is null || start.IsBottom)
             {
@@ -296,7 +299,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
-            MethodFacts? facts = MethodFacts.Create(symbol, function, state.Build.IsPackable, state.FactsFor(mode));
+            MethodFacts? facts = mode == RouteMode.Strict
+                ? state.GetOrCreateStrictMethodFacts(symbol, function)
+                : MethodFacts.Create(symbol, function, state.Build.IsPackable, state.FactsFor(mode));
             return facts is { Converged: true } ? facts : null;
         }
 

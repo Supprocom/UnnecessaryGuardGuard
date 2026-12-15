@@ -9,6 +9,7 @@ using System.Collections.Concurrent;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Analysis
 {
@@ -42,9 +43,17 @@ namespace UnnecessaryGuardGuard.Analysis
             };
             Sink = new UggDiagnosticSink(overrides, new SeverityPolicy(compilation, options.AnalyzerConfigOptionsProvider, build));
             Facts = new CompilationFacts(compilation, build.IsPackable, GlobalLimits);
+            HasBoundaryAttribute = Analysis.Boundaries.ExistsIn(compilation);
+            HasContractAttributes = Contract.ExistsIn(compilation);
         }
 
         public Compilation Compilation { get; }
+
+        /// <summary>True when <see cref="Analysis.Boundaries.AttributeFullName"/> exists in this compilation or its referenced assemblies.</summary>
+        public bool HasBoundaryAttribute { get; }
+
+        /// <summary>True when any UGG contract attribute exists in this compilation or its referenced assemblies.</summary>
+        public bool HasContractAttributes { get; }
 
         /// <summary>What the Class 1 proof takes as fact about the routes; <see cref="RouteMode.Strict"/> in a build (tests ask the others).</summary>
         public RouteMode ProofMode { get; }
@@ -131,7 +140,25 @@ namespace UnnecessaryGuardGuard.Analysis
 
         private readonly ConcurrentDictionary<SyntaxTree, bool> _analyzed = new();
 
-        private readonly ConcurrentDictionary<SyntaxNode, GuardFindings> _guardResults = new();
+        private readonly ConcurrentDictionary<SyntaxNode, Lazy<GuardFindings>> _guardResults = new();
+
+        private readonly ConcurrentDictionary<SyntaxNode, Lazy<MethodFacts?>> _strictMethodFacts = new();
+
+        /// <summary>The cached semantic model for <paramref name="tree"/>.</summary>
+        public SemanticModel GetSemanticModel(SyntaxTree tree) => Facts.ModelOf(tree);
+
+        /// <summary>The <see cref="RouteMode.Strict"/> flow facts of <paramref name="functionRoot"/>, solved at most once per compilation.</summary>
+        public MethodFacts? GetOrCreateStrictMethodFacts(IMethodSymbol symbol, IOperation functionRoot) =>
+            _strictMethodFacts.GetOrAdd(
+                functionRoot.Syntax,
+                _ => new Lazy<MethodFacts?>(
+                    () =>
+                    {
+                        using var limitScope = AnalysisLimits.Enter(LimitsFor(functionRoot.Syntax.SyntaxTree));
+                        using var dialScope = Dials.Enter();
+                        return MethodFacts.Create(symbol, functionRoot, Build.IsPackable, Facts);
+                    },
+                    System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)).Value;
 
         /// <summary>
         /// The facts that come from outside a method (callers, constructors, returns, pure predicates, throw helpers);
@@ -211,7 +238,11 @@ namespace UnnecessaryGuardGuard.Analysis
 
         /// <summary>As <see cref="FindGuards"/>, with the listed sites that are no guard (assertions, dispatching arms) too.</summary>
         public GuardFindings FindAll(IOperation block, SemanticModel model, ISymbol owner) =>
-            _guardResults.GetOrAdd(block.Syntax, _ => GuardFinder.FindAll(block, model, owner, Build.IsPackable, Facts));
+            _guardResults.GetOrAdd(
+                block.Syntax,
+                _ => new Lazy<GuardFindings>(
+                    () => GuardFinder.FindAll(block, model, owner, Build.IsPackable, Facts),
+                    System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)).Value;
 
         /// <summary>The traced narrowings of this compilation by trace (throws, returns-failure, logs, counts, reason), for the summary (spec 13).</summary>
         public ConcurrentDictionary<string, int> TracedCounts { get; } = new(System.StringComparer.Ordinal);
