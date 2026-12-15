@@ -54,14 +54,33 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return new ProofResult(ProofStatus.Never, coverer: null, start);
             }
 
+            List<IOperation> ran = RanOperations(scope, part);
             FactState others = whenTrue;
-            foreach (FirePart other in remaining.Where(other => !ReferenceEquals(other, part)))
+            bool afterPart = false;
+            foreach (FirePart other in remaining)
             {
+                if (ReferenceEquals(other, part))
+                {
+                    afterPart = true;
+                    continue;
+                }
+
+                if (afterPart && !StatementSafety.CanEvaluateInState(other.Source, context.Facts, others, ran))
+                {
+                    break;
+                }
+
                 others = other.Assume(context, others, truth: false);
                 if (others.IsBottom)
                 {
-                    bool alone = other.Assume(context, whenTrue, truth: false).IsBottom;
+                    bool alone = (!afterPart || StatementSafety.CanEvaluateInState(other.Source, context.Facts, whenTrue, ran))
+                        && other.Assume(context, whenTrue, truth: false).IsBottom;
                     return new ProofResult(ProofStatus.CoveredByParts, alone ? "'" + other.Text + "'" : "the other parts of this condition", start);
+                }
+
+                if (afterPart)
+                {
+                    ran.AddRange(other.Source.DescendantsAndSelf());
                 }
             }
 

@@ -349,7 +349,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return typed;
             }
 
-            if (property.Name is "Length" or "Count" && FactTypes.IsInSystemNamespace(property))
+            if (property.Name is "Length" or "Count"
+                && property.Type.SpecialType == SpecialType.System_Int32
+                && FactTypes.IsInSystemNamespace(property))
             {
                 return typed.WithRange(Evaluate(state, instance).Length.Meet(LengthRange));
             }

@@ -435,5 +435,52 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.Contains("is covered by", covered, StringComparison.Ordinal);
             Assert.Contains("subtraction keeps a non-finite operand non-finite", covered, StringComparison.Ordinal);
         }
+
+        [Fact]
+        public async Task A64BitLengthPropertyCanExceedIntMaxValueAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+                public byte[] ReadWhole(string path)
+                {
+                    using var stream = new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read);
+                    if (stream.Length > int.MaxValue)
+                        throw new System.IO.InvalidDataException();
+                    var bytes = new byte[(int)stream.Length];
+                    stream.ReadExactly(bytes);
+                    return bytes;
+                }
+                """)).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003");
+        }
+
+        [Fact]
+        public async Task ALaterCheckedAdditionThatCanOverflowDoesNotCoverAnEarlierBoundAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+                public int CheckWindow(int items, int limit, int start, int count)
+                {
+                    if (items <= 0 || limit <= 0 || start < 0 || count <= 0 || checked(start + count) > limit)
+                        throw new ArgumentOutOfRangeException(nameof(items));
+                    return items;
+                }
+                """)).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003");
+        }
+
+        [Fact]
+        public async Task ALaterThrowingClauseDoesNotCoverAnEarlierGuardPartAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+                public bool SafeCheck(int divisor, string? text)
+                {
+                    if (divisor == 0 || 10 / divisor >= -100)
+                        return false;
+                    if (text is null || text.Length >= 0)
+                        return false;
+                    return true;
+                }
+                """)).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003");
+        }
     }
 }

@@ -195,7 +195,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             IOperation core = Unwrap(operation);
             if (family == FactFamily.Integer
-                && core is IPropertyReferenceOperation { Instance: { } instance, Property: { Name: "Length" or "Count" } property }
+                && core is IPropertyReferenceOperation { Instance: { } instance, Property: { Name: "Length" or "Count", Type.SpecialType: SpecialType.System_Int32 } property }
                 && FactTypes.IsInSystemNamespace(property)
                 && TryGetKey(Unwrap(instance)) is { } owner)
             {
