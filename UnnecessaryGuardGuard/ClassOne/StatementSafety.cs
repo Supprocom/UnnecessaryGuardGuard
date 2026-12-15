@@ -3,6 +3,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts;
 using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.ClassOne
@@ -93,6 +94,34 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// </summary>
         public static bool IsQuietCondition(IOperation condition, IReadOnlyList<IOperation> ran, ISet<ISymbol> written) =>
             condition.DescendantsAndSelf().All(node => IsPureNode(node) && !HasWrite(node) && (!CanThrow(node) || RanBefore(node, ran, written)));
+
+        /// <summary>
+        /// True when a later short-circuited clause of the same guard condition can be evaluated safely in <paramref name="state"/>
+        /// without side effects or introducing an exception that <paramref name="ran"/> did not already risk.
+        /// </summary>
+        public static bool CanEvaluateInState(IOperation condition, MethodFacts facts, FactState state, IReadOnlyList<IOperation> ran)
+        {
+            var noWrites = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            foreach (IOperation node in condition.DescendantsAndSelf())
+            {
+                if (!IsPureNode(node) || HasWrite(node) || node is IThrowOperation or IAwaitOperation)
+                {
+                    return false;
+                }
+
+                if (HasProvenNullReceiver(node, facts, state))
+                {
+                    return false;
+                }
+
+                if (CanThrowInState(node, facts, state) && !RanBefore(node, ran, noWrites))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
 
         /// <summary>The symbols a statement writes: assigned and incremented values and declared locals.</summary>
         public static IEnumerable<ISymbol> Writes(IOperation statement)
@@ -228,6 +257,122 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             writes.Add(local.Local);
             return true;
+        }
+
+        private static bool HasProvenNullReceiver(IOperation node, MethodFacts facts, FactState state)
+        {
+            IOperation? receiver = node switch
+            {
+                IFieldReferenceOperation { Instance: { } inst } => inst,
+                IPropertyReferenceOperation { Instance: { } inst } => inst,
+                IInvocationOperation { Instance: { } inst } => inst,
+                IArrayElementReferenceOperation { ArrayReference: var arr } => arr,
+                _ => null,
+            };
+            return receiver is not null and not IInstanceReferenceOperation
+                && facts.Evaluate(state, receiver).Nullness == NullState.Null;
+        }
+
+        private static bool CanThrowInState(IOperation node, MethodFacts facts, FactState state)
+        {
+            switch (node)
+            {
+                case IBinaryOperation binary when FactTypes.FamilyOf(binary.Type) == FactFamily.Integer:
+                    return CanIntegerBinaryThrow(binary, facts, state);
+                case IUnaryOperation { IsChecked: true } unary:
+                    return !(unary.OperatorKind == UnaryOperatorKind.Minus
+                        && FactTypes.FamilyOf(unary.Type) == FactFamily.Integer
+                        && FactTypes.FitsInType(facts.Evaluate(state, unary.Operand).Range.Negate(), unary.Type));
+                case IConversionOperation conversion:
+                    if (conversion.IsChecked)
+                    {
+                        return !(FactTypes.FamilyOf(conversion.Operand.Type) == FactFamily.Integer
+                            && FactTypes.FamilyOf(conversion.Type) == FactFamily.Integer
+                            && FactTypes.FitsInType(facts.Evaluate(state, conversion.Operand).Range, conversion.Type));
+                    }
+
+                    return !conversion.Conversion.IsImplicit && !conversion.Conversion.IsNumeric && !conversion.Conversion.IsIdentity;
+                case IArrayElementReferenceOperation element:
+                    ValueFact arrayFact = facts.Evaluate(state, element.ArrayReference);
+                    if (arrayFact.Length.Hi is { } maxLen)
+                    {
+                        Interval validIndex = maxLen <= 0 ? Interval.Empty : Interval.Range(0, maxLen - 1);
+                        if (element.Indices.Any(idx => facts.Evaluate(state, idx).Range.Meet(validIndex).IsEmpty))
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                case IInvocationOperation invocation:
+                    return !IsQuietCallInState(invocation, facts, state);
+                default:
+                    return false;
+            }
+        }
+
+        private static bool CanIntegerBinaryThrow(IBinaryOperation binary, MethodFacts facts, FactState state)
+        {
+            Interval a = facts.Evaluate(state, binary.LeftOperand).Range;
+            Interval b = facts.Evaluate(state, binary.RightOperand).Range;
+            if (binary.OperatorKind is BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder)
+            {
+                bool signedOverflow = FactTypes.TryGetRange(binary.Type, out Interval tr)
+                    && tr.Lo is < 0
+                    && b.Contains(-1)
+                    && a.Contains(tr.Lo.Value);
+                return b.Contains(0) || signedOverflow;
+            }
+
+            if (!binary.IsChecked)
+            {
+                return false;
+            }
+
+            Interval? mathematical = binary.OperatorKind switch
+            {
+                BinaryOperatorKind.Add => a.Add(b),
+                BinaryOperatorKind.Subtract => a.Subtract(b),
+                BinaryOperatorKind.Multiply => a.Multiply(b),
+                _ => null,
+            };
+            return mathematical is not { } result || !FactTypes.FitsInType(result, binary.Type);
+        }
+
+        private static bool IsQuietCallInState(IInvocationOperation invocation, MethodFacts facts, FactState state)
+        {
+            IMethodSymbol method = invocation.TargetMethod;
+            if (IsQuietCall(method))
+            {
+                return true;
+            }
+
+            INamedTypeSymbol type = method.ContainingType;
+            if (FactCalls.IsMathType(type) && method.Name is "Min" or "Max")
+            {
+                return true;
+            }
+
+            if (FactCalls.IsMathType(type)
+                && string.Equals(method.Name, "Abs", System.StringComparison.Ordinal)
+                && invocation.Arguments.Length == 1
+                && FactTypes.FamilyOf(method.ReturnType) == FactFamily.Integer
+                && FactTypes.TryGetRange(method.ReturnType, out Interval tr))
+            {
+                return tr.Lo is not < 0 || !facts.Evaluate(state, invocation.Arguments[0].Value).Range.Contains(tr.Lo.Value);
+            }
+
+            if (type.SpecialType == SpecialType.System_String
+                && method.IsStatic
+                && string.Equals(method.Name, "Equals", System.StringComparison.Ordinal))
+            {
+                return invocation.Arguments.Length == 2
+                    || (invocation.Arguments.Length == 3
+                        && invocation.Arguments[2].Value.ConstantValue is { HasValue: true, Value: int cmp }
+                        && cmp is >= 0 and <= 5);
+            }
+
+            return false;
         }
 
         private static bool RanBefore(IOperation node, IReadOnlyList<IOperation> ran, ISet<ISymbol> written)

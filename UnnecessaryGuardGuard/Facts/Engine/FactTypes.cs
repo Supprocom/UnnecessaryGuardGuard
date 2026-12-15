@@ -132,6 +132,24 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return nonNullValue ? fact : fact.WithNullness(NullState.Either);
         }
 
+        /// <summary>True when every integer in <paramref name="mathematical"/> is representable in <paramref name="type"/> without wrapping or overflow.</summary>
+        public static bool FitsInType(Interval mathematical, ITypeSymbol? type)
+        {
+            if (!TryGetRange(type, out Interval range))
+            {
+                return false;
+            }
+
+            if (mathematical.IsEmpty)
+            {
+                return true;
+            }
+
+            return range.Hi is null
+                ? mathematical.Hi is not null && mathematical.Lo is >= 0
+                : mathematical.Lo is not null && mathematical.Hi is not null && mathematical.Meet(range) == mathematical;
+        }
+
         /// <summary>
         /// The result of integer arithmetic done on mathematical integers: unchanged when it fits in the type; when it
         /// does not, the full range of the type, since C# arithmetic wraps, or the part inside the range in a checked
@@ -139,15 +157,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// </summary>
         public static Interval Clip(Interval mathematical, ITypeSymbol? type, bool isChecked)
         {
-            if (!TryGetRange(type, out Interval range) || mathematical.IsEmpty)
-            {
-                return mathematical;
-            }
-
-            bool fits = range.Hi is null
-                ? mathematical.Hi is not null && mathematical.Lo is >= 0
-                : mathematical.Lo is not null && mathematical.Hi is not null && mathematical.Meet(range) == mathematical;
-            if (fits)
+            if (!TryGetRange(type, out Interval range) || mathematical.IsEmpty || FitsInType(mathematical, type))
             {
                 return mathematical;
             }
