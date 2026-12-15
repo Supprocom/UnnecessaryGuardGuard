@@ -259,5 +259,20 @@ namespace UnnecessaryGuardGuard.Tests.Targets
             Assert.True(outcome.Success);
             Assert.Empty(outcome.Errors);
         }
+
+        [Fact]
+        public void PackageTargetsPathsMatchPackageId()
+        {
+            var csprojPath = System.IO.Path.Combine(SelfCheck.SelfCheckLaneTests.RepositoryRoot(), "UnnecessaryGuardGuard", "UnnecessaryGuardGuard.csproj");
+            var doc = System.Xml.Linq.XDocument.Load(csprojPath);
+            var packageId = doc.Descendants("PackageId").Select(e => e.Value).Single();
+            var packagePaths = doc.Descendants("None")
+                .Where(e => string.Equals((string?)e.Attribute("Pack"), "true", StringComparison.OrdinalIgnoreCase))
+                .Select(e => ((string?)e.Attribute("PackagePath") ?? string.Empty).Replace("$(PackageId)", packageId, StringComparison.Ordinal))
+                .ToList();
+
+            Assert.Contains("build/" + packageId + ".targets", packagePaths, StringComparer.Ordinal);
+            Assert.Contains("buildTransitive/" + packageId + ".targets", packagePaths, StringComparer.Ordinal);
+        }
     }
 }
