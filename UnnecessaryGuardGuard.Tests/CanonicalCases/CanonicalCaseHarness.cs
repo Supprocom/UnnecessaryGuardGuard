@@ -45,6 +45,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             NoClass3Or7,
             NoErrorOrWarning,
             NoClass1Or2,
+            SilentReplaceOrUnnecessaryGuard,
+            Class1Implied,
+            NoClass4,
+            RightDropWarning,
+            RightUntypedReadError,
+            RightLimitError,
+            InfoOnlyClass3,
+            OtherFindingClass12NotClass3,
+            OtherFindingClass7NotClass3,
+            LimitNamedConstantMessage,
         }
 
         private static readonly Lazy<PortableExecutableReference> AliasHelperReference = new(BuildAliasHelperReference);
@@ -219,6 +229,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Expectation.NoClass3Or7 => (HasLimit(diagnostics, forbidLines) || HasNarrowing(diagnostics, forbidLines)) ? "Expected no Class 3 or Class 7 Error or Warning on target lines." : null,
                 Expectation.NoErrorOrWarning => HasOn(diagnostics, forbidLines, AtLeastWarning) ? "Expected no Error or Warning on target line." : null,
                 Expectation.NoClass1Or2 => HasOn(diagnostics, forbidLines, d => IsClass1Or2(d) && AtLeastWarning(d)) ? "Expected no Class 1 or Class 2 Error or Warning on target line." : null,
+                Expectation.SilentReplaceOrUnnecessaryGuard => (HasId(diagnostics, fireRegion, "UGG3103", includeIfBody) || HasOn(diagnostics, fireRegion, d => IsClass1Or2(d) && AtLeastWarning(d))) ? null : "Expected UGG3103 (>= Warning) or Class 1/2 (>= Warning) on target lines.",
+                Expectation.Class1Implied => HasOn(diagnostics, exactFireLines, d => (IsId(d, "UGG1002") || IsId(d, "UGG1003")) && d.Severity == DiagnosticSeverity.Error) ? null : "Expected UGG1002 or UGG1003 Error on target line.",
+                Expectation.NoClass4 => HasOn(diagnostics, forbidLines, d => IsClass(d, "UGG4") && AtLeastWarning(d)) ? "Expected no Class 4 Error or Warning on target line." : null,
+                Expectation.RightDropWarning => HasId(diagnostics, exactFireLines, "UGG3002", includeIfBody) ? null : "Expected UGG3002 (>= Warning) on target line.",
+                Expectation.RightUntypedReadError => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG4002") && d.Severity == DiagnosticSeverity.Error) ? null : "Expected UGG4002 Error on target line.",
+                Expectation.RightLimitError => HasLimit(diagnostics, fireRegion) ? null : "Expected Class 7 limit (>= Warning) on target line.",
+                Expectation.InfoOnlyClass3 => EvaluateInfoOnlyClass3(diagnostics, exactFireLines, includeIfBody),
+                Expectation.OtherFindingClass12NotClass3 => EvaluateOtherFinding(diagnostics, exactFireLines, d => IsClass1Or2(d) && AtLeastWarning(d), "Class 1/2", includeIfBody),
+                Expectation.OtherFindingClass7NotClass3 => EvaluateOtherFinding(diagnostics, exactFireLines, d => IsClass(d, "UGG7") && AtLeastWarning(d), "Class 7", includeIfBody),
+                Expectation.LimitNamedConstantMessage => EvaluateNamedConstantLimit(diagnostics, fireRegion),
                 _ => throw new InvalidOperationException("Unhandled expectation."),
             };
 
@@ -247,6 +267,37 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             return hasLimit && !hasClass12
                 ? null
                 : string.Create(CultureInfo.InvariantCulture, $"Expected Class 7 limit (got={hasLimit}) and no Class 1/2 Error/Warning (got={hasClass12}) on target lines.");
+        }
+
+        private static string? EvaluateInfoOnlyClass3(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines, bool includeIfBody)
+        {
+            bool hasInfo = HasOn(diagnostics, lines, d => IsClass(d, "UGG3") && d.Severity == DiagnosticSeverity.Info, includeIfBody);
+            bool hasWarnOrErr = HasNarrowing(diagnostics, lines, includeIfBody);
+            return hasInfo && !hasWarnOrErr
+                ? null
+                : string.Create(CultureInfo.InvariantCulture, $"Expected Class 3 Info (got={hasInfo}) and no Class 3 Warning/Error (got={hasWarnOrErr}) on target line.");
+        }
+
+        private static string? EvaluateOtherFinding(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines, Func<Diagnostic, bool> wanted, string wantedLabel, bool includeIfBody)
+        {
+            bool hasWanted = HasOn(diagnostics, lines, wanted, includeIfBody);
+            bool hasClass3 = HasNarrowing(diagnostics, lines, includeIfBody);
+            return hasWanted && !hasClass3
+                ? null
+                : string.Create(CultureInfo.InvariantCulture, $"Expected {wantedLabel} finding (got={hasWanted}) and no Class 3 Warning/Error (got={hasClass3}) on target line.");
+        }
+
+        private static string? EvaluateNamedConstantLimit(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines)
+        {
+            bool ok = HasOn(
+                diagnostics,
+                lines,
+                d => IsId(d, "UGG7001")
+                    && AtLeastWarning(d)
+                    && d.GetMessage(CultureInfo.InvariantCulture) is var msg
+                    && msg.Contains("the constant ", StringComparison.Ordinal)
+                    && !msg.Contains("the literal ", StringComparison.Ordinal));
+            return ok ? null : "Expected UGG7001 (>= Warning) naming 'the constant ...' (not 'the literal ...') on target line.";
         }
 
         private static bool HasLimit(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines) =>
