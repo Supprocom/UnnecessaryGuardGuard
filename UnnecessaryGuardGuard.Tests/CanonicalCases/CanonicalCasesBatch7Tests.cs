@@ -1600,10 +1600,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         char? value3 = value.AsSpan(value2 + 1, 3) switch
                         {
                             "…1" => ' ',
-                            "…2" => '\value4',
-                            "…3" => '\value5',
+                            "…2" => '\t',
+                            "…3" => '\n',
                             "…4" => '\\',
-                            value6 => null
+                            _ => null
                         };
                         if (value3 is null) return null;   // <- MUST-FIRE here
                         value1.Name3(value3.Value);
@@ -1631,28 +1631,28 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 public sealed class Holder
                 {
-                    private object? value5;
-                    private int value6;
-                    private readonly int[] value7 = new int[4];
-                    private int value13;
-                    private int value16;
+                    private object? value3;
+                    private int value4;
+                    private readonly int[] value5 = new int[4];
+                    private int value11;
+                    private int value14;
             // BEGIN_CITED
-            public Name1<Name2> Add<Name2>(int value1, int value2 = 0) value3 Name2 : value4
+            public Name1<Name2> Add<Name2>(int value1, int value2 = 0) where Name2 : unmanaged
             {
                 ArgumentOutOfRangeException.ThrowIfNegative(value1);
-                if (value5 is not null) throw new InvalidOperationException("…1");
-                if (value6 == value7.Length) throw new InvalidOperationException("…2");
-                Name3<Name2> value8 = new() { Name4 = 0, Value = default };
-                int value9 = checked((int)Unsafe.ByteOffset(ref value8.Name4, ref Unsafe.As<Name2, byte>(ref value8.Value)));
-                int value10 = value2 == 0 ? value9 : value2;
-                if (value10 < value9 || value10 > 64 || (value10 & (value10 - 1)) != 0)   // <- MUST-FIRE here
+                if (value3 is not null) throw new InvalidOperationException("…1");
+                if (value4 == value5.Length) throw new InvalidOperationException("…2");
+                Name3<Name2> value6 = new() { Name4 = 0, Value = default };
+                int value7 = checked((int)Unsafe.ByteOffset(ref value6.Name4, ref Unsafe.As<Name2, byte>(ref value6.Value)));
+                int value8 = value2 == 0 ? value7 : value2;
+                if (value8 < value7 || value8 > 64 || (value8 & (value8 - 1)) != 0)   // <- MUST-FIRE here
                     throw new ArgumentOutOfRangeException(nameof(value2), "…3");
-                int value11 = checked(value1 * Unsafe.SizeOf<Name2>());
-                int value12 = checked(value13 + value10 - 1) & ~(value10 - 1);
-                int value14 = checked(value12 + value11);
-                int value15 = Math.Max(value16, value10);
+                int value9 = checked(value1 * Unsafe.SizeOf<Name2>());
+                int value10 = checked(value11 + value8 - 1) & ~(value8 - 1);
+                int value12 = checked(value10 + value9);
+                int value13 = Math.Max(value14, value8);
             // END_CITED
-                        _ = value14 + value15;
+                        _ = value12 + value13;
                         return default;
                     }
                 }
