@@ -1,18 +1,19 @@
 using System;
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Globalization;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
+using UnnecessaryGuardGuard.Overrides;
 
 namespace UnnecessaryGuardGuard.Analysis
 {
     /// <summary>
-    /// The severity of each finding (spec 5a). Every descriptor is NotConfigurable, so Roslyn applies no project setting to
-    /// it; UGG reads the setting the project asks for and applies it itself. <c>error</c>, <c>warning</c> and
-    /// <c>suggestion</c> are honoured; a request that would hide a finding (<c>none</c>, <c>silent</c>, a ruleset's or
-    /// <c>NoWarn</c>'s suppression) gives a suggestion; warnings-as-errors raises a warning; Class 1, Class 2 and UGG3004 are always
-    /// errors; Class 7 (UGG7001-UGG7005) is at least a warning; in locked mode (spec 5) a silent narrowing is at least a warning.
+    /// Selects the descriptor through which a finding is reported. Without <c>UnnecessaryGuardGuardNarrowingLocked=true</c>,
+    /// findings use configurable descriptors at their default severities so standard compiler and editorconfig severity and
+    /// suppression settings apply. With <c>UnnecessaryGuardGuardNarrowingLocked=true</c>, findings use locked descriptors
+    /// (NotConfigurable and Compiler-tagged) at the locked severity floors.
     /// </summary>
     internal sealed class SeverityPolicy
     {
@@ -29,24 +30,28 @@ namespace UnnecessaryGuardGuard.Analysis
             _build = build;
         }
 
-        /// <summary>The severity a finding with this default descriptor is reported at, in this tree (null: no tree).</summary>
-        public DiagnosticSeverity SeverityOf(DiagnosticDescriptor descriptor, SyntaxTree? tree)
+        /// <summary>True when the diagnostic is marked as resting on an unchecked assumption (Owner's Bar: Info by default).</summary>
+        public static bool IsUnprovenMaybe(Diagnostic diagnostic) =>
+            diagnostic.Properties.TryGetValue(DiagnosticProperties.UnprovenMaybe, out string? value)
+            && string.Equals(value, "true", StringComparison.Ordinal);
+
+        /// <summary>The locked severity of a finding with this default descriptor in this tree (used when <see cref="BuildProperties.NarrowingLocked"/> is true).</summary>
+        public DiagnosticSeverity LockedSeverityOf(DiagnosticDescriptor descriptor, SyntaxTree? tree)
         {
             string id = descriptor.Id;
-            if (DiagnosticIds.IsAlwaysError(id) || string.Equals(id, DiagnosticIds.StaleOverride, StringComparison.Ordinal))
+            if (DiagnosticIds.IsAlwaysError(id)
+                || string.Equals(id, DiagnosticIds.StaleOverride, StringComparison.Ordinal)
+                || string.Equals(id, DiagnosticIds.ToolInputsMissing, StringComparison.Ordinal)
+                || string.Equals(id, DiagnosticIds.LimitSettingRejected, StringComparison.Ordinal))
             {
                 return DiagnosticSeverity.Error;
             }
 
             DiagnosticSeverity? requested = Requested(descriptor, tree);
             DiagnosticSeverity severity = requested.GetValueOrDefault(descriptor.DefaultSeverity);
-            if (DiagnosticIds.IsLimits(id))
+            if (DiagnosticIds.IsLimits(id) && (severity < DiagnosticSeverity.Warning || (requested is null && _build.WarningsNotAsErrors.Contains(id))))
             {
-                // A limits finding is never below a warning; with no request, WarningsNotAsErrors naming it keeps it a warning.
-                if (severity < DiagnosticSeverity.Warning || (requested is null && _build.WarningsNotAsErrors.Contains(id)))
-                {
-                    severity = DiagnosticSeverity.Warning;
-                }
+                severity = DiagnosticSeverity.Warning;
             }
 
             if (severity == DiagnosticSeverity.Warning && RaisedByWarningsAsErrors(id))
@@ -54,7 +59,7 @@ namespace UnnecessaryGuardGuard.Analysis
                 severity = DiagnosticSeverity.Error;
             }
 
-            if (_build.NarrowingLocked && DiagnosticIds.IsNarrowing(id) && !DiagnosticIds.IsLoud(id) && severity < DiagnosticSeverity.Warning)
+            if (DiagnosticIds.IsNarrowing(id) && !DiagnosticIds.IsLoud(id) && severity < DiagnosticSeverity.Warning)
             {
                 severity = RaisedByWarningsAsErrors(id) ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning;
             }
@@ -62,15 +67,90 @@ namespace UnnecessaryGuardGuard.Analysis
             return severity;
         }
 
-        /// <summary>True when the diagnostic is marked as resting on an unchecked assumption (Owner's Bar: Info by default).</summary>
-        public static bool IsUnprovenMaybe(Diagnostic diagnostic) =>
-            diagnostic.Properties.TryGetValue(DiagnosticProperties.UnprovenMaybe, out string? value)
-            && string.Equals(value, "true", StringComparison.Ordinal);
-
-        /// <summary>The same finding, reported through the descriptor of the severity the project chose.</summary>
-        public Diagnostic Apply(Diagnostic diagnostic)
+        /// <summary>Reports the finding through a configurable descriptor by default (returning null when suppressed at <see cref="Location.None"/>), or through a locked descriptor when <see cref="BuildProperties.NarrowingLocked"/> is true.</summary>
+        public Diagnostic? Apply(Diagnostic diagnostic)
         {
-            if (UggDescriptors.Find(diagnostic.Id) is not { } descriptor || string.Equals(diagnostic.Id, DiagnosticIds.Summary, StringComparison.Ordinal))
+            if (!_build.NarrowingLocked)
+            {
+                return ApplyUnlocked(diagnostic);
+            }
+
+            return ApplyLocked(diagnostic);
+        }
+
+        /// <summary>Creates a locked override-listing diagnostic (at least Info, never hidden).</summary>
+        public Diagnostic CreateLockedListing(DiagnosticDescriptor listingDescriptor, Location location, string message)
+        {
+            DiagnosticSeverity? requested = Requested(listingDescriptor, location.SourceTree);
+            DiagnosticSeverity severity = requested.GetValueOrDefault(DiagnosticSeverity.Info);
+            if (severity == DiagnosticSeverity.Warning && RaisedByWarningsAsErrors(listingDescriptor.Id))
+            {
+                severity = DiagnosticSeverity.Error;
+            }
+
+            return Diagnostic.Create(ListingDescriptors.ForLocked(listingDescriptor.Id, severity), location, message);
+        }
+
+        private Diagnostic? ApplyUnlocked(Diagnostic diagnostic)
+        {
+            if (UggDescriptors.Find(diagnostic.Id) is not { } descriptor)
+            {
+                return diagnostic;
+            }
+
+            if (diagnostic.Location == Location.None && !HasPerIdOption(diagnostic.Id, tree: null))
+            {
+                string? raw = RawGlobal("dotnet_analyzer_diagnostic.category-" + descriptor.Category + ".severity") ?? RawGlobal(BulkKey);
+                switch (raw?.Trim().ToUpperInvariant())
+                {
+                    case "NONE":
+                        return null;
+                    case "ERROR":
+                        return Recreate(diagnostic, UggDescriptors.For(diagnostic.Id, DiagnosticSeverity.Error));
+                    case "WARNING":
+                        return Recreate(diagnostic, UggDescriptors.For(diagnostic.Id, DiagnosticSeverity.Warning));
+                    case "SUGGESTION":
+                    case "SILENT":
+                        return Recreate(diagnostic, UggDescriptors.For(diagnostic.Id, DiagnosticSeverity.Info));
+                    default:
+                        break;
+                }
+            }
+
+            if (!IsUnprovenMaybe(diagnostic) || string.Equals(diagnostic.Id, DiagnosticIds.Summary, StringComparison.Ordinal))
+            {
+                return diagnostic;
+            }
+
+            SyntaxTree? tree = diagnostic.Location.SourceTree;
+            string uncertaintyKey = "dotnet_analyzer_diagnostic.category-" + UggDescriptors.UncertaintyCategory + ".severity";
+            if (!HasPerIdOption(diagnostic.Id, tree) && Configured(tree, uncertaintyKey) is { } raised && raised > DiagnosticSeverity.Info)
+            {
+                return Recreate(diagnostic, UggDescriptors.For(diagnostic.Id, raised));
+            }
+
+            return diagnostic;
+        }
+
+        private static Diagnostic Recreate(Diagnostic diagnostic, DiagnosticDescriptor descriptor) =>
+            Diagnostic.Create(
+                descriptor,
+                diagnostic.Location,
+                diagnostic.AdditionalLocations,
+                diagnostic.Properties,
+                diagnostic.GetMessage(CultureInfo.InvariantCulture));
+
+        private string? RawGlobal(string key) =>
+            _options.GlobalOptions.TryGetValue(key, out string? value) && !string.IsNullOrWhiteSpace(value) ? value : null;
+
+        private Diagnostic ApplyLocked(Diagnostic diagnostic)
+        {
+            if (string.Equals(diagnostic.Id, DiagnosticIds.Summary, StringComparison.Ordinal))
+            {
+                return Recreate(diagnostic, UggDescriptors.ForLocked(DiagnosticIds.Summary, DiagnosticSeverity.Info));
+            }
+
+            if (UggDescriptors.Find(diagnostic.Id) is not { } descriptor)
             {
                 return diagnostic;
             }
@@ -90,32 +170,36 @@ namespace UnnecessaryGuardGuard.Analysis
                     maybeSeverity = DiagnosticSeverity.Error;
                 }
 
-                return maybeSeverity == diagnostic.Severity
-                    ? diagnostic
-                    : Diagnostic.Create(
-                        UggDescriptors.For(diagnostic.Id, maybeSeverity),
-                        diagnostic.Location,
-                        diagnostic.AdditionalLocations,
-                        diagnostic.Properties,
-                        diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+                return Diagnostic.Create(
+                    UggDescriptors.ForLocked(diagnostic.Id, maybeSeverity),
+                    diagnostic.Location,
+                    diagnostic.AdditionalLocations,
+                    diagnostic.Properties,
+                    diagnostic.GetMessage(CultureInfo.InvariantCulture));
             }
 
-            DiagnosticSeverity severity = SeverityOf(descriptor, diagnostic.Location.SourceTree);
-            if (severity == diagnostic.Severity)
-            {
-                return diagnostic;
-            }
-
+            DiagnosticSeverity severity = LockedSeverityOf(descriptor, diagnostic.Location.SourceTree);
             return Diagnostic.Create(
-                UggDescriptors.For(diagnostic.Id, severity),
+                UggDescriptors.ForLocked(diagnostic.Id, severity),
                 diagnostic.Location,
                 diagnostic.AdditionalLocations,
                 diagnostic.Properties,
-                diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+                diagnostic.GetMessage(CultureInfo.InvariantCulture));
         }
 
-        // The project's request for this ID, in the compiler's order: a NoWarn or ruleset suppression, the ID in the file's
-        // editorconfig, the ID in a global config, the ID in a ruleset or command-line option, the category, and the bulk key.
+        private bool HasPerIdOption(string id, SyntaxTree? tree)
+        {
+            if (_compilation.Options.SpecificDiagnosticOptions.ContainsKey(id))
+            {
+                return true;
+            }
+
+            SyntaxTreeOptionsProvider? trees = _compilation.Options.SyntaxTreeOptionsProvider;
+            return trees is not null
+                && ((tree is not null && trees.TryGetDiagnosticValue(tree, id, CancellationToken.None, out _))
+                    || trees.TryGetGlobalDiagnosticValue(id, CancellationToken.None, out _));
+        }
+
         private DiagnosticSeverity? Requested(DiagnosticDescriptor descriptor, SyntaxTree? tree)
         {
             string id = descriptor.Id;
@@ -144,9 +228,6 @@ namespace UnnecessaryGuardGuard.Analysis
             return Configured(tree, "dotnet_analyzer_diagnostic.category-" + descriptor.Category + ".severity") ?? Configured(tree, BulkKey);
         }
 
-        // MSBuild translates WarningsNotAsErrors into /warnaserror-:ID (SpecificDiagnosticOptions[ID] = Warn) and
-        // WarningsAsErrors into /warnaserror+:ID (SpecificDiagnosticOptions[ID] = Error). Those options act only on warnings,
-        // so they must not lower an error to a warning or override a category severity that chose a suggestion.
         private bool FromWarningsAsErrorsOption(string id, ReportDiagnostic option) =>
             (option == ReportDiagnostic.Warn && _build.WarningsNotAsErrors.Contains(id))
             || (option == ReportDiagnostic.Error && _build.WarningsAsErrors.Contains(id));

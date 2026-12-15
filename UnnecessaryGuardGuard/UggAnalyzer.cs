@@ -16,7 +16,7 @@ using UnnecessaryGuardGuard.Typing;
 
 namespace UnnecessaryGuardGuard
 {
-    /// <summary>The main analyzer. Every finding is an error that only an override comment can clear.</summary>
+    /// <summary>The main analyzer.</summary>
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class UggAnalyzer : DiagnosticAnalyzer
     {
@@ -90,27 +90,28 @@ namespace UnnecessaryGuardGuard
             RouteMode proofMode,
             Analysis.AnalysisLimits? testLimits)
         {
-            var build = BuildProperties.Read(context.Options.AnalyzerConfigOptionsProvider);
+            var provider = context.Options.AnalyzerConfigOptionsProvider;
+            var build = BuildProperties.Read(provider);
+            var policy = new SeverityPolicy(context.Compilation, provider, build);
             if (!build.TargetsImported)
             {
-                context.RegisterCompilationEndAction(end => end.ReportDiagnostic(Diagnostic.Create(
+                context.RegisterCompilationEndAction(end => ReportIfAny(end, policy.Apply(Diagnostic.Create(
                     UggDescriptors.ToolInputsMissing,
                     Location.None,
-                    "The UnnecessaryGuardGuard build assets were not imported (for example ExcludeAssets=\"build\"), so the analyzer can't run.")));
+                    "The UnnecessaryGuardGuard build assets were not imported (for example ExcludeAssets=\"build\"), so the analyzer can't run."))));
                 return;
             }
 
             if (build.IsTestProject && !build.IsPackable)
             {
                 // A test project (spec 2.6). UGG9004 and UGG9005 come from the targets file.
-                context.RegisterCompilationEndAction(end => end.ReportDiagnostic(Diagnostic.Create(
+                context.RegisterCompilationEndAction(end => ReportIfAny(end, policy.Apply(Diagnostic.Create(
                     UggDescriptors.Summary,
                     Location.None,
-                    "UnnecessaryGuardGuard: skipped as a test project.")));
+                    "UnnecessaryGuardGuard: skipped as a test project."))));
                 return;
             }
 
-            var provider = context.Options.AnalyzerConfigOptionsProvider;
             var overrides = new OverrideIndex(context.Compilation.SyntaxTrees.Where(tree => BuildProperties.IsCompileItem(provider, tree)));
             var state = new UggCompilationState(context.Compilation, context.Options, build, overrides, crossMethodSteps, refinementDepth, siteObserver, proofMode, testLimits);
             var areas = CreateAreas();
@@ -132,11 +133,19 @@ namespace UnnecessaryGuardGuard
 
                 foreach (var problem in state.LimitProblems())
                 {
-                    end.ReportDiagnostic(Diagnostic.Create(UggDescriptors.LimitSettingRejected, Location.None, problem.Message));
+                    ReportIfAny(end, state.Policy.Apply(Diagnostic.Create(UggDescriptors.LimitSettingRejected, Location.None, problem.Message)));
                 }
 
                 Finish.Run(end, state);
             });
+        }
+
+        private static void ReportIfAny(CompilationAnalysisContext context, Diagnostic? diagnostic)
+        {
+            if (diagnostic is not null)
+            {
+                context.ReportDiagnostic(diagnostic);
+            }
         }
     }
 }

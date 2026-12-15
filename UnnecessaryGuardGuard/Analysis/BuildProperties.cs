@@ -19,7 +19,7 @@ namespace UnnecessaryGuardGuard.Analysis
         public const string IsPackableKey = "build_property.IsPackable";
         public const string IsTestProjectKey = "build_property.IsTestProject";
 
-        /// <summary>When true, the silent narrowings are at least warnings, whatever the project asks (spec 5). The targets file never sets it.</summary>
+        /// <summary>When true, applies locked severity floors and blocks suppression.</summary>
         public const string NarrowingLockedKey = "build_property.UnnecessaryGuardGuardNarrowingLocked";
 
         /// <summary>Semicolon-separated assembly names of this build's project references.</summary>
@@ -31,7 +31,7 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>Per-file metadata the targets file puts on every Compile item.</summary>
         public const string CompileItemKey = "build_metadata.Compile.UnnecessaryGuardGuardSource";
 
-        /// <summary>The project's warnings-as-errors settings, which UGG applies itself to its NotConfigurable findings (spec 5a).</summary>
+        /// <summary>The project's warnings-as-errors build properties.</summary>
         public const string TreatWarningsAsErrorsKey = "build_property.TreatWarningsAsErrors";
 
         public const string WarningsAsErrorsKey = "build_property.WarningsAsErrors";
