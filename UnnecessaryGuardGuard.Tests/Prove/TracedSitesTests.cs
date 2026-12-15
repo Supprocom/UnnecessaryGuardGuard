@@ -24,7 +24,7 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         [Fact]
         public void ABranchWithATraceIsListedWithItsFileLineAndTrace()
         {
-            var sites = Find("public static int Seen;\npublic int M(object? o)\n{\n    if (o == null) { Seen++; return 0; }\n    return 1;\n}");
+            var sites = Find("public static int Seen;\npublic static void PrintSeen() => System.Console.WriteLine(Seen);\npublic int M(object? o)\n{\n    if (o == null) { Seen++; return 0; }\n    return 1;\n}");
 
             var site = Assert.Single(sites);
             Assert.Equal("counts", site.Trace);
@@ -47,7 +47,7 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         [Fact]
         public void TwoBranchesWithTheSameConditionGetDistinctIdentities()
         {
-            var sites = Find("public static int Seen;\npublic int M(object? o, object? p)\n{\n    if (o == null) { Seen++; return 0; }\n    if (o == null) { Seen++; return 2; }\n    return 1;\n}");
+            var sites = Find("public static int Seen;\npublic static void PrintSeen() => System.Console.WriteLine(Seen);\npublic int M(object? o, object? p)\n{\n    if (o == null) { Seen++; return 0; }\n    if (o == null) { Seen++; return 2; }\n    return 1;\n}");
 
             Assert.Equal(sites.Length, sites.Select(s => s.Identity).Distinct(System.StringComparer.Ordinal).Count());
         }
@@ -65,7 +65,7 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         [Fact]
         public void ADropWithATraceIsListedAndRewritesToKeepTheValueWhenItsSwitchIsOff()
         {
-            var members = "public static int Seen;\npublic int M(List<Row> rows)\n{\n    var total = 0;\n    foreach (var row in rows)\n    {\n        if (row.IsPadding) { Seen++; continue; }\n        total++;\n    }\n    return total;\n}";
+            var members = "public static int Seen;\npublic static void PrintSeen() => System.Console.WriteLine(Seen);\npublic int M(List<Row> rows)\n{\n    var total = 0;\n    foreach (var row in rows)\n    {\n        if (row.IsPadding) { Seen++; continue; }\n        total++;\n    }\n    return total;\n}";
             var sites = Find(members);
 
             var site = Assert.Single(sites);

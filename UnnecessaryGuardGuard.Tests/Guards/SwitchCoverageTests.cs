@@ -228,7 +228,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Fact]
         public Task SwitchExpressionWithANullFallbackIsAGuardAsync() => VerifyWithTypesAsync("""
-            public string? M(int i) => i switch { 1 => "a", _ => null };
+            public string? M(int i) => i switch { 1 => "a", {|UGG3102:_ => null|} };
             """);
 
         [Fact]

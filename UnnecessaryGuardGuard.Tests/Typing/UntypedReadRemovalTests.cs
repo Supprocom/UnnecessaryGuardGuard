@@ -156,5 +156,26 @@ namespace UnnecessaryGuardGuard.Tests.Typing
                 }
                 """).ConfigureAwait(true);
         }
+
+        [Fact]
+        public async Task ACheckedReadWhoseFailingSideReturnsFalseOrNullIsTracelessAndReported()
+        {
+            await CheckAsync("""
+                class Rejecting
+                {
+                    static bool RejectFalseIsTraceless(object o)
+                    {
+                        {|UGG3102:if ({|UGG4002:o is not int _|})|} { return false; }
+                        return true;
+                    }
+
+                    static int? RejectNullIsTraceless(object o)
+                    {
+                        {|UGG3102:if ({|UGG4002:o is not int i|})|} { return null; }
+                        return i;
+                    }
+                }
+                """).ConfigureAwait(true);
+        }
     }
 }

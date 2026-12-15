@@ -247,7 +247,7 @@ namespace UnnecessaryGuardGuard.Analysis
                     () => GuardFinder.FindAll(block, model, owner, Build.IsPackable, Facts),
                     System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)).Value;
 
-        /// <summary>The traced narrowings of this compilation by trace (throws, returns-failure, logs, counts, reason), for the summary (spec 13).</summary>
+        /// <summary>The traced narrowings of this compilation by trace (throws, logs, counts, reason, result-reason), for the summary (spec 13).</summary>
         public ConcurrentDictionary<string, int> TracedCounts { get; } = new(System.StringComparer.Ordinal);
 
         /// <summary>The number of assertions (spec 2.2) found, for the summary (spec 13).</summary>

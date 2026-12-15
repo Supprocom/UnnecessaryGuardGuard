@@ -32,6 +32,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             private string _skipReason = string.Empty;
             public int Skipped => _skipped;
             public string SkipReason => _skipReason;
+            public void ReportSkips() { Console.WriteLine(_skipped); Console.WriteLine(_skipReason); }
 
             private static string RegionOf(in Entry entry) => entry.Name;
 
@@ -151,6 +152,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         private const string Fields =
             "private int _sum;\nprivate int _n;\nprivate bool _ready;\nprivate bool _stop;\nprivate string? _first;\nprivate int _cache;\nprivate int _counted;\n"
             + "public int Counted => _counted;\n"
+            + "public void PrintCounted() { Console.WriteLine(_counted); }\n"
             + "private readonly System.Collections.Generic.List<(int, int)> _pairs = new System.Collections.Generic.List<(int, int)>();\n"
             + "private object? _obj;\n"
             + "private static (int, int) Pair() => (1, 2);\n"

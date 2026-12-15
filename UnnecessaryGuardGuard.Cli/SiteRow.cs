@@ -20,7 +20,7 @@ namespace UnnecessaryGuardGuard.Cli
     /// <param name="Status">What became of the site: reported (and how), overridden, not reported (and why), or counted.</param>
     /// <param name="Code">The code that substitutes or drops the value.</param>
     /// <param name="Failing">known, unknown or n/a: whether the failing side of the site's condition is known.</param>
-    /// <param name="Trace">throws, returns-failure, logs, counts, reason or none: what the diverting branch does about the failure.</param>
+    /// <param name="Trace">throws, logs, counts, reason, result-reason or none: what the diverting branch does about the failure.</param>
     /// <param name="Value">constant, default, empty, computed or none: the value put in place of the tested one.</param>
     /// <param name="Rule">The trace or traceless rule that matched (<c>trace:logs</c>, <c>traceless:constant</c>, <c>own-meaning:not-an-input</c>, <c>assertion</c>, ...).</param>
     internal sealed record SiteRow(string Path, int Line, int Column, string Id, string Kind, string Form, string Member, string Hash, int Ordinal, string Status, string Code, string Failing, string Trace, string Value, string Rule = "")

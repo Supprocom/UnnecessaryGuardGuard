@@ -211,7 +211,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             """
             public bool M(string? s)
             {
-                if (s == null) return false;
+                {|UGG3102:if (s == null)|} return false;
                 return true;
             }
             """,

@@ -113,8 +113,8 @@ namespace UnnecessaryGuardGuard.Typing
 
         /// <summary>
         /// Spec 6, 5.1: a pattern or <c>Try*</c> read in the condition of an if or a conditional whose failing side leaves a trace
-        /// (the trace rule of spec 2.2: throws, returns the declared failure, logs, counts, records a reason) gives the value its
-        /// type on the spot and says what happens when it does not fit. A failing side that is unknown, or traceless, reports.
+        /// (the trace rule of spec 2.2: throws, logs, or counts or stores a reason that the code then logs, prints or throws on)
+        /// gives the value its type on the spot and says what happens when it does not fit. A failing side that is unknown, or traceless, reports.
         /// </summary>
         private bool IsCheckedReadWithTracedFailure(IOperation read, Compilation compilation, ISymbol containing)
         {

@@ -10,13 +10,8 @@ using Microsoft.CodeAnalysis.Operations;
 namespace UnnecessaryGuardGuard.Guards
 {
     /// <summary>
-    /// The result-reason trace (spec 2.2): the value a replace site puts in place carries the reason it was put there, and
-    /// somebody can read that reason. Two shapes. A value that holds a reason: a tuple, an object, a <c>with</c> or a factory
-    /// call with an element, argument or member named for a reason (reason, error, message, failure, why, detail, details,
-    /// problem) or holding reason text, where the tuple element, property or field that receives it is read elsewhere or visible
-    /// outside the assembly. A recording call (Add, Record, Fail, Report, Mark, Note) given reason text on a field, a parameter
-    /// or a member of one, whose receiver is read elsewhere or visible outside the assembly. A value that is only a distinct
-    /// constant (a bool, null, an enum member) is no trace, and a reason that cannot be followed to a reader is none.
+    /// The result-reason trace (spec 2.2, with the 15 Dec loud-sink condition): the value a replace site puts in place carries the
+    /// reason it was put there, and the code then logs, prints or throws on that reason.
     /// </summary>
     internal static class ResultReason
     {
@@ -27,9 +22,36 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static readonly HashSet<string> RecordingNames = new(StringComparer.Ordinal) { "Add", "Record", "Fail", "Report", "Mark", "Note" };
 
-        /// <summary>True when one of the replacement <paramref name="values"/> leaves a readable reason.</summary>
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<IParameterSymbol, ImmutableArray<ISymbol>>> StoredCache = new();
+
+        /// <summary>True when one of the replacement <paramref name="values"/> leaves a reason that reaches a loud sink.</summary>
         public static bool Holds(Compilation compilation, IEnumerable<IOperation> values) =>
-            values.Any(value => IsRecording(compilation, value) || CarriesReason(compilation, value));
+            Evaluate(compilation, values) == LoudSinkOutcome.ProvenLoud;
+
+        /// <summary>Evaluates whether one of the replacement <paramref name="values"/> carries a reason to a loud sink.</summary>
+        public static LoudSinkOutcome Evaluate(Compilation compilation, IEnumerable<IOperation> values)
+        {
+            var best = LoudSinkOutcome.ProvenSilent;
+            foreach (var value in values)
+            {
+                best = SymbolReads.Max(best, SymbolReads.Max(EvaluateRecording(compilation, value), EvaluateCarriedReason(compilation, value)));
+                if (best == LoudSinkOutcome.ProvenLoud)
+                {
+                    return LoudSinkOutcome.ProvenLoud;
+                }
+            }
+
+            return best;
+        }
+
+        /// <summary>The fields and properties a parameter ends up stored in.</summary>
+        internal static ImmutableArray<ISymbol> StoredMembersOfParameter(Compilation compilation, IParameterSymbol parameter)
+        {
+            var map = StoredCache.GetValue(compilation, _ => new System.Collections.Concurrent.ConcurrentDictionary<IParameterSymbol, ImmutableArray<ISymbol>>(SymbolEqualityComparer.Default));
+            return map.GetOrAdd(
+                parameter.OriginalDefinition,
+                key => StoredMembers(compilation, key, new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default) { key }).Distinct(SymbolEqualityComparer.Default).ToImmutableArray());
+        }
 
         private static bool HasReasonName(string? name) =>
             name is not null && SiteColumnRules.WordsOf(name).Any(word => ReasonWords.Contains(word));
@@ -81,8 +103,8 @@ namespace UnnecessaryGuardGuard.Guards
         private static SyntaxNode WritingStatement(IOperation node) =>
             node.Syntax.FirstAncestorOrSelf<StatementSyntax>() ?? node.Syntax;
 
-        // R1: a tuple, an object, a with or a factory call carrying a reason that is stored where it can be read.
-        private static bool CarriesReason(Compilation compilation, IOperation raw)
+        // R1: a tuple, an object, a with or a factory call carrying a reason that reaches a loud sink.
+        private static LoudSinkOutcome EvaluateCarriedReason(Compilation compilation, IOperation raw)
         {
             var statement = WritingStatement(raw);
             var value = ValidityTests.StripConversions(raw) ?? raw;
@@ -95,30 +117,56 @@ namespace UnnecessaryGuardGuard.Guards
             // Trace: none: the default keeps the site reported (the safe side).
             return value switch
             {
-                ITupleOperation tuple => TupleReasonRead(compilation, raw, tuple),
-                IObjectCreationOperation creation => ArgumentsStoreReason(compilation, creation.Arguments, statement) || InitializersStoreReason(compilation, creation.Initializer, statement),
-                IWithOperation with => InitializersStoreReason(compilation, with.Initializer, statement),
-                IInvocationOperation call => ArgumentsStoreReason(compilation, call.Arguments, statement),
-                _ => false,
+                ITupleOperation tuple => TupleReasonOutcome(compilation, raw, tuple),
+                IObjectCreationOperation creation => SymbolReads.Max(ArgumentsOutcome(compilation, creation.Arguments, statement), InitializersOutcome(compilation, creation.Initializer, statement)),
+                IWithOperation with => InitializersOutcome(compilation, with.Initializer, statement),
+                IInvocationOperation call => ArgumentsOutcome(compilation, call.Arguments, statement),
+                _ => LoudSinkOutcome.ProvenSilent,
             };
         }
 
-        private static bool InitializersStoreReason(Compilation compilation, IObjectOrCollectionInitializerOperation? initializer, SyntaxNode statement) =>
-            initializer is not null
-            && initializer.Initializers.OfType<ISimpleAssignmentOperation>().Any(assignment =>
-                assignment.Target is IMemberReferenceOperation { Member: IFieldSymbol or IPropertySymbol } target
-                && (HasReasonName(target.Member.Name) || IsText(assignment.Value))
-                && SymbolReads.IsObserved(compilation, target.Member, statement));
+        private static LoudSinkOutcome InitializersOutcome(Compilation compilation, IObjectOrCollectionInitializerOperation? initializer, SyntaxNode statement)
+        {
+            if (initializer is null)
+            {
+                return LoudSinkOutcome.ProvenSilent;
+            }
 
-        private static bool ArgumentsStoreReason(Compilation compilation, ImmutableArray<IArgumentOperation> arguments, SyntaxNode statement) =>
-            arguments.Any(argument =>
-                argument.ArgumentKind == ArgumentKind.Explicit
-                && argument.Parameter is { } parameter
-                && (HasReasonName(parameter.Name) || HasReasonName((argument.Syntax as ArgumentSyntax)?.NameColon?.Name.Identifier.ValueText) || IsText(argument.Value))
-                && StoredMembers(compilation, parameter.OriginalDefinition, new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default) { parameter.OriginalDefinition }).Any(member => SymbolReads.IsObserved(compilation, member, statement)));
+            var best = LoudSinkOutcome.ProvenSilent;
+            foreach (var assignment in initializer.Initializers.OfType<ISimpleAssignmentOperation>())
+            {
+                if (assignment.Target is IMemberReferenceOperation { Member: IFieldSymbol or IPropertySymbol } target
+                    && (HasReasonName(target.Member.Name) || IsText(assignment.Value)))
+                {
+                    best = SymbolReads.Max(best, SymbolReads.EvaluateLoudSink(compilation, target.Member, statement));
+                }
+            }
 
-        // The fields and properties a parameter ends up in: assigned, initialized, or passed on to a parameter that is. The
-        // visited parameters stop a cycle of calls; they are no limit on how far a reason is followed.
+            return best;
+        }
+
+        private static LoudSinkOutcome ArgumentsOutcome(Compilation compilation, ImmutableArray<IArgumentOperation> arguments, SyntaxNode statement)
+        {
+            var best = LoudSinkOutcome.ProvenSilent;
+            foreach (var argument in arguments)
+            {
+                if (argument.ArgumentKind != ArgumentKind.Explicit
+                    || argument.Parameter is not { } parameter
+                    || !(HasReasonName(parameter.Name) || HasReasonName((argument.Syntax as ArgumentSyntax)?.NameColon?.Name.Identifier.ValueText) || IsText(argument.Value)))
+                {
+                    continue;
+                }
+
+                foreach (var member in StoredMembersOfParameter(compilation, parameter))
+                {
+                    best = SymbolReads.Max(best, SymbolReads.EvaluateLoudSink(compilation, member, statement));
+                }
+            }
+
+            return best;
+        }
+
+        // The fields and properties a parameter ends up in: assigned, initialized, or passed on to a parameter that is.
         private static IEnumerable<ISymbol> StoredMembers(Compilation compilation, IParameterSymbol parameter, HashSet<IParameterSymbol> visited)
         {
             var positional = parameter.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.Constructor, ContainingType.IsRecord: true } constructor
@@ -151,7 +199,6 @@ namespace UnnecessaryGuardGuard.Guards
                 current = conversion;
             }
 
-
             // UGG override: UGG3103
             // Guard: answers "not stored" for a use of the parameter that is not an assignment, an initializer or a pass-on argument.
             // From: the uses of a parameter in its method.
@@ -168,21 +215,57 @@ namespace UnnecessaryGuardGuard.Guards
             };
         }
 
-        // R1 for a tuple returned from a method: an element that holds a reason, read by a caller that deconstructs it or reads a member.
-        private static bool TupleReasonRead(Compilation compilation, IOperation raw, ITupleOperation tuple)
+        // R1 for a tuple returned from a method: an element that holds a reason, followed through every caller to a loud sink.
+        private static LoudSinkOutcome TupleReasonOutcome(Compilation compilation, IOperation raw, ITupleOperation tuple)
         {
             var model = compilation.GetSemanticModel(raw.Syntax.SyntaxTree);
             if (!FlowsOut(raw.Syntax) || model.GetEnclosingSymbol(raw.Syntax.SpanStart) is not IMethodSymbol method)
             {
-                return false;
+                return LoudSinkOutcome.ProvenSilent;
             }
 
-            var callers = SymbolReads.ReferencesTo(compilation, method).Select(CallOf).OfType<InvocationExpressionSyntax>().ToList();
-            return tuple.Elements.Select((element, index) => (element, index)).Any(pair =>
+            var callers = SymbolReads.CallSitesOf(compilation, method);
+            if (callers.Count == 0)
             {
-                var own = TupleNames(raw, tuple, pair.index).Any(HasReasonName) || IsText(pair.element);
-                return callers.Any(call => ElementReadsOf(compilation, call, pair.index).Any(read => read.Observed && (own || HasReasonName(read.Name))));
-            });
+                return LoudSinkOutcome.ProvenSilent;
+            }
+
+            var bestElement = LoudSinkOutcome.ProvenSilent;
+            for (var index = 0; index < tuple.Elements.Length; index++)
+            {
+                var own = TupleNames(raw, tuple, index).Any(HasReasonName) || IsText(tuple.Elements[index]);
+                bestElement = SymbolReads.Max(bestElement, ElementOutcomeAcrossCallers(compilation, callers, index, own));
+            }
+
+            return bestElement;
+        }
+
+        private static LoudSinkOutcome ElementOutcomeAcrossCallers(
+            Compilation compilation,
+            List<InvocationExpressionSyntax> callers,
+            int index,
+            bool ownReason)
+        {
+            var acrossCallers = LoudSinkOutcome.ProvenLoud;
+            foreach (var call in callers)
+            {
+                var inCaller = LoudSinkOutcome.ProvenSilent;
+                foreach (var read in ElementReadsOf(compilation, call, index))
+                {
+                    if (ownReason || HasReasonName(read.Name))
+                    {
+                        inCaller = SymbolReads.Max(inCaller, read.Outcome);
+                    }
+                }
+
+                acrossCallers = SymbolReads.Min(acrossCallers, inCaller);
+                if (acrossCallers == LoudSinkOutcome.ProvenSilent)
+                {
+                    return LoudSinkOutcome.ProvenSilent;
+                }
+            }
+
+            return acrossCallers;
         }
 
         private static IEnumerable<string> TupleNames(IOperation raw, ITupleOperation tuple, int index)
@@ -205,13 +288,6 @@ namespace UnnecessaryGuardGuard.Guards
             return current is ReturnStatementSyntax or ArrowExpressionClauseSyntax;
         }
 
-        // The call a reference to a method is the callee of, climbing past an await and ConfigureAwait.
-        private static SyntaxNode? CallOf(IdentifierNameSyntax name)
-        {
-            SyntaxNode callee = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
-            return callee.Parent is InvocationExpressionSyntax call && call.Expression == callee ? call : null;
-        }
-
         private static SyntaxNode Consumed(SyntaxNode call)
         {
             var current = call;
@@ -232,7 +308,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
-        private readonly record struct ElementRead(string Name, bool Observed);
+        private readonly record struct ElementRead(string Name, LoudSinkOutcome Outcome);
 
         // How a caller reads element index of the call's tuple: by deconstruction, by member access, or through a local it keeps.
         private static IEnumerable<ElementRead> ElementReadsOf(Compilation compilation, SyntaxNode call, int index)
@@ -251,13 +327,15 @@ namespace UnnecessaryGuardGuard.Guards
                 case AssignmentExpressionSyntax assignment when assignment.Right == consumed && model.GetOperation(assignment) is IDeconstructionAssignmentOperation deconstruction:
                     return DeconstructedRead(compilation, deconstruction, index);
                 case MemberAccessExpressionSyntax access when access.Expression == consumed:
-                    return IsTupleElement(model, access.Name, index) ? new[] { new ElementRead(access.Name.Identifier.ValueText, true) } : Array.Empty<ElementRead>();
+                    return IsTupleElement(model, access.Name, index)
+                        ? new[] { new ElementRead(access.Name.Identifier.ValueText, SymbolReads.EvaluateExpressionLoudSink(compilation, access)) }
+                        : Array.Empty<ElementRead>();
                 case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator } when model.GetDeclaredSymbol(declarator) is ILocalSymbol local:
                     return SymbolReads.ReferencesTo(compilation, local)
                         .Select(reference => reference.Parent as MemberAccessExpressionSyntax)
                         .OfType<MemberAccessExpressionSyntax>()
                         .Where(access => access.Expression is IdentifierNameSyntax && IsTupleElement(compilation.GetSemanticModel(access.SyntaxTree), access.Name, index))
-                        .Select(access => new ElementRead(access.Name.Identifier.ValueText, true));
+                        .Select(access => new ElementRead(access.Name.Identifier.ValueText, SymbolReads.EvaluateExpressionLoudSink(compilation, access)));
                 default:
                     return Array.Empty<ElementRead>();
             }
@@ -269,7 +347,7 @@ namespace UnnecessaryGuardGuard.Guards
             && index < owner.TupleElements.Length
             && (SymbolEqualityComparer.Default.Equals(owner.TupleElements[index], field) || SymbolEqualityComparer.Default.Equals(owner.TupleElements[index], field.CorrespondingTupleField));
 
-        // The target of element index in (a, b) = call or var (a, b) = call, read afterwards unless it is a discard.
+        // The target of element index in (a, b) = call or var (a, b) = call, followed afterwards unless it is a discard.
         private static ElementRead[] DeconstructedRead(Compilation compilation, IDeconstructionAssignmentOperation deconstruction, int index)
         {
             var targets = TargetsOf(deconstruction.Target);
@@ -287,9 +365,10 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var statement = WritingStatement(deconstruction);
-            return SymbolReads.IsObserved(compilation, symbol, statement)
-                ? new[] { new ElementRead(symbol.Name, true) }
-                : Array.Empty<ElementRead>();
+            var outcome = SymbolReads.EvaluateLoudSink(compilation, symbol, statement);
+            return outcome == LoudSinkOutcome.ProvenSilent
+                ? Array.Empty<ElementRead>()
+                : new[] { new ElementRead(symbol.Name, outcome) };
         }
 
         // The targets of a deconstruction, in tuple order: var (a, b) is a declaration of a tuple, (a, b) is a tuple.
@@ -308,21 +387,40 @@ namespace UnnecessaryGuardGuard.Guards
                 : null;
         }
 
-        // R2: a recording call, or a call holding one as an argument, given reason text, on a receiver that is not a local.
-        private static bool IsRecording(Compilation compilation, IOperation raw)
+        // R2: a recording call, or a call holding one as an argument, given reason text, on a receiver that reaches a loud sink.
+        private static LoudSinkOutcome EvaluateRecording(Compilation compilation, IOperation raw)
         {
             var value = ValidityTests.StripConversions(raw) ?? raw;
             var calls = value is IInvocationOperation call
                 ? new[] { call }.Concat(call.Arguments.Select(argument => ValidityTests.StripConversions(argument.Value)).OfType<IInvocationOperation>())
                 : Enumerable.Empty<IInvocationOperation>();
-            return calls.Any(candidate => IsRecordingCall(compilation, candidate));
+            var best = LoudSinkOutcome.ProvenSilent;
+            foreach (var candidate in calls)
+            {
+                best = SymbolReads.Max(best, EvaluateRecordingCall(compilation, candidate));
+            }
+
+            return best;
         }
 
-        private static bool IsRecordingCall(Compilation compilation, IInvocationOperation call) =>
-            RecordingNames.Contains(call.TargetMethod.Name)
-            && call.Arguments.Any(argument => IsText(argument.Value))
-            && ReceiverSymbols(call.Instance) is { Count: > 0 } receivers
-            && receivers.Any(receiver => IsReceiverObserved(compilation, receiver, WritingStatement(call)));
+        private static LoudSinkOutcome EvaluateRecordingCall(Compilation compilation, IInvocationOperation call)
+        {
+            if (!RecordingNames.Contains(call.TargetMethod.Name)
+                || !call.Arguments.Any(argument => IsText(argument.Value))
+                || ReceiverSymbols(call.Instance) is not { Count: > 0 } receivers)
+            {
+                return LoudSinkOutcome.ProvenSilent;
+            }
+
+            var statement = WritingStatement(call);
+            var best = LoudSinkOutcome.ProvenSilent;
+            foreach (var receiver in receivers)
+            {
+                best = SymbolReads.Max(best, SymbolReads.EvaluateLoudSink(compilation, receiver, statement));
+            }
+
+            return best;
+        }
 
         // The fields, properties and parameters the receiver is reached through; null when it starts at a local or is not a plain member path.
         private static List<ISymbol>? ReceiverSymbols(IOperation? receiver)
@@ -340,10 +438,5 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static List<ISymbol>? Prepend(ISymbol member, IOperation? owner) =>
             owner is null ? new List<ISymbol> { member } : ReceiverSymbols(owner) is { } rest ? rest.Prepend(member).ToList() : null;
-
-        private static bool IsReceiverObserved(Compilation compilation, ISymbol receiver, SyntaxNode statement) =>
-            receiver is IParameterSymbol parameter
-                ? parameter.RefKind != RefKind.None || (parameter.ContainingSymbol is IMethodSymbol method && SymbolReads.IsExposed(method))
-                : SymbolReads.IsObserved(compilation, receiver, statement);
     }
 }

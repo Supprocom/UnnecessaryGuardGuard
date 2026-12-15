@@ -374,17 +374,27 @@ namespace UnnecessaryGuardGuard.Guards
                 }
             }
 
-            var applied = ApplyOwnMeaningSkipRules(TraceRule.Apply(columns, kind, shape, testsInput), kind, operation, firesWhenConditionFalse);
-            var unprovenMaybe = applied.Reported && IsUnprovenGuardMaybe(kind, shape, operation, firesWhenConditionFalse, capReached);
+            var applied = ApplyOwnMeaningGuardRules(TraceRule.Apply(columns, kind, shape, testsInput), kind, operation, firesWhenConditionFalse);
+            var unprovenMaybe = applied.Reported && (columns.UnprovenMaybe || IsUnprovenGuardMaybe(kind, shape, operation, firesWhenConditionFalse, capReached));
             var site = new GuardSite(
                 node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false,
                 applied with { CapReached = capReached && applied.Reported, UnprovenMaybe = unprovenMaybe }, helper);
             (narrowingOnly ? _narrowingOnly : _guards).Add(site);
         }
 
-        private SiteColumns ApplyOwnMeaningSkipRules(SiteColumns applied, GuardKind kind, IOperation operation, bool firesWhenConditionFalse)
+        private SiteColumns ApplyOwnMeaningGuardRules(SiteColumns applied, GuardKind kind, IOperation operation, bool firesWhenConditionFalse)
         {
-            if (kind != GuardKind.Skip || !applied.Reported)
+            if (!applied.Reported)
+            {
+                return applied;
+            }
+
+            if (kind == GuardKind.Reject && IsRejectAnswerItself(operation, firesWhenConditionFalse))
+            {
+                return applied with { Rule = TraceRule.OwnMeaningPrefix + "answer-itself", Reported = false };
+            }
+
+            if (kind != GuardKind.Skip)
             {
                 return applied;
             }
@@ -402,6 +412,139 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return applied;
+        }
+
+        private bool IsRejectAnswerItself(IOperation operation, bool firesWhenConditionFalse)
+        {
+            if (firesWhenConditionFalse
+                || _containing is not IMethodSymbol { ReturnsVoid: false, IsAsync: false } method
+                || _effectiveReturnType?.SpecialType != SpecialType.System_Boolean
+                || method.Parameters.Any(p => p.RefKind is RefKind.Out or RefKind.Ref)
+                || operation is not IConditionalOperation { Syntax: IfStatementSyntax, WhenFalse: null } conditional
+                || !IsBareBoolReturn(conditional.WhenTrue, expected: false))
+            {
+                return false;
+            }
+
+            var bypassed = BypassedRegionOf(conditional);
+            if (bypassed.Count > 0 && bypassed.All(stmt => IsBareBoolReturn(stmt, expected: true)) && IsPureNumericOrFiniteComparison(conditional.Condition))
+            {
+                return true;
+            }
+
+            return !_loops.IsEmpty
+                && ReadsLoopElement(conditional.Condition, _loops)
+                && OutermostLoopOf(conditional) is { } topLoop
+                && !LoopWritesExternalState(topLoop)
+                && StatementsAfter(topLoop).FirstOrDefault() is { } afterLoop
+                && (IsBareBoolReturn(afterLoop, expected: true) || AlwaysThrows(afterLoop, depth: 0, out _));
+        }
+
+        private static bool IsBareBoolReturn(IOperation operation, bool expected) =>
+            operation switch
+            {
+                IBlockOperation { Operations.Length: 1 } block => IsBareBoolReturn(block.Operations[0], expected),
+                IReturnOperation { Kind: OperationKind.Return, ReturnedValue: { } val } =>
+                    ValidityTests.StripConversions(val) is { } stripped
+                    && (expected ? ConstantReads.IsTrue(stripped) : ConstantReads.IsFalse(stripped)),
+                _ => false,
+            };
+
+        private static bool IsPureNumericOrFiniteComparison(IOperation condition)
+        {
+            foreach (var node in condition.DescendantsAndSelf())
+            {
+                if (node is IIsTypeOperation or IIsPatternOperation)
+                {
+                    return false;
+                }
+
+                if (node is IBinaryOperation binary
+                    && (ValidityTests.IsNullConstant(ValidityTests.StripConversions(binary.LeftOperand))
+                        || ValidityTests.IsNullConstant(ValidityTests.StripConversions(binary.RightOperand))))
+                {
+                    return false;
+                }
+
+                if (node is IInvocationOperation call && call.TargetMethod.Name.StartsWith("Try", StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+
+            return condition.DescendantsAndSelf().Any(node =>
+                node is IBinaryOperation { OperatorKind: BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual }
+                || (node is IInvocationOperation inv && ValidityTests.IsNumeric(inv.Arguments.FirstOrDefault()?.Value.Type)));
+        }
+
+        private static ILoopOperation? OutermostLoopOf(IOperation start)
+        {
+            ILoopOperation? outermost = null;
+            for (var parent = start.Parent; parent is not null; parent = parent.Parent)
+            {
+                if (parent is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    break;
+                }
+
+                if (parent is ILoopOperation loop)
+                {
+                    outermost = loop;
+                }
+            }
+
+            return outermost;
+        }
+
+        private bool LoopWritesExternalState(ILoopOperation topLoop)
+        {
+            foreach (var node in topLoop.DescendantsAndSelf())
+            {
+                if (IsInsideNestedFunction(node, topLoop) || WriteTargetOf(node) is not { } target)
+                {
+                    continue;
+                }
+
+                if (!IsMethodLocalWriteTarget(target))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsMethodLocalWriteTarget(IOperation target)
+        {
+            var unwrapped = target is IDeclarationExpressionOperation declaration
+                ? ValidityTests.StripConversions(declaration.Expression) ?? declaration.Expression
+                : target;
+            return unwrapped switch
+            {
+                ILocalReferenceOperation => true,
+                IArrayElementReferenceOperation { ArrayReference: var arr } =>
+                    ValidityTests.StripConversions(arr) is ILocalReferenceOperation localArr
+                    && IsLocallyAllocatedScratch(localArr.Local),
+                IPropertyReferenceOperation { Property.IsIndexer: true, Instance: var inst } =>
+                    ValidityTests.StripConversions(inst) is ILocalReferenceOperation localInst
+                    && IsLocallyAllocatedScratch(localInst.Local),
+                _ => false,
+            };
+        }
+
+        private bool IsLocallyAllocatedScratch(ILocalSymbol local)
+        {
+            if (local.DeclaringSyntaxReferences.IsEmpty
+                || local.DeclaringSyntaxReferences[0].GetSyntax() is not VariableDeclaratorSyntax { Initializer.Value: { } init }
+                || init is not (ObjectCreationExpressionSyntax or ImplicitObjectCreationExpressionSyntax or ArrayCreationExpressionSyntax or CollectionExpressionSyntax))
+            {
+                return false;
+            }
+
+            return _body is null
+                || !_body.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>().Any(assign =>
+                    ValidityTests.StripConversions(assign.Target) is ILocalReferenceOperation targetLocal
+                    && SymbolEqualityComparer.Default.Equals(targetLocal.Local, local));
         }
 
         private bool IsUnprovenGuardMaybe(GuardKind kind, SiteShape shape, IOperation operation, bool firesWhenConditionFalse, bool capReached) =>
@@ -842,7 +985,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             var rawColumns = SiteColumnRules.Of(_model.Compilation, SiteColumns.FailingName(ValidityTests.FailingSide(condition)), GuardKind.Skip, SiteColumnRules.Branch(dropBranch), _returnType, value: null);
             var dropColumns = TraceRule.ApplyToDrop(rawColumns);
-            var unprovenDrop = dropColumns.Reported && IsDropUnproven(conditional, dropExit, dropBranch, loops);
+            var unprovenDrop = dropColumns.Reported && (rawColumns.UnprovenMaybe || IsDropUnproven(conditional, dropExit, dropBranch, loops));
             _drops.Add(new DropSite(
                 ifStatement,
                 conditional,
@@ -1050,7 +1193,7 @@ namespace UnnecessaryGuardGuard.Guards
             // Spec 2.2: what decides is what happens to the value on the failing branch. A branch that exits on the passing side
             // (a hit, a parsed value) is a success path; the failing side is then the code after the if, or it does work and
             // nothing is guarded. An unknown failing side keeps the branch that exits as the guard. A branch that throws or
-            // returns the declared failure is never a success path: "null means fine" (a reason, an error) inverts the null
+            // returns false/null is never a success path: "null means fine" (a reason, an error) inverts the null
             // polarity, so that branch stays the guard whatever the test's side.
             var side = ValidityTests.FailingSide(conditional.Condition);
             ExitInfo? firing = null;
@@ -1714,7 +1857,7 @@ namespace UnnecessaryGuardGuard.Guards
         private void AddSwitchDrop(SyntaxNode node, ISwitchOperation switchStatement, Location location, string text, SiteColumns columns, ImmutableArray<LoopContext> loops)
         {
             var switchDropColumns = TraceRule.ApplyToDrop(columns);
-            var unprovenSwitchDrop = switchDropColumns.Reported && IsSwitchDropUnproven(switchStatement.Value, loops);
+            var unprovenSwitchDrop = switchDropColumns.Reported && (columns.UnprovenMaybe || IsSwitchDropUnproven(switchStatement.Value, loops));
             _drops.Add(new DropSite(node, switchStatement, location, text, ImmutableArray.Create(switchStatement.Value), _containing, _insideBoundary, switchDropColumns with { UnprovenMaybe = unprovenSwitchDrop }));
         }
 
@@ -1773,7 +1916,7 @@ namespace UnnecessaryGuardGuard.Guards
                         ImmutableArray<IOperation>.Empty,
                         firesWhenConditionFalse: false,
                         exceptionType: null,
-                        new SiteColumns("known", SiteColumnRules.TraceOf(_model.Compilation, kind, SiteColumnRules.Branch(value), switchExpression.Type, branchIsValue: true), SiteColumnRules.ValueOf(kind, value)));
+                        SiteColumnRules.OfExpression(_model.Compilation, "known", kind, value, switchExpression.Type));
                 }
 
                 return;

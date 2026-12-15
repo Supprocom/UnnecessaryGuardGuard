@@ -238,7 +238,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         public Task TracedSkipOfFieldCountQuantityStillReportsUgg7001Async() => VerifyAsync("""
             private int _malformed;
 
-            public int Malformed => _malformed;
+            public void PrintMalformed() => System.Console.WriteLine(_malformed);
 
             public void Parse(string[] lines)
             {

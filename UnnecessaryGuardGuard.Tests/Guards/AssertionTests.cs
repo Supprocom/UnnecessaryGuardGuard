@@ -80,7 +80,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task ClassOneReadsTheFireConditionOfAGuardOnTheStatementAfterTheIfAsync() => VerifyAsync("""
             public string? M(string p)
             {
-                if (p is not null) return p;
+                {|UGG3102:if (p is not null)|} return p;
                 return null;
             }
             """);
@@ -89,7 +89,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task AGuardOnTheStatementAfterTheIfOfAMaybeNullValueIsNotReportedByClassOneAsync() => VerifyAsync("""
             public string? M(string? p)
             {
-                if (p is not null) return p;
+                {|UGG3102:if (p is not null)|} return p;
                 return null;
             }
             """);

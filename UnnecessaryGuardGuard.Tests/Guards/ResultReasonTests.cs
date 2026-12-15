@@ -13,13 +13,16 @@ namespace UnnecessaryGuardGuard.Tests.Guards
     {
         private const string Types =
             "public sealed class Step { }\n"
-            + "public sealed class Steps { public Step Add(string name, object? input, string state, string text) => new Step(); }\n"
+            + "public sealed class Steps { public Step Add(string name, object? input, string state, string text) => new Step(); public string Summary() => string.Empty; }\n"
             + "public sealed class Verdict { public Verdict(string detail) { Detail = detail; } public string Detail { get; } }\n"
+            + "public sealed class QuietVerdict { public QuietVerdict(string detail) { Detail = detail; } public string Detail { get; } }\n"
             + "public static Verdict Inconclusive(string text) => new Verdict(text);\n"
             + "private static string Name() => string.Empty;\n"
             + "private readonly Steps _log = new Steps();\n"
+            + "private readonly Steps _unprinted = new Steps();\n"
             + "private readonly Steps _kept = new Steps();\n"
-            + "public Steps Kept => _kept;\n";
+            + "public Steps Unprinted => _unprinted;\n"
+            + "public void PrintRecorded(Verdict v) { Console.WriteLine(v.Detail); Console.WriteLine(_kept.Summary()); }\n";
 
         private const string NameSource = "private static string Name() => string.Empty;\n";
 
@@ -40,37 +43,43 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             { NameSource + "private bool Ok(string k) => k switch { \"a\" => Name().Length > 0, _ => false };", Silent, "traceless:constant" },
             { "public async System.Threading.Tasks.Task<string?> Next(System.IO.TextReader r) { try { return await r.ReadLineAsync(); } catch (System.IO.IOException) { return null; } }", Silent, "traceless:catch-replace" },
 
-            // R1, a tuple: the element is read by a deconstruction or a member access of a caller
-            { Map + "public string A(string k) { var (status, error) = Map(k); return status + error; }", "", "trace:result-reason" },
-            { Map + "public string A(string k) { var r = Map(k); return r.Item2; }", "", "trace:result-reason" },
-            { Named + "public string A(string k) => Named(k).Why;", "", "trace:result-reason" },
+            // R1, a tuple: the element is read by a caller and then logged, printed or thrown on (returning it alone is no trace)
+            { Map + "public void A(string k) { var (status, error) = Map(k); Console.WriteLine(status + error); }", "", "trace:result-reason" },
+            { Map + "public string A(string k) { var (status, error) = Map(k); return status + error; }", Silent, "traceless:computed-in-arm" },
+            { Map + "public void A(string k) { var r = Map(k); Console.WriteLine(r.Item2); }", "", "trace:result-reason" },
+            { Named + "public void A(string k) => Console.WriteLine(Named(k).Why);", "", "trace:result-reason" },
+            { Named + "public string A(string k) => Named(k).Why;", Silent, "traceless:computed-in-arm" },
             { Map + "public int A(string k) { var (code, _) = Map(k); return code; }", Silent, "traceless:computed-in-arm" },
             { Map + "public int A(string k) { var (code, text) = Map(k); return code; }", Silent, "traceless:computed-in-arm" },
             { Map + "public int A(string k) => Map(k).Item1;", Silent, "traceless:computed-in-arm" },
             { Map + "public int A(string k) { var r = Map(k); return r.Item1; }", Silent, "traceless:computed-in-arm" },
 
-            // R1, an object or a factory: the member that receives the reason is read or visible
+            // R1, an object or a factory: the member that receives the reason is logged, printed or thrown on
             { Types + "public Verdict A(System.IO.TextReader r) { try { return new Verdict(r.ReadToEnd()); } catch (System.IO.IOException e) { return Inconclusive(\"could not read: \" + e.Message); } }", "", "trace:result-reason" },
+            { Types + "public QuietVerdict A(System.IO.TextReader r) { try { return new QuietVerdict(r.ReadToEnd()); } catch (System.IO.IOException e) { return new QuietVerdict(\"could not read: \" + e.Message); } }", Silent, "traceless:catch-replace" },
             { "private sealed class Hidden { public Hidden(string detail) { Detail = detail; } public string Detail { get; } }\n"
                 + "public object A(System.IO.TextReader r) { try { return new Hidden(r.ReadToEnd()); } catch (System.IO.IOException e) { return new Hidden(\"could not read: \" + e.Message); } }", Silent, "traceless:catch-replace" },
-            { Pick + "public string A(string k) => Pick(k).Reason;", "", "trace:result-reason" },
+            { Pick + "public void A(string k) => Console.WriteLine(Pick(k).Reason);", "", "trace:result-reason" },
+            { Pick + "public string A(string k) => Pick(k).Reason;", Silent, "traceless:computed-in-arm" },
             { Pick + "public int A(string k) => Pick(k).Code;", Silent, "traceless:computed-in-arm" },
             { Types + "public Verdict A(string k) => k switch { \"a\" => new Verdict(\"fine\"), _ => new Verdict(detail: Name()) };", "", "trace:result-reason" },
             { "private sealed class Quiet { public Quiet(string detail) { } }\npublic object A(string k) => k switch { \"a\" => new Quiet(\"fine\"), _ => new Quiet(\"unknown\") };", Silent, "traceless:computed-in-arm" },
 
             // R1, an initializer member
-            { "public sealed class Box { public string Note { get; set; } = string.Empty; }\npublic Box A(string k) => k switch { \"a\" => new Box(), _ => new Box { Note = \"unknown\" } };", "", "trace:result-reason" },
-            { NameSource + "public sealed class Box { public string Detail { get; set; } = string.Empty; }\npublic Box A(string k) => k switch { \"a\" => new Box(), _ => new Box { Detail = Name() } };", "", "trace:result-reason" },
+            { "public sealed class Box { public string Note { get; set; } = string.Empty; }\npublic Box A(string k) => k switch { \"a\" => new Box(), _ => new Box { Note = \"unknown\" } };\npublic void LogBox(Box b) => Console.WriteLine(b.Note);", "", "trace:result-reason" },
+            { "public sealed class Box { public string Note { get; set; } = string.Empty; }\npublic Box A(string k) => k switch { \"a\" => new Box(), _ => new Box { Note = \"unknown\" } };", Silent, "traceless:computed-in-arm" },
+            { NameSource + "public sealed class Box { public string Detail { get; set; } = string.Empty; }\npublic Box A(string k) => k switch { \"a\" => new Box(), _ => new Box { Detail = Name() } };\npublic void LogBox(Box b) => Console.WriteLine(b.Detail);", "", "trace:result-reason" },
             { NameSource + "private sealed class Box { public string Detail { get; set; } = string.Empty; }\nprivate Box A(string k) => k switch { \"a\" => new Box(), _ => new Box { Detail = Name() } };", Silent, "traceless:computed-in-arm" },
-            { NameSource + "private sealed class Box { public string Detail { get; set; } = string.Empty; public string Own => Detail; }\nprivate Box A(string k) => k switch { \"a\" => new Box(), _ => new Box { Detail = Name() } };\npublic string B(string k) => A(k).Own;", "", "trace:result-reason" },
+            { NameSource + "private sealed class Box { public string Detail { get; set; } = string.Empty; public string Own => Detail; }\nprivate Box A(string k) => k switch { \"a\" => new Box(), _ => new Box { Detail = Name() } };\npublic void B(string k) => Console.WriteLine(A(k).Own);", "", "trace:result-reason" },
 
-            // R2, a recording call: the receiver is a parameter of a public method, or a field that is read elsewhere
-            { Types + "public Step A(Steps steps, string k) => k switch { \"a\" => new Step(), _ => steps.Add(\"n\", null, \"inconclusive\", \"unknown\") };", "", "trace:result-reason" },
+            // R2, a recording call: the receiver is logged, printed or thrown on
+            { Types + "public Step A(Steps steps, string k) => k switch { \"a\" => new Step(), _ => steps.Add(\"n\", null, \"inconclusive\", \"unknown\") };\npublic void Run(string k) { var s = new Steps(); A(s, k); Console.WriteLine(s.Summary()); }", "", "trace:result-reason" },
             { Types + "private Step A(Steps steps, string k) => k switch { \"a\" => new Step(), _ => steps.Add(\"n\", null, \"inconclusive\", \"unknown\") };", Silent, "traceless:computed-in-arm" },
             { Types + "private Step A(string k) => k switch { \"a\" => new Step(), _ => _kept.Add(\"n\", null, \"inconclusive\", \"unknown\") };", "", "trace:result-reason" },
+            { Types + "private Step A(string k) => k switch { \"a\" => new Step(), _ => _unprinted.Add(\"n\", null, \"inconclusive\", \"unknown\") };", Silent, "traceless:computed-in-arm" },
             { Types + "private Step A(string k) => k switch { \"a\" => new Step(), _ => _log.Add(\"n\", null, \"inconclusive\", \"unknown\") };", Silent, "traceless:computed-in-arm" },
             { Types + "public Step A(string k) { var steps = new Steps(); return k switch { \"a\" => new Step(), _ => steps.Add(\"n\", null, \"inconclusive\", \"unknown\") }; }", Silent, "traceless:computed-in-arm" },
-            { Types + "public Step A(Steps steps, string k) => k switch { \"a\" => new Step(), _ => steps.Add(Name(), null, Name(), Name()) };", Silent, "traceless:computed-in-arm" },
+            { Types + "public Step A(Steps steps, string k) => k switch { \"a\" => new Step(), _ => steps.Add(Name(), null, Name(), Name()) };\npublic void Run(string k) { var s = new Steps(); A(s, k); Console.WriteLine(s.Summary()); }", Silent, "traceless:computed-in-arm" },
 
             // what counts as reason text, recorded as it stands: any non-empty literal does, a computed string with no reason words does not
             { Types + "private Step A(string k) => k switch { \"a\" => new Step(), _ => _kept.Add(Name(), null, Name(), \"x\") };", "", "trace:result-reason" },
@@ -109,7 +118,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Fact]
         public Task AReasonForwardedThroughFiveCallsIsFollowedToItsReaderAsync() =>
-            AssertRuleAsync(Chain + "public V A(string k) => k switch { \"a\" => new V(\"fine\"), _ => B1(\"unknown\") };", string.Empty, "trace:result-reason");
+            AssertRuleAsync(Chain + "public V A(string k) => k switch { \"a\" => new V(\"fine\"), _ => B1(\"unknown\") };\npublic void PrintV(V v) => Console.WriteLine(v.Detail);", string.Empty, "trace:result-reason");
 
         [Fact]
         public Task ACycleOfForwardingCallsEndsAndStoresNothingAsync() =>
@@ -147,19 +156,19 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Fact]
         public Task AnErrorTupleThatTheCallerReadsIsTracedAsync() =>
-            AssertRuleAsync(Map + "public string A(string k) { var (status, error) = Map(k); return status + error; }", string.Empty, "trace:result-reason");
+            AssertRuleAsync(Map + "public void A(string k) { var (status, error) = Map(k); Console.WriteLine(status + error); }", string.Empty, "trace:result-reason");
 
         [Fact]
-        public Task AResultMadeWithTheReasonIsTracedWhenItsDetailIsVisibleAsync() =>
+        public Task AResultMadeWithTheReasonIsTracedWhenItsDetailIsPrintedAsync() =>
             AssertRuleAsync(
                 Types + "public Verdict A(System.IO.TextReader r) { try { return new Verdict(r.ReadToEnd()); } catch (System.IO.IOException e) { return Inconclusive(\"could not read: \" + e.Message); } }",
                 string.Empty,
                 "trace:result-reason");
 
         [Fact]
-        public Task AStepRecordedWithTheReasonIsTracedWhenTheReceiverIsVisibleAsync() =>
+        public Task AStepRecordedWithTheReasonIsTracedWhenTheReceiverIsPrintedAsync() =>
             AssertRuleAsync(
-                Types + "public Step A(Steps steps, string k) => k switch { \"a\" => new Step(), _ => steps.Add(\"n\", null, \"inconclusive\", \"unknown\") };",
+                Types + "public Step A(Steps steps, string k) => k switch { \"a\" => new Step(), _ => steps.Add(\"n\", null, \"inconclusive\", \"unknown\") };\npublic void Run(string k) { var s = new Steps(); A(s, k); Console.WriteLine(s.Summary()); }",
                 string.Empty,
                 "trace:result-reason");
 
@@ -170,7 +179,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Fact]
         public async Task AResultReasonSiteIsListedAsTracedAsync()
         {
-            var sites = await SitesAsync(Map + "public string A(string k) { var (status, error) = Map(k); return status + error; }").ConfigureAwait(true);
+            var sites = await SitesAsync(Map + "public void A(string k) { var (status, error) = Map(k); Console.WriteLine(status + error); }").ConfigureAwait(true);
             var site = Assert.Single(sites);
             Assert.Equal("traced, not reported", site.Status);
             Assert.Equal("trace:result-reason", site.Rule);

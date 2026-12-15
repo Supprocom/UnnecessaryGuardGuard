@@ -168,7 +168,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task TypeTestThatReturnsFalseIsARejectAsync() => VerifyWithTypesAsync("""
             public bool TryM(Animal a)
             {
-                if (a is not Dog) return false;
+                {|UGG3102:if (a is not Dog)|} return false;
                 return true;
             }
             """);
