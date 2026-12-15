@@ -341,21 +341,39 @@ namespace UnnecessaryGuardGuard.Guards
                 }
             }
 
-            var applied = TraceRule.Apply(columns, kind, shape, testsInput);
-            if (kind == GuardKind.Skip && applied.Reported && IsComputedOutParameterReturn(operation, firesWhenConditionFalse))
-            {
-                applied = applied with { Rule = TraceRule.OwnMeaningPrefix + "computed-out-return", Reported = false };
-            }
-
-            var unprovenMaybe = applied.Reported
-                && (capReached
-                    || (kind == GuardKind.Replace && IsNullableStringAmbiguousPolarity())
-                    || (kind == GuardKind.Skip && TestsLocalWithStringFallback(operation)));
+            var applied = ApplyOwnMeaningSkipRules(TraceRule.Apply(columns, kind, shape, testsInput), kind, operation, firesWhenConditionFalse);
+            var unprovenMaybe = applied.Reported && IsUnprovenGuardMaybe(kind, shape, operation, firesWhenConditionFalse, capReached);
             var site = new GuardSite(
                 node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false,
                 applied with { CapReached = capReached && applied.Reported, UnprovenMaybe = unprovenMaybe }, helper);
             (narrowingOnly ? _narrowingOnly : _guards).Add(site);
         }
+
+        private SiteColumns ApplyOwnMeaningSkipRules(SiteColumns applied, GuardKind kind, IOperation operation, bool firesWhenConditionFalse)
+        {
+            if (kind != GuardKind.Skip || !applied.Reported)
+            {
+                return applied;
+            }
+
+            if (IsComputedOutParameterReturn(operation, firesWhenConditionFalse))
+            {
+                return applied with { Rule = TraceRule.OwnMeaningPrefix + "computed-out-return", Reported = false };
+            }
+
+            if (IsGeneratorCompletionYieldBreak(operation, firesWhenConditionFalse) || IsIdempotentRelaxationContinue(operation, firesWhenConditionFalse))
+            {
+                return applied with { Rule = TraceRule.OwnMeaningPrefix + "algorithmic-completion", Reported = false };
+            }
+
+            return applied;
+        }
+
+        private bool IsUnprovenGuardMaybe(GuardKind kind, SiteShape shape, IOperation operation, bool firesWhenConditionFalse, bool capReached) =>
+            capReached
+            || (kind == GuardKind.Replace && (IsNullableStringAmbiguousPolarity() || IsUnprovenReplaceCondition(shape, operation)))
+            || (kind == GuardKind.Clamp && IsZeroConditionalClamp(operation))
+            || (kind == GuardKind.Skip && (TestsLocalWithStringFallback(operation) || IsUnprovenSkipCondition(operation, firesWhenConditionFalse)));
 
         private static SiteShape ShapeOf(SyntaxNode node) => node switch
         {
@@ -762,24 +780,33 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (IsDropExit(thenExit) || IsDropExit(elseExit))
             {
-                var divertsWhenFalse = !IsDropExit(thenExit);
-                if (IsSearchResultBreak(conditional, divertsWhenFalse, loops))
-                {
-                    return;
-                }
-
-                var dropColumns = TraceRule.ApplyToDrop(SiteColumnRules.Of(_model.Compilation, SiteColumns.FailingName(ValidityTests.FailingSide(condition)), GuardKind.Skip, SiteColumnRules.Branch(IsDropExit(thenExit) ? conditional.WhenTrue : conditional.WhenFalse), _returnType, value: null));
-                var unprovenDrop = dropColumns.Reported && IsDropCollectionUnproven(condition, loops);
-                _drops.Add(new DropSite(
-                    ifStatement,
-                    conditional,
-                    ifStatement.Condition.GetLocation(),
-                    ifStatement.Condition.ToString(),
-                    Flatten(condition),
-                    _containing,
-                    _insideBoundary,
-                    dropColumns with { UnprovenMaybe = unprovenDrop }));
+                RecordDropIfAny(conditional, ifStatement, thenExit, elseExit, loops);
             }
+        }
+
+        private void RecordDropIfAny(IConditionalOperation conditional, IfStatementSyntax ifStatement, ExitInfo? thenExit, ExitInfo? elseExit, ImmutableArray<LoopContext> loops)
+        {
+            var condition = conditional.Condition;
+            var divertsWhenFalse = !IsDropExit(thenExit);
+            var dropExit = divertsWhenFalse ? elseExit : thenExit;
+            var dropBranch = divertsWhenFalse ? conditional.WhenFalse : conditional.WhenTrue;
+            if (dropExit is null || dropBranch is null || IsSearchResultBreak(conditional, divertsWhenFalse, loops))
+            {
+                return;
+            }
+
+            var rawColumns = SiteColumnRules.Of(_model.Compilation, SiteColumns.FailingName(ValidityTests.FailingSide(condition)), GuardKind.Skip, SiteColumnRules.Branch(dropBranch), _returnType, value: null);
+            var dropColumns = TraceRule.ApplyToDrop(rawColumns);
+            var unprovenDrop = dropColumns.Reported && IsDropUnproven(conditional, dropExit, dropBranch, loops);
+            _drops.Add(new DropSite(
+                ifStatement,
+                conditional,
+                ifStatement.Condition.GetLocation(),
+                ifStatement.Condition.ToString(),
+                Flatten(condition),
+                _containing,
+                _insideBoundary,
+                dropColumns with { UnprovenMaybe = unprovenDrop }));
         }
 
         // A branch that only exits (a bare return, continue, break or yield break) is a skip whatever its condition tests. It is a
@@ -993,7 +1020,7 @@ namespace UnnecessaryGuardGuard.Guards
                 firing = side == FailSide.WhenTrue && !IsFailureExit(elseExit) ? null : elseExit;
                 firesWhenConditionFalse = true;
             }
-            else if (thenExit is null && conditional.WhenFalse is null && side != FailSide.WhenFalse && !IsFieldTeardown(conditional) && (HoldsOnlyWrites(conditional.WhenTrue) || SubstitutesTestedValue(conditional)))
+            else if (thenExit is null && conditional.WhenFalse is null && side != FailSide.WhenFalse && !IsFieldTeardown(conditional) && !IsUnrelatedBoolFlagWrite(conditional, side) && (HoldsOnlyWrites(conditional.WhenTrue) || SubstitutesTestedValue(conditional)))
             {
                 firing = new ExitInfo(GuardKind.Replace, exceptionType: null);
             }
@@ -1488,18 +1515,24 @@ namespace UnnecessaryGuardGuard.Guards
             return statements;
         }
 
-        // A default that returns a value reading the switched value is dispatch: listed, not a guard.
+        // A default that returns a value reading the switched value (or computing from other parameters in a non-exhaustive switch) is dispatch: listed, not a guard.
         private bool ListDefault(ISwitchOperation switchStatement, ImmutableArray<IOperation> body, ExitInfo exit, SyntaxNode node, Location location, string text)
         {
-            if (exit.Kind != GuardKind.Replace || !body.Any(statement => ReadsSwitchedValue(statement, switchStatement.Value, SwitchPatterns(switchStatement))))
+            var returned = SiteColumnRules.ReturnedValueOf(body.LastOrDefault());
+            var isDispatch = body.Any(statement => ReadsSwitchedValue(statement, switchStatement.Value, SwitchPatterns(switchStatement)))
+                || (returned is not null && IsComputedParameterDispatch(switchStatement.Value.Type, SwitchPatterns(switchStatement), SwitchSingleValues(switchStatement), returned));
+            if (exit.Kind != GuardKind.Replace || !isDispatch)
             {
                 return false;
             }
 
-            var read = SiteColumnRules.Of(_model.Compilation, "known", exit.Kind, body, _returnType, SiteColumnRules.ReturnedValueOf(body.LastOrDefault()));
+            var read = SiteColumnRules.Of(_model.Compilation, "known", exit.Kind, body, _returnType, returned);
             AddListed(node, location, text, exit.Kind, "known", TraceRule.DispatchReadsSwitched, read.Trace, read.Value);
             return true;
         }
+
+        private static System.Collections.Generic.IEnumerable<IOperation> SwitchSingleValues(ISwitchOperation switchStatement) =>
+            switchStatement.Cases.SelectMany(section => section.Clauses).OfType<ISingleValueCaseClauseOperation>().Select(clause => clause.Value);
 
         // A default that throws UnreachableException or SwitchExpressionException is an assertion: listed, not a guard.
         private void ListLoudDefault(ExitInfo? exit, ImmutableArray<IOperation> body, SyntaxNode node, Location location, string text)
@@ -1579,7 +1612,7 @@ namespace UnnecessaryGuardGuard.Guards
         private void AddSwitchDrop(SyntaxNode node, ISwitchOperation switchStatement, Location location, string text, SiteColumns columns, ImmutableArray<LoopContext> loops)
         {
             var switchDropColumns = TraceRule.ApplyToDrop(columns);
-            var unprovenSwitchDrop = switchDropColumns.Reported && IsDropCollectionUnproven(switchStatement.Value, loops);
+            var unprovenSwitchDrop = switchDropColumns.Reported && IsSwitchDropUnproven(switchStatement.Value, loops);
             _drops.Add(new DropSite(node, switchStatement, location, text, ImmutableArray.Create(switchStatement.Value), _containing, _insideBoundary, switchDropColumns with { UnprovenMaybe = unprovenSwitchDrop }));
         }
 
@@ -1612,7 +1645,8 @@ namespace UnnecessaryGuardGuard.Guards
                         AddListed(syntax, syntax.GetLocation(), text, GuardKind.Refuse, "known", TraceRule.Assertion, trace: "throws");
                     }
                 }
-                else if (value is not null && ReadsSwitchedValue(value, switchExpression.Value, switchExpression.Arms.Select(candidate => candidate.Pattern)))
+                else if (value is not null && (ReadsSwitchedValue(value, switchExpression.Value, switchExpression.Arms.Select(candidate => candidate.Pattern))
+                    || IsComputedParameterDispatch(switchExpression.Value.Type, switchExpression.Arms.Where(a => a.Guard is null && !CoversAll(a.Pattern)).Select(a => a.Pattern), Enumerable.Empty<IOperation>(), value)))
                 {
                     AddListed(
                         syntax,
@@ -1761,12 +1795,351 @@ namespace UnnecessaryGuardGuard.Guards
             return last is { Kind: GuardKind.Skip } ? last : null;
         }
 
-        private bool IsDropCollectionUnproven(IOperation condition, ImmutableArray<LoopContext> loops)
+        private bool IsDropUnproven(IConditionalOperation conditional, ExitInfo dropExit, IOperation dropBranch, ImmutableArray<LoopContext> loops)
         {
+            var condition = conditional.Condition;
+            if (dropExit.Kind != GuardKind.Skip
+                || _effectiveReturnType is not { SpecialType: SpecialType.System_Void }
+                || TestsEnumDiscriminator(condition)
+                || ReadsOnlyLocalScratchArray(condition, loops)
+                || PreExitStatements(dropBranch).Any(stmt => !IsLoggingStatement(stmt) && ReadsInput(stmt, depth: 0, allowCap: false))
+                || (LastBranchOperation(dropBranch) is { BranchKind: BranchKind.Continue } && EnclosingLoopBodyExitsAfter(conditional)))
+            {
+                return true;
+            }
+
             var matchedLoops = loops.Where(loop => condition.DescendantsAndSelf().Any(op => ReadsElementOf(op, loop))).ToList();
-            return matchedLoops.Count > 0
-                && matchedLoops.All(loop => loop.IsForEach && (loop.Collection is null || !ReadsParameterOrDestroyedField(loop.Collection)));
+            return matchedLoops.Count > 0 && !matchedLoops.All(loop => ReadsDirectParameterSequence(condition, loop));
         }
+
+        private bool IsSwitchDropUnproven(IOperation switchedValue, ImmutableArray<LoopContext> loops)
+        {
+            if (_effectiveReturnType is not { SpecialType: SpecialType.System_Void } || TestsEnumDiscriminator(switchedValue))
+            {
+                return true;
+            }
+
+            var matchedLoops = loops.Where(loop => switchedValue.DescendantsAndSelf().Any(op => ReadsElementOf(op, loop))).ToList();
+            return matchedLoops.Count > 0 && !matchedLoops.All(loop => ReadsDirectParameterSequence(switchedValue, loop));
+        }
+
+        private bool ReadsDirectParameterSequence(IOperation condition, LoopContext loop)
+        {
+            if (loop.IsForEach)
+            {
+                return IsDirectParameterExpression(loop.Collection);
+            }
+
+            return condition.DescendantsAndSelf().Any(op => op switch
+            {
+                IArrayElementReferenceOperation element => element.Indices.Any(idx => ReferencesAny(idx, loop)) && IsDirectParameterExpression(element.ArrayReference),
+                IPropertyReferenceOperation { Property.IsIndexer: true } indexer => indexer.Arguments.Any(arg => ReferencesAny(arg.Value, loop)) && IsDirectParameterExpression(indexer.Instance),
+                _ => false,
+            });
+        }
+
+        private bool IsDirectParameterExpression(IOperation? expression)
+        {
+            var stripped = ValidityTests.StripConversions(expression);
+            if (stripped is IParameterReferenceOperation)
+            {
+                return true;
+            }
+
+            if (stripped is ILocalReferenceOperation { Local: var local })
+            {
+                var writes = WritesOf(local);
+                return writes.Count > 0 && writes.All(w => ValidityTests.StripConversions(w.Value) is IParameterReferenceOperation);
+            }
+
+            return false;
+        }
+
+        private bool ReadsOnlyLocalScratchArray(IOperation condition, ImmutableArray<LoopContext> loops)
+        {
+            var matched = loops.Where(loop => condition.DescendantsAndSelf().Any(op => ReadsElementOf(op, loop))).ToList();
+            if (matched.Count == 0 || matched.Any(loop => loop.IsForEach))
+            {
+                return false;
+            }
+
+            var arrays = condition.DescendantsAndSelf()
+                .OfType<IArrayElementReferenceOperation>()
+                .Where(el => matched.Any(loop => el.Indices.Any(idx => ReferencesAny(idx, loop))))
+                .Select(el => ValidityTests.StripConversions(el.ArrayReference))
+                .ToList();
+            return arrays.Count > 0 && arrays.All(arr => arr is ILocalReferenceOperation { Local: var local } && IsScratchLocalArray(local));
+        }
+
+        private bool IsScratchLocalArray(ILocalSymbol local)
+        {
+            var writes = WritesOf(local);
+            if (writes.Count == 0 || !writes.All(w => ValidityTests.StripConversions(w.Value) is IArrayCreationOperation { Initializer: null }))
+            {
+                return false;
+            }
+
+            return _body is null
+                || !_body.DescendantsAndSelf().OfType<IAssignmentOperation>().Any(assign =>
+                    ValidityTests.StripConversions(assign.Target) is IArrayElementReferenceOperation { ArrayReference: var arr }
+                    && ValidityTests.StripConversions(arr) is ILocalReferenceOperation { Local: var targetLocal }
+                    && SymbolEqualityComparer.Default.Equals(targetLocal, local)
+                    && ReadsParameterOrDestroyedField(assign.Value));
+        }
+
+        private bool EnclosingLoopBodyExitsAfter(IConditionalOperation conditional)
+        {
+            if (conditional.Parent is not IBlockOperation { Parent: ILoopOperation } || EnclosingLoopOfBreak(conditional) is null)
+            {
+                return false;
+            }
+
+            foreach (var stmt in StatementsAfter(conditional))
+            {
+                if (stmt is IReturnOperation { Kind: OperationKind.Return }
+                    || stmt is IBranchOperation { BranchKind: BranchKind.Break }
+                    || AlwaysThrows(stmt, depth: 0, out _))
+                {
+                    return true;
+                }
+
+                if (MayExitWithoutThrowing(stmt))
+                {
+                    return false;
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsComputedParameterDispatch(
+            ITypeSymbol? switchedType,
+            System.Collections.Generic.IEnumerable<IPatternOperation> patterns,
+            System.Collections.Generic.IEnumerable<IOperation> singleValues,
+            IOperation returnedValue) =>
+            string.Equals(SiteColumnRules.Classify(returnedValue), "computed", StringComparison.Ordinal)
+            && IsNonExhaustiveEnum(switchedType, patterns, singleValues)
+            && ReadsParameterOrDestroyedField(returnedValue);
+
+        private static bool IsNonExhaustiveEnum(
+            ITypeSymbol? switchedType,
+            System.Collections.Generic.IEnumerable<IPatternOperation> patterns,
+            System.Collections.Generic.IEnumerable<IOperation> singleValues)
+        {
+            var targetType = switchedType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+                ? nullable.TypeArguments[0]
+                : switchedType;
+            return targetType is INamedTypeSymbol { TypeKind: TypeKind.Enum }
+                && !IsExhaustiveEnumCoverage(targetType, patterns, singleValues);
+        }
+
+        private static bool IsExhaustiveEnumCoverage(
+            ITypeSymbol? switchedType,
+            System.Collections.Generic.IEnumerable<IPatternOperation> patterns,
+            System.Collections.Generic.IEnumerable<IOperation> singleValues)
+        {
+            var targetType = switchedType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+                ? nullable.TypeArguments[0]
+                : switchedType;
+            if (targetType is not INamedTypeSymbol { TypeKind: TypeKind.Enum } enumType)
+            {
+                return false;
+            }
+
+            var types = new System.Collections.Generic.List<ITypeSymbol>();
+            var constants = new System.Collections.Generic.List<object?>();
+            var coversAll = false;
+            foreach (var pattern in patterns)
+            {
+                CollectCovered(pattern, types, constants, ref coversAll);
+            }
+
+            foreach (var val in singleValues)
+            {
+                if (val.ConstantValue.HasValue)
+                {
+                    constants.Add(val.ConstantValue.Value);
+                }
+            }
+
+            var members = enumType.GetMembers().OfType<IFieldSymbol>().Where(field => field.HasConstantValue).ToList();
+            return members.Count > 0 && members.All(member => HasEnumMemberConstant(constants, member));
+        }
+
+        [GuardBoundary]
+        private static bool HasEnumMemberConstant(System.Collections.Generic.List<object?> constants, IFieldSymbol member) =>
+            constants.Any(constant => SameValue(constant, member.ConstantValue));
+
+        private static bool IsUnrelatedBoolFlagWrite(IConditionalOperation conditional, FailSide side)
+        {
+            if (side != FailSide.Unknown)
+            {
+                return false;
+            }
+
+            var testedSymbols = conditional.Condition.DescendantsAndSelf()
+                .Select(ReferencedSymbol)
+                .Where(s => s is not null)
+                .ToList();
+            var writes = conditional.WhenTrue.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>().ToList();
+            return writes.Count > 0
+                && HoldsOnlyWrites(conditional.WhenTrue)
+                && writes.All(w =>
+                    ValidityTests.StripConversions(w.Target) is ILocalReferenceOperation { Local: { Type.SpecialType: SpecialType.System_Boolean } flag }
+                    && !testedSymbols.Any(s => SymbolEqualityComparer.Default.Equals(s, flag)));
+        }
+
+        private bool IsUnprovenReplaceCondition(SiteShape shape, IOperation operation)
+        {
+            if (shape != SiteShape.Condition || operation is not IConditionalOperation conditional)
+            {
+                return false;
+            }
+
+            if (ValidityTests.FailingSide(conditional.Condition) != FailSide.Unknown)
+            {
+                return false;
+            }
+
+            return _effectiveReturnType?.SpecialType == SpecialType.System_Boolean
+                || IsFloatingPointType(_effectiveReturnType)
+                || IsExactNumericEqualityCondition(conditional.Condition);
+        }
+
+        private static bool IsFloatingPointType(ITypeSymbol? type) =>
+            type is not null
+            && (type.SpecialType is SpecialType.System_Single or SpecialType.System_Double
+                || string.Equals(type.ToDisplayString(), "System.Half", StringComparison.Ordinal));
+
+        private static bool IsExactNumericEqualityCondition(IOperation condition) =>
+            ValidityTests.StripConversions(condition) is IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals } eq
+            && ValidityTests.IsNumeric(eq.LeftOperand.Type)
+            && ValidityTests.IsNumeric(eq.RightOperand.Type);
+
+        private static bool IsZeroConditionalClamp(IOperation operation)
+        {
+            if (operation is not IConditionalOperation { Syntax: ConditionalExpressionSyntax } conditional
+                || ValidityTests.StripConversions(conditional.Condition) is not IBinaryOperation comparison)
+            {
+                return false;
+            }
+
+            var left = ValidityTests.StripConversions(comparison.LeftOperand);
+            var right = ValidityTests.StripConversions(comparison.RightOperand);
+            var constant = left is { ConstantValue.HasValue: true } ? left : right;
+            return constant is { ConstantValue.HasValue: true } && ConstantReads.CompareNumbers(constant.ConstantValue.Value, 0) == 0;
+        }
+
+        private bool IsGeneratorCompletionYieldBreak(IOperation operation, bool firesWhenConditionFalse)
+        {
+            if (_body is null || operation is not IConditionalOperation conditional || EnclosingLoopOfBreak(conditional) is null)
+            {
+                return false;
+            }
+
+            var branch = firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
+            return LastReturnOperation(branch) is { Kind: OperationKind.YieldBreak }
+                && _body.DescendantsAndSelf().OfType<IReturnOperation>().Any(ret => ret.Kind == OperationKind.YieldReturn);
+        }
+
+        private static IReturnOperation? LastReturnOperation(IOperation? branch) => branch switch
+        {
+            IBlockOperation block => block.Operations.IsEmpty ? null : LastReturnOperation(block.Operations[block.Operations.Length - 1]),
+            IReturnOperation ret => ret,
+            _ => null,
+        };
+
+        private static bool IsIdempotentRelaxationContinue(IOperation operation, bool firesWhenConditionFalse)
+        {
+            if (firesWhenConditionFalse || operation is not IConditionalOperation { WhenFalse: null } conditional)
+            {
+                return false;
+            }
+
+            if (LastBranchOperation(conditional.WhenTrue) is not { BranchKind: BranchKind.Continue }
+                || ValidityTests.StripConversions(conditional.Condition) is not IBinaryOperation
+                {
+                    OperatorKind: BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual,
+                } cmp)
+            {
+                return false;
+            }
+
+            return StatementsAfter(conditional).FirstOrDefault() is IExpressionStatementOperation { Operation: ISimpleAssignmentOperation nextAssign }
+                && ((SameExpression(cmp.LeftOperand, nextAssign.Value) && SameExpression(cmp.RightOperand, nextAssign.Target))
+                    || (SameExpression(cmp.RightOperand, nextAssign.Value) && SameExpression(cmp.LeftOperand, nextAssign.Target)));
+        }
+
+        private bool IsUnprovenSkipCondition(IOperation operation, bool firesWhenConditionFalse)
+        {
+            if (operation is not IConditionalOperation conditional)
+            {
+                return false;
+            }
+
+            if (HasBitmaskShiftTest(conditional.Condition))
+            {
+                return true;
+            }
+
+            if (ConditionHasNonZeroNumericLiteral(conditional.Condition))
+            {
+                return false;
+            }
+
+            var exitingBranch = firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
+            var exit = SkipExitOf(exitingBranch);
+            var unknownSide = ValidityTests.FailingSide(conditional.Condition) == FailSide.Unknown;
+            return (exit == SkipExit.Continue && (TestsEnumDiscriminator(conditional.Condition) || ComparesForLoopCounterWithVariable(conditional.Condition)))
+                || (unknownSide && _containing is IMethodSymbol { ReturnsVoid: false } && exit is SkipExit.Continue or SkipExit.Break)
+                || (unknownSide && EnclosingLoopOfBreak(conditional) is null && exit == SkipExit.Return && HasPriorWriteToBufferParameter(conditional));
+        }
+
+        private static bool ConditionHasNonZeroNumericLiteral(IOperation condition) =>
+            condition.DescendantsAndSelf().Any(node =>
+                node is ILiteralOperation { ConstantValue.HasValue: true } lit
+                && ValidityTests.IsNumeric(lit.Type)
+                && ConstantReads.CompareNumbers(lit.ConstantValue.Value, 0) != 0);
+
+        private static bool HasBitmaskShiftTest(IOperation condition) =>
+            condition.DescendantsAndSelf().OfType<IBinaryOperation>().Any(b => b.OperatorKind == BinaryOperatorKind.And && ValidityTests.IsNumeric(b.Type))
+            && condition.DescendantsAndSelf().OfType<IBinaryOperation>().Any(b => b.OperatorKind is BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift or BinaryOperatorKind.UnsignedRightShift);
+
+        private static bool TestsEnumDiscriminator(IOperation condition) =>
+            condition.DescendantsAndSelf().Any(node => node switch
+            {
+                IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } eq =>
+                    ValidityTests.StripConversions(eq.LeftOperand)?.Type?.TypeKind == TypeKind.Enum
+                    || ValidityTests.StripConversions(eq.RightOperand)?.Type?.TypeKind == TypeKind.Enum,
+                IIsPatternOperation isPat => ValidityTests.StripConversions(isPat.Value)?.Type?.TypeKind == TypeKind.Enum,
+                _ => false,
+            });
+
+        private bool ComparesForLoopCounterWithVariable(IOperation condition) =>
+            condition.DescendantsAndSelf().OfType<IBinaryOperation>().Any(eq =>
+                eq.OperatorKind == BinaryOperatorKind.Equals
+                && ((IsForLoopCounter(eq.LeftOperand) && ValidityTests.StripConversions(eq.RightOperand) is { ConstantValue.HasValue: false })
+                    || (IsForLoopCounter(eq.RightOperand) && ValidityTests.StripConversions(eq.LeftOperand) is { ConstantValue.HasValue: false })));
+
+        private bool IsForLoopCounter(IOperation? operand) =>
+            ValidityTests.StripConversions(operand) is ILocalReferenceOperation { Local: var local }
+            && _loops.Any(loop => !loop.IsForEach && loop.Declares(local));
+
+        private bool HasPriorWriteToBufferParameter(IConditionalOperation conditional) =>
+            _body is not null
+            && _body.DescendantsAndSelf().OfType<IAssignmentOperation>().Any(assign =>
+                assign.Syntax.Span.End <= conditional.Syntax.SpanStart
+                && WritesIntoBufferParameter(assign.Target));
+
+        private static bool WritesIntoBufferParameter(IOperation target) =>
+            ValidityTests.StripConversions(target) switch
+            {
+                IArrayElementReferenceOperation { ArrayReference: var arr } => ValidityTests.StripConversions(arr) is IParameterReferenceOperation,
+                IPropertyReferenceOperation { Property.IsIndexer: true, Instance: var inst } => ValidityTests.StripConversions(inst) is IParameterReferenceOperation,
+                IParameterReferenceOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } => true,
+                { Syntax: PrefixUnaryExpressionSyntax { OperatorToken.RawKind: (int)SyntaxKind.AsteriskToken } } deref => deref.DescendantsAndSelf().OfType<IParameterReferenceOperation>().Any(),
+                _ => false,
+            };
 
         private bool IsNullableStringAmbiguousPolarity()
         {
@@ -1994,9 +2367,14 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsSearchResultBreak(IConditionalOperation conditional, bool divertsWhenFalse, ImmutableArray<LoopContext> loops)
         {
             var branch = divertsWhenFalse ? conditional.WhenFalse : conditional.WhenTrue;
-            if (loops.IsEmpty || branch is null || LastBranchOperation(branch) is not { BranchKind: BranchKind.Break } || EnclosingLoopOfBreak(conditional) is not { } enclosingLoop)
+            if (branch is null || LastBranchOperation(branch) is not { BranchKind: BranchKind.Break } || EnclosingLoopOfBreak(conditional) is not { } enclosingLoop)
             {
                 return false;
+            }
+
+            if (WritesOutOrRefParameter(branch))
+            {
+                return true;
             }
 
             var afterLoop = StatementsAfter(enclosingLoop);
@@ -2005,33 +2383,61 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            var declaredInsideLoop = new System.Collections.Generic.HashSet<ILocalSymbol>(
+            var declaredInsideLoop = DeclaredLocalsInLoop(enclosingLoop, loops);
+            return WritesOuterLocalReadAfter(branch, declaredInsideLoop, afterLoop)
+                || ReadsUpdatedOuterAccumulatorReadAfter(conditional, enclosingLoop, declaredInsideLoop, afterLoop);
+        }
+
+        private static System.Collections.Generic.HashSet<ILocalSymbol> DeclaredLocalsInLoop(ILoopOperation enclosingLoop, ImmutableArray<LoopContext> loops)
+        {
+            var set = new System.Collections.Generic.HashSet<ILocalSymbol>(
                 enclosingLoop.DescendantsAndSelf().OfType<IVariableDeclaratorOperation>().Select(d => d.Symbol),
                 SymbolEqualityComparer.Default);
-            foreach (var local in loops[loops.Length - 1].Locals)
+            if (!loops.IsEmpty)
             {
-                declaredInsideLoop.Add(local);
-            }
-
-            foreach (var node in branch.DescendantsAndSelf())
-            {
-                IOperation? target = node switch
+                foreach (var local in loops[loops.Length - 1].Locals)
                 {
-                    IAssignmentOperation assignment => assignment.Target,
-                    IIncrementOrDecrementOperation increment => increment.Target,
-                    IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => argument.Value,
-                    _ => null,
-                };
-                if (ValidityTests.StripConversions(target) is ILocalReferenceOperation { Local: var flag }
-                    && !declaredInsideLoop.Contains(flag)
-                    && afterLoop.Any(stmt => ReadsSymbol(stmt, flag)))
-                {
-                    return true;
+                    set.Add(local);
                 }
             }
 
-            return false;
+            return set;
         }
+
+        private static bool WritesOutOrRefParameter(IOperation branch) =>
+            branch.DescendantsAndSelf().Any(node => WriteTargetOf(node) is IParameterReferenceOperation { Parameter.RefKind: RefKind.Out or RefKind.Ref });
+
+        private static bool WritesOuterLocalReadAfter(
+            IOperation branch,
+            System.Collections.Generic.HashSet<ILocalSymbol> declaredInsideLoop,
+            ImmutableArray<IOperation> afterLoop) =>
+            branch.DescendantsAndSelf().Any(node =>
+                WriteTargetOf(node) is ILocalReferenceOperation { Local: var flag }
+                && !declaredInsideLoop.Contains(flag)
+                && afterLoop.Any(stmt => ReadsSymbol(stmt, flag)));
+
+        private static bool ReadsUpdatedOuterAccumulatorReadAfter(
+            IConditionalOperation conditional,
+            ILoopOperation enclosingLoop,
+            System.Collections.Generic.HashSet<ILocalSymbol> declaredInsideLoop,
+            ImmutableArray<IOperation> afterLoop) =>
+            !ConditionHasNonZeroNumericLiteral(conditional.Condition)
+            && conditional.Condition.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(localRef =>
+                !declaredInsideLoop.Contains(localRef.Local)
+                && enclosingLoop.Body.DescendantsAndSelf().Any(node =>
+                    node.Syntax.Span.End <= conditional.Syntax.SpanStart
+                    && WriteTargetOf(node) is ILocalReferenceOperation { Local: var written }
+                    && SymbolEqualityComparer.Default.Equals(written, localRef.Local))
+                && afterLoop.Any(stmt => ReadsSymbol(stmt, localRef.Local)));
+
+        private static IOperation? WriteTargetOf(IOperation node) =>
+            ValidityTests.StripConversions(node switch
+            {
+                IAssignmentOperation assignment => assignment.Target,
+                IIncrementOrDecrementOperation increment => increment.Target,
+                IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => argument.Value,
+                _ => null,
+            });
 
         private static ILoopOperation? EnclosingLoopOfBreak(IConditionalOperation conditional)
         {

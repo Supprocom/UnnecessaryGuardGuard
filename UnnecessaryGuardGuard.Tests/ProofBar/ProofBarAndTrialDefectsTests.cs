@@ -288,5 +288,107 @@ namespace UnnecessaryGuardGuard.Tests.ProofBar
             Assert.Equal(DiagnosticSeverity.Info, info.Severity);
             Assert.Contains("consider", info.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
+
+        private const string SectionEProofBarSource = """
+            using System;
+            using System.Collections.Generic;
+
+            public enum NodeKind { Input, Constant, Operation }
+            public readonly record struct Shape(int Rows, int Cols);
+
+            public static class Algorithms
+            {
+                public static float Reflect(float x) => x < 0.5f ? 1f - Reflect(1f - x) : x;
+
+                public static int CountComponents(int count)
+                {
+                    var visited = new bool[count];
+                    var components = 0;
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (visited[i]) continue;
+                        visited[i] = true;
+                        components++;
+                    }
+                    return components;
+                }
+
+                public static Shape ResolveShape(NodeKind kind, int rows, int cols)
+                {
+                    switch (kind)
+                    {
+                        case NodeKind.Input: return new Shape(rows == 0 ? 1 : rows, cols);
+                        default: return new Shape(rows, cols);
+                    }
+                }
+
+                public static int ExhaustiveCount(NodeKind kind, int n) => kind switch
+                {
+                    NodeKind.Input or NodeKind.Constant => 1,
+                    NodeKind.Operation => n - 1,
+                    _ => 0,
+                };
+
+                public static double Expm1Saturation(double x)
+                {
+                    if (x < -38.816242111356935d) return -1d;
+                    return Math.Exp(x) - 1d;
+                }
+
+                public static long ReachableTail(int length, int offset) =>
+                    length - (offset > 0 ? (long)offset : 0L);
+
+                public static IEnumerable<int> GeneratePairs(int n)
+                {
+                    int cur = 0;
+                    while (true)
+                    {
+                        yield return cur;
+                        cur++;
+                        if (cur >= n) yield break;
+                    }
+                }
+
+                public static float[] Converge(float[] values, out bool converged)
+                {
+                    var work = (float[])values.Clone();
+                    converged = false;
+                    for (int step = 0; step < work.Length; step++)
+                    {
+                        if (work[step] == 0f) { converged = true; break; }
+                    }
+                    return work;
+                }
+
+                public static void TwoPassSort(ReadOnlySpan<float> keys, Span<int> indices, int count, int runWidth)
+                {
+                    for (int i = 0; i < count; i++) indices[i] = i;
+                    if (count <= runWidth) return;
+                    indices[0] = keys[0] > 0f ? indices[0] : 0;
+                }
+            }
+            """;
+
+        [Fact]
+        public async Task ReflectionRecursionDoesNotRaiseRecursionDepthLimitErrorAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(new HarnessOptions { IsPackable = true }, null, SectionEProofBarSource).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d =>
+                string.Equals(d.Id, DiagnosticIds.LiteralBound, StringComparison.Ordinal)
+                && d.GetMessage(CultureInfo.InvariantCulture).Contains("0.5f", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task SectionEProofBarUnprovenClass3ShapesDoNotRaiseWarningsWhileExhaustiveEnumDefaultStaysWarningAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(new HarnessOptions { IsPackable = true }, null, SectionEProofBarSource).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, DiagnosticIds.DropWithoutOverride, StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning);
+            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, DiagnosticIds.ClampWithoutOverride, StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning);
+            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, DiagnosticIds.SkipWithoutOverride, StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning);
+
+            var replaceWarnings = diagnostics.Where(d => string.Equals(d.Id, DiagnosticIds.ReplaceWithoutOverride, StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning).ToList();
+            var exhaustiveReplace = Assert.Single(replaceWarnings);
+            Assert.Contains("_ => 0", SectionEProofBarSource.AsSpan(exhaustiveReplace.Location.SourceSpan.Start, exhaustiveReplace.Location.SourceSpan.Length).ToString(), StringComparison.Ordinal);
+        }
     }
 }
