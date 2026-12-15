@@ -18,8 +18,15 @@ namespace UnnecessaryGuardGuard.Contracts
         private readonly ConcurrentDictionary<ISymbol, byte> _propagationChecked = new(SymbolEqualityComparer.Default);
 
         /// <inheritdoc />
-        public override void Register(CompilationStartAnalysisContext context, UggCompilationState state) =>
+        public override void Register(CompilationStartAnalysisContext context, UggCompilationState state)
+        {
+            if (!state.HasContractAttributes)
+            {
+                return;
+            }
+
             context.RegisterOperationBlockAction(blockContext => Analyze(blockContext, state));
+        }
 
         private void Analyze(OperationBlockAnalysisContext context, UggCompilationState state)
         {

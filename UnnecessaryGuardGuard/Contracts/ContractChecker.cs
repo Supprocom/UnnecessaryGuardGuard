@@ -24,6 +24,7 @@ namespace UnnecessaryGuardGuard.Contracts
         private readonly Action<Diagnostic> _report;
         private readonly Dictionary<IOperation, MethodFacts?> _nested = new();
         private readonly IOperation _root;
+        private bool _rootResolved;
         private MethodFacts? _facts;
 
         public ContractChecker(UggCompilationState state, ISymbol owner, IOperation block, Action<Diagnostic> report)
@@ -39,17 +40,36 @@ namespace UnnecessaryGuardGuard.Contracts
             }
         }
 
-        public void Run()
+        public void Run() => Visit(_block, _owner as IMethodSymbol, _root);
+
+        private MethodFacts? ResolveFacts(IMethodSymbol? function, IOperation functionRoot)
         {
-            if (_owner is IMethodSymbol method)
+            if (function is null)
             {
-                _facts = MethodFacts.Create(method, _root, _state.Build.IsPackable, _state.Facts);
+                return null;
             }
 
-            Visit(_block, _owner as IMethodSymbol, _facts, _root);
+            if (ReferenceEquals(functionRoot, _root))
+            {
+                if (!_rootResolved)
+                {
+                    _facts = _state.GetOrCreateStrictMethodFacts(function, _root);
+                    _rootResolved = true;
+                }
+
+                return _facts;
+            }
+
+            if (!_nested.TryGetValue(functionRoot, out MethodFacts? nested))
+            {
+                nested = _state.GetOrCreateStrictMethodFacts(function, functionRoot);
+                _nested[functionRoot] = nested;
+            }
+
+            return nested;
         }
 
-        private void Visit(IOperation operation, IMethodSymbol? function, MethodFacts? facts, IOperation functionRoot)
+        private void Visit(IOperation operation, IMethodSymbol? function, IOperation functionRoot)
         {
             switch (operation)
             {
@@ -60,34 +80,34 @@ namespace UnnecessaryGuardGuard.Contracts
                     VisitNested(local, local.Symbol);
                     return;
                 case IInvocationOperation invocation:
-                    CheckArguments(invocation.Arguments, invocation.TargetMethod, facts, functionRoot);
+                    CheckArguments(invocation.Arguments, invocation.TargetMethod, function, functionRoot);
                     break;
                 case IObjectCreationOperation creation:
-                    CheckArguments(creation.Arguments, creation.Constructor, facts, functionRoot);
+                    CheckArguments(creation.Arguments, creation.Constructor, function, functionRoot);
                     break;
                 case IReturnOperation { Kind: OperationKind.Return } returned when function is not null && SymbolEqualityComparer.Default.Equals(function, _owner):
-                    CheckReturn(returned, function, facts, functionRoot);
+                    CheckReturn(returned, function, functionRoot);
                     break;
                 case ISimpleAssignmentOperation assignment when !assignment.IsRef:
-                    CheckWrite(assignment.Target, assignment.Value, assignment, facts, functionRoot);
+                    CheckWrite(assignment.Target, assignment.Value, assignment, function, functionRoot);
                     break;
                 case ICompoundAssignmentOperation compound:
-                    CheckWrite(compound.Target, null, compound, facts, functionRoot);
+                    CheckWrite(compound.Target, null, compound, function, functionRoot);
                     break;
                 case IIncrementOrDecrementOperation increment:
-                    CheckWrite(increment.Target, null, increment, facts, functionRoot);
+                    CheckWrite(increment.Target, null, increment, function, functionRoot);
                     break;
                 case IFieldInitializerOperation fieldInitializer:
                     foreach (var field in fieldInitializer.InitializedFields)
                     {
-                        CheckMember(field.AssociatedSymbol ?? field, field.Type, fieldInitializer.Value, fieldInitializer.Value, facts, functionRoot);
+                        CheckMember(field.AssociatedSymbol ?? field, field.Type, fieldInitializer.Value, fieldInitializer.Value, function, functionRoot);
                     }
 
                     break;
                 case IPropertyInitializerOperation propertyInitializer:
                     foreach (var property in propertyInitializer.InitializedProperties)
                     {
-                        CheckMember(property, property.Type, propertyInitializer.Value, propertyInitializer.Value, facts, functionRoot);
+                        CheckMember(property, property.Type, propertyInitializer.Value, propertyInitializer.Value, function, functionRoot);
                     }
 
                     break;
@@ -97,25 +117,19 @@ namespace UnnecessaryGuardGuard.Contracts
 
             foreach (var child in operation.ChildOperations)
             {
-                Visit(child, function, facts, functionRoot);
+                Visit(child, function, functionRoot);
             }
         }
 
         private void VisitNested(IOperation function, IMethodSymbol symbol)
         {
-            if (!_nested.TryGetValue(function, out var facts))
-            {
-                facts = MethodFacts.Create(symbol, function, _state.Build.IsPackable, _state.Facts);
-                _nested[function] = facts;
-            }
-
             foreach (var child in function.ChildOperations)
             {
-                Visit(child, symbol, facts, function);
+                Visit(child, symbol, function);
             }
         }
 
-        private void CheckArguments(ImmutableArray<IArgumentOperation> arguments, IMethodSymbol? callee, MethodFacts? facts, IOperation functionRoot)
+        private void CheckArguments(ImmutableArray<IArgumentOperation> arguments, IMethodSymbol? callee, IMethodSymbol? function, IOperation functionRoot)
         {
             foreach (var argument in arguments)
             {
@@ -125,10 +139,14 @@ namespace UnnecessaryGuardGuard.Contracts
                 }
 
                 var original = parameter.OriginalDefinition;
-                if (Contract.Of(original) is { HasClaim: true } contract
-                    && _state.Facts.ContractVisible(original)
-                    && !Proven(contract, original.Type, argument.Value, facts, functionRoot)
-                    && !CalleeRefusal.Refuses(_state.Compilation, callee, original, contract))
+                if (Contract.Of(original) is not { HasClaim: true } contract || !_state.Facts.ContractVisible(original))
+                {
+                    continue;
+                }
+
+                MethodFacts? facts = ResolveFacts(function, functionRoot);
+                if (!Proven(contract, original.Type, argument.Value, facts, functionRoot)
+                    && !CalleeRefusal.Refuses(_state, callee, original, contract))
                 {
                     ReportContractFinding(
                         DiagnosticIds.ArgumentContractUnproven,
@@ -141,27 +159,40 @@ namespace UnnecessaryGuardGuard.Contracts
             }
         }
 
-        private void CheckReturn(IReturnOperation returned, IMethodSymbol method, MethodFacts? facts, IOperation functionRoot)
+        private void CheckReturn(IReturnOperation returned, IMethodSymbol method, IOperation functionRoot)
         {
             if (returned.ReturnedValue is not { } value || method.IsAsync || method.RefKind != RefKind.None)
             {
                 return;
             }
 
-            var unproven = ReturnContracts(method).FirstOrDefault(contract => !Proven(contract, method.ReturnType, value, facts, functionRoot));
+            MethodFacts? facts = null;
+            bool resolved = false;
+            MethodFacts? LazyFacts()
+            {
+                if (!resolved)
+                {
+                    facts = ResolveFacts(method, functionRoot);
+                    resolved = true;
+                }
+
+                return facts;
+            }
+
+            var unproven = ReturnContracts(method).FirstOrDefault(contract => !Proven(contract, method.ReturnType, value, LazyFacts(), functionRoot));
             if (unproven is not null)
             {
                 ReportContractFinding(
                     DiagnosticIds.MemberContractUnproven,
                     UggDescriptors.MemberContractUnproven,
                     returned.Syntax.GetLocation(),
-                    facts,
+                    LazyFacts(),
                     provenUnprovenMessage: $"This return of '{method.Name}' must meet {Describe(unproven)}, and UGG can't prove it.",
-                    cutMessage: $"This return of '{method.Name}' has contract {Describe(unproven)} and UGG stopped at its analysis budget{CutReasonSuffix(facts)}; consider verifying that the returned value meets {Describe(unproven)}. [draft text]");
+                    cutMessage: $"This return of '{method.Name}' has contract {Describe(unproven)} and UGG stopped at its analysis budget{CutReasonSuffix(LazyFacts())}; consider verifying that the returned value meets {Describe(unproven)}. [draft text]");
             }
         }
 
-        private void CheckWrite(IOperation target, IOperation? value, IOperation site, MethodFacts? facts, IOperation functionRoot)
+        private void CheckWrite(IOperation target, IOperation? value, IOperation site, IMethodSymbol? function, IOperation functionRoot)
         {
             ISymbol? member = target switch
             {
@@ -174,11 +205,11 @@ namespace UnnecessaryGuardGuard.Contracts
                 return;
             }
 
-            CheckMember(member, TypeOf(member), value, site, facts, functionRoot);
+            CheckMember(member, TypeOf(member), value, site, function, functionRoot);
         }
 
         // The write is of a value the engine can't see (an operator on the member): unproven when the member has a claim.
-        private void CheckMember(ISymbol member, ITypeSymbol? type, IOperation? value, IOperation site, MethodFacts? facts, IOperation functionRoot)
+        private void CheckMember(ISymbol member, ITypeSymbol? type, IOperation? value, IOperation site, IMethodSymbol? function, IOperation functionRoot)
         {
             var symbol = (member is IFieldSymbol { AssociatedSymbol: { } associated } ? associated : member).OriginalDefinition;
             if (type is null || Contract.Of(symbol) is not { HasClaim: true } contract || !_state.Facts.ContractVisible(symbol))
@@ -186,6 +217,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 return;
             }
 
+            MethodFacts? facts = ResolveFacts(function, functionRoot);
             if (value is null || !Proven(contract, type, value, facts, functionRoot))
             {
                 ReportContractFinding(

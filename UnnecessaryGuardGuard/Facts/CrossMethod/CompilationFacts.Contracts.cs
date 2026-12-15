@@ -52,14 +52,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public IReadOnlyList<RouteSite> UnresolvedConsulted(QueriedSymbols queried)
         {
             var asked = new HashSet<ISymbol>(queried.Facts.Concat(queried.Elements), SymbolEqualityComparer.Default);
-            lock (_gate)
+            foreach (ISymbol symbol in queried.Facts)
             {
-                foreach (ISymbol symbol in queried.Facts)
+                if (_topFacts.TryGetValue(symbol.OriginalDefinition, out System.Lazy<TopFactEntry>? lazy))
                 {
-                    if (_topFacts.TryGetValue(symbol.OriginalDefinition, out (ValueFact Fact, DialCuts Cuts, HashSet<(int, object)> Closure) known))
-                    {
-                        asked.UnionWith(known.Closure.Where(entry => entry.Item1 == KindFact).Select(entry => ConstantReads.OnlyOf<ISymbol>(entry.Item2, "a fact key of the request is the symbol the fact is about")));
-                    }
+                    asked.UnionWith(lazy.Value.Closure.Where(entry => entry.Item1 == KindFact).Select(entry => ConstantReads.OnlyOf<ISymbol>(entry.Item2, "a fact key of the request is the symbol the fact is about")));
                 }
             }
 
@@ -108,13 +105,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private bool IsUncertainOpenEntry(ISymbol member) =>
             IsOpenToOutside(member) && (!_isPackable || !FactContext.IsExternallyVisible(member));
 
-        private bool HasAnyAnalyzedCaller(IMethodSymbol method)
-        {
-            lock (_gate)
-            {
-                return Index.SitesOf(method.OriginalDefinition).Count > 0;
-            }
-        }
+        private bool HasAnyAnalyzedCaller(IMethodSymbol method) =>
+            Index.SitesOf(method.OriginalDefinition).Count > 0;
 
         private bool IsSourceTypeWithConstructors(INamedTypeSymbol? type) =>
             type is { TypeKind: TypeKind.Class, IsRecord: false }
@@ -127,14 +119,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public IReadOnlyList<string> OpenEntriesConsulted(QueriedSymbols queried, CompilationFacts closedFacts)
         {
             var asked = new HashSet<ISymbol>(queried.Facts.Concat(queried.Elements), SymbolEqualityComparer.Default);
-            lock (closedFacts._gate)
+            foreach (ISymbol symbol in queried.Facts)
             {
-                foreach (ISymbol symbol in queried.Facts)
+                if (closedFacts._topFacts.TryGetValue(symbol.OriginalDefinition, out System.Lazy<TopFactEntry>? lazy))
                 {
-                    if (closedFacts._topFacts.TryGetValue(symbol.OriginalDefinition, out (ValueFact Fact, DialCuts Cuts, HashSet<(int, object)> Closure) known))
-                    {
-                        asked.UnionWith(known.Closure.Where(entry => entry.Item1 == KindFact).Select(entry => ConstantReads.OnlyOf<ISymbol>(entry.Item2, "a fact key of the request is the symbol the fact is about")));
-                    }
+                    asked.UnionWith(lazy.Value.Closure.Where(entry => entry.Item1 == KindFact).Select(entry => ConstantReads.OnlyOf<ISymbol>(entry.Item2, "a fact key of the request is the symbol the fact is about")));
                 }
             }
 

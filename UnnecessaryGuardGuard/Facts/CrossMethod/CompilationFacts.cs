@@ -22,7 +22,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>How deep one answer may reach into the answers it needs (the <c>ugg_limit_cross_method_depth</c> setting).</summary>
         public int MaxDepth => _limits.CrossMethodDepth;
 
-        private readonly object _gate = new();
         private readonly Compilation _compilation;
         private readonly bool _isPackable;
         private readonly bool _hasInternalsVisibleTo;
@@ -94,6 +93,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             return false;
         }
+
+        /// <summary>The cached semantic model for <paramref name="tree"/>.</summary>
+        internal SemanticModel ModelOf(SyntaxTree tree) => _bodies.ModelOf(tree);
 
         /// <inheritdoc />
         public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method)

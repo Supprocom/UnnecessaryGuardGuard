@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
@@ -7,10 +8,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
     internal sealed partial class CompilationFacts
     {
+        private readonly ConcurrentDictionary<IMethodSymbol, bool> _noUnknownCallers = new(SymbolEqualityComparer.Default);
+
         // Fact 5. A parameter of a method with no unknown callers is the join of the argument at every call.
         private ValueFact ParameterFact(Request request, IParameterSymbol parameter)
         {
-            if (parameter.RefKind != RefKind.None || parameter.ContainingSymbol is not IMethodSymbol method || !HasNoUnknownCallersCore(method))
+            if (parameter.RefKind != RefKind.None || parameter.ContainingSymbol is not IMethodSymbol method || !HasNoUnknownCallers(method))
             {
                 return ValueFact.Top;
             }
@@ -69,24 +72,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>
         /// True when every call of the method is in this compilation (spec 3, item 5): the rules of the parameter facts.
         /// </summary>
-        public bool HasNoUnknownCallers(IMethodSymbol method)
-        {
-            lock (_gate)
-            {
-                return HasNoUnknownCallersCore(method.OriginalDefinition);
-            }
-        }
+        public bool HasNoUnknownCallers(IMethodSymbol method) =>
+            _noUnknownCallers.GetOrAdd(method.OriginalDefinition, ComputeHasNoUnknownCallers);
 
         /// <summary>The calls, method-group conversions and creations of the whole compilation; built on first use.</summary>
-        public CallIndex GetCallIndex()
-        {
-            lock (_gate)
-            {
-                return Index;
-            }
-        }
+        public CallIndex GetCallIndex() => Index;
 
-        private bool HasNoUnknownCallersCore(IMethodSymbol method)
+        private bool ComputeHasNoUnknownCallers(IMethodSymbol method)
         {
             if (method.MethodKind is not (MethodKind.Ordinary or MethodKind.Constructor or MethodKind.LocalFunction)
                 || method.IsOverride

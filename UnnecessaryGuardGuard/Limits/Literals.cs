@@ -84,10 +84,14 @@ namespace UnnecessaryGuardGuard.Limits
         /// <c>sizeof(T)</c>, <c>Unsafe.SizeOf&lt;T&gt;()</c>, <c>Marshal.SizeOf</c>), directly or through constant arithmetic or a
         /// source-declared <c>const</c> field (Owner ruling, 14 Dec 22:53:19Z).
         /// </summary>
-        public static bool ContainsNamedSource(IOperation? operation, Compilation? compilation = null) =>
-            ContainsNamedSource(operation, compilation, visitedConsts: null);
+        public static bool ContainsNamedSource(IOperation? operation, Compilation? compilation = null, Func<SyntaxTree, SemanticModel>? modelProvider = null) =>
+            ContainsNamedSource(operation, compilation, modelProvider, visitedConsts: null);
 
-        private static bool ContainsNamedSource(IOperation? operation, Compilation? compilation, HashSet<IFieldSymbol>? visitedConsts)
+        private static bool ContainsNamedSource(
+            IOperation? operation,
+            Compilation? compilation,
+            Func<SyntaxTree, SemanticModel>? modelProvider,
+            HashSet<IFieldSymbol>? visitedConsts)
         {
             var stripped = ValidityTests.StripConversions(operation);
             if (stripped is null)
@@ -104,7 +108,7 @@ namespace UnnecessaryGuardGuard.Limits
 
                 if (compilation is not null
                     && node is IFieldReferenceOperation { Field: { IsConst: true } constField }
-                    && ConstInitializerHasNamedSource(constField, compilation, ref visitedConsts))
+                    && ConstInitializerHasNamedSource(constField, compilation, modelProvider, ref visitedConsts))
                 {
                     return true;
                 }
@@ -125,7 +129,11 @@ namespace UnnecessaryGuardGuard.Limits
                 "System.Runtime.CompilerServices.Unsafe"
                 or "System.Runtime.InteropServices.Marshal";
 
-        private static bool ConstInitializerHasNamedSource(IFieldSymbol constField, Compilation compilation, ref HashSet<IFieldSymbol>? visited)
+        private static bool ConstInitializerHasNamedSource(
+            IFieldSymbol constField,
+            Compilation compilation,
+            Func<SyntaxTree, SemanticModel>? modelProvider,
+            ref HashSet<IFieldSymbol>? visited)
         {
             var definition = constField.OriginalDefinition;
             visited ??= new HashSet<IFieldSymbol>(SymbolEqualityComparer.Default);
@@ -140,8 +148,9 @@ namespace UnnecessaryGuardGuard.Limits
                 return false;
             }
 
-            var initOperation = compilation.GetSemanticModel(initSyntax.SyntaxTree).GetOperation(initSyntax);
-            return ContainsNamedSource(initOperation, compilation, visited);
+            SemanticModel model = modelProvider is not null ? modelProvider(initSyntax.SyntaxTree) : compilation.GetSemanticModel(initSyntax.SyntaxTree);
+            var initOperation = model.GetOperation(initSyntax);
+            return ContainsNamedSource(initOperation, compilation, modelProvider, visited);
         }
 
         private static bool IsSystemExtremeOwner(INamedTypeSymbol? owner) =>

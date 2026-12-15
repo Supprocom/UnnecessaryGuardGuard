@@ -38,6 +38,12 @@ namespace UnnecessaryGuardGuard.Analysis
 
         public void AddNonConvergence() => Interlocked.Increment(ref _nonConvergence);
 
+        public void AddEngineHits(int refinementDepth, int nonConvergence)
+        {
+            Interlocked.Add(ref _refinementDepth, refinementDepth);
+            Interlocked.Add(ref _nonConvergence, nonConvergence);
+        }
+
         /// <summary>Makes this instance the current one on this thread until the returned scope is disposed.</summary>
         public Scope Enter()
         {

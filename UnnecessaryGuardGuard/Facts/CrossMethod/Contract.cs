@@ -46,6 +46,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>True when the member has a claim about its value or its elements (not <c>PropagatesNonFinite</c>).</summary>
         public bool HasClaim => Finite || HasRange || NotEmpty;
 
+        /// <summary>
+        /// True when any of the four contract attributes exists in <paramref name="compilation"/> or its referenced assemblies.
+        /// </summary>
+        public static bool ExistsIn(Compilation compilation) =>
+            !compilation.GetTypesByMetadataName(Namespace + "FiniteAttribute").IsEmpty
+            || !compilation.GetTypesByMetadataName(Namespace + "InRangeAttribute").IsEmpty
+            || !compilation.GetTypesByMetadataName(Namespace + "NotEmptyAttribute").IsEmpty
+            || !compilation.GetTypesByMetadataName(Namespace + "PropagatesNonFiniteAttribute").IsEmpty;
+
         /// <summary>The contract on a parameter, a return value (the method), a field or a property; null when there is none.</summary>
         public static Contract? Of(ISymbol? target)
         {
