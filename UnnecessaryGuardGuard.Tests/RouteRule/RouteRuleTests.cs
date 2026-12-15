@@ -40,10 +40,7 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
             return names;
         }
 
-        // DEFECT, red when run: the proof of this guard rests on a callee's parameter, proved from a field its caller reads twice. The field is
-        // shared only by a start whose delegate is unresolved. The Strict proof is right (no Class 1) but the Info is missing: the sharing asked
-        // from the caller's engine inside the cross-method request is not part of what Y is built from (CompilationFacts.IsShared is not recorded).
-        [Fact(Skip = "defect: no Info when the unresolved start is met only through a nested method's facts")]
+        [Fact]
         public Task UnresolvedStartMetOnlyThroughANestedMethodGivesTheInfoAsync() => RowRunsAndIsAnalyzedAsync(DefectRow);
 
         [Theory]
