@@ -90,7 +90,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 public void M(int i)
                 {
                     {|UGG3103:if (i < 0)|} i = 0;
-                    if (i > 9) { i += 1; i++; }
+                    if (i > {|UGG7001:9|}) { i += 1; i++; }
                 }
                 """).ConfigureAwait(true);
             var sites = await SitesAsync("""

@@ -373,9 +373,11 @@ namespace UnnecessaryGuardGuard.Tests.ProofBar
         public async Task ReflectionRecursionDoesNotRaiseRecursionDepthLimitErrorAsync()
         {
             var diagnostics = await AnalyzerHarness.RunAsync(new HarnessOptions { IsPackable = true }, null, SectionEProofBarSource).ConfigureAwait(true);
-            Assert.DoesNotContain(diagnostics, d =>
+            var hit = Assert.Single(diagnostics, d =>
                 string.Equals(d.Id, DiagnosticIds.LiteralBound, StringComparison.Ordinal)
                 && d.GetMessage(CultureInfo.InvariantCulture).Contains("0.5f", StringComparison.Ordinal));
+            Assert.True(hit.Severity >= DiagnosticSeverity.Warning);
+            Assert.DoesNotContain("recursion depth", hit.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
 
         [Fact]

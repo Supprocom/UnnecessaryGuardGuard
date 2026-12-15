@@ -132,6 +132,28 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
+        public async Task ReflectionFormulaComparisonBoundIsReportedAsComparisonNotRecursionDepthAsync()
+        {
+            var diagnostics = await RunAsync("""
+                public static float EvaluateReflection(float value)
+                {
+                    if (value < 0.5f)
+                    {
+                        return MathF.Log(MathF.PI) - MathF.Log(MathF.Abs(MathF.Sin(MathF.PI * value))) - EvaluateReflection(1f - value);
+                    }
+
+                    value -= 1f;
+                    return value + 1f;
+                }
+                """).ConfigureAwait(true);
+
+            var finding = Assert.Single(diagnostics, d => string.Equals(d.Id, DiagnosticIds.LiteralBound, StringComparison.Ordinal));
+            Assert.Equal(
+                "This comparison bound is the literal 0.5f. A limit must come from configuration, not from a literal in code.",
+                finding.GetMessage(CultureInfo.InvariantCulture));
+        }
+
+        [Fact]
         public async Task ExhaustiveEnumSwitchStatementWithoutDefaultStaysWarningAsync()
         {
             const string source = """

@@ -234,9 +234,14 @@ namespace UnnecessaryGuardGuard.Limits
                     break;
                 case IConditionalOperation { Syntax: ConditionalExpressionSyntax } conditional:
                     ConditionalFallback(conditional, flow);
+                    if (!guardNodes.Contains(conditional.Syntax))
+                    {
+                        DecisionComparisonParts(conditional.Condition, conditional.Syntax.GetLocation(), memberBlocks, flow, owner);
+                    }
+
                     break;
                 case IConditionalOperation { Syntax: IfStatementSyntax ifSyntax } ifOperation when !guardNodes.Contains(ifSyntax):
-                    VisitNonGuardThrowingIf(ifOperation, ifSyntax, memberBlocks, flow, owner);
+                    VisitNonGuardIf(ifOperation, ifSyntax, memberBlocks, flow, owner);
                     break;
                 default:
                     break;
@@ -248,12 +253,60 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private void VisitNonGuardThrowingIf(IConditionalOperation conditional, IfStatementSyntax syntax, ImmutableArray<IOperation> memberBlocks, ValueFlow flow, ISymbol owner)
+        private void VisitNonGuardIf(IConditionalOperation conditional, IfStatementSyntax syntax, ImmutableArray<IOperation> memberBlocks, ValueFlow flow, ISymbol owner)
         {
+            var location = Location.Create(syntax.SyntaxTree, Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(syntax.IfKeyword.SpanStart, syntax.CloseParenToken.Span.End));
             if (IsDirectNonAssertionThrow(conditional.WhenTrue) != IsDirectNonAssertionThrow(conditional.WhenFalse))
             {
-                var location = Location.Create(syntax.SyntaxTree, Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(syntax.IfKeyword.SpanStart, syntax.CloseParenToken.Span.End));
                 RefusalParts(new[] { conditional.Condition }, location, memberBlocks, flow, owner);
+            }
+            else
+            {
+                DecisionComparisonParts(conditional.Condition, location, memberBlocks, flow, owner);
+            }
+        }
+
+        private void DecisionComparisonParts(IOperation condition, Location guardLocation, ImmutableArray<IOperation> memberBlocks, ValueFlow flow, ISymbol owner)
+        {
+            var containingType = owner.ContainingType?.OriginalDefinition;
+            foreach (var part in Flatten(condition))
+            {
+                foreach (var (left, right, isEquality) in ComparisonsWithOperator(part))
+                {
+                    if (isEquality)
+                    {
+                        continue;
+                    }
+
+                    if (!TrySplit((left, right), flow, out var value, out var valueProvenance, out var bound)
+                        || bound is not { IsLiteral: true, Origin: { } origin }
+                        || !IsRefusalBoundType(value, ReferenceEquals(value, left) ? right : left, isEquality: false))
+                    {
+                        continue;
+                    }
+
+                    if (Literals.IsZero(origin)
+                        || MatchesDeclaredInRangeContract(value, origin)
+                        || DotNetMeaning.IsDefinedComparison(value, origin, flow, memberBlocks, _state.Compilation, out var comparedParameter, out var comparedLiteral))
+                    {
+                        continue;
+                    }
+
+                    _store.LiteralBounds.Add(new LiteralBoundSite(
+                        origin.Syntax.GetLocation(),
+                        Literals.TextOf(origin),
+                        "comparison",
+                        bound.PendingFields,
+                        valueProvenance,
+                        guardLocation,
+                        WrittenProperty: null,
+                        IsNameAssumption: false,
+                        IsRefusal: false,
+                        ContainingType: containingType,
+                        Origin: origin,
+                        ComparedParameter: comparedParameter,
+                        LiteralValue: comparedLiteral));
+                }
             }
         }
 
@@ -652,7 +705,7 @@ namespace UnnecessaryGuardGuard.Limits
                     Compare(guard, flow, isSkip: true);
                     break;
                 case GuardKind.Replace:
-                    Replace(guard, flow);
+                    Replace(guard, memberBlocks, flow);
                     break;
                 case GuardKind.Refuse:
                     Refusal(guard, memberBlocks, flow, owner);
@@ -877,37 +930,36 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         // A replace of a value from a property: reported at the replacement literal, or else at the compared literal.
-        private void Replace(GuardSite guard, ValueFlow flow)
+        private void Replace(GuardSite guard, ImmutableArray<IOperation> memberBlocks, ValueFlow flow)
         {
             var replacement = ReplacementLiteral(guard, flow);
+            var computedBranch = string.Equals(guard.Columns.Value, "computed", StringComparison.Ordinal);
             foreach (var part in guard.FireConditionParts.SelectMany(Flatten))
             {
-                foreach (var comparison in Comparisons(part))
+                foreach (var (left, right, isEquality) in ComparisonsWithOperator(part))
                 {
-                    if (!TrySplit(comparison, flow, out var value, out var valueProvenance, out var bound))
+                    if (!TrySplit((left, right), flow, out var value, out var valueProvenance, out var bound))
                     {
                         continue;
                     }
 
                     var isIfClamp = SameNumericConstant(replacement?.Origin, bound.Origin);
                     var isQuantityBound = IsQuantity(value, guard.Operation);
-                    var reportsDirectBound = (isIfClamp || isQuantityBound)
+                    var isComputedDecision = !isEquality && computedBranch;
+                    var reportsDirectBound = (isIfClamp || isQuantityBound || isComputedDecision)
                         && bound.IsLiteral
                         && bound.Origin is { } boundSite
                         && !Literals.IsZero(boundSite)
-                        && IsNumericOrTimeSpan(boundSite.Type);
+                        && IsNumericOrTimeSpan(boundSite.Type)
+                        && !MatchesDeclaredInRangeContract(value, boundSite)
+                        && !DotNetMeaning.IsDefinedComparison(value, boundSite, flow, memberBlocks, _state.Compilation, out _, out _);
                     if (reportsDirectBound)
                     {
-                        BoundOfGuard(guard, bound, valueProvenance, "replace");
+                        BoundOfGuard(guard, bound, valueProvenance, (isIfClamp || isQuantityBound) ? "replace" : "comparison");
                     }
 
                     if (!valueProvenance.IsFromProperty)
                     {
-                        if (reportsDirectBound)
-                        {
-                            return;
-                        }
-
                         continue;
                     }
 

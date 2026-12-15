@@ -94,7 +94,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [Fact]
         public async Task ACycleThatNeverStepsTheParameterIsNotARecursionDepthAsync()
         {
-            var found = await LimitsOfAsync("""
+            var diagnostics = await RunAsync("""
                 private static int Left(int size)
                 {
                     if (size > 100) return size;
@@ -102,9 +102,11 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 }
 
                 private static int Right(int size) => Left(size);
-                """);
+                """).ConfigureAwait(true);
 
-            Assert.Empty(found);
+            var hit = Assert.Single(diagnostics, d => string.Equals(d.Id, DiagnosticIds.LiteralBound, StringComparison.Ordinal));
+            Assert.Contains("comparison bound", hit.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            Assert.DoesNotContain("recursion depth", hit.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
 
         [Fact]
@@ -122,15 +124,17 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
-        public async Task AParameterComparedWithALiteralWithoutRecursionGivesNothingAsync()
+        public async Task AParameterComparedWithALiteralWithoutRecursionIsAComparisonNotARecursionDepthAsync()
         {
-            var found = await LimitsOfAsync("""
+            var diagnostics = await RunAsync("""
                 private static bool Big(int size) => size > 100;
 
                 private static int Twice(int size) => size > 100 ? size : Big(size + 1) ? 1 : 0;
-                """);
+                """).ConfigureAwait(true);
 
-            Assert.Empty(found);
+            var hit = Assert.Single(diagnostics, d => string.Equals(d.Id, DiagnosticIds.LiteralBound, StringComparison.Ordinal));
+            Assert.Contains("comparison bound", hit.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            Assert.DoesNotContain("recursion depth", hit.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
 
         [Fact]
