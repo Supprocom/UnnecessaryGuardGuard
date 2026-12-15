@@ -297,7 +297,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
             static void Take([InRange(0, 0.5)] float v) { }
             static void Unit([InRange(0, 1)] float v) { }
 
-            public void A([InRange(0, 1)] float x)
+            internal void A([InRange(0, 1)] float x)
             {
                 float y = x / 2f;
                 Take(y);

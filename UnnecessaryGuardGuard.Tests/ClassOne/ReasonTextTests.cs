@@ -20,7 +20,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         private const string Source = "using System;\n"
             + "public static class H { public static int Mix(int x) => x < 0 ? 0 : x; }\n"
             + "public sealed class Chain\n{\n    public readonly int F;\n    public int G { get; }\n\n"
-            + "    public Chain(int a, int b) { F = H.Mix(a); G = b; }\n\n    public Chain(int a) : this(a, -1) { }\n}\n\n"
+            + "    private Chain(int a, int b) { F = H.Mix(a); G = b; }\n\n    public Chain(int a) : this(a, -1) { }\n}\n\n"
             + "public static class Probe\n{\n"
             + "    public static void A(int a)\n    {\n        var c = new Chain(a);\n        if (c.G > 3) throw new InvalidOperationException();\n    }\n\n"
             + "    public static void B(int a)\n    {\n        var c = new Chain(a);\n        if (c.G < -1) throw new InvalidOperationException();\n    }\n}\n";

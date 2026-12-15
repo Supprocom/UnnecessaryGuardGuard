@@ -93,8 +93,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             switch (guard.Kind)
             {
                 case GuardKind.Refuse:
-                    return guard.Operation is IInvocationOperation
-                        || (guard.ExceptionType is not null && ThrownArgumentsAllowed(guard, name));
+                    return AppendRefuseAction(text, guard, name);
                 case GuardKind.Clamp:
                     return guard.Operation switch
                     {
@@ -149,30 +148,61 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
         }
 
-        private static bool ThrownArgumentsAllowed(GuardSite guard, Func<ISymbol, string?> name)
+        private static bool AppendRefuseAction(StringBuilder text, GuardSite guard, Func<ISymbol, string?> name)
         {
-            IOperation root;
-            if (guard.Operation is IConditionalOperation conditional && guard.Node is IfStatementSyntax)
+            if (guard.Operation is IInvocationOperation call)
             {
-                IOperation? branch = guard.FiresWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
-                if (branch is null)
+                if (string.Equals(call.TargetMethod.Name, "ThrowIfNullOrEmpty", StringComparison.Ordinal)
+                    || string.Equals(call.TargetMethod.Name, "ThrowIfNullOrWhiteSpace", StringComparison.Ordinal))
                 {
                     return false;
                 }
 
-                root = branch;
-            }
-            else
-            {
-                root = guard.Operation;
+                text.Append("helper:").Append(call.TargetMethod.OriginalDefinition.ToDisplayString());
+                foreach (IArgumentOperation argument in call.Arguments.OrderBy(a => a.Parameter?.Ordinal ?? 0))
+                {
+                    string param = argument.Parameter?.Name ?? string.Empty;
+                    text.Append('|').Append(param).Append('=');
+                    if (string.Equals(param, "paramName", StringComparison.Ordinal))
+                    {
+                        if (UnnecessaryGuardGuard.ClassOne.GuardActions.ResolveCallerArgumentParamName(call, argument) is not { } resolved)
+                        {
+                            return false;
+                        }
+
+                        text.Append(NormalizeParamNameForShape(guard, resolved, name));
+                        continue;
+                    }
+
+                    if (!IsPureExpression(argument.Value) || !Append(text, ValidityTests.StripConversions(argument.Value), name))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
             }
 
-            foreach (var node in root.DescendantsAndSelf())
+            if (DivertingStatement(guard) is not IThrowOperation { Exception: { } thrownException }
+                || ValidityTests.StripConversions(thrownException) is not IObjectCreationOperation { Constructor: { } ctor } creation
+                || (creation.Initializer is not null && !creation.Initializer.Initializers.IsEmpty))
             {
-                // UGG override: UGG3002
-                // Drop: a thrown argument that names a symbol the two sites cannot spell the same way ends the comparison with no shared shape.
-                // Trace: the second guard stays and is judged as it is today; UGG says less, never more.
-                if (!node.ConstantValue.HasValue && HasDisallowedSymbol(node, name))
+                return false;
+            }
+
+            text.Append("thrownew:").Append(ctor.OriginalDefinition.ToDisplayString());
+            foreach (IArgumentOperation argument in creation.Arguments.OrderBy(a => a.Parameter?.Ordinal ?? 0))
+            {
+                string param = argument.Parameter?.Name ?? string.Empty;
+                text.Append('|').Append(param).Append('=');
+                if (string.Equals(param, "paramName", StringComparison.Ordinal)
+                    && argument.Value.ConstantValue is { HasValue: true, Value: string paramStr })
+                {
+                    text.Append("s:").Append(NormalizeParamNameForShape(guard, paramStr, name));
+                    continue;
+                }
+
+                if (!IsPureExpression(argument.Value) || !Append(text, ValidityTests.StripConversions(argument.Value), name))
                 {
                     return false;
                 }
@@ -181,15 +211,19 @@ namespace UnnecessaryGuardGuard.ClassTwo
             return true;
         }
 
-        private static bool HasDisallowedSymbol(IOperation node, Func<ISymbol, string?> name) =>
-            node switch
+        private static string NormalizeParamNameForShape(GuardSite guard, string paramName, Func<ISymbol, string?> name)
+        {
+            if (guard.ContainingSymbol is IMethodSymbol method)
             {
-                ILocalReferenceOperation local => name(local.Local) is null,
-                IParameterReferenceOperation parameter => name(parameter.Parameter) is null,
-                IFieldReferenceOperation field => name(field.Field.OriginalDefinition) is null,
-                IPropertyReferenceOperation property => name(property.Property.OriginalDefinition) is null,
-                _ => false,
-            };
+                IParameterSymbol? matching = method.Parameters.FirstOrDefault(p => string.Equals(p.Name, paramName, StringComparison.Ordinal));
+                if (matching is not null && string.Equals(name(matching), "$", StringComparison.Ordinal))
+                {
+                    return "$";
+                }
+            }
+
+            return paramName;
+        }
 
         private static bool IsPureExpression(IOperation? operation)
         {

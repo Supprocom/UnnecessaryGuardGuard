@@ -94,7 +94,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 || !method.ExplicitInterfaceImplementations.IsEmpty
                 || method.ContainingType is not { } owner
                 || owner.TypeKind == TypeKind.Interface
-                || (OpenToOutside && FactContext.IsExternallyVisible(method))
+                || IsOpenToOutside(method)
                 || IsEntryPoint(method)
                 || IsAttributeConstructor(method)
                 || HasImplicitCalls(method)

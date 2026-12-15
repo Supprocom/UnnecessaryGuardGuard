@@ -186,6 +186,11 @@ namespace UnnecessaryGuardGuard.ClassTwo
                         return false;
                     }
                 }
+
+                if (HasPreGuardSideEffect(guard, targetNode))
+                {
+                    return false;
+                }
             }
 
             if (AssignmentTargetOf(guards[0]) is { } assignedTarget)
@@ -213,6 +218,73 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             return true;
+        }
+
+        private static bool HasPreGuardSideEffect(GuardSite guard, SyntaxNode targetNode)
+        {
+            for (IOperation? current = guard.Operation;
+                current is not null && targetNode.Span.Contains(current.Syntax.Span) && current.Syntax.Span != targetNode.Span;
+                current = current.Parent)
+            {
+                if (current.Parent is IBlockOperation block)
+                {
+                    foreach (IOperation sibling in block.Operations)
+                    {
+                        if (ReferenceEquals(sibling, current) || sibling.Syntax.SpanStart >= current.Syntax.SpanStart)
+                        {
+                            break;
+                        }
+
+                        if (!UnnecessaryGuardGuard.ClassOne.StatementSafety.IsStraightLine(sibling) || StatementHasSideEffectOrThrow(sibling))
+                        {
+                            return true;
+                        }
+                    }
+                }
+                else if (current.Parent is ISwitchCaseOperation switchCase)
+                {
+                    foreach (IOperation sibling in switchCase.Body)
+                    {
+                        if (ReferenceEquals(sibling, current) || sibling.Syntax.SpanStart >= current.Syntax.SpanStart)
+                        {
+                            break;
+                        }
+
+                        if (!UnnecessaryGuardGuard.ClassOne.StatementSafety.IsStraightLine(sibling) || StatementHasSideEffectOrThrow(sibling))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static bool StatementHasSideEffectOrThrow(IOperation statement)
+        {
+            foreach (IOperation node in statement.DescendantsAndSelf())
+            {
+                if (UnnecessaryGuardGuard.ClassOne.StatementSafety.CanThrow(node))
+                {
+                    return true;
+                }
+
+                switch (node)
+                {
+                    case IInvocationOperation invocation when !PureCalls.IsAllowed(invocation):
+                    case IObjectCreationOperation or IArrayCreationOperation or IDynamicInvocationOperation or IDynamicObjectCreationOperation:
+                    case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out }:
+                        return true;
+                    case IAssignmentOperation assignment when assignment.Target is not ILocalReferenceOperation:
+                    case IIncrementOrDecrementOperation increment when increment.Target is not ILocalReferenceOperation:
+                        return true;
+                    default:
+                        break;
+                }
+            }
+
+            return false;
         }
 
         // The condition and action have no side effect and read only values nothing in the method writes.

@@ -50,12 +50,13 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
         }
 
         [Fact]
-        public async Task AProjectThatIsNotPackableIsTheSameInEveryModeAsync()
+        public async Task AProjectThatIsNotPackableEmitsInfoOnPublicEntryInStrictAndErrorInClosedAsync()
         {
             string[] strict = await OnGuardAsync(RouteMode.Strict, packable: false).ConfigureAwait(true);
             string[] closed = await OnGuardAsync(RouteMode.AssumeEntriesClosed, packable: false).ConfigureAwait(true);
-            Assert.Contains(strict, id => string.Equals(id, DiagnosticIds.NeverFires, StringComparison.Ordinal));
-            Assert.Equal(strict, closed);
+            Assert.DoesNotContain(strict, id => ClassOne.Contains(id, StringComparer.Ordinal));
+            Assert.Contains(strict, id => string.Equals(id, DiagnosticIds.PotentiallyNecessary, StringComparison.Ordinal));
+            Assert.Contains(closed, id => string.Equals(id, DiagnosticIds.NeverFires, StringComparison.Ordinal));
         }
     }
 }

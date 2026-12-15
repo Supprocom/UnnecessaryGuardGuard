@@ -241,19 +241,27 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return c.IsIdentity || c.IsReference || c.IsNullable || (c.IsNumeric && c.IsImplicit);
         }
 
-        /// <summary>True when code outside the compilation may call the method (spec 2.5, section 3 item 5).</summary>
-        internal static bool IsExternallyVisible(IMethodSymbol method)
+        /// <summary>
+        /// True when code outside this compilation may access or invoke <paramref name="member"/> directly
+        /// (Option 2A: <c>public</c>/<c>protected</c>/<c>protected internal</c> chains on any compilation, plus
+        /// <c>internal</c>/<c>private protected</c> chains when the assembly declares <c>[InternalsVisibleTo]</c>).
+        /// </summary>
+        internal static bool IsReachableFromOutside(ISymbol member, bool hasInternalsVisibleTo)
         {
-            if (method.MethodKind is MethodKind.LocalFunction or MethodKind.AnonymousFunction)
+            if (member is IMethodSymbol { MethodKind: MethodKind.LocalFunction or MethodKind.AnonymousFunction })
             {
                 return false;
             }
 
-            ISymbol? current = method;
+            ISymbol? current = member;
             while (current is not null and not INamespaceSymbol)
             {
-                bool visible = current.DeclaredAccessibility is Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal
-                    || (current is IMethodSymbol { ExplicitInterfaceImplementations.IsEmpty: false });
+                bool visible = current.DeclaredAccessibility switch
+                {
+                    Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal => true,
+                    Accessibility.Internal or Accessibility.ProtectedAndInternal => hasInternalsVisibleTo,
+                    _ => current is IMethodSymbol { ExplicitInterfaceImplementations.IsEmpty: false },
+                };
                 if (!visible)
                 {
                     return false;
@@ -264,6 +272,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             return true;
         }
+
+        /// <summary>True when code outside the compilation may access the member without <c>[InternalsVisibleTo]</c>.</summary>
+        internal static bool IsExternallyVisible(ISymbol member) => IsReachableFromOutside(member, hasInternalsVisibleTo: false);
 
         private bool IsTrackedLocal(ILocalSymbol local) =>
             !local.IsConst

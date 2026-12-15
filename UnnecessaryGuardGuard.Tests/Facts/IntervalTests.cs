@@ -115,8 +115,10 @@ namespace UnnecessaryGuardGuard.Tests.Facts
         [Fact]
         public void ComparisonNeverOverflowsAtTheEnds()
         {
-            Assert.True(Interval.Top.AssumeLess(long.MinValue).IsEmpty);
-            Assert.True(Interval.Top.AssumeGreater(long.MaxValue).IsEmpty);
+            Assert.True(Interval.Range(long.MinValue, long.MaxValue).AssumeLess(long.MinValue).IsEmpty);
+            Assert.True(Interval.Range(long.MinValue, long.MaxValue).AssumeGreater(long.MaxValue).IsEmpty);
+            Assert.Equal(Interval.AtMost(long.MinValue), Interval.Top.AssumeLess(long.MinValue));
+            Assert.Equal(Interval.AtLeast(long.MaxValue), Interval.Top.AssumeGreater(long.MaxValue));
             Assert.Equal(Interval.AtMost(long.MaxValue - 1), Interval.Top.AssumeLess(long.MaxValue));
         }
 
@@ -130,7 +132,8 @@ namespace UnnecessaryGuardGuard.Tests.Facts
             Assert.True(Interval.Point(3).AssumeNotEqual(3).IsEmpty);
             Assert.Equal(Interval.Top, Interval.Top.AssumeNotEqual(3));
             Assert.Equal(Interval.AtLeast(4), Interval.AtLeast(3).AssumeNotEqual(3));
-            Assert.True(Interval.AtLeast(long.MaxValue).AssumeNotEqual(long.MaxValue).IsEmpty);
+            Assert.True(Interval.Point(long.MaxValue).AssumeNotEqual(long.MaxValue).IsEmpty);
+            Assert.Equal(Interval.AtLeast(long.MaxValue), Interval.AtLeast(long.MaxValue).AssumeNotEqual(long.MaxValue));
         }
 
         [Fact]

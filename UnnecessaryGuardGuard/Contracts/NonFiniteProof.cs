@@ -24,8 +24,18 @@ namespace UnnecessaryGuardGuard.Contracts
 
             foreach (var parameter in method.Parameters)
             {
-                if (Contract.Of(parameter) is not { PropagatesNonFinite: true } || WhyNotProven(state, method, block, parameter) is not { } reason)
+                if (Contract.Of(parameter) is not { PropagatesNonFinite: true } || WhyNotProven(state, method, block, parameter, out bool stoppedAtLimit) is not { } reason)
                 {
+                    continue;
+                }
+
+                if (stoppedAtLimit)
+                {
+                    var props = System.Collections.Immutable.ImmutableDictionary<string, string?>.Empty.Add(DiagnosticProperties.UnprovenMaybe, "true");
+                    var infoMessage = $"'{parameter.Name}' is marked PropagatesNonFinite, and UGG stopped at its analysis budget before proving non-finite propagation in '{method.Name}' ({reason}); consider verifying non-finite propagation. [draft text]";
+                    state.Sink.Report(
+                        Diagnostic.Create(UggDescriptors.For(DiagnosticIds.PropagatesNonFiniteUnproven, DiagnosticSeverity.Info), method.Locations[0], props, infoMessage),
+                        report);
                     continue;
                 }
 
@@ -34,8 +44,9 @@ namespace UnnecessaryGuardGuard.Contracts
             }
         }
 
-        private static string? WhyNotProven(UggCompilationState state, IMethodSymbol method, IOperation block, IParameterSymbol parameter)
+        private static string? WhyNotProven(UggCompilationState state, IMethodSymbol method, IOperation block, IParameterSymbol parameter, out bool stoppedAtLimit)
         {
+            stoppedAtLimit = false;
             if (FactTypes.FamilyOf(method.ReturnType) != FactFamily.Float)
             {
                 return "the result is not a float";
@@ -51,7 +62,14 @@ namespace UnnecessaryGuardGuard.Contracts
             var facts = MethodFacts.Create(method, root, state.Build.IsPackable, seeds);
             if (facts is null)
             {
+                stoppedAtLimit = true;
                 return "no flow graph";
+            }
+
+            if (!facts.Converged)
+            {
+                stoppedAtLimit = true;
+                return "flow iteration did not converge";
             }
 
             foreach (var returned in block.DescendantsAndSelf().OfType<IReturnOperation>())
@@ -64,11 +82,13 @@ namespace UnnecessaryGuardGuard.Contracts
                 var before = facts.FactsBefore(value);
                 if (before is null)
                 {
+                    stoppedAtLimit = true;
                     return "a return is not in the flow graph";
                 }
 
                 if (!before.IsBottom && facts.Evaluate(before, value).Floats is var floats && !floats.Intersect(FloatClass.Finite).IsEmpty)
                 {
+                    stoppedAtLimit = facts.Cuts != DialCuts.None;
                     string cutSuffix = facts.Cuts == DialCuts.None ? string.Empty : "; " + DialCutNames.Describe(facts.Cuts);
                     return "a return can be " + floats + cutSuffix;
                 }

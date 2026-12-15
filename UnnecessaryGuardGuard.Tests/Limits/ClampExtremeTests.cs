@@ -42,10 +42,10 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Theory]
-        [InlineData("public long A(long x) => Math.Min(x, {|UGG7001:int.MaxValue|});")]
-        [InlineData("public double A(double d) => Math.Min(d, {|UGG7001:float.MaxValue|});")]
-        [InlineData("public long A(long x) => Math.Max(x, {|UGG7001:int.MinValue|});")]
-        public Task AnotherTypesExtremeIsStillALiteralBoundAsync(string member) => VerifyAsync(member);
+        [InlineData("public long A(long x) => {|UGG3104:Math.Min(x, int.MaxValue)|};")]
+        [InlineData("public double A(double d) => {|UGG3104:Math.Min(d, float.MaxValue)|};")]
+        [InlineData("public long A(long x) => {|UGG3104:Math.Max(x, int.MinValue)|};")]
+        public Task AnotherTypesExtremeIsNamedSourceAndKeepsItsClampGuardAsync(string member) => VerifyAsync(member);
 
         [Fact]
         public async Task EachSideOfAClampIsJudgedByItselfAsync()

@@ -84,13 +84,24 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             """);
 
         [Fact]
-        public Task AssignmentOnlyThenBranchIsAReplaceGuardAsync() => VerifyAsync("""
-            public void M(int i)
-            {
-                {|UGG3103:if (i < 0)|} i = 0;
-                {|UGG3103:if (i > 9)|} { i += 1; i++; }
-            }
-            """);
+        public async Task AssignmentOnlyThenBranchIsAReplaceGuardAsync()
+        {
+            await VerifyAsync("""
+                public void M(int i)
+                {
+                    {|UGG3103:if (i < 0)|} i = 0;
+                    if (i > 9) { i += 1; i++; }
+                }
+                """).ConfigureAwait(true);
+            var sites = await SitesAsync("""
+                public void M(int i)
+                {
+                    if (i > 9) { i += 1; i++; }
+                }
+                """).ConfigureAwait(true);
+            Assert.Equal("replace", Assert.Single(sites).Kind);
+            Assert.Equal("own-meaning:computed-in-if", sites[0].Rule);
+        }
 
         [Fact]
         public async Task RefOrOutCallThenBranchIsAReplaceGuardAsync()

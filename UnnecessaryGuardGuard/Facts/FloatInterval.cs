@@ -202,7 +202,22 @@ namespace UnnecessaryGuardGuard.Facts
         // Exact in the type: a float must be one of the floats.
         private static bool IsExact(double value, bool single) => !single || double.IsInfinity(value) || value == (float)value;
 
-        private static bool IsExact(long value, bool single) => (long)(double)value == value && IsExact((double)value, single);
+        private static bool IsExact(long value, bool single)
+        {
+            if (value == 0)
+            {
+                return true;
+            }
+
+            ulong magnitude = value < 0 ? unchecked((ulong)(-value)) : (ulong)value;
+            while ((magnitude & 1UL) == 0)
+            {
+                magnitude >>= 1;
+            }
+
+            ulong maxSignificand = single ? (1UL << 24) - 1UL : (1UL << 53) - 1UL;
+            return magnitude <= maxSignificand;
+        }
 
         private static double Step(double value, bool up)
         {

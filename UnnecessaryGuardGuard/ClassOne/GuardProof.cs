@@ -189,7 +189,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static (GuardSite Site, IBlockOperation List, int Index)? LaterCoveringGuard(ProofContext context, GuardScope scope, FactState state, FirePart part)
         {
-            string? action = GuardActions.KeyOf(scope.Site);
+            GuardAction? action = GuardActions.Of(scope.Site);
             if (action is null || scope.List is null || scope.Index < 0 || !GuardActions.ContinuesImmediately(scope.Site))
             {
                 return null;
@@ -203,7 +203,12 @@ namespace UnnecessaryGuardGuard.ClassOne
                 IOperation statement = scope.List.Operations[index];
                 if (scope.StatementGuards.TryGetValue(statement, out GuardSite? guard))
                 {
-                    FactState? passed = PassGuard(context, scope, guard, action, current, ran, written);
+                    if (!action.FallThroughTargets.IsEmpty && TouchesAny(guard.Operation, action.FallThroughTargets, ignoreGuardAction: guard))
+                    {
+                        return null;
+                    }
+
+                    FactState? passed = PassGuard(context, guard, action, current, ran, written);
                     if (passed is null)
                     {
                         return null;
@@ -218,7 +223,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                     continue;
                 }
 
-                if (!StatementSafety.IsCarriable(statement, context.Facts.Context, ran, written))
+                if ((!action.FallThroughTargets.IsEmpty && TouchesAny(statement, action.FallThroughTargets, ignoreGuardAction: null))
+                    || !StatementSafety.IsCarriable(statement, context.Facts.Context, ran, written))
                 {
                     return null;
                 }
@@ -229,17 +235,41 @@ namespace UnnecessaryGuardGuard.ClassOne
             return null;
         }
 
+        private static bool TouchesAny(IOperation operation, ImmutableArray<ISymbol> targets, GuardSite? ignoreGuardAction)
+        {
+            IOperation? ignoredBranch = ignoreGuardAction?.Operation is IConditionalOperation cond
+                ? (ignoreGuardAction.FiresWhenConditionFalse ? cond.WhenFalse : cond.WhenTrue)
+                : null;
+            foreach (IOperation node in operation.DescendantsAndSelf())
+            {
+                if (ignoredBranch is not null && ignoredBranch.Syntax.Span.Contains(node.Syntax.Span))
+                {
+                    continue;
+                }
+
+                if (StatementSafety.SymbolOf(node) is { } sym && targets.Contains(sym, SymbolEqualityComparer.Default))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         // The state after a later guard with the same action does not fire; null when the guard can't be passed this way.
         private static FactState? PassGuard(
             ProofContext context,
-            GuardScope scope,
             GuardSite guard,
-            string action,
+            GuardAction earlyAction,
             FactState state,
             IReadOnlyList<IOperation> ran,
             ISet<ISymbol> written)
         {
-            if (!string.Equals(GuardActions.KeyOf(guard), action, System.StringComparison.Ordinal) || !GuardActions.ContinuesImmediately(guard))
+            GuardAction? laterAction = GuardActions.Of(guard);
+            if (laterAction is null
+                || !string.Equals(laterAction.Key, earlyAction.Key, System.StringComparison.Ordinal)
+                || laterAction.ReadSymbols.Any(written.Contains)
+                || !GuardActions.ContinuesImmediately(guard))
             {
                 return null;
             }

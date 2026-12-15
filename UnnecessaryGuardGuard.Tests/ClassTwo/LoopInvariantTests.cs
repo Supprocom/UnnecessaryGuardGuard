@@ -348,7 +348,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
         [Fact]
         public Task ThrowHelperAndClampWithInvariantArgumentsAreFlaggedAsync() => VerifyAsync("""
-            public void M(string? s, int p, [UnnecessaryGuardGuard.InRange(1, 10)] int hi, int n)
+            internal void M(string? s, int p, [UnnecessaryGuardGuard.InRange(1, 10)] int hi, int n)
             {
                 {|UGG3105:if (n <= 0)|} return;
                 for (int i = 0; i < n; i++)

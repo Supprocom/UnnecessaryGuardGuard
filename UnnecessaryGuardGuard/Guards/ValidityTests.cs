@@ -335,6 +335,40 @@ namespace UnnecessaryGuardGuard.Guards
             || (string.Equals(property.Name, "HasValue", StringComparison.Ordinal)
                 && property.ContainingType?.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T);
 
+        /// <summary>
+        /// True when the invocation is a stateless, side-effect-free BCL validity predicate (never a name-based <c>Try*</c> assumption).
+        /// </summary>
+        public static bool IsPureValidityInvocation(IInvocationOperation invocation)
+        {
+            var method = invocation.TargetMethod;
+            if (!method.IsStatic
+                || method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None)
+                || method.ContainingType is not { } owner)
+            {
+                return false;
+            }
+
+            var name = method.Name;
+            if (owner.SpecialType == SpecialType.System_String)
+            {
+                return string.Equals(name, "IsNullOrEmpty", StringComparison.Ordinal)
+                    || string.Equals(name, "IsNullOrWhiteSpace", StringComparison.Ordinal);
+            }
+
+            if (string.Equals(name, "IsDefined", StringComparison.Ordinal) && string.Equals(owner.ToDisplayString(), "System.Enum", StringComparison.Ordinal))
+            {
+                return method.IsGenericMethod && method.Parameters.Length == 1;
+            }
+
+            if (FloatClassMethods.Contains(name))
+            {
+                return owner.SpecialType is SpecialType.System_Double or SpecialType.System_Single
+                    || string.Equals(owner.ToDisplayString(), "System.Half", StringComparison.Ordinal);
+            }
+
+            return string.Equals(name, "ReferenceEquals", StringComparison.Ordinal) && owner.SpecialType == SpecialType.System_Object;
+        }
+
         private static bool IsValidityInvocation(IInvocationOperation invocation)
         {
             var method = invocation.TargetMethod;

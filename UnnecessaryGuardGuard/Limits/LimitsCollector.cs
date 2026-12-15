@@ -343,19 +343,19 @@ namespace UnnecessaryGuardGuard.Limits
             var provenance = flow.Classify(candidate.Value);
             if (!provenance.Parameters.IsEmpty)
             {
-                _store.ParameterBounds.Add(new ParameterBoundSite(provenance, candidate.Position, candidate.FixedSizes, candidate.Value.Syntax.GetLocation()));
+                _store.ParameterBounds.Add(new ParameterBoundSite(provenance, candidate.Position, candidate.FixedSizes, candidate.Value.Syntax.GetLocation(), candidate.IsNameAssumption));
             }
 
             if (provenance.DefaultOf is { } parameter)
             {
-                _store.ParameterDefaults.Add(new ParameterDefaultSite(parameter, candidate.Position));
+                _store.ParameterDefaults.Add(new ParameterDefaultSite(parameter, candidate.Position, candidate.IsNameAssumption));
                 AddReached(provenance);
             }
             else if (provenance.IsLiteral && provenance.Origin is { } origin)
             {
                 // A range's end is converted to Index, so the number is looked for under the conversion too.
                 var isNumber = IsNumberLike(candidate.Value) || ValidityTests.StripConversions(candidate.Value) is { } inner && IsNumberLike(inner);
-                if (!isNumber || (Literals.IntegerValue(origin) is { } size && candidate.FixedSizes.Contains(size)))
+                if (!isNumber || Literals.IsZero(origin) || (Literals.IntegerValue(origin) is { } size && candidate.FixedSizes.Contains(size)))
                 {
                     return;
                 }
@@ -367,7 +367,8 @@ namespace UnnecessaryGuardGuard.Limits
                     provenance.PendingFields,
                     Provenance.Unknown,
                     GuardLocation: null,
-                    candidate.WrittenProperty));
+                    candidate.WrittenProperty,
+                    candidate.IsNameAssumption));
             }
             else
             {
@@ -788,6 +789,11 @@ namespace UnnecessaryGuardGuard.Limits
         private static bool IsLiteralInitializer(IOperation operation)
         {
             var stripped = ValidityTests.StripConversions(operation);
+            if (Literals.IsTypeExtremeField(stripped))
+            {
+                return false;
+            }
+
             switch (stripped)
             {
                 case null:

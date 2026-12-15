@@ -45,6 +45,11 @@ namespace UnnecessaryGuardGuard.Limits
                 return Provenance.Unknown;
             }
 
+            if (Literals.IsTypeExtremeField(operation))
+            {
+                return Provenance.Unknown;
+            }
+
             if (Literals.IsConstant(operation))
             {
                 return Provenance.Literal(operation, ImmutableArray<IFieldSymbol>.Empty);

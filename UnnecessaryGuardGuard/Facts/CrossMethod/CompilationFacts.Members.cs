@@ -10,7 +10,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
     internal sealed partial class CompilationFacts
     {
-                // Fact 6. A readonly field: what every constructor of its class leaves in it.
+        // Fact 6. A readonly field: what every constructor of its class leaves in it.
         private ValueFact FieldFact(Request request, IFieldSymbol field)
         {
             if (field.AssociatedSymbol is IPropertySymbol property)
@@ -42,20 +42,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            return !(OpenToOutside && IsExternallyVisible(property)) && !Index.HasForeignInitWrite(property);
-        }
-
-        private static bool IsExternallyVisible(ISymbol member)
-        {
-            for (var current = member; current is not null and not INamespaceSymbol; current = current.ContainingSymbol)
-            {
-                if (current.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal))
-                {
-                    return false;
-                }
-            }
-
-            return true;
+            return !IsOpenToOutside(property.SetMethod) && !Index.HasForeignInitWrite(property);
         }
 
         private ValueFact JoinOverConstructors(Request request, IFieldSymbol field)

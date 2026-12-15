@@ -102,6 +102,19 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        private void EmitInfo(string id, Location location, string message)
+        {
+            var key = (location.SourceTree, location.SourceSpan.Start, id);
+            if (!_covered.TryGetValue(key, out var covered))
+            {
+                var properties = ImmutableDictionary<string, string?>.Empty.Add(DiagnosticProperties.UnprovenMaybe, "true");
+                covered = _state.Sink.Report(
+                    Diagnostic.Create(UggDescriptors.For(id, DiagnosticSeverity.Info), location, properties, message),
+                    _context.ReportDiagnostic);
+                _covered[key] = covered;
+            }
+        }
+
         // B6: a parameter compared with a literal is a recursion depth when it is passed on as p ± c along a cycle of calls (a method that
         // calls itself, or A calls B and B calls A). The literal then is a bound like any other.
         private void RecursionDepthBounds()
@@ -203,6 +216,13 @@ namespace UnnecessaryGuardGuard.Limits
                 {
                     narrowings.Add((property, site.At, site.Text, site.Position, site.GuardLocation));
                 }
+                else if (site.IsNameAssumption)
+                {
+                    EmitInfo(
+                        DiagnosticIds.LiteralBound,
+                        site.At,
+                        string.Format(CultureInfo.InvariantCulture, "This {0} argument is the literal {1} and may act as a bound by its name; consider moving it to configuration if it is a limit. [draft text]", site.Position, site.Text));
+                }
                 else
                 {
                     Emit(
@@ -222,23 +242,35 @@ namespace UnnecessaryGuardGuard.Limits
                 var (found, cut) = _resolver.LiteralsPassedTo(site.Value);
                 if (cut)
                 {
-                    Emit(
-                        UggDescriptors.LiteralBound,
+                    EmitInfo(
+                        DiagnosticIds.LiteralBound,
                         site.At,
-                        string.Format(CultureInfo.InvariantCulture, "The source of this {0} bound can't be resolved: it passes through more than {1} callers. A limit must come from configuration.", site.Position, _state.Facts.MaxDepth));
+                        string.Format(CultureInfo.InvariantCulture, "The source of this {0} bound passes through more than {1} callers and could not be resolved; consider verifying that the limit comes from configuration. [draft text]", site.Position, _state.Facts.MaxDepth));
                 }
 
                 foreach (var literal in found.OrderBy(literal => Order(literal.Origin.Syntax.GetLocation())))
                 {
-                    if (!Resolved(literal.PendingFields) || (Literals.IntegerValue(literal.Origin) is { } size && site.FixedSizes.Contains(size)))
+                    if (!Resolved(literal.PendingFields)
+                        || Literals.IsZero(literal.Origin)
+                        || (Literals.IntegerValue(literal.Origin) is { } size && site.FixedSizes.Contains(size)))
                     {
                         continue;
                     }
 
-                    Emit(
-                        UggDescriptors.LiteralBound,
-                        literal.Origin.Syntax.GetLocation(),
-                        string.Format(CultureInfo.InvariantCulture, "This literal {0} is passed to a parameter that is a {1} bound. A limit must come from configuration, not from a literal in code.", Literals.TextOf(literal.Origin), site.Position));
+                    if (site.IsNameAssumption)
+                    {
+                        EmitInfo(
+                            DiagnosticIds.LiteralBound,
+                            literal.Origin.Syntax.GetLocation(),
+                            string.Format(CultureInfo.InvariantCulture, "This literal {0} is passed to a parameter that may act as a {1} bound by its name; consider moving it to configuration if it is a limit. [draft text]", Literals.TextOf(literal.Origin), site.Position));
+                    }
+                    else
+                    {
+                        Emit(
+                            UggDescriptors.LiteralBound,
+                            literal.Origin.Syntax.GetLocation(),
+                            string.Format(CultureInfo.InvariantCulture, "This literal {0} is passed to a parameter that is a {1} bound. A limit must come from configuration, not from a literal in code.", Literals.TextOf(literal.Origin), site.Position));
+                    }
                 }
             }
         }
@@ -272,10 +304,26 @@ namespace UnnecessaryGuardGuard.Limits
                 var syntax = site.Parameter.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() as ParameterSyntax;
                 if (syntax?.Default?.Value is { } value && _state.IsAnalyzed(value.SyntaxTree))
                 {
-                    Emit(
-                        UggDescriptors.LiteralParameterDefaultBound,
-                        value.GetLocation(),
-                        string.Format(CultureInfo.InvariantCulture, "The default value of '{0}' is used as a {1} bound. A limit must come from configuration, not from a default in code.", site.Parameter.Name, site.Position));
+                    var defaultOp = _state.Compilation.GetSemanticModel(value.SyntaxTree).GetOperation(value);
+                    if (defaultOp is null || Literals.IsZero(defaultOp) || Literals.IsTypeExtremeField(defaultOp))
+                    {
+                        continue;
+                    }
+
+                    if (site.IsNameAssumption)
+                    {
+                        EmitInfo(
+                            DiagnosticIds.LiteralParameterDefaultBound,
+                            value.GetLocation(),
+                            string.Format(CultureInfo.InvariantCulture, "The default value of '{0}' may act as a {1} bound by its name; consider moving it to configuration if it is a limit. [draft text]", site.Parameter.Name, site.Position));
+                    }
+                    else
+                    {
+                        Emit(
+                            UggDescriptors.LiteralParameterDefaultBound,
+                            value.GetLocation(),
+                            string.Format(CultureInfo.InvariantCulture, "The default value of '{0}' is used as a {1} bound. A limit must come from configuration, not from a default in code.", site.Parameter.Name, site.Position));
+                    }
                 }
             }
         }

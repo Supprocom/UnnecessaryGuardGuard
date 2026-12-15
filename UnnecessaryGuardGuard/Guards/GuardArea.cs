@@ -172,6 +172,16 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var id = GuardKinds.DiagnosticId(guard.Kind);
+            if (guard.Columns.UnprovenMaybe)
+            {
+                properties[DiagnosticProperties.UnprovenMaybe] = "true";
+                return Diagnostic.Create(
+                    UggDescriptors.For(id, DiagnosticSeverity.Info),
+                    guard.Location,
+                    properties.ToImmutable(),
+                    $"[silent narrowing] This {kindName} guard may narrow silently under an unchecked assumption; consider whether '// UGG override: {id}' with {lines} is needed. [draft text]");
+            }
+
             return Diagnostic.Create(
                 UggDescriptors.Find(id) ?? throw new System.Diagnostics.UnreachableException("Every narrowing ID has a descriptor."),
                 guard.Location,
@@ -191,6 +201,16 @@ namespace UnnecessaryGuardGuard.Guards
             properties[DiagnosticProperties.SiteTrace] = drop.Columns.Trace;
             properties[DiagnosticProperties.SiteValue] = drop.Columns.Value;
             properties[DiagnosticProperties.SiteRule] = drop.Columns.Rule;
+            if (drop.Columns.UnprovenMaybe)
+            {
+                properties[DiagnosticProperties.UnprovenMaybe] = "true";
+                return Diagnostic.Create(
+                    UggDescriptors.For(DiagnosticIds.DropWithoutOverride, DiagnosticSeverity.Info),
+                    drop.Location,
+                    properties.ToImmutable(),
+                    "[silent narrowing] This loop exit may drop elements silently if the sequence holds inputs; consider whether '// UGG override: UGG3002' with Drop: and Trace: is needed. [draft text]");
+            }
+
             return Diagnostic.Create(
                 UggDescriptors.DropWithoutOverride,
                 drop.Location,

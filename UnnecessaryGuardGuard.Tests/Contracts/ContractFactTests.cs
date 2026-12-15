@@ -40,14 +40,15 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         }
 
         [Fact]
-        public void ParameterOfAPublicMemberOfAPackableProjectGivesNoFactInside()
+        public void ParameterOfAPublicMemberGivesNoFactInsideWhileInternalDoes()
         {
-            const string Members = "public static void M([Finite] float x) { Probe(x); } static void N([Finite] float x) { Probe(x); }";
+            const string Members = "public static void M([Finite] float x) { Probe(x); } internal static void N([Finite] float x) { Probe(x); }";
             var packable = CrossProbe.Create(Members, isPackable: true, after: Attributes, usings: "using UnnecessaryGuardGuard;\n");
             Assert.Equal(FloatClass.All, packable.At("M", 0).Floats);
             Assert.Equal(FloatClass.Finite, packable.At("N", 0).Floats);
             var ordinary = CrossProbe.Create(Members, isPackable: false, after: Attributes, usings: "using UnnecessaryGuardGuard;\n");
-            Assert.Equal(FloatClass.Finite, ordinary.At("M", 0).Floats);
+            Assert.Equal(FloatClass.All, ordinary.At("M", 0).Floats);
+            Assert.Equal(FloatClass.Finite, ordinary.At("N", 0).Floats);
         }
 
         [Fact]

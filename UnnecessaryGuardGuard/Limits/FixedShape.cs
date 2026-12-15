@@ -50,7 +50,7 @@ namespace UnnecessaryGuardGuard.Limits
             SpecialType.System_Int16 or SpecialType.System_UInt16 => 16,
             SpecialType.System_Int32 or SpecialType.System_UInt32 => 32,
             SpecialType.System_Int64 or SpecialType.System_UInt64 => 64,
-            _ => 0,
+            _ => type is not null && LimitNames.QualifiedName(type) is "System.Int128" or "System.UInt128" ? 128 : 0,
         };
 
         private static void AddCreationSize(IOperation? creation, ImmutableArray<long>.Builder sizes)

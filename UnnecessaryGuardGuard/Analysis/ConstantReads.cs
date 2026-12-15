@@ -126,5 +126,64 @@ namespace UnnecessaryGuardGuard.Analysis
                 return null;
             }
         }
+
+        /// <summary>
+        /// Exact comparison of two numeric constant values (-1, 0, or 1), preserving full 64-bit signed/unsigned and 96-bit decimal precision;
+        /// null when either value is non-numeric or <c>NaN</c>.
+        /// </summary>
+        [GuardBoundary]
+        public static int? CompareNumbers(object? first, object? second)
+        {
+            if (TryDecimal(first, out decimal leftDecimal) && TryDecimal(second, out decimal rightDecimal))
+            {
+                return decimal.Compare(leftDecimal, rightDecimal);
+            }
+
+            if (TryDouble(first, out double leftDouble) && TryDouble(second, out double rightDouble))
+            {
+                if (double.IsNaN(leftDouble) || double.IsNaN(rightDouble))
+                {
+                    return null;
+                }
+
+                return leftDouble < rightDouble ? -1 : leftDouble > rightDouble ? 1 : 0;
+            }
+
+            return null;
+        }
+
+        [GuardBoundary]
+        private static bool TryDecimal(object? value, out decimal result)
+        {
+            switch (value)
+            {
+                case sbyte or byte or short or ushort or int or uint or long or ulong or decimal:
+                    result = Convert.ToDecimal(value, CultureInfo.InvariantCulture);
+                    return true;
+                case char ch:
+                    result = ch;
+                    return true;
+                default:
+                    result = 0m;
+                    return false;
+            }
+        }
+
+        [GuardBoundary]
+        private static bool TryDouble(object? value, out double result)
+        {
+            switch (value)
+            {
+                case sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal:
+                    result = Convert.ToDouble(value, CultureInfo.InvariantCulture);
+                    return true;
+                case char ch:
+                    result = ch;
+                    return true;
+                default:
+                    result = 0d;
+                    return false;
+            }
+        }
     }
 }

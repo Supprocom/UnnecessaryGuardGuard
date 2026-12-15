@@ -12,21 +12,23 @@ namespace UnnecessaryGuardGuard.ClassTwo
     /// </summary>
     internal sealed class LoopWrites
     {
+        private readonly UnnecessaryGuardGuard.Facts.Engine.ISymbolFacts? _symbolFacts;
         private readonly HashSet<ISymbol> _symbols = new(SymbolEqualityComparer.Default);
         private readonly HashSet<string> _memberNames = new(System.StringComparer.Ordinal);
         private readonly HashSet<ITypeSymbol> _arrayElementTypes = new(SymbolEqualityComparer.Default);
 
-        private LoopWrites()
+        private LoopWrites(UnnecessaryGuardGuard.Facts.Engine.ISymbolFacts? symbolFacts)
         {
+            _symbolFacts = symbolFacts;
         }
 
         /// <summary>True when the loop contains a call or await that is not one of the <see cref="PureCalls"/>.</summary>
         public bool HasUnknownCall { get; private set; }
 
         /// <summary>The writes of one loop operation.</summary>
-        public static LoopWrites Of(ILoopOperation loop)
+        public static LoopWrites Of(ILoopOperation loop, UnnecessaryGuardGuard.Facts.Engine.ISymbolFacts? symbolFacts = null)
         {
-            var writes = new LoopWrites();
+            var writes = new LoopWrites(symbolFacts);
             writes.Visit(loop, insideThrow: false);
             return writes;
         }
@@ -75,7 +77,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     AddTarget(argument.Value);
                     break;
                 case IInvocationOperation invocation:
-                    HasUnknownCall |= !PureCalls.IsAllowed(invocation);
+                    HasUnknownCall |= !PureCalls.IsAllowed(invocation, _symbolFacts);
                     break;
                 case IObjectCreationOperation:
                 case IAwaitOperation:

@@ -175,9 +175,11 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         public async Task ABoundWhoseCallersCannotAllBeFollowedSaysSoAsync()
         {
             var all = await RunAsync(Chain(10)).ConfigureAwait(true);
-            var message = Assert.Single(all, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal)).GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+            var diagnostic = Assert.Single(all, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal));
+            var message = diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture);
 
-            Assert.Equal("The source of this loop bound can't be resolved: it passes through more than 8 callers. A limit must come from configuration.", message);
+            Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Info, diagnostic.Severity);
+            Assert.Equal("The source of this loop bound passes through more than 8 callers and could not be resolved; consider verifying that the limit comes from configuration. [draft text]", message);
         }
 
         [Fact]

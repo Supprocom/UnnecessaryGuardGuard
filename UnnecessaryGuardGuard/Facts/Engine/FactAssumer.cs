@@ -309,8 +309,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             BinaryOperatorKind effective = truth ? kind : FactRelations.Negate(kind);
             FloatInterval leftRange = _evaluator.Evaluate(state, left).FloatRange;
             FloatInterval rightRange = _evaluator.Evaluate(state, right).FloatRange;
-            narrowed = NarrowFloatRange(narrowed, left, RangeAllowed(effective, rightRange));
-            return NarrowFloatRange(narrowed, right, RangeAllowed(FactRelations.Mirror(effective), leftRange));
+            if (truth || rightClasses.Intersect(FloatClass.NaN).IsEmpty)
+            {
+                narrowed = NarrowFloatRange(narrowed, left, RangeAllowed(effective, rightRange));
+            }
+
+            if (truth || leftClasses.Intersect(FloatClass.NaN).IsEmpty)
+            {
+                narrowed = NarrowFloatRange(narrowed, right, RangeAllowed(FactRelations.Mirror(effective), leftRange));
+            }
+
+            return narrowed;
         }
 
         // The values a comparison with a value in the other range allows; NaN is the classes' business.

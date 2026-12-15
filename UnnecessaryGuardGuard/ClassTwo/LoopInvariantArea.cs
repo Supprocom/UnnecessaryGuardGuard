@@ -63,7 +63,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
                 foreach (var guard in guards)
                 {
-                    if (InnermostLoop(guard.Operation) is { } loop && IsInvariantAndHoistable(guard, loop, () => FactsFor(loop)))
+                    if (InnermostLoop(guard.Operation) is { } loop && IsInvariantAndHoistable(guard, loop, () => FactsFor(loop), state.Facts))
                     {
                         state.Sink.Report(CreateDiagnostic(guard, loop), context.ReportDiagnostic);
                     }
@@ -123,7 +123,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             return null;
         }
 
-        private static bool IsInvariantAndHoistable(GuardSite guard, ILoopOperation loop, Func<MethodFacts?> factsProvider)
+        private static bool IsInvariantAndHoistable(GuardSite guard, ILoopOperation loop, Func<MethodFacts?> factsProvider, ISymbolFacts? symbolFacts = null)
         {
             // A catch clause has no condition to read.
             if (guard.FireConditionParts.IsEmpty)
@@ -131,13 +131,13 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 return false;
             }
 
-            var reads = ConditionReads.Of(guard);
+            var reads = ConditionReads.Of(guard, symbolFacts);
             if (!reads.IsPure)
             {
                 return false;
             }
 
-            var writes = LoopWrites.Of(loop);
+            var writes = LoopWrites.Of(loop, symbolFacts);
             bool conditionInvariant = !reads.Symbols.Any(writes.Writes)
                 && !reads.ArrayElementTypes.Any(writes.WritesArrayElementOf)
                 && !(reads.ReadsFieldOrProperty && writes.HasUnknownCall);
@@ -157,15 +157,15 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     || (RunsBeforeAnyExitOrThrow(guard, loop, factsProvider) && SafeOnZeroTrips(guard, loop, factsProvider));
             }
 
-            return DivertingActionIsHoistable(guard, loop, writes)
-                && RunsBeforeAnyExitOrThrow(guard, loop, factsProvider)
+            return DivertingActionIsHoistable(guard, loop, writes, symbolFacts)
+                && RunsBeforeAnyExitOrThrow(guard, loop, factsProvider, symbolFacts)
                 && SafeOnZeroTrips(guard, loop, factsProvider);
         }
 
         private static bool IsInsideProtectedRegionOfLoop(SyntaxNode guardNode, SyntaxNode loopBodySyntax) =>
             SameGuardInMethod.ProtectedRegionOf(guardNode) is { } region && loopBodySyntax.Span.Contains(region.Span);
 
-        private static bool DivertingActionIsHoistable(GuardSite guard, ILoopOperation loop, LoopWrites writes)
+        private static bool DivertingActionIsHoistable(GuardSite guard, ILoopOperation loop, LoopWrites writes, ISymbolFacts? symbolFacts)
         {
             switch (guard.Operation)
             {
@@ -173,7 +173,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     return true;
                 case IConditionalOperation conditional when guard.Node is IfStatementSyntax:
                     IOperation? diverting = guard.FiresWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
-                    return diverting is not null && IfBranchIsHoistable(guard, diverting, loop, writes);
+                    return diverting is not null && IfBranchIsHoistable(guard, diverting, loop, writes, symbolFacts);
                 case ICoalesceOperation or IConditionalOperation when guard.Kind == GuardKind.Refuse:
                     return !ReadsLoopWrittenSymbol(guard.Operation, writes);
                 default:
@@ -181,23 +181,42 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
         }
 
-        private static bool IfBranchIsHoistable(GuardSite guard, IOperation diverting, ILoopOperation loop, LoopWrites writes)
+        private static bool IfBranchIsHoistable(GuardSite guard, IOperation diverting, ILoopOperation loop, LoopWrites writes, ISymbolFacts? symbolFacts)
         {
+            IOperation single = diverting is IBlockOperation { Operations.Length: 1 } one ? one.Operations[0] : diverting;
             if (guard.Kind == GuardKind.Refuse)
             {
-                return !ReadsLoopWrittenSymbol(diverting, writes);
+                if (single is IThrowOperation thrown)
+                {
+                    return thrown.Exception is null || ThrownExpressionIsPureAndInvariant(thrown.Exception, writes, symbolFacts);
+                }
+
+                return single is IExpressionStatementOperation { Operation: IInvocationOperation call }
+                    && PureCalls.IsAllowed(call, symbolFacts)
+                    && ExpressionIsPureAndInvariant(call, writes, symbolFacts);
             }
 
-            IOperation single = diverting is IBlockOperation { Operations.Length: 1 } one ? one.Operations[0] : diverting;
             if (single is IReturnOperation { Kind: OperationKind.Return } returned)
             {
-                return returned.ReturnedValue is null || ExpressionIsPureAndInvariant(returned.ReturnedValue, writes);
+                return returned.ReturnedValue is null || ExpressionIsPureAndInvariant(returned.ReturnedValue, writes, symbolFacts);
             }
 
-            return guard.Kind == GuardKind.Replace && FallThroughReplaceIsHoistable(guard, diverting, loop, writes);
+            return guard.Kind == GuardKind.Replace && FallThroughReplaceIsHoistable(guard, diverting, loop, writes, symbolFacts);
         }
 
-        private static bool FallThroughReplaceIsHoistable(GuardSite guard, IOperation diverting, ILoopOperation loop, LoopWrites writes)
+        private static bool ThrownExpressionIsPureAndInvariant(IOperation exception, LoopWrites writes, ISymbolFacts? symbolFacts)
+        {
+            IOperation? stripped = ValidityTests.StripConversions(exception);
+            if (stripped is IObjectCreationOperation creation)
+            {
+                return (creation.Initializer is null || creation.Initializer.Initializers.IsEmpty)
+                    && creation.Arguments.All(argument => ExpressionIsPureAndInvariant(argument.Value, writes, symbolFacts));
+            }
+
+            return ExpressionIsPureAndInvariant(exception, writes, symbolFacts);
+        }
+
+        private static bool FallThroughReplaceIsHoistable(GuardSite guard, IOperation diverting, ILoopOperation loop, LoopWrites writes, ISymbolFacts? symbolFacts)
         {
             ImmutableArray<IOperation> statements = diverting is IBlockOperation block ? block.Operations : ImmutableArray.Create(diverting);
             if (statements.IsEmpty)
@@ -213,7 +232,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     || SymbolOf(assignment.Target) is not { } target
                     || LoopDeclares(loop, target)
                     || writtenOutsideGuard.Contains(target)
-                    || !ExpressionIsPureAndInvariant(assignment.Value, writes)
+                    || !ExpressionIsPureAndInvariant(assignment.Value, writes, symbolFacts)
                     || ReadsSymbol(assignment.Value, target))
                 {
                     return false;
@@ -241,13 +260,13 @@ namespace UnnecessaryGuardGuard.ClassTwo
             && local.DeclaringSyntaxReferences.Length > 0
             && loop.Syntax.Span.Contains(local.DeclaringSyntaxReferences[0].Span);
 
-        private static bool ExpressionIsPureAndInvariant(IOperation expression, LoopWrites writes)
+        private static bool ExpressionIsPureAndInvariant(IOperation expression, LoopWrites writes, ISymbolFacts? symbolFacts = null)
         {
             foreach (IOperation node in expression.DescendantsAndSelf())
             {
                 bool impure = node switch
                 {
-                    IInvocationOperation invocation => !PureCalls.IsAllowed(invocation),
+                    IInvocationOperation invocation => !PureCalls.IsAllowed(invocation, symbolFacts),
                     IAssignmentOperation or IIncrementOrDecrementOperation or IAwaitOperation or IObjectCreationOperation
                         or IAnonymousFunctionOperation or IDynamicInvocationOperation or IDynamicObjectCreationOperation => true,
                     IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } => true,
@@ -384,13 +403,12 @@ namespace UnnecessaryGuardGuard.ClassTwo
             return true;
         }
 
-        [GuardBoundary]
         private static bool ConstantMinAtMostMax(IOperation minOp, IOperation maxOp) =>
-            minOp.ConstantValue is { HasValue: true, Value: IConvertible minVal }
-            && maxOp.ConstantValue is { HasValue: true, Value: IConvertible maxVal }
-            && minVal.ToDouble(CultureInfo.InvariantCulture) <= maxVal.ToDouble(CultureInfo.InvariantCulture);
+            minOp.ConstantValue.HasValue
+            && maxOp.ConstantValue.HasValue
+            && ConstantReads.CompareNumbers(minOp.ConstantValue.Value, maxOp.ConstantValue.Value) is <= 0;
 
-        private static bool RunsBeforeAnyExitOrThrow(GuardSite guard, ILoopOperation loop, Func<MethodFacts?> factsProvider)
+        private static bool RunsBeforeAnyExitOrThrow(GuardSite guard, ILoopOperation loop, Func<MethodFacts?> factsProvider, ISymbolFacts? symbolFacts = null)
         {
             ImmutableArray<IOperation> statements = loop.Body is IBlockOperation block ? block.Operations : ImmutableArray.Create(loop.Body);
             MethodFacts? facts = null;
@@ -421,9 +439,49 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 // UGG override: UGG3002
                 // Drop: a guard that an earlier statement can bypass (exit, branch or throw) is not offered for hoisting.
                 // Trace: the guard stays and is reported as it is today; hoisting it would make it run when the loop would have left first, so UGG says less, never more.
-                if (!StatementSafety.IsStraightLine(statement) || statement.DescendantsAndSelf().Any(node => NodeCanThrow(node, LazyBodyState)))
+                if (!StatementSafety.IsStraightLine(statement)
+                    || StatementHasObservablePreGuardEffect(statement, loop, symbolFacts)
+                    || statement.DescendantsAndSelf().Any(node => NodeCanThrow(node, LazyBodyState)))
                 {
                     return false;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool StatementHasObservablePreGuardEffect(IOperation statement, ILoopOperation loop, ISymbolFacts? symbolFacts)
+        {
+            foreach (IOperation node in statement.DescendantsAndSelf())
+            {
+                switch (node)
+                {
+                    case IInvocationOperation invocation when !PureCalls.IsAllowed(invocation, symbolFacts):
+                    case IObjectCreationOperation or IArrayCreationOperation or IDynamicInvocationOperation or IDynamicObjectCreationOperation:
+                        return true;
+                    case IAssignmentOperation assignment:
+                        if (SymbolOf(assignment.Target) is not ILocalSymbol writtenLocal || !LoopDeclares(loop, writtenLocal))
+                        {
+                            return true;
+                        }
+
+                        break;
+                    case IIncrementOrDecrementOperation increment:
+                        if (SymbolOf(increment.Target) is not ILocalSymbol incrementedLocal || !LoopDeclares(loop, incrementedLocal))
+                        {
+                            return true;
+                        }
+
+                        break;
+                    case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
+                        if (SymbolOf(argument.Value) is not ILocalSymbol outLocal || !LoopDeclares(loop, outLocal))
+                        {
+                            return true;
+                        }
+
+                        break;
+                    default:
+                        break;
                 }
             }
 
@@ -480,7 +538,9 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     }
                 }
 
-                if (node.Syntax.Span.End <= guard.Operation.Syntax.SpanStart && NodeCanThrow(node, stateProvider))
+                if (node.Syntax.Span.End <= guard.Operation.Syntax.SpanStart
+                    && (NodeCanThrow(node, stateProvider)
+                        || (node is IInvocationOperation earlierCall && !PureCalls.IsAllowed(earlierCall))))
                 {
                     return false;
                 }
@@ -564,13 +624,16 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
         }
 
+        private static bool IsKnownNonThrowingSequence(ITypeSymbol? collectionType) =>
+            collectionType is not null
+            && (collectionType is IArrayTypeSymbol
+                || collectionType.SpecialType == SpecialType.System_String
+                || (collectionType.TypeKind != TypeKind.Interface && FactTypes.IsInSystemNamespace(collectionType)));
+
         private static FactState? ZeroTripForEachState(IForEachLoopOperation forEach, MethodFacts facts)
         {
             ITypeSymbol? collectionType = forEach.Collection.Type;
-            bool knownSequence = collectionType is not null
-                && (collectionType is IArrayTypeSymbol
-                    || collectionType.SpecialType == SpecialType.System_String
-                    || FactTypes.IsInSystemNamespace(collectionType));
+            bool knownSequence = IsKnownNonThrowingSequence(collectionType);
             if (!knownSequence || collectionType is null || facts.PreHeaderFacts(forEach.Collection) is not { IsBottom: false } preState)
             {
                 return null;
@@ -637,10 +700,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
         private static bool ForEachEntersAtLeastOnce(IForEachLoopOperation forEach, Func<MethodFacts?> factsProvider)
         {
             ITypeSymbol? collectionType = forEach.Collection.Type;
-            bool knownSequence = collectionType is not null
-                && (collectionType is IArrayTypeSymbol
-                    || collectionType.SpecialType == SpecialType.System_String
-                    || FactTypes.IsInSystemNamespace(collectionType));
+            bool knownSequence = IsKnownNonThrowingSequence(collectionType);
             if (!knownSequence || collectionType is null || factsProvider() is not { } facts)
             {
                 return false;

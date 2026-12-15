@@ -41,7 +41,20 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             SameGuardAcrossCalls.Run(blocks, state, reported, (guard, message) => Report(guard, UggDescriptors.SameGuardOnEveryPath, message));
-            OutsideBoundary.Run(blocks, state, (guard, message) => Report(guard, UggDescriptors.OutsideItsBoundary, message));
+            OutsideBoundary.Run(blocks, state, (guard, message, isUnprovenMaybe) =>
+            {
+                if (isUnprovenMaybe)
+                {
+                    var properties = System.Collections.Immutable.ImmutableDictionary<string, string?>.Empty.Add(DiagnosticProperties.UnprovenMaybe, "true");
+                    state.Sink.Report(
+                        Diagnostic.Create(UggDescriptors.For(DiagnosticIds.OutsideItsBoundary, DiagnosticSeverity.Info), guard.Location, properties, message),
+                        context.ReportDiagnostic);
+                }
+                else
+                {
+                    Report(guard, UggDescriptors.OutsideItsBoundary, message);
+                }
+            });
         }
 
         /// <summary>Where a site is, as <c>File.cs:12</c>.</summary>

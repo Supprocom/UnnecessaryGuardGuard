@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Guards;
@@ -45,8 +46,44 @@ namespace UnnecessaryGuardGuard.Limits
                 || string.Equals(LimitNames.QualifiedName(type), TimeSpanName, StringComparison.Ordinal);
         }
 
-        /// <summary>True when the operation is a compile-time constant that equals zero.</summary>
-        public static bool IsZero(IOperation operation) => ConstantReads.IsZero(operation);
+        /// <summary>True when the operation is a compile-time constant or default that equals zero.</summary>
+        public static bool IsZero(IOperation operation)
+        {
+            if (ConstantReads.IsZero(operation))
+            {
+                return true;
+            }
+
+            var stripped = ValidityTests.StripConversions(operation);
+            return stripped switch
+            {
+                IDefaultValueOperation defaultOp => IsQuantityType(defaultOp.Type),
+                IFieldReferenceOperation { Field: { IsStatic: true, IsReadOnly: true, Name: "Zero" } field } => IsQuantityType(field.Type),
+                IInvocationOperation invocation when IsTimeSpanFactory(invocation.TargetMethod) => invocation.Arguments.All(arg => IsZero(arg.Value)),
+                IObjectCreationOperation { Constructor: { } ctor } creation when IsTimeSpanConstructor(ctor) => creation.Arguments.All(arg => IsZero(arg.Value)),
+                _ => false,
+            };
+        }
+
+        /// <summary>
+        /// True when the operation is written directly as a BCL numeric, character or <c>TimeSpan</c> type's own
+        /// <c>MaxValue</c> or <c>MinValue</c> field (for example <c>int.MaxValue</c> or <c>byte.MaxValue</c>): named as its
+        /// type-domain source rather than a bare literal (Owner ruling, 14 Dec 22:53:19Z).
+        /// </summary>
+        public static bool IsTypeExtremeField(IOperation? operation) =>
+            ValidityTests.StripConversions(operation) is IFieldReferenceOperation { Field: { IsStatic: true, Name: "MaxValue" or "MinValue" } field }
+            && IsSystemExtremeOwner(field.ContainingType);
+
+        private static bool IsSystemExtremeOwner(INamedTypeSymbol? owner) =>
+            owner is not null
+            && (owner.SpecialType is SpecialType.System_Byte or SpecialType.System_SByte
+                    or SpecialType.System_Int16 or SpecialType.System_UInt16
+                    or SpecialType.System_Int32 or SpecialType.System_UInt32
+                    or SpecialType.System_Int64 or SpecialType.System_UInt64
+                    or SpecialType.System_Single or SpecialType.System_Double
+                    or SpecialType.System_Decimal or SpecialType.System_Char
+                    or SpecialType.System_IntPtr or SpecialType.System_UIntPtr
+                || LimitNames.QualifiedName(owner) is "System.Int128" or "System.UInt128" or "System.Half" or TimeSpanName);
 
         /// <summary>
         /// E4 (spec 20.3): true when the constant is an extreme of <paramref name="type"/> itself: <c>T.MinValue</c> or
