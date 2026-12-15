@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
 using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.ClassTwo
@@ -13,11 +14,13 @@ namespace UnnecessaryGuardGuard.ClassTwo
     /// </summary>
     internal sealed class ConditionReads
     {
+        private readonly ISymbolFacts? _symbolFacts;
         private readonly List<ISymbol> _symbols = new();
         private readonly List<ITypeSymbol> _arrayElementTypes = new();
 
-        private ConditionReads()
+        private ConditionReads(ISymbolFacts? symbolFacts)
         {
+            _symbolFacts = symbolFacts;
         }
 
         /// <summary>False when the condition has a side effect or reads a volatile field.</summary>
@@ -39,9 +42,9 @@ namespace UnnecessaryGuardGuard.ClassTwo
         /// Reads the guard's fire condition. For a call guard (a throw helper or a clamp) the condition is the call's
         /// arguments and the call itself is the guard.
         /// </summary>
-        public static ConditionReads Of(GuardSite guard)
+        public static ConditionReads Of(GuardSite guard, ISymbolFacts? symbolFacts = null)
         {
-            var reads = new ConditionReads();
+            var reads = new ConditionReads(symbolFacts);
             foreach (var part in guard.FireConditionParts)
             {
                 if (part is IInvocationOperation call && ReferenceEquals(call, guard.Operation))
@@ -102,7 +105,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     _arrayElementTypes.Add(array.ElementType);
                     break;
                 case IInvocationOperation invocation:
-                    IsPure &= PureCalls.IsAllowed(invocation);
+                    IsPure &= PureCalls.IsAllowed(invocation, _symbolFacts);
                     break;
                 case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out }:
                 case IAssignmentOperation:

@@ -11,7 +11,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         private const string Settings = """
             public sealed class SearchSettings { public int MaximumOperations { get; set; } = 3; }
 
-            public sealed class SearchOptions { public int MaximumOperations { get; init; } }
+            internal sealed class SearchOptions { public int MaximumOperations { get; init; } }
 
             """;
 
@@ -93,14 +93,20 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             new HarnessOptions { IsPackable = true });
 
         [Fact]
-        public Task PublicMethodOfAnApplicationIsCheckedAtItsCallersAsync() => VerifyAsync("""
-            public void Cut(IEnumerable<int> seq, int n)
+        public Task PublicMethodOfAnApplicationIsOpenWhileInternalIsCheckedAtItsCallersAsync() => VerifyAsync("""
+            public void PublicCut(IEnumerable<int> seq, int n)
+            {
+                var r = seq.Take(n);
+            }
+
+            internal void Cut(IEnumerable<int> seq, int n)
             {
                 var r = seq.Take(n);
             }
 
             public void Run(IEnumerable<int> seq)
             {
+                PublicCut(seq, 16);
                 Cut(seq, {|UGG7001:16|});
             }
             """);

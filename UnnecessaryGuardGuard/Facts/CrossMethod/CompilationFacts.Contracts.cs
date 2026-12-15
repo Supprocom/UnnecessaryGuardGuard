@@ -79,6 +79,93 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return sites;
         }
 
+        /// <summary>
+        /// True when re-running under <see cref="RouteMode.AssumeEntriesClosed"/> could gain a narrower fact for any symbol
+        /// queried during <see cref="RouteMode.Strict"/> analysis.
+        /// </summary>
+        public bool HasClosedEntryCandidate(QueriedSymbols queried)
+        {
+            foreach (ISymbol symbol in queried.Facts.Concat(queried.Elements))
+            {
+                switch (symbol.OriginalDefinition)
+                {
+                    case IParameterSymbol { ContainingSymbol: IMethodSymbol method } parameter
+                        when IsUncertainOpenEntry(method)
+                            && (Contract.Of(parameter) is not null || HasAnyAnalyzedCaller(method)):
+                        return true;
+                    case IFieldSymbol field when IsSourceTypeWithConstructors(field.ContainingType):
+                        return true;
+                    case IPropertySymbol property when IsSourceTypeWithConstructors(property.ContainingType):
+                        return true;
+                    default:
+                        break;
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsUncertainOpenEntry(ISymbol member) =>
+            IsOpenToOutside(member) && (!_isPackable || !FactContext.IsExternallyVisible(member));
+
+        private bool HasAnyAnalyzedCaller(IMethodSymbol method)
+        {
+            lock (_gate)
+            {
+                return Index.SitesOf(method.OriginalDefinition).Count > 0;
+            }
+        }
+
+        private bool IsSourceTypeWithConstructors(INamedTypeSymbol? type) =>
+            type is { TypeKind: TypeKind.Class, IsRecord: false }
+            && type.DeclaringSyntaxReferences.Any(r => _compilation.ContainsSyntaxTree(r.SyntaxTree));
+
+        /// <summary>
+        /// Reasons naming every uncertain open-to-outside entry (method caller or property setter in a non-packable project,
+        /// or internal entry in an assembly with <c>[InternalsVisibleTo]</c>) that a closed-entries proof consulted.
+        /// </summary>
+        public IReadOnlyList<string> OpenEntriesConsulted(QueriedSymbols queried, CompilationFacts closedFacts)
+        {
+            var asked = new HashSet<ISymbol>(queried.Facts.Concat(queried.Elements), SymbolEqualityComparer.Default);
+            lock (closedFacts._gate)
+            {
+                foreach (ISymbol symbol in queried.Facts)
+                {
+                    if (closedFacts._topFacts.TryGetValue(symbol.OriginalDefinition, out (ValueFact Fact, DialCuts Cuts, HashSet<(int, object)> Closure) known))
+                    {
+                        asked.UnionWith(known.Closure.Where(entry => entry.Item1 == KindFact).Select(entry => ConstantReads.OnlyOf<ISymbol>(entry.Item2, "a fact key of the request is the symbol the fact is about")));
+                    }
+                }
+            }
+
+            var reasons = new List<string>();
+            foreach (ISymbol symbol in asked)
+            {
+                switch (symbol.OriginalDefinition)
+                {
+                    case IParameterSymbol { ContainingSymbol: IMethodSymbol method } when IsUncertainOpenEntry(method):
+                        reasons.Add(FactContext.IsExternallyVisible(method)
+                            ? "'" + method.Name + "' is accessible outside this project"
+                            : "'" + method.Name + "' is internal in an assembly with [InternalsVisibleTo]");
+                        break;
+                    case IFieldSymbol { AssociatedSymbol: IPropertySymbol { SetMethod: { } setter } property } when IsUncertainOpenEntry(setter):
+                        reasons.Add(FactContext.IsExternallyVisible(setter)
+                            ? "'" + property.Name + "' is writable outside this project"
+                            : "'" + property.Name + "' is internal-writable in an assembly with [InternalsVisibleTo]");
+                        break;
+                    case IPropertySymbol { SetMethod: { } propSetter } prop when IsUncertainOpenEntry(propSetter):
+                        reasons.Add(FactContext.IsExternallyVisible(propSetter)
+                            ? "'" + prop.Name + "' is writable outside this project"
+                            : "'" + prop.Name + "' is internal-writable in an assembly with [InternalsVisibleTo]");
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            return reasons.Distinct(System.StringComparer.Ordinal).OrderBy(static r => r, System.StringComparer.Ordinal).ToList();
+        }
+
         /// <inheritdoc />
         public bool PropagatesNonFinite(IParameterSymbol parameter)
         {
@@ -114,7 +201,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             switch (key)
             {
                 case IParameterSymbol { RefKind: RefKind.None, ContainingSymbol: IMethodSymbol method } parameter:
-                    return OpenToOutside && FactContext.IsExternallyVisible(method) ? null : Contract.Of(parameter);
+                    return IsOpenToOutside(method) ? null : Contract.Of(parameter);
                 case IFieldSymbol { AssociatedSymbol: IPropertySymbol property }:
                     return Contract.Of(property);
                 case IParameterSymbol:

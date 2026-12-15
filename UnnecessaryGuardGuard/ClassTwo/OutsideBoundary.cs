@@ -16,7 +16,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
     /// </summary>
     internal static class OutsideBoundary
     {
-        public static void Run(IReadOnlyList<GuardBlock> blocks, UggCompilationState state, Action<GuardSite, string> report)
+        public static void Run(IReadOnlyList<GuardBlock> blocks, UggCompilationState state, Action<GuardSite, string, bool> report)
         {
             var boundaries = BoundaryTypes(state);
             if (boundaries.Count == 0)
@@ -38,7 +38,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             {
                 if (guard.Kind is not (GuardKind.Refuse or GuardKind.Replace or GuardKind.Clamp)
                     || Boundaries.IsInsideBoundary(guard.ContainingSymbol)
-                    || !boundaries.TryGetValue(type, out var names)
+                    || !boundaries.TryGetValue(type, out var entry)
                     || !done.Add(guard))
                 {
                     continue;
@@ -49,18 +49,29 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     .Select(other => PlacementArea.Where(other.Guard.Location) + " (" + other.Guard.ConditionText + ")")
                     .Distinct(StringComparer.Ordinal)
                     .ToList();
-                report(guard, string.Format(
-                    CultureInfo.InvariantCulture,
-                    "'{0}.{1}' is tested here, but values of {0} are only made inside {2}. The bound belongs there. Other tests of it: {3}.",
-                    type.Name,
-                    member.Name,
-                    string.Join(", ", names),
-                    others.Count == 0 ? "none" : string.Join("; ", others)));
+                var otherText = others.Count == 0 ? "none" : string.Join("; ", others);
+                var boundaryText = string.Join(", ", entry.Names);
+                string message = entry.IsOpenOutside
+                    ? string.Format(
+                        CultureInfo.InvariantCulture,
+                        "'{0}.{1}' is tested here, and every creation of {0} in this project is inside {2}, though {0} can also be constructed from outside; consider moving the bound into {2}. Other tests of it: {3}. [draft text]",
+                        type.Name,
+                        member.Name,
+                        boundaryText,
+                        otherText)
+                    : string.Format(
+                        CultureInfo.InvariantCulture,
+                        "'{0}.{1}' is tested here, but values of {0} are only made inside {2}. The bound belongs there. Other tests of it: {3}.",
+                        type.Name,
+                        member.Name,
+                        boundaryText,
+                        otherText);
+                report(guard, message, entry.IsOpenOutside);
             }
         }
 
-        // The types every creation of which is inside a boundary, with the names of those boundaries.
-        private static Dictionary<ITypeSymbol, List<string>> BoundaryTypes(UggCompilationState state)
+        // The types every creation of which is inside a boundary, with the names of those boundaries and whether outside construction is possible.
+        private static Dictionary<ITypeSymbol, (List<string> Names, bool IsOpenOutside)> BoundaryTypes(UggCompilationState state)
         {
             var inside = new Dictionary<ITypeSymbol, SortedSet<string>>(SymbolEqualityComparer.Default);
             var outside = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
@@ -98,13 +109,40 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 }
             }
 
-            var only = new Dictionary<ITypeSymbol, List<string>>(SymbolEqualityComparer.Default);
-            foreach (var pair in inside.Where(pair => !outside.Contains(pair.Key) && !(anyOutside && CanBeBuiltWithoutArguments(pair.Key))))
+            var only = new Dictionary<ITypeSymbol, (List<string> Names, bool IsOpenOutside)>(SymbolEqualityComparer.Default);
+            foreach (var pair in inside.Where(pair =>
+                !outside.Contains(pair.Key)
+                && !(anyOutside && CanBeBuiltWithoutArguments(pair.Key))))
             {
-                only.Add(pair.Key, pair.Value.ToList());
+                var openOutside = IsConstructibleFromOutside(pair.Key, state.Facts.HasInternalsVisibleTo);
+                if (openOutside && state.Build.IsPackable && UnnecessaryGuardGuard.Facts.Engine.FactContext.IsExternallyVisible(pair.Key))
+                {
+                    continue;
+                }
+
+                only.Add(pair.Key, (pair.Value.ToList(), openOutside));
             }
 
             return only;
+        }
+
+        private static bool IsConstructibleFromOutside(ITypeSymbol type, bool hasInternalsVisibleTo)
+        {
+            if (type is not INamedTypeSymbol named
+                || !UnnecessaryGuardGuard.Facts.Engine.FactContext.IsReachableFromOutside(named, hasInternalsVisibleTo)
+                || Boundaries.IsInsideBoundary(named))
+            {
+                return false;
+            }
+
+            if (named.TypeKind == TypeKind.Struct)
+            {
+                return true;
+            }
+
+            return named.InstanceConstructors.Any(ctor =>
+                !Boundaries.IsBoundary(ctor)
+                && UnnecessaryGuardGuard.Facts.Engine.FactContext.IsReachableFromOutside(ctor, hasInternalsVisibleTo));
         }
 
         private static IMethodSymbol? BoundaryOf(CreationSite creation)

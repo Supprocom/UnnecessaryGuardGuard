@@ -153,8 +153,14 @@ namespace UnnecessaryGuardGuard.Typing
                 return false;
             }
 
-            var returnType = (containing as IMethodSymbol)?.ReturnType;
-            var trace = SiteColumnRules.TraceOf(compilation, GuardKind.Skip, SiteColumnRules.Branch(failing), returnType, branchIsValue: conditional.Syntax is not StatementSyntax);
+            var returnType = GuardWalker.EffectiveReturnType((containing as IMethodSymbol)?.ReturnType);
+            var returnedValue = ValidityTests.StripConversions(SiteColumnRules.ReturnedValueOf(failing));
+            var failingKind = returnedValue is not null
+                && ((returnType?.SpecialType == SpecialType.System_Boolean && ConstantReads.IsFalse(returnedValue))
+                    || (GuardWalker.IsNullableReturnType(returnType) && (ValidityTests.IsNullConstant(returnedValue) || returnedValue is IDefaultValueOperation)))
+                ? GuardKind.Reject
+                : GuardKind.Skip;
+            var trace = SiteColumnRules.TraceOf(compilation, failingKind, SiteColumnRules.Branch(failing), returnType, branchIsValue: conditional.Syntax is not StatementSyntax);
             return TraceRule.IsTrace(trace);
         }
 

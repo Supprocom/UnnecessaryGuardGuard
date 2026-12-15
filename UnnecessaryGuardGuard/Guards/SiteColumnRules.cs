@@ -10,7 +10,7 @@ namespace UnnecessaryGuardGuard.Guards
     /// <summary>Reads the trace and value columns of a site off its diverting branch (spec 2.2).</summary>
     internal static class SiteColumnRules
     {
-        private static readonly string[] FailurePrefixes = { "Fail", "Error", "Invalid", "Refus", "Reject", "Unsupported", "NotFound" };
+        private static readonly string[] FailurePrefixes = { "Fail", "Fault", "Error", "Invalid", "Refus", "Reject", "Unsupported", "NotFound" };
 
         private static readonly char[] Space = { ' ' };
 
@@ -71,11 +71,11 @@ namespace UnnecessaryGuardGuard.Guards
             var returned = nodes.OfType<IReturnOperation>().Where(statement => statement.Kind == OperationKind.Return).Select(statement => statement.ReturnedValue).ToList();
             var failureValues = branchIsValue ? returned.Concat(branch).ToList() : returned;
             var replacements = kind == GuardKind.Replace ? returned.Concat(branchIsValue ? branch : Enumerable.Empty<IOperation>()).Append(value).OfType<IOperation>().Distinct().ToList() : new List<IOperation>();
-            return kind == GuardKind.Refuse || nodes.Any(IsThrowing) ? "throws"
+            return kind == GuardKind.Refuse || nodes.Any(node => IsThrowing(compilation, node)) ? "throws"
                 : kind == GuardKind.Reject || failureValues.Any(value => IsFailureValue(value, returnType)) ? "returns-failure"
                 : calls.Any(IsLogging) ? "logs"
                 : nodes.Any(node => IsCount(compilation, node)) || calls.Any(call => IsInterlockedObserved(compilation, call)) ? "counts"
-                : calls.Any(IsDiagnosticReport) || nodes.Any(IsValidityFlagWrite) || nodes.Any(node => IsReasonWrite(compilation, node)) || calls.Any(call => IsReasonAdd(compilation, call)) ? "reason"
+                : calls.Any(call => IsDiagnosticReport(compilation, call)) || nodes.Any(IsValidityFlagWrite) || nodes.Any(node => IsReasonWrite(compilation, node)) || calls.Any(call => IsReasonAdd(compilation, call)) ? "reason"
                 : ResultReason.Holds(compilation, replacements) ? "result-reason"
                 : "none";
         }
@@ -92,9 +92,55 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
-        private static bool IsThrowing(IOperation node) =>
-            node is IThrowOperation
-            || (node is IInvocationOperation call && (GuardWalker.IsThrowHelper(call.TargetMethod) || GuardWalker.IsDoesNotReturn(call.TargetMethod)));
+        private static bool IsThrowing(Compilation compilation, IOperation node, int depth = 0)
+        {
+            if (node is IThrowOperation)
+            {
+                return true;
+            }
+
+            if (node is not IInvocationOperation call)
+            {
+                return false;
+            }
+
+            if (GuardWalker.IsThrowHelper(call.TargetMethod) || GuardWalker.IsDoesNotReturn(call.TargetMethod))
+            {
+                return true;
+            }
+
+            if (depth >= 2 || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp))
+            {
+                return false;
+            }
+
+            return !Nodes(helperOp!).OfType<IReturnOperation>().Any(ret => ret.Kind == OperationKind.Return)
+                && Nodes(helperOp!).Any(inner => !ReferenceEquals(inner, helperOp) && IsThrowing(compilation, inner, depth + 1));
+        }
+
+        private static bool CanInspectHelperBody(Compilation compilation, IMethodSymbol method, out IOperation? bodyOperation)
+        {
+            bodyOperation = null;
+            var definition = method.OriginalDefinition;
+            if (definition.IsAbstract
+                || definition.IsVirtual
+                || (definition.IsOverride && !definition.IsSealed)
+                || definition.ContainingType?.TypeKind == TypeKind.Interface
+                || !SymbolEqualityComparer.Default.Equals(definition.ContainingAssembly, compilation.Assembly)
+                || definition.DeclaringSyntaxReferences.IsEmpty)
+            {
+                return false;
+            }
+
+            var syntax = definition.DeclaringSyntaxReferences[0].GetSyntax();
+            if (!compilation.ContainsSyntaxTree(syntax.SyntaxTree))
+            {
+                return false;
+            }
+
+            bodyOperation = compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax);
+            return bodyOperation is not null;
+        }
 
         private static ISymbol? StaticMemberOf(IOperation? value) =>
             value is IFieldReferenceOperation field ? field.Field
@@ -102,8 +148,11 @@ namespace UnnecessaryGuardGuard.Guards
             : value is IInvocationOperation invocation ? invocation.TargetMethod
             : null;
 
-        private static ITypeSymbol? Unwrapped(ITypeSymbol? type) =>
-            type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : type;
+        private static ITypeSymbol? Unwrapped(ITypeSymbol? type)
+        {
+            var unwrapped = GuardWalker.EffectiveReturnType(type);
+            return unwrapped is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : unwrapped;
+        }
 
         // A returned static member, or call, of the method's return type whose name says it failed.
         private static bool IsFailureValue(IOperation? value, ITypeSymbol? returnType) =>
@@ -141,8 +190,17 @@ namespace UnnecessaryGuardGuard.Guards
             string.Equals(call.TargetMethod.ContainingType?.ToDisplayString(), "System.Threading.Interlocked", StringComparison.Ordinal)
             && (call.Arguments.IsEmpty || SymbolOfTarget(ValidityTests.StripConversions(call.Arguments[0].Value)) is not { } symbol || SymbolReads.IsObserved(compilation, symbol, WritingStatement(call)));
 
-        private static bool IsDiagnosticReport(IInvocationOperation call) =>
-            string.Equals(call.TargetMethod.Name, "ReportDiagnostic", StringComparison.Ordinal);
+        private static bool IsDiagnosticReport(Compilation compilation, IInvocationOperation call, int depth = 0)
+        {
+            if (string.Equals(call.TargetMethod.Name, "ReportDiagnostic", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            return depth < 2
+                && CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp)
+                && Nodes(helperOp!).OfType<IInvocationOperation>().Any(inner => IsDiagnosticReport(compilation, inner, depth + 1));
+        }
 
         private static bool HasWord(string? name, string[] words) =>
             name is not null && words.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase));
@@ -154,7 +212,7 @@ namespace UnnecessaryGuardGuard.Guards
             && SymbolReads.IsObserved(compilation, symbol, WritingStatement(node));
 
         private static bool IsReasonAdd(Compilation compilation, IInvocationOperation call) =>
-            call.TargetMethod.Name is "Add" or "Enqueue" or "Push"
+            call.TargetMethod.Name is "Add" or "TryAdd" or "Insert" or "Enqueue" or "Push"
             && SymbolOfCollection(call.Instance) is { } symbol
             && HasWord(symbol.Name, ReasonWords)
             && SymbolReads.IsObserved(compilation, symbol, WritingStatement(call));

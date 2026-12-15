@@ -62,12 +62,42 @@ namespace UnnecessaryGuardGuard.Analysis
             return severity;
         }
 
+        /// <summary>True when the diagnostic is marked as resting on an unchecked assumption (Owner's Bar: Info by default).</summary>
+        public static bool IsUnprovenMaybe(Diagnostic diagnostic) =>
+            diagnostic.Properties.TryGetValue(DiagnosticProperties.UnprovenMaybe, out string? value)
+            && string.Equals(value, "true", StringComparison.Ordinal);
+
         /// <summary>The same finding, reported through the descriptor of the severity the project chose.</summary>
         public Diagnostic Apply(Diagnostic diagnostic)
         {
             if (UggDescriptors.Find(diagnostic.Id) is not { } descriptor || string.Equals(diagnostic.Id, DiagnosticIds.Summary, StringComparison.Ordinal))
             {
                 return diagnostic;
+            }
+
+            if (IsUnprovenMaybe(diagnostic))
+            {
+                DiagnosticSeverity maybeSeverity = Configured(
+                    diagnostic.Location.SourceTree,
+                    "dotnet_analyzer_diagnostic.category-" + UggDescriptors.UncertaintyCategory + ".severity")
+                    ?? DiagnosticSeverity.Info;
+                if (maybeSeverity < DiagnosticSeverity.Info)
+                {
+                    maybeSeverity = DiagnosticSeverity.Info;
+                }
+                else if (maybeSeverity == DiagnosticSeverity.Warning && RaisedByWarningsAsErrors(diagnostic.Id))
+                {
+                    maybeSeverity = DiagnosticSeverity.Error;
+                }
+
+                return maybeSeverity == diagnostic.Severity
+                    ? diagnostic
+                    : Diagnostic.Create(
+                        UggDescriptors.For(diagnostic.Id, maybeSeverity),
+                        diagnostic.Location,
+                        diagnostic.AdditionalLocations,
+                        diagnostic.Properties,
+                        diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
             }
 
             DiagnosticSeverity severity = SeverityOf(descriptor, diagnostic.Location.SourceTree);

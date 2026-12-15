@@ -59,6 +59,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             Dictionary<IOperation, GuardSite> statementGuards = StatementGuardsOf(guards);
             var engines = new Dictionary<IOperation, MethodFacts?>();
             var assumedEngines = new Dictionary<IOperation, MethodFacts?>();
+            var closedEngines = new Dictionary<IOperation, MethodFacts?>();
 
             // Once a guard of a member body has a finding, no later guard of that body gets one. The user may delete what
             // the finding names, and a later proof may rest on the facts that guard established, or be the very check
@@ -86,9 +87,14 @@ namespace UnnecessaryGuardGuard.ClassOne
                 ImmutableArray<ClassOneFinding> findings = Analyze(facts, guard, statementGuards);
                 int reportedCount = findings.Count(finding => !state.Sink.Report(CreateDiagnostic(finding), context.ReportDiagnostic));
 
-                if (findings.IsEmpty && state.ProofMode == RouteMode.Strict && state.Facts.Routes.HasUnresolved)
+                if (findings.IsEmpty && state.ProofMode == RouteMode.Strict)
                 {
-                    ReportPotentiallyNecessary(context, state, guard, function, assumedEngines, statementGuards);
+                    bool reportedInfo = state.Facts.Routes.HasUnresolved
+                        && ReportPotentiallyNecessary(context, state, guard, function, assumedEngines, statementGuards);
+                    if (!reportedInfo && state.Facts.HasClosedEntryCandidate(facts.Queried))
+                    {
+                        ReportEntriesClosedInfo(context, state, guard, function, closedEngines, statementGuards);
+                    }
                 }
 
                 if (reportedCount > 0)
@@ -122,7 +128,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         // Prove(guard, AssumeUnresolvedMiss): a guard that no fact proves unnecessary because a route whose target cannot be resolved may reach
         // what the proof needs, but that the same proof finds unnecessary when those routes are taken to miss, is considered potentially
         // necessary: an Info names the routes the proof rested on. A guard no fact proves stays silent.
-        private static void ReportPotentiallyNecessary(
+        private static bool ReportPotentiallyNecessary(
             OperationBlockAnalysisContext context,
             UggCompilationState state,
             GuardSite guard,
@@ -138,19 +144,19 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (assumedFacts is null)
             {
-                return;
+                return false;
             }
 
             ImmutableArray<ClassOneFinding> assumed = Analyze(assumedFacts, guard, statementGuards);
             if (assumed.IsEmpty)
             {
-                return;
+                return false;
             }
 
             IReadOnlyList<RouteSite> sites = state.FactsFor(RouteMode.AssumeUnresolvedMiss).UnresolvedConsulted(assumedFacts.Queried);
             if (sites.Count == 0)
             {
-                return;
+                return false;
             }
 
             string routes = string.Join(", and ", sites.Select(site => site.DescribeUnresolved()).Distinct(System.StringComparer.Ordinal));
@@ -158,6 +164,48 @@ namespace UnnecessaryGuardGuard.ClassOne
             {
                 string text = "Guard " + finding.Part.Text + " here is considered potentially necessary because " + routes
                     + " and may be unnecessary; consider if " + routes + " is intended.";
+                state.Sink.Report(Diagnostic.Create(UggDescriptors.PotentiallyNecessary, finding.Syntax.GetLocation(), text), context.ReportDiagnostic);
+            }
+
+            return true;
+        }
+
+        private static void ReportEntriesClosedInfo(
+            OperationBlockAnalysisContext context,
+            UggCompilationState state,
+            GuardSite guard,
+            IOperation function,
+            Dictionary<IOperation, MethodFacts?> closedEngines,
+            IReadOnlyDictionary<IOperation, GuardSite> statementGuards)
+        {
+            if (!closedEngines.TryGetValue(function, out MethodFacts? closedFacts))
+            {
+                closedFacts = CreateFacts(function, context.OwningSymbol, state, RouteMode.AssumeEntriesClosed);
+                closedEngines[function] = closedFacts;
+            }
+
+            if (closedFacts is null)
+            {
+                return;
+            }
+
+            ImmutableArray<ClassOneFinding> closed = Analyze(closedFacts, guard, statementGuards);
+            if (closed.IsEmpty)
+            {
+                return;
+            }
+
+            IReadOnlyList<string> reasons = state.Facts.OpenEntriesConsulted(closedFacts.Queried, state.FactsFor(RouteMode.AssumeEntriesClosed));
+            if (reasons.Count == 0)
+            {
+                return;
+            }
+
+            string entries = string.Join(", and ", reasons);
+            foreach (ClassOneFinding finding in closed)
+            {
+                string text = "Guard " + finding.Part.Text + " here is considered potentially necessary because " + entries
+                    + " and may be unnecessary; consider if " + entries + " is intended.";
                 state.Sink.Report(Diagnostic.Create(UggDescriptors.PotentiallyNecessary, finding.Syntax.GetLocation(), text), context.ReportDiagnostic);
             }
         }

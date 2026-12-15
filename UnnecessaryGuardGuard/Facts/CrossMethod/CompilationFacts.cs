@@ -25,6 +25,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly object _gate = new();
         private readonly Compilation _compilation;
         private readonly bool _isPackable;
+        private readonly bool _hasInternalsVisibleTo;
         private readonly AnalysisLimits _limits;
         private readonly BodySource _bodies;
         private readonly ConcurrentDictionary<ISymbol, ThrowHelperSummary?> _helpers = new(SymbolEqualityComparer.Default);
@@ -46,6 +47,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             _compilation = compilation;
             _isPackable = isPackable;
+            _hasInternalsVisibleTo = DetectInternalsVisibleTo(compilation);
             _limits = limits;
             _bodies = new BodySource(compilation);
             _index = new Lazy<CallIndex>(() => CallIndex.Build(compilation, _bodies, isPackable), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
@@ -57,6 +59,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             _compilation = core._compilation;
             _isPackable = core._isPackable;
+            _hasInternalsVisibleTo = core._hasInternalsVisibleTo;
             _limits = core._limits;
             _bodies = core._bodies;
             _index = core._index;
@@ -72,8 +75,25 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>The routes in the code that can break a caller or write fact.</summary>
         public BreakRoutes Routes => Index.Routes;
 
-        // A packable library's public members have callers outside, unless the proof takes its entries as closed.
-        private bool OpenToOutside => _isPackable && _mode != RouteMode.AssumeEntriesClosed;
+        /// <summary>True when the compilation grants <c>[InternalsVisibleTo]</c> to another assembly.</summary>
+        public bool HasInternalsVisibleTo => _hasInternalsVisibleTo;
+
+        /// <summary>True when <paramref name="member"/> may have callers or writers outside this compilation under the current mode (Option 2A).</summary>
+        internal bool IsOpenToOutside(ISymbol member) =>
+            _mode != RouteMode.AssumeEntriesClosed && FactContext.IsReachableFromOutside(member, _hasInternalsVisibleTo);
+
+        private static bool DetectInternalsVisibleTo(Compilation compilation)
+        {
+            foreach (AttributeData attribute in compilation.Assembly.GetAttributes())
+            {
+                if (string.Equals(attribute.AttributeClass?.ToDisplayString(), "System.Runtime.CompilerServices.InternalsVisibleToAttribute", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         /// <inheritdoc />
         public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method)

@@ -14,6 +14,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private bool ComputePurity(IMethodSymbol method)
         {
             if (method.MethodKind != MethodKind.Ordinary
+                || method.ReturnsVoid
                 || method.IsAbstract || method.IsVirtual || method.IsOverride || method.IsExtern || method.IsAsync
                 || method.Parameters.Any(p => p.RefKind != RefKind.None)
                 || method.ContainingType is not { } owner || owner.TypeKind == TypeKind.Interface)
@@ -110,7 +111,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private bool IsPureCall(IInvocationOperation invocation)
         {
             var target = invocation.TargetMethod.OriginalDefinition;
-            if (FactCalls.IsOperationTable(target) || (!IsInCompilation(target) && ValidityTests.IsValidityTest(invocation)))
+            if (FactCalls.IsOperationTable(target) || (!IsInCompilation(target) && ValidityTests.IsPureValidityInvocation(invocation)))
             {
                 return true;
             }

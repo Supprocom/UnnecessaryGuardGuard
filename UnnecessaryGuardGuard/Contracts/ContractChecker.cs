@@ -130,9 +130,13 @@ namespace UnnecessaryGuardGuard.Contracts
                     && !Proven(contract, original.Type, argument.Value, facts, functionRoot)
                     && !CalleeRefusal.Refuses(_state.Compilation, callee, original, contract))
                 {
-                    string reasonSuffix = CutReasonSuffix(facts);
-                    var message = $"The argument for '{original.Name}' of '{original.ContainingSymbol.Name}' must meet {Describe(contract)}, and UGG can't prove it{reasonSuffix}. Make the value meet it where it comes from.";
-                    _state.Sink.Report(Diagnostic.Create(UggDescriptors.ArgumentContractUnproven, argument.Value.Syntax.GetLocation(), message), _report);
+                    ReportContractFinding(
+                        DiagnosticIds.ArgumentContractUnproven,
+                        UggDescriptors.ArgumentContractUnproven,
+                        argument.Value.Syntax.GetLocation(),
+                        facts,
+                        provenUnprovenMessage: $"The argument for '{original.Name}' of '{original.ContainingSymbol.Name}' must meet {Describe(contract)}, and UGG can't prove it. Make the value meet it where it comes from.",
+                        cutMessage: $"The argument for '{original.Name}' of '{original.ContainingSymbol.Name}' has contract {Describe(contract)} and UGG stopped at its analysis budget{CutReasonSuffix(facts)}; consider verifying that the value meets {Describe(contract)} where it comes from. [draft text]");
                 }
             }
         }
@@ -147,9 +151,13 @@ namespace UnnecessaryGuardGuard.Contracts
             var unproven = ReturnContracts(method).FirstOrDefault(contract => !Proven(contract, method.ReturnType, value, facts, functionRoot));
             if (unproven is not null)
             {
-                string reasonSuffix = CutReasonSuffix(facts);
-                var message = $"This return of '{method.Name}' must meet {Describe(unproven)}, and UGG can't prove it{reasonSuffix}.";
-                _state.Sink.Report(Diagnostic.Create(UggDescriptors.MemberContractUnproven, returned.Syntax.GetLocation(), message), _report);
+                ReportContractFinding(
+                    DiagnosticIds.MemberContractUnproven,
+                    UggDescriptors.MemberContractUnproven,
+                    returned.Syntax.GetLocation(),
+                    facts,
+                    provenUnprovenMessage: $"This return of '{method.Name}' must meet {Describe(unproven)}, and UGG can't prove it.",
+                    cutMessage: $"This return of '{method.Name}' has contract {Describe(unproven)} and UGG stopped at its analysis budget{CutReasonSuffix(facts)}; consider verifying that the returned value meets {Describe(unproven)}. [draft text]");
             }
         }
 
@@ -180,10 +188,35 @@ namespace UnnecessaryGuardGuard.Contracts
 
             if (value is null || !Proven(contract, type, value, facts, functionRoot))
             {
-                string reasonSuffix = CutReasonSuffix(facts);
-                var message = $"This write into '{symbol.Name}' must meet {Describe(contract)}, and UGG can't prove it{reasonSuffix}.";
-                _state.Sink.Report(Diagnostic.Create(UggDescriptors.MemberContractUnproven, site.Syntax.GetLocation(), message), _report);
+                ReportContractFinding(
+                    DiagnosticIds.MemberContractUnproven,
+                    UggDescriptors.MemberContractUnproven,
+                    site.Syntax.GetLocation(),
+                    facts,
+                    provenUnprovenMessage: $"This write into '{symbol.Name}' must meet {Describe(contract)}, and UGG can't prove it.",
+                    cutMessage: $"This write into '{symbol.Name}' has contract {Describe(contract)} and UGG stopped at its analysis budget{CutReasonSuffix(facts)}; consider verifying that the written value meets {Describe(contract)}. [draft text]");
             }
+        }
+
+        private void ReportContractFinding(
+            string id,
+            DiagnosticDescriptor defaultDescriptor,
+            Location location,
+            MethodFacts? facts,
+            string provenUnprovenMessage,
+            string cutMessage)
+        {
+            bool stoppedAtLimit = facts is null || !facts.Converged || facts.Cuts != DialCuts.None;
+            if (stoppedAtLimit)
+            {
+                var props = ImmutableDictionary<string, string?>.Empty.Add(DiagnosticProperties.UnprovenMaybe, "true");
+                _state.Sink.Report(
+                    Diagnostic.Create(UggDescriptors.For(id, DiagnosticSeverity.Info), location, props, cutMessage),
+                    _report);
+                return;
+            }
+
+            _state.Sink.Report(Diagnostic.Create(defaultDescriptor, location, provenUnprovenMessage), _report);
         }
 
         private static string CutReasonSuffix(MethodFacts? facts) =>

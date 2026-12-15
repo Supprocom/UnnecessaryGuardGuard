@@ -14,6 +14,7 @@ namespace UnnecessaryGuardGuard.Limits
     /// <param name="NarrowedFrom">For the bound of a guard (B5), the properties the guarded value is read from.</param>
     /// <param name="GuardLocation">For the bound of a guard (B5), the guard's UGG3101-UGG3106 location, which the limits error replaces.</param>
     /// <param name="WrittenProperty">For a literal assigned to a property, that property.</param>
+    /// <param name="IsNameAssumption">True when the bound position was matched only by a member or parameter name on a non-BCL type.</param>
     internal sealed record LiteralBoundSite(
         Location At,
         string Text,
@@ -21,5 +22,6 @@ namespace UnnecessaryGuardGuard.Limits
         ImmutableArray<IFieldSymbol> PendingFields,
         Provenance NarrowedFrom,
         Location? GuardLocation,
-        IPropertySymbol? WrittenProperty);
+        IPropertySymbol? WrittenProperty,
+        bool IsNameAssumption = false);
 }

@@ -80,7 +80,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case sbyte or byte or short or ushort or int or uint or long:
                     return Integer(typed, System.Convert.ToInt64(value, CultureInfo.InvariantCulture));
                 case ulong big:
-                    return big <= long.MaxValue ? Integer(typed, (long)big) : typed.WithNullness(NullState.NotNull);
+                    return big <= long.MaxValue ? Integer(typed, (long)big) : typed.WithNullness(NullState.NotNull).WithRange(Interval.AtLeast(long.MaxValue));
                 default:
                     return typed.WithNullness(NullState.NotNull);
             }

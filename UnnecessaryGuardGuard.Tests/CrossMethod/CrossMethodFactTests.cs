@@ -59,11 +59,12 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
         }
 
         [Fact]
-        public void PublicMethodOfAPackableProjectGetsNoCallerFacts()
+        public void PublicMethodGetsNoCallerFactsWhileInternalDoes()
         {
-            const string Members = "public static void Callee(int x) { } static void Caller() { Callee(5); }";
+            const string Members = "public static void Callee(int x) { } internal static void InternalCallee(int x) { } static void Caller() { Callee(5); InternalCallee(5); }";
             Assert.Equal(Unknown, CrossProbe.Create(Members, isPackable: true).Parameter("Callee").Range);
-            Assert.Equal(Interval.Point(5), CrossProbe.Create(Members, isPackable: false).Parameter("Callee").Range);
+            Assert.Equal(Unknown, CrossProbe.Create(Members, isPackable: false).Parameter("Callee").Range);
+            Assert.Equal(Interval.Point(5), CrossProbe.Create(Members, isPackable: false).Parameter("InternalCallee").Range);
         }
 
         [Fact]
@@ -201,13 +202,14 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
         }
 
         [Fact]
-        public void PublicInitOnlyPropertyOfAPackableProjectHasNoFact()
+        public void PublicInitOnlyPropertyHasNoFactWhileInternalDoes()
         {
-            const string Members = "public int P { get; init; } public C() { P = 4; }";
+            const string Members = "public int P { get; init; } internal int Q { get; init; } public C() { P = 4; Q = 4; }";
             var packable = CrossProbe.Create(Members, isPackable: true);
             Assert.Equal(Unknown, packable.Facts.FactOf(packable.Property("P")).Range);
             var probe = CrossProbe.Create(Members, isPackable: false);
-            Assert.Equal(Interval.Point(4), probe.Facts.FactOf(probe.Property("P")).Range);
+            Assert.Equal(Unknown, probe.Facts.FactOf(probe.Property("P")).Range);
+            Assert.Equal(Interval.Point(4), probe.Facts.FactOf(probe.Property("Q")).Range);
         }
 
         // Fact 7: return values.

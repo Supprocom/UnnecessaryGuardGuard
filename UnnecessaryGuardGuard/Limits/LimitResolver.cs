@@ -127,22 +127,8 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         private bool IsWritableFromOutside(IPropertySymbol property) =>
-            _state.Build.IsPackable
-            && property.SetMethod is { DeclaredAccessibility: not Accessibility.Private }
-            && IsExternallyVisible(property);
-
-        private static bool IsExternallyVisible(ISymbol member)
-        {
-            for (var current = member; current is not null and not INamespaceSymbol; current = current.ContainingSymbol)
-            {
-                if (current.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal))
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
+            property.SetMethod is { } setter
+            && UnnecessaryGuardGuard.Facts.Engine.FactContext.IsReachableFromOutside(setter, _state.Facts.HasInternalsVisibleTo);
 
         private ImmutableArray<IPropertySymbol> FromCallers(IParameterSymbol parameter, int depth, bool requireEvery)
         {

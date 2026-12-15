@@ -235,7 +235,7 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
         private static void Deserialization(List<RouteRow> rows)
         {
             const string PropertyGuard = "if (N < 0) " + Throw;
-            const string Dto = "public class C\n{\n    public int N { get; init; }\n    public C() { N = 3; }\n    public string Use() { " + PropertyGuard + " return \"ok\"; }\n}\n";
+            const string Dto = "internal class C\n{\n    public int N { get; init; }\n    public C() { N = 3; }\n    public string Use() { " + PropertyGuard + " return \"ok\"; }\n}\n";
             rows.Add(new RouteRow("deserialization-int/none-proving", Program("    public static string Run() { return new C().Use(); }\n", Dto), PropertyGuard, Class1: true, Returned));
             rows.Add(new RouteRow(
                 "deserialization-int/G2",
@@ -253,7 +253,7 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
                 InfoRoute: "deserialization"));
 
             const string NullPropertyGuard = "if (Name is null) " + Throw;
-            const string NamedDto = "public class C\n{\n    public string Name { get; init; }\n    public C() { Name = \"a\"; }\n    public string Use() { " + NullPropertyGuard + " return \"ok\"; }\n}\n";
+            const string NamedDto = "internal class C\n{\n    public string Name { get; init; }\n    public C() { Name = \"a\"; }\n    public string Use() { " + NullPropertyGuard + " return \"ok\"; }\n}\n";
             rows.Add(new RouteRow("deserialization-null/none-proving", Program("    public static string Run() { return new C().Use(); }\n", NamedDto), NullPropertyGuard, Class1: true, Returned));
             rows.Add(new RouteRow(
                 "deserialization-null/G2",

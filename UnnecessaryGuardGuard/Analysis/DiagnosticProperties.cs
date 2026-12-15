@@ -32,5 +32,8 @@ namespace UnnecessaryGuardGuard.Analysis
 
         /// <summary>For a skip: "true" when the input test stopped at its depth cap and counted a local as an input.</summary>
         public const string SiteCapReached = "UggSiteCapReached";
+
+        /// <summary>"true" when a finding rests on an unchecked assumption (Owner's Bar): reported as Info ("consider") unless the Uncertainty category is raised.</summary>
+        public const string UnprovenMaybe = "UggUnprovenMaybe";
     }
 }

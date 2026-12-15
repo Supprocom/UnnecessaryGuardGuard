@@ -80,13 +80,19 @@ namespace UnnecessaryGuardGuard.Limits
         private static IOperation? ArgumentNamed(IInvocationOperation invocation, string parameter) =>
             invocation.Arguments.FirstOrDefault(argument => string.Equals(argument.Parameter?.Name, parameter, StringComparison.Ordinal))?.Value;
 
-        private static void Add(List<BoundCandidate> found, IOperation? value, string position, ImmutableArray<long> sizes)
+        private static void Add(List<BoundCandidate> found, IOperation? value, string position, ImmutableArray<long> sizes, bool isNameAssumption = false)
         {
             if (value is not null && !found.Any(candidate => ReferenceEquals(candidate.Value, value)))
             {
-                found.Add(new BoundCandidate(value, position, sizes, null));
+                found.Add(new BoundCandidate(value, position, sizes, null, isNameAssumption));
             }
         }
+
+        private static bool IsSystemOwner(string owner) =>
+            string.Equals(owner, "System", StringComparison.Ordinal) || owner.StartsWith("System.", StringComparison.Ordinal);
+
+        private static bool IsTimeSpanType(ITypeSymbol? type) =>
+            type is not null && string.Equals(LimitNames.QualifiedName(type), "System.TimeSpan", StringComparison.Ordinal);
 
         private static void OfInvocation(IInvocationOperation invocation, IOperation root, ValueFlow flow, List<BoundCandidate> found)
         {
@@ -181,7 +187,11 @@ namespace UnnecessaryGuardGuard.Limits
                     continue;
                 }
 
-                Add(found, ArgumentNamed(invocation, parameter), method.Name, sizes);
+                var walkedType = (invocation.Instance ?? invocation.Arguments.FirstOrDefault()?.Value)?.Type;
+                var isBclTruncation = ruleOwner is not null
+                    || IsSystemOwner(owner)
+                    || walkedType is IArrayTypeSymbol or { SpecialType: SpecialType.System_String };
+                Add(found, ArgumentNamed(invocation, parameter), method.Name, sizes, isNameAssumption: !isBclTruncation);
             }
 
             if (string.Equals(method.Name, "SetLength", StringComparison.Ordinal) && LimitNames.IsOrDerivesFrom(method.ContainingType, "System.IO.Stream"))
@@ -215,7 +225,8 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if (argument.Parameter is { } parameter && LimitNames.HasWordPart(parameter.Name, "timeout"))
                 {
-                    Add(found, argument.Value, "timeout", none);
+                    var isProvenTimeout = IsSystemOwner(owner) || IsTimeSpanType(parameter.Type);
+                    Add(found, argument.Value, "timeout", none, isNameAssumption: !isProvenTimeout);
                 }
             }
         }
@@ -286,7 +297,8 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if (argument.Parameter is { } parameter && LimitNames.HasWordPart(parameter.Name, "timeout"))
                 {
-                    Add(found, argument.Value, "timeout", ImmutableArray<long>.Empty);
+                    var isProvenTimeout = IsSystemOwner(type) || IsTimeSpanType(parameter.Type);
+                    Add(found, argument.Value, "timeout", ImmutableArray<long>.Empty, isNameAssumption: !isProvenTimeout);
                 }
             }
         }
@@ -306,7 +318,9 @@ namespace UnnecessaryGuardGuard.Limits
             }
             else if (LimitNames.HasWordPart(property.Name, "timeout") && !found.Any(candidate => ReferenceEquals(candidate.Value, assignment.Value)))
             {
-                found.Add(new BoundCandidate(assignment.Value, "timeout", ImmutableArray<long>.Empty, property.OriginalDefinition));
+                var ownerName = LimitNames.QualifiedName(property.ContainingType);
+                var isProvenTimeout = IsSystemOwner(ownerName) || IsTimeSpanType(property.Type);
+                found.Add(new BoundCandidate(assignment.Value, "timeout", ImmutableArray<long>.Empty, property.OriginalDefinition, IsNameAssumption: !isProvenTimeout));
             }
         }
 

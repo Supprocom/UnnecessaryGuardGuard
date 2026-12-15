@@ -146,7 +146,7 @@ namespace UnnecessaryGuardGuard.Facts
                 return this;
             }
 
-            return hi == long.MinValue ? Empty : Meet(AtMost(hi - 1));
+            return hi == long.MinValue ? (Lo is null ? Meet(AtMost(long.MinValue)) : Empty) : Meet(AtMost(hi - 1));
         }
 
         /// <summary>The values x of this range for which x &lt;= y holds for some y in <paramref name="other"/>.</summary>
@@ -173,7 +173,7 @@ namespace UnnecessaryGuardGuard.Facts
                 return this;
             }
 
-            return lo == long.MaxValue ? Empty : Meet(AtLeast(lo + 1));
+            return lo == long.MaxValue ? (Hi is null ? Meet(AtLeast(long.MaxValue)) : Empty) : Meet(AtLeast(lo + 1));
         }
 
         /// <summary>The values x of this range for which x &gt;= y holds for some y in <paramref name="other"/>.</summary>
@@ -210,12 +210,12 @@ namespace UnnecessaryGuardGuard.Facts
 
             if (Lo == p)
             {
-                return p == long.MaxValue ? Empty : new Interval(p + 1, Hi);
+                return p == long.MaxValue ? (Hi is null ? this : Empty) : new Interval(p + 1, Hi);
             }
 
             if (Hi == p)
             {
-                return p == long.MinValue ? Empty : new Interval(Lo, p - 1);
+                return p == long.MinValue ? (Lo is null ? this : Empty) : new Interval(Lo, p - 1);
             }
 
             return this;

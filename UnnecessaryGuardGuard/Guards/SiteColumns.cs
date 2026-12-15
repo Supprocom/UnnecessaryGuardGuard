@@ -10,7 +10,8 @@ namespace UnnecessaryGuardGuard.Guards
     /// <param name="Rule">The trace or traceless rule that matched (<see cref="TraceRule"/>), or empty before the rule has run.</param>
     /// <param name="Reported">True when the rule makes the site a traceless narrowing that is reported.</param>
     /// <param name="CapReached">True when the input test of a skip stopped at its depth cap and counted a local as an input.</param>
-    internal sealed record SiteColumns(string Failing, string Trace, string Value, string Rule = "", bool Reported = false, bool CapReached = false)
+    /// <param name="UnprovenMaybe">True when reporting rests on an unchecked assumption (Owner's Bar: Info worded consider).</param>
+    internal sealed record SiteColumns(string Failing, string Trace, string Value, string Rule = "", bool Reported = false, bool CapReached = false, bool UnprovenMaybe = false)
     {
         /// <summary>The failing column of a site that has no condition to read (a clamp).</summary>
         public const string NotApplicable = "n/a";

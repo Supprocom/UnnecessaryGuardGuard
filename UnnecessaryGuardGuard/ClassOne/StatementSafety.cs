@@ -160,14 +160,29 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static bool IsQuietCall(IMethodSymbol method)
         {
+            if (string.Equals(method.Name, "Clamp", System.StringComparison.Ordinal))
+            {
+                return false;
+            }
+
             INamedTypeSymbol type = method.ContainingType;
             if (FactCalls.IsMathType(type))
             {
                 return FactTypes.FamilyOf(method.ReturnType) == FactFamily.Float;
             }
 
-            return type.SpecialType is SpecialType.System_Single or SpecialType.System_Double
-                || (type.SpecialType == SpecialType.System_String && method.IsStatic && method.Name.StartsWith("IsNullOr", System.StringComparison.Ordinal));
+            if (type.SpecialType is SpecialType.System_Single or SpecialType.System_Double)
+            {
+                return !method.Name.StartsWith("Parse", System.StringComparison.Ordinal)
+                    && !method.Name.StartsWith("CreateChecked", System.StringComparison.Ordinal)
+                    && !(string.Equals(method.Name, "CompareTo", System.StringComparison.Ordinal)
+                        && method.Parameters.Length == 1
+                        && method.Parameters[0].Type.SpecialType == SpecialType.System_Object);
+            }
+
+            return type.SpecialType == SpecialType.System_String
+                && method.IsStatic
+                && method.Name.StartsWith("IsNullOr", System.StringComparison.Ordinal);
         }
 
         private static bool IsPureNode(IOperation node) =>

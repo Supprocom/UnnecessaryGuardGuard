@@ -344,14 +344,26 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             new HarnessOptions { IsPackable = true });
 
         [Fact]
-        public Task PublicCalleesOfAnOrdinaryProjectAreFlaggedAsync() => VerifyAsync("""
-            public static void F1(int x)
+        public Task PublicCalleesOfAnOrdinaryProjectAreOpenWhileInternalCalleesAreFlaggedAsync() => VerifyAsync("""
+            public static void Public1(int x)
+            {
+                if (x < 0) throw new InvalidOperationException();
+                Use();
+            }
+
+            public static void Public2(int x)
+            {
+                if (x < 0) throw new InvalidOperationException();
+                Use();
+            }
+
+            internal static void F1(int x)
             {
                 {|UGG2002:if (x < 0)|} throw new InvalidOperationException();
                 Use();
             }
 
-            public static void F2(int x)
+            internal static void F2(int x)
             {
                 {|UGG2002:if (x < 0)|} throw new InvalidOperationException();
                 Use();
@@ -359,6 +371,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void Caller(int v)
             {
+                Public1(v);
+                Public2(v);
                 F1(v);
                 F2(v);
             }

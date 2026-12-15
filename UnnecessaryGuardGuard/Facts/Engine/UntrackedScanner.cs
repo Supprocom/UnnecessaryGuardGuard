@@ -38,11 +38,37 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                         }
 
                         break;
+                    case IInvocationOperation invocation when ReturnsAlias(invocation.TargetMethod):
+                        foreach (IArgumentOperation argument in invocation.Arguments)
+                        {
+                            if (argument.Parameter?.RefKind is not (null or RefKind.None))
+                            {
+                                AddReferences(argument.Value, untracked);
+                            }
+                        }
+
+                        break;
+                    case IObjectCreationOperation { Type.IsRefLikeType: true } creation:
+                        foreach (IArgumentOperation argument in creation.Arguments)
+                        {
+                            if (argument.Parameter?.RefKind is not (null or RefKind.None))
+                            {
+                                AddReferences(argument.Value, untracked);
+                            }
+                        }
+
+                        break;
                 }
             }
 
             return untracked;
         }
+
+        private static bool ReturnsAlias(IMethodSymbol method) =>
+            method.ReturnsByRef
+            || method.ReturnsByRefReadonly
+            || method.ReturnType.IsRefLikeType
+            || method.ReturnType is IPointerTypeSymbol;
 
         private static bool IsInterlocked(IMethodSymbol method) =>
             FactCalls.NameIs(method.ContainingType.Name, "Interlocked") && FactTypes.IsInSystemNamespace(method.ContainingType);

@@ -23,13 +23,31 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 _ => false,
             };
 
-        /// <summary>True for the methods of System.Math, System.MathF, and of the built-in types such as string and double.</summary>
+        /// <summary>True for the methods of System.Math, System.MathF, and of the built-in value and string types.</summary>
         public static bool IsOperationTable(IMethodSymbol method)
         {
             INamedTypeSymbol type = method.ContainingType;
             if (type.SpecialType != SpecialType.None)
             {
-                return type.SpecialType != SpecialType.System_Object;
+                return type.SpecialType is SpecialType.System_Boolean
+                    or SpecialType.System_Char
+                    or SpecialType.System_SByte
+                    or SpecialType.System_Byte
+                    or SpecialType.System_Int16
+                    or SpecialType.System_UInt16
+                    or SpecialType.System_Int32
+                    or SpecialType.System_UInt32
+                    or SpecialType.System_Int64
+                    or SpecialType.System_UInt64
+                    or SpecialType.System_Decimal
+                    or SpecialType.System_Single
+                    or SpecialType.System_Double
+                    or SpecialType.System_String
+                    or SpecialType.System_IntPtr
+                    or SpecialType.System_UIntPtr
+                    or SpecialType.System_DateTime
+                    or SpecialType.System_Enum
+                    or SpecialType.System_ValueType;
             }
 
             return IsMathType(type);
@@ -53,8 +71,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             && property.ExplicitInterfaceImplementations.IsEmpty
             && property.ContainingType.GetMembers().OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
 
-        /// <summary>True for a property of a library type in a System namespace, such as Array.Length.</summary>
+        /// <summary>True for a stateless property of a library type in a System namespace, such as Array.Length.</summary>
         public static bool IsLibraryProperty(IPropertySymbol property) =>
-            FactTypes.IsInSystemNamespace(property) && !property.Locations.Any(static location => location.IsInSource);
+            FactTypes.IsInSystemNamespace(property)
+            && !property.Locations.Any(static location => location.IsInSource)
+            && !IsImpureLibraryProperty(property);
+
+        private static bool IsImpureLibraryProperty(IPropertySymbol property) =>
+            (NameIs(property.Name, "Value") && NameIs(property.ContainingType.Name, "Lazy"))
+            || (NameIs(property.Name, "Result") && property.ContainingType.Name is "Task" or "ValueTask")
+            || (NameIs(property.Name, "Current") && property.ContainingType.Name.IndexOf("Enumerator", System.StringComparison.Ordinal) >= 0);
     }
 }
