@@ -173,12 +173,12 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             private void Build(int maximum)
             {
-                if (maximum > 6) throw new InvalidOperationException();
+                if (maximum > {|UGG7001:6|}) throw new InvalidOperationException();
             }
 
             private void Policy(int maximum)
             {
-                if (maximum > 8) throw new InvalidOperationException();
+                if (maximum > {|UGG7001:8|}) throw new InvalidOperationException();
             }
             """);
 
@@ -195,7 +195,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             private void Build(int maximum)
             {
-                if (maximum > 6) throw new InvalidOperationException();
+                if (maximum > {|UGG7001:6|}) throw new InvalidOperationException();
             }
 
             private void Policy(int maximum)
@@ -217,12 +217,12 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             public void Build(int maximum)
             {
-                if (maximum > 6) throw new InvalidOperationException();
+                if (maximum > {|UGG7001:6|}) throw new InvalidOperationException();
             }
 
             public void Policy(int maximum)
             {
-                if (maximum > 8) throw new InvalidOperationException();
+                if (maximum > {|UGG7001:8|}) throw new InvalidOperationException();
             }
             """,
             new HarnessOptions { IsPackable = true });

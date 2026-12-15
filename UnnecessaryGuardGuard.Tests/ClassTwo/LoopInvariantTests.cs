@@ -127,7 +127,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    if (i > 5) throw new InvalidOperationException();
+                    if (i > {|UGG7001:5|}) throw new InvalidOperationException();
                 }
             }
             """);
@@ -221,7 +221,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < 4; i++)
                 {
-                    if (_count > 5) throw new InvalidOperationException();
+                    if (_count > {|UGG7001:5|}) throw new InvalidOperationException();
                     _count++;
                 }
             }
@@ -293,7 +293,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 {
                     for (int j = 0; j < 4; j++)
                     {
-                        {|UGG2001:if (i > 5)|} throw new InvalidOperationException();
+                        {|UGG2001:if (i > {|UGG7001:5|})|} throw new InvalidOperationException();
                     }
                 }
             }
@@ -306,7 +306,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 {|UGG3105:if (count <= 0)|} return;
                 while (count > 0)
                 {
-                    if (count == 5) throw new InvalidOperationException();
+                    if (count == {|UGG7001:5|}) throw new InvalidOperationException();
                     count--;
                 }
             }
