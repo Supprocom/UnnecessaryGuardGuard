@@ -1,0 +1,4496 @@
+﻿using System.Threading.Tasks;
+using Xunit;
+
+namespace UnnecessaryGuardGuard.Tests.CanonicalCases
+{
+    [Trait("Lane", "Canonical")]
+    public sealed class CanonicalCasesBatch27Tests
+    {
+        private const string Source1240 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1240
+            {
+                public enum Name4
+                {
+                    Name9 = 0,
+                    Name10 = 1,
+                    Name11 = 2,
+                    Name12 = 3,
+                    Name5 = 4,
+                    Name13 = 5,
+                    Name14 = 6,
+                }
+                public abstract unsafe partial class Name8
+                {
+            // BEGIN_CITED
+                private protected void Name7()
+                {
+                    int value1 = Interlocked.CompareExchange(
+                        ref Name1,
+                        2,
+                        1);
+                    if (value1 != 1)   // <- MUST-FIRE here
+                    {
+                        Name2(value1);
+                    }
+
+                    Name3 = Name4.Name5;
+                    Name6();
+                }
+            // END_CITED
+                    private protected Name4 Name3;
+                    private protected int Name1;
+                        [DoesNotReturn]
+                private static void Name2(int value2) =>
+                    throw new InvalidOperationException(
+                        value2 == 0
+                            ? "…1"
+                            : "…2");
+                    private protected void Name6() { }
+                }
+            }
+
+            """";
+
+        private const string Source1241 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1241
+            {
+                internal static unsafe partial class Name2
+                {
+                    internal const ulong Name4 = 9223372036854775808UL;
+                    internal static uint Name6(long value12) { return default!; }
+                    internal static ulong Name3(ulong value13) { return default!; }
+                    internal static uint Name5(ulong value14) { return default!; }
+                    internal static void Name9(ulong value15, ulong value16, scoped out uint value17, scoped out uint value18, scoped out nuint value19) { value17 = default!; value18 = default!; value19 = default!; }
+                }
+                public enum Name21
+                {
+                    Name22 = 0,
+                    Name28 = 1,
+                    Name29 = 2,
+                    Name30 = 3,
+                    Name31 = 4,
+                    Name32 = 5,
+                    Name33 = 6,
+                }
+                internal unsafe partial class Name23
+                {
+            // BEGIN_CITED
+                [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                internal byte* Name18(ulong value1, ulong value2, nuint value3, string value4)
+                {
+                    Name1(value4);
+                    if (Name2.Name3(value1) != Name2.Name4   // <- MUST-FIRE here
+                        || Name2.Name5(value1) != Name2.Name6(Name7))
+                    {
+                        throw Name8(value4, $"…1{value4}…2");
+                    }
+
+                    Name2.Name9(value1, value2, out uint value5, out uint value6, out nuint value7);
+                    if (value5 != (uint)Name10)
+                    {
+                        throw Name11(value4);
+                    }
+
+                    Name12* value8 = Name13(value6);
+                    if (value8 == null)
+                    {
+                        throw Name11(value4);
+                    }
+
+                    byte* value9 = (byte*)value8 + Name14;
+                    nuint value10 = value8 == Name15
+                        ? (nuint)(Name16 - value9)
+                        : value8->Name17;
+                    if (value7 > value10 || value3 > value10 - value7)
+                    {
+                        throw Name11(value4);
+                    }
+
+                    return value9 + value7;
+                }
+            // END_CITED
+                    private static readonly nuint Name14;
+                    internal long Name7 { get; set; }
+                    private Name26 Name19;
+                    private Name23.Name12* Name15;
+                    private byte* Name16;
+                    private int Name10;
+                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                internal void Name1(string value11)
+                {
+                    if (Name19.Name20 != Name21.Name22)
+                    {
+                        throw Name11(value11);
+                    }
+                }
+                    private Name24 Name8(string value20, string value21) { return default!; }
+                    private Name25 Name11(string value22) { return default!; }
+                    private Name23.Name12* Name13(uint value23) { return default!; }
+                    private unsafe partial struct Name12
+                    {
+                        internal nuint Name17;
+                    }
+                }
+                public unsafe partial class Name24 : Name27
+                {
+                    internal Name24(string value24, string value25, long value26, long value27, string value28, int value29, long value30, Name21 value31) : base(default!, default!, default!, default!, default!, default!, default!, default!, default!, default!, default!) { }
+                }
+                public unsafe partial class Name25 : Name27
+                {
+                    internal Name25(string value32, string value33, long value34, long value35, string value36, int value37, long value38, Name21 value39) : base(default!, default!, default!, default!, default!, default!, default!, default!, default!, default!, default!) { }
+                }
+                internal unsafe partial struct Name26
+                {
+                    internal Name21 Name20;
+                }
+                public unsafe partial class Name27 : global::System.InvalidOperationException
+                {
+                    internal Name27(string value40, string value41, long value42, long value43, string value44, int value45, long value46, Name21 value47, global::System.Exception? value48 = default, int value49 = 0, int value50 = 0) { }
+                }
+            }
+
+            """";
+
+        private const string Source1242 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1242
+            {
+                public unsafe partial class Name22 : global::System.IDisposable
+                {
+            // BEGIN_CITED
+                    public void Name21(TimeSpan value1 = default)
+                {
+                    Name1();
+                    ArgumentOutOfRangeException.ThrowIfLessThan(value1, TimeSpan.Zero);
+                    Name2* value2 = Name3;
+                    Name4(value2);
+
+                    int value3 = Name5
+                        ? Volatile.Read(ref value2->Name6)
+                        : Volatile.Read(ref value2->Name7);
+                    if (value3 == Name8 && !Name9(value1))   // <- MUST-NOT-FIRE here
+                    {
+                        throw new InvalidOperationException("…1");
+                    }
+
+                    Name10 = false;
+                    Name11 = 0;
+
+                    Volatile.Write(ref value2->Name12, 0UL);
+                    Volatile.Write(ref value2->Name13, 0UL);
+                    uint value4 = unchecked(Volatile.Read(ref value2->Name14) + 1u);
+                    if (value4 == 0)
+                    {
+                        value4 = 1u;
+                    }
+
+                    Volatile.Write(ref value2->Name14, value4);
+                    Name15 = value4;
+
+                    long value5 = Environment.TickCount64;
+                    if (Name5)
+                    {
+                        Volatile.Write(ref value2->Name16, 0);
+                        Volatile.Write(ref value2->Name17, 0);
+                        Volatile.Write(ref value2->Name6, Name18);
+                        Volatile.Write(ref value2->Name19, value5);
+                    }
+                    else
+                    {
+                        Volatile.Write(ref value2->Name20, 0);
+                        Volatile.Write(ref value2->Name19, 0);
+                        Volatile.Write(ref value2->Name7, Name18);
+                        Volatile.Write(ref value2->Name17, value5);
+                    }
+                }
+            // END_CITED
+                    private const int Name18 = 0;
+                    private const int Name8 = 1;
+                    private readonly bool Name5;
+                    private Name22.Name2* Name3;
+                    private uint Name15;
+                    private ulong Name11;
+                    private bool Name10;
+                    public bool Name9(global::System.TimeSpan value6) { return default!; }
+                    public void Dispose() { }
+                    private uint Name4(Name22.Name2* value7) { return default!; }
+                    private void Name1() { }
+                    private unsafe partial struct Name2
+                    {
+                        public uint Name14;
+                        public ulong Name12;
+                        public long Name19;
+                        public int Name20;
+                        public int Name7;
+                        public ulong Name13;
+                        public long Name17;
+                        public int Name16;
+                        public int Name6;
+                    }
+                }
+            }
+
+            """";
+
+        private const string Source1243 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1243
+            {
+                public unsafe partial class Name11 : global::System.IDisposable
+                {
+            // BEGIN_CITED
+                [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                private uint Name10(Name1* value1)
+                {
+                    if (Volatile.Read(ref value1->Name2) != Name3   // <- MUST-NOT-FIRE here
+                        || Volatile.Read(ref value1->Name4) != Name5
+                        || Volatile.Read(ref value1->Name6) != Name7)
+                    {
+                        Name8("…1");
+                    }
+
+                    uint value2 = Volatile.Read(ref value1->Name9);
+                    if (value2 == 0)
+                    {
+                        Name8("…2");
+                    }
+
+                    return value2;
+                }
+            // END_CITED
+                    private const ulong Name3 = 5638873280242339399UL;
+                    private const uint Name5 = 1U;
+                    private readonly ulong Name7;
+                    public void Dispose() { }
+                        [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+                private static void Name8(string value3) =>
+                    throw new InvalidDataException(value3);
+                    private unsafe partial struct Name1
+                    {
+                        public ulong Name2;
+                        public uint Name4;
+                        public uint Name9;
+                        public ulong Name6;
+                    }
+                }
+            }
+
+            """";
+
+        private const string Source1244 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1244
+            {
+                public unsafe partial class Name11 : global::System.IDisposable
+                {
+            // BEGIN_CITED
+                [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                private uint Name10(Name1* value1)
+                {
+                    if (Volatile.Read(ref value1->Name2) != Name3
+                        || Volatile.Read(ref value1->Name4) != Name5   // <- MUST-NOT-FIRE here
+                        || Volatile.Read(ref value1->Name6) != Name7)
+                    {
+                        Name8("…1");
+                    }
+
+                    uint value2 = Volatile.Read(ref value1->Name9);
+                    if (value2 == 0)
+                    {
+                        Name8("…2");
+                    }
+
+                    return value2;
+                }
+            // END_CITED
+                    private const ulong Name3 = 5638873280242339399UL;
+                    private const uint Name5 = 1U;
+                    private readonly ulong Name7;
+                    public void Dispose() { }
+                        [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+                private static void Name8(string value3) =>
+                    throw new InvalidDataException(value3);
+                    private unsafe partial struct Name1
+                    {
+                        public ulong Name2;
+                        public uint Name4;
+                        public uint Name9;
+                        public ulong Name6;
+                    }
+                }
+            }
+
+            """";
+
+        private const string Source1245 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1245
+            {
+                public unsafe partial class Name18 : global::System.IDisposable
+                {
+            // BEGIN_CITED
+                private static void Name17(Name1* value1, ulong value2)
+                {
+                    if (Volatile.Read(ref value1->Name2) == Name3 && Volatile.Read(ref value1->Name4) == Name5)
+                    {
+                        int value3 = Volatile.Read(ref value1->Name6);
+                        int value4 = Volatile.Read(ref value1->Name7);
+                        if (value3 == Name8 && value4 != Environment.ProcessId && Name9(value4))   // <- MUST-NOT-FIRE here
+                        {
+                            throw new IOException($"…1{value4}…2");
+                        }
+
+                        int value5 = Volatile.Read(ref value1->Name10);
+                        int value6 = Volatile.Read(ref value1->Name11);
+                        if (value5 == Name8 && Name9(value6))
+                        {
+                            if (Volatile.Read(ref value1->Name12) != value2)
+                            {
+                                Name13("…3");
+                            }
+
+                            Volatile.Write(ref value1->Name7, Environment.ProcessId);
+                            Volatile.Write(ref value1->Name14, Environment.TickCount64);
+                            Volatile.Write(ref value1->Name6, Name8);
+                            return;
+                        }
+                    }
+
+                    NativeMemory.Clear(value1, Name15);
+                    value1->Name12 = value2;
+                    value1->Name4 = Name5;
+                    value1->Name16 = 1u;
+                    value1->Name7 = Environment.ProcessId;
+                    value1->Name14 = Environment.TickCount64;
+                    value1->Name6 = Name8;
+                    Volatile.Write(ref value1->Name2, Name3);
+                }
+            // END_CITED
+                    private const ulong Name3 = 5638873280242339399UL;
+                    private const uint Name5 = 1U;
+                    private const int Name15 = 256;
+                    private const int Name8 = 1;
+                    public void Dispose() { }
+                        [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+                private static void Name13(string value7) =>
+                    throw new InvalidDataException(value7);
+                    private static bool Name9(int value8) { return default!; }
+                    private unsafe partial struct Name1
+                    {
+                        public ulong Name2;
+                        public uint Name4;
+                        public uint Name16;
+                        public ulong Name12;
+                        public long Name14;
+                        public int Name7;
+                        public int Name6;
+                        public int Name11;
+                        public int Name10;
+                    }
+                }
+            }
+
+            """";
+
+        private const string Source1246 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1246
+            {
+                public unsafe partial class Name20 : global::System.IDisposable
+                {
+            // BEGIN_CITED
+                private static ulong Name19(Name1* value1, ulong value2)
+                {
+                    if (Volatile.Read(ref value1->Name2) != Name3 || Volatile.Read(ref value1->Name4) != Name5)   // <- MUST-NOT-FIRE here
+                    {
+                        Name6("…1");
+                    }
+
+                    ulong value3 = Volatile.Read(ref value1->Name7);
+                    if (value3 < (ulong)Name8
+                        || value3 > (ulong)Name9
+                        || !BitOperations.IsPow2(value3)
+                        || (ulong)Name10 + value3 > value2)
+                    {
+                        Name6("…2");
+                    }
+
+                    if (Volatile.Read(ref value1->Name11) == 0)
+                    {
+                        Name6("…3");
+                    }
+
+                    ulong value4 = Volatile.Read(ref value1->Name12);
+                    ulong value5 = Volatile.Read(ref value1->Name13);
+                    if (value4 < value5 || (value4 - value5) > value3 || (value4 & 7UL) != 0 || (value5 & 7UL) != 0)
+                    {
+                        Name6("…4");
+                    }
+
+                    while (true)
+                    {
+                        int value6 = Volatile.Read(ref value1->Name14);
+                        if (value6 == Name15)
+                        {
+                            int value7 = Volatile.Read(ref value1->Name16);
+                            if (value7 != Environment.ProcessId && Name17(value7))
+                            {
+                                throw new IOException($"…5{value7}…6");
+                            }
+
+                            Volatile.Write(ref value1->Name16, Environment.ProcessId);
+                            Volatile.Write(ref value1->Name18, Environment.TickCount64);
+                            break;
+                        }
+
+                        if (Interlocked.CompareExchange(ref value1->Name14, Name15, value6) == value6)
+                        {
+                            Volatile.Write(ref value1->Name16, Environment.ProcessId);
+                            Volatile.Write(ref value1->Name18, Environment.TickCount64);
+                            break;
+                        }
+                    }
+
+                    return value3;
+                }
+            // END_CITED
+                    private const ulong Name3 = 5638873280242339399UL;
+                    private const uint Name5 = 1U;
+                    private const int Name10 = 256;
+                    private const long Name8 = 4096L;
+                    private const long Name9 = 1073741824L;
+                    private const int Name15 = 1;
+                    public void Dispose() { }
+                        [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+                private static void Name6(string value8) =>
+                    throw new InvalidDataException(value8);
+                    private static bool Name17(int value9) { return default!; }
+                    private unsafe partial struct Name1
+                    {
+                        public ulong Name2;
+                        public uint Name4;
+                        public uint Name11;
+                        public ulong Name7;
+                        public ulong Name12;
+                        public ulong Name13;
+                        public long Name18;
+                        public int Name16;
+                        public int Name14;
+                    }
+                }
+            }
+
+            """";
+
+        private const string Source1247 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            using Microsoft.CodeAnalysis;
+            using Microsoft.CodeAnalysis.CSharp;
+            using Microsoft.CodeAnalysis.CSharp.Syntax;
+            using Microsoft.CodeAnalysis.Diagnostics;
+            using Microsoft.CodeAnalysis.FlowAnalysis;
+            using Microsoft.CodeAnalysis.Operations;
+            using Microsoft.CodeAnalysis.Text;
+            namespace CanonicalCase_1247
+            {
+                public unsafe partial class Name2 : global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer
+                {
+                    public override global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.DiagnosticDescriptor> SupportedDiagnostics { get; }
+                    public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value2) { }
+                    private unsafe partial class Name3 : global::Microsoft.CodeAnalysis.Operations.OperationWalker
+                    {
+            // BEGIN_CITED
+                    private static bool Name1(IOperation value1) =>
+                        value1.ConstantValue.HasValue
+                        && value1.ConstantValue.Value is null;   // <- MUST-FIRE here
+            // END_CITED
+                    }
+                }
+            }
+
+            """";
+
+        private const string Source1248 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            using Microsoft.CodeAnalysis;
+            using Microsoft.CodeAnalysis.CSharp;
+            using Microsoft.CodeAnalysis.CSharp.Syntax;
+            using Microsoft.CodeAnalysis.Diagnostics;
+            using Microsoft.CodeAnalysis.FlowAnalysis;
+            using Microsoft.CodeAnalysis.Operations;
+            using Microsoft.CodeAnalysis.Text;
+            namespace CanonicalCase_1248
+            {
+                public unsafe partial class Name6 : global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer
+                {
+                    public override global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.DiagnosticDescriptor> SupportedDiagnostics { get; }
+                    public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value12) { }
+                    private unsafe partial class Name7 : global::Microsoft.CodeAnalysis.Operations.OperationWalker
+                    {
+            // BEGIN_CITED
+                    private void Name5(
+                        DiagnosticDescriptor value1,
+                        SyntaxNode value2,
+                        string? value3,
+                        params object[] value4)
+                    {
+                        if (Name1)
+                        {
+                            return;
+                        }
+
+                        string value5 = value1.Id + "…1" + value2.SpanStart + "…2" + string.Join("…3", value4);
+                        if (!Name2.Add(value5))
+                        {
+                            return;
+                        }
+
+                        FileLinePositionSpan value6 = value2.GetLocation().GetLineSpan();
+                        string value8 = value3
+                            ?? string.Join("…4", value4.Select(value7 => value7?.ToString() ?? string.Empty));   // <- MUST-FIRE here
+                        string value10 = string.IsNullOrEmpty(value6.Path)
+                            ? value2.SyntaxTree.FilePath is { Length: > 0 } value9 ? value9 : "…5"
+                            : value6.Path;
+                        ImmutableDictionary<string, string?> value11 = ImmutableDictionary<string, string?>.Empty
+                            .Add("…6", value1.Id)
+                            .Add("…7", value8)
+                            .Add("…8", value8)
+                            .Add("…9", $"{value10}…10{value6.StartLinePosition.Line + 1}…11{value6.StartLinePosition.Character + 1}")
+                            .Add("…12", value10)
+                            .Add("…13", (value6.StartLinePosition.Line + 1).ToString(System.Globalization.CultureInfo.InvariantCulture))
+                            .Add("…14", (value6.StartLinePosition.Character + 1).ToString(System.Globalization.CultureInfo.InvariantCulture))
+                            .Add("…15", value1.Title.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                            .Add("…16", value1.Id);
+                        Name3.Name4(Diagnostic.Create(
+                            value1,
+                            value2.GetLocation(),
+                            properties: value11,
+                            messageArgs: value4));
+                    }
+            // END_CITED
+                        private readonly Name6.Name8 Name3 = default!;
+                        private readonly global::System.Collections.Generic.HashSet<string> Name2 = default!;
+                        private bool Name1;
+                    }
+                    private unsafe partial interface Name8
+                    {
+                        void Name4(global::Microsoft.CodeAnalysis.Diagnostic value13);
+                    }
+                }
+            }
+
+            """";
+
+        private const string Source1249 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            using Microsoft.CodeAnalysis;
+            using Microsoft.CodeAnalysis.CSharp;
+            using Microsoft.CodeAnalysis.CSharp.Syntax;
+            using Microsoft.CodeAnalysis.Diagnostics;
+            using Microsoft.CodeAnalysis.FlowAnalysis;
+            using Microsoft.CodeAnalysis.Operations;
+            using Microsoft.CodeAnalysis.Text;
+            namespace CanonicalCase_1249
+            {
+                public unsafe partial class Name12 : global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer
+                {
+            // BEGIN_CITED
+                private static void Name10(
+                    IInvocationOperation value1,
+                    Name1 value2,
+                    Dictionary<ILocalSymbol, ISymbol> value3,
+                    OperationBlockAnalysisContext value4)
+                {
+                    
+                    if (value1.Instance is not null
+                        && value2.Name2(value1.TargetMethod.ContainingType)
+                        && Name3(value1.Instance) is ILocalReferenceOperation value5
+                        && value3.TryGetValue(value5.Local, out ISymbol? value6)
+                        && value1.Arguments.Length >= 1   // <- MUST-FIRE here
+                        && value2.Name4(value1.Arguments[0].Parameter?.Type)
+                        && Name5(value1.Arguments[0].Value) is ISymbol value7
+                        && !SymbolEqualityComparer.Default.Equals(value6, value7))
+                    {
+                        value4.ReportDiagnostic(Diagnostic.Create(
+                            Name6,
+                            value1.Syntax.GetLocation(),
+                            value5.Local.Name,
+                            value6.Name,
+                            value7.Name));
+                        return;
+                    }
+
+                    
+                    if (value1.Instance is not null
+                        && value2.Name7(value1.Instance.Type)
+                        && Name3(value1.Instance) is ILocalReferenceOperation value8
+                        && value3.TryGetValue(value8.Local, out ISymbol? value9)
+                        && value1.Arguments.Length >= 1
+                        && value2.Name8(value1.Arguments[0].Parameter?.Type)
+                        && Name3(value1.Arguments[0].Value) is ILocalReferenceOperation value10
+                        && value3.TryGetValue(value10.Local, out ISymbol? value11)
+                        && !SymbolEqualityComparer.Default.Equals(value11, value9))
+                    {
+                        value4.ReportDiagnostic(Diagnostic.Create(
+                            Name6,
+                            value1.Arguments[0].Value.Syntax.GetLocation(),
+                            value10.Local.Name,
+                            value11.Name,
+                            value9.Name));
+                        return;
+                    }
+
+                    
+                    IMethodSymbol value12 = value1.TargetMethod;
+                    if (value12.Name is not ("…1" or "…2" or "…3" or "…4" or "…5" or "…6" or "…7"))
+                    {
+                        return;
+                    }
+
+                    IOperation? value13 = null;
+                    IOperation? value14 = null;
+                    if (value1.Instance is not null && value2.Name4(value1.Instance.Type))
+                    {
+                        value13 = value1.Instance;
+                        if (value1.Arguments.Length >= 1 && value2.Name9(value1.Arguments[0].Parameter?.Type))
+                        {
+                            value14 = value1.Arguments[0].Value;
+                        }
+                    }
+                    else if (value1.Instance is null
+                        && value1.Arguments.Length >= 2
+                        && value2.Name4(value1.Arguments[0].Parameter?.Type)
+                        && value2.Name9(value1.Arguments[1].Parameter?.Type))
+                    {
+                        value13 = value1.Arguments[0].Value;
+                        value14 = value1.Arguments[1].Value;
+                    }
+
+                    if (value13 is not null
+                        && value14 is not null
+                        && Name3(value14) is ILocalReferenceOperation value15
+                        && value3.TryGetValue(value15.Local, out ISymbol? value16)
+                        && Name5(value13) is ISymbol value17
+                        && !SymbolEqualityComparer.Default.Equals(value16, value17))
+                    {
+                        value4.ReportDiagnostic(Diagnostic.Create(
+                            Name6,
+                            value14.Syntax.GetLocation(),
+                            value15.Local.Name,
+                            value16.Name,
+                            value17.Name));
+                    }
+                }
+            // END_CITED
+                    private const string Name11 = "…";
+                    private static readonly global::Microsoft.CodeAnalysis.DiagnosticDescriptor Name6 = new(
+                    "…1",
+                    "…2",
+                    "…3",
+                    Name11,
+                    DiagnosticSeverity.Error,
+                    isEnabledByDefault: true,
+                    description: "…4",
+                    helpLinkUri: "…5",
+                    customTags: WellKnownDiagnosticTags.Telemetry);
+                    public override global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.DiagnosticDescriptor> SupportedDiagnostics { get; }
+                    public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value18) { }
+                    private static global::Microsoft.CodeAnalysis.IOperation Name3(global::Microsoft.CodeAnalysis.IOperation value19) { return default!; }
+                    private static global::Microsoft.CodeAnalysis.ISymbol? Name5(global::Microsoft.CodeAnalysis.IOperation? value20) { return default!; }
+                    private unsafe partial class Name1
+                    {
+                        internal bool Name8(global::Microsoft.CodeAnalysis.ITypeSymbol? value21) { return default!; }
+                        internal bool Name7(global::Microsoft.CodeAnalysis.ITypeSymbol? value22) { return default!; }
+                        internal bool Name9(global::Microsoft.CodeAnalysis.ITypeSymbol? value23) { return default!; }
+                        internal bool Name2(global::Microsoft.CodeAnalysis.ITypeSymbol? value24) { return default!; }
+                        internal bool Name4(global::Microsoft.CodeAnalysis.ITypeSymbol? value25) { return default!; }
+                    }
+                }
+            }
+
+            """";
+
+        private const string Source1250 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            using Microsoft.CodeAnalysis;
+            using Microsoft.CodeAnalysis.CSharp;
+            using Microsoft.CodeAnalysis.CSharp.Syntax;
+            using Microsoft.CodeAnalysis.Diagnostics;
+            using Microsoft.CodeAnalysis.FlowAnalysis;
+            using Microsoft.CodeAnalysis.Operations;
+            using Microsoft.CodeAnalysis.Text;
+            namespace CanonicalCase_1250
+            {
+                public unsafe partial class Name12 : global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer
+                {
+            // BEGIN_CITED
+                private static void Name10(
+                    IInvocationOperation value1,
+                    Name1 value2,
+                    Dictionary<ILocalSymbol, ISymbol> value3,
+                    OperationBlockAnalysisContext value4)
+                {
+                    
+                    if (value1.Instance is not null
+                        && value2.Name2(value1.TargetMethod.ContainingType)
+                        && Name3(value1.Instance) is ILocalReferenceOperation value5
+                        && value3.TryGetValue(value5.Local, out ISymbol? value6)
+                        && value1.Arguments.Length >= 1
+                        && value2.Name4(value1.Arguments[0].Parameter?.Type)
+                        && Name5(value1.Arguments[0].Value) is ISymbol value7
+                        && !SymbolEqualityComparer.Default.Equals(value6, value7))
+                    {
+                        value4.ReportDiagnostic(Diagnostic.Create(
+                            Name6,
+                            value1.Syntax.GetLocation(),
+                            value5.Local.Name,
+                            value6.Name,
+                            value7.Name));
+                        return;
+                    }
+
+                    
+                    if (value1.Instance is not null
+                        && value2.Name7(value1.Instance.Type)
+                        && Name3(value1.Instance) is ILocalReferenceOperation value8
+                        && value3.TryGetValue(value8.Local, out ISymbol? value9)
+                        && value1.Arguments.Length >= 1   // <- MUST-FIRE here
+                        && value2.Name8(value1.Arguments[0].Parameter?.Type)
+                        && Name3(value1.Arguments[0].Value) is ILocalReferenceOperation value10
+                        && value3.TryGetValue(value10.Local, out ISymbol? value11)
+                        && !SymbolEqualityComparer.Default.Equals(value11, value9))
+                    {
+                        value4.ReportDiagnostic(Diagnostic.Create(
+                            Name6,
+                            value1.Arguments[0].Value.Syntax.GetLocation(),
+                            value10.Local.Name,
+                            value11.Name,
+                            value9.Name));
+                        return;
+                    }
+
+                    
+                    IMethodSymbol value12 = value1.TargetMethod;
+                    if (value12.Name is not ("…1" or "…2" or "…3" or "…4" or "…5" or "…6" or "…7"))
+                    {
+                        return;
+                    }
+
+                    IOperation? value13 = null;
+                    IOperation? value14 = null;
+                    if (value1.Instance is not null && value2.Name4(value1.Instance.Type))
+                    {
+                        value13 = value1.Instance;
+                        if (value1.Arguments.Length >= 1 && value2.Name9(value1.Arguments[0].Parameter?.Type))
+                        {
+                            value14 = value1.Arguments[0].Value;
+                        }
+                    }
+                    else if (value1.Instance is null
+                        && value1.Arguments.Length >= 2
+                        && value2.Name4(value1.Arguments[0].Parameter?.Type)
+                        && value2.Name9(value1.Arguments[1].Parameter?.Type))
+                    {
+                        value13 = value1.Arguments[0].Value;
+                        value14 = value1.Arguments[1].Value;
+                    }
+
+                    if (value13 is not null
+                        && value14 is not null
+                        && Name3(value14) is ILocalReferenceOperation value15
+                        && value3.TryGetValue(value15.Local, out ISymbol? value16)
+                        && Name5(value13) is ISymbol value17
+                        && !SymbolEqualityComparer.Default.Equals(value16, value17))
+                    {
+                        value4.ReportDiagnostic(Diagnostic.Create(
+                            Name6,
+                            value14.Syntax.GetLocation(),
+                            value15.Local.Name,
+                            value16.Name,
+                            value17.Name));
+                    }
+                }
+            // END_CITED
+                    private const string Name11 = "…";
+                    private static readonly global::Microsoft.CodeAnalysis.DiagnosticDescriptor Name6 = new(
+                    "…1",
+                    "…2",
+                    "…3",
+                    Name11,
+                    DiagnosticSeverity.Error,
+                    isEnabledByDefault: true,
+                    description: "…4",
+                    helpLinkUri: "…5",
+                    customTags: WellKnownDiagnosticTags.Telemetry);
+                    public override global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.DiagnosticDescriptor> SupportedDiagnostics { get; }
+                    public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value18) { }
+                    private static global::Microsoft.CodeAnalysis.IOperation Name3(global::Microsoft.CodeAnalysis.IOperation value19) { return default!; }
+                    private static global::Microsoft.CodeAnalysis.ISymbol? Name5(global::Microsoft.CodeAnalysis.IOperation? value20) { return default!; }
+                    private unsafe partial class Name1
+                    {
+                        internal bool Name8(global::Microsoft.CodeAnalysis.ITypeSymbol? value21) { return default!; }
+                        internal bool Name7(global::Microsoft.CodeAnalysis.ITypeSymbol? value22) { return default!; }
+                        internal bool Name9(global::Microsoft.CodeAnalysis.ITypeSymbol? value23) { return default!; }
+                        internal bool Name2(global::Microsoft.CodeAnalysis.ITypeSymbol? value24) { return default!; }
+                        internal bool Name4(global::Microsoft.CodeAnalysis.ITypeSymbol? value25) { return default!; }
+                    }
+                }
+            }
+
+            """";
+
+        private const string Source1251 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            using Microsoft.CodeAnalysis;
+            using Microsoft.CodeAnalysis.CSharp;
+            using Microsoft.CodeAnalysis.CSharp.Syntax;
+            using Microsoft.CodeAnalysis.Diagnostics;
+            using Microsoft.CodeAnalysis.FlowAnalysis;
+            using Microsoft.CodeAnalysis.Operations;
+            using Microsoft.CodeAnalysis.Text;
+            namespace CanonicalCase_1251
+            {
+                public unsafe partial class Name11 : global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer
+                {
+            // BEGIN_CITED
+                private static void Name9(
+                    IPropertyReferenceOperation value1,
+                    Name1 value2,
+                    Dictionary<ILocalSymbol, ISymbol> value3,
+                    OperationBlockAnalysisContext value4)
+                {
+                    if (value1.Instance is not null
+                        && value2.Name2(value1.Instance.Type)
+                        && Name3(value1.Instance) is ILocalReferenceOperation value5
+                        && value3.TryGetValue(value5.Local, out ISymbol? value6)
+                        && value1.Arguments.Length >= 1   // <- MUST-FIRE here
+                        && value2.Name4(value1.Arguments[0].Parameter?.Type)
+                        && Name3(value1.Arguments[0].Value) is ILocalReferenceOperation value7
+                        && value3.TryGetValue(value7.Local, out ISymbol? value8)
+                        && !SymbolEqualityComparer.Default.Equals(value8, value6))
+                    {
+                        value4.ReportDiagnostic(Diagnostic.Create(
+                            Name5,
+                            value1.Arguments[0].Value.Syntax.GetLocation(),
+                            value7.Local.Name,
+                            value8.Name,
+                            value6.Name));
+                        return;
+                    }
+
+                    if (value1.Instance is null
+                        || !value2.Name6(value1.Instance.Type)
+                        || value1.Arguments.Length < 1
+                        || !value2.Name7(value1.Arguments[0].Parameter?.Type))
+                    {
+                        return;
+                    }
+
+                    IOperation value9 = value1.Arguments[0].Value;
+                    if (Name3(value9) is ILocalReferenceOperation value10
+                        && value3.TryGetValue(value10.Local, out ISymbol? value11)
+                        && Name8(value1.Instance) is ISymbol value12
+                        && !SymbolEqualityComparer.Default.Equals(value11, value12))
+                    {
+                        value4.ReportDiagnostic(Diagnostic.Create(
+                            Name5,
+                            value9.Syntax.GetLocation(),
+                            value10.Local.Name,
+                            value11.Name,
+                            value12.Name));
+                    }
+                }
+            // END_CITED
+                    private const string Name10 = "…";
+                    private static readonly global::Microsoft.CodeAnalysis.DiagnosticDescriptor Name5 = new(
+                    "…1",
+                    "…2",
+                    "…3",
+                    Name10,
+                    DiagnosticSeverity.Error,
+                    isEnabledByDefault: true,
+                    description: "…4",
+                    helpLinkUri: "…5",
+                    customTags: WellKnownDiagnosticTags.Telemetry);
+                    public override global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.DiagnosticDescriptor> SupportedDiagnostics { get; }
+                    public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value13) { }
+                    private static global::Microsoft.CodeAnalysis.IOperation Name3(global::Microsoft.CodeAnalysis.IOperation value14) { return default!; }
+                    private static global::Microsoft.CodeAnalysis.ISymbol? Name8(global::Microsoft.CodeAnalysis.IOperation? value15) { return default!; }
+                    private unsafe partial class Name1
+                    {
+                        internal bool Name4(global::Microsoft.CodeAnalysis.ITypeSymbol? value16) { return default!; }
+                        internal bool Name2(global::Microsoft.CodeAnalysis.ITypeSymbol? value17) { return default!; }
+                        internal bool Name7(global::Microsoft.CodeAnalysis.ITypeSymbol? value18) { return default!; }
+                        internal bool Name6(global::Microsoft.CodeAnalysis.ITypeSymbol? value19) { return default!; }
+                    }
+                }
+            }
+
+            """";
+
+        private const string Source1252 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            using Microsoft.CodeAnalysis;
+            using Microsoft.CodeAnalysis.CSharp;
+            using Microsoft.CodeAnalysis.CSharp.Syntax;
+            using Microsoft.CodeAnalysis.Diagnostics;
+            using Microsoft.CodeAnalysis.FlowAnalysis;
+            using Microsoft.CodeAnalysis.Operations;
+            using Microsoft.CodeAnalysis.Text;
+            namespace CanonicalCase_1252
+            {
+                public unsafe partial class Name11 : global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer
+                {
+            // BEGIN_CITED
+                private static void Name9(
+                    IPropertyReferenceOperation value1,
+                    Name1 value2,
+                    Dictionary<ILocalSymbol, ISymbol> value3,
+                    OperationBlockAnalysisContext value4)
+                {
+                    if (value1.Instance is not null
+                        && value2.Name2(value1.Instance.Type)
+                        && Name3(value1.Instance) is ILocalReferenceOperation value5
+                        && value3.TryGetValue(value5.Local, out ISymbol? value6)
+                        && value1.Arguments.Length >= 1
+                        && value2.Name4(value1.Arguments[0].Parameter?.Type)
+                        && Name3(value1.Arguments[0].Value) is ILocalReferenceOperation value7
+                        && value3.TryGetValue(value7.Local, out ISymbol? value8)
+                        && !SymbolEqualityComparer.Default.Equals(value8, value6))
+                    {
+                        value4.ReportDiagnostic(Diagnostic.Create(
+                            Name5,
+                            value1.Arguments[0].Value.Syntax.GetLocation(),
+                            value7.Local.Name,
+                            value8.Name,
+                            value6.Name));
+                        return;
+                    }
+
+                    if (value1.Instance is null
+                        || !value2.Name6(value1.Instance.Type)
+                        || value1.Arguments.Length < 1   // <- MUST-FIRE here
+                        || !value2.Name7(value1.Arguments[0].Parameter?.Type))
+                    {
+                        return;
+                    }
+
+                    IOperation value9 = value1.Arguments[0].Value;
+                    if (Name3(value9) is ILocalReferenceOperation value10
+                        && value3.TryGetValue(value10.Local, out ISymbol? value11)
+                        && Name8(value1.Instance) is ISymbol value12
+                        && !SymbolEqualityComparer.Default.Equals(value11, value12))
+                    {
+                        value4.ReportDiagnostic(Diagnostic.Create(
+                            Name5,
+                            value9.Syntax.GetLocation(),
+                            value10.Local.Name,
+                            value11.Name,
+                            value12.Name));
+                    }
+                }
+            // END_CITED
+                    private const string Name10 = "…";
+                    private static readonly global::Microsoft.CodeAnalysis.DiagnosticDescriptor Name5 = new(
+                    "…1",
+                    "…2",
+                    "…3",
+                    Name10,
+                    DiagnosticSeverity.Error,
+                    isEnabledByDefault: true,
+                    description: "…4",
+                    helpLinkUri: "…5",
+                    customTags: WellKnownDiagnosticTags.Telemetry);
+                    public override global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.DiagnosticDescriptor> SupportedDiagnostics { get; }
+                    public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value13) { }
+                    private static global::Microsoft.CodeAnalysis.IOperation Name3(global::Microsoft.CodeAnalysis.IOperation value14) { return default!; }
+                    private static global::Microsoft.CodeAnalysis.ISymbol? Name8(global::Microsoft.CodeAnalysis.IOperation? value15) { return default!; }
+                    private unsafe partial class Name1
+                    {
+                        internal bool Name4(global::Microsoft.CodeAnalysis.ITypeSymbol? value16) { return default!; }
+                        internal bool Name2(global::Microsoft.CodeAnalysis.ITypeSymbol? value17) { return default!; }
+                        internal bool Name7(global::Microsoft.CodeAnalysis.ITypeSymbol? value18) { return default!; }
+                        internal bool Name6(global::Microsoft.CodeAnalysis.ITypeSymbol? value19) { return default!; }
+                    }
+                }
+            }
+
+            """";
+
+        private const string Source1253 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            using Microsoft.CodeAnalysis;
+            using Microsoft.CodeAnalysis.CSharp;
+            using Microsoft.CodeAnalysis.CSharp.Syntax;
+            using Microsoft.CodeAnalysis.Diagnostics;
+            using Microsoft.CodeAnalysis.FlowAnalysis;
+            using Microsoft.CodeAnalysis.Operations;
+            using Microsoft.CodeAnalysis.Text;
+            namespace CanonicalCase_1253
+            {
+                public unsafe partial class Name18 : global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer
+                {
+                    public override global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.DiagnosticDescriptor> SupportedDiagnostics { get; }
+                    public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value25) { }
+                    private static global::Microsoft.CodeAnalysis.IOperation Name11(global::Microsoft.CodeAnalysis.IOperation value26) { return default!; }
+                    private static global::Microsoft.CodeAnalysis.ISymbol? Name2(global::Microsoft.CodeAnalysis.IOperation? value27) { return default!; }
+                    private unsafe partial class Name19
+                    {
+            // BEGIN_CITED
+                    private void Name17(IInvocationOperation value1)
+                    {
+                        string value2 = value1.TargetMethod.Name;
+                        ISymbol? value6 = value1.Instance is IFlowCaptureReferenceOperation value3
+                            && value4.Name1.TryGetValue(value3.Id, out ISymbol? value5)
+                                ? value5
+                                : Name2(value1.Instance);
+                        if (string.Equals(value2, "…1", StringComparison.Ordinal)
+                            && value1.Instance is null
+                            && value7.Name3(value1.TargetMethod.ContainingType))
+                        {
+                            foreach (IArgumentOperation value8 in value1.Arguments)
+                            {
+                                if (value8.Parameter?.RefKind == RefKind.Ref && Name2(value8.Value) is ISymbol value9)
+                                {
+                                    Name4(value10 => SymbolEqualityComparer.Default.Equals(value10.Name5, value9), value9.Name + "…2");
+                                }
+                            }
+
+                            return;
+                        }
+
+                        if (value2 is "…3" or "…4")
+                        {
+                            if (value1.Instance is null
+                                && Name6.Name7(value1.TargetMethod)
+                                && value1.Arguments.Length >= 2   // <- MUST-FIRE here
+                                && Name2(value1.Arguments[1].Value) is ISymbol value11)
+                            {
+                                Name4(value12 => SymbolEqualityComparer.Default.Equals(value12.Name5, value11), value11.Name + "…5");
+                                return;
+                            }
+
+                            if (value1.Instance is not null)
+                            {
+                                if (value7.Name8(value1.TargetMethod.ContainingType)
+                                    && value1.Arguments.Length >= 1
+                                    && Name2(value1.Arguments[0].Value) is ISymbol value13)
+                                {
+                                    Name4(value14 => SymbolEqualityComparer.Default.Equals(value14.Name5, value13), value13.Name + "…6");
+                                    return;
+                                }
+
+                                if (value7.Name9(value1.TargetMethod.ContainingType) && value6 is not null)
+                                {
+                                    Name4(value15 => SymbolEqualityComparer.Default.Equals(value15.Name5, value6), value6.Name + "…7");
+                                    return;
+                                }
+                            }
+                        }
+
+                        if (value1.Instance is null
+                            && value7.Name10(value1.TargetMethod.ContainingType)
+                            && value2 is "…8" or "…9" or "…10" or "…11"
+                            && value1.Arguments.Length >= 1
+                            && Name2(value1.Arguments[0].Value) is ISymbol value16)
+                        {
+                            Name4(value17 => SymbolEqualityComparer.Default.Equals(value17.Name5, value16), value16.Name + "…12" + value2 + "…13");
+                            return;
+                        }
+
+                        if (value6 is null)
+                        {
+                            return;
+                        }
+
+                        
+                        bool value18 = value1.Instance is IFlowCaptureReferenceOperation;
+                        ITypeSymbol? value19 = value1.Instance is null ? null : Name11(value1.Instance).Type;
+                        if (string.Equals(value2, "…14", StringComparison.Ordinal)
+                            && (value18
+                                || value7.Name3(value1.TargetMethod.ContainingType)
+                                || value7.Name8(value1.TargetMethod.ContainingType)
+                                || value7.Name12(value1.TargetMethod.ContainingType)
+                                || value7.Name13(value1.TargetMethod.ContainingType)
+                                || value7.Name14(value1.TargetMethod.ContainingType)
+                                || value7.Name3(value19)
+                                || value7.Name8(value19)
+                                || value7.Name12(value19)
+                                || value7.Name13(value19)
+                                || value7.Name14(value19)))
+                        {
+                            Name4(
+                                value20 => SymbolEqualityComparer.Default.Equals(value20.Name5, value6)
+                                    || SymbolEqualityComparer.Default.Equals(value20.Name15, value6),
+                                value6.Name + "…15");
+                        }
+                        else if ((value7.Name14(value1.TargetMethod.ContainingType) || value7.Name14(value19))
+                            && value2 is "…16" or "…17")
+                        {
+                            Name4(value21 => SymbolEqualityComparer.Default.Equals(value21.Name5, value6), value6.Name + "…18" + value2 + "…19");
+                        }
+                        else if ((value7.Name13(value1.TargetMethod.ContainingType) || value7.Name13(value19))
+                            && value2 is "…20" or "…21" or "…22" or "…23" or "…24" or "…25")
+                        {
+                            Name4(value22 => SymbolEqualityComparer.Default.Equals(value22.Name5, value6), value6.Name + "…26" + value2 + "…27");
+                        }
+                        else if (value7.Name8(value1.TargetMethod.ContainingType)
+                            && value2 is "…28" or "…29" or "…30")
+                        {
+                            
+                        }
+                        else if (value7.Name12(value1.TargetMethod.ContainingType))
+                        {
+                            if (value2 is "…31" or "…32")
+                            {
+                                Name4(value23 => SymbolEqualityComparer.Default.Equals(value23.Name15, value6), value6.Name + "…33" + value2 + "…34");
+                            }
+                            else if (string.Equals(value2, "…35", StringComparison.Ordinal))
+                            {
+                                Name4(value24 => value24.Name16 && SymbolEqualityComparer.Default.Equals(value24.Name15, value6), value6.Name + "…36");
+                            }
+                        }
+                    }
+            // END_CITED
+                        private readonly Name18.Name20 value4;
+                        private readonly Name18.Name6 value7;
+                        private void Name4(global::System.Func<Name18.Name21, bool> value28, string value29) { }
+                    }
+                    private unsafe partial class Name20
+                    {
+                        internal global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.FlowAnalysis.CaptureId, global::Microsoft.CodeAnalysis.ISymbol> Name1 { get; }
+                    }
+                    private unsafe partial class Name21
+                    {
+                        internal global::Microsoft.CodeAnalysis.ISymbol? Name5 { get; }
+                        internal global::Microsoft.CodeAnalysis.ISymbol? Name15 { get; }
+                        internal bool Name16 { get; }
+                    }
+                    private unsafe partial class Name6
+                    {
+                        internal bool Name8(global::Microsoft.CodeAnalysis.ITypeSymbol? value30) { return default!; }
+                        internal bool Name9(global::Microsoft.CodeAnalysis.ITypeSymbol? value31) { return default!; }
+                        internal static bool Name7(global::Microsoft.CodeAnalysis.IMethodSymbol value32) { return default!; }
+                        internal bool Name13(global::Microsoft.CodeAnalysis.ITypeSymbol? value33) { return default!; }
+                        internal bool Name10(global::Microsoft.CodeAnalysis.ITypeSymbol? value34) { return default!; }
+                        internal bool Name14(global::Microsoft.CodeAnalysis.ITypeSymbol? value35) { return default!; }
+                        internal bool Name3(global::Microsoft.CodeAnalysis.ITypeSymbol? value36) { return default!; }
+                        internal bool Name12(global::Microsoft.CodeAnalysis.ITypeSymbol? value37) { return default!; }
+                    }
+                }
+            }
+
+            """";
+
+        private const string Source1254 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            using Microsoft.CodeAnalysis;
+            using Microsoft.CodeAnalysis.CSharp;
+            using Microsoft.CodeAnalysis.CSharp.Syntax;
+            using Microsoft.CodeAnalysis.Diagnostics;
+            using Microsoft.CodeAnalysis.FlowAnalysis;
+            using Microsoft.CodeAnalysis.Operations;
+            using Microsoft.CodeAnalysis.Text;
+            namespace CanonicalCase_1254
+            {
+                public unsafe partial class Name18 : global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer
+                {
+                    public override global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.DiagnosticDescriptor> SupportedDiagnostics { get; }
+                    public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value25) { }
+                    private static global::Microsoft.CodeAnalysis.IOperation Name11(global::Microsoft.CodeAnalysis.IOperation value26) { return default!; }
+                    private static global::Microsoft.CodeAnalysis.ISymbol? Name2(global::Microsoft.CodeAnalysis.IOperation? value27) { return default!; }
+                    private unsafe partial class Name19
+                    {
+            // BEGIN_CITED
+                    private void Name17(IInvocationOperation value1)
+                    {
+                        string value2 = value1.TargetMethod.Name;
+                        ISymbol? value6 = value1.Instance is IFlowCaptureReferenceOperation value3
+                            && value4.Name1.TryGetValue(value3.Id, out ISymbol? value5)
+                                ? value5
+                                : Name2(value1.Instance);
+                        if (string.Equals(value2, "…1", StringComparison.Ordinal)
+                            && value1.Instance is null
+                            && value7.Name3(value1.TargetMethod.ContainingType))
+                        {
+                            foreach (IArgumentOperation value8 in value1.Arguments)
+                            {
+                                if (value8.Parameter?.RefKind == RefKind.Ref && Name2(value8.Value) is ISymbol value9)
+                                {
+                                    Name4(value10 => SymbolEqualityComparer.Default.Equals(value10.Name5, value9), value9.Name + "…2");
+                                }
+                            }
+
+                            return;
+                        }
+
+                        if (value2 is "…3" or "…4")
+                        {
+                            if (value1.Instance is null
+                                && Name6.Name7(value1.TargetMethod)
+                                && value1.Arguments.Length >= 2
+                                && Name2(value1.Arguments[1].Value) is ISymbol value11)
+                            {
+                                Name4(value12 => SymbolEqualityComparer.Default.Equals(value12.Name5, value11), value11.Name + "…5");
+                                return;
+                            }
+
+                            if (value1.Instance is not null)
+                            {
+                                if (value7.Name8(value1.TargetMethod.ContainingType)
+                                    && value1.Arguments.Length >= 1   // <- MUST-FIRE here
+                                    && Name2(value1.Arguments[0].Value) is ISymbol value13)
+                                {
+                                    Name4(value14 => SymbolEqualityComparer.Default.Equals(value14.Name5, value13), value13.Name + "…6");
+                                    return;
+                                }
+
+                                if (value7.Name9(value1.TargetMethod.ContainingType) && value6 is not null)
+                                {
+                                    Name4(value15 => SymbolEqualityComparer.Default.Equals(value15.Name5, value6), value6.Name + "…7");
+                                    return;
+                                }
+                            }
+                        }
+
+                        if (value1.Instance is null
+                            && value7.Name10(value1.TargetMethod.ContainingType)
+                            && value2 is "…8" or "…9" or "…10" or "…11"
+                            && value1.Arguments.Length >= 1
+                            && Name2(value1.Arguments[0].Value) is ISymbol value16)
+                        {
+                            Name4(value17 => SymbolEqualityComparer.Default.Equals(value17.Name5, value16), value16.Name + "…12" + value2 + "…13");
+                            return;
+                        }
+
+                        if (value6 is null)
+                        {
+                            return;
+                        }
+
+                        
+                        bool value18 = value1.Instance is IFlowCaptureReferenceOperation;
+                        ITypeSymbol? value19 = value1.Instance is null ? null : Name11(value1.Instance).Type;
+                        if (string.Equals(value2, "…14", StringComparison.Ordinal)
+                            && (value18
+                                || value7.Name3(value1.TargetMethod.ContainingType)
+                                || value7.Name8(value1.TargetMethod.ContainingType)
+                                || value7.Name12(value1.TargetMethod.ContainingType)
+                                || value7.Name13(value1.TargetMethod.ContainingType)
+                                || value7.Name14(value1.TargetMethod.ContainingType)
+                                || value7.Name3(value19)
+                                || value7.Name8(value19)
+                                || value7.Name12(value19)
+                                || value7.Name13(value19)
+                                || value7.Name14(value19)))
+                        {
+                            Name4(
+                                value20 => SymbolEqualityComparer.Default.Equals(value20.Name5, value6)
+                                    || SymbolEqualityComparer.Default.Equals(value20.Name15, value6),
+                                value6.Name + "…15");
+                        }
+                        else if ((value7.Name14(value1.TargetMethod.ContainingType) || value7.Name14(value19))
+                            && value2 is "…16" or "…17")
+                        {
+                            Name4(value21 => SymbolEqualityComparer.Default.Equals(value21.Name5, value6), value6.Name + "…18" + value2 + "…19");
+                        }
+                        else if ((value7.Name13(value1.TargetMethod.ContainingType) || value7.Name13(value19))
+                            && value2 is "…20" or "…21" or "…22" or "…23" or "…24" or "…25")
+                        {
+                            Name4(value22 => SymbolEqualityComparer.Default.Equals(value22.Name5, value6), value6.Name + "…26" + value2 + "…27");
+                        }
+                        else if (value7.Name8(value1.TargetMethod.ContainingType)
+                            && value2 is "…28" or "…29" or "…30")
+                        {
+                            
+                        }
+                        else if (value7.Name12(value1.TargetMethod.ContainingType))
+                        {
+                            if (value2 is "…31" or "…32")
+                            {
+                                Name4(value23 => SymbolEqualityComparer.Default.Equals(value23.Name15, value6), value6.Name + "…33" + value2 + "…34");
+                            }
+                            else if (string.Equals(value2, "…35", StringComparison.Ordinal))
+                            {
+                                Name4(value24 => value24.Name16 && SymbolEqualityComparer.Default.Equals(value24.Name15, value6), value6.Name + "…36");
+                            }
+                        }
+                    }
+            // END_CITED
+                        private readonly Name18.Name20 value4;
+                        private readonly Name18.Name6 value7;
+                        private void Name4(global::System.Func<Name18.Name21, bool> value28, string value29) { }
+                    }
+                    private unsafe partial class Name20
+                    {
+                        internal global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.FlowAnalysis.CaptureId, global::Microsoft.CodeAnalysis.ISymbol> Name1 { get; }
+                    }
+                    private unsafe partial class Name21
+                    {
+                        internal global::Microsoft.CodeAnalysis.ISymbol? Name5 { get; }
+                        internal global::Microsoft.CodeAnalysis.ISymbol? Name15 { get; }
+                        internal bool Name16 { get; }
+                    }
+                    private unsafe partial class Name6
+                    {
+                        internal bool Name8(global::Microsoft.CodeAnalysis.ITypeSymbol? value30) { return default!; }
+                        internal bool Name9(global::Microsoft.CodeAnalysis.ITypeSymbol? value31) { return default!; }
+                        internal static bool Name7(global::Microsoft.CodeAnalysis.IMethodSymbol value32) { return default!; }
+                        internal bool Name13(global::Microsoft.CodeAnalysis.ITypeSymbol? value33) { return default!; }
+                        internal bool Name10(global::Microsoft.CodeAnalysis.ITypeSymbol? value34) { return default!; }
+                        internal bool Name14(global::Microsoft.CodeAnalysis.ITypeSymbol? value35) { return default!; }
+                        internal bool Name3(global::Microsoft.CodeAnalysis.ITypeSymbol? value36) { return default!; }
+                        internal bool Name12(global::Microsoft.CodeAnalysis.ITypeSymbol? value37) { return default!; }
+                    }
+                }
+            }
+
+            """";
+
+        private const string Source1255 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            using Microsoft.CodeAnalysis;
+            using Microsoft.CodeAnalysis.CSharp;
+            using Microsoft.CodeAnalysis.CSharp.Syntax;
+            using Microsoft.CodeAnalysis.Diagnostics;
+            using Microsoft.CodeAnalysis.FlowAnalysis;
+            using Microsoft.CodeAnalysis.Operations;
+            using Microsoft.CodeAnalysis.Text;
+            namespace CanonicalCase_1255
+            {
+                public unsafe partial class Name18 : global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer
+                {
+                    public override global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.DiagnosticDescriptor> SupportedDiagnostics { get; }
+                    public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value25) { }
+                    private static global::Microsoft.CodeAnalysis.IOperation Name11(global::Microsoft.CodeAnalysis.IOperation value26) { return default!; }
+                    private static global::Microsoft.CodeAnalysis.ISymbol? Name2(global::Microsoft.CodeAnalysis.IOperation? value27) { return default!; }
+                    private unsafe partial class Name19
+                    {
+            // BEGIN_CITED
+                    private void Name17(IInvocationOperation value1)
+                    {
+                        string value2 = value1.TargetMethod.Name;
+                        ISymbol? value6 = value1.Instance is IFlowCaptureReferenceOperation value3
+                            && value4.Name1.TryGetValue(value3.Id, out ISymbol? value5)
+                                ? value5
+                                : Name2(value1.Instance);
+                        if (string.Equals(value2, "…1", StringComparison.Ordinal)
+                            && value1.Instance is null
+                            && value7.Name3(value1.TargetMethod.ContainingType))
+                        {
+                            foreach (IArgumentOperation value8 in value1.Arguments)
+                            {
+                                if (value8.Parameter?.RefKind == RefKind.Ref && Name2(value8.Value) is ISymbol value9)
+                                {
+                                    Name4(value10 => SymbolEqualityComparer.Default.Equals(value10.Name5, value9), value9.Name + "…2");
+                                }
+                            }
+
+                            return;
+                        }
+
+                        if (value2 is "…3" or "…4")
+                        {
+                            if (value1.Instance is null
+                                && Name6.Name7(value1.TargetMethod)
+                                && value1.Arguments.Length >= 2
+                                && Name2(value1.Arguments[1].Value) is ISymbol value11)
+                            {
+                                Name4(value12 => SymbolEqualityComparer.Default.Equals(value12.Name5, value11), value11.Name + "…5");
+                                return;
+                            }
+
+                            if (value1.Instance is not null)
+                            {
+                                if (value7.Name8(value1.TargetMethod.ContainingType)
+                                    && value1.Arguments.Length >= 1
+                                    && Name2(value1.Arguments[0].Value) is ISymbol value13)
+                                {
+                                    Name4(value14 => SymbolEqualityComparer.Default.Equals(value14.Name5, value13), value13.Name + "…6");
+                                    return;
+                                }
+
+                                if (value7.Name9(value1.TargetMethod.ContainingType) && value6 is not null)
+                                {
+                                    Name4(value15 => SymbolEqualityComparer.Default.Equals(value15.Name5, value6), value6.Name + "…7");
+                                    return;
+                                }
+                            }
+                        }
+
+                        if (value1.Instance is null
+                            && value7.Name10(value1.TargetMethod.ContainingType)
+                            && value2 is "…8" or "…9" or "…10" or "…11"
+                            && value1.Arguments.Length >= 1   // <- MUST-FIRE here
+                            && Name2(value1.Arguments[0].Value) is ISymbol value16)
+                        {
+                            Name4(value17 => SymbolEqualityComparer.Default.Equals(value17.Name5, value16), value16.Name + "…12" + value2 + "…13");
+                            return;
+                        }
+
+                        if (value6 is null)
+                        {
+                            return;
+                        }
+
+                        
+                        bool value18 = value1.Instance is IFlowCaptureReferenceOperation;
+                        ITypeSymbol? value19 = value1.Instance is null ? null : Name11(value1.Instance).Type;
+                        if (string.Equals(value2, "…14", StringComparison.Ordinal)
+                            && (value18
+                                || value7.Name3(value1.TargetMethod.ContainingType)
+                                || value7.Name8(value1.TargetMethod.ContainingType)
+                                || value7.Name12(value1.TargetMethod.ContainingType)
+                                || value7.Name13(value1.TargetMethod.ContainingType)
+                                || value7.Name14(value1.TargetMethod.ContainingType)
+                                || value7.Name3(value19)
+                                || value7.Name8(value19)
+                                || value7.Name12(value19)
+                                || value7.Name13(value19)
+                                || value7.Name14(value19)))
+                        {
+                            Name4(
+                                value20 => SymbolEqualityComparer.Default.Equals(value20.Name5, value6)
+                                    || SymbolEqualityComparer.Default.Equals(value20.Name15, value6),
+                                value6.Name + "…15");
+                        }
+                        else if ((value7.Name14(value1.TargetMethod.ContainingType) || value7.Name14(value19))
+                            && value2 is "…16" or "…17")
+                        {
+                            Name4(value21 => SymbolEqualityComparer.Default.Equals(value21.Name5, value6), value6.Name + "…18" + value2 + "…19");
+                        }
+                        else if ((value7.Name13(value1.TargetMethod.ContainingType) || value7.Name13(value19))
+                            && value2 is "…20" or "…21" or "…22" or "…23" or "…24" or "…25")
+                        {
+                            Name4(value22 => SymbolEqualityComparer.Default.Equals(value22.Name5, value6), value6.Name + "…26" + value2 + "…27");
+                        }
+                        else if (value7.Name8(value1.TargetMethod.ContainingType)
+                            && value2 is "…28" or "…29" or "…30")
+                        {
+                            
+                        }
+                        else if (value7.Name12(value1.TargetMethod.ContainingType))
+                        {
+                            if (value2 is "…31" or "…32")
+                            {
+                                Name4(value23 => SymbolEqualityComparer.Default.Equals(value23.Name15, value6), value6.Name + "…33" + value2 + "…34");
+                            }
+                            else if (string.Equals(value2, "…35", StringComparison.Ordinal))
+                            {
+                                Name4(value24 => value24.Name16 && SymbolEqualityComparer.Default.Equals(value24.Name15, value6), value6.Name + "…36");
+                            }
+                        }
+                    }
+            // END_CITED
+                        private readonly Name18.Name20 value4;
+                        private readonly Name18.Name6 value7;
+                        private void Name4(global::System.Func<Name18.Name21, bool> value28, string value29) { }
+                    }
+                    private unsafe partial class Name20
+                    {
+                        internal global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.FlowAnalysis.CaptureId, global::Microsoft.CodeAnalysis.ISymbol> Name1 { get; }
+                    }
+                    private unsafe partial class Name21
+                    {
+                        internal global::Microsoft.CodeAnalysis.ISymbol? Name5 { get; }
+                        internal global::Microsoft.CodeAnalysis.ISymbol? Name15 { get; }
+                        internal bool Name16 { get; }
+                    }
+                    private unsafe partial class Name6
+                    {
+                        internal bool Name8(global::Microsoft.CodeAnalysis.ITypeSymbol? value30) { return default!; }
+                        internal bool Name9(global::Microsoft.CodeAnalysis.ITypeSymbol? value31) { return default!; }
+                        internal static bool Name7(global::Microsoft.CodeAnalysis.IMethodSymbol value32) { return default!; }
+                        internal bool Name13(global::Microsoft.CodeAnalysis.ITypeSymbol? value33) { return default!; }
+                        internal bool Name10(global::Microsoft.CodeAnalysis.ITypeSymbol? value34) { return default!; }
+                        internal bool Name14(global::Microsoft.CodeAnalysis.ITypeSymbol? value35) { return default!; }
+                        internal bool Name3(global::Microsoft.CodeAnalysis.ITypeSymbol? value36) { return default!; }
+                        internal bool Name12(global::Microsoft.CodeAnalysis.ITypeSymbol? value37) { return default!; }
+                    }
+                }
+            }
+
+            """";
+
+        private const string Source1256 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1256
+            {
+                internal static unsafe partial class Name2
+                {
+            // BEGIN_CITED
+                private static long Name1(scoped ReadOnlySpan<byte> value1)
+                {
+                    long value2 = 0;
+                    foreach (ref readonly byte value3 in value1)
+                    {
+                        if (value3 != 7) throw new InvalidDataException("…1");   // <- MUST-FIRE here
+                        value2 += value3;
+                    }
+                    return value2;
+                }
+            // END_CITED
+                }
+            }
+
+            """";
+
+        private const string Source1257 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1257
+            {
+                internal static unsafe partial class Name5
+                {
+            // BEGIN_CITED
+                private static long Name4(ReadOnlySpan<byte> value1, ReadOnlySpan<int> value2, ReadOnlySpan<long> value3)
+                {
+                    if (value1.Length != Name1 || value2.Length != Name2 || value3.Length != Name3)
+                        throw new InvalidDataException("…1");
+                    long value4 = 0;
+                    foreach (ref readonly byte value5 in value1) { if (value5 != 3) throw new InvalidDataException("…2"); value4 += value5; }   // <- MUST-FIRE here
+                    foreach (ref readonly int value6 in value2) { if (value6 != 7) throw new InvalidDataException("…3"); value4 += value6; }
+                    foreach (ref readonly long value7 in value3) { if (value7 != 11) throw new InvalidDataException("…4"); value4 += value7; }
+                    return value4;
+                }
+            // END_CITED
+                    internal const int Name1 = 1024;
+                    internal const int Name2 = 64;
+                    internal const int Name3 = 128;
+                }
+            }
+
+            """";
+
+        private const string Source1258 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1258
+            {
+                internal static unsafe partial class Name5
+                {
+            // BEGIN_CITED
+                private static long Name4(ReadOnlySpan<byte> value1, ReadOnlySpan<int> value2, ReadOnlySpan<long> value3)
+                {
+                    if (value1.Length != Name1 || value2.Length != Name2 || value3.Length != Name3)
+                        throw new InvalidDataException("…1");
+                    long value4 = 0;
+                    foreach (ref readonly byte value5 in value1) { if (value5 != 3) throw new InvalidDataException("…2"); value4 += value5; }
+                    foreach (ref readonly int value6 in value2) { if (value6 != 7) throw new InvalidDataException("…3"); value4 += value6; }   // <- MUST-FIRE here
+                    foreach (ref readonly long value7 in value3) { if (value7 != 11) throw new InvalidDataException("…4"); value4 += value7; }
+                    return value4;
+                }
+            // END_CITED
+                    internal const int Name1 = 1024;
+                    internal const int Name2 = 64;
+                    internal const int Name3 = 128;
+                }
+            }
+
+            """";
+
+        private const string Source1259 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1259
+            {
+                internal static unsafe partial class Name5
+                {
+            // BEGIN_CITED
+                private static long Name4(ReadOnlySpan<byte> value1, ReadOnlySpan<int> value2, ReadOnlySpan<long> value3)
+                {
+                    if (value1.Length != Name1 || value2.Length != Name2 || value3.Length != Name3)
+                        throw new InvalidDataException("…1");
+                    long value4 = 0;
+                    foreach (ref readonly byte value5 in value1) { if (value5 != 3) throw new InvalidDataException("…2"); value4 += value5; }
+                    foreach (ref readonly int value6 in value2) { if (value6 != 7) throw new InvalidDataException("…3"); value4 += value6; }
+                    foreach (ref readonly long value7 in value3) { if (value7 != 11) throw new InvalidDataException("…4"); value4 += value7; }   // <- MUST-FIRE here
+                    return value4;
+                }
+            // END_CITED
+                    internal const int Name1 = 1024;
+                    internal const int Name2 = 64;
+                    internal const int Name3 = 128;
+                }
+            }
+
+            """";
+
+        private const string Source1260 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1260
+            {
+                internal static unsafe partial class Name2
+                {
+                    internal unsafe partial class Name3 : global::System.IDisposable
+                    {
+            // BEGIN_CITED
+                    private static void Name1(
+                        ReadOnlySpan<short> value1,
+                        int value2,
+                        byte[] value3)
+                    {
+                        Span<byte> value4 = value3.AsSpan(
+                            value2 * SHA256.HashSizeInBytes,
+                            SHA256.HashSizeInBytes);   // <- MUST-NOT-FIRE here
+                        SHA256.HashData(
+                            MemoryMarshal.AsBytes(value1),
+                            value4);
+                    }
+            // END_CITED
+                        public void Dispose() { }
+                    }
+                }
+            }
+
+            """";
+
+        private const string Source1261 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1261
+            {
+                internal static unsafe partial class Name3
+                {
+            // BEGIN_CITED
+                internal static long Name2(scoped ReadOnlySpan<byte> value1)
+                {
+                    long value2 = 0;
+                    foreach (ref readonly byte value3 in value1)
+                    {
+                        if (value3 != Name1) throw new InvalidDataException("…1");   // <- MUST-FIRE here
+                        value2 += value3;
+                    }
+                    return value2;
+                }
+            // END_CITED
+                    private const byte Name1 = 7;
+                }
+            }
+
+            """";
+
+        private const string Source1262 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1262
+            {
+                internal static unsafe partial class Name21
+                {
+            // BEGIN_CITED
+                internal static int Name17(string[] value1)
+                {
+                    int value2 = Name1;
+                    int value3 = Name2;
+                    bool value4 = false;
+                    int? value5 = null;
+                    int? value6 = null;
+                    string? value7 = null;
+                    for (int value8 = 1; value8 < value1.Length; value8++)
+                    {
+                        if (string.Equals(value1[value8], "…1", StringComparison.Ordinal))
+                        {
+                            value4 = true;
+                        }
+                        else if (string.Equals(value1[value8], "…2", StringComparison.Ordinal) && value8 + 1 < value1.Length)
+                        {
+                            value2 = int.Parse(value1[++value8], CultureInfo.InvariantCulture);
+                        }
+                        else if (string.Equals(value1[value8], "…3", StringComparison.Ordinal) && value8 + 1 < value1.Length)
+                        {
+                            value3 = int.Parse(value1[++value8], CultureInfo.InvariantCulture);
+                        }
+                        else if (string.Equals(value1[value8], "…4", StringComparison.Ordinal) && value8 + 1 < value1.Length)
+                        {
+                            value5 = int.Parse(value1[++value8], CultureInfo.InvariantCulture);
+                        }
+                        else if (string.Equals(value1[value8], "…5", StringComparison.Ordinal) && value8 + 1 < value1.Length)
+                        {
+                            value6 = int.Parse(value1[++value8], CultureInfo.InvariantCulture);
+                        }
+                        else if (string.Equals(value1[value8], "…6", StringComparison.Ordinal) && value8 + 1 < value1.Length)
+                        {
+                            value7 = value1[++value8];
+                        }
+                    }
+
+                    if (value4)
+                    {
+                        return Name3(value3, value5, value6, value7);
+                    }
+
+                    Console.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"…7{Name4}…8{value2}…9{value3}…10{Name5.Name6}…11"));
+                    Console.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"…12{DateTimeOffset.UtcNow:O}…13{Name7()}…14"));
+
+                    Name8<int> value9 = Name8<int>.Name9;
+
+                    
+                    
+                    
+                    Name10(value9, Math.Min(value2, 128), value10: 1);
+                    Thread.Sleep(150);   // <- MUST-FIRE here
+                    Name10(value9, Math.Min(value2, 128), value10: 35);
+                    Thread.Sleep(250);
+                    Name10(value9, Math.Min(value2, 256), value10: 1);
+                    Thread.Sleep(150);
+                    Name10(value9, Math.Min(value2, 512), value10: 40);
+                    Thread.Sleep(350);
+                    Name10(value9, Math.Min(value2, 20_000), value10: 1);
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                    GC.Collect();
+
+                    
+                    double[] value11 = new double[Name11.Length * value3 * Name12];
+                    double[] value12 = new double[Name11.Length * value3 * Name12];
+                    long value13 = 0;
+
+                    for (int value14 = 0; value14 < value3; value14++)
+                    {
+                        string value15 = Name7();
+                        for (int value16 = 0; value16 < Name12; value16++)
+                        {
+                            int value17 = (value14 + value16) % Name11.Length;
+                            for (int value18 = 0; value18 < Name11.Length; value18++)
+                            {
+                                int value19 = (value17 + value18) % Name11.Length;
+                                (double value20, double value21, long value22) = Name13(value19, value16, value2, value9);
+                                int value23 = ((value19 * value3 + value14) * Name12) + value16;
+                                value12[value23] = value20;
+                                value11[value23] = value21;
+                                if (value19 != 3 && value19 != 5)
+                                {
+                                    value13 += value22;
+                                }
+                            }
+                        }
+
+                        string value24 = Name7();
+                        double value25 = Name14(value11, value3, 0, value14);
+                        double value26 = Name14(value11, value3, 1, value14);
+                        double value27 = Name14(value11, value3, 2, value14);
+                        double value28 = Name14(value11, value3, 3, value14);
+                        double value29 = Name14(value11, value3, 4, value14);
+                        double value30 = Name14(value11, value3, 5, value14);
+                        double value31 = Name14(value12, value3, 0, value14);
+                        double value32 = Name14(value12, value3, 1, value14);
+                        double value33 = Name14(value12, value3, 2, value14);
+                        double value34 = Name14(value12, value3, 3, value14);
+                        double value35 = Name14(value12, value3, 4, value14);
+                        double value36 = Name14(value12, value3, 5, value14);
+
+                        Console.WriteLine(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"…15{value14 + 1}…16{value25:F3}…17{value26:F3}…18{value27:F3}…19{value28:F3}…20{value29:F3}…21{value30:F3}…22"
+                            + $"…23{value25 / value28:F4}…24{value26 / value28:F4}…25{value27 / value28:F4}…26{value29 / value30:F4}…27"
+                            + $"…28{value31:F3}…29{value32:F3}…30{value33:F3}…31{value34:F3}…32{value35:F3}…33{value36:F3}…34"
+                            + $"…35{value15}…36{value24}…37"));
+                    }
+
+                    Console.WriteLine();
+                    Console.WriteLine("…38");
+                    for (int value37 = 0; value37 < Name11.Length; value37++)
+                    {
+                        double[] value38 = new double[Name12];
+                        for (int value39 = 0; value39 < Name12; value39++)
+                        {
+                            double[] value40 = new double[value3];
+                            for (int value41 = 0; value41 < value3; value41++)
+                            {
+                                value40[value41] = value11[((value37 * value3 + value41) * Name12) + value39];
+                            }
+
+                            value38[value39] = Name15(value40);
+                        }
+
+                        double value42 = value38.Average();
+                        double value43 = value38.Min();
+                        double value44 = value38.Max();
+                        string value46 = string.Join("…39", value38.Select(static value45 => value45.ToString("…40", CultureInfo.InvariantCulture)));
+                        Console.WriteLine(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"…41{Name11[value37],-16}…42{value42:F3}…43{value43:F3}…44{value44:F3}…45{value44 - value43:F3}…46{value46}…47"));
+                    }
+
+                    Console.WriteLine();
+                    Console.WriteLine("…48");
+                    bool value47 = Name16(value11, value3, "…49");
+                    Console.WriteLine();
+                    Console.WriteLine("…50");
+                    bool value48 = Name16(value12, value3, "…51");
+
+                    Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"…52{value13}"));
+                    Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"…53{DateTimeOffset.UtcNow:O}…54{value47}…55{value48}"));
+                    return 0;
+                }
+            // END_CITED
+                    private const int Name4 = 64;
+                    private const int Name1 = 2000000;
+                    private const int Name2 = 9;
+                    private const int Name12 = 8;
+                    private static readonly string[] Name11 = default!;
+                        private static bool Name16(double[] value49, int value50, string value51)
+                {
+                    bool value52 = true;
+                    ReadOnlySpan<(int Name18, int Name19)> value53 =
+                    [
+                        (0, 3),
+                        (1, 3),
+                        (2, 3),
+                        (4, 5)
+                    ];
+                    foreach ((int value54, int value55) in value53)
+                    {
+                        double[] value56 = new double[value50];
+                        double[] value57 = new double[value50];
+                        double[] value58 = new double[value50];
+                        double[] value59 = new double[value50];
+                        for (int value60 = 0; value60 < value50; value60++)
+                        {
+                            value56[value60] = Name14(value49, value50, value54, value60);
+                            value57[value60] = Name14(value49, value50, value55, value60);
+                            value58[value60] = value57[value60] - value56[value60];
+                            value59[value60] = value56[value60] / value57[value60];
+                        }
+
+                        double value61 = Name20(value56);
+                        double value62 = Name20(value58);
+                        double value63 = value56.Max() - value56.Min();
+                        double value64 = Name15(value58);
+                        double value65 = value58.Min();
+                        double value66 = Name15(value59);
+                        bool value67 = value65 > 0;
+                        bool value68 = value64 > 2.0 * Math.Max(value61, value62);
+                        bool value69 = value65 > 2.0 * value63;
+                        if ((value54 == 0 || value54 == 1 || value54 == 2) && (!value67 || !value68))
+                        {
+                            value52 = false;
+                        }
+
+                        Console.WriteLine(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"{value51}…1{Name11[value54],-18}…2{Name11[value55],-16}…3{Name15(value56):F3}…4{value56.Min():F3}…5"
+                            + $"…6{Name15(value57):F3}…7{value66:F4}…8{value64:F3}…9{value65:F3}…10"
+                            + $"…11{value61:F3}…12{value62:F3}…13{value63:F3}…14{value67}…15"
+                            + $"…16{value68}…17{value69}"));
+                    }
+
+                    return value52;
+                }
+                    private static void Name10(Name8<int> value70, int value71, int value10) { }
+                    private static (double Name22, double Name23, long Name24) Name13(int value72, int value73, int value74, Name8<int> value75) { return default!; }
+                    private static double Name14(double[] value76, int value77, int value78, int value79) { return default!; }
+                    private static double Name15(global::System.ReadOnlySpan<double> value80) { return default!; }
+                    private static double Name20(global::System.ReadOnlySpan<double> value81) { return default!; }
+                    private static string Name7() { return default!; }
+                    private static int Name3(int value82, int? value83, int? value84, string? value85) { return default!; }
+                }
+                public static unsafe partial class Name5
+                {
+                    public static bool Name6 { get; }
+                }
+                public unsafe partial class Name8<TParam1> : global::System.IDisposable where TParam1 : unmanaged
+                {
+                    public static Name8<TParam1> Name9 { get; }
+                    public void Dispose() { }
+                }
+            }
+
+            """";
+
+        private const string Source1263 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1263
+            {
+                internal static unsafe partial class Name21
+                {
+            // BEGIN_CITED
+                internal static int Name17(string[] value1)
+                {
+                    int value2 = Name1;
+                    int value3 = Name2;
+                    bool value4 = false;
+                    int? value5 = null;
+                    int? value6 = null;
+                    string? value7 = null;
+                    for (int value8 = 1; value8 < value1.Length; value8++)
+                    {
+                        if (string.Equals(value1[value8], "…1", StringComparison.Ordinal))
+                        {
+                            value4 = true;
+                        }
+                        else if (string.Equals(value1[value8], "…2", StringComparison.Ordinal) && value8 + 1 < value1.Length)
+                        {
+                            value2 = int.Parse(value1[++value8], CultureInfo.InvariantCulture);
+                        }
+                        else if (string.Equals(value1[value8], "…3", StringComparison.Ordinal) && value8 + 1 < value1.Length)
+                        {
+                            value3 = int.Parse(value1[++value8], CultureInfo.InvariantCulture);
+                        }
+                        else if (string.Equals(value1[value8], "…4", StringComparison.Ordinal) && value8 + 1 < value1.Length)
+                        {
+                            value5 = int.Parse(value1[++value8], CultureInfo.InvariantCulture);
+                        }
+                        else if (string.Equals(value1[value8], "…5", StringComparison.Ordinal) && value8 + 1 < value1.Length)
+                        {
+                            value6 = int.Parse(value1[++value8], CultureInfo.InvariantCulture);
+                        }
+                        else if (string.Equals(value1[value8], "…6", StringComparison.Ordinal) && value8 + 1 < value1.Length)
+                        {
+                            value7 = value1[++value8];
+                        }
+                    }
+
+                    if (value4)
+                    {
+                        return Name3(value3, value5, value6, value7);
+                    }
+
+                    Console.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"…7{Name4}…8{value2}…9{value3}…10{Name5.Name6}…11"));
+                    Console.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"…12{DateTimeOffset.UtcNow:O}…13{Name7()}…14"));
+
+                    Name8<int> value9 = Name8<int>.Name9;
+
+                    
+                    
+                    
+                    Name10(value9, Math.Min(value2, 128), value10: 1);
+                    Thread.Sleep(150);
+                    Name10(value9, Math.Min(value2, 128), value10: 35);
+                    Thread.Sleep(250);   // <- MUST-FIRE here
+                    Name10(value9, Math.Min(value2, 256), value10: 1);
+                    Thread.Sleep(150);
+                    Name10(value9, Math.Min(value2, 512), value10: 40);
+                    Thread.Sleep(350);
+                    Name10(value9, Math.Min(value2, 20_000), value10: 1);
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                    GC.Collect();
+
+                    
+                    double[] value11 = new double[Name11.Length * value3 * Name12];
+                    double[] value12 = new double[Name11.Length * value3 * Name12];
+                    long value13 = 0;
+
+                    for (int value14 = 0; value14 < value3; value14++)
+                    {
+                        string value15 = Name7();
+                        for (int value16 = 0; value16 < Name12; value16++)
+                        {
+                            int value17 = (value14 + value16) % Name11.Length;
+                            for (int value18 = 0; value18 < Name11.Length; value18++)
+                            {
+                                int value19 = (value17 + value18) % Name11.Length;
+                                (double value20, double value21, long value22) = Name13(value19, value16, value2, value9);
+                                int value23 = ((value19 * value3 + value14) * Name12) + value16;
+                                value12[value23] = value20;
+                                value11[value23] = value21;
+                                if (value19 != 3 && value19 != 5)
+                                {
+                                    value13 += value22;
+                                }
+                            }
+                        }
+
+                        string value24 = Name7();
+                        double value25 = Name14(value11, value3, 0, value14);
+                        double value26 = Name14(value11, value3, 1, value14);
+                        double value27 = Name14(value11, value3, 2, value14);
+                        double value28 = Name14(value11, value3, 3, value14);
+                        double value29 = Name14(value11, value3, 4, value14);
+                        double value30 = Name14(value11, value3, 5, value14);
+                        double value31 = Name14(value12, value3, 0, value14);
+                        double value32 = Name14(value12, value3, 1, value14);
+                        double value33 = Name14(value12, value3, 2, value14);
+                        double value34 = Name14(value12, value3, 3, value14);
+                        double value35 = Name14(value12, value3, 4, value14);
+                        double value36 = Name14(value12, value3, 5, value14);
+
+                        Console.WriteLine(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"…15{value14 + 1}…16{value25:F3}…17{value26:F3}…18{value27:F3}…19{value28:F3}…20{value29:F3}…21{value30:F3}…22"
+                            + $"…23{value25 / value28:F4}…24{value26 / value28:F4}…25{value27 / value28:F4}…26{value29 / value30:F4}…27"
+                            + $"…28{value31:F3}…29{value32:F3}…30{value33:F3}…31{value34:F3}…32{value35:F3}…33{value36:F3}…34"
+                            + $"…35{value15}…36{value24}…37"));
+                    }
+
+                    Console.WriteLine();
+                    Console.WriteLine("…38");
+                    for (int value37 = 0; value37 < Name11.Length; value37++)
+                    {
+                        double[] value38 = new double[Name12];
+                        for (int value39 = 0; value39 < Name12; value39++)
+                        {
+                            double[] value40 = new double[value3];
+                            for (int value41 = 0; value41 < value3; value41++)
+                            {
+                                value40[value41] = value11[((value37 * value3 + value41) * Name12) + value39];
+                            }
+
+                            value38[value39] = Name15(value40);
+                        }
+
+                        double value42 = value38.Average();
+                        double value43 = value38.Min();
+                        double value44 = value38.Max();
+                        string value46 = string.Join("…39", value38.Select(static value45 => value45.ToString("…40", CultureInfo.InvariantCulture)));
+                        Console.WriteLine(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"…41{Name11[value37],-16}…42{value42:F3}…43{value43:F3}…44{value44:F3}…45{value44 - value43:F3}…46{value46}…47"));
+                    }
+
+                    Console.WriteLine();
+                    Console.WriteLine("…48");
+                    bool value47 = Name16(value11, value3, "…49");
+                    Console.WriteLine();
+                    Console.WriteLine("…50");
+                    bool value48 = Name16(value12, value3, "…51");
+
+                    Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"…52{value13}"));
+                    Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"…53{DateTimeOffset.UtcNow:O}…54{value47}…55{value48}"));
+                    return 0;
+                }
+            // END_CITED
+                    private const int Name4 = 64;
+                    private const int Name1 = 2000000;
+                    private const int Name2 = 9;
+                    private const int Name12 = 8;
+                    private static readonly string[] Name11 = default!;
+                        private static bool Name16(double[] value49, int value50, string value51)
+                {
+                    bool value52 = true;
+                    ReadOnlySpan<(int Name18, int Name19)> value53 =
+                    [
+                        (0, 3),
+                        (1, 3),
+                        (2, 3),
+                        (4, 5)
+                    ];
+                    foreach ((int value54, int value55) in value53)
+                    {
+                        double[] value56 = new double[value50];
+                        double[] value57 = new double[value50];
+                        double[] value58 = new double[value50];
+                        double[] value59 = new double[value50];
+                        for (int value60 = 0; value60 < value50; value60++)
+                        {
+                            value56[value60] = Name14(value49, value50, value54, value60);
+                            value57[value60] = Name14(value49, value50, value55, value60);
+                            value58[value60] = value57[value60] - value56[value60];
+                            value59[value60] = value56[value60] / value57[value60];
+                        }
+
+                        double value61 = Name20(value56);
+                        double value62 = Name20(value58);
+                        double value63 = value56.Max() - value56.Min();
+                        double value64 = Name15(value58);
+                        double value65 = value58.Min();
+                        double value66 = Name15(value59);
+                        bool value67 = value65 > 0;
+                        bool value68 = value64 > 2.0 * Math.Max(value61, value62);
+                        bool value69 = value65 > 2.0 * value63;
+                        if ((value54 == 0 || value54 == 1 || value54 == 2) && (!value67 || !value68))
+                        {
+                            value52 = false;
+                        }
+
+                        Console.WriteLine(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"{value51}…1{Name11[value54],-18}…2{Name11[value55],-16}…3{Name15(value56):F3}…4{value56.Min():F3}…5"
+                            + $"…6{Name15(value57):F3}…7{value66:F4}…8{value64:F3}…9{value65:F3}…10"
+                            + $"…11{value61:F3}…12{value62:F3}…13{value63:F3}…14{value67}…15"
+                            + $"…16{value68}…17{value69}"));
+                    }
+
+                    return value52;
+                }
+                    private static void Name10(Name8<int> value70, int value71, int value10) { }
+                    private static (double Name22, double Name23, long Name24) Name13(int value72, int value73, int value74, Name8<int> value75) { return default!; }
+                    private static double Name14(double[] value76, int value77, int value78, int value79) { return default!; }
+                    private static double Name15(global::System.ReadOnlySpan<double> value80) { return default!; }
+                    private static double Name20(global::System.ReadOnlySpan<double> value81) { return default!; }
+                    private static string Name7() { return default!; }
+                    private static int Name3(int value82, int? value83, int? value84, string? value85) { return default!; }
+                }
+                public static unsafe partial class Name5
+                {
+                    public static bool Name6 { get; }
+                }
+                public unsafe partial class Name8<TParam1> : global::System.IDisposable where TParam1 : unmanaged
+                {
+                    public static Name8<TParam1> Name9 { get; }
+                    public void Dispose() { }
+                }
+            }
+
+            """";
+
+        private const string Source1264 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1264
+            {
+                internal static unsafe partial class Name21
+                {
+            // BEGIN_CITED
+                internal static int Name17(string[] value1)
+                {
+                    int value2 = Name1;
+                    int value3 = Name2;
+                    bool value4 = false;
+                    int? value5 = null;
+                    int? value6 = null;
+                    string? value7 = null;
+                    for (int value8 = 1; value8 < value1.Length; value8++)
+                    {
+                        if (string.Equals(value1[value8], "…1", StringComparison.Ordinal))
+                        {
+                            value4 = true;
+                        }
+                        else if (string.Equals(value1[value8], "…2", StringComparison.Ordinal) && value8 + 1 < value1.Length)
+                        {
+                            value2 = int.Parse(value1[++value8], CultureInfo.InvariantCulture);
+                        }
+                        else if (string.Equals(value1[value8], "…3", StringComparison.Ordinal) && value8 + 1 < value1.Length)
+                        {
+                            value3 = int.Parse(value1[++value8], CultureInfo.InvariantCulture);
+                        }
+                        else if (string.Equals(value1[value8], "…4", StringComparison.Ordinal) && value8 + 1 < value1.Length)
+                        {
+                            value5 = int.Parse(value1[++value8], CultureInfo.InvariantCulture);
+                        }
+                        else if (string.Equals(value1[value8], "…5", StringComparison.Ordinal) && value8 + 1 < value1.Length)
+                        {
+                            value6 = int.Parse(value1[++value8], CultureInfo.InvariantCulture);
+                        }
+                        else if (string.Equals(value1[value8], "…6", StringComparison.Ordinal) && value8 + 1 < value1.Length)
+                        {
+                            value7 = value1[++value8];
+                        }
+                    }
+
+                    if (value4)
+                    {
+                        return Name3(value3, value5, value6, value7);
+                    }
+
+                    Console.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"…7{Name4}…8{value2}…9{value3}…10{Name5.Name6}…11"));
+                    Console.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"…12{DateTimeOffset.UtcNow:O}…13{Name7()}…14"));
+
+                    Name8<int> value9 = Name8<int>.Name9;
+
+                    
+                    
+                    
+                    Name10(value9, Math.Min(value2, 128), value10: 1);
+                    Thread.Sleep(150);
+                    Name10(value9, Math.Min(value2, 128), value10: 35);
+                    Thread.Sleep(250);
+                    Name10(value9, Math.Min(value2, 256), value10: 1);
+                    Thread.Sleep(150);   // <- MUST-FIRE here
+                    Name10(value9, Math.Min(value2, 512), value10: 40);
+                    Thread.Sleep(350);
+                    Name10(value9, Math.Min(value2, 20_000), value10: 1);
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                    GC.Collect();
+
+                    
+                    double[] value11 = new double[Name11.Length * value3 * Name12];
+                    double[] value12 = new double[Name11.Length * value3 * Name12];
+                    long value13 = 0;
+
+                    for (int value14 = 0; value14 < value3; value14++)
+                    {
+                        string value15 = Name7();
+                        for (int value16 = 0; value16 < Name12; value16++)
+                        {
+                            int value17 = (value14 + value16) % Name11.Length;
+                            for (int value18 = 0; value18 < Name11.Length; value18++)
+                            {
+                                int value19 = (value17 + value18) % Name11.Length;
+                                (double value20, double value21, long value22) = Name13(value19, value16, value2, value9);
+                                int value23 = ((value19 * value3 + value14) * Name12) + value16;
+                                value12[value23] = value20;
+                                value11[value23] = value21;
+                                if (value19 != 3 && value19 != 5)
+                                {
+                                    value13 += value22;
+                                }
+                            }
+                        }
+
+                        string value24 = Name7();
+                        double value25 = Name14(value11, value3, 0, value14);
+                        double value26 = Name14(value11, value3, 1, value14);
+                        double value27 = Name14(value11, value3, 2, value14);
+                        double value28 = Name14(value11, value3, 3, value14);
+                        double value29 = Name14(value11, value3, 4, value14);
+                        double value30 = Name14(value11, value3, 5, value14);
+                        double value31 = Name14(value12, value3, 0, value14);
+                        double value32 = Name14(value12, value3, 1, value14);
+                        double value33 = Name14(value12, value3, 2, value14);
+                        double value34 = Name14(value12, value3, 3, value14);
+                        double value35 = Name14(value12, value3, 4, value14);
+                        double value36 = Name14(value12, value3, 5, value14);
+
+                        Console.WriteLine(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"…15{value14 + 1}…16{value25:F3}…17{value26:F3}…18{value27:F3}…19{value28:F3}…20{value29:F3}…21{value30:F3}…22"
+                            + $"…23{value25 / value28:F4}…24{value26 / value28:F4}…25{value27 / value28:F4}…26{value29 / value30:F4}…27"
+                            + $"…28{value31:F3}…29{value32:F3}…30{value33:F3}…31{value34:F3}…32{value35:F3}…33{value36:F3}…34"
+                            + $"…35{value15}…36{value24}…37"));
+                    }
+
+                    Console.WriteLine();
+                    Console.WriteLine("…38");
+                    for (int value37 = 0; value37 < Name11.Length; value37++)
+                    {
+                        double[] value38 = new double[Name12];
+                        for (int value39 = 0; value39 < Name12; value39++)
+                        {
+                            double[] value40 = new double[value3];
+                            for (int value41 = 0; value41 < value3; value41++)
+                            {
+                                value40[value41] = value11[((value37 * value3 + value41) * Name12) + value39];
+                            }
+
+                            value38[value39] = Name15(value40);
+                        }
+
+                        double value42 = value38.Average();
+                        double value43 = value38.Min();
+                        double value44 = value38.Max();
+                        string value46 = string.Join("…39", value38.Select(static value45 => value45.ToString("…40", CultureInfo.InvariantCulture)));
+                        Console.WriteLine(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"…41{Name11[value37],-16}…42{value42:F3}…43{value43:F3}…44{value44:F3}…45{value44 - value43:F3}…46{value46}…47"));
+                    }
+
+                    Console.WriteLine();
+                    Console.WriteLine("…48");
+                    bool value47 = Name16(value11, value3, "…49");
+                    Console.WriteLine();
+                    Console.WriteLine("…50");
+                    bool value48 = Name16(value12, value3, "…51");
+
+                    Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"…52{value13}"));
+                    Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"…53{DateTimeOffset.UtcNow:O}…54{value47}…55{value48}"));
+                    return 0;
+                }
+            // END_CITED
+                    private const int Name4 = 64;
+                    private const int Name1 = 2000000;
+                    private const int Name2 = 9;
+                    private const int Name12 = 8;
+                    private static readonly string[] Name11 = default!;
+                        private static bool Name16(double[] value49, int value50, string value51)
+                {
+                    bool value52 = true;
+                    ReadOnlySpan<(int Name18, int Name19)> value53 =
+                    [
+                        (0, 3),
+                        (1, 3),
+                        (2, 3),
+                        (4, 5)
+                    ];
+                    foreach ((int value54, int value55) in value53)
+                    {
+                        double[] value56 = new double[value50];
+                        double[] value57 = new double[value50];
+                        double[] value58 = new double[value50];
+                        double[] value59 = new double[value50];
+                        for (int value60 = 0; value60 < value50; value60++)
+                        {
+                            value56[value60] = Name14(value49, value50, value54, value60);
+                            value57[value60] = Name14(value49, value50, value55, value60);
+                            value58[value60] = value57[value60] - value56[value60];
+                            value59[value60] = value56[value60] / value57[value60];
+                        }
+
+                        double value61 = Name20(value56);
+                        double value62 = Name20(value58);
+                        double value63 = value56.Max() - value56.Min();
+                        double value64 = Name15(value58);
+                        double value65 = value58.Min();
+                        double value66 = Name15(value59);
+                        bool value67 = value65 > 0;
+                        bool value68 = value64 > 2.0 * Math.Max(value61, value62);
+                        bool value69 = value65 > 2.0 * value63;
+                        if ((value54 == 0 || value54 == 1 || value54 == 2) && (!value67 || !value68))
+                        {
+                            value52 = false;
+                        }
+
+                        Console.WriteLine(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"{value51}…1{Name11[value54],-18}…2{Name11[value55],-16}…3{Name15(value56):F3}…4{value56.Min():F3}…5"
+                            + $"…6{Name15(value57):F3}…7{value66:F4}…8{value64:F3}…9{value65:F3}…10"
+                            + $"…11{value61:F3}…12{value62:F3}…13{value63:F3}…14{value67}…15"
+                            + $"…16{value68}…17{value69}"));
+                    }
+
+                    return value52;
+                }
+                    private static void Name10(Name8<int> value70, int value71, int value10) { }
+                    private static (double Name22, double Name23, long Name24) Name13(int value72, int value73, int value74, Name8<int> value75) { return default!; }
+                    private static double Name14(double[] value76, int value77, int value78, int value79) { return default!; }
+                    private static double Name15(global::System.ReadOnlySpan<double> value80) { return default!; }
+                    private static double Name20(global::System.ReadOnlySpan<double> value81) { return default!; }
+                    private static string Name7() { return default!; }
+                    private static int Name3(int value82, int? value83, int? value84, string? value85) { return default!; }
+                }
+                public static unsafe partial class Name5
+                {
+                    public static bool Name6 { get; }
+                }
+                public unsafe partial class Name8<TParam1> : global::System.IDisposable where TParam1 : unmanaged
+                {
+                    public static Name8<TParam1> Name9 { get; }
+                    public void Dispose() { }
+                }
+            }
+
+            """";
+
+        private const string Source1265 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1265
+            {
+                internal static unsafe partial class Name21
+                {
+            // BEGIN_CITED
+                internal static int Name17(string[] value1)
+                {
+                    int value2 = Name1;
+                    int value3 = Name2;
+                    bool value4 = false;
+                    int? value5 = null;
+                    int? value6 = null;
+                    string? value7 = null;
+                    for (int value8 = 1; value8 < value1.Length; value8++)
+                    {
+                        if (string.Equals(value1[value8], "…1", StringComparison.Ordinal))
+                        {
+                            value4 = true;
+                        }
+                        else if (string.Equals(value1[value8], "…2", StringComparison.Ordinal) && value8 + 1 < value1.Length)
+                        {
+                            value2 = int.Parse(value1[++value8], CultureInfo.InvariantCulture);
+                        }
+                        else if (string.Equals(value1[value8], "…3", StringComparison.Ordinal) && value8 + 1 < value1.Length)
+                        {
+                            value3 = int.Parse(value1[++value8], CultureInfo.InvariantCulture);
+                        }
+                        else if (string.Equals(value1[value8], "…4", StringComparison.Ordinal) && value8 + 1 < value1.Length)
+                        {
+                            value5 = int.Parse(value1[++value8], CultureInfo.InvariantCulture);
+                        }
+                        else if (string.Equals(value1[value8], "…5", StringComparison.Ordinal) && value8 + 1 < value1.Length)
+                        {
+                            value6 = int.Parse(value1[++value8], CultureInfo.InvariantCulture);
+                        }
+                        else if (string.Equals(value1[value8], "…6", StringComparison.Ordinal) && value8 + 1 < value1.Length)
+                        {
+                            value7 = value1[++value8];
+                        }
+                    }
+
+                    if (value4)
+                    {
+                        return Name3(value3, value5, value6, value7);
+                    }
+
+                    Console.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"…7{Name4}…8{value2}…9{value3}…10{Name5.Name6}…11"));
+                    Console.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"…12{DateTimeOffset.UtcNow:O}…13{Name7()}…14"));
+
+                    Name8<int> value9 = Name8<int>.Name9;
+
+                    
+                    
+                    
+                    Name10(value9, Math.Min(value2, 128), value10: 1);
+                    Thread.Sleep(150);
+                    Name10(value9, Math.Min(value2, 128), value10: 35);
+                    Thread.Sleep(250);
+                    Name10(value9, Math.Min(value2, 256), value10: 1);
+                    Thread.Sleep(150);
+                    Name10(value9, Math.Min(value2, 512), value10: 40);
+                    Thread.Sleep(350);   // <- MUST-FIRE here
+                    Name10(value9, Math.Min(value2, 20_000), value10: 1);
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                    GC.Collect();
+
+                    
+                    double[] value11 = new double[Name11.Length * value3 * Name12];
+                    double[] value12 = new double[Name11.Length * value3 * Name12];
+                    long value13 = 0;
+
+                    for (int value14 = 0; value14 < value3; value14++)
+                    {
+                        string value15 = Name7();
+                        for (int value16 = 0; value16 < Name12; value16++)
+                        {
+                            int value17 = (value14 + value16) % Name11.Length;
+                            for (int value18 = 0; value18 < Name11.Length; value18++)
+                            {
+                                int value19 = (value17 + value18) % Name11.Length;
+                                (double value20, double value21, long value22) = Name13(value19, value16, value2, value9);
+                                int value23 = ((value19 * value3 + value14) * Name12) + value16;
+                                value12[value23] = value20;
+                                value11[value23] = value21;
+                                if (value19 != 3 && value19 != 5)
+                                {
+                                    value13 += value22;
+                                }
+                            }
+                        }
+
+                        string value24 = Name7();
+                        double value25 = Name14(value11, value3, 0, value14);
+                        double value26 = Name14(value11, value3, 1, value14);
+                        double value27 = Name14(value11, value3, 2, value14);
+                        double value28 = Name14(value11, value3, 3, value14);
+                        double value29 = Name14(value11, value3, 4, value14);
+                        double value30 = Name14(value11, value3, 5, value14);
+                        double value31 = Name14(value12, value3, 0, value14);
+                        double value32 = Name14(value12, value3, 1, value14);
+                        double value33 = Name14(value12, value3, 2, value14);
+                        double value34 = Name14(value12, value3, 3, value14);
+                        double value35 = Name14(value12, value3, 4, value14);
+                        double value36 = Name14(value12, value3, 5, value14);
+
+                        Console.WriteLine(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"…15{value14 + 1}…16{value25:F3}…17{value26:F3}…18{value27:F3}…19{value28:F3}…20{value29:F3}…21{value30:F3}…22"
+                            + $"…23{value25 / value28:F4}…24{value26 / value28:F4}…25{value27 / value28:F4}…26{value29 / value30:F4}…27"
+                            + $"…28{value31:F3}…29{value32:F3}…30{value33:F3}…31{value34:F3}…32{value35:F3}…33{value36:F3}…34"
+                            + $"…35{value15}…36{value24}…37"));
+                    }
+
+                    Console.WriteLine();
+                    Console.WriteLine("…38");
+                    for (int value37 = 0; value37 < Name11.Length; value37++)
+                    {
+                        double[] value38 = new double[Name12];
+                        for (int value39 = 0; value39 < Name12; value39++)
+                        {
+                            double[] value40 = new double[value3];
+                            for (int value41 = 0; value41 < value3; value41++)
+                            {
+                                value40[value41] = value11[((value37 * value3 + value41) * Name12) + value39];
+                            }
+
+                            value38[value39] = Name15(value40);
+                        }
+
+                        double value42 = value38.Average();
+                        double value43 = value38.Min();
+                        double value44 = value38.Max();
+                        string value46 = string.Join("…39", value38.Select(static value45 => value45.ToString("…40", CultureInfo.InvariantCulture)));
+                        Console.WriteLine(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"…41{Name11[value37],-16}…42{value42:F3}…43{value43:F3}…44{value44:F3}…45{value44 - value43:F3}…46{value46}…47"));
+                    }
+
+                    Console.WriteLine();
+                    Console.WriteLine("…48");
+                    bool value47 = Name16(value11, value3, "…49");
+                    Console.WriteLine();
+                    Console.WriteLine("…50");
+                    bool value48 = Name16(value12, value3, "…51");
+
+                    Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"…52{value13}"));
+                    Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"…53{DateTimeOffset.UtcNow:O}…54{value47}…55{value48}"));
+                    return 0;
+                }
+            // END_CITED
+                    private const int Name4 = 64;
+                    private const int Name1 = 2000000;
+                    private const int Name2 = 9;
+                    private const int Name12 = 8;
+                    private static readonly string[] Name11 = default!;
+                        private static bool Name16(double[] value49, int value50, string value51)
+                {
+                    bool value52 = true;
+                    ReadOnlySpan<(int Name18, int Name19)> value53 =
+                    [
+                        (0, 3),
+                        (1, 3),
+                        (2, 3),
+                        (4, 5)
+                    ];
+                    foreach ((int value54, int value55) in value53)
+                    {
+                        double[] value56 = new double[value50];
+                        double[] value57 = new double[value50];
+                        double[] value58 = new double[value50];
+                        double[] value59 = new double[value50];
+                        for (int value60 = 0; value60 < value50; value60++)
+                        {
+                            value56[value60] = Name14(value49, value50, value54, value60);
+                            value57[value60] = Name14(value49, value50, value55, value60);
+                            value58[value60] = value57[value60] - value56[value60];
+                            value59[value60] = value56[value60] / value57[value60];
+                        }
+
+                        double value61 = Name20(value56);
+                        double value62 = Name20(value58);
+                        double value63 = value56.Max() - value56.Min();
+                        double value64 = Name15(value58);
+                        double value65 = value58.Min();
+                        double value66 = Name15(value59);
+                        bool value67 = value65 > 0;
+                        bool value68 = value64 > 2.0 * Math.Max(value61, value62);
+                        bool value69 = value65 > 2.0 * value63;
+                        if ((value54 == 0 || value54 == 1 || value54 == 2) && (!value67 || !value68))
+                        {
+                            value52 = false;
+                        }
+
+                        Console.WriteLine(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"{value51}…1{Name11[value54],-18}…2{Name11[value55],-16}…3{Name15(value56):F3}…4{value56.Min():F3}…5"
+                            + $"…6{Name15(value57):F3}…7{value66:F4}…8{value64:F3}…9{value65:F3}…10"
+                            + $"…11{value61:F3}…12{value62:F3}…13{value63:F3}…14{value67}…15"
+                            + $"…16{value68}…17{value69}"));
+                    }
+
+                    return value52;
+                }
+                    private static void Name10(Name8<int> value70, int value71, int value10) { }
+                    private static (double Name22, double Name23, long Name24) Name13(int value72, int value73, int value74, Name8<int> value75) { return default!; }
+                    private static double Name14(double[] value76, int value77, int value78, int value79) { return default!; }
+                    private static double Name15(global::System.ReadOnlySpan<double> value80) { return default!; }
+                    private static double Name20(global::System.ReadOnlySpan<double> value81) { return default!; }
+                    private static string Name7() { return default!; }
+                    private static int Name3(int value82, int? value83, int? value84, string? value85) { return default!; }
+                }
+                public static unsafe partial class Name5
+                {
+                    public static bool Name6 { get; }
+                }
+                public unsafe partial class Name8<TParam1> : global::System.IDisposable where TParam1 : unmanaged
+                {
+                    public static Name8<TParam1> Name9 { get; }
+                    public void Dispose() { }
+                }
+            }
+
+            """";
+
+        private const string Source1266 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1266
+            {
+                public enum Name10
+                {
+                    Name11 = 0,
+                    Name12 = 1,
+                    Name13 = 0,
+                    Name14 = 1,
+                }
+                public unsafe partial class Name3<TParam1> : global::System.IDisposable where TParam1 : unmanaged
+                {
+                    public Name3(int value21 = 0, Name10 value22 = (Name10)0) { }
+                    public void Dispose() { }
+                }
+                internal static unsafe partial class Name9
+                {
+            // BEGIN_CITED
+                private static int Name8(int value1, int? value2, int? value3, string? value4)
+                {
+                    Console.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"…1{DateTimeOffset.UtcNow:O}…2{value1}…3{Name1}…4{Environment.ProcessorCount}…5{Name2()}…6"));
+
+                    int[] value5 = [16, 64, 1024, 16384];
+                    int[] value6 = [1, 2, 4];
+                    bool[] value7 = [false, true];
+
+                    using Name3<int> value8 = new();
+
+                    
+                    Name4(value8, value9: 128, value10: 1);
+                    Thread.Sleep(150);   // <- MUST-FIRE here
+                    Name4(value8, value9: 128, value10: 14);
+                    Thread.Sleep(250);
+                    Name4(value8, value9: 256, value10: 1);
+                    Thread.Sleep(150);
+                    Name4(value8, value9: 512, value10: 16);
+                    Thread.Sleep(350);
+                    Name4(value8, value9: 4_000, value10: 1);
+
+                    int value11 = 0;
+                    int value12 = 0;
+                    int value13 = 0;
+
+                    foreach (bool value14 in value7)
+                    {
+                        string value15 = value14 ? "…7" : "…8";
+                        if (value4 is not null && !string.Equals(value4, value15, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        foreach (int value16 in value6)
+                        {
+                            if (value2 is not null && value2.Value != value16)
+                            {
+                                continue;
+                            }
+
+                            using Name5? value17 = value16 > 1 ? new Name5(value16) : null;
+                            foreach (int value18 in value5)
+                            {
+                                if (value3 is not null && value3.Value != value18)
+                                {
+                                    continue;
+                                }
+
+                                value11++;
+                                (bool value19, bool value20) = Name6(value18, value14, value16, value1, value8, value17);
+                                if (value19)
+                                {
+                                    value12++;
+                                }
+
+                                if (value20)
+                                {
+                                    value13++;
+                                }
+                            }
+                        }
+                    }
+
+                    Console.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"…9{value12}…10{value11}…11{value13}…12{value11}…13{Name2()}…14{Name7}"));
+                    return value12 == value11 && value13 == value11 ? 0 : 2;
+                }
+            // END_CITED
+                    private const int Name1 = 8;
+                    private static string Name2() { return default!; }
+                    private static long Name7;
+                    private static void Name4(Name3<int> value23, int value9, int value10) { }
+                    private static (bool Name15, bool Name16) Name6(int value24, bool value25, int value26, int value27, Name3<int> value28, Name9.Name5? value29) { return default!; }
+                    private unsafe partial class Name5 : global::System.IDisposable
+                    {
+                        internal Name5(int value30) { }
+                        public void Dispose() { }
+                    }
+                }
+            }
+
+            """";
+
+        private const string Source1267 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1267
+            {
+                public enum Name10
+                {
+                    Name11 = 0,
+                    Name12 = 1,
+                    Name13 = 0,
+                    Name14 = 1,
+                }
+                public unsafe partial class Name3<TParam1> : global::System.IDisposable where TParam1 : unmanaged
+                {
+                    public Name3(int value21 = 0, Name10 value22 = (Name10)0) { }
+                    public void Dispose() { }
+                }
+                internal static unsafe partial class Name9
+                {
+            // BEGIN_CITED
+                private static int Name8(int value1, int? value2, int? value3, string? value4)
+                {
+                    Console.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"…1{DateTimeOffset.UtcNow:O}…2{value1}…3{Name1}…4{Environment.ProcessorCount}…5{Name2()}…6"));
+
+                    int[] value5 = [16, 64, 1024, 16384];
+                    int[] value6 = [1, 2, 4];
+                    bool[] value7 = [false, true];
+
+                    using Name3<int> value8 = new();
+
+                    
+                    Name4(value8, value9: 128, value10: 1);
+                    Thread.Sleep(150);
+                    Name4(value8, value9: 128, value10: 14);
+                    Thread.Sleep(250);   // <- MUST-FIRE here
+                    Name4(value8, value9: 256, value10: 1);
+                    Thread.Sleep(150);
+                    Name4(value8, value9: 512, value10: 16);
+                    Thread.Sleep(350);
+                    Name4(value8, value9: 4_000, value10: 1);
+
+                    int value11 = 0;
+                    int value12 = 0;
+                    int value13 = 0;
+
+                    foreach (bool value14 in value7)
+                    {
+                        string value15 = value14 ? "…7" : "…8";
+                        if (value4 is not null && !string.Equals(value4, value15, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        foreach (int value16 in value6)
+                        {
+                            if (value2 is not null && value2.Value != value16)
+                            {
+                                continue;
+                            }
+
+                            using Name5? value17 = value16 > 1 ? new Name5(value16) : null;
+                            foreach (int value18 in value5)
+                            {
+                                if (value3 is not null && value3.Value != value18)
+                                {
+                                    continue;
+                                }
+
+                                value11++;
+                                (bool value19, bool value20) = Name6(value18, value14, value16, value1, value8, value17);
+                                if (value19)
+                                {
+                                    value12++;
+                                }
+
+                                if (value20)
+                                {
+                                    value13++;
+                                }
+                            }
+                        }
+                    }
+
+                    Console.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"…9{value12}…10{value11}…11{value13}…12{value11}…13{Name2()}…14{Name7}"));
+                    return value12 == value11 && value13 == value11 ? 0 : 2;
+                }
+            // END_CITED
+                    private const int Name1 = 8;
+                    private static string Name2() { return default!; }
+                    private static long Name7;
+                    private static void Name4(Name3<int> value23, int value9, int value10) { }
+                    private static (bool Name15, bool Name16) Name6(int value24, bool value25, int value26, int value27, Name3<int> value28, Name9.Name5? value29) { return default!; }
+                    private unsafe partial class Name5 : global::System.IDisposable
+                    {
+                        internal Name5(int value30) { }
+                        public void Dispose() { }
+                    }
+                }
+            }
+
+            """";
+
+        private const string Source1268 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1268
+            {
+                public enum Name10
+                {
+                    Name11 = 0,
+                    Name12 = 1,
+                    Name13 = 0,
+                    Name14 = 1,
+                }
+                public unsafe partial class Name3<TParam1> : global::System.IDisposable where TParam1 : unmanaged
+                {
+                    public Name3(int value21 = 0, Name10 value22 = (Name10)0) { }
+                    public void Dispose() { }
+                }
+                internal static unsafe partial class Name9
+                {
+            // BEGIN_CITED
+                private static int Name8(int value1, int? value2, int? value3, string? value4)
+                {
+                    Console.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"…1{DateTimeOffset.UtcNow:O}…2{value1}…3{Name1}…4{Environment.ProcessorCount}…5{Name2()}…6"));
+
+                    int[] value5 = [16, 64, 1024, 16384];
+                    int[] value6 = [1, 2, 4];
+                    bool[] value7 = [false, true];
+
+                    using Name3<int> value8 = new();
+
+                    
+                    Name4(value8, value9: 128, value10: 1);
+                    Thread.Sleep(150);
+                    Name4(value8, value9: 128, value10: 14);
+                    Thread.Sleep(250);
+                    Name4(value8, value9: 256, value10: 1);
+                    Thread.Sleep(150);   // <- MUST-FIRE here
+                    Name4(value8, value9: 512, value10: 16);
+                    Thread.Sleep(350);
+                    Name4(value8, value9: 4_000, value10: 1);
+
+                    int value11 = 0;
+                    int value12 = 0;
+                    int value13 = 0;
+
+                    foreach (bool value14 in value7)
+                    {
+                        string value15 = value14 ? "…7" : "…8";
+                        if (value4 is not null && !string.Equals(value4, value15, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        foreach (int value16 in value6)
+                        {
+                            if (value2 is not null && value2.Value != value16)
+                            {
+                                continue;
+                            }
+
+                            using Name5? value17 = value16 > 1 ? new Name5(value16) : null;
+                            foreach (int value18 in value5)
+                            {
+                                if (value3 is not null && value3.Value != value18)
+                                {
+                                    continue;
+                                }
+
+                                value11++;
+                                (bool value19, bool value20) = Name6(value18, value14, value16, value1, value8, value17);
+                                if (value19)
+                                {
+                                    value12++;
+                                }
+
+                                if (value20)
+                                {
+                                    value13++;
+                                }
+                            }
+                        }
+                    }
+
+                    Console.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"…9{value12}…10{value11}…11{value13}…12{value11}…13{Name2()}…14{Name7}"));
+                    return value12 == value11 && value13 == value11 ? 0 : 2;
+                }
+            // END_CITED
+                    private const int Name1 = 8;
+                    private static string Name2() { return default!; }
+                    private static long Name7;
+                    private static void Name4(Name3<int> value23, int value9, int value10) { }
+                    private static (bool Name15, bool Name16) Name6(int value24, bool value25, int value26, int value27, Name3<int> value28, Name9.Name5? value29) { return default!; }
+                    private unsafe partial class Name5 : global::System.IDisposable
+                    {
+                        internal Name5(int value30) { }
+                        public void Dispose() { }
+                    }
+                }
+            }
+
+            """";
+
+        private const string Source1269 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1269
+            {
+                public enum Name10
+                {
+                    Name11 = 0,
+                    Name12 = 1,
+                    Name13 = 0,
+                    Name14 = 1,
+                }
+                public unsafe partial class Name3<TParam1> : global::System.IDisposable where TParam1 : unmanaged
+                {
+                    public Name3(int value21 = 0, Name10 value22 = (Name10)0) { }
+                    public void Dispose() { }
+                }
+                internal static unsafe partial class Name9
+                {
+            // BEGIN_CITED
+                private static int Name8(int value1, int? value2, int? value3, string? value4)
+                {
+                    Console.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"…1{DateTimeOffset.UtcNow:O}…2{value1}…3{Name1}…4{Environment.ProcessorCount}…5{Name2()}…6"));
+
+                    int[] value5 = [16, 64, 1024, 16384];
+                    int[] value6 = [1, 2, 4];
+                    bool[] value7 = [false, true];
+
+                    using Name3<int> value8 = new();
+
+                    
+                    Name4(value8, value9: 128, value10: 1);
+                    Thread.Sleep(150);
+                    Name4(value8, value9: 128, value10: 14);
+                    Thread.Sleep(250);
+                    Name4(value8, value9: 256, value10: 1);
+                    Thread.Sleep(150);
+                    Name4(value8, value9: 512, value10: 16);
+                    Thread.Sleep(350);   // <- MUST-FIRE here
+                    Name4(value8, value9: 4_000, value10: 1);
+
+                    int value11 = 0;
+                    int value12 = 0;
+                    int value13 = 0;
+
+                    foreach (bool value14 in value7)
+                    {
+                        string value15 = value14 ? "…7" : "…8";
+                        if (value4 is not null && !string.Equals(value4, value15, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        foreach (int value16 in value6)
+                        {
+                            if (value2 is not null && value2.Value != value16)
+                            {
+                                continue;
+                            }
+
+                            using Name5? value17 = value16 > 1 ? new Name5(value16) : null;
+                            foreach (int value18 in value5)
+                            {
+                                if (value3 is not null && value3.Value != value18)
+                                {
+                                    continue;
+                                }
+
+                                value11++;
+                                (bool value19, bool value20) = Name6(value18, value14, value16, value1, value8, value17);
+                                if (value19)
+                                {
+                                    value12++;
+                                }
+
+                                if (value20)
+                                {
+                                    value13++;
+                                }
+                            }
+                        }
+                    }
+
+                    Console.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"…9{value12}…10{value11}…11{value13}…12{value11}…13{Name2()}…14{Name7}"));
+                    return value12 == value11 && value13 == value11 ? 0 : 2;
+                }
+            // END_CITED
+                    private const int Name1 = 8;
+                    private static string Name2() { return default!; }
+                    private static long Name7;
+                    private static void Name4(Name3<int> value23, int value9, int value10) { }
+                    private static (bool Name15, bool Name16) Name6(int value24, bool value25, int value26, int value27, Name3<int> value28, Name9.Name5? value29) { return default!; }
+                    private unsafe partial class Name5 : global::System.IDisposable
+                    {
+                        internal Name5(int value30) { }
+                        public void Dispose() { }
+                    }
+                }
+            }
+
+            """";
+
+        private const string Source1270 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            using Microsoft.CodeAnalysis;
+            using Microsoft.CodeAnalysis.CSharp;
+            using Microsoft.CodeAnalysis.CSharp.Syntax;
+            using Microsoft.CodeAnalysis.Diagnostics;
+            using Microsoft.CodeAnalysis.FlowAnalysis;
+            using Microsoft.CodeAnalysis.Operations;
+            using Microsoft.CodeAnalysis.Text;
+            namespace CanonicalCase_1270
+            {
+                internal static unsafe partial class Name2
+                {
+            // BEGIN_CITED
+                private static IEnumerable<MetadataReference> Name1()
+                {
+                    string value1 = AppContext.GetData("…1") as string   // <- MUST-NOT-FIRE here
+                        ?? throw new InvalidOperationException("…2");
+                    return value1.Split(Path.PathSeparator).Select(value2 => MetadataReference.CreateFromFile(value2));
+                }
+            // END_CITED
+                }
+            }
+
+            """";
+
+        private const string Source1271 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            using Microsoft.CodeAnalysis;
+            using Microsoft.CodeAnalysis.CSharp;
+            using Microsoft.CodeAnalysis.CSharp.Syntax;
+            using Microsoft.CodeAnalysis.Diagnostics;
+            using Microsoft.CodeAnalysis.FlowAnalysis;
+            using Microsoft.CodeAnalysis.Operations;
+            using Microsoft.CodeAnalysis.Text;
+            namespace CanonicalCase_1271
+            {
+                internal unsafe readonly partial record struct Name10
+                {
+                    public long Name12 { get; init; }
+                    public long Name22 { get; init; }
+                    internal long Name21 { get; }
+                }
+                internal static unsafe partial class Name30
+                {
+            // BEGIN_CITED
+                private static Name1 Name29(string value1)
+                {
+                    Action<Name2> value2 = value1 switch
+                    {
+                        "…1" => Name3,
+                        "…2" => Name4,
+                        "…3" => Name5,
+                        "…4" => Name6,
+                        "…5" => Name7,
+                        _ => throw new ArgumentOutOfRangeException(nameof(value1), value1, "…6")
+                    };
+
+                    Name8.Name9();
+                    GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+                    long value3 = Process.GetCurrentProcess().WorkingSet64;
+                    Name10 value4 = Name8.Name11();
+                    Name2 value5 = new(value3, value4.Name12);
+                    if (string.Equals(value1, "…7", StringComparison.Ordinal))
+                    {
+                        Name13(value5);
+                    }
+
+                    long value6 = GC.GetTotalAllocatedBytes(precise: true);
+                    int value7 = GC.CollectionCount(0);
+                    int value8 = GC.CollectionCount(1);
+                    int value9 = GC.CollectionCount(2);
+                    long value10 = Name14();
+                    Name10 value11 = Name8.Name11();
+
+                    Stopwatch value12 = Stopwatch.StartNew();
+                    value2(value5);
+                    value12.Stop();
+
+                    GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+                    long value13 = GC.GetTotalAllocatedBytes(precise: true) - value6;
+                    Name10 value14 = Name8.Name11();
+                    long value15 = Name14();
+                    return new Name1(
+                        value1,
+                        value12.Elapsed.TotalMilliseconds,
+                        Name15 * Name16 / Math.Max(value12.Elapsed.TotalSeconds, double.Epsilon),   // <- MUST-NOT-FIRE here
+                        value13,
+                        GC.CollectionCount(0) - value7,
+                        GC.CollectionCount(1) - value8,
+                        GC.CollectionCount(2) - value9,
+                        value10,
+                        value15,
+                        value15 - value10,
+                        value11.Name12,
+                        Math.Max(value14.Name12, value5.Name17),
+                        value5.Name18,
+                        value5.Name19,
+                        value5.Name20,
+                        value14.Name21,
+                        value14.Name22,
+                        value14.Name12,
+                        value5.Name23,
+                        value5.Name24,
+                        value5.Name25,
+                        value5.Name26,
+                        value5.Name27,
+                        value5.Name28);
+                }
+            // END_CITED
+                    private const int Name15 = 500;
+                    private const int Name16 = 3;
+                    private static void Name3(Name30.Name2 value16) { }
+                    private static void Name4(Name30.Name2 value17) { }
+                    private static void Name5(Name30.Name2 value18) { }
+                    private static void Name6(Name30.Name2 value19) { }
+                    private static void Name7(Name30.Name2 value20) { }
+                    private static void Name13(Name30.Name2 value21) { }
+                    private static long Name14() { return default!; }
+                    private unsafe partial record Name1
+                    {
+                        public Name1(string value22, double value23, double value24, long value25, int value26, int value27, int value28, long value29, long value30, long value31, long value32, long value33, long value34, long value35, long value36, long value37, long value38, long value39, double value40, double value41, double value42, double value43, double value44, long value45) { }
+                    }
+                    private unsafe partial class Name2
+                    {
+                        internal Name2(long value46, long value47) { }
+                        internal long Name17 { get; set; }
+                        internal long Name18 { get; set; }
+                        internal long Name19 { get; set; }
+                        internal long Name20 { get; set; }
+                        internal long Name28 { get; set; }
+                        internal double Name23 { get; }
+                        internal double Name24 { get; }
+                        internal double Name25 { get; }
+                        internal double Name26 { get; }
+                        internal double Name27 { get; }
+                    }
+                }
+                internal static unsafe partial class Name8
+                {
+                    internal static void Name9() { }
+                    internal static Name10 Name11() { return default!; }
+                }
+            }
+
+            """";
+
+        private const string Source1272 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1272
+            {
+                internal static unsafe partial class Name21
+                {
+            // BEGIN_CITED
+                private static void Name7(string? value1)
+                {
+                    if (value1 is not null && !string.Equals(value1, "…1", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return;
+                    }
+
+                    for (int value2 = 0; value2 < 2; value2++)
+                    {
+                        for (int value3 = 0; value3 < 4; value3++)
+                        {
+                            for (int value4 = 0; value4 < 64; value4++)
+                            {
+                                bool value5 = (value4 & 1) != 0;
+                                _ = Name1("…2", Name2.Name3, value3, 64, value5, 256, 1);
+                                _ = Name1("…3", Name2.Name4, value3, 64, value5, 256, 1);
+                                _ = Name1("…4", Name2.Name5, value3, 64, value5, 256, 1);
+                                _ = Name1("…5", Name2.Name3, value3, 65536, value5, 16, 1);
+                                _ = Name1("…6", Name2.Name4, value3, 65536, value5, 16, 1);
+                                _ = Name1("…7", Name2.Name3, value3, 64, value5, 256, 2);
+                                _ = Name1("…8", Name2.Name4, value3, 64, value5, 256, 2);
+                                _ = Name1("…9", Name2.Name5, value3, 64, value5, 256, 2);
+                            }
+                        }
+
+                        Thread.Sleep(50);   // <- MUST-FIRE here
+                    }
+
+                    Name6();
+                }
+            // END_CITED
+                    private static long Name17;
+                    private static int Name10;
+                    private static void Name6() { }
+                        private static long Name1(string value6, Name2 value7, int value8, int value9, bool value10, int value11, int value12)
+                {
+                    if (!string.Equals(value6, "…1", StringComparison.Ordinal))
+                    {
+                        throw new ArgumentException(value6, nameof(value6));
+                    }
+
+                    int value13 = value8 switch
+                    {
+                        0 => Name8.Name9(Name10),
+                        1 => Name11.Name12(Name10),
+                        2 => Name13.Name14(Name10),
+                        _ => Name15.Name16(Name10),
+                    };
+                    Interlocked.Add(ref Name17, value13);
+
+                    if (value12 == 1)
+                    {
+                        Name18(value7, value8, value9, value10, value11);
+                    }
+                    else
+                    {
+                        Name19(value12).Name20(value7, value8, value9, value10, value11);
+                    }
+
+                    return (long)value11 * value12;
+                }
+                    private static void Name18(Name21.Name2 value14, int value15, int value16, bool value17, int value18) { }
+                    private static Name21.Name22 Name19(int value19) { return default!; }
+                    private unsafe readonly partial struct Name11
+                    {
+                        public static int Name12(int value20) { return default!; }
+                    }
+                    private unsafe readonly partial struct Name13
+                    {
+                        public static int Name14(int value21) { return default!; }
+                    }
+                    private unsafe readonly partial struct Name15
+                    {
+                        public static int Name16(int value22) { return default!; }
+                    }
+                    private enum Name2
+                    {
+                        Name3 = 0,
+                        Name4 = 1,
+                        Name5 = 2,
+                    }
+                    private unsafe partial class Name22 : global::System.IDisposable
+                    {
+                        public void Name20(Name21.Name2 value23, int value24, int value25, bool value26, int value27) { }
+                        public void Dispose() { }
+                    }
+                    private unsafe readonly partial struct Name8
+                    {
+                        public static int Name9(int value28) { return default!; }
+                    }
+                }
+            }
+
+            """";
+
+        [Fact(DisplayName = "CC-1240")]
+        public Task CC1240Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1240",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1240);
+
+        [Fact(DisplayName = "CC-1241")]
+        public Task CC1241Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1241",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitNamedConstantMessage,
+                Source1241);
+
+        [Fact(DisplayName = "CC-1242")]
+        public Task CC1242Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1242",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source1242);
+
+        [Fact(DisplayName = "CC-1243")]
+        public Task CC1243Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1243",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source1243);
+
+        [Fact(DisplayName = "CC-1244")]
+        public Task CC1244Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1244",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source1244);
+
+        [Fact(DisplayName = "CC-1245")]
+        public Task CC1245Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1245",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source1245);
+
+        [Fact(DisplayName = "CC-1246")]
+        public Task CC1246Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1246",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source1246);
+
+        [Fact(DisplayName = "CC-1247")]
+        public Task CC1247Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1247",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightUntypedReadError,
+                Source1247,
+                roslynReferences: true);
+
+        [Fact(DisplayName = "CC-1248")]
+        public Task CC1248Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1248",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightUntypedReadError,
+                Source1248,
+                roslynReferences: true);
+
+        [Fact(DisplayName = "CC-1249")]
+        public Task CC1249Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1249",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1249,
+                roslynReferences: true);
+
+        [Fact(DisplayName = "CC-1250")]
+        public Task CC1250Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1250",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1250,
+                roslynReferences: true);
+
+        [Fact(DisplayName = "CC-1251")]
+        public Task CC1251Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1251",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1251,
+                roslynReferences: true);
+
+        [Fact(DisplayName = "CC-1252")]
+        public Task CC1252Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1252",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1252,
+                roslynReferences: true);
+
+        [Fact(DisplayName = "CC-1253")]
+        public Task CC1253Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1253",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1253,
+                roslynReferences: true);
+
+        [Fact(DisplayName = "CC-1254")]
+        public Task CC1254Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1254",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1254,
+                roslynReferences: true);
+
+        [Fact(DisplayName = "CC-1255")]
+        public Task CC1255Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1255",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1255,
+                roslynReferences: true);
+
+        [Fact(DisplayName = "CC-1256")]
+        public Task CC1256Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1256",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1256);
+
+        [Fact(DisplayName = "CC-1257")]
+        public Task CC1257Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1257",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1257);
+
+        [Fact(DisplayName = "CC-1258")]
+        public Task CC1258Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1258",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1258);
+
+        [Fact(DisplayName = "CC-1259")]
+        public Task CC1259Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1259",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1259);
+
+        [Fact(DisplayName = "CC-1260")]
+        public Task CC1260Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1260",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source1260);
+
+        [Fact(DisplayName = "CC-1261")]
+        public Task CC1261Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1261",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitNamedConstantMessage,
+                Source1261);
+
+        [Fact(DisplayName = "CC-1262")]
+        public Task CC1262Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1262",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1262);
+
+        [Fact(DisplayName = "CC-1263")]
+        public Task CC1263Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1263",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1263);
+
+        [Fact(DisplayName = "CC-1264")]
+        public Task CC1264Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1264",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1264);
+
+        [Fact(DisplayName = "CC-1265")]
+        public Task CC1265Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1265",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1265);
+
+        [Fact(DisplayName = "CC-1266")]
+        public Task CC1266Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1266",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1266);
+
+        [Fact(DisplayName = "CC-1267")]
+        public Task CC1267Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1267",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1267);
+
+        [Fact(DisplayName = "CC-1268")]
+        public Task CC1268Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1268",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1268);
+
+        [Fact(DisplayName = "CC-1269")]
+        public Task CC1269Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1269",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1269);
+
+        [Fact(DisplayName = "CC-1270")]
+        public Task CC1270Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1270",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass4,
+                Source1270,
+                roslynReferences: true);
+
+        [Fact(DisplayName = "CC-1271")]
+        public Task CC1271Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1271",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source1271,
+                roslynReferences: true);
+
+        [Fact(DisplayName = "CC-1272")]
+        public Task CC1272Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1272",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1272);
+    }
+}
