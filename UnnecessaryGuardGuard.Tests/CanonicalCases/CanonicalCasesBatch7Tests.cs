@@ -1385,6 +1385,407 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        private const string Source0343 =
+            """"
+            using System;
+            namespace CanonicalCase_0343
+            {
+                internal abstract class Name3 { }
+                internal sealed class Name5<T> { public static Name5<T> Name6(int a, int b) => new(); }
+                internal interface Name9 { }
+                internal interface Name10 { }
+                internal struct Name18 { }
+                internal struct Name19 { }
+                internal sealed class Name21 { }
+                internal struct Name22<T> { }
+                internal struct Name23 { }
+                internal struct Name24 { }
+
+                internal static class Outer
+                {
+                    private static int Name7(int x) => x;
+            // BEGIN_CITED
+                private sealed class Name1<Name2> : Name3
+                {
+                    private const int Name4 = 16;
+                    private readonly Name5<Name2> value1;
+                    private Name2[]? value2;
+                    private bool value3;
+                    internal Name1(
+                        int value4,
+                        int value5)
+                    {
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(   // <- MUST-FIRE here
+                            value4);
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
+                            value5);
+                        value1 = Name5<Name2>.Name6(
+                            Name7(value4),
+                            value5);
+                    }
+            // END_CITED
+                    }
+            // BEGIN_CITED
+
+            internal sealed class Name8 :
+                Name9,
+                Name10
+            {
+                private const int Name11 =
+                    Name12.Name13;
+                private const int Name14 =
+                    Name12.Name15;
+                private const int Name16 =
+                    Name12.Name17;
+                private readonly Name1<Name18> value6 = new(
+                    Name14,
+                    value5: Name11);
+                private readonly Name1<Name19> value7 = new(
+                    checked(
+                        Name12.Name20),
+                    value5: Name11);
+                private readonly Name1<ulong> value8 = new(
+                    Name16,
+                    value5: Name11);
+                private readonly Name21 value9 = new();
+                private readonly Name22<Name23> value10;
+                private readonly Name22<int> value11;
+                private readonly Name1<Name24>
+                    value12 = new(
+                        Name12.Name25,
+                        value5: Name11);
+                private readonly Name22<ushort> value13;
+            // END_CITED
+                    }
+                    internal static class Name12
+                    {
+            // BEGIN_CITED
+
+                public const int Name15 = 655_360;
+                public const int Name20 = 268_532;
+                public const int Name17 = 18_496;
+                public const int Name26 = 481_532;
+                public const int Name27 = 86_915_248;
+                public const int Name25 = 160;
+                public const int Name28 = 110_980;
+                public const int Name29 = 38_674;
+                public const int Name30 = 30_160;
+                public const int Name31 = 140_344;
+                public const int Name32 = 210_516;
+                public const int Name33 = 15;
+                public const int Name13 = 1;
+                public const long Name34 = 37_157_808;
+            // END_CITED
+                    }
+                }
+            }
+            """";
+
+        private const string Source0344 =
+            """"
+            using System;
+            namespace CanonicalCase_0344
+            {
+                public struct Name2 { }
+                internal ref struct Name4
+                {
+                    public Name4(Span<Name2> s) { }
+                }
+                internal static class Name8
+                {
+                    public const int Name3 = 32768;
+                    private const int Name6 = 1;
+                    private static void Name5(int a, int b, int c, int d, ref Name4 e) { }
+            // BEGIN_CITED
+            internal static void Name1(
+                int value1,
+                int value2,
+                Span<Name2> value3)
+            {
+                if (value3.Length != Name3)   // <- MUST-FIRE here
+                {
+                    throw new ArgumentException(
+                        "…1",
+                        nameof(value3));
+                }
+                Name4 value4 = new(value3);
+                Name5(value1, value2, 0, Name6, ref value4);
+            }
+            // END_CITED
+                }
+                public static class Caller
+                {
+                    private static int Name9(int x) => x;
+            // BEGIN_CITED
+
+            public static void Name7(int value1, int value5, Span<Name2> value3)
+            {
+                if (value3.Length != Name8.Name3)
+                {
+                    throw new ArgumentException("…1", nameof(value3));
+                }
+                Name8.Name1(
+                    value1,
+                    Name9(value5),
+                    value3);
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0345 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            namespace CanonicalCase_0345
+            {
+                internal static class Ext
+                {
+                    public static double Name1(this double[] a) => a[0];
+                }
+                internal static class Holder
+                {
+                    private static double Name2(double[] a) => 1.0;
+                    private static double Name3(int n) => 1.0;
+                    internal static (double?, double?) Run(IEnumerable<double> items)
+                    {
+                        double[] value2 = items
+            // BEGIN_CITED
+                .ToArray();
+            int value1 = value2.Length;
+            double? value3 = value1 == 0 ? null : value2.Name1();
+            double? value4 = null;
+            double? value5 = null;
+            if (value1 >= 2 && value3.HasValue)   // <- MUST-FIRE here
+            {
+                double value6 = Name2(value2);
+                double value7 = Name3(value1 - 1)
+                    * value6
+                    / Math.Sqrt(value1);
+                value4 = value3.Value - value7;
+                value5 = value3.Value + value7;
+            }
+            // END_CITED
+                        return (value4, value5);
+                    }
+                }
+            }
+            """";
+
+        private const string Source0346 =
+            """"
+            using System;
+            namespace CanonicalCase_0346
+            {
+                internal sealed class Name2
+                {
+                    public Name2(int capacity) { }
+                    public void Name3(char c) { }
+                }
+                internal static class Holder
+                {
+            // BEGIN_CITED
+            private static string? Name1(string value)
+            {
+                if (!value.Contains('\\', StringComparison.Ordinal)) return value;
+                Name2 value1 = new(value.Length);
+                for (int value2 = 0; value2 < value.Length; value2++)
+                {
+                    if (value[value2] != '\\') value1.Name3(value[value2]);
+                    else
+                    {
+                        if (value2 + 3 >= value.Length) return null;
+                        char? value3 = value.AsSpan(value2 + 1, 3) switch
+                        {
+                            "…1" => ' ',
+                            "…2" => '\value4',
+                            "…3" => '\value5',
+                            "…4" => '\\',
+                            value6 => null
+                        };
+                        if (value3 is null) return null;   // <- MUST-FIRE here
+                        value1.Name3(value3.Value);
+                        value2 += 3;
+                    }
+                }
+                return value1.ToString();
+            }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source0347 =
+            """"
+            using System;
+            using System.Runtime.CompilerServices;
+            namespace CanonicalCase_0347
+            {
+                public struct Name1<T> { }
+                internal struct Name3<T>
+                {
+                    public byte Name4;
+                    public T Value;
+                }
+                public sealed class Holder
+                {
+                    private object? value5;
+                    private int value6;
+                    private readonly int[] value7 = new int[4];
+                    private int value13;
+                    private int value16;
+            // BEGIN_CITED
+            public Name1<Name2> Add<Name2>(int value1, int value2 = 0) value3 Name2 : value4
+            {
+                ArgumentOutOfRangeException.ThrowIfNegative(value1);
+                if (value5 is not null) throw new InvalidOperationException("…1");
+                if (value6 == value7.Length) throw new InvalidOperationException("…2");
+                Name3<Name2> value8 = new() { Name4 = 0, Value = default };
+                int value9 = checked((int)Unsafe.ByteOffset(ref value8.Name4, ref Unsafe.As<Name2, byte>(ref value8.Value)));
+                int value10 = value2 == 0 ? value9 : value2;
+                if (value10 < value9 || value10 > 64 || (value10 & (value10 - 1)) != 0)   // <- MUST-FIRE here
+                    throw new ArgumentOutOfRangeException(nameof(value2), "…3");
+                int value11 = checked(value1 * Unsafe.SizeOf<Name2>());
+                int value12 = checked(value13 + value10 - 1) & ~(value10 - 1);
+                int value14 = checked(value12 + value11);
+                int value15 = Math.Max(value16, value10);
+            // END_CITED
+                        _ = value14 + value15;
+                        return default;
+                    }
+                }
+            }
+            """";
+
+        private const string Source0348 =
+            """"
+            using System;
+            namespace CanonicalCase_0348
+            {
+                internal enum Name2 { Name3 }
+                [AttributeUsage(AttributeTargets.Method)]
+                internal sealed class Name1Attribute : Attribute
+                {
+                    public Name1Attribute(Name2 x) { }
+                }
+                internal struct Name5 { }
+                internal struct Name6 { }
+                internal sealed class Holder
+                {
+                    private const int Name7 = 4;
+                    private const int Name8 = 1024;
+                    private int value5;
+                    private static void Name9(int a, string b) { }
+            // BEGIN_CITED
+            [Name1(Name2.Name3)]
+            private void Name4(Name5 value1, Name6 value, uint value2, string value3)
+            {
+                int value4 = value5 == 0 ? Name7 : checked(value5 * 2);
+                if (value4 > Name8)   // <- MUST-FIRE here
+                {
+                    throw new InvalidOperationException("…1");
+                }
+                Name9(value4, value3);
+                uint value6 = (uint)value5 - 1;
+                uint value7 = value2 & value6;
+            // END_CITED
+                        _ = value7;
+                    }
+                }
+            }
+            """";
+
+        private const string Source0349 =
+            """"
+            using System;
+            namespace CanonicalCase_0349
+            {
+                internal enum Name2 { Name3 }
+                [AttributeUsage(AttributeTargets.Method)]
+                internal sealed class Name1Attribute : Attribute
+                {
+                    public Name1Attribute(Name2 x) { }
+                }
+                internal struct Name4 { }
+                internal struct Name6 { }
+                internal sealed class Holder
+                {
+                    private const int Name7 = 4;
+                    private const int Name8 = 1024;
+                    private const int Name10 = 0;
+                    private int value5;
+                    private Name4 _slot;
+                    private static void Name9(int a, string b) { }
+            // BEGIN_CITED
+            [Name1(Name2.Name3)]
+            private ref Name4 Name5(Name6 value1, uint value2, out bool value3)
+            {
+                int value4 = value5 == 0 ? Name7 : checked(value5 * 2);
+                if (value4 > Name8)   // <- MUST-FIRE here
+                {
+                    throw new InvalidOperationException("…1");
+                }
+                Name9(value4, nameof(Name10));
+                uint value6 = (uint)value5 - 1;
+                uint value7 = value2 & value6;
+            // END_CITED
+                        _ = value7;
+                        value3 = false;
+                        return ref _slot;
+                    }
+                }
+            }
+            """";
+
+        private const string Source0350 =
+            """"
+            using System.Collections.Generic;
+            using Microsoft.CodeAnalysis;
+            namespace CanonicalCase_0350
+            {
+                internal interface Name4 : IOperation
+                {
+                    IOperation? Name2 { get; }
+                    ISymbol Name6 { get; }
+                }
+                public sealed class Helper1
+                {
+                    public bool Name1(Helper2 x) => true;
+                    public bool Name5(ISymbol s) => true;
+                }
+                public sealed class Helper2
+                {
+                    public IOperation? Name2 { get; set; }
+                }
+                internal sealed record Name7(ISymbol? A, ISymbol? B, bool C, object? D, bool value5);
+                internal static class Holder
+                {
+                    private static IOperation? Name3(IOperation op) => op;
+                    private static ISymbol? Name8(IOperation? op) => null;
+                    private static bool Name9(ISymbol s) => false;
+                    internal static Name7? Run(Helper1 value1, Helper2 value2, Dictionary<ISymbol, (ISymbol? Name10, bool Name11)> value8)
+                    {
+            // BEGIN_CITED
+            if (value1.Name1(value2))
+            {
+                IOperation? value3 = value2.Name2 is null ? null : Name3(value2.Name2);
+                if (value3 is Name4 value4 && value1.Name5(value4.Name6))   // <- MUST-FIRE here
+                {
+                    return new Name7(null, Name8(value4.Name2), Name9(value4.Name6), null, value5: false);
+                }
+                ISymbol? value6 = Name8(value3);
+                (ISymbol? Name10, bool Name11) value7 = value6 is not null && value8.TryGetValue(value6, out var value9) ? value9 : default;
+                return new Name7(value6, value7.Name10, value7.Name11, null, value5: false);
+            }
+            // END_CITED
+                        return null;
+                    }
+                }
+            }
+            """";
+
         [Fact(DisplayName = "CC-0301")]
         public Task CC0301Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -1725,5 +2126,70 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoClass3,
                 Source0342);
+
+        [Fact(DisplayName = "CC-0343")]
+        public Task CC0343Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0343",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1NeverTrue,
+                Source0343);
+
+        [Fact(DisplayName = "CC-0344")]
+        public Task CC0344Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0344",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1NeverTrue,
+                Source0344);
+
+        [Fact(DisplayName = "CC-0345")]
+        public Task CC0345Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0345",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1PartlyRedundant,
+                Source0345);
+
+        [Fact(DisplayName = "CC-0346")]
+        public Task CC0346Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0346",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1PartlyRedundant,
+                Source0346);
+
+        [Fact(DisplayName = "CC-0347")]
+        public Task CC0347Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0347",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1PartlyRedundant,
+                Source0347);
+
+        [Fact(DisplayName = "CC-0348")]
+        public Task CC0348Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0348",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1PartlyRedundant,
+                Source0348);
+
+        [Fact(DisplayName = "CC-0349")]
+        public Task CC0349Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0349",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1PartlyRedundant,
+                Source0349);
+
+        [Fact(DisplayName = "CC-0350")]
+        public Task CC0350Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-0350",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1PartlyRedundant,
+                Source0350,
+                roslynReferences: true);
     }
 }
