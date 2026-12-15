@@ -75,7 +75,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             { "public int M(string s) { try { return int.Parse(s); } catch (FormatException) { return Compute(s); } }", "UGG3103", "traceless:catch-replace" },
             { "public int M(string s) { try { return int.Parse(s); } catch (FormatException) { _logger.LogInformation(\"x\"); return Compute(s); } }", "", "trace:logs" },
             { "public int M(string s) { try { return int.Parse(s); } catch (FormatException) { return 0; } }", "UGG3103", "traceless:catch-replace" },
-            { "public bool M(string s) { try { return int.Parse(s) > 0; } catch (FormatException) { return false; } }", "", "trace:returns-failure" },
+            { "public bool M(string s) { try { return int.Parse(s) > 0; } catch (FormatException) { return false; } }", "UGG3106", "traceless:swallow" },
             // shape 4: a clamp of a value that is not a configuration limit
             { "public int M(int x, int hi) => Math.Clamp(x, 0, hi);", "UGG3104", "traceless:clamp" },
             { "public int M(int x, int hi) { _seen++; return Math.Clamp(x, 0, hi); }", "UGG3104", "traceless:clamp" },

@@ -194,19 +194,20 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             var exactFireLines = mustFireLines.Count > 0 ? mustFireLines : citedLines;
             var forbidLines = mustNotFireLines.Count > 0 ? mustNotFireLines : citedLines;
 
+            bool includeIfBody = verdict == Verdict.MustFire && mustNotFireLines.Count == 0;
             string? primary = expectation switch
             {
                 Expectation.LimitOrChoice => HasLimit(diagnostics, fireRegion) ? null : "Expected Class 7 limit/choice finding (>= Warning) on target lines.",
-                Expectation.LimitOrClamp => (HasLimit(diagnostics, fireRegion) || HasNarrowing(diagnostics, fireRegion)) ? null : "Expected Class 7 or Class 3 finding (>= Warning) on target lines.",
-                Expectation.LimitAndClamp => EvaluatePair(HasLimit(diagnostics, fireRegion), HasId(diagnostics, fireRegion, "UGG3104"), "Class 7 limit", "UGG3104 clamp"),
+                Expectation.LimitOrClamp => (HasLimit(diagnostics, fireRegion) || HasNarrowing(diagnostics, fireRegion, includeIfBody)) ? null : "Expected Class 7 or Class 3 finding (>= Warning) on target lines.",
+                Expectation.LimitAndClamp => EvaluatePair(HasLimit(diagnostics, fireRegion), HasId(diagnostics, fireRegion, "UGG3104", includeIfBody), "Class 7 limit", "UGG3104 clamp"),
                 Expectation.LimitAndNoClass12 => EvaluateLimitNoClass12(diagnostics, fireRegion),
-                Expectation.LimitAndNarrowing => EvaluatePair(HasLimit(diagnostics, fireRegion), HasNarrowing(diagnostics, fireRegion), "Class 7 limit", "Class 3 narrowing"),
-                Expectation.LimitAndSkip => EvaluatePair(HasLimit(diagnostics, fireRegion), HasId(diagnostics, fireRegion, "UGG3105"), "Class 7 limit", "UGG3105 skip"),
-                Expectation.Class3Narrowing => HasNarrowing(diagnostics, exactFireLines) ? null : "Expected Class 3 narrowing finding (>= Warning) on target line.",
-                Expectation.SilentReplace => HasId(diagnostics, exactFireLines, "UGG3103") ? null : "Expected UGG3103 silent replace (>= Warning) on target line.",
-                Expectation.SilentClamp => HasId(diagnostics, exactFireLines, "UGG3104") ? null : "Expected UGG3104 silent clamp (>= Warning) on target line.",
-                Expectation.SilentSkip => HasId(diagnostics, exactFireLines, "UGG3105") ? null : "Expected UGG3105 silent skip (>= Warning) on target line.",
-                Expectation.SilentSwallow => HasId(diagnostics, exactFireLines, "UGG3106") ? null : "Expected UGG3106 silent swallow (>= Warning) on target line.",
+                Expectation.LimitAndNarrowing => EvaluatePair(HasLimit(diagnostics, fireRegion), HasNarrowing(diagnostics, fireRegion, includeIfBody), "Class 7 limit", "Class 3 narrowing"),
+                Expectation.LimitAndSkip => EvaluatePair(HasLimit(diagnostics, fireRegion), HasId(diagnostics, fireRegion, "UGG3105", includeIfBody), "Class 7 limit", "UGG3105 skip"),
+                Expectation.Class3Narrowing => HasNarrowing(diagnostics, exactFireLines, includeIfBody) ? null : "Expected Class 3 narrowing finding (>= Warning) on target line.",
+                Expectation.SilentReplace => HasId(diagnostics, exactFireLines, "UGG3103", includeIfBody) ? null : "Expected UGG3103 silent replace (>= Warning) on target line.",
+                Expectation.SilentClamp => HasId(diagnostics, exactFireLines, "UGG3104", includeIfBody) ? null : "Expected UGG3104 silent clamp (>= Warning) on target line.",
+                Expectation.SilentSkip => HasId(diagnostics, exactFireLines, "UGG3105", includeIfBody) ? null : "Expected UGG3105 silent skip (>= Warning) on target line.",
+                Expectation.SilentSwallow => HasId(diagnostics, exactFireLines, "UGG3106", includeIfBody) ? null : "Expected UGG3106 silent swallow (>= Warning) on target line.",
                 Expectation.Class1Or2ImpliedError => HasOn(diagnostics, exactFireLines, d => IsClass1Or2(d) && d.Severity == DiagnosticSeverity.Error) ? null : "Expected Class 1 or Class 2 Error on target line.",
                 Expectation.Class1NeverTrue => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG1001") && d.Severity == DiagnosticSeverity.Error) ? null : "Expected UGG1001 Error on target line.",
                 Expectation.Class1Redundant => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG1002") && d.Severity == DiagnosticSeverity.Error) ? null : "Expected UGG1002 Error on target line.",
@@ -251,13 +252,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         private static bool HasLimit(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines) =>
             HasOn(diagnostics, lines, d => IsClass(d, "UGG7") && AtLeastWarning(d));
 
-        private static bool HasNarrowing(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines) =>
-            HasOn(diagnostics, lines, d => IsClass(d, "UGG3") && AtLeastWarning(d));
+        private static bool HasNarrowing(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines, bool includeEnclosingIfBody = false) =>
+            HasOn(diagnostics, lines, d => IsClass(d, "UGG3") && AtLeastWarning(d), includeEnclosingIfBody);
 
-        private static bool HasId(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines, string id) =>
-            HasOn(diagnostics, lines, d => IsId(d, id) && AtLeastWarning(d));
+        private static bool HasId(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines, string id, bool includeEnclosingIfBody = false) =>
+            HasOn(diagnostics, lines, d => IsId(d, id) && AtLeastWarning(d), includeEnclosingIfBody);
 
-        private static bool HasOn(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines, Func<Diagnostic, bool> predicate)
+        private static bool HasOn(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines, Func<Diagnostic, bool> predicate, bool includeEnclosingIfBody = false)
         {
             foreach (var diagnostic in diagnostics)
             {
@@ -269,6 +270,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 var span = diagnostic.Location.GetLineSpan();
                 int startLine = span.StartLinePosition.Line + 1;
                 int endLine = span.EndLinePosition.Line + 1;
+                if (includeEnclosingIfBody
+                    && diagnostic.Location.SourceTree?.GetRoot().FindNode(diagnostic.Location.SourceSpan).FirstAncestorOrSelf<Microsoft.CodeAnalysis.CSharp.Syntax.IfStatementSyntax>() is { } ifStmt
+                    && (diagnostic.Location.SourceSpan == Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(ifStmt.IfKeyword.SpanStart, ifStmt.CloseParenToken.Span.End)
+                        || diagnostic.Location.SourceSpan == ifStmt.Condition.Span))
+                {
+                    var ifSpan = ifStmt.GetLocation().GetLineSpan();
+                    endLine = Math.Max(endLine, ifSpan.EndLinePosition.Line + 1);
+                }
+
                 for (int line = startLine; line <= endLine; line++)
                 {
                     if (lines.Contains(line))

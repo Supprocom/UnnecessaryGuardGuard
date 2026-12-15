@@ -141,7 +141,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case IFieldReferenceOperation field:
                     return IsTrackedField(field) ? TrackedValue.ForField(field.Field) : null;
                 case IPropertyReferenceOperation property:
-                    return TryGetBackingKey(property);
+                    return IsSpanIndexer(property) ? TryGetSpanElementKey(property) : TryGetBackingKey(property);
                 case IArrayElementReferenceOperation element:
                     return TryGetElementKey(element);
                 case IFlowCaptureReferenceOperation capture:
@@ -316,6 +316,35 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return TrackedValue.ForElement(array, index, element.Type);
+        }
+
+        internal static bool IsSpanType(ITypeSymbol? type) =>
+            type is INamedTypeSymbol { Arity: 1, Name: "Span" or "ReadOnlySpan" } named
+            && FactTypes.IsInSystemNamespace(named);
+
+        internal static bool IsSpanIndexer(IPropertyReferenceOperation reference) =>
+            reference.Property.IsIndexer
+            && reference.Arguments.Length == 1
+            && reference.Instance is not null
+            && IsSpanType(reference.Property.ContainingType);
+
+        private TrackedValue? TryGetSpanElementKey(IPropertyReferenceOperation indexer)
+        {
+            if (indexer.Instance is not { } instance || indexer.Arguments.Length != 1)
+            {
+                return null;
+            }
+
+            TrackedValue? span = TryGetKey(Unwrap(instance));
+            TrackedValue? index = TryGetKey(Unwrap(indexer.Arguments[0].Value));
+            bool simple = span is { Kind: TrackedKind.Local or TrackedKind.Parameter or TrackedKind.Field }
+                && index is { Kind: TrackedKind.Local or TrackedKind.Parameter };
+            if (!simple || span is null || index is null || FactTypes.FamilyOf(index.Type) != FactFamily.Integer)
+            {
+                return null;
+            }
+
+            return TrackedValue.ForElement(span, index, indexer.Type);
         }
     }
 }

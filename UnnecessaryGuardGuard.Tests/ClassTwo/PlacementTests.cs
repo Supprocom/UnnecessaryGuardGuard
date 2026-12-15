@@ -722,7 +722,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 if (c)
                 {
                     try { if (x < 0) throw new InvalidOperationException(); }
-                    {|UGG3105:catch (InvalidOperationException)|} { return; }
+                    {|UGG3106:catch (InvalidOperationException)|} { return; }
                 }
                 else
                 {

@@ -43,8 +43,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             node switch
             {
                 IInvocationOperation invocation => FactCalls.IsOperationTable(invocation.TargetMethod),
-                IPropertyReferenceOperation property => FactCalls.NameIs(property.Property.Name, "Length")
-                    && (property.Instance?.Type is IArrayTypeSymbol || property.Property.ContainingType.SpecialType == SpecialType.System_String),
+                IPropertyReferenceOperation property => FactContext.IsSpanIndexer(property)
+                    || (FactCalls.NameIs(property.Property.Name, "Length")
+                        && (property.Instance?.Type is IArrayTypeSymbol
+                            || FactContext.IsSpanType(property.Instance?.Type)
+                            || property.Property.ContainingType.SpecialType == SpecialType.System_String)),
                 IObjectCreationOperation or IAwaitOperation or IEventReferenceOperation or IFlowCaptureOperation => false,
                 ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation => false,
                 _ => true,
@@ -262,10 +265,19 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         // A write to an element of a tracked array forgets every element of that array. A write the engine cannot
         // place (the array is not a tracked local or parameter) forgets every element.
-        private static FactState KillElementsOfSameArray(FactState state, TrackedValue key) =>
-            key.Kind == TrackedKind.Element && key.Array is { } array
-                ? state.KillWhere(k => k.Kind == TrackedKind.Element && array.Equals(k.Array))
-                : state;
+        private static FactState KillElementsOfSameArray(FactState state, TrackedValue key)
+        {
+            if (key.Kind != TrackedKind.Element || key.Array is not { } array)
+            {
+                return state;
+            }
+
+            return FactContext.IsSpanType(array.Type)
+                ? state.KillWhere(k => k.Kind == TrackedKind.Element && SymbolEqualityComparer.Default.Equals(k.Type, key.Type))
+                : state.KillWhere(k => k.Kind == TrackedKind.Element
+                    && (array.Equals(k.Array)
+                        || (FactContext.IsSpanType(k.Array?.Type) && SymbolEqualityComparer.Default.Equals(k.Type, key.Type))));
+        }
 
         private static FactState KillUntracked(FactState state, IOperation target)
         {
@@ -273,6 +285,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 case IArrayElementReferenceOperation:
                     return state.KillWhere(static k => k.Kind == TrackedKind.Element);
+                case IPropertyReferenceOperation spanIndexer when FactContext.IsSpanIndexer(spanIndexer):
+                    return state.KillWhere(k => k.Kind == TrackedKind.Element && SymbolEqualityComparer.Default.Equals(k.Type, spanIndexer.Type));
                 case IFieldReferenceOperation field:
                     return state.Kill(TrackedValue.ForField(field.Field));
                 case IPropertyReferenceOperation property when TrackedValue.BackingFieldOf(property.Property) is { } backing:
