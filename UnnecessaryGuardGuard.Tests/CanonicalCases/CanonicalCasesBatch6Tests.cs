@@ -1983,7 +1983,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
                 if (value1.Name1 == Name2.Name3 || !Name4(value1) ||   // <- MUST-FIRE here
             // END_CITED
-                            false) { }
+                            false) { return; } value1.Name8.Clear();
                     }
             // BEGIN_CITED
 

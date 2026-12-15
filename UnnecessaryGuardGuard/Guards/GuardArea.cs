@@ -76,12 +76,16 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
-        // The properties the clamped value reads: the operands of the clamp that are not constants.
+        // The properties the clamped value reads: the first argument of Clamp, or the non-constant operand of a constant Min/Max.
         private static ImmutableArray<IPropertySymbol> ClampedProperties(GuardSite guard)
         {
             var operands = guard.Operation switch
             {
-                IInvocationOperation invocation => invocation.Arguments.Select(argument => argument.Value),
+                IInvocationOperation invocation when string.Equals(invocation.TargetMethod.Name, "Clamp", System.StringComparison.Ordinal) && invocation.Arguments.Length >= 1 =>
+                    new[] { invocation.Arguments[0].Value },
+                IInvocationOperation invocation when invocation.Arguments.Length == 2
+                    && invocation.Arguments[0].Value.ConstantValue.HasValue != invocation.Arguments[1].Value.ConstantValue.HasValue =>
+                    invocation.Arguments.Select(argument => argument.Value).Where(value => !value.ConstantValue.HasValue),
                 IConditionalOperation { Condition: var condition } => condition.DescendantsAndSelf(),
                 _ => Enumerable.Empty<IOperation>(),
             };

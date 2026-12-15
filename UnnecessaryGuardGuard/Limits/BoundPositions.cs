@@ -348,6 +348,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             var counters = CountersOf(loop);
+            CollectLoopModulusBounds(loop, counters, found);
             var retry = loop.Body.DescendantsAndSelf().OfType<ITryOperation>().Any(tryOperation => !tryOperation.Catches.IsEmpty);
             foreach (var part in AndParts(condition))
             {
@@ -473,5 +474,29 @@ namespace UnnecessaryGuardGuard.Limits
         private static bool IsAddition(string name) =>
             name is "Add" or "AddRange" or "AddFirst" or "AddLast" or "Enqueue" or "Push" or "Append" or "AppendLine" or "Insert" or "TryAdd" or "TryEnqueue"
             || name.StartsWith("Write", StringComparison.Ordinal);
+
+        private static void CollectLoopModulusBounds(ILoopOperation loop, HashSet<ILocalSymbol> counters, List<BoundCandidate> found)
+        {
+            if (counters.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var remainder in loop.Body.DescendantsAndSelf().OfType<IBinaryOperation>())
+            {
+                if (remainder.OperatorKind != BinaryOperatorKind.Remainder)
+                {
+                    continue;
+                }
+
+                bool readsCounter = remainder.LeftOperand.DescendantsAndSelf()
+                    .OfType<ILocalReferenceOperation>()
+                    .Any(local => counters.Contains(local.Local));
+                if (readsCounter && Literals.IntegerValue(remainder.RightOperand) is not (0 or 1 or 2 or -1 or -2))
+                {
+                    Add(found, remainder.RightOperand, "loop modulus", ImmutableArray<long>.Empty);
+                }
+            }
+        }
     }
 }

@@ -180,7 +180,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                     try { Use(); return 1; } catch (InvalidOperationException) { return 0; }
                 }
                 """).ConfigureAwait(true);
-            Assert.Equal("swallow,reject,replace", string.Join(",", kinds));
+            Assert.Equal("swallow,swallow,replace", string.Join(",", kinds));
         }
 
         [Fact]

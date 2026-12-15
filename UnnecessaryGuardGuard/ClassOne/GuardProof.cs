@@ -35,6 +35,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                         remaining.Remove(part);
                     }
                 }
+
+                if (findings.Count == 0 && TryProveValidityMaskCovering(context, scope, start) is { } maskFindings)
+                {
+                    return maskFindings;
+                }
             }
             catch (ProofBudgetException)
             {
@@ -312,6 +317,283 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             int before = scope.Parts.TakeWhile(earlier => !ReferenceEquals(earlier, part)).Count();
             return scope.Parts.Take(before + 1).SelectMany(earlier => earlier.Source.DescendantsAndSelf()).ToList();
+        }
+
+        private static ImmutableArray<ClassOneFinding>? TryProveValidityMaskCovering(ProofContext context, GuardScope scope, FactState start)
+        {
+            if (scope.Parts.IsEmpty
+                || scope.List is not { Parent: IForLoopOperation forLoop }
+                || scope.Index < 0
+                || scope.Site.Operation is not IConditionalOperation conditional
+                || !GuardActions.ContinuesImmediately(scope.Site)
+                || !scope.Parts.All(part => IsPureFloatConditionPart(part.Source)))
+            {
+                return null;
+            }
+
+            IOperation? branch = scope.Site.FiresWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
+            if (!TryExtractEarlyMaskContinue(branch, out ISymbol? maskSymbol, out IOperation? maskIndex, out bool maskConstant)
+                || maskSymbol is null
+                || maskIndex is null
+                || StatementSafety.SymbolOf(FactContext.Unwrap(maskIndex)) is not { } indexSymbol)
+            {
+                return null;
+            }
+
+            List<IOperation> allGuardOps = scope.Parts.SelectMany(p => p.Source.DescendantsAndSelf()).ToList();
+            if (!TryFindLaterMaskAssignment(scope, context.Facts.Context, allGuardOps, maskSymbol, maskIndex, out int maskStmtIndex, out IOperation? maskExpr, out HashSet<ISymbol> writtenBeforeMask)
+                || maskExpr is null
+                || !TrailingOutputWritesAreSafe(scope, maskStmtIndex, forLoop, context.Facts, start, allGuardOps, maskSymbol, maskIndex, indexSymbol, writtenBeforeMask))
+            {
+                return null;
+            }
+
+            long expectedBit = maskConstant ? 1 : 0;
+            if (!EveryPartImpliesMaskValue(context, scope, start, maskStmtIndex, maskExpr, expectedBit))
+            {
+                return null;
+            }
+
+            string line = (scope.List.Operations[maskStmtIndex].Syntax.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture);
+            string coverer = "the validity assignment at line " + line;
+            return scope.Parts
+                .Select(part => new ClassOneFinding(
+                    DiagnosticIds.CoveredByLaterCheck,
+                    part,
+                    "'" + part.Text + "' is covered by " + coverer + ": when it is true, that assignment writes the same validity value."))
+                .ToImmutableArray();
+        }
+
+        private static bool IsPureFloatConditionPart(IOperation part) =>
+            part.DescendantsAndSelf().All(node => node switch
+            {
+                IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } => true,
+                IInvocationOperation call => call.TargetMethod.ContainingType.SpecialType is SpecialType.System_Double or SpecialType.System_Single
+                    && call.TargetMethod.Name is "IsFinite" or "IsNaN" or "IsInfinity" or "IsPositiveInfinity" or "IsNegativeInfinity",
+                IBinaryOperation cmp when FactRelations.IsComparison(cmp.OperatorKind) =>
+                    FactTypes.FamilyOf(cmp.LeftOperand.Type) == FactFamily.Float && FactTypes.FamilyOf(cmp.RightOperand.Type) == FactFamily.Float,
+                _ => true,
+            })
+            && part.DescendantsAndSelf().Any(node =>
+                (node is IInvocationOperation c && FactTypes.FamilyOf(c.Arguments.FirstOrDefault()?.Value.Type) == FactFamily.Float)
+                || (node is IBinaryOperation b && FactTypes.FamilyOf(b.LeftOperand.Type) == FactFamily.Float));
+
+        private static bool TryExtractEarlyMaskContinue(IOperation? branch, out ISymbol? maskSymbol, out IOperation? maskIndex, out bool maskConstant)
+        {
+            maskSymbol = null;
+            maskIndex = null;
+            maskConstant = false;
+            if (branch is not IBlockOperation { Operations.Length: 2 } block
+                || block.Operations[1] is not IBranchOperation { BranchKind: BranchKind.Continue }
+                || block.Operations[0] is not IExpressionStatementOperation { Operation: ISimpleAssignmentOperation assign }
+                || assign.Value.ConstantValue is not { HasValue: true, Value: bool constantBool }
+                || !TryExtractElementAccess(assign.Target, out maskSymbol, out maskIndex))
+            {
+                return false;
+            }
+
+            maskConstant = constantBool;
+            return true;
+        }
+
+        private static bool TryExtractElementAccess(IOperation target, out ISymbol? containerSymbol, out IOperation? indexExpr)
+        {
+            containerSymbol = null;
+            indexExpr = null;
+            switch (FactContext.Unwrap(target))
+            {
+                case IArrayElementReferenceOperation { Indices.Length: 1 } arrayEl:
+                    containerSymbol = StatementSafety.SymbolOf(FactContext.Unwrap(arrayEl.ArrayReference));
+                    indexExpr = arrayEl.Indices[0];
+                    return containerSymbol is not null;
+                case IPropertyReferenceOperation spanEl when FactContext.IsSpanIndexer(spanEl) && spanEl.Instance is { } inst:
+                    containerSymbol = StatementSafety.SymbolOf(FactContext.Unwrap(inst));
+                    indexExpr = spanEl.Arguments[0].Value;
+                    return containerSymbol is not null;
+                default:
+                    return false;
+            }
+        }
+
+        private static bool TryFindLaterMaskAssignment(
+            GuardScope scope,
+            FactContext factContext,
+            IReadOnlyList<IOperation> allGuardOps,
+            ISymbol maskSymbol,
+            IOperation maskIndex,
+            out int maskStmtIndex,
+            out IOperation? maskExpr,
+            out HashSet<ISymbol> written)
+        {
+            maskStmtIndex = -1;
+            maskExpr = null;
+            var seenWrites = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            written = seenWrites;
+            if (scope.List is null)
+            {
+                return false;
+            }
+
+            for (int i = scope.Index + 1; i < scope.List.Operations.Length; i++)
+            {
+                IOperation stmt = scope.List.Operations[i];
+                if (stmt is IExpressionStatementOperation { Operation: ISimpleAssignmentOperation assign }
+                    && TryExtractElementAccess(assign.Target, out ISymbol? targetContainer, out IOperation? targetIndex)
+                    && SymbolEqualityComparer.Default.Equals(targetContainer, maskSymbol)
+                    && targetIndex is not null
+                    && Microsoft.CodeAnalysis.CSharp.SyntaxFactory.AreEquivalent(targetIndex.Syntax, maskIndex.Syntax, topLevel: false))
+                {
+                    if (seenWrites.Contains(maskSymbol)
+                        || maskIndex.DescendantsAndSelf().Any(n => StatementSafety.SymbolOf(n) is { } s && seenWrites.Contains(s))
+                        || !StatementSafety.IsQuietCondition(assign.Value, allGuardOps, seenWrites))
+                    {
+                        return false;
+                    }
+
+                    maskStmtIndex = i;
+                    maskExpr = assign.Value;
+                    return true;
+                }
+
+                if (!StatementSafety.IsCarriable(stmt, factContext, allGuardOps, seenWrites))
+                {
+                    return false;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool TrailingOutputWritesAreSafe(
+            GuardScope scope,
+            int maskStmtIndex,
+            IForLoopOperation forLoop,
+            MethodFacts facts,
+            FactState start,
+            IReadOnlyList<IOperation> allGuardOps,
+            ISymbol maskSymbol,
+            IOperation maskIndex,
+            ISymbol indexSymbol,
+            HashSet<ISymbol> writtenBeforeMask)
+        {
+            if (scope.List is null || writtenBeforeMask.Contains(indexSymbol) || facts.Evaluate(start, maskIndex).Range.Lo is not >= 0)
+            {
+                return false;
+            }
+
+            var guardReadSymbols = new HashSet<ISymbol>(
+                allGuardOps.Select(StatementSafety.SymbolOf).Where(s => s is not null).OfType<ISymbol>(),
+                SymbolEqualityComparer.Default);
+            var written = new HashSet<ISymbol>(writtenBeforeMask, SymbolEqualityComparer.Default);
+            for (int i = maskStmtIndex + 1; i < scope.List.Operations.Length; i++)
+            {
+                if (scope.List.Operations[i] is not IExpressionStatementOperation { Operation: ISimpleAssignmentOperation assign }
+                    || !TryExtractElementAccess(assign.Target, out ISymbol? outSymbol, out IOperation? outIndex)
+                    || outSymbol is null
+                    || outIndex is null
+                    || SymbolEqualityComparer.Default.Equals(outSymbol, maskSymbol)
+                    || guardReadSymbols.Contains(outSymbol)
+                    || written.Contains(outSymbol)
+                    || !Microsoft.CodeAnalysis.CSharp.SyntaxFactory.AreEquivalent(outIndex.Syntax, maskIndex.Syntax, topLevel: false)
+                    || !StatementSafety.IsQuietCondition(assign.Value, allGuardOps, written)
+                    || !IsNonNullAndBoundedByLoop(forLoop, assign.Target, outSymbol, indexSymbol, facts, start))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool IsNonNullAndBoundedByLoop(
+            IForLoopOperation forLoop,
+            IOperation targetElement,
+            ISymbol outSymbol,
+            ISymbol indexSymbol,
+            MethodFacts facts,
+            FactState start)
+        {
+            IOperation? container = FactContext.Unwrap(targetElement) switch
+            {
+                IArrayElementReferenceOperation arr => arr.ArrayReference,
+                IPropertyReferenceOperation prop => prop.Instance,
+                _ => null,
+            };
+            if (container is null || (container.Type is { IsValueType: false } && facts.Evaluate(start, container).Nullness != NullState.NotNull))
+            {
+                return false;
+            }
+
+            return LoopConditionBoundsIndex(forLoop.Condition, indexSymbol, outSymbol);
+        }
+
+        private static bool LoopConditionBoundsIndex(IOperation? condition, ISymbol indexSymbol, ISymbol containerSymbol)
+        {
+            if (condition is null)
+            {
+                return false;
+            }
+
+            IOperation unwrapped = FactContext.Unwrap(condition);
+            if (unwrapped is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd } andOp)
+            {
+                return LoopConditionBoundsIndex(andOp.LeftOperand, indexSymbol, containerSymbol)
+                    || LoopConditionBoundsIndex(andOp.RightOperand, indexSymbol, containerSymbol);
+            }
+
+            if (unwrapped is not IBinaryOperation cmp)
+            {
+                return false;
+            }
+
+            return (cmp.OperatorKind == BinaryOperatorKind.LessThan && IsSymbolRef(cmp.LeftOperand, indexSymbol) && IsLengthOf(cmp.RightOperand, containerSymbol))
+                || (cmp.OperatorKind == BinaryOperatorKind.GreaterThan && IsLengthOf(cmp.LeftOperand, containerSymbol) && IsSymbolRef(cmp.RightOperand, indexSymbol));
+        }
+
+        private static bool IsSymbolRef(IOperation operand, ISymbol expected) =>
+            StatementSafety.SymbolOf(FactContext.Unwrap(operand)) is { } actual && SymbolEqualityComparer.Default.Equals(actual, expected);
+
+        private static bool IsLengthOf(IOperation operand, ISymbol containerSymbol) =>
+            FactContext.Unwrap(operand) is IPropertyReferenceOperation { Property.Name: "Length", Instance: { } inst }
+            && (inst.Type ?? operand.Type) is { } ownerType
+            && FactTypes.IsInSystemNamespace(ownerType)
+            && IsSymbolRef(inst, containerSymbol);
+
+        private static bool EveryPartImpliesMaskValue(
+            ProofContext context,
+            GuardScope scope,
+            FactState start,
+            int maskStmtIndex,
+            IOperation maskExpr,
+            long expectedBit)
+        {
+            if (scope.List is null)
+            {
+                return false;
+            }
+
+            FactState priorFalse = start;
+            foreach (FirePart part in scope.Parts)
+            {
+                FactState current = part.Assume(context, priorFalse, truth: true);
+                if (!current.IsBottom)
+                {
+                    for (int i = scope.Index + 1; i < maskStmtIndex; i++)
+                    {
+                        current = context.Transfer(current, new[] { scope.List.Operations[i] });
+                    }
+
+                    Interval evaluated = context.Facts.Evaluate(current, maskExpr).Range;
+                    if (!evaluated.IsPoint || evaluated.Lo != expectedBit)
+                    {
+                        return false;
+                    }
+                }
+
+                priorFalse = part.Assume(context, priorFalse, truth: false);
+            }
+
+            return true;
         }
     }
 }
