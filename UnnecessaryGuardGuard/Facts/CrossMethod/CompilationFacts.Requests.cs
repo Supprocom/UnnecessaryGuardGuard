@@ -28,6 +28,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private const int KindPure = 1;
         private const int KindMethodFacts = 2;
         private const int KindExit = 3;
+        private const int KindShared = 4;
 
         [ThreadStatic]
         private static Dictionary<CompilationFacts, Request?>? _threadRequests;
@@ -52,6 +53,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return running;
             }
         }
+
+        private void RecordSharedField(IFieldSymbol field) => CurrentRequest?.Visited.Add((KindShared, field));
 
         /// <inheritdoc />
         public ValueFact FactOf(ISymbol symbol)

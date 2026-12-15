@@ -38,8 +38,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         /// <inheritdoc />
-        public bool IsShared(IFieldSymbol field) =>
-            Routes.IsSharedResolved(field, _mode) || (_mode != RouteMode.AssumeUnresolvedMiss && Routes.SharedUnresolvedSitesOf(field).Count > 0);
+        public bool IsShared(IFieldSymbol field)
+        {
+            IFieldSymbol original = field.OriginalDefinition;
+            RecordSharedField(original);
+            return Routes.IsSharedResolved(original, _mode) || (_mode != RouteMode.AssumeUnresolvedMiss && Routes.SharedUnresolvedSitesOf(original).Count > 0);
+        }
 
         // A route reaches a parameter, field or property: what a contract promises about it can be bypassed, so it is no fact.
         private bool IsReached(ISymbol key) =>
@@ -52,11 +56,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public IReadOnlyList<RouteSite> UnresolvedConsulted(QueriedSymbols queried)
         {
             var asked = new HashSet<ISymbol>(queried.Facts.Concat(queried.Elements), SymbolEqualityComparer.Default);
+            var askedFields = new HashSet<IFieldSymbol>(queried.Fields.Select(static f => f.OriginalDefinition), SymbolEqualityComparer.Default);
             foreach (ISymbol symbol in queried.Facts)
             {
                 if (_topFacts.TryGetValue(symbol.OriginalDefinition, out System.Lazy<TopFactEntry>? lazy))
                 {
-                    asked.UnionWith(lazy.Value.Closure.Where(entry => entry.Item1 == KindFact).Select(entry => ConstantReads.OnlyOf<ISymbol>(entry.Item2, "a fact key of the request is the symbol the fact is about")));
+                    HashSet<(int, object)> closure = lazy.Value.Closure;
+                    asked.UnionWith(closure.Where(entry => entry.Item1 == KindFact).Select(entry => ConstantReads.OnlyOf<ISymbol>(entry.Item2, "a fact key of the request is the symbol the fact is about")));
+                    askedFields.UnionWith(closure.Where(entry => entry.Item1 == KindShared).Select(entry => ConstantReads.OnlyOf<IFieldSymbol>(entry.Item2, "a shared-field key of the request is the field symbol")));
                 }
             }
 
@@ -66,7 +73,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 sites.AddRange(Routes.UnresolvedSitesOf(symbol));
             }
 
-            foreach (IFieldSymbol field in queried.Fields)
+            foreach (IFieldSymbol field in askedFields)
             {
                 sites.AddRange(Routes.SharedUnresolvedSitesOf(field));
             }
