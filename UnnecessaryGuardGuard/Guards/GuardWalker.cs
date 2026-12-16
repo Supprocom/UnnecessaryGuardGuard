@@ -565,6 +565,10 @@ namespace UnnecessaryGuardGuard.Guards
             || (kind == GuardKind.Skip && IsUnprovenSkipMaybe(operation, firesWhenConditionFalse));
 
         private bool IsUnprovenSkipMaybe(IOperation operation, bool firesWhenConditionFalse) =>
+            !IsFilteredOwnConstantsSkip(operation, firesWhenConditionFalse)
+            && IsUncheckedSkipShape(operation, firesWhenConditionFalse);
+
+        private bool IsUncheckedSkipShape(IOperation operation, bool firesWhenConditionFalse) =>
             TestsLocalWithStringFallback(operation)
             || IsConstantOutParameterReturn(operation, firesWhenConditionFalse)
             || IsGeneratorCompletionYieldBreak(operation, firesWhenConditionFalse)
@@ -2760,6 +2764,66 @@ namespace UnnecessaryGuardGuard.Guards
                 || (unknownSide && _containing is IMethodSymbol { ReturnsVoid: false } && exit is SkipExit.Continue or SkipExit.Break)
                 || (unknownSide && EnclosingLoopOfBreak(conditional) is null && exit == SkipExit.Return && HasPriorWriteToBufferParameter(conditional));
         }
+
+        // "foreach (int size in new[] { 16, 64 }) { if (only is not null && only != size) continue; ... }": the loop walks constants
+        // the method lists itself, no other code reads them, and the test passes over the ones a value from outside the loop does not
+        // name. Nothing else handles the passed-over constants, so the skip is checked as handled nowhere.
+        private bool IsFilteredOwnConstantsSkip(IOperation operation, bool firesWhenConditionFalse)
+        {
+            if (operation is not IConditionalOperation conditional
+                || SkipExitOf(firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue) != SkipExit.Continue
+                || InnermostLoopOf(conditional) is not IForEachLoopOperation loop
+                || !IsOwnConstantList(loop.Collection, depth: 0))
+            {
+                return false;
+            }
+
+            var reads = conditional.Condition.DescendantsAndSelf().ToList();
+            return reads.Any(read => read is ILocalReferenceOperation { Local: var local } && IsLoopVariableValue(local, loop))
+                && reads.Any(read => read switch
+                {
+                    IParameterReferenceOperation => true,
+                    ILocalReferenceOperation { Local: var local } => !IsLoopVariableValue(local, loop),
+                    _ => false,
+                });
+        }
+
+        private static ILoopOperation? InnermostLoopOf(IOperation operation)
+        {
+            for (var current = operation.Parent; current is not null; current = current.Parent)
+            {
+                if (current is ILoopOperation loop)
+                {
+                    return loop;
+                }
+            }
+
+            return null;
+        }
+
+        private bool IsOwnConstantList(IOperation? collection, int depth)
+        {
+            switch (ValidityTests.StripConversions(collection))
+            {
+                case IArrayCreationOperation { Initializer: { ElementValues: { IsEmpty: false } values } }:
+                    return values.All(value => value.ConstantValue.HasValue);
+                case ICollectionExpressionOperation { Elements: { IsEmpty: false } elements }:
+                    return elements.All(element => element.ConstantValue.HasValue);
+                case ILocalReferenceOperation { Local: var local } when depth == 0 && _body is not null:
+                    var writes = WritesOf(local);
+                    return writes.Count > 0
+                        && writes.All(write => IsOwnConstantList(write.Value, depth + 1))
+                        && _body.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Count(read => SymbolEqualityComparer.Default.Equals(read.Local, local)) == 1;
+                default:
+                    return false;
+            }
+        }
+
+        private bool IsLoopVariableValue(ILocalSymbol local, IForEachLoopOperation loop) =>
+            loop.Locals.Contains(local, SymbolEqualityComparer.Default)
+            || (WritesOf(local) is { Count: > 0 } writes
+                && writes.All(write => write.Value.DescendantsAndSelf().Any(read =>
+                    read is ILocalReferenceOperation { Local: var source } && loop.Locals.Contains(source, SymbolEqualityComparer.Default))));
 
         private bool BranchMutatesForLoopCounter(IOperation? branch) =>
             branch is not null
