@@ -50,6 +50,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The definitions of the tracked values that have one.</summary>
         public IEnumerable<KeyValuePair<TrackedValue, FactDefinition>> Definitions => _definitions;
 
+        /// <summary>The current definition of <paramref name="key"/>, or null when it has none.</summary>
+        public FactDefinition? DefinitionOf(TrackedValue key) => _definitions.TryGetValue(key, out FactDefinition? definition) ? definition : null;
+
+        /// <summary>Attaches or replaces the definition of <paramref name="key"/> without changing any other fact.</summary>
+        public FactState WithDefinition(TrackedValue key, FactDefinition definition) =>
+            IsBottom ? this : new FactState(Context, isBottom: false, _facts, _aliases, _definitions.SetItem(key, definition), _constraints, _predicates, _taint);
+
         /// <summary>The state at the start of a method: only declarations are known.</summary>
         public static FactState Entry(FactContext context) => Create(context, isBottom: false);
 
@@ -243,9 +250,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             ImmutableDictionary<CaptureId, TrackedValue> aliases = _aliases.Where(pair => Lookup(other._aliases, pair.Key) is { } t && t.Equals(pair.Value)).ToImmutableDictionary();
+            // A definition holds after the join when both paths hold it; when either path keeps only its non-finite part
+            // (after a store that may alias its operands), only that part holds.
             ImmutableDictionary<TrackedValue, FactDefinition> definitions = _definitions
                 .Where(pair => Lookup(other._definitions, pair.Key) is { } d && ReferenceEquals(d.Expression, pair.Value.Expression))
-                .ToImmutableDictionary();
+                .ToImmutableDictionary(
+                    pair => pair.Key,
+                    pair => Lookup(other._definitions, pair.Key) is { NonFiniteOnly: true } d && !pair.Value.NonFiniteOnly ? d : pair.Value);
             DifferenceConstraints? constraints = _constraints is not null && other._constraints is not null ? _constraints.Join(other._constraints) : null;
             ImmutableDictionary<PredicateKey, bool> predicates = _predicates
                 .Where(pair => other._predicates.TryGetValue(pair.Key, out bool value) && value == pair.Value)
@@ -319,7 +330,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             bool sameFacts = _facts.All(pair => Lookup(other._facts, pair.Key) is { } fact && fact.SameAs(pair.Value));
             bool sameAliases = _aliases.All(pair => Lookup(other._aliases, pair.Key) is { } target && target.Equals(pair.Value));
-            bool sameDefinitions = _definitions.All(pair => Lookup(other._definitions, pair.Key) is { } d && ReferenceEquals(d.Expression, pair.Value.Expression));
+            bool sameDefinitions = _definitions.All(pair => Lookup(other._definitions, pair.Key) is { } d && ReferenceEquals(d.Expression, pair.Value.Expression) && d.NonFiniteOnly == pair.Value.NonFiniteOnly);
             bool samePredicates = _predicates.Count == other._predicates.Count
                 && _predicates.All(pair => other._predicates.TryGetValue(pair.Key, out bool value) && value == pair.Value);
             return sameFacts && sameAliases && sameDefinitions && samePredicates && _taint.SameAs(other._taint) && SameConstraints(other);
