@@ -3318,7 +3318,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public const uint Name4 = 2147483648U;
                     public const uint Name3 = 2139095040U;
                     public const uint Name2 = 2147483647U;
-                    public static uint Name1(float value4) { return default!; }
+                    public static uint Name1(float value4) { return (uint)value4; }
                 }
             }
 
@@ -3569,7 +3569,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public const ulong Name4 = 9223372036854775808UL;
                     public const ulong Name3 = 9218868437227405312UL;
                     public const ulong Name2 = 9223372036854775807UL;
-                    public static ulong Name1(double value4) { return default!; }
+                    public static ulong Name1(double value4) { return (ulong)value4; }
                 }
             }
 

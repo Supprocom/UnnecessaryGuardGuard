@@ -651,7 +651,7 @@ namespace UnnecessaryGuardGuard.Limits
             var from = flow.Classify(coalesce.Value);
             if (from.IsFromProperty && flow.Classify(coalesce.WhenNull) is { IsLiteral: true, Origin: { } origin } literal && IsNumberLike(coalesce.WhenNull))
             {
-                _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "?? fallback", literal.PendingFields, from, origin));
+                _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "?? fallback", literal.PendingFields, from, origin, coalesce.Syntax.GetLocation()));
             }
         }
 

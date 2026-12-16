@@ -163,8 +163,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name4
                 {
-                    public static float Name6(float value37) { return default!; }
-                    public static float Name5(float value38, float value39) { return default!; }
+                    public static float Name6(float value37) { return value37; }
+                    public static float Name5(float value38, float value39) { return value38 + value39; }
                 }
                 public static unsafe partial class Name9
                 {
@@ -269,7 +269,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
                 }
             // END_CITED
-                    internal static bool Name2(global::System.ReadOnlySpan<float> value40, global::System.ReadOnlySpan<bool> value41, global::System.ReadOnlySpan<float> value42, int value43, int value44, int value45, scoped out float value46) { value46 = default!; return default!; }
+                    internal static bool Name2(global::System.ReadOnlySpan<float> value40, global::System.ReadOnlySpan<bool> value41, global::System.ReadOnlySpan<float> value42, int value43, int value44, int value45, scoped out float value46) { value46 = value43; return value43 > 0; }
                     private const int Name1 = 8;
                     private const float Name3 = 4.9303807E-32f;
                     private const float Name7 = 16777216f;
@@ -313,8 +313,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name4
                 {
-                    public static float Name6(float value37) { return default!; }
-                    public static float Name5(float value38, float value39) { return default!; }
+                    public static float Name6(float value37) { return value37; }
+                    public static float Name5(float value38, float value39) { return value38 + value39; }
                 }
                 public static unsafe partial class Name9
                 {
@@ -419,7 +419,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
                 }
             // END_CITED
-                    internal static bool Name2(global::System.ReadOnlySpan<float> value40, global::System.ReadOnlySpan<bool> value41, global::System.ReadOnlySpan<float> value42, int value43, int value44, int value45, scoped out float value46) { value46 = default!; return default!; }
+                    internal static bool Name2(global::System.ReadOnlySpan<float> value40, global::System.ReadOnlySpan<bool> value41, global::System.ReadOnlySpan<float> value42, int value43, int value44, int value45, scoped out float value46) { value46 = value43; return value43 > 0; }
                     private const int Name1 = 8;
                     private const float Name3 = 4.9303807E-32f;
                     private const float Name7 = 16777216f;

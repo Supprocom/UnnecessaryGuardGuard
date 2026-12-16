@@ -4312,7 +4312,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     internal unsafe partial class Name11
                     {
                         internal global::Microsoft.CodeAnalysis.INamedTypeSymbol? Name14 { get; }
-                        internal static bool Name12(global::Microsoft.CodeAnalysis.ITypeSymbol? value27, global::Microsoft.CodeAnalysis.INamedTypeSymbol? value28) { return default!; }
+                        internal static bool Name12(global::Microsoft.CodeAnalysis.ITypeSymbol? value27, global::Microsoft.CodeAnalysis.INamedTypeSymbol? value28) { return value27?.IsValueType == true; }
                     }
                     private unsafe partial class Name39 : global::Microsoft.CodeAnalysis.Operations.OperationWalker
                     {
@@ -4389,20 +4389,20 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         private readonly Name38.Name11 Name13 = default!;
                         private readonly global::System.Collections.Generic.HashSet<string> Name35 = default!;
                         private bool Name34;
-                        private static bool Name4(global::Microsoft.CodeAnalysis.Operations.IConversionOperation value29) { return default!; }
-                        private static bool Name5(global::Microsoft.CodeAnalysis.SyntaxNode value30) { return default!; }
-                        private Name38.Name39.Name7? Name6(global::Microsoft.CodeAnalysis.IOperation? value31) { return default!; }
+                        private static bool Name4(global::Microsoft.CodeAnalysis.Operations.IConversionOperation value29) { return value29.IsImplicit; }
+                        private static bool Name5(global::Microsoft.CodeAnalysis.SyntaxNode value30) { return value30.RawKind > 0; }
+                        private Name38.Name39.Name7? Name6(global::Microsoft.CodeAnalysis.IOperation? value31) { return value31 is null ? null : new Name38.Name39.Name7(); }
                         private void Name8(Name38.Name39.Name7 value32, global::Microsoft.CodeAnalysis.SyntaxNode value33, string value34) { }
                         private void Name9(global::Microsoft.CodeAnalysis.SyntaxNode value35, string value36) { }
                         private static void Name18(Name38.Name39.Name17 value37, Name38.Name39.Name19 value38, string value39) { }
                         private void Name30(Name38.Name39.Name29 value40, Name38.Name39.Name31 value41) { }
-                        private Name38.Name39.Name29? Name28(global::Microsoft.CodeAnalysis.IOperation? value42) { return default!; }
-                        private Name38.Name39.Name17? Name16(global::Microsoft.CodeAnalysis.IOperation? value43) { return default!; }
-                        private static global::Microsoft.CodeAnalysis.IOperation? Name1(global::Microsoft.CodeAnalysis.IOperation? value44) { return default!; }
-                        private bool Name10(global::Microsoft.CodeAnalysis.ITypeSymbol? value45) { return default!; }
-                        private bool Name15(global::Microsoft.CodeAnalysis.ITypeSymbol? value46) { return default!; }
-                        private bool Name2(global::Microsoft.CodeAnalysis.ITypeSymbol? value47) { return default!; }
-                        private bool Name3(global::Microsoft.CodeAnalysis.ITypeSymbol? value48) { return default!; }
+                        private Name38.Name39.Name29? Name28(global::Microsoft.CodeAnalysis.IOperation? value42) { return value42 is null ? null : new Name38.Name39.Name29(); }
+                        private Name38.Name39.Name17? Name16(global::Microsoft.CodeAnalysis.IOperation? value43) { return value43 is null ? null : new Name38.Name39.Name17(); }
+                        private static global::Microsoft.CodeAnalysis.IOperation? Name1(global::Microsoft.CodeAnalysis.IOperation? value44) { return value44; }
+                        private bool Name10(global::Microsoft.CodeAnalysis.ITypeSymbol? value45) { return value45?.IsReferenceType == true; }
+                        private bool Name15(global::Microsoft.CodeAnalysis.ITypeSymbol? value46) { return value46?.IsReferenceType == true; }
+                        private bool Name2(global::Microsoft.CodeAnalysis.ITypeSymbol? value47) { return value47?.IsReferenceType == true; }
+                        private bool Name3(global::Microsoft.CodeAnalysis.ITypeSymbol? value48) { return value48?.IsReferenceType == true; }
                                 private void Name22(DiagnosticDescriptor value7, SyntaxNode value8, params object[] value9) =>
                         Name32(value7, value8, value10: null, value9);
                                 private void Name32(

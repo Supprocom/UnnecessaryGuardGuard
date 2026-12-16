@@ -151,7 +151,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
 
                     static string? ReturnNullable(string? text) => text;
 
-                    static int Number(int? number) => number ?? 0;
+                    static int Number(int? number) => {|UGG3103:number ?? 0|};
 
                     static T Same<T>(T value) => value;
 
@@ -159,7 +159,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
                     {
                         string? nullable = text;
                         var inferred = text;
-                        string coalesced = text ?? string.Empty;
+                        string coalesced = {|UGG3103:text ?? string.Empty|};
                         string literal = "x";
                         TakeNullable(text);
                         List<string?> list = new List<string?> { text };

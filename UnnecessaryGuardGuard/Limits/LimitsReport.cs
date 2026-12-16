@@ -49,7 +49,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if (LimitOf(site.From) is { } property)
                 {
-                    narrowings.Add((property, site.At, site.Text, site.How, Guard: null, site.Origin));
+                    narrowings.Add((property, site.At, site.Text, site.How, site.GuardLocation, site.Origin));
                 }
             }
 

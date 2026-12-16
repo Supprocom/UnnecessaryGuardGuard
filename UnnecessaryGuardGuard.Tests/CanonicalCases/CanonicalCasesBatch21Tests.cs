@@ -13084,7 +13084,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0955",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.SilentSkip,
+                CanonicalCaseHarness.Expectation.SilentSwallow,
                 Source0955);
 
         [Fact(DisplayName = "CC-0956")]
@@ -13092,7 +13092,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0956",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.SilentSkip,
+                CanonicalCaseHarness.Expectation.SilentSwallow,
                 Source0956);
 
         [Fact(DisplayName = "CC-0957")]

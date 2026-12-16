@@ -1010,7 +1010,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     return value2 > int.MaxValue ? int.MaxValue : (value2 < int.MinValue ? int.MinValue : (int)value2);   // <- MUST-FIRE here
                 }
             // END_CITED
-                    public static long Name1(ulong value3) { return default!; }
+                    public static long Name1(ulong value3) { return (long)value3; }
                 }
             }
 

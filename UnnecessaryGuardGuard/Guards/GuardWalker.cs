@@ -149,7 +149,11 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var other = firstProp ? second : first;
-            return other is IParameterReferenceOperation or ILocalReferenceOperation && !IsAccumulatorAssignment(invocation, other);
+            return other is not null
+                && !other.ConstantValue.HasValue
+                && !IsAccumulatorAssignment(invocation, other)
+                && (other.DescendantsAndSelf().OfType<IParameterReferenceOperation>().Any()
+                    || other.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any());
         }
 
         private static bool IsUserDefinedSettingProperty(IOperation? operation) =>
@@ -244,6 +248,9 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool ReadsLoopElement(IOperation condition, ImmutableArray<LoopContext> loops) =>
             condition.DescendantsAndSelf().Any(operation => loops.Any(loop => ReadsElementOf(operation, loop)));
 
+        private static bool ReadsForOrForEachElement(IOperation condition, ImmutableArray<LoopContext> loops) =>
+            condition.DescendantsAndSelf().Any(operation => loops.Any(loop => !loop.IsWhileOrDo && ReadsElementOf(operation, loop)));
+
         private static bool ReadsElementOf(IOperation operation, LoopContext loop)
         {
             if (loop.IsForEach)
@@ -319,6 +326,9 @@ namespace UnnecessaryGuardGuard.Guards
                 case IForLoopOperation forLoop:
                     childLoops = loops.Add(new LoopContext(forLoop.Locals, isForEach: false, forLoop.Condition));
                     break;
+                case IWhileLoopOperation whileLoop:
+                    childLoops = AddWhileOrDoContext(loops, whileLoop.Condition, whileLoop.Body);
+                    break;
                 case IAnonymousFunctionOperation:
                 case ILocalFunctionOperation:
                     childLoops = ImmutableArray<LoopContext>.Empty;
@@ -360,7 +370,9 @@ namespace UnnecessaryGuardGuard.Guards
                     return;
                 }
 
-                var provenInput = TestsInput(operation, allowCap: false) || (region is not null && region.Any(root => ReadsInput(root, depth: 0, allowCap: false)));
+                var provenInput = TestsInput(operation, allowCap: false)
+                    || (region is not null && (region.Any(root => ReadsInput(root, depth: 0, allowCap: false))
+                        || BranchDestroysFieldReadInRegion(operation, firesWhenConditionFalse, region)));
                 if (provenInput)
                 {
                     testsInput = true;
@@ -404,8 +416,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return applied with { Rule = TraceRule.OwnMeaningPrefix + "computed-out-return", Reported = false };
             }
 
-            if (IsGeneratorCompletionYieldBreak(operation, firesWhenConditionFalse)
-                || IsIdempotentRelaxationContinue(operation, firesWhenConditionFalse)
+            if (IsExactIdempotentRelaxationContinue(operation, firesWhenConditionFalse)
                 || IsStreamReadEofBreak(operation, firesWhenConditionFalse))
             {
                 return applied with { Rule = TraceRule.OwnMeaningPrefix + "algorithmic-completion", Reported = false };
@@ -551,7 +562,16 @@ namespace UnnecessaryGuardGuard.Guards
             capReached
             || (kind == GuardKind.Replace && (IsNullableStringAmbiguousPolarity() || IsUnprovenReplaceCondition(shape, operation)))
             || (kind == GuardKind.Clamp && IsZeroConditionalClamp(operation))
-            || (kind == GuardKind.Skip && (TestsLocalWithStringFallback(operation) || IsUnprovenSkipCondition(operation, firesWhenConditionFalse)));
+            || (kind == GuardKind.Skip && IsUnprovenSkipMaybe(operation, firesWhenConditionFalse));
+
+        private bool IsUnprovenSkipMaybe(IOperation operation, bool firesWhenConditionFalse) =>
+            TestsLocalWithStringFallback(operation)
+            || IsConstantOutParameterReturn(operation, firesWhenConditionFalse)
+            || IsGeneratorCompletionYieldBreak(operation, firesWhenConditionFalse)
+            || IsPartialIdempotentRelaxationContinue(operation, firesWhenConditionFalse)
+            || IsAccumulatorOrMultiWriteLoopBreak(operation, firesWhenConditionFalse, _loops)
+            || IsUncertainPreExitFastPath(operation, firesWhenConditionFalse)
+            || IsUnprovenSkipCondition(operation, firesWhenConditionFalse);
 
         private static SiteShape ShapeOf(SyntaxNode node) => node switch
         {
@@ -808,6 +828,10 @@ namespace UnnecessaryGuardGuard.Guards
                             {
                                 region.Add(condition);
                             }
+                            else if (loop is IWhileLoopOperation { Condition: { } whileCondition })
+                            {
+                                region.Add(whileCondition);
+                            }
                         }
 
                         if (exit != SkipExit.Return)
@@ -956,7 +980,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return;
             }
 
-            if (loops.IsEmpty || !ReadsLoopElement(condition, loops) || ContainsMemoLookup(conditional))
+            if (loops.IsEmpty || !ReadsForOrForEachElement(condition, loops) || ContainsMemoLookup(conditional))
             {
                 if (!ContainsMemoLookup(conditional))
                 {
@@ -1018,7 +1042,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var exitingBranch = firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
-            if (PreExitStatements(exitingBranch).Any(stmt => !IsLoggingStatement(stmt) && ReadsInput(stmt, depth: 0, allowCap: false)))
+            if (PreExitCoversAllBypassedOutputs(conditional, exitingBranch))
             {
                 return;
             }
@@ -1241,7 +1265,50 @@ namespace UnnecessaryGuardGuard.Guards
                 firesWhenConditionFalse,
                 firing.ExceptionType,
                 ColumnsOfIf(conditional, firing.Kind, firesWhenConditionFalse, diverting));
+            TryRecordCollectionCapReturnSkip(conditional, ifStatement, span, firing, firesWhenConditionFalse);
         }
+
+        private void TryRecordCollectionCapReturnSkip(IConditionalOperation conditional, IfStatementSyntax ifStatement, TextSpan span, ExitInfo firing, bool firesWhenConditionFalse)
+        {
+            if (firing.Kind != GuardKind.Replace
+                || firesWhenConditionFalse
+                || conditional.WhenFalse is not null
+                || ReadsParameterOrDestroyedField(conditional.Condition)
+                || !ConditionReadsFieldCollectionCount(conditional.Condition, out var collectionField)
+                || !BypassedRegionMutatesFieldWithInput(conditional, collectionField!))
+            {
+                return;
+            }
+
+            AddGuard(
+                ifStatement,
+                conditional,
+                Location.Create(ifStatement.SyntaxTree, span),
+                ifStatement.Condition.ToString(),
+                GuardKind.Skip,
+                Flatten(conditional.Condition),
+                firesWhenConditionFalse: false,
+                exceptionType: null,
+                ColumnsOfIf(conditional, GuardKind.Skip, firesWhenConditionFalse: false, statementAfter: null),
+                narrowingOnly: true);
+        }
+
+        private static bool ConditionReadsFieldCollectionCount(IOperation condition, out IFieldSymbol? fieldSymbol)
+        {
+            fieldSymbol = condition.DescendantsAndSelf()
+                .OfType<IPropertyReferenceOperation>()
+                .Where(prop => prop.Property.Name is "Count" or "Length" or "LongLength" && prop.Instance is IFieldReferenceOperation)
+                .Select(prop => ((IFieldReferenceOperation)prop.Instance!).Field)
+                .FirstOrDefault();
+            return fieldSymbol is not null;
+        }
+
+        private bool BypassedRegionMutatesFieldWithInput(IConditionalOperation conditional, IFieldSymbol field) =>
+            BypassedRegionOf(conditional).Any(stmt =>
+                stmt.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call =>
+                    RefersToField(call.Instance, field)
+                    && _symbolFacts?.IsPure(call.TargetMethod) != true
+                    && call.Arguments.Any(arg => ReadsInput(arg.Value, depth: 0, allowCap: false))));
 
         // An UnreachableException or SwitchExpressionException states that the branch can't run: an assertion, listed, not a guard.
         private (ExitInfo? Firing, IOperation? Diverting, bool FiresWhenFalse) ResolveValidityThenExit(IConditionalOperation conditional, ExitInfo thenExit, FailSide side)
@@ -1497,7 +1564,9 @@ namespace UnnecessaryGuardGuard.Guards
             arm.ConstantValue.HasValue && SameValue(arm.ConstantValue.Value, constant.ConstantValue.Value);
 
         private static bool IsVariableArm(IOperation arm, IOperation variable) =>
-            !arm.ConstantValue.HasValue && SyntaxFactory.AreEquivalent(arm.Syntax, variable.Syntax, topLevel: false);
+            !arm.ConstantValue.HasValue
+            && (SyntaxFactory.AreEquivalent(arm.Syntax, variable.Syntax, topLevel: false)
+                || (arm is IConditionalOperation nested && IsConditionalClamp(nested, ValidityTests.StripConversions(nested.WhenTrue), ValidityTests.StripConversions(nested.WhenFalse))));
 
         private static bool IsTypeArm(IPatternOperation pattern) => pattern switch
         {
@@ -1856,8 +1925,9 @@ namespace UnnecessaryGuardGuard.Guards
 
         private void AddSwitchDrop(SyntaxNode node, ISwitchOperation switchStatement, Location location, string text, SiteColumns columns, ImmutableArray<LoopContext> loops)
         {
+            _ = loops;
             var switchDropColumns = TraceRule.ApplyToDrop(columns);
-            var unprovenSwitchDrop = switchDropColumns.Reported && (columns.UnprovenMaybe || IsSwitchDropUnproven(switchStatement.Value, loops));
+            var unprovenSwitchDrop = switchDropColumns.Reported && columns.UnprovenMaybe;
             _drops.Add(new DropSite(node, switchStatement, location, text, ImmutableArray.Create(switchStatement.Value), _containing, _insideBoundary, switchDropColumns with { UnprovenMaybe = unprovenSwitchDrop }));
         }
 
@@ -1925,12 +1995,14 @@ namespace UnnecessaryGuardGuard.Guards
 
         private void VisitCoalesce(ICoalesceOperation coalesce)
         {
-            if (ValidityTests.StripConversions(coalesce.WhenNull) is IThrowOperation loud && IsLoudException(ThrownType(loud)))
+            var whenNull = ValidityTests.StripConversions(coalesce.WhenNull);
+            if (whenNull is IThrowOperation loud && IsLoudException(ThrownType(loud)))
             {
                 AddListed(coalesce.Syntax, loud.Syntax.GetLocation(), coalesce.Syntax.ToString(), GuardKind.Refuse, "known", TraceRule.Assertion, trace: "throws");
+                return;
             }
 
-            if (ValidityTests.StripConversions(coalesce.WhenNull) is IThrowOperation thrown && !IsLoudException(ThrownType(thrown)))
+            if (whenNull is IThrowOperation thrown)
             {
                 AddGuard(
                     coalesce.Syntax,
@@ -1942,6 +2014,26 @@ namespace UnnecessaryGuardGuard.Guards
                     firesWhenConditionFalse: false,
                     ThrownType(thrown),
                     SiteColumns.Throwing("known"));
+                return;
+            }
+
+            if (whenNull is not null)
+            {
+                var columns = SiteColumnRules.OfCoalesce(_model.Compilation, coalesce, whenNull, _returnType);
+                if (!string.Equals(columns.Value, "computed", StringComparison.Ordinal))
+                {
+                    AddGuard(
+                        coalesce.Syntax,
+                        coalesce,
+                        coalesce.Syntax.GetLocation(),
+                        coalesce.Syntax.ToString(),
+                        GuardKind.Replace,
+                        ImmutableArray.Create(coalesce.Value),
+                        firesWhenConditionFalse: false,
+                        exceptionType: null,
+                        columns,
+                        narrowingOnly: true);
+                }
             }
         }
 
@@ -2177,6 +2269,14 @@ namespace UnnecessaryGuardGuard.Guards
 
         private bool IsDropUnproven(IConditionalOperation conditional, ExitInfo dropExit, IOperation dropBranch, ImmutableArray<LoopContext> loops)
         {
+            var divertsWhenFalse = !ReferenceEquals(dropBranch, conditional.WhenTrue);
+            if (IsGeneratorCompletionYieldBreak(conditional, divertsWhenFalse)
+                || IsPartialIdempotentRelaxationContinue(conditional, divertsWhenFalse)
+                || IsAccumulatorOrMultiWriteLoopBreak(conditional, divertsWhenFalse, loops))
+            {
+                return true;
+            }
+
             var condition = conditional.Condition;
             if (dropExit.Kind != GuardKind.Skip
                 || _effectiveReturnType is not { SpecialType: SpecialType.System_Void }
@@ -2190,17 +2290,6 @@ namespace UnnecessaryGuardGuard.Guards
 
             var matchedLoops = loops.Where(loop => condition.DescendantsAndSelf().Any(op => ReadsElementOf(op, loop))).ToList();
             return matchedLoops.Count > 0 && !matchedLoops.All(loop => ReadsDirectParameterSequence(condition, loop));
-        }
-
-        private bool IsSwitchDropUnproven(IOperation switchedValue, ImmutableArray<LoopContext> loops)
-        {
-            if (_effectiveReturnType is not { SpecialType: SpecialType.System_Void } || TestsEnumDiscriminator(switchedValue))
-            {
-                return true;
-            }
-
-            var matchedLoops = loops.Where(loop => switchedValue.DescendantsAndSelf().Any(op => ReadsElementOf(op, loop))).ToList();
-            return matchedLoops.Count > 0 && !matchedLoops.All(loop => ReadsDirectParameterSequence(switchedValue, loop));
         }
 
         private bool ReadsDirectParameterSequence(IOperation condition, LoopContext loop)
@@ -2509,8 +2598,20 @@ namespace UnnecessaryGuardGuard.Guards
             _ => null,
         };
 
-        private static bool IsIdempotentRelaxationContinue(IOperation operation, bool firesWhenConditionFalse)
+        private static bool IsExactIdempotentRelaxationContinue(IOperation operation, bool firesWhenConditionFalse) =>
+            IsIdempotentRelaxationShape(operation, firesWhenConditionFalse, out var conditional)
+            && !HasAdditionalBypassedStatements(RegionOf(conditional!));
+
+        private static bool IsPartialIdempotentRelaxationContinue(IOperation operation, bool firesWhenConditionFalse) =>
+            IsIdempotentRelaxationShape(operation, firesWhenConditionFalse, out var conditional)
+            && HasAdditionalBypassedStatements(RegionOf(conditional!));
+
+        private static bool HasAdditionalBypassedStatements(System.Collections.Generic.List<IOperation> region) =>
+            region.Skip(1).Any();
+
+        private static bool IsIdempotentRelaxationShape(IOperation operation, bool firesWhenConditionFalse, out IConditionalOperation? matchedConditional)
         {
+            matchedConditional = null;
             if (firesWhenConditionFalse || operation is not IConditionalOperation { WhenFalse: null } conditional)
             {
                 return false;
@@ -2525,14 +2626,27 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            return StatementsAfter(conditional).FirstOrDefault() is IExpressionStatementOperation { Operation: ISimpleAssignmentOperation nextAssign }
+            var holds = StatementsAfter(conditional).FirstOrDefault() is IExpressionStatementOperation { Operation: ISimpleAssignmentOperation nextAssign }
                 && ((SameExpression(cmp.LeftOperand, nextAssign.Value) && SameExpression(cmp.RightOperand, nextAssign.Target))
                     || (SameExpression(cmp.RightOperand, nextAssign.Value) && SameExpression(cmp.LeftOperand, nextAssign.Target)));
+            if (holds)
+            {
+                matchedConditional = conditional;
+            }
+
+            return holds;
         }
 
         private bool IsUnprovenSkipCondition(IOperation operation, bool firesWhenConditionFalse)
         {
             if (operation is not IConditionalOperation conditional)
+            {
+                return false;
+            }
+
+            var exitingBranch = firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
+            var exit = SkipExitOf(exitingBranch);
+            if (exit == SkipExit.Continue && BranchMutatesForLoopCounter(exitingBranch))
             {
                 return false;
             }
@@ -2547,13 +2661,17 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            var exitingBranch = firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
-            var exit = SkipExitOf(exitingBranch);
             var unknownSide = ValidityTests.FailingSide(conditional.Condition) == FailSide.Unknown;
             return (exit == SkipExit.Continue && (TestsEnumDiscriminator(conditional.Condition) || ComparesForLoopCounterWithVariable(conditional.Condition)))
                 || (unknownSide && _containing is IMethodSymbol { ReturnsVoid: false } && exit is SkipExit.Continue or SkipExit.Break)
                 || (unknownSide && EnclosingLoopOfBreak(conditional) is null && exit == SkipExit.Return && HasPriorWriteToBufferParameter(conditional));
         }
+
+        private bool BranchMutatesForLoopCounter(IOperation? branch) =>
+            branch is not null
+            && branch.DescendantsAndSelf().Any(node =>
+                WriteTargetOf(node) is ILocalReferenceOperation { Local: var local }
+                && _loops.Any(loop => !loop.IsForEach && !loop.IsWhileOrDo && loop.Declares(local)));
 
         private static bool ConditionHasNonZeroNumericLiteral(IOperation condition) =>
             condition.DescendantsAndSelf().Any(node =>
@@ -2794,24 +2912,276 @@ namespace UnnecessaryGuardGuard.Guards
             return stripped.ConstantValue.HasValue && ConstantReads.CompareNumbers(stripped.ConstantValue.Value, 0) == 0;
         }
 
-        private bool IsComputedOutParameterReturn(IOperation operation, bool firesWhenConditionFalse)
+        private enum OutReturnKind
+        {
+            None,
+            AllComputedFromInput,
+            HasConstantOrNonInput,
+        }
+
+        private bool IsComputedOutParameterReturn(IOperation operation, bool firesWhenConditionFalse) =>
+            TryClassifyOutParameterReturn(operation, firesWhenConditionFalse) == OutReturnKind.AllComputedFromInput;
+
+        private bool IsConstantOutParameterReturn(IOperation operation, bool firesWhenConditionFalse) =>
+            TryClassifyOutParameterReturn(operation, firesWhenConditionFalse) == OutReturnKind.HasConstantOrNonInput;
+
+        private OutReturnKind TryClassifyOutParameterReturn(IOperation operation, bool firesWhenConditionFalse)
         {
             if (_containing is not IMethodSymbol { ReturnsVoid: true } method
                 || !method.Parameters.Any(p => p.RefKind == RefKind.Out)
                 || operation is not IConditionalOperation conditional)
             {
-                return false;
+                return OutReturnKind.None;
             }
 
             var branch = firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
             if (branch is null || SkipExitOf(branch) != SkipExit.Return)
             {
+                return OutReturnKind.None;
+            }
+
+            var outAssignments = branch.DescendantsAndSelf()
+                .OfType<ISimpleAssignmentOperation>()
+                .Where(assignment => ValidityTests.StripConversions(assignment.Target) is IParameterReferenceOperation { Parameter.RefKind: RefKind.Out })
+                .ToList();
+            if (outAssignments.Count == 0)
+            {
+                return OutReturnKind.None;
+            }
+
+            return outAssignments.All(a =>
+                string.Equals(SiteColumnRules.Classify(a.Value), "computed", StringComparison.Ordinal)
+                && ReadsInput(a.Value, depth: 0, allowCap: false))
+                ? OutReturnKind.AllComputedFromInput
+                : OutReturnKind.HasConstantOrNonInput;
+        }
+
+        private static ImmutableArray<LoopContext> AddWhileOrDoContext(ImmutableArray<LoopContext> loops, IOperation? condition, IOperation body)
+        {
+            if (condition is null)
+            {
+                return loops;
+            }
+
+            var conditionLocals = condition.DescendantsAndSelf()
+                .Select(op => op switch
+                {
+                    ILocalReferenceOperation r => r.Local,
+                    IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol d } => d,
+                    IRecursivePatternOperation { DeclaredSymbol: ILocalSymbol d } => d,
+                    IVariableDeclaratorOperation v => v.Symbol,
+                    _ => null,
+                })
+                .Distinct(SymbolEqualityComparer.Default)
+                .OfType<ILocalSymbol>()
+                .ToList();
+            var advanced = conditionLocals
+                .Where(local => IsDeclaredIn(condition, local) || IsMutatedIn(condition, local) || IsMutatedIn(body, local))
+                .ToList();
+            if (advanced.Count == 0)
+            {
+                return loops;
+            }
+
+            var indexLocals = advanced.Where(l => ValidityTests.IsNumeric(l.Type)).ToImmutableArray();
+            var cursorLocals = advanced.Where(l => !ValidityTests.IsNumeric(l.Type)).ToImmutableArray();
+            var result = loops;
+            if (!indexLocals.IsEmpty)
+            {
+                result = result.Add(new LoopContext(indexLocals, isForEach: false, condition, isWhileOrDo: true));
+            }
+
+            if (!cursorLocals.IsEmpty)
+            {
+                result = result.Add(new LoopContext(cursorLocals, isForEach: true, condition, isWhileOrDo: true));
+            }
+
+            return result;
+        }
+
+        private static bool IsDeclaredIn(IOperation root, ILocalSymbol local) =>
+            root.DescendantsAndSelf().Any(op => op switch
+            {
+                IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol d } => SymbolEqualityComparer.Default.Equals(d, local),
+                IRecursivePatternOperation { DeclaredSymbol: ILocalSymbol d } => SymbolEqualityComparer.Default.Equals(d, local),
+                IVariableDeclaratorOperation v => SymbolEqualityComparer.Default.Equals(v.Symbol, local),
+                _ => false,
+            });
+
+        private static bool IsMutatedIn(IOperation root, ILocalSymbol local) =>
+            root.DescendantsAndSelf().Any(node =>
+                WriteTargetOf(node) is ILocalReferenceOperation { Local: var target }
+                && SymbolEqualityComparer.Default.Equals(target, local));
+
+        private bool BranchDestroysFieldReadInRegion(IOperation operation, bool firesWhenConditionFalse, System.Collections.Generic.List<IOperation> region)
+        {
+            if (operation is not IConditionalOperation conditional)
+            {
                 return false;
             }
 
-            return branch.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>().Any(assignment =>
-                ValidityTests.StripConversions(assignment.Target) is IParameterReferenceOperation { Parameter.RefKind: RefKind.Out }
-                && string.Equals(SiteColumnRules.Classify(assignment.Value), "computed", StringComparison.Ordinal));
+            var branch = firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
+            if (branch is null)
+            {
+                return false;
+            }
+
+            var readFields = region
+                .SelectMany(r => r.DescendantsAndSelf().OfType<IFieldReferenceOperation>())
+                .Select(f => f.Field)
+                .Distinct(SymbolEqualityComparer.Default)
+                .OfType<IFieldSymbol>()
+                .ToList();
+            return readFields.Any(field => branch.DescendantsAndSelf().Any(node => DestroysField(node, field)));
+        }
+
+        private enum PreExitCoverage
+        {
+            NotCovered,
+            Covered,
+            Uncertain,
+        }
+
+        private bool PreExitCoversAllBypassedOutputs(IConditionalOperation conditional, IOperation? exitingBranch) =>
+            EvaluatePreExitFastPath(conditional, exitingBranch) == PreExitCoverage.Covered;
+
+        private bool IsUncertainPreExitFastPath(IOperation operation, bool firesWhenConditionFalse)
+        {
+            if (operation is not IConditionalOperation conditional
+                || ValidityTests.HoldsValidityTest(conditional.Condition, (call, negated) => IsMemoLookup(conditional, call, negated)))
+            {
+                return false;
+            }
+
+            var branch = firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
+            return EvaluatePreExitFastPath(conditional, branch) == PreExitCoverage.Uncertain;
+        }
+
+        private PreExitCoverage EvaluatePreExitFastPath(IConditionalOperation conditional, IOperation? exitingBranch)
+        {
+            var preExit = PreExitStatements(exitingBranch);
+            if (!preExit.Any(stmt => !IsLoggingStatement(stmt) && ReadsInput(stmt, depth: 0, allowCap: false)))
+            {
+                return PreExitCoverage.NotCovered;
+            }
+
+            if (IsConstantOutParameterReturn(conditional, !ReferenceEquals(exitingBranch, conditional.WhenTrue)))
+            {
+                return PreExitCoverage.NotCovered;
+            }
+
+            var bypassed = BypassedRegionOf(conditional);
+            var bypassedTargets = CollectOutputTargets(bypassed);
+            if (bypassedTargets.Count > 0)
+            {
+                var preExitTargets = CollectOutputTargets(preExit);
+                if (bypassedTargets.All(t => preExitTargets.Contains(t)))
+                {
+                    return PreExitCoverage.Covered;
+                }
+
+                return preExit.Any(HasNonLoggingCallWithInput) ? PreExitCoverage.Uncertain : PreExitCoverage.NotCovered;
+            }
+
+            return preExit.Any(HasNonLoggingCallWithInput) ? PreExitCoverage.Uncertain : PreExitCoverage.NotCovered;
+        }
+
+        private bool HasNonLoggingCallWithInput(IOperation statement) =>
+            !IsLoggingStatement(statement)
+            && statement.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call =>
+                _symbolFacts?.IsPure(call.TargetMethod) != true
+                && ((call.Instance is not null && ReadsInput(call.Instance, depth: 0, allowCap: false))
+                    || call.Arguments.Any(arg => ReadsInput(arg.Value, depth: 0, allowCap: false))));
+
+        private static System.Collections.Generic.HashSet<ISymbol> CollectOutputTargets(System.Collections.Generic.IEnumerable<IOperation> statements)
+        {
+            var targets = new System.Collections.Generic.HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            foreach (var stmt in statements)
+            {
+                foreach (var node in stmt.DescendantsAndSelf())
+                {
+                    switch (node)
+                    {
+                        case IAssignmentOperation assign:
+                            AddOutputTargetSymbol(targets, assign.Target);
+                            break;
+                        case IIncrementOrDecrementOperation inc:
+                            AddOutputTargetSymbol(targets, inc.Target);
+                            break;
+                        case IInvocationOperation call:
+                            CollectInvocationOutputTargets(targets, call);
+                            break;
+                        default:
+                            break;
+                    }
+                }
+            }
+
+            return targets;
+        }
+
+        private static void CollectInvocationOutputTargets(System.Collections.Generic.HashSet<ISymbol> targets, IInvocationOperation call)
+        {
+            foreach (var arg in call.Arguments)
+            {
+                if (arg.Parameter is { RefKind: RefKind.Out or RefKind.Ref } || IsMutableBufferParameterExpression(arg.Value))
+                {
+                    AddOutputTargetSymbol(targets, arg.Value);
+                }
+            }
+
+            if (call.Instance is not null && IsMutableBufferParameterExpression(call.Instance))
+            {
+                AddOutputTargetSymbol(targets, call.Instance);
+            }
+        }
+
+        private static bool IsMutableBufferParameterExpression(IOperation operation)
+        {
+            var param = operation.DescendantsAndSelf().OfType<IParameterReferenceOperation>().Select(p => p.Parameter).FirstOrDefault();
+            if (param is null)
+            {
+                return false;
+            }
+
+            var typeName = param.Type.OriginalDefinition.ToDisplayString();
+            return param.Type is IArrayTypeSymbol or IPointerTypeSymbol
+                || typeName is "System.Span<T>" or "System.Memory<T>"
+                || (!typeName.StartsWith("System.ReadOnly", StringComparison.Ordinal)
+                    && param.Type.AllInterfaces.Any(i => string.Equals(i.OriginalDefinition.ToDisplayString(), "System.Collections.Generic.ICollection<T>", StringComparison.Ordinal)));
+        }
+
+        private static void AddOutputTargetSymbol(System.Collections.Generic.HashSet<ISymbol> targets, IOperation target)
+        {
+            var stripped = ValidityTests.StripConversions(target);
+            switch (stripped)
+            {
+                case IParameterReferenceOperation param when param.Parameter.RefKind is RefKind.Out or RefKind.Ref || IsMutableBufferParameterExpression(param):
+                    targets.Add(param.Parameter);
+                    break;
+                case IFieldReferenceOperation field:
+                    targets.Add(field.Field);
+                    break;
+                case IArrayElementReferenceOperation arr:
+                    AddOutputTargetSymbol(targets, arr.ArrayReference);
+                    break;
+                case IPropertyReferenceOperation { Property.IsIndexer: true, Instance: { } inst }:
+                    AddOutputTargetSymbol(targets, inst);
+                    break;
+                case IInvocationOperation { Instance: { } inst }:
+                    AddOutputTargetSymbol(targets, inst);
+                    break;
+                default:
+                    foreach (var p in target.DescendantsAndSelf().OfType<IParameterReferenceOperation>())
+                    {
+                        if (p.Parameter.RefKind is RefKind.Out or RefKind.Ref || IsMutableBufferParameterExpression(p))
+                        {
+                            targets.Add(p.Parameter);
+                        }
+                    }
+
+                    break;
+            }
         }
 
         private static ImmutableArray<IOperation> PreExitStatements(IOperation? branch)
@@ -2832,7 +3202,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            if (WritesOutOrRefParameter(branch))
+            if (WritesOutOrRefOnlyInBranch(branch, enclosingLoop))
             {
                 return true;
             }
@@ -2844,8 +3214,72 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var declaredInsideLoop = DeclaredLocalsInLoop(enclosingLoop, loops);
-            return WritesOuterLocalReadAfter(branch, declaredInsideLoop, afterLoop)
+            return WritesOuterLocalOnlyInBranchReadAfter(branch, enclosingLoop, declaredInsideLoop, afterLoop);
+        }
+
+        private static bool IsAccumulatorOrMultiWriteLoopBreak(IOperation operation, bool divertsWhenFalse, ImmutableArray<LoopContext> loops)
+        {
+            if (operation is not IConditionalOperation conditional)
+            {
+                return false;
+            }
+
+            var branch = divertsWhenFalse ? conditional.WhenFalse : conditional.WhenTrue;
+            if (branch is null || LastBranchOperation(branch) is not { BranchKind: BranchKind.Break } || EnclosingLoopOfBreak(conditional) is not { } enclosingLoop)
+            {
+                return false;
+            }
+
+            if (WritesOutOrRefParameter(branch) && !WritesOutOrRefOnlyInBranch(branch, enclosingLoop))
+            {
+                return true;
+            }
+
+            var afterLoop = StatementsAfter(enclosingLoop);
+            if (afterLoop.IsEmpty)
+            {
+                return false;
+            }
+
+            var declaredInsideLoop = DeclaredLocalsInLoop(enclosingLoop, loops);
+            return (WritesOuterLocalReadAfter(branch, declaredInsideLoop, afterLoop) && !WritesOuterLocalOnlyInBranchReadAfter(branch, enclosingLoop, declaredInsideLoop, afterLoop))
                 || ReadsUpdatedOuterAccumulatorReadAfter(conditional, enclosingLoop, declaredInsideLoop, afterLoop);
+        }
+
+        private static bool WritesOutOrRefOnlyInBranch(IOperation branch, ILoopOperation enclosingLoop) =>
+            branch.DescendantsAndSelf().Any(node =>
+                WriteTargetOf(node) is IParameterReferenceOperation { Parameter: { RefKind: RefKind.Out or RefKind.Ref } param }
+                && IsWrittenOnlyInsideBranch(enclosingLoop.Body, branch, param));
+
+        private static bool WritesOuterLocalOnlyInBranchReadAfter(
+            IOperation branch,
+            ILoopOperation enclosingLoop,
+            System.Collections.Generic.HashSet<ILocalSymbol> declaredInsideLoop,
+            ImmutableArray<IOperation> afterLoop) =>
+            branch.DescendantsAndSelf().Any(node =>
+                WriteTargetOf(node) is ILocalReferenceOperation { Local: var flag }
+                && !declaredInsideLoop.Contains(flag)
+                && afterLoop.Any(stmt => ReadsSymbol(stmt, flag))
+                && IsWrittenOnlyInsideBranch(enclosingLoop.Body, branch, flag));
+
+        private static bool IsWrittenOnlyInsideBranch(IOperation loopBody, IOperation branch, ISymbol symbol) =>
+            !loopBody.DescendantsAndSelf().Any(node =>
+                !IsDescendantOrSelf(node, branch)
+                && WriteTargetOf(node) is { } target
+                && ReferencedSymbol(target) is { } written
+                && SymbolEqualityComparer.Default.Equals(written, symbol));
+
+        private static bool IsDescendantOrSelf(IOperation candidate, IOperation ancestor)
+        {
+            for (var cur = candidate; cur is not null; cur = cur.Parent)
+            {
+                if (ReferenceEquals(cur, ancestor))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static System.Collections.Generic.HashSet<ILocalSymbol> DeclaredLocalsInLoop(ILoopOperation enclosingLoop, ImmutableArray<LoopContext> loops)
