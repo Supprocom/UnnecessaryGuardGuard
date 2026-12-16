@@ -47,10 +47,10 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 {
                     float value = opcode switch
                     {
-                        2 => a[i] - b[i],
-                        26 => a[i] + b[i],
-                        47 => a[i] * b[i],
-                        9 => a[i] / b[i],
+                        {|UGG7001:2|} => a[i] - b[i],
+                        {|UGG7001:26|} => a[i] + b[i],
+                        {|UGG7001:47|} => a[i] * b[i],
+                        {|UGG7001:9|} => a[i] / b[i],
                         _ => throw new ArgumentException("opcode"),
                     };
                     result[i] = value;
@@ -116,7 +116,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task AFiniteCheckBeforeRangeComparisonsIsCoveredAsync() => VerifyAsync("""
             public bool M(double ratio)
             {
-                if (!({|UGG1002:double.IsFinite(ratio)|} && ratio >= 0 && ratio <= 1.10)) return false;
+                if (!({|UGG1002:double.IsFinite(ratio)|} && ratio >= 0 && ratio <= {|UGG7001:1.10|})) return false;
                 return true;
             }
             """);
@@ -336,7 +336,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             public async System.Threading.Tasks.Task M()
             {
                 if (_f < 0) throw new InvalidOperationException();
-                await System.Threading.Tasks.Task.Delay(1);
+                await System.Threading.Tasks.Task.Delay({|UGG7001:1|});
                 if (_f < 0) throw new InvalidOperationException();
             }
             """);

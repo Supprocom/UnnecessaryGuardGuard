@@ -20,6 +20,7 @@ namespace UnnecessaryGuardGuard.Limits
             var collector = new LimitsCollector(state, store);
             context.RegisterOperationBlockAction(collector.Collect);
             context.RegisterSyntaxNodeAction(collector.CollectField, SyntaxKind.FieldDeclaration);
+            context.RegisterSyntaxNodeAction(collector.CollectParameter, SyntaxKind.Parameter);
         }
 
         /// <inheritdoc />

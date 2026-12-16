@@ -70,7 +70,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
                 Take("abc");
                 Take({|UGG6001:""|});
                 Take({|UGG6001:t|});
-                TakeArray(new int[3]);
+                TakeArray(new int[{|UGG7001:3|}]);
                 TakeArray({|UGG6001:new int[0]|});
             }
             """);
@@ -81,7 +81,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
 
             public void A()
             {
-                var a = new float[3];
+                var a = new float[{|UGG7001:3|}];
                 a[0] = 1f;
                 Take(a);
                 Take(new float[] { 1f, 2f });
@@ -94,7 +94,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
 
             public void A(float x)
             {
-                var a = new float[3];
+                var a = new float[{|UGG7001:3|}];
                 a[1] = x;
                 Take({|UGG6001:a|});
                 Take({|UGG6001:new float[] { 1f, x }|});
@@ -108,7 +108,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
 
             public void A()
             {
-                var a = new float[3];
+                var a = new float[{|UGG7001:3|}];
                 Fill(a);
                 Take({|UGG6001:a|});
             }
@@ -118,7 +118,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         public Task ArrayFromAParameterWithTheSameContractIsProvenAsync() => VerifyAsync("""
             static void Take([Finite] float[] v) { }
             static void Relay([Finite] float[] v) { Take(v); }
-            static void Start() { Relay(new float[2]); }
+            static void Start() { Relay(new float[{|UGG7001:2|}]); }
             """);
 
         [Fact]
@@ -127,10 +127,10 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
 
             public void A(int k)
             {
-                Span<int> s = stackalloc int[4];
+                Span<int> s = stackalloc int[{|UGG7001:4|}];
                 s[0] = 3;
                 Take(s);
-                Span<int> t = stackalloc int[4];
+                Span<int> t = stackalloc int[{|UGG7001:4|}];
                 t[0] = k;
                 Take({|UGG6001:t|});
             }
@@ -220,7 +220,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
             [return: Finite]
             static float[] Make()
             {
-                var a = new float[2];
+                var a = new float[{|UGG7001:2|}];
                 a[0] = 1f;
                 return a;
             }
@@ -228,7 +228,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
             [return: Finite]
             static float[] Leaky()
             {
-                var a = new float[2];
+                var a = new float[{|UGG7001:2|}];
                 Fill(a);
                 {|UGG6002:return a;|}
             }
@@ -315,7 +315,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
 
             public void A(float x)
             {
-                {|UGG3105:if (!(x >= 0f && x <= 1f))|} return;
+                {|UGG3105:if (!(x >= 0f && x <= {|UGG7001:1f|}))|} return;
                 Unit(x);
             }
             """);

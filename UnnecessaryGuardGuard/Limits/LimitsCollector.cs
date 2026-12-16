@@ -198,15 +198,54 @@ namespace UnnecessaryGuardGuard.Limits
             switch (operation)
             {
                 case IInvocationOperation invocation:
-                    VisitInvocation(invocation, flow, owner);
+                    VisitInvocation(invocation, root, flow, owner);
+                    break;
+                case IObjectCreationOperation creation:
+                    InlineTimeSpanCreation(creation, root, flow, owner);
                     break;
                 case IBinaryOperation binary:
                     RecursionBound(binary, flow);
-                    StandaloneQuantityBound(binary, flow, guardNodes);
+                    StandaloneComparisonBound(binary, memberBlocks, flow, owner, guardNodes);
                     break;
                 case IIsPatternOperation isPattern:
                     RecursionBound(isPattern, flow);
+                    StandaloneIsPatternBounds(isPattern, memberBlocks, flow, owner);
                     break;
+                case ISwitchExpressionOperation switchExpression:
+                    VisitSwitchExpression(switchExpression, memberBlocks, flow, owner);
+                    break;
+                case ISwitchOperation switchStatement:
+                    VisitSwitchStatement(switchStatement, memberBlocks, flow, owner);
+                    break;
+                case ICoalesceOperation coalesce:
+                    CoalesceFallback(coalesce, flow);
+                    break;
+                case IConditionalOperation { Syntax: ConditionalExpressionSyntax } conditional:
+                    ConditionalFallback(conditional, flow);
+                    if (!guardNodes.Contains(conditional.Syntax))
+                    {
+                        DecisionComparisonParts(conditional.Condition, conditional.Syntax.GetLocation(), memberBlocks, flow, owner);
+                    }
+
+                    break;
+                case IConditionalOperation { Syntax: IfStatementSyntax ifSyntax } ifOperation when !guardNodes.Contains(ifSyntax):
+                    VisitNonGuardIf(ifOperation, ifSyntax, memberBlocks, flow, owner);
+                    break;
+                default:
+                    VisitMutation(operation, flow, owner);
+                    break;
+            }
+
+            foreach (var candidate in BoundPositions.Of(operation, root, flow))
+            {
+                Bound(candidate, flow);
+            }
+        }
+
+        private void VisitMutation(IOperation operation, ValueFlow flow, ISymbol owner)
+        {
+            switch (operation)
+            {
                 case ISimpleAssignmentOperation assignment:
                     LiteralWrite(assignment, flow);
                     RecordPropertyWrite(assignment.Target, assignment.Value, flow);
@@ -229,27 +268,8 @@ namespace UnnecessaryGuardGuard.Limits
                     }
 
                     break;
-                case ICoalesceOperation coalesce:
-                    CoalesceFallback(coalesce, flow);
-                    break;
-                case IConditionalOperation { Syntax: ConditionalExpressionSyntax } conditional:
-                    ConditionalFallback(conditional, flow);
-                    if (!guardNodes.Contains(conditional.Syntax))
-                    {
-                        DecisionComparisonParts(conditional.Condition, conditional.Syntax.GetLocation(), memberBlocks, flow, owner);
-                    }
-
-                    break;
-                case IConditionalOperation { Syntax: IfStatementSyntax ifSyntax } ifOperation when !guardNodes.Contains(ifSyntax):
-                    VisitNonGuardIf(ifOperation, ifSyntax, memberBlocks, flow, owner);
-                    break;
                 default:
                     break;
-            }
-
-            foreach (var candidate in BoundPositions.Of(operation, root, flow))
-            {
-                Bound(candidate, flow);
             }
         }
 
@@ -273,40 +293,67 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 foreach (var (left, right, isEquality) in ComparisonsWithOperator(part))
                 {
-                    if (isEquality)
-                    {
-                        continue;
-                    }
-
-                    if (!TrySplit((left, right), flow, out var value, out var valueProvenance, out var bound)
-                        || bound is not { IsLiteral: true, Origin: { } origin }
-                        || !IsRefusalBoundType(value, ReferenceEquals(value, left) ? right : left, isEquality: false))
-                    {
-                        continue;
-                    }
-
-                    if (Literals.IsZero(origin)
-                        || MatchesDeclaredInRangeContract(value, origin)
-                        || DotNetMeaning.IsDefinedComparison(value, origin, flow, memberBlocks, _state.Compilation, out var comparedParameter, out var comparedLiteral))
-                    {
-                        continue;
-                    }
-
-                    _store.LiteralBounds.Add(new LiteralBoundSite(
-                        origin.Syntax.GetLocation(),
-                        Literals.TextOf(origin),
-                        "comparison",
-                        bound.PendingFields,
-                        valueProvenance,
-                        guardLocation,
-                        WrittenProperty: null,
-                        IsNameAssumption: false,
-                        IsRefusal: false,
-                        ContainingType: containingType,
-                        Origin: origin,
-                        ComparedParameter: comparedParameter,
-                        LiteralValue: comparedLiteral));
+                    RecordComparisonPartBound(left, right, isEquality, "comparison", guardLocation, containingType, memberBlocks, flow, exemptShiftWidth: false);
                 }
+            }
+        }
+
+        private void RecordComparisonPartBound(
+            IOperation left,
+            IOperation right,
+            bool isEquality,
+            string position,
+            Location? guardLocation,
+            INamedTypeSymbol? containingType,
+            ImmutableArray<IOperation> memberBlocks,
+            ValueFlow flow,
+            bool exemptShiftWidth = true)
+        {
+            if (TrySplit((left, right), flow, out var value, out var valueProvenance, out var bound)
+                && bound is { IsLiteral: true, Origin: { } origin })
+            {
+                var boundOperand = ReferenceEquals(value, left) ? right : left;
+                var allowedKind = isEquality
+                    ? IsBareIntegerLiteralOrigin(origin)
+                    : IsRefusalBoundType(value, boundOperand, isEquality: false) && (!exemptShiftWidth || !FixedShape.IsShiftBitWidthBound(value, origin, memberBlocks));
+                if (!allowedKind
+                    || Literals.IsZero(origin)
+                    || MatchesDeclaredInRangeContract(value, origin)
+                    || DotNetMeaning.IsDefinedComparison(value, origin, flow, memberBlocks, _state.Compilation, out var comparedParameter, out var comparedLiteral))
+                {
+                    return;
+                }
+
+                _store.LiteralBounds.Add(new LiteralBoundSite(
+                    origin.Syntax.GetLocation(),
+                    Literals.TextOf(origin),
+                    position,
+                    bound.PendingFields,
+                    valueProvenance,
+                    guardLocation,
+                    WrittenProperty: null,
+                    IsNameAssumption: false,
+                    IsRefusal: false,
+                    ContainingType: containingType,
+                    Origin: origin,
+                    ComparedParameter: comparedParameter,
+                    LiteralValue: comparedLiteral));
+                return;
+            }
+
+            if (!isEquality
+                && (TryExtractCompositeLiteralBound(left, flow, out var composite) || TryExtractCompositeLiteralBound(right, flow, out composite))
+                && composite.Origin is { } compOrigin)
+            {
+                _store.LiteralBounds.Add(new LiteralBoundSite(
+                    compOrigin.Syntax.GetLocation(),
+                    Literals.TextOf(compOrigin),
+                    position,
+                    composite.PendingFields,
+                    Provenance.Unknown,
+                    guardLocation,
+                    WrittenProperty: null,
+                    Origin: compOrigin));
             }
         }
 
@@ -349,18 +396,61 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private void StandaloneQuantityBound(IBinaryOperation binary, ValueFlow flow, HashSet<SyntaxNode> guardNodes)
+        private void StandaloneComparisonBound(
+            IBinaryOperation binary,
+            ImmutableArray<IOperation> memberBlocks,
+            ValueFlow flow,
+            ISymbol owner,
+            HashSet<SyntaxNode> guardNodes)
         {
-            if (binary.OperatorKind is not (BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual)
-                || binary.Syntax.AncestorsAndSelf().Any(node => guardNodes.Contains(node) || node is ForStatementSyntax or WhileStatementSyntax)
-                || !TrySplit((binary.LeftOperand, binary.RightOperand), flow, out var value, out _, out var bound)
+            if (binary.OperatorKind is not (BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual
+                    or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual
+                    or BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals))
+            {
+                return;
+            }
+
+            bool isEquality = binary.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals;
+            if (!isEquality
+                && !binary.Syntax.AncestorsAndSelf().Any(node => guardNodes.Contains(node) || node is ForStatementSyntax or WhileStatementSyntax)
+                && TryRecordLegacyCharQuantityBound(binary, flow))
+            {
+                return;
+            }
+
+            if (IsInsideHandledCondition(binary.Syntax))
+            {
+                return;
+            }
+
+            if (IsDeclaredNullableBoolNotEqualsLiteral(binary, out var boolLiteral))
+            {
+                _store.LiteralBounds.Add(new LiteralBoundSite(
+                    boolLiteral.Syntax.GetLocation(),
+                    Literals.TextOf(boolLiteral),
+                    "nullable flag default",
+                    ImmutableArray<IFieldSymbol>.Empty,
+                    Provenance.Unknown,
+                    GuardLocation: null,
+                    WrittenProperty: null,
+                    Origin: boolLiteral));
+                return;
+            }
+
+            var containingType = owner.ContainingType?.OriginalDefinition;
+            RecordComparisonPartBound(binary.LeftOperand, binary.RightOperand, isEquality, "comparison", guardLocation: null, containingType, memberBlocks, flow);
+        }
+
+        private bool TryRecordLegacyCharQuantityBound(IBinaryOperation binary, ValueFlow flow)
+        {
+            if (!TrySplit((binary.LeftOperand, binary.RightOperand), flow, out var value, out _, out var bound)
+                || bound is not { IsLiteral: true, Origin: { } origin }
+                || origin.Type?.SpecialType != SpecialType.System_Char
                 || !IsQuantity(value, binary)
-                || !bound.IsLiteral
-                || bound.Origin is not { } origin
                 || Literals.IsZero(origin)
                 || Literals.IntegerValue(origin) is 1 or -1)
             {
-                return;
+                return false;
             }
 
             _store.LiteralBounds.Add(new LiteralBoundSite(
@@ -372,7 +462,107 @@ namespace UnnecessaryGuardGuard.Limits
                 GuardLocation: null,
                 WrittenProperty: null,
                 Origin: origin));
+            return true;
         }
+
+        private void StandaloneIsPatternBounds(IIsPatternOperation isPattern, ImmutableArray<IOperation> memberBlocks, ValueFlow flow, ISymbol owner)
+        {
+            if (IsInsideHandledCondition(isPattern.Syntax))
+            {
+                return;
+            }
+
+            var containingType = owner.ContainingType?.OriginalDefinition;
+            foreach (var (target, constant, isEquality) in PatternComparisons(isPattern.Value, isPattern.Pattern))
+            {
+                RecordComparisonPartBound(target, constant, isEquality, "comparison", guardLocation: null, containingType, memberBlocks, flow);
+            }
+        }
+
+        private void VisitSwitchExpression(ISwitchExpressionOperation switchExpression, ImmutableArray<IOperation> memberBlocks, ValueFlow flow, ISymbol owner)
+        {
+            var containingType = owner.ContainingType?.OriginalDefinition;
+            foreach (var arm in switchExpression.Arms)
+            {
+                foreach (var (target, constant, isEquality) in PatternComparisons(switchExpression.Value, arm.Pattern))
+                {
+                    RecordComparisonPartBound(target, constant, isEquality, "switch", guardLocation: null, containingType, memberBlocks, flow);
+                }
+
+                if (arm.Guard is { } whenGuard)
+                {
+                    DecisionComparisonParts(whenGuard, arm.Syntax.GetLocation(), memberBlocks, flow, owner);
+                }
+            }
+        }
+
+        private void VisitSwitchStatement(ISwitchOperation switchStatement, ImmutableArray<IOperation> memberBlocks, ValueFlow flow, ISymbol owner)
+        {
+            var containingType = owner.ContainingType?.OriginalDefinition;
+            foreach (var clause in switchStatement.Cases.SelectMany(switchCase => switchCase.Clauses))
+            {
+                switch (clause)
+                {
+                    case IPatternCaseClauseOperation patternClause:
+                        foreach (var (target, constant, isEquality) in PatternComparisons(switchStatement.Value, patternClause.Pattern))
+                        {
+                            RecordComparisonPartBound(target, constant, isEquality, "switch", guardLocation: null, containingType, memberBlocks, flow);
+                        }
+
+                        if (patternClause.Guard is { } whenGuard)
+                        {
+                            DecisionComparisonParts(whenGuard, patternClause.Syntax.GetLocation(), memberBlocks, flow, owner);
+                        }
+
+                        break;
+                    case ISingleValueCaseClauseOperation singleClause:
+                        RecordComparisonPartBound(switchStatement.Value, singleClause.Value, isEquality: true, "switch", guardLocation: null, containingType, memberBlocks, flow);
+                        break;
+                    case IRelationalCaseClauseOperation relationalClause:
+                        RecordComparisonPartBound(switchStatement.Value, relationalClause.Value, isEquality: false, "switch", guardLocation: null, containingType, memberBlocks, flow);
+                        break;
+                    default:
+                        break;
+                }
+            }
+        }
+
+        private static bool IsInsideHandledCondition(SyntaxNode syntax)
+        {
+            for (var child = syntax; child.Parent is { } parent; child = parent)
+            {
+                switch (parent)
+                {
+                    case IfStatementSyntax ifSyntax when ifSyntax.Condition == child:
+                    case ConditionalExpressionSyntax condSyntax when condSyntax.Condition == child:
+                    case ForStatementSyntax forSyntax when forSyntax.Condition == child:
+                    case WhileStatementSyntax whileSyntax when whileSyntax.Condition == child:
+                    case DoStatementSyntax doSyntax when doSyntax.Condition == child:
+                    case WhenClauseSyntax whenSyntax when whenSyntax.Condition == child:
+                        return true;
+                    case SwitchExpressionArmSyntax armSyntax when armSyntax.Pattern == child:
+                    case CasePatternSwitchLabelSyntax casePattern when casePattern.Pattern == child:
+                        return true;
+                    case AnonymousFunctionExpressionSyntax lambda:
+                        if (!IsLinqQuantifierLambdaSyntax(lambda))
+                        {
+                            return false;
+                        }
+
+                        break;
+                    case StatementSyntax or MemberDeclarationSyntax:
+                        return false;
+                    default:
+                        break;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsLinqQuantifierLambdaSyntax(AnonymousFunctionExpressionSyntax lambda) =>
+            lambda.Parent is ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax invocation } }
+            && invocation.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Any" or "All" };
 
         private static IEnumerable<IParameterSymbol> ParametersOf(IOperation? operation)
         {
@@ -489,11 +679,13 @@ namespace UnnecessaryGuardGuard.Limits
         private static IEnumerable<IParameterSymbol> ParametersBesideConstant(IOperation parameterSide, IOperation constantSide) =>
             ValidityTests.StripConversions(constantSide) is { ConstantValue.HasValue: true } ? ParametersOf(parameterSide) : Enumerable.Empty<IParameterSymbol>();
 
-        private void VisitInvocation(IInvocationOperation invocation, ValueFlow flow, ISymbol owner)
+        private void VisitInvocation(IInvocationOperation invocation, IOperation root, ValueFlow flow, ISymbol owner)
         {
             RecordCall(owner, invocation);
             RecordDepthEdges(invocation);
             RecursionBound(invocation, flow);
+            SteppedClampWindow(invocation, flow);
+            InlineTimeSpanFactory(invocation, root, flow, owner);
 
             // GetValue<T>(key, K): a literal default passed to a configuration read.
             var method = invocation.TargetMethod;
@@ -574,6 +766,116 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        private void SteppedClampWindow(IInvocationOperation invocation, ValueFlow flow)
+        {
+            var method = invocation.TargetMethod;
+            if (!method.IsStatic
+                || method.Name is not ("Min" or "Max" or "Clamp")
+                || !IsMathClampOwner(LimitNames.QualifiedName(method.ContainingType))
+                || invocation.Arguments.Any(arg => flow.Classify(arg.Value).IsLiteral))
+            {
+                return;
+            }
+
+            foreach (var argument in invocation.Arguments)
+            {
+                if (ValidityTests.StripConversions(argument.Value) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } stepOp)
+                {
+                    continue;
+                }
+
+                var left = flow.Classify(stepOp.LeftOperand);
+                var right = flow.Classify(stepOp.RightOperand);
+                var step = right.IsLiteral && !left.IsLiteral
+                    ? right
+                    : (stepOp.OperatorKind == BinaryOperatorKind.Add && left.IsLiteral && !right.IsLiteral ? left : Provenance.Unknown);
+                if (step is { IsLiteral: true, Origin: { } stepOrigin }
+                    && !Literals.IsZero(stepOrigin)
+                    && IsSteppedClampLiteral(stepOrigin))
+                {
+                    _store.LiteralBounds.Add(new LiteralBoundSite(
+                        stepOrigin.Syntax.GetLocation(),
+                        Literals.TextOf(stepOrigin),
+                        "clamp",
+                        step.PendingFields,
+                        Provenance.Unknown,
+                        GuardLocation: null,
+                        WrittenProperty: null,
+                        Origin: stepOrigin));
+                }
+            }
+        }
+
+        private static bool IsMathClampOwner(string qualifiedOwner) =>
+            qualifiedOwner is "System.Math" or "System.MathF" or "System.Int32" or "System.Int64"
+                or "System.UInt32" or "System.UInt64" or "System.Single" or "System.Double";
+
+        private static bool IsSteppedClampLiteral(IOperation stepOrigin) =>
+            IsNamedConstSymbolOrigin(stepOrigin) || Literals.IntegerValue(stepOrigin) is not (0 or 1 or -1);
+
+        private static bool IsNamedConstSymbolOrigin(IOperation origin) =>
+            ValidityTests.StripConversions(origin) is IFieldReferenceOperation { Field.IsConst: true }
+                or ILocalReferenceOperation { Local.IsConst: true };
+
+        private void InlineTimeSpanFactory(IInvocationOperation invocation, IOperation root, ValueFlow flow, ISymbol owner)
+        {
+            if (owner is IMethodSymbol && Literals.IsTimeSpanFactory(invocation.TargetMethod))
+            {
+                RecordInlineTimeSpan(invocation, root, flow);
+            }
+        }
+
+        private void InlineTimeSpanCreation(IObjectCreationOperation creation, IOperation root, ValueFlow flow, ISymbol owner)
+        {
+            if (owner is IMethodSymbol && creation.Constructor is { } ctor && Literals.IsTimeSpanConstructor(ctor))
+            {
+                RecordInlineTimeSpan(creation, root, flow);
+            }
+        }
+
+        private void RecordInlineTimeSpan(IOperation timeSpanOp, IOperation root, ValueFlow flow)
+        {
+            if (Literals.IsZero(timeSpanOp)
+                || IsDirectBoundOrComparisonTimeSpan(timeSpanOp, root, flow)
+                || flow.Classify(timeSpanOp) is not { IsLiteral: true, Origin: { } origin })
+            {
+                return;
+            }
+
+            _store.LiteralBounds.Add(new LiteralBoundSite(
+                origin.Syntax.GetLocation(),
+                Literals.TextOf(origin),
+                "duration",
+                flow.Classify(timeSpanOp).PendingFields,
+                Provenance.Unknown,
+                GuardLocation: null,
+                WrittenProperty: null,
+                Origin: origin));
+        }
+
+        private static bool IsDirectBoundOrComparisonTimeSpan(IOperation timeSpanOp, IOperation root, ValueFlow flow)
+        {
+            var current = timeSpanOp;
+            while (current.Parent is IConversionOperation or IParenthesizedOperation)
+            {
+                current = current.Parent;
+            }
+
+            return current.Parent switch
+            {
+                IBinaryOperation or ICoalesceOperation or IPatternOperation => true,
+                IInvocationOperation outerCall when Literals.IsTimeSpanFactory(outerCall.TargetMethod) => true,
+                IArgumentOperation { Parent: IInvocationOperation parentCall } =>
+                    BoundPositions.Of(parentCall, root, flow).Any(c => ReferenceEquals(ValidityTests.StripConversions(c.Value), timeSpanOp)),
+                IArgumentOperation { Parent: IObjectCreationOperation parentCtor } =>
+                    BoundPositions.Of(parentCtor, root, flow).Any(c => ReferenceEquals(ValidityTests.StripConversions(c.Value), timeSpanOp)),
+                ISimpleAssignmentOperation parentAssign =>
+                    ValidityTests.StripConversions(parentAssign.Target) is IPropertyReferenceOperation { Property.IsIndexer: false }
+                    || BoundPositions.Of(parentAssign, root, flow).Any(c => ReferenceEquals(ValidityTests.StripConversions(c.Value), timeSpanOp)),
+                _ => false,
+            };
+        }
+
         private static bool TryExtractCompositeLiteralBound(IOperation expression, ValueFlow flow, out Provenance literal)
         {
             literal = Provenance.Unknown;
@@ -582,23 +884,77 @@ namespace UnnecessaryGuardGuard.Limits
                 return false;
             }
 
-            if (binary.OperatorKind == BinaryOperatorKind.Multiply)
+            switch (binary.OperatorKind)
             {
-                var left = flow.Classify(binary.LeftOperand);
-                var right = flow.Classify(binary.RightOperand);
-                var candidate = left.IsLiteral ? left : (right.IsLiteral ? right : Provenance.Unknown);
-                if (candidate.IsLiteral && candidate.Origin is { } mulOrigin && Literals.IntegerValue(mulOrigin) is not (0 or 1 or 2 or -1 or -2))
-                {
-                    literal = candidate;
-                    return true;
-                }
+                case BinaryOperatorKind.Multiply:
+                    return TryExtractMultiplyBound(binary, flow, out literal);
+                case BinaryOperatorKind.Divide:
+                    var divisor = flow.Classify(binary.RightOperand);
+                    if (divisor is { IsLiteral: true, Origin: { } divOrigin }
+                        && (IsNamedConstSymbolOrigin(divOrigin) || Literals.IntegerValue(divOrigin) is not (0 or 1 or 2 or -1 or -2)))
+                    {
+                        literal = divisor;
+                        return true;
+                    }
+
+                    return false;
+                case BinaryOperatorKind.Subtract:
+                    var minuend = flow.Classify(binary.LeftOperand);
+                    if (minuend is { IsLiteral: true, Origin: { } subOrigin } && Literals.IntegerValue(subOrigin) is not (0 or 1 or -1))
+                    {
+                        literal = minuend;
+                        return true;
+                    }
+
+                    return false;
+                case BinaryOperatorKind.Add:
+                    return TryExtractAffineAddBound(binary, flow, out literal);
+                default:
+                    return false;
             }
-            else if (binary.OperatorKind == BinaryOperatorKind.Subtract)
+        }
+
+        private static bool TryExtractMultiplyBound(IBinaryOperation binary, ValueFlow flow, out Provenance literal)
+        {
+            var left = flow.Classify(binary.LeftOperand);
+            var right = flow.Classify(binary.RightOperand);
+            var candidate = left.IsLiteral ? left : (right.IsLiteral ? right : Provenance.Unknown);
+            if (candidate is { IsLiteral: true, Origin: { } mulOrigin }
+                && !IsBitsPerByteSizeOfMultiply(binary, mulOrigin)
+                && (IsNamedConstSymbolOrigin(mulOrigin) || Literals.IntegerValue(mulOrigin) is not (0 or 1 or 2 or -1 or -2)))
             {
-                var left = flow.Classify(binary.LeftOperand);
-                if (left.IsLiteral && left.Origin is { } subOrigin && Literals.IntegerValue(subOrigin) is not (0 or 1 or -1))
+                literal = candidate;
+                return true;
+            }
+
+            return TryExtractCompositeLiteralBound(binary.LeftOperand, flow, out literal)
+                || TryExtractCompositeLiteralBound(binary.RightOperand, flow, out literal);
+        }
+
+        private static bool IsBitsPerByteSizeOfMultiply(IBinaryOperation binary, IOperation mulOrigin) =>
+            !IsNamedConstSymbolOrigin(mulOrigin)
+            && Literals.IntegerValue(mulOrigin) == 8
+            && (ContainsDirectSizeOf(binary.LeftOperand) || ContainsDirectSizeOf(binary.RightOperand));
+
+        private static bool ContainsDirectSizeOf(IOperation operation) =>
+            operation.DescendantsAndSelf().Any(node =>
+                node is ISizeOfOperation
+                || (node is IInvocationOperation call
+                    && call.TargetMethod.IsStatic
+                    && string.Equals(call.TargetMethod.Name, "SizeOf", StringComparison.Ordinal)));
+
+        private static bool TryExtractAffineAddBound(IBinaryOperation binary, ValueFlow flow, out Provenance literal)
+        {
+            literal = Provenance.Unknown;
+            foreach (var (term, offsetSide) in new[] { (binary.LeftOperand, binary.RightOperand), (binary.RightOperand, binary.LeftOperand) })
+            {
+                var offset = flow.Classify(offsetSide);
+                if (offset is { IsLiteral: true, Origin: { } addOrigin }
+                    && Literals.IntegerValue(addOrigin) is not (0 or 1 or -1)
+                    && ValidityTests.StripConversions(term) is IBinaryOperation { OperatorKind: BinaryOperatorKind.Multiply } mul
+                    && (flow.Classify(mul.LeftOperand).IsLiteral || flow.Classify(mul.RightOperand).IsLiteral))
                 {
-                    literal = left;
+                    literal = offset;
                     return true;
                 }
             }
@@ -649,11 +1005,69 @@ namespace UnnecessaryGuardGuard.Limits
         private void CoalesceFallback(ICoalesceOperation coalesce, ValueFlow flow)
         {
             var from = flow.Classify(coalesce.Value);
-            if (from.IsFromProperty && flow.Classify(coalesce.WhenNull) is { IsLiteral: true, Origin: { } origin } literal && IsNumberLike(coalesce.WhenNull))
+            if (flow.Classify(coalesce.WhenNull) is { IsLiteral: true, Origin: { } origin } literal && IsNumberLike(coalesce.WhenNull))
             {
-                _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "?? fallback", literal.PendingFields, from, origin, coalesce.Syntax.GetLocation()));
+                if (from.IsFromProperty)
+                {
+                    _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "?? fallback", literal.PendingFields, from, origin, coalesce.Syntax.GetLocation()));
+                }
+                else if (!Literals.IsZero(origin))
+                {
+                    _store.LiteralBounds.Add(new LiteralBoundSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "?? fallback", literal.PendingFields, Provenance.Unknown, GuardLocation: null, WrittenProperty: null, Origin: origin));
+                }
+            }
+            else if (TryNonZeroNumericCollectionFallback(coalesce.WhenNull, flow, out var collectionOrigin, out var pendingFields))
+            {
+                _store.LiteralBounds.Add(new LiteralBoundSite(collectionOrigin.Syntax.GetLocation(), Literals.TextOf(collectionOrigin), "?? fallback", pendingFields, Provenance.Unknown, GuardLocation: null, WrittenProperty: null, Origin: collectionOrigin));
             }
         }
+
+        private static bool TryNonZeroNumericCollectionFallback(
+            IOperation whenNull,
+            ValueFlow flow,
+            out IOperation collectionOrigin,
+            out ImmutableArray<IFieldSymbol> pendingFields)
+        {
+            collectionOrigin = whenNull;
+            pendingFields = ImmutableArray<IFieldSymbol>.Empty;
+            var stripped = ValidityTests.StripConversions(whenNull);
+            if (stripped is null)
+            {
+                return false;
+            }
+
+            var elements = stripped switch
+            {
+                ICollectionExpressionOperation collection => collection.Elements,
+                IArrayCreationOperation { Initializer: { } initializer } => initializer.ElementValues,
+                _ => ImmutableArray<IOperation>.Empty,
+            };
+            if (elements.IsEmpty || !IsNumericOrTimeSpan(CollectionElementType(whenNull.Type ?? stripped.Type)))
+            {
+                return false;
+            }
+
+            var hasNonZeroLiteral = false;
+            foreach (var element in elements)
+            {
+                if (flow.Classify(element) is { IsLiteral: true, Origin: { } elOrigin } elProv && !Literals.IsZero(elOrigin))
+                {
+                    hasNonZeroLiteral = true;
+                    pendingFields = Provenance.Union(pendingFields, elProv.PendingFields);
+                }
+            }
+
+            collectionOrigin = stripped;
+            return hasNonZeroLiteral;
+        }
+
+        private static ITypeSymbol? CollectionElementType(ITypeSymbol? type) =>
+            type switch
+            {
+                IArrayTypeSymbol array => array.ElementType,
+                INamedTypeSymbol { TypeArguments.Length: 1 } generic => generic.TypeArguments[0],
+                _ => null,
+            };
 
         // x == 0 ? K : x, x <= 0 ? K : x, x ?? K and the mirror forms. The compared zero is exempt (E3), the replacement K never.
         private void ConditionalFallback(IConditionalOperation conditional, ValueFlow flow)
@@ -702,7 +1116,7 @@ namespace UnnecessaryGuardGuard.Limits
                     Clamp(guard, flow);
                     break;
                 case GuardKind.Skip:
-                    Compare(guard, flow, isSkip: true);
+                    Compare(guard, memberBlocks, flow, owner, isSkip: true);
                     break;
                 case GuardKind.Replace:
                     Replace(guard, memberBlocks, flow);
@@ -711,7 +1125,7 @@ namespace UnnecessaryGuardGuard.Limits
                     Refusal(guard, memberBlocks, flow, owner);
                     break;
                 case GuardKind.Reject:
-                    Compare(guard, flow, isSkip: false);
+                    Compare(guard, memberBlocks, flow, owner, isSkip: false);
                     break;
                 case GuardKind.Swallow:
                     break;
@@ -893,39 +1307,84 @@ namespace UnnecessaryGuardGuard.Limits
             return false;
         }
 
-        private void Compare(GuardSite guard, ValueFlow flow, bool isSkip)
+        private void Compare(GuardSite guard, ImmutableArray<IOperation> memberBlocks, ValueFlow flow, ISymbol owner, bool isSkip)
         {
+            var position = isSkip ? "skip" : "reject";
+            var containingType = owner.ContainingType?.OriginalDefinition;
             foreach (var part in guard.FireConditionParts.SelectMany(Flatten))
             {
-                foreach (var comparison in Comparisons(part))
+                foreach (var (left, right, isEquality) in ComparisonsWithOperator(part))
                 {
-                    if (!TrySplit(comparison, flow, out var value, out var valueProvenance, out var bound))
-                    {
-                        continue;
-                    }
-
-                    var quantity = IsQuantity(value, guard.Operation);
-                    if (bound.IsLiteral && bound.Origin is { } origin)
-                    {
-                        if (Literals.IsZero(origin))
-                        {
-                            continue;
-                        }
-
-                        if (quantity)
-                        {
-                            BoundOfGuard(guard, bound, valueProvenance, isSkip ? "skip" : "reject");
-                        }
-                        else if (valueProvenance.IsFromProperty)
-                        {
-                            _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), isSkip ? "skip" : "reject", bound.PendingFields, valueProvenance, origin));
-                        }
-                    }
-                    else if (quantity && bound.IsFromProperty)
-                    {
-                        AddReached(bound);
-                    }
+                    CompareSinglePart(guard, left, right, isEquality, position, containingType, memberBlocks, flow);
                 }
+            }
+        }
+
+        private void CompareSinglePart(
+            GuardSite guard,
+            IOperation left,
+            IOperation right,
+            bool isEquality,
+            string position,
+            INamedTypeSymbol? containingType,
+            ImmutableArray<IOperation> memberBlocks,
+            ValueFlow flow)
+        {
+            if (TrySplit((left, right), flow, out var value, out var valueProvenance, out var bound))
+            {
+                var quantity = IsQuantity(value, guard.Operation);
+                if (bound is { IsLiteral: true, Origin: { } origin })
+                {
+                    if (Literals.IsZero(origin))
+                    {
+                        return;
+                    }
+
+                    var boundOp = ReferenceEquals(value, left) ? right : left;
+                    var isDirectLimit = quantity
+                        || (!isEquality && IsRefusalBoundType(value, boundOp, isEquality: false) && !FixedShape.IsShiftBitWidthBound(value, origin, memberBlocks))
+                        || (isEquality && IsBareIntegerLiteralOrigin(origin));
+                    if (isDirectLimit)
+                    {
+                        if (!MatchesDeclaredInRangeContract(value, origin)
+                            && !DotNetMeaning.IsDefinedComparison(value, origin, flow, memberBlocks, _state.Compilation, out var comparedParam, out var comparedLit))
+                        {
+                            _store.LiteralBounds.Add(new LiteralBoundSite(
+                                origin.Syntax.GetLocation(),
+                                Literals.TextOf(origin),
+                                position,
+                                bound.PendingFields,
+                                valueProvenance,
+                                guard.Location,
+                                WrittenProperty: null,
+                                ContainingType: containingType,
+                                Origin: origin,
+                                ComparedParameter: comparedParam,
+                                LiteralValue: comparedLit));
+                        }
+
+                        return;
+                    }
+
+                    if (valueProvenance.IsFromProperty)
+                    {
+                        _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), position, bound.PendingFields, valueProvenance, origin));
+                    }
+
+                    return;
+                }
+
+                if (quantity && bound.IsFromProperty)
+                {
+                    AddReached(bound);
+                }
+            }
+
+            if (!isEquality
+                && (TryExtractCompositeLiteralBound(left, flow, out var composite) || TryExtractCompositeLiteralBound(right, flow, out composite))
+                && composite.Origin is { } compOrigin)
+            {
+                _store.LiteralBounds.Add(new LiteralBoundSite(compOrigin.Syntax.GetLocation(), Literals.TextOf(compOrigin), position, composite.PendingFields, Provenance.Unknown, guard.Location, WrittenProperty: null, Origin: compOrigin));
             }
         }
 
@@ -945,17 +1404,30 @@ namespace UnnecessaryGuardGuard.Limits
 
                     var isIfClamp = SameNumericConstant(replacement?.Origin, bound.Origin);
                     var isQuantityBound = IsQuantity(value, guard.Operation);
-                    var isComputedDecision = !isEquality && computedBranch;
-                    var reportsDirectBound = (isIfClamp || isQuantityBound || isComputedDecision)
+                    var isOrderingOrBareIdentity = !isEquality || (bound.Origin is { } eqSite && IsBareIntegerLiteralOrigin(eqSite));
+                    IParameterSymbol? comparedParam = null;
+                    long? comparedLit = null;
+                    var reportsDirectBound = (isIfClamp || isQuantityBound || isOrderingOrBareIdentity)
                         && bound.IsLiteral
                         && bound.Origin is { } boundSite
                         && !Literals.IsZero(boundSite)
                         && IsNumericOrTimeSpan(boundSite.Type)
+                        && (isEquality || !FixedShape.IsShiftBitWidthBound(value, boundSite, memberBlocks))
                         && !MatchesDeclaredInRangeContract(value, boundSite)
-                        && !DotNetMeaning.IsDefinedComparison(value, boundSite, flow, memberBlocks, _state.Compilation, out _, out _);
-                    if (reportsDirectBound)
+                        && !DotNetMeaning.IsDefinedComparison(value, boundSite, flow, memberBlocks, _state.Compilation, out comparedParam, out comparedLit);
+                    if (reportsDirectBound && bound.Origin is { } directOrigin)
                     {
-                        BoundOfGuard(guard, bound, valueProvenance, (isIfClamp || isQuantityBound) ? "replace" : "comparison");
+                        _store.LiteralBounds.Add(new LiteralBoundSite(
+                            directOrigin.Syntax.GetLocation(),
+                            Literals.TextOf(directOrigin),
+                            (isIfClamp || isQuantityBound) ? "replace" : (computedBranch ? "comparison" : "replace"),
+                            bound.PendingFields,
+                            valueProvenance,
+                            guard.Location,
+                            WrittenProperty: null,
+                            Origin: directOrigin,
+                            ComparedParameter: comparedParam,
+                            LiteralValue: comparedLit));
                     }
 
                     if (!valueProvenance.IsFromProperty)
@@ -1015,13 +1487,17 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 foreach (var (left, right, isEquality) in ComparisonsWithOperator(part))
                 {
-                    if (!TrySplit((left, right), flow, out var value, out var valueProvenance, out var bound)
-                        || !IsRefusalBoundType(value, ReferenceEquals(value, left) ? right : left, isEquality))
+                    if (TrySplit((left, right), flow, out var value, out var valueProvenance, out var bound)
+                        && IsRefusalBoundType(value, ReferenceEquals(value, left) ? right : left, isEquality))
                     {
-                        continue;
+                        RecordRefusalBound(value, valueProvenance, bound, ReferenceEquals(value, left) ? right : left, isEquality, memberBlocks, flow, guardLocation, containingType, froms, ref pending, literals);
                     }
-
-                    RecordRefusalBound(value, valueProvenance, bound, ReferenceEquals(value, left) ? right : left, memberBlocks, flow, guardLocation, containingType, froms, ref pending, literals);
+                    else if (!isEquality
+                        && (TryExtractCompositeLiteralBound(left, flow, out var compBound) || TryExtractCompositeLiteralBound(right, flow, out compBound))
+                        && compBound.Origin is { } compOrigin)
+                    {
+                        _store.LiteralBounds.Add(new LiteralBoundSite(compOrigin.Syntax.GetLocation(), Literals.TextOf(compOrigin), "refusal", compBound.PendingFields, Provenance.Unknown, guardLocation, WrittenProperty: null, IsRefusal: true, ContainingType: containingType, Origin: compOrigin));
+                    }
                 }
             }
 
@@ -1036,6 +1512,7 @@ namespace UnnecessaryGuardGuard.Limits
             Provenance valueProvenance,
             Provenance bound,
             IOperation boundOperation,
+            bool isEquality,
             ImmutableArray<IOperation> memberBlocks,
             ValueFlow flow,
             Location guardLocation,
@@ -1057,6 +1534,7 @@ namespace UnnecessaryGuardGuard.Limits
             else if (bound.IsLiteral && bound.Origin is { } origin)
             {
                 if (Literals.IsZero(origin)
+                    || (!isEquality && FixedShape.IsShiftBitWidthBound(valueOperation, origin, memberBlocks))
                     || MatchesDeclaredInRangeContract(valueOperation, origin)
                     || DotNetMeaning.IsDefinedComparison(valueOperation, origin, flow, memberBlocks, _state.Compilation, out var comparedParameter, out var comparedLiteral))
                 {
@@ -1088,6 +1566,13 @@ namespace UnnecessaryGuardGuard.Limits
             else
             {
                 AddReached(bound);
+                if (!isEquality
+                    && (TryExtractCompositeLiteralBound(boundOperation, flow, out var subBound)
+                        || TryExtractCompositeLiteralBound(valueOperation, flow, out subBound))
+                    && subBound.Origin is { } subOrigin)
+                {
+                    _store.LiteralBounds.Add(new LiteralBoundSite(subOrigin.Syntax.GetLocation(), Literals.TextOf(subOrigin), "refusal", subBound.PendingFields, valueProvenance, guardLocation, WrittenProperty: null, IsRefusal: true, ContainingType: containingType, Origin: subOrigin));
+                }
             }
         }
 
@@ -1153,6 +1638,97 @@ namespace UnnecessaryGuardGuard.Limits
         private static bool IsNumericOrTimeSpan(ITypeSymbol? type) =>
             type is not null
             && (ValidityTests.IsNumeric(type) || string.Equals(LimitNames.QualifiedName(type), "System.TimeSpan", StringComparison.Ordinal));
+
+        private static ITypeSymbol? UnwrapNullableType(ITypeSymbol? type) =>
+            type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.Length: 1 } nullable
+                ? nullable.TypeArguments[0]
+                : type;
+
+        private static bool IsBareIntegerLiteralOrigin(IOperation origin)
+        {
+            var stripped = ValidityTests.StripConversions(origin);
+            if (stripped is IUnaryOperation { OperatorKind: UnaryOperatorKind.Minus or UnaryOperatorKind.Plus } unary)
+            {
+                stripped = ValidityTests.StripConversions(unary.Operand);
+            }
+
+            return stripped is ILiteralOperation && IsIntegerType(stripped.Type);
+        }
+
+        private static bool IsIntegerType(ITypeSymbol? type) =>
+            type is not null
+            && (type.SpecialType is SpecialType.System_SByte or SpecialType.System_Byte
+                    or SpecialType.System_Int16 or SpecialType.System_UInt16
+                    or SpecialType.System_Int32 or SpecialType.System_UInt32
+                    or SpecialType.System_Int64 or SpecialType.System_UInt64
+                    or SpecialType.System_IntPtr or SpecialType.System_UIntPtr
+                || LimitNames.QualifiedName(type) is "System.Int128" or "System.UInt128");
+
+        private static bool IsDeclaredNullableBoolNotEqualsLiteral(IBinaryOperation binary, out IOperation literalSite)
+        {
+            literalSite = binary;
+            if (binary.OperatorKind != BinaryOperatorKind.NotEquals)
+            {
+                return false;
+            }
+
+            foreach (var (candidate, other) in new[] { (binary.LeftOperand, binary.RightOperand), (binary.RightOperand, binary.LeftOperand) })
+            {
+                var strippedLiteral = ValidityTests.StripConversions(other);
+                if (strippedLiteral is ILiteralOperation { Type.SpecialType: SpecialType.System_Boolean }
+                    && IsDeclaredNullableBoolRead(candidate))
+                {
+                    literalSite = strippedLiteral;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsDeclaredNullableBoolRead(IOperation operation)
+        {
+            var current = operation;
+            while (current is IParenthesizedOperation paren)
+            {
+                current = paren.Operand;
+            }
+
+            if (current is IConditionalAccessOperation conditionalAccess)
+            {
+                current = conditionalAccess.WhenNotNull;
+            }
+
+            ITypeSymbol? declaredType = current switch
+            {
+                IPropertyReferenceOperation prop => prop.Property.Type,
+                IFieldReferenceOperation field => field.Field.Type,
+                ILocalReferenceOperation local => local.Local.Type,
+                IParameterReferenceOperation param => param.Parameter.Type,
+                _ => null,
+            };
+            return declaredType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.Length: 1 } nullable
+                && nullable.TypeArguments[0].SpecialType == SpecialType.System_Boolean;
+        }
+
+        /// <summary>Records non-zero numeric or <c>TimeSpan</c> optional parameter defaults.</summary>
+        public void CollectParameter(SyntaxNodeAnalysisContext context)
+        {
+            var syntax = (ParameterSyntax)context.Node;
+            if (syntax.Default?.Value is null
+                || !_state.IsAnalyzed(syntax.SyntaxTree)
+                || context.SemanticModel.GetDeclaredSymbol(syntax, context.CancellationToken) is not IParameterSymbol parameter
+                || !IsNumericOrTimeSpan(UnwrapNullableType(parameter.Type))
+                || context.SemanticModel.GetOperation(syntax.Default.Value, context.CancellationToken) is not { } defaultOp
+                || ConstantReads.IsNull(defaultOp)
+                || Literals.IsZero(defaultOp)
+                || !IsLiteralInitializer(defaultOp))
+            {
+                return;
+            }
+
+            _store.ParameterDefaults.Add(new ParameterDefaultSite(parameter.OriginalDefinition, "default"));
+        }
 
         /// <summary>Records <c>static readonly</c> fields initialized from a literal (spec 20.4), from a field declaration.</summary>
         public void CollectField(SyntaxNodeAnalysisContext context)

@@ -13,7 +13,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         public Task InvariantNullCheckOfAParameterInAForLoopIsFlaggedAsync() => VerifyAsync("""
             public void M(string? s)
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     {|UGG2001:if (s == null)|} throw new InvalidOperationException();
                     Use();
@@ -97,7 +97,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         public Task ContinueBreakAndBypassedGuardsInALoopAreNotFlaggedAsync() => VerifyAsync("""
             public void A(int x)
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     {|UGG3105:if (x < 0)|} continue;
                 }
@@ -105,7 +105,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void B(int x)
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     {|UGG3105:if (x < 0)|} break;
                 }
@@ -137,7 +137,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             public void M()
             {
                 var k = 0;
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     if (k < 0) throw new InvalidOperationException();
                     k++;
@@ -149,7 +149,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         public Task CheckOfALocalDeclaredInTheBodyIsNotInvariantAsync() => VerifyAsync("""
             public void M(string? s)
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     var t = s;
                     if (t == null) throw new InvalidOperationException();
@@ -162,7 +162,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             public void M()
             {
                 var k = 0;
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     if (k < 0) throw new InvalidOperationException();
                     Fill(out k);
@@ -175,7 +175,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             public void M()
             {
                 var k = 0;
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     if (k < 0) throw new InvalidOperationException();
                     Action bump = () => k++;
@@ -190,7 +190,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void M()
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     if (_f == null) throw new InvalidOperationException();
                     Use();
@@ -204,7 +204,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void M(double d)
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     {|UGG2001:if (_f == null)|} throw new InvalidOperationException();
                     var nan = double.IsNaN(d);
@@ -219,7 +219,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void M()
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     if (_count > {|UGG7001:5|}) throw new InvalidOperationException();
                     _count++;
@@ -233,7 +233,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void M()
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     if (_v == null) throw new InvalidOperationException();
                 }
@@ -244,7 +244,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         public Task LengthOfAParameterArrayAgainstAConstantIsFlaggedAsync() => VerifyAsync("""
             public void M(int[] a)
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     {|UGG2001:if (a.Length == 0)|} throw new InvalidOperationException();
                 }
@@ -267,7 +267,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         public Task ConditionWithAMethodCallOnANullConditionalPathIsNotInvariantAsync() => VerifyAsync("""
             public void M(string? s)
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     if (s?.Trim() == null) throw new InvalidOperationException();
                 }
@@ -278,7 +278,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         public Task ConditionWithAnOutArgumentIsNotInvariantAsync() => VerifyAsync("""
             public void M(string? s)
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     if (!int.TryParse(s, out var v)) throw new InvalidOperationException();
                 }
@@ -291,7 +291,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 for (int i = 0; i < n; i++)
                 {
-                    for (int j = 0; j < 4; j++)
+                    for (int j = 0; j < {|UGG7001:4|}; j++)
                     {
                         {|UGG2001:if (i > {|UGG7001:5|})|} throw new InvalidOperationException();
                     }
@@ -335,7 +335,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         public Task GuardInALambdaDefinedInALoopIsNotReportedAsync() => VerifyAsync("""
             public void M(string? s)
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     Action check = () =>
                     {
@@ -363,7 +363,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         public Task AnUggTwoThousandOneOverrideCoversItAndTheGuardKeepsItsOwnAsync() => VerifyAsync("""
             public void M(string? s)
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     // UGG override: UGG2001
                     // Why: the check stays next to the use it protects.
@@ -380,7 +380,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         public Task AnOverrideAtATracedGuardIsStaleAndTheLoopFindingStaysAsync() => VerifyAsync("""
             public void M(string? s)
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     {|UGG3004:// UGG override: UGG3101|}
                     // Guard: the caller may pass null.
@@ -400,7 +400,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void M()
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     {|UGG2001:if (_r == null)|} throw new InvalidOperationException();
                     Use();
@@ -416,7 +416,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void M()
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     {|UGG2001:if (P == null)|} throw new InvalidOperationException();
                     Use();
@@ -431,7 +431,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void M()
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     if (P == null) throw new InvalidOperationException();
                     Use();
@@ -443,7 +443,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         public Task IndexerWrittenThroughTheInterfaceIsAWriteOfTheListIndexerAsync() => VerifyAsync("""
             public void M(List<int> l, IList<int> il)
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     if (l[0] < 0) throw new InvalidOperationException();
                     il[1] = 2;
@@ -459,7 +459,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void M(Named a, IHasName b)
             {
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     if (a.Name == null) throw new InvalidOperationException();
                     b.Name = "x";

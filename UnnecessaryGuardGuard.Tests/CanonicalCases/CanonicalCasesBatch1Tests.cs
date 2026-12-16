@@ -516,14 +516,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static implicit operator string(GenItem g) => "";
                     public static implicit operator bool(GenItem g) => false;
                 }
-                internal unsafe class SharedContext
+                public unsafe class SharedContext
                 {
                     protected static readonly List<int> _loopSink = new();
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
                     public static int Name1;
                 }
-                internal unsafe partial class CaseHolder : SharedContext
+                public unsafe partial class CaseHolder : SharedContext
                 {
                     public object? RunPart0(ulong swU, int swI, string swS)
                     {
@@ -534,7 +534,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         return null;
                     }
                 }
-                internal unsafe partial class CaseHolder : SharedContext
+                public unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
 

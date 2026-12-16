@@ -200,7 +200,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             private void Policy(int maximum)
             {
-                if (maximum > 8) throw new InvalidOperationException();
+                if (maximum > {|UGG7001:8|}) throw new InvalidOperationException();
             }
             """);
 

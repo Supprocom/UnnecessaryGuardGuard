@@ -118,5 +118,84 @@ namespace UnnecessaryGuardGuard.Limits
 
             return widths.ToImmutableArray();
         }
+
+        /// <summary>
+        /// True when <paramref name="literalOrigin"/> equals the integer bit width (or total multi-word bit width) of values shifted
+        /// by <paramref name="value"/> inside <paramref name="memberBlocks"/>.
+        /// </summary>
+        public static bool IsShiftBitWidthBound(IOperation value, IOperation literalOrigin, ImmutableArray<IOperation> memberBlocks)
+        {
+            if (Literals.IntegerValue(literalOrigin) is not { } boundValue || boundValue <= 0 || (boundValue & 7L) != 0L)
+            {
+                return false;
+            }
+
+            var target = StorageSymbolOf(value);
+            if (target is null)
+            {
+                return false;
+            }
+
+            var shiftSymbols = CollectDerivedShiftSymbols(target, memberBlocks);
+            var shiftedByWidth = new Dictionary<int, HashSet<ISymbol>>();
+            foreach (var block in memberBlocks)
+            {
+                foreach (var shift in block.DescendantsAndSelf().OfType<IBinaryOperation>())
+                {
+                    if (shift.OperatorKind is not (BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift)
+                        || !MentionsAny(shift.RightOperand, shiftSymbols)
+                        || BitWidth(ValidityTests.StripConversions(shift.LeftOperand)?.Type) is not (var width and > 0))
+                    {
+                        continue;
+                    }
+
+                    if (boundValue == width)
+                    {
+                        return true;
+                    }
+
+                    if (StorageSymbolOf(shift.LeftOperand) is { } shiftedValue)
+                    {
+                        if (!shiftedByWidth.TryGetValue(width, out var set))
+                        {
+                            set = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+                            shiftedByWidth[width] = set;
+                        }
+
+                        set.Add(shiftedValue);
+                    }
+                }
+            }
+
+            return shiftedByWidth.Any(pair => pair.Value.Skip(1).Any() && boundValue == (long)pair.Key * pair.Value.Count);
+        }
+
+        private static HashSet<ISymbol> CollectDerivedShiftSymbols(ISymbol target, ImmutableArray<IOperation> memberBlocks)
+        {
+            var symbols = new HashSet<ISymbol>(SymbolEqualityComparer.Default) { target };
+            foreach (var block in memberBlocks)
+            {
+                foreach (var declarator in block.DescendantsAndSelf().OfType<IVariableDeclaratorOperation>())
+                {
+                    if (declarator.Initializer?.Value is { } init && MentionsAny(init, symbols))
+                    {
+                        symbols.Add(declarator.Symbol);
+                    }
+                }
+            }
+
+            return symbols;
+        }
+
+        private static bool MentionsAny(IOperation operation, HashSet<ISymbol> symbols) =>
+            operation.DescendantsAndSelf().Any(node => StorageSymbolOf(node) is { } candidate && symbols.Contains(candidate));
+
+        private static ISymbol? StorageSymbolOf(IOperation? operation) =>
+            ValidityTests.StripConversions(operation) switch
+            {
+                IParameterReferenceOperation parameter => parameter.Parameter.OriginalDefinition,
+                ILocalReferenceOperation local => local.Local,
+                _ => null,
+            };
     }
 }

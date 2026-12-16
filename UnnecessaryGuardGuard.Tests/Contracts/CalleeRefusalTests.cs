@@ -78,7 +78,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
 
         [Fact]
         public Task ACheckThatDoesNotThrowOrIsNotAtTheTopOrComesAfterAChangeDoesNotRefuseAsync() => VerifyAsync("""
-            static void Returns([InRange(0, 10)] int v) { {|UGG3105:if (v < 1 || v > 9)|} return; }
+            static void Returns([InRange(0, 10)] int v) { {|UGG3105:if (v < {|UGG7001:1|} || v > {|UGG7001:9|})|} return; }
             static void Nested([InRange(0, 10)] int v, bool flag) { if (flag) { if (v < {|UGG7001:1|} || v > {|UGG7001:9|}) throw new ArgumentOutOfRangeException(nameof(v)); } }
             static void Changed([InRange(0, 10)] int v, int w)
             {
