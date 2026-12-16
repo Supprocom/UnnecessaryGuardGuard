@@ -1557,11 +1557,31 @@ namespace UnnecessaryGuardGuard.Guards
 
             fallbackOnFalse = IsFound(whenTrue);
             fallback = fallbackOnFalse ? whenFalse : whenTrue;
-            return !IsNullOrDefault(fallback) && fallback is not IThrowOperation;
+            return IsStoredDefault(fallback);
         }
 
-        private static bool IsNullOrDefault(IOperation operation) =>
-            operation is IDefaultValueOperation || operation.ConstantValue is { HasValue: true, Value: null };
+        // The fallback is a value written in the code or held in a member: a non-null constant other than a negative sentinel,
+        // or a field or property read. Not counted: null, default and IntPtr.Zero (no value of their own); a negative sentinel
+        // (the not-found answer); a parameter (the caller's own default); and anything computed (a call, a creation, an empty
+        // collection, an assignment that stores what it computes: the memoization shape, spec 2.1).
+        private static bool IsStoredDefault(IOperation fallback)
+        {
+            if (fallback.ConstantValue is { HasValue: true, Value: var value })
+            {
+                return value is not null && !(ValidityTests.IsNumeric(fallback.Type) && !IsFloatingPointType(fallback.Type) && ConstantReads.CompareNumbers(value, 0) < 0);
+            }
+
+            return fallback switch
+            {
+                IFieldReferenceOperation { Field: { IsStatic: true, Name: "Zero" } field } => !IsPointerSized(field.ContainingType),
+                IFieldReferenceOperation => true,
+                IPropertyReferenceOperation { Property.IsIndexer: false } => true,
+                _ => false,
+            };
+        }
+
+        private static bool IsPointerSized(ITypeSymbol? type) =>
+            type?.SpecialType is SpecialType.System_IntPtr or SpecialType.System_UIntPtr;
 
         private bool IsReturnedNegativeSentinelTernary(IConditionalOperation conditional, IOperation? whenTrue, IOperation? whenFalse, out bool firesWhenFalse)
         {

@@ -132,6 +132,24 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
 
                 public static (string? Name, bool Found) ResolveOrDefaultTuple(Dictionary<string, (string? Name, bool Found)> map, string key) =>
                     map.TryGetValue(key, out var entry) ? entry : default;
+
+                public static double[] Memoized(System.Collections.Concurrent.ConcurrentDictionary<string, double[]> cache, string key) =>
+                    cache.TryGetValue(key, out var weights) ? weights : cache.GetOrAdd(key, _ => new double[1]);
+
+                public static double[] CallerDefault(Dictionary<string, double[]> map, string key, double[] defaultValue) =>
+                    map.TryGetValue(key, out var weights) ? weights : defaultValue;
+
+                public static int[] NoEntries(Dictionary<string, int[]> map, string key) =>
+                    map.TryGetValue(key, out var items) ? items : [];
+
+                public static System.IntPtr Handle(Dictionary<string, System.IntPtr> map, string key) =>
+                    map.TryGetValue(key, out var handle) ? handle : System.IntPtr.Zero;
+
+                public static int IndexOf(Dictionary<string, int> map, string key) =>
+                    map.TryGetValue(key, out var index) ? index : -1;
+
+                public static double[] Computed(Dictionary<string, double[]> map, string key) =>
+                    map.TryGetValue(key, out var weights) ? weights : System.Array.Empty<double>();
             }
             """;
 
