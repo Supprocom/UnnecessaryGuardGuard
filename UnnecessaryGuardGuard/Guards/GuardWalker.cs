@@ -1561,7 +1561,7 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         // The fallback is a value written in the code or held in a member: a non-null constant other than a negative sentinel,
-        // or a field or property read. Not counted: null, default and IntPtr.Zero (no value of their own); a negative sentinel
+        // or a field or property read on a stored value. Not counted: null, default and IntPtr.Zero (no value of their own); a negative sentinel
         // (the not-found answer); a parameter (the caller's own default); and anything computed (a call, a creation, an empty
         // collection, an assignment that stores what it computes: the memoization shape, spec 2.1).
         private static bool IsStoredDefault(IOperation fallback)
@@ -1574,11 +1574,15 @@ namespace UnnecessaryGuardGuard.Guards
             return fallback switch
             {
                 IFieldReferenceOperation { Field: { IsStatic: true, Name: "Zero" } field } => !IsPointerSized(field.ContainingType),
-                IFieldReferenceOperation => true,
-                IPropertyReferenceOperation { Property.IsIndexer: false } => true,
+                IFieldReferenceOperation field => !ComputesValue(field.Instance),
+                IPropertyReferenceOperation { Property.IsIndexer: false } property => !ComputesValue(property.Instance),
                 _ => false,
             };
         }
+
+        // A member read on a value the expression computes (a call's result, a new object) is a computed value, not a stored one.
+        private static bool ComputesValue(IOperation? instance) =>
+            instance is not null && instance.DescendantsAndSelf().Any(node => node is IInvocationOperation or IObjectCreationOperation or IAwaitOperation);
 
         private static bool IsPointerSized(ITypeSymbol? type) =>
             type?.SpecialType is SpecialType.System_IntPtr or SpecialType.System_UIntPtr;

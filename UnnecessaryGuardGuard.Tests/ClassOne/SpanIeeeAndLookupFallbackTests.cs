@@ -150,6 +150,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
 
                 public static double[] Computed(Dictionary<string, double[]> map, string key) =>
                     map.TryGetValue(key, out var weights) ? weights : System.Array.Empty<double>();
+
+                public static long MemberOfComputed(Dictionary<string, long> map, string key) =>
+                    map.TryGetValue(key, out var limit) ? limit : System.GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
             }
             """;
 
