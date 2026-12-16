@@ -706,7 +706,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 foreach (KeyValuePair<TrackedValue, FactDefinition> pair in current.Definitions)
                 {
                     ValueFact stored = current.Get(pair.Key);
-                    ValueFact derived = FactReduction.Reduce(stored.Meet(_evaluator.Evaluate(current, pair.Value.Expression)));
+                    ValueFact evaluated = _evaluator.Evaluate(current, pair.Value.Expression);
+                    ValueFact derived = pair.Value.NonFiniteOnly
+                        ? (evaluated.Floats.Intersect(FloatClass.Finite).IsEmpty
+                            ? FactReduction.Reduce(stored.WithFloats(stored.Floats.Intersect(FloatClass.NonFinite)))
+                            : stored)
+                        : FactReduction.Reduce(stored.Meet(evaluated));
                     if (derived.SameAs(stored))
                     {
                         continue;

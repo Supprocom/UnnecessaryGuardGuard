@@ -1465,16 +1465,11 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (IsConditionalClamp(conditional, whenTrue, whenFalse))
             {
-                AddGuard(
-                    syntax,
-                    conditional,
-                    syntax.GetLocation(),
-                    syntax.ToString(),
-                    GuardKind.Clamp,
-                    Flatten(conditional.Condition),
-                    firesWhenConditionFalse: false,
-                    exceptionType: null,
-                    new SiteColumns(SiteColumns.NotApplicable, "none", "constant"));
+                AddConditionalClamp(conditional, syntax);
+            }
+            else if (TryAddLookupFallback(conditional, syntax, whenTrue, whenFalse))
+            {
+                return;
             }
             else if (IsReturnedNegativeSentinelTernary(conditional, whenTrue, whenFalse, out var firesWhenFalse))
             {
@@ -1491,6 +1486,82 @@ namespace UnnecessaryGuardGuard.Guards
                     narrowingOnly: true);
             }
         }
+
+        // "c && map.TryGetValue(k, out var v) ? v : fallback" (or the negated form): the arm that is not the found value is the
+        // value used in place of the missing one, a replace (spec 2.1: a Try* call is a validity test outside memoization; a
+        // fallback never counts as a cache). A null or default fallback is left alone here: it carries no value of its own.
+        private void AddConditionalClamp(IConditionalOperation conditional, ConditionalExpressionSyntax syntax) =>
+            AddGuard(
+                syntax,
+                conditional,
+                syntax.GetLocation(),
+                syntax.ToString(),
+                GuardKind.Clamp,
+                Flatten(conditional.Condition),
+                firesWhenConditionFalse: false,
+                exceptionType: null,
+                new SiteColumns(SiteColumns.NotApplicable, "none", "constant"));
+
+        private bool TryAddLookupFallback(IConditionalOperation conditional, ConditionalExpressionSyntax syntax, IOperation? whenTrue, IOperation? whenFalse)
+        {
+            if (!TryLookupFallbackArm(conditional, whenTrue, whenFalse, out var fallback, out var fallbackOnFalse))
+            {
+                return false;
+            }
+
+            AddGuard(
+                syntax,
+                conditional,
+                fallback.Syntax.GetLocation(),
+                syntax.Condition.ToString(),
+                GuardKind.Replace,
+                Flatten(conditional.Condition),
+                fallbackOnFalse,
+                exceptionType: null,
+                // The fallback is the default used when the key is absent (owner, 15 Dec 11:52:51Z: "It needs to throw a loud
+                // warning at runtime that the default is used, at minimum."), whatever expression supplies it.
+                new SiteColumns(SiteColumns.FailingName(ValidityTests.FailingSide(conditional.Condition)), "none", "default"),
+                narrowingOnly: true);
+            return true;
+        }
+
+        private static bool TryLookupFallbackArm(IConditionalOperation conditional, IOperation? whenTrue, IOperation? whenFalse, out IOperation fallback, out bool fallbackOnFalse)
+        {
+            fallback = null!;
+            fallbackOnFalse = false;
+            if (whenTrue is null || whenFalse is null)
+            {
+                return false;
+            }
+
+            var outLocals = conditional.Condition.DescendantsAndSelf()
+                .OfType<IInvocationOperation>()
+                .Where(call => call.TargetMethod.Name.StartsWith("Try", StringComparison.Ordinal) && call.TargetMethod.ReturnType.SpecialType == SpecialType.System_Boolean)
+                .SelectMany(call => call.Arguments)
+                .Where(argument => argument.Parameter?.RefKind == RefKind.Out)
+                .Select(argument => ValidityTests.StripConversions(argument.Value))
+                .Select(value => value is IDeclarationExpressionOperation declaration ? declaration.Expression : value)
+                .OfType<ILocalReferenceOperation>()
+                .Select(reference => reference.Local)
+                .ToList();
+            if (outLocals.Count == 0)
+            {
+                return false;
+            }
+
+            bool IsFound(IOperation arm) => arm is ILocalReferenceOperation local && outLocals.Contains(local.Local, SymbolEqualityComparer.Default);
+            if (IsFound(whenTrue) == IsFound(whenFalse))
+            {
+                return false;
+            }
+
+            fallbackOnFalse = IsFound(whenTrue);
+            fallback = fallbackOnFalse ? whenFalse : whenTrue;
+            return !IsNullOrDefault(fallback) && fallback is not IThrowOperation;
+        }
+
+        private static bool IsNullOrDefault(IOperation operation) =>
+            operation is IDefaultValueOperation || operation.ConstantValue is { HasValue: true, Value: null };
 
         private bool IsReturnedNegativeSentinelTernary(IConditionalOperation conditional, IOperation? whenTrue, IOperation? whenFalse, out bool firesWhenFalse)
         {

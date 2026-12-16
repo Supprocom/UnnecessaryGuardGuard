@@ -50,6 +50,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The definitions of the tracked values that have one.</summary>
         public IEnumerable<KeyValuePair<TrackedValue, FactDefinition>> Definitions => _definitions;
 
+        /// <summary>The current definition of <paramref name="key"/>, or null when it has none.</summary>
+        public FactDefinition? DefinitionOf(TrackedValue key) => _definitions.TryGetValue(key, out FactDefinition? definition) ? definition : null;
+
+        /// <summary>Attaches or replaces the definition of <paramref name="key"/> without changing any other fact.</summary>
+        public FactState WithDefinition(TrackedValue key, FactDefinition definition) =>
+            IsBottom ? this : new FactState(Context, isBottom: false, _facts, _aliases, _definitions.SetItem(key, definition), _constraints, _predicates, _taint);
+
         /// <summary>The state at the start of a method: only declarations are known.</summary>
         public static FactState Entry(FactContext context) => Create(context, isBottom: false);
 

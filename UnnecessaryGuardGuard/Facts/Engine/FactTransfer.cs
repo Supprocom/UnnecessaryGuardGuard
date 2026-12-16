@@ -118,8 +118,40 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             ValueFact fact = _evaluator.Evaluate(state, value);
+            FactDefinition? preservedNonFinite = PreservedNonFiniteDefinition(state, key, value, out TrackedValue? sourceKey);
             FactState written = Write(state, key, fact, DefinitionFor(key, value));
+            if (!written.IsBottom && preservedNonFinite is not null && sourceKey is not null)
+            {
+                written = written.WithDefinition(sourceKey, preservedNonFinite);
+            }
+
             return written.IsBottom ? written : CopyConstraints(written, key, value);
+        }
+
+        // "result[i] = v" where v was defined as "a[i] op b[i]" with op one of +, - and *: the store may alias a or b (two spans
+        // over one array), so v's exact definition dies with the element facts. One implication survives any aliasing: each
+        // element at index i either kept its value or now holds v, and under IEEE 754 a non-finite operand of +, - or * always
+        // gives a non-finite result (inf - inf and inf * 0 are NaN). So v keeps a definition that carries non-finiteness only.
+        // Division is left out: x / inf is 0, a finite result.
+        private FactDefinition? PreservedNonFiniteDefinition(FactState state, TrackedValue writtenKey, IOperation value, out TrackedValue? sourceKey)
+        {
+            sourceKey = null;
+            if (writtenKey is not { Kind: TrackedKind.Element, Index: { } writeIndex }
+                || _context.TryGetKey(FactContext.Unwrap(value)) is not { Kind: TrackedKind.Local or TrackedKind.Parameter } valueKey
+                || state.DefinitionOf(valueKey) is not { } definition
+                || FactContext.Unwrap(definition.Expression) is not IBinaryOperation
+                {
+                    OperatorMethod: null,
+                    OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply,
+                } binary
+                || FactTypes.FamilyOf(binary.Type) != FactFamily.Float
+                || !definition.Reads.All(read => read.Kind != TrackedKind.Element || (read.Index is not null && read.Index.Equals(writeIndex))))
+            {
+                return null;
+            }
+
+            sourceKey = valueKey;
+            return definition.AsNonFiniteOnly();
         }
 
         private FactState CopyConstraints(FactState state, TrackedValue key, IOperation value)
