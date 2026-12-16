@@ -1504,7 +1504,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private bool TryAddLookupFallback(IConditionalOperation conditional, ConditionalExpressionSyntax syntax, IOperation? whenTrue, IOperation? whenFalse)
         {
-            if (!TryLookupFallbackArm(conditional, whenTrue, whenFalse, out var fallback, out var fallbackOnFalse))
+            if (LookupFallbackArm(conditional, whenTrue, whenFalse, out var fallbackOnFalse) is not { } fallback)
             {
                 return false;
             }
@@ -1525,13 +1525,12 @@ namespace UnnecessaryGuardGuard.Guards
             return true;
         }
 
-        private static bool TryLookupFallbackArm(IConditionalOperation conditional, IOperation? whenTrue, IOperation? whenFalse, out IOperation fallback, out bool fallbackOnFalse)
+        private static IOperation? LookupFallbackArm(IConditionalOperation conditional, IOperation? whenTrue, IOperation? whenFalse, out bool fallbackOnFalse)
         {
-            fallback = null!;
             fallbackOnFalse = false;
             if (whenTrue is null || whenFalse is null)
             {
-                return false;
+                return null;
             }
 
             var outLocals = conditional.Condition.DescendantsAndSelf()
@@ -1546,18 +1545,18 @@ namespace UnnecessaryGuardGuard.Guards
                 .ToList();
             if (outLocals.Count == 0)
             {
-                return false;
+                return null;
             }
 
             bool IsFound(IOperation arm) => arm is ILocalReferenceOperation local && outLocals.Contains(local.Local, SymbolEqualityComparer.Default);
             if (IsFound(whenTrue) == IsFound(whenFalse))
             {
-                return false;
+                return null;
             }
 
             fallbackOnFalse = IsFound(whenTrue);
-            fallback = fallbackOnFalse ? whenFalse : whenTrue;
-            return IsStoredDefault(fallback);
+            IOperation chosen = fallbackOnFalse ? whenFalse : whenTrue;
+            return IsStoredDefault(chosen) ? chosen : null;
         }
 
         // The fallback is a value written in the code or held in a member: a non-null constant other than a negative sentinel,
@@ -1566,9 +1565,9 @@ namespace UnnecessaryGuardGuard.Guards
         // collection, an assignment that stores what it computes: the memoization shape, spec 2.1).
         private static bool IsStoredDefault(IOperation fallback)
         {
-            if (fallback.ConstantValue is { HasValue: true, Value: var value })
+            if (fallback.ConstantValue.HasValue)
             {
-                return value is not null && !(ValidityTests.IsNumeric(fallback.Type) && !IsFloatingPointType(fallback.Type) && ConstantReads.CompareNumbers(value, 0) < 0);
+                return ConstantReads.IsNonNull(fallback) && !IsNegativeIntegerConstant(fallback);
             }
 
             return fallback switch
