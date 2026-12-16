@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Guards;
 
@@ -67,6 +68,12 @@ namespace UnnecessaryGuardGuard.Limits
                 case ISimpleAssignmentOperation assignment:
                     OfAssignment(assignment, found);
                     break;
+                case IArrayCreationOperation { Initializer: null } array:
+                    OfArrayCreation(array, found);
+                    break;
+                case { Syntax: StackAllocArrayCreationExpressionSyntax { Initializer: null, Type: ArrayTypeSyntax arrayType } } stackAlloc:
+                    OfStackAlloc(stackAlloc, arrayType, found);
+                    break;
                 default:
                     break;
             }
@@ -115,6 +122,10 @@ namespace UnnecessaryGuardGuard.Limits
                 else if (IndexedPredicates.Contains(name, StringComparer.Ordinal))
                 {
                     OfIndexedPredicate(invocation, found);
+                }
+                else if (string.Equals(name, "Range", StringComparison.Ordinal) && !IsDirectParallelOrForeachRange(invocation))
+                {
+                    Add(found, ArgumentNamed(invocation, "count"), "Enumerable.Range", ImmutableArray<long>.Empty);
                 }
             }
             else if (string.Equals(owner, "System.Collections.Generic.List", StringComparison.Ordinal) && name is "GetRange" or "RemoveRange")
@@ -212,9 +223,10 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 Add(found, invocation.Arguments[0].Value, "WaitForExit", none);
             }
-            else if (string.Equals(owner, "System.Threading.Tasks.Task", StringComparison.Ordinal) && string.Equals(method.Name, "Delay", StringComparison.Ordinal) && IsOperandOfWhenAny(invocation, root))
+            else if (string.Equals(owner, "System.Threading.Tasks.Task", StringComparison.Ordinal) && string.Equals(method.Name, "Delay", StringComparison.Ordinal))
             {
-                Add(found, invocation.Arguments.FirstOrDefault()?.Value, "Task.Delay in WhenAny", none);
+                var delayPosition = IsOperandOfWhenAny(invocation, root) ? "Task.Delay in WhenAny" : "Task.Delay";
+                Add(found, invocation.Arguments.FirstOrDefault()?.Value, delayPosition, none);
             }
             else if (method.ContainingNamespace?.ToDisplayString().StartsWith("Polly", StringComparison.Ordinal) == true && RetryMethods.Contains(method.Name, StringComparer.Ordinal))
             {
@@ -300,7 +312,59 @@ namespace UnnecessaryGuardGuard.Limits
                     var isProvenTimeout = IsSystemOwner(type) || IsTimeSpanType(parameter.Type);
                     Add(found, argument.Value, "timeout", ImmutableArray<long>.Empty, isNameAssumption: !isProvenTimeout);
                 }
+                else if (IsSystemOwner(type)
+                    && argument.Parameter is { Type.SpecialType: SpecialType.System_Int32, Name: "capacity" or "initialCapacity" or "bufferSize" })
+                {
+                    Add(found, argument.Value, "new " + creation.Type?.Name, ImmutableArray<long>.Empty);
+                }
             }
+        }
+
+        private static void OfArrayCreation(IArrayCreationOperation array, List<BoundCandidate> found)
+        {
+            foreach (var dimension in array.DimensionSizes)
+            {
+                if (!dimension.IsImplicit && !Literals.IsZero(dimension))
+                {
+                    Add(found, dimension, "array size", ImmutableArray<long>.Empty);
+                }
+            }
+        }
+
+        private static void OfStackAlloc(IOperation stackAlloc, ArrayTypeSyntax arrayType, List<BoundCandidate> found)
+        {
+            foreach (var sizeSyntax in arrayType.RankSpecifiers.SelectMany(rank => rank.Sizes))
+            {
+                if (sizeSyntax is OmittedArraySizeExpressionSyntax)
+                {
+                    continue;
+                }
+
+                var sizeOp = stackAlloc.ChildOperations.FirstOrDefault(child => child.Syntax == sizeSyntax)
+                    ?? stackAlloc.SemanticModel?.GetOperation(sizeSyntax);
+                if (sizeOp is not null && !Literals.IsZero(sizeOp))
+                {
+                    Add(found, sizeOp, "stackalloc size", ImmutableArray<long>.Empty);
+                }
+            }
+        }
+
+        private static bool IsDirectParallelOrForeachRange(IInvocationOperation range)
+        {
+            var current = (IOperation)range;
+            while (current.Parent is IConversionOperation or IParenthesizedOperation)
+            {
+                current = current.Parent;
+            }
+
+            if (current.Parent is IForEachLoopOperation forEach && ReferenceEquals(ValidityTests.StripConversions(forEach.Collection), range))
+            {
+                return true;
+            }
+
+            return current.Parent is IArgumentOperation { Parent: IInvocationOperation call }
+                && string.Equals(call.TargetMethod.Name, "ForEach", StringComparison.Ordinal)
+                && string.Equals(LimitNames.QualifiedName(call.TargetMethod.ContainingType), "System.Threading.Tasks.Parallel", StringComparison.Ordinal);
         }
 
         private static void OfAssignment(ISimpleAssignmentOperation assignment, List<BoundCandidate> found)
@@ -348,6 +412,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             var counters = CountersOf(loop);
+            var memberCounters = MemberCountersOf(loop);
             CollectLoopModulusBounds(loop, counters, found);
             var retry = loop.Body.DescendantsAndSelf().OfType<ITryOperation>().Any(tryOperation => !tryOperation.Catches.IsEmpty);
             var usage = BodyUsage(loop, counters, flow);
@@ -358,7 +423,8 @@ namespace UnnecessaryGuardGuard.Limits
                     continue;
                 }
 
-                if (TryCounterAndBound(comparison, counters, out var bound))
+                if (TryCounterAndBound(comparison, counters, out var bound)
+                    || TryMemberCounterAndBound(comparison, memberCounters, out bound))
                 {
                     if (Literals.IsZero(bound))
                     {
@@ -369,7 +435,7 @@ namespace UnnecessaryGuardGuard.Limits
                     {
                         Add(found, bound, "retry loop", ImmutableArray<long>.Empty);
                     }
-                    else if (usage.UsesCounter)
+                    else
                     {
                         Add(found, bound, "loop", usage.FixedSizes);
                     }
@@ -400,6 +466,66 @@ namespace UnnecessaryGuardGuard.Limits
             bound = comparison;
             return false;
         }
+
+        private static HashSet<ISymbol> MemberCountersOf(ILoopOperation loop)
+        {
+            var members = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            foreach (var operation in loop.DescendantsAndSelf())
+            {
+                var target = operation switch
+                {
+                    IIncrementOrDecrementOperation increment => increment.Target,
+                    ICompoundAssignmentOperation compound => compound.Target,
+                    _ => null,
+                };
+                switch (ValidityTests.StripConversions(target))
+                {
+                    case IFieldReferenceOperation field:
+                        members.Add(field.Field.OriginalDefinition);
+                        break;
+                    case IPropertyReferenceOperation { Property.IsIndexer: false } property:
+                        members.Add(property.Property.OriginalDefinition);
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            return members;
+        }
+
+        private static bool TryMemberCounterAndBound(IBinaryOperation comparison, HashSet<ISymbol> memberCounters, out IOperation bound)
+        {
+            bound = comparison;
+            if (memberCounters.Count == 0)
+            {
+                return false;
+            }
+
+            var leftSym = MemberSymbolOf(comparison.LeftOperand);
+            var rightSym = MemberSymbolOf(comparison.RightOperand);
+            if (leftSym is not null && memberCounters.Contains(leftSym))
+            {
+                bound = comparison.RightOperand;
+                return true;
+            }
+
+            if (rightSym is not null && memberCounters.Contains(rightSym))
+            {
+                bound = comparison.LeftOperand;
+                return true;
+            }
+
+            return false;
+        }
+
+        private static ISymbol? MemberSymbolOf(IOperation? operation) =>
+            ValidityTests.StripConversions(operation) switch
+            {
+                IFieldReferenceOperation field => field.Field.OriginalDefinition,
+                IPropertyReferenceOperation { Property.IsIndexer: false } property => property.Property.OriginalDefinition,
+                _ => null,
+            };
 
         private static bool IsCollectionSizeRead(IOperation? operation) =>
             operation is IPropertyReferenceOperation { Property.Name: "Count" or "Length" or "LongLength" };

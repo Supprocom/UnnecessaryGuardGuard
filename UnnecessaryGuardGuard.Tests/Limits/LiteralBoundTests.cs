@@ -44,7 +44,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
         [Fact]
         public Task ArrayCreatedWithTheBoundsSizeIsTheDatasOwnSizeAsync() => VerifyAsync(Method("""
-            var v = new double[3];
+            var v = new double[{|UGG7001:3|}];
             for (var i = 0; i < 3; i++)
             {
                 v[i] = 1.5;
@@ -125,14 +125,14 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
         [Fact]
         public Task AllocationsAndCapacitiesAreNotBoundPositionsAsync() => VerifyAsync(Method("""
-            var buffer = new byte[4096];
-            var items = new List<int>(1000);
-            Span<byte> stack = stackalloc byte[256];
+            var buffer = new byte[{|UGG7001:4096|}];
+            var items = new List<int>({|UGG7001:1000|});
+            Span<byte> stack = stackalloc byte[{|UGG7001:256|}];
             """));
 
         [Fact]
         public Task DelayAloneAndStreamReadCountsAreNotBoundPositionsAsync() => VerifyAsync(Method("""
-            var wait = Task.Delay(1000);
+            var wait = Task.Delay({|UGG7001:1000|});
             var count = st.Read(bytes, 0, 4096);
             """));
 
@@ -141,7 +141,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             public void Check(Settings o, IEnumerable<int> seq)
             {
                 var r = seq.Take(o.Max);
-                if (o.Max > 8) throw new InvalidOperationException();
+                if (o.Max > {|UGG7001:8|}) throw new InvalidOperationException();
             }
             """);
 
@@ -152,13 +152,13 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 var r = seq.Take(n);
             }
 
-            public void CutAssigned(IEnumerable<int> seq, int n = 10)
+            public void CutAssigned(IEnumerable<int> seq, int n = {|UGG7002:10|})
             {
                 n = 5;
                 var r = seq.Take(n);
             }
 
-            public void NotABound(IEnumerable<int> seq, int n = 10)
+            public void NotABound(IEnumerable<int> seq, int n = {|UGG7002:10|})
             {
                 var r = n + 1;
             }
@@ -276,7 +276,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             public void ValidateSettings(Settings cfg)
             {
                 var min = cfg.Max;
-                if (min <= 1)
+                if (min <= {|UGG7001:1|})
                 {
                     throw new InvalidDataException("minimum must exceed 1");
                 }

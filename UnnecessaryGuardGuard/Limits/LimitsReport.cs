@@ -22,6 +22,7 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly LimitsStore _store;
         private readonly Dictionary<(SyntaxTree? Tree, int Start, string Id), bool> _covered = new();
         private HashSet<IPropertySymbol> _limitProperties = new(SymbolEqualityComparer.Default);
+        private HashSet<IPropertySymbol> _repeatedRefusalProperties = new(SymbolEqualityComparer.Default);
         private HashSet<(IParameterSymbol Parameter, long Value)> _dotNetParameters = new(DotNetMeaning.ParameterValueComparer.Instance);
         private readonly LimitResolver _resolver;
 
@@ -39,6 +40,7 @@ namespace UnnecessaryGuardGuard.Limits
         {
             _limitProperties = new HashSet<IPropertySymbol>(_store.ReachedValues.SelectMany(value => _resolver.ReachedBy(value)), SymbolEqualityComparer.Default);
             _dotNetParameters = DotNetMeaning.ResolveDotNetDefinedParameters(_store, _state.Facts.MaxDepth);
+            _repeatedRefusalProperties = ResolveRepeatedRefusalProperties();
 
             var narrowings = new List<(IPropertySymbol Property, Location At, string Text, string How, Location? Guard, IOperation? Origin)>();
             RecursionDepthBounds();
@@ -50,6 +52,16 @@ namespace UnnecessaryGuardGuard.Limits
                 if (LimitOf(site.From) is { } property)
                 {
                     narrowings.Add((property, site.At, site.Text, site.How, site.GuardLocation, site.Origin));
+                }
+                else if (string.Equals(site.How, "?? fallback", StringComparison.Ordinal)
+                    && site.Origin is { } fallbackOrigin
+                    && !Literals.IsZero(fallbackOrigin))
+                {
+                    var phrase = Literals.NounPhrase(fallbackOrigin, site.Text, _store.LiteralFields);
+                    Emit(
+                        UggDescriptors.LiteralBound,
+                        site.At,
+                        string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. A limit must come from configuration, not from a literal in code.", site.How, phrase));
                 }
             }
 
@@ -199,7 +211,10 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void LiteralBounds(List<(IPropertySymbol Property, Location At, string Text, string How, Location? Guard, IOperation? Origin)> narrowings)
         {
-            foreach (var site in _store.LiteralBounds.Where(site => Resolved(site.PendingFields)).OrderBy(site => Order(site.At)))
+            foreach (var site in _store.LiteralBounds
+                .Where(site => Resolved(site.PendingFields))
+                .OrderBy(site => Order(site.At))
+                .ThenBy(site => string.Equals(site.Position, "recursion depth", StringComparison.Ordinal) ? 0 : 1))
             {
                 if ((site.GuardLocation is { } clamp && _state.IsClassOneGuard(clamp))
                     || _state.IsInsideClassOnePart(site.At)
@@ -248,12 +263,21 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        private HashSet<IPropertySymbol> ResolveRepeatedRefusalProperties() =>
+            new(
+                _store.Refusals
+                    .Where(site => Resolved(site.PendingFields))
+                    .Select(site => LimitOf(site.From))
+                    .OfType<IPropertySymbol>()
+                    .GroupBy(property => property, SymbolEqualityComparer.Default)
+                    .Where(group => group.Skip(1).Any())
+                    .Select(group => (IPropertySymbol)group.Key!),
+                SymbolEqualityComparer.Default);
+
         private void ReportRefusalLiteralBound(LiteralBoundSite site)
         {
-            if (!_resolver.PropertiesOf(site.NarrowedFrom).IsEmpty
-                || _resolver.IsConfigurationType(site.ContainingType))
+            if (LimitOf(site.NarrowedFrom) is { } limitProperty && _repeatedRefusalProperties.Contains(limitProperty))
             {
-                // Repeated refusals of a configured limit property are UGG7005; checks inside a loaded configuration type stay exempt.
                 return;
             }
 
@@ -334,7 +358,9 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void ReportParameterDefaults()
         {
-            foreach (var site in _store.ParameterDefaults.OrderBy(site => site.Parameter.ToDisplayString(), StringComparer.Ordinal))
+            foreach (var site in _store.ParameterDefaults
+                .OrderBy(site => site.Parameter.ToDisplayString(), StringComparer.Ordinal)
+                .ThenBy(site => string.Equals(site.Position, "default", StringComparison.Ordinal) ? 1 : 0))
             {
                 var syntax = site.Parameter.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() as ParameterSyntax;
                 if (syntax?.Default?.Value is { } value && _state.IsAnalyzed(value.SyntaxTree))

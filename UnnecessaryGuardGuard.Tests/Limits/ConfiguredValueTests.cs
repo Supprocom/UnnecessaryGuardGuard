@@ -169,7 +169,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             public void R2(Settings o)
             {
-                ArgumentOutOfRangeException.ThrowIfGreaterThan(o.Max, 8);
+                ArgumentOutOfRangeException.ThrowIfGreaterThan(o.Max, {|UGG7001:8|});
             }
             """);
 
@@ -199,12 +199,12 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         public Task RefusalsOfAPropertyThatReachesNoBoundAreNotFlaggedAsync() => VerifyAsync("""
             public void R1(Settings o)
             {
-                if (o.Other > 8) throw new InvalidOperationException();
+                if (o.Other > {|UGG7001:8|}) throw new InvalidOperationException();
             }
 
             public void R2(Settings o)
             {
-                if (o.Other > 9) throw new InvalidOperationException();
+                if (o.Other > {|UGG7001:9|}) throw new InvalidOperationException();
             }
             """);
 
@@ -222,7 +222,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             public void R3(Settings o)
             {
-                if (o.Max > 8) throw new InvalidOperationException();
+                if (o.Max > {|UGG7001:8|}) throw new InvalidOperationException();
             }
             """);
 

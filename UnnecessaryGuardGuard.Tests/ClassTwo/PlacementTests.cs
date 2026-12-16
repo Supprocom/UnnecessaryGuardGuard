@@ -842,7 +842,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public Token DefaultToken() => default;
 
-            public Slot[] SlotArray() => new Slot[2];
+            public Slot[] SlotArray() => new Slot[{|UGG7001:2|}];
 
             public void Check(Token t, Slot s, Meter m)
             {

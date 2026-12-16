@@ -118,7 +118,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             {
                 {|UGG3105:switch (i)|}
                 {
-                    case 1: Use(); break;
+                    case {|UGG7001:1|}: Use(); break;
                 }
             }
             """);
@@ -129,7 +129,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             {
                 switch (i)
                 {
-                    case 1: Use(); break;
+                    case {|UGG7001:1|}: Use(); break;
                     {|UGG3105:default:|} break;
                 }
             }
@@ -143,7 +143,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 {
                     switch (item.Length)
                     {
-                        case 1: Use(); break;
+                        case {|UGG7001:1|}: Use(); break;
                         {|UGG3002:default:|} continue;
                     }
                 }
@@ -174,7 +174,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             {
                 switch (i)
                 {
-                    case 1: Use(); break;
+                    case {|UGG7001:1|}: Use(); break;
                     default: Use(); Use(); break;
                 }
             }
@@ -188,7 +188,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 {
                     {|UGG3002:switch (item)|}
                     {
-                        case 1: Use(); break;
+                        case {|UGG7001:1|}: Use(); break;
                     }
                 }
             }
@@ -223,17 +223,17 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Fact]
         public Task SwitchExpressionWithAFallbackUnknownMemberIsAReplaceAsync() => VerifyWithTypesAsync("""
-            public Kind M(int i) => i switch { 1 => Kind.A, {|UGG3103:_ => Kind.Unknown|} };
+            public Kind M(int i) => i switch { {|UGG7001:1|} => Kind.A, {|UGG3103:_ => Kind.Unknown|} };
             """);
 
         [Fact]
         public Task SwitchExpressionWithANullFallbackIsAGuardAsync() => VerifyWithTypesAsync("""
-            public string? M(int i) => i switch { 1 => "a", {|UGG3102:_ => null|} };
+            public string? M(int i) => i switch { {|UGG7001:1|} => "a", {|UGG3102:_ => null|} };
             """);
 
         [Fact]
         public Task SwitchExpressionWithADefaultThatDoesWorkIsDispatchAsync() => VerifyWithTypesAsync("""
-            public string M(int i) => i switch { 1 => "a", _ => i.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+            public string M(int i) => i switch { {|UGG7001:1|} => "a", _ => i.ToString(System.Globalization.CultureInfo.InvariantCulture) };
             """);
 
         [Fact]
@@ -249,17 +249,17 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Fact]
         public Task SwitchExpressionDefaultWithAnUnrelatedCallIsAPlaceholderAsync() => VerifyWithTypesAsync("""
             private static string Fallback() => "x";
-            public string M(int i) => i switch { 1 => "a", {|UGG3103:_ => Fallback()|} };
+            public string M(int i) => i switch { {|UGG7001:1|} => "a", {|UGG3103:_ => Fallback()|} };
             """);
 
         [Fact]
         public Task SwitchExpressionDefaultWithAnUnrelatedNewIsAPlaceholderAsync() => VerifyWithTypesAsync("""
-            public string M(int i) => i switch { 1 => "a", {|UGG3103:_ => new string('x', 3)|} };
+            public string M(int i) => i switch { {|UGG7001:1|} => "a", {|UGG3103:_ => new string('x', 3)|} };
             """);
 
         [Fact]
         public Task SwitchExpressionDefaultPassingTheValueOnIsDispatchAsync() => VerifyWithTypesAsync("""
-            public string M(int i) => i switch { 1 => "a", _ => new string('x', i) };
+            public string M(int i) => i switch { {|UGG7001:1|} => "a", _ => new string('x', i) };
             """);
 
         [Fact]
@@ -269,7 +269,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             {
                 switch (i)
                 {
-                    case 1: return "a";
+                    case {|UGG7001:1|}: return "a";
                     {|UGG3103:default:|} return Fallback();
                 }
             }
@@ -281,7 +281,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             {
                 switch (i)
                 {
-                    case 1: return "a";
+                    case {|UGG7001:1|}: return "a";
                     default: return i.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 }
             }

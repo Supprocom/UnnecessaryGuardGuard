@@ -171,6 +171,9 @@ namespace UnnecessaryGuardGuard.Limits
                 case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
                     RecordTarget(argument.Value, null);
                     break;
+                case IAddressOfOperation addressOf:
+                    RecordTarget(addressOf.Reference, null);
+                    break;
                 case IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol declared }:
                     Add(declared, null);
                     break;

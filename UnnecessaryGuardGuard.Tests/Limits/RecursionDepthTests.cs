@@ -132,9 +132,15 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 private static int Twice(int size) => size > 100 ? size : Big(size + 1) ? 1 : 0;
                 """).ConfigureAwait(true);
 
-            var hit = Assert.Single(diagnostics, d => string.Equals(d.Id, DiagnosticIds.LiteralBound, StringComparison.Ordinal));
-            Assert.Contains("comparison bound", hit.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
-            Assert.DoesNotContain("recursion depth", hit.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            var hits = diagnostics.Where(d => string.Equals(d.Id, DiagnosticIds.LiteralBound, StringComparison.Ordinal)).ToList();
+            Assert.Equal(2, hits.Count);
+            Assert.All(
+                hits,
+                hit =>
+                {
+                    Assert.Contains("comparison bound", hit.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+                    Assert.DoesNotContain("recursion depth", hit.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+                });
         }
 
         [Fact]
@@ -242,13 +248,14 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [Fact]
         public async Task ACounterThatNothingRecursiveStepsGivesNothingAsync()
         {
-            var found = await LimitsOfAsync("""
+            var diagnostics = await RunAsync("""
                 private int _ticks;
 
                 private void Tick() { _ticks++; if (_ticks > 100) { _ticks = 0; } }
-                """);
+                """).ConfigureAwait(true);
 
-            Assert.Empty(found);
+            var hit = Assert.Single(diagnostics, d => string.Equals(d.Id, DiagnosticIds.LiteralBound, StringComparison.Ordinal));
+            Assert.DoesNotContain("recursion depth", hit.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
 
         [Fact]
