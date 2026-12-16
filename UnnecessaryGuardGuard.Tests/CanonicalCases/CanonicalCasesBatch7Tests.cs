@@ -561,11 +561,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Collections.Generic;
             namespace CanonicalCase_0316
             {
-                internal sealed class EntryItem { public int Group; public string[] Parts = []; }
-                internal sealed class JoinSettings { public int JoinParts { get; init; } }
-                internal static class Holder
+                public sealed class EntryItem { public int Group; public string[] Parts = []; }
+                public sealed class JoinSettings { public int JoinParts { get; set; } }
+                public static class Holder
                 {
-                    internal static List<EntryItem> Run(List<EntryItem>[][] buckets, EntryItem entry, JoinSettings settings)
+                    public static List<EntryItem> Run(List<EntryItem>[][] buckets, EntryItem entry, JoinSettings settings)
                     {
             // BEGIN_CITED
             var list = buckets[entry.Group][Math.Min(entry.Parts.Length, settings.JoinParts) - 1];   // <- MUST-FIRE here

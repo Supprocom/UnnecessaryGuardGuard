@@ -33,6 +33,128 @@ namespace UnnecessaryGuardGuard.Guards
             return new SiteColumns(failing, trace, ValueOf(kind, value), UnprovenMaybe: unproven);
         }
 
+        /// <summary>The columns of a null-coalescing expression whose fallback is <paramref name="whenNull"/>.</summary>
+        public static SiteColumns OfCoalesce(Compilation compilation, ICoalesceOperation coalesce, IOperation whenNull, ITypeSymbol? returnType)
+        {
+            if (IsInsideLoudStatement(compilation, coalesce))
+            {
+                return new SiteColumns("known", "throws", ClassifyCoalesceValue(compilation, whenNull, depth: 0));
+            }
+
+            var (trace, unproven) = EvaluateTrace(compilation, GuardKind.Replace, Branch(whenNull), returnType, branchIsValue: true, whenNull);
+            return new SiteColumns("known", trace, ClassifyCoalesceValue(compilation, whenNull, depth: 0), UnprovenMaybe: unproven);
+        }
+
+        private static bool IsInsideLoudStatement(Compilation compilation, IOperation operation)
+        {
+            for (var current = operation.Parent; current is not null; current = current.Parent)
+            {
+                if (current is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    return false;
+                }
+
+                if (current is IThrowOperation || (current is IInvocationOperation call && (IsLogging(call) || IsDiagnosticReport(compilation, call) || IsThrowing(compilation, call))))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static string ClassifyCoalesceValue(Compilation compilation, IOperation value, int depth)
+        {
+            var basic = Classify(value);
+            if (!string.Equals(basic, "computed", StringComparison.Ordinal) || depth >= Analysis.AnalysisLimits.Current.InputDepth)
+            {
+                return basic;
+            }
+
+            var stripped = ValidityTests.StripConversions(value) ?? value;
+            if (IsConstantCollectionOrRange(stripped))
+            {
+                return "constant";
+            }
+
+            var staticInit = ResolveStaticDefaultInitializer(compilation, stripped);
+            return staticInit is not null && !string.Equals(ClassifyCoalesceValue(compilation, staticInit, depth + 1), "computed", StringComparison.Ordinal)
+                ? "constant"
+                : "computed";
+        }
+
+        private static bool IsConstantCollectionOrRange(IOperation operation)
+        {
+            switch (operation)
+            {
+                case ICollectionExpressionOperation collection:
+                    return !collection.Elements.IsEmpty && collection.Elements.All(el => ValidityTests.StripConversions(el) is { ConstantValue.HasValue: true });
+                case IArrayCreationOperation { Initializer: { } init } when init.ElementValues.Length > 0:
+                    return init.ElementValues.All(el => ValidityTests.StripConversions(el) is { ConstantValue.HasValue: true });
+                case IInvocationOperation call:
+                    return IsConstantEnumerableRangeOrReadOnlyWrapper(call);
+                default:
+                    return false;
+            }
+        }
+
+        private static bool IsConstantEnumerableRangeOrReadOnlyWrapper(IInvocationOperation call)
+        {
+            var method = call.TargetMethod;
+            var owner = method.ContainingType?.ToDisplayString();
+            if (string.Equals(owner, "System.Linq.Enumerable", StringComparison.Ordinal)
+                && string.Equals(method.Name, "Range", StringComparison.Ordinal))
+            {
+                return call.Arguments.All(arg => ValidityTests.StripConversions(arg.Value) is { ConstantValue.HasValue: true });
+            }
+
+            if ((string.Equals(owner, "System.Linq.Enumerable", StringComparison.Ordinal) && method.Name is "ToArray" or "ToList")
+                || (string.Equals(owner, "System.Array", StringComparison.Ordinal) && string.Equals(method.Name, "AsReadOnly", StringComparison.Ordinal)))
+            {
+                var inner = call.Instance ?? call.Arguments.FirstOrDefault()?.Value;
+                return inner is not null && IsConstantCollectionOrRange(ValidityTests.StripConversions(inner) ?? inner);
+            }
+
+            return false;
+        }
+
+        private static ISymbol? StaticDefaultSymbolOf(IOperation operation)
+        {
+            if (operation is IFieldReferenceOperation fieldRef && fieldRef.Field.IsStatic && fieldRef.Field.IsReadOnly)
+            {
+                return fieldRef.Field;
+            }
+
+            if (operation is IPropertyReferenceOperation propRef && propRef.Property.IsStatic && propRef.Property.SetMethod is null)
+            {
+                return propRef.Property;
+            }
+
+            return null;
+        }
+
+        private static IOperation? ResolveStaticDefaultInitializer(Compilation compilation, IOperation operation)
+        {
+            if (StaticDefaultSymbolOf(operation) is not { } symbol || symbol.DeclaringSyntaxReferences.IsEmpty)
+            {
+                return null;
+            }
+
+            var declSyntax = symbol.DeclaringSyntaxReferences[0].GetSyntax();
+            if (!compilation.ContainsSyntaxTree(declSyntax.SyntaxTree))
+            {
+                return null;
+            }
+
+            var initSyntax = declSyntax switch
+            {
+                VariableDeclaratorSyntax declarator => declarator.Initializer?.Value,
+                PropertyDeclarationSyntax prop => prop.Initializer?.Value ?? prop.ExpressionBody?.Expression,
+                _ => null,
+            };
+            return initSyntax is null ? null : compilation.GetSemanticModel(initSyntax.SyntaxTree).GetOperation(initSyntax);
+        }
+
         /// <summary>The branch as a list of statements: none for a branch the site does not have.</summary>
         public static ImmutableArray<IOperation> Branch(IOperation? branch) =>
             branch is null ? ImmutableArray<IOperation>.Empty : ImmutableArray.Create(branch);

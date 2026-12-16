@@ -139,8 +139,13 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             """);
 
         [Fact]
-        public Task CoalesceWithADefaultIsNotAGuardAsync() => VerifyAsync("""
-            public string M(string? s) => s ?? "x";
+        public Task CoalesceWithADefaultIsAReplaceNarrowingAsync() => VerifyAsync("""
+            public string M(string? s) => {|UGG3103:s ?? "x"|};
+            """);
+
+        [Fact]
+        public Task CoalesceWithAComputedValueIsNotAGuardAsync() => VerifyAsync("""
+            public string M(string? s, string fallback) => s ?? fallback;
             """);
 
         [Fact]

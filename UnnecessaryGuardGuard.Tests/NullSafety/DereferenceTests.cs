@@ -71,7 +71,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
 
                 class Safe
                 {
-                    static int Coalesced(string? text) => (text ?? string.Empty).Length;
+                    static int Coalesced(string? text) => ({|UGG3103:text ?? string.Empty|}).Length;
 
                     static int? Conditional(string? text) => text?.Length;
 
@@ -87,11 +87,11 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
 
                     static int Fallback(string? text)
                     {
-                        var value = text ?? "x";
+                        var value = {|UGG3103:text ?? "x"|};
                         return value.Length;
                     }
 
-                    static int Number(int? number) => number ?? 0;
+                    static int Number(int? number) => {|UGG3103:number ?? 0|};
                 }
                 """).ConfigureAwait(true);
         }

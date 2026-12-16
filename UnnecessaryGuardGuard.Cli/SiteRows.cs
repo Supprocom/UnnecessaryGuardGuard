@@ -17,14 +17,17 @@ namespace UnnecessaryGuardGuard.Cli
         public static IReadOnlyList<SiteRow> From(Compilation compilation, IEnumerable<NarrowingSite> narrowings, IEnumerable<UnreportedSite> counted, string root)
         {
             var rows = new List<SiteRow>();
+            var coveredSpans = new HashSet<(string Path, int Start)>();
             foreach (var site in narrowings)
             {
                 var diagnostic = site.Diagnostic;
                 var rule = site.Rule ?? Property(diagnostic, DiagnosticProperties.SiteRule);
                 var span = diagnostic.Location.GetLineSpan();
+                var relPath = Relative(root, span.Path);
+                coveredSpans.Add((relPath, diagnostic.Location.SourceSpan.Start));
                 var kind = Property(diagnostic, DiagnosticProperties.SiteKind);
                 rows.Add(new SiteRow(
-                    Relative(root, span.Path),
+                    relPath,
                     span.StartLinePosition.Line + 1,
                     span.StartLinePosition.Character + 1,
                     IsNotAGuard(rule) ? "-" : diagnostic.Id,
@@ -44,9 +47,15 @@ namespace UnnecessaryGuardGuard.Cli
             foreach (var site in counted)
             {
                 var span = site.Node.GetLocation().GetLineSpan();
+                var relPath = Relative(root, span.Path);
+                if (coveredSpans.Contains((relPath, site.Node.SpanStart)))
+                {
+                    continue;
+                }
+
                 var model = compilation.GetSemanticModel(site.Node.SyntaxTree);
                 rows.Add(new SiteRow(
-                    Relative(root, span.Path),
+                    relPath,
                     span.StartLinePosition.Line + 1,
                     span.StartLinePosition.Character + 1,
                     "-",

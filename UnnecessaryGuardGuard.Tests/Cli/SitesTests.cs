@@ -37,13 +37,13 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             Assert.Contains("UGG3103 replace guard | reported as warning | { return 0; }", described, StringComparer.Ordinal);
             Assert.Contains("UGG3105 skip guard | overridden | continue;", described, StringComparer.Ordinal);
             Assert.Contains("UGG3104 clamp guard | reported as warning | Math.Min(x, 10)", described, StringComparer.Ordinal);
-            Assert.Contains("- replace ?? | counted, not reported in 0.1.0 | \"none\"", described, StringComparer.Ordinal);
+            Assert.Contains("UGG3103 replace guard | reported as warning | s ?? \"none\"", described, StringComparer.Ordinal);
             Assert.Contains("- skip ?. | counted, not reported in 0.1.0 | .Length", described, StringComparer.Ordinal);
             Assert.Contains("- skip Where | counted, not reported in 0.1.0 | (values, v => v > 0)", described, StringComparer.Ordinal);
             Assert.Contains("- replace if (x == null) x = ... | counted, not reported in 0.1.0 | _cache = new List<int>();", described, StringComparer.Ordinal);
             Assert.Contains("UGG3101 refuse guard | traced, not reported | throw new ArgumentException();", described, StringComparer.Ordinal);
             Assert.Equal("trace:throws", rows.Single(row => string.Equals(row.Id, "UGG3101", StringComparison.Ordinal)).Rule);
-            Assert.Equal("traceless:constant", rows.Single(row => string.Equals(row.Id, "UGG3103", StringComparison.Ordinal)).Rule);
+            Assert.All(rows.Where(row => string.Equals(row.Id, "UGG3103", StringComparison.Ordinal)), row => Assert.Equal("traceless:constant", row.Rule));
             Assert.Equal(8, rows.Count);
         }
 
@@ -72,10 +72,10 @@ namespace UnnecessaryGuardGuard.Tests.Cli
 
             Assert.Equal("unchanged", MarkOf("{ return 0; }"));
             Assert.Equal("changed", MarkOf("continue;"));
-            Assert.Equal("new", MarkOf("\"empty\""));
-            Assert.Equal("new", MarkOf("\"x\""));
+            Assert.Equal("new", MarkOf("s ?? \"empty\""));
+            Assert.Equal("new", MarkOf("s ?? \"x\""));
             Assert.Equal("removed", MarkOf(".Length"));
-            Assert.Equal("removed", MarkOf("\"none\""));
+            Assert.Equal("removed", MarkOf("s ?? \"none\""));
             Assert.Contains("Against the earlier listing: 2 new, 1 changed, 5 unchanged, 2 removed.", lines, StringComparer.Ordinal);
         }
 

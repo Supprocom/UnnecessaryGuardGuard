@@ -1466,9 +1466,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    public static int Name2(double value21) { return default!; }
-                    public static uint Name14(double value22) { return default!; }
-                    public static double Name13(int value23, uint value24) { return default!; }
+                    public static int Name2(double value21) { return (int)value21; }
+                    public static uint Name14(double value22) { return (uint)value22; }
+                    public static double Name13(int value23, uint value24) { return value23 + value24; }
                 }
                 internal static unsafe partial class Name18
                 {
@@ -1597,11 +1597,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private const double Name11 = 2.0222662487111665E-21d;
                     private const double Name12 = 8.4784276603689E-32d;
                     private const double Name15 = 16777216d;
-                    internal static int Name16(double value25, double value26, double value27, int value28, int value29, scoped out double value30, scoped out double value31) { value30 = default!; value31 = default!; return default!; }
+                    internal static int Name16(double value25, double value26, double value27, int value28, int value29, scoped out double value30, scoped out double value31) { value30 = value25; value31 = value26; return value28; }
                 }
                 internal static unsafe partial class Name7
                 {
-                    public static double Name8(double value32) { return default!; }
+                    public static double Name8(double value32) { return value32; }
                 }
             }
 
@@ -1642,9 +1642,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    public static int Name2(double value21) { return default!; }
-                    public static uint Name14(double value22) { return default!; }
-                    public static double Name13(int value23, uint value24) { return default!; }
+                    public static int Name2(double value21) { return (int)value21; }
+                    public static uint Name14(double value22) { return (uint)value22; }
+                    public static double Name13(int value23, uint value24) { return value23 + value24; }
                 }
                 internal static unsafe partial class Name18
                 {
@@ -1773,11 +1773,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private const double Name11 = 2.0222662487111665E-21d;
                     private const double Name12 = 8.4784276603689E-32d;
                     private const double Name15 = 16777216d;
-                    internal static int Name16(double value25, double value26, double value27, int value28, int value29, scoped out double value30, scoped out double value31) { value30 = default!; value31 = default!; return default!; }
+                    internal static int Name16(double value25, double value26, double value27, int value28, int value29, scoped out double value30, scoped out double value31) { value30 = value25; value31 = value26; return value28; }
                 }
                 internal static unsafe partial class Name7
                 {
-                    public static double Name8(double value32) { return default!; }
+                    public static double Name8(double value32) { return value32; }
                 }
             }
 

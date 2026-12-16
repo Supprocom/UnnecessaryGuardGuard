@@ -83,7 +83,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
             public string M()
             {
                 string x = "a";
-                return x ?? "fallback";
+                return {|UGG3103:x ?? "fallback"|};
             }
             """);
 
@@ -115,7 +115,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
             {
                 if (x is null) throw new InvalidOperationException();
                 Use();
-                return x ?? "fallback";
+                return {|UGG3103:x ?? "fallback"|};
             }
             """);
 
