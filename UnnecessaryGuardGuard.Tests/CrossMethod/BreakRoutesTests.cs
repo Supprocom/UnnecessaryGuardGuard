@@ -379,6 +379,17 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
             Assert.Empty(closed.Routes.UnresolvedSitesOf(closed.Parameter("Derived", "M")));
         }
 
+        [Fact]
+        public void AnExpressionNodeOfAnExposedTypeOfAPackableProjectIsUnresolvedEvenWithAConstantName()
+        {
+            const string Source = "public class B { } public class Derived : B { void M(int x) { } } public class C { public static void Run(B b) { System.Linq.Expressions.Expression.Call(System.Linq.Expressions.Expression.Constant(b), \"M\", null, System.Linq.Expressions.Expression.Constant(-1)); } }";
+            var exposed = Compile(Source, packable: true);
+            Assert.NotEmpty(exposed.Routes.UnresolvedSitesOf(exposed.Parameter("Derived", "M")));
+            var closed = Compile(Source);
+            Assert.Empty(closed.Routes.UnresolvedSitesOf(closed.Parameter("Derived", "M")));
+            Assert.NotEmpty(closed.Routes.EdgesOf(closed.Parameter("Derived", "M")));
+        }
+
         // Pairs for the branches of the route finder that no row ran.
 
         [Fact]
