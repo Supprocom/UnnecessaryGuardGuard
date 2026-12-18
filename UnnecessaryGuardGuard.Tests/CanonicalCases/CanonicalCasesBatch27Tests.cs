@@ -4218,6 +4218,64 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             """";
 
+        private const string Source1273 =
+            """"
+            using System;
+            using System.IO;
+            namespace CanonicalCase_1273
+            {
+            // BEGIN_CITED
+            internal sealed class Name1
+            {
+                public int Name2 { get; init; } = 3;
+                public bool Name3 { get; init; }
+                public int Name4 { get; init; } = 4;
+                public bool Name5 { get; init; }
+                public void Validate()
+                {
+                    if (Name2 is < 1 or > 4)
+                        throw new InvalidDataException("…");
+                }
+            }
+            internal sealed class Name6
+            {
+                public Name6(int value1, int value2)
+                {
+                    Name7 = Math.Max(value1, 1);
+                    Name8 = value2;
+                }
+                public int Name7 { get; }
+                public int Name8 { get; }
+                public bool Name9 => Name8 > 2;
+            }
+            internal static class Name10
+            {
+                public static Name6 Name11(int value3, int value4)
+                {
+                    if (value4 > 2 && value3 < (2 * value4) - 1)
+                        throw new InvalidDataException("…");
+                    return new Name6(value3, value4);
+                }
+            }
+            internal sealed class Name12
+            {
+                public Name12(Name1 value5, Name6 value6)
+                {
+                    value5.Validate();
+                    if (!value6.Name9)
+                        throw new InvalidOperationException("…");
+                    if (value5.Name3 && value5.Name2 > value6.Name7)
+                        throw new InvalidOperationException("…");
+                    var value7 = (2 * value5.Name4) - 1;
+                    if (value5.Name5 && value7 > value6.Name7)
+                        throw new InvalidOperationException("…");
+                    var value8 = Math.Min(value5.Name2, value6.Name7);   // <- MUST-NOT-FIRE here
+                }
+            }
+            // END_CITED
+            }
+            """";
+
         [Fact(DisplayName = "CC-1240")]
         public Task CC1240Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -4492,5 +4550,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.RightLimitError,
                 Source1272);
+
+        [Fact(DisplayName = "CC-1273")]
+        public Task CC1273Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1273",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1273);
     }
 }

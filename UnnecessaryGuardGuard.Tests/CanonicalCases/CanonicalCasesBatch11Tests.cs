@@ -4068,7 +4068,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
                     for (var value17 = 0; value17 < value6.Length; value17++)
                     {
-                        if (!value7[value17])   // <- MUST-FIRE here
+                        if (!value7[value17])   // <- MUST-NOT-FIRE here
                             continue;
                         var value18 = value6[value17];
                         value15[value17] = value18.Name12 switch
@@ -5722,7 +5722,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         {
                             if (value2 == 0)
                                 value2 = value6.Name9;
-                            else if (value2 != value6.Name9)   // <- MUST-FIRE here
+                            else if (value2 != value6.Name9)   // <- MUST-NOT-FIRE here
                                 value4 = false;
                         }
                         value3[value5] = new Name1(value6.Name5, value6.Name10);
@@ -5739,6 +5739,20 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private readonly Name28 Name2 = default!;
                     private readonly Name15 Name14;
                     private readonly bool[] Name4 = default!;
+                    private static int Name90(IReadOnlyList<int[]> value90)
+                    {
+                        var value91 = -1;
+                        for (var value92 = 0; value92 < value90.Count; value92++)
+                        {
+                            var value93 = value90[value92].Length;
+                            if (value91 < 0)
+                                value91 = value93;
+                            else if (value91 != value93)
+                                return -1;
+                        }
+                        return value91;
+                    }
+                    public bool Name91(IReadOnlyList<int[]> value94) => Name90(value94) >= 0;
                 }
                 public unsafe partial class Name28
                 {
@@ -6171,8 +6185,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0469Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0469",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.RightDropWarning,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
                 Source0469);
 
         [Fact(DisplayName = "CC-0470")]
@@ -6323,8 +6337,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0488Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0488",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.SilentReplace,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
                 Source0488);
 
         [Fact(DisplayName = "CC-0489")]

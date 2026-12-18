@@ -343,6 +343,20 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 return value9;
             }
             // END_CITED
+                    private static int Name90(IReadOnlyList<int[]> value90)
+                    {
+                        var value91 = -1;
+                        for (var value92 = 0; value92 < value90.Count; value92++)
+                        {
+                            var value93 = value90[value92].Length;
+                            if (value91 < 0)
+                                value91 = value93;
+                            else if (value91 != value93)
+                                return -1;
+                        }
+                        return value91;
+                    }
+                    public bool Name91(IReadOnlyList<int[]> value94) => Name90(value94) >= 0;
                 }
             }
             """";
