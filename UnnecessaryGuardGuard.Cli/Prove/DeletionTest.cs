@@ -82,6 +82,8 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             public Dictionary<DeletionCandidate, DeletionOutcome> Outcomes { get; } = new();
 
             public List<string> Copies { get; } = new();
+
+            public List<string> RunNotes { get; } = new();
         }
 
         private static string Count(int number) => number.ToString(CultureInfo.InvariantCulture);
@@ -119,6 +121,10 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
             var runner = new DeletionRunner(dotnet, copy, solutionDirectory, options.Configuration, state.Platforms, state.Baselines, state.TestIndex, options.Limits);
             await runner.MeasureBaselinesAsync(switched.SelectMany(c => c.TestProjects).Distinct(), failures, cancellationToken).ConfigureAwait(false);
+            if (runner.BaselineRechecked)
+            {
+                state.RunNotes.Add(NoResultMessage.BaselineRechecked);
+            }
             foreach (var candidate in switched.Where(c => !unsupported.Contains(c.Number)))
             {
                 await EvaluateAsync(runner, candidate, state, cancellationToken).ConfigureAwait(false);
@@ -229,7 +235,8 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                     .OrderBy(cache => cache.SourcePath, StringComparer.Ordinal)
                     .Select(cache => string.Create(CultureInfo.InvariantCulture, $"deletion cache {cache.SourcePath}: {cache.Malformed.Count} malformed line(s), first at line {cache.Malformed[0]}; those sites are tested again"))
                     .ToImmutableArray(),
-                notRunBranches.Count);
+                notRunBranches.Count,
+                state.RunNotes.ToImmutableArray());
         }
 
         /// <summary>The traced branches, numbered from 1. The one place that picks them is <see cref="TracedSites"/>.</summary>

@@ -24,6 +24,9 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         private readonly Dictionary<string, ImmutableArray<TrxRow>> _baselineRows = new(StringComparer.Ordinal);
         private readonly HashSet<string> _noResult = new(StringComparer.Ordinal);
 
+        /// <summary>True when a baseline run timed out once and its recheck finished.</summary>
+        public bool BaselineRechecked { get; private set; }
+
         private sealed record PlanRun(DeletionVerdict Verdict, bool TimedOut, int Tests, bool Rechecked = false);
 
         public DeletionRunner(
@@ -61,6 +64,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 var watch = Stopwatch.StartNew();
                 var run = await RunAsync(project, null, null, null, null, traceFile, cancellationToken).ConfigureAwait(false);
                 watch.Stop();
+                BaselineRechecked |= run.RecheckedAfterTimeout;
                 if (run.Rows is not { } rows)
                 {
                     _noResult.Add(project.Name);

@@ -77,7 +77,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             }
 
             var deletion = await DeletionTest.RunAsync(projects, solution, options, runner ?? new ProcessDotnetRunner(), failures, progress, cancellationToken).ConfigureAwait(false);
-            foreach (var line in failures.Concat(deletion.Undefended).Concat(Lines(deletion.UnknownBranches)).Concat(Lines(deletion.CacheNotes)).Append(limitsLine))
+            foreach (var line in failures.Concat(deletion.Undefended).Concat(Lines(deletion.UnknownBranches)).Concat(Lines(deletion.CacheNotes)).Concat(Lines(deletion.RunNotes)).Append(limitsLine))
             {
                 await output.WriteLineAsync(line).ConfigureAwait(false);
             }
