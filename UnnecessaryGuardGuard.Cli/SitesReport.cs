@@ -22,7 +22,7 @@ namespace UnnecessaryGuardGuard.Cli
     /// </summary>
     internal static class SitesReport
     {
-        /// <summary>Runs the listing and returns the exit code: 0 when it ran, 1 when a project has no compilation, 2 for a bad path or a project the workspace could not load as the compiler builds it.</summary>
+        /// <summary>Runs the listing and returns the exit code: 0 when it ran, 1 when a project has no compilation or its references do not resolve (the listing is still written), 2 for a bad path or a project the workspace could not load as the compiler builds it.</summary>
         public static async Task<int> RunAsync(string path, string? previousPath, TextWriter output, TextWriter error, CancellationToken cancellationToken)
         {
             var full = Path.GetFullPath(path);
@@ -53,9 +53,10 @@ namespace UnnecessaryGuardGuard.Cli
 
             IReadOnlyList<SiteRow> sites;
             IReadOnlyList<string> failures;
+            IReadOnlyList<string> unresolved;
             try
             {
-                (sites, failures) = await CollectAsync(full, error, cancellationToken).ConfigureAwait(false);
+                (sites, failures, unresolved) = await CollectAsync(full, error, cancellationToken).ConfigureAwait(false);
             }
             catch (WorkspaceLoadException problem)
             {
@@ -67,6 +68,17 @@ namespace UnnecessaryGuardGuard.Cli
                 return CommandLine.UsageError;
             }
 
+            return await WriteAsync(sites, failures, unresolved, previous, output, error).ConfigureAwait(false);
+        }
+
+        private static async Task<int> WriteAsync(
+            IReadOnlyList<SiteRow> sites,
+            IReadOnlyList<string> failures,
+            IReadOnlyList<string> unresolved,
+            IReadOnlyList<SiteRow>? previous,
+            TextWriter output,
+            TextWriter error)
+        {
             foreach (var failure in failures)
             {
                 await error.WriteLineAsync("ugg report --sites: " + failure).ConfigureAwait(false);
@@ -82,7 +94,18 @@ namespace UnnecessaryGuardGuard.Cli
                 await output.WriteLineAsync(line).ConfigureAwait(false);
             }
 
-            return CommandLine.Success;
+            if (unresolved.Count == 0)
+            {
+                return CommandLine.Success;
+            }
+
+            foreach (var line in unresolved)
+            {
+                await error.WriteLineAsync(line).ConfigureAwait(false);
+            }
+
+            await error.WriteLineAsync(UnresolvedReferences.Closing).ConfigureAwait(false);
+            return CommandLine.Findings;
         }
 
         /// <summary>
@@ -98,7 +121,7 @@ namespace UnnecessaryGuardGuard.Cli
 
         // MSBuild types stay out of the caller's method so the locator has registered before they load.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static async Task<(IReadOnlyList<SiteRow> Sites, IReadOnlyList<string> Failures)> CollectAsync(string path, TextWriter error, CancellationToken cancellationToken)
+        private static async Task<(IReadOnlyList<SiteRow> Sites, IReadOnlyList<string> Failures, IReadOnlyList<string> Unresolved)> CollectAsync(string path, TextWriter error, CancellationToken cancellationToken)
         {
             var (targetsFile, properties) = WorkspaceSetup();
             var priorSkip = Environment.GetEnvironmentVariable(WorkspaceReport.ChildExecSkipVariable);
@@ -122,7 +145,7 @@ namespace UnnecessaryGuardGuard.Cli
                         loadFailures.Add("no projects loaded from " + path);
                     }
 
-                    return (Array.Empty<SiteRow>(), loadFailures);
+                    return (Array.Empty<SiteRow>(), loadFailures, Array.Empty<string>());
                 }
 
                 return await CollectFromProjectsAsync(solution, ordered, path, isProject, properties, cancellationToken).ConfigureAwait(false);
@@ -134,7 +157,7 @@ namespace UnnecessaryGuardGuard.Cli
             }
         }
 
-        private static async Task<(IReadOnlyList<SiteRow> Sites, IReadOnlyList<string> Failures)> CollectFromProjectsAsync(
+        private static async Task<(IReadOnlyList<SiteRow> Sites, IReadOnlyList<string> Failures, IReadOnlyList<string> Unresolved)> CollectFromProjectsAsync(
             Solution solution,
             IReadOnlyList<Project> ordered,
             string path,
@@ -146,6 +169,7 @@ namespace UnnecessaryGuardGuard.Cli
             var compilations = new Dictionary<ProjectId, Compilation>();
             var visitedFiles = new HashSet<string>(StringComparer.Ordinal);
             var sites = new List<SiteRow>();
+            var unresolved = new List<string>();
             var failures = new List<string>();
             foreach (var project in ordered)
             {
@@ -169,6 +193,11 @@ namespace UnnecessaryGuardGuard.Cli
                     continue;
                 }
 
+                if (UnresolvedReferences.LineFor(project.Name, ready.Compilation) is { } unresolvedLine)
+                {
+                    unresolved.Add(unresolvedLine);
+                }
+
                 var narrowings = new ConcurrentQueue<NarrowingSite>();
                 var options = new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty, ready.Options);
                 var analyzer = new UggAnalyzer(narrowings.Enqueue);
@@ -179,7 +208,7 @@ namespace UnnecessaryGuardGuard.Cli
                 sites.AddRange(SiteRows.From(ready.Compilation, narrowings, counted, root));
             }
 
-            return (sites, failures);
+            return (sites, failures, unresolved);
         }
     }
 }
