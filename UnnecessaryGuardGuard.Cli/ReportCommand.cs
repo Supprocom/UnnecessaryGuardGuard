@@ -188,7 +188,7 @@ namespace UnnecessaryGuardGuard.Cli
 
             if (other.Count > 0)
             {
-                return string.Format(CultureInfo.InvariantCulture, "The build failed with {0} error(s) that are not UGG diagnostics; the findings above are incomplete. [draft text]", other.Count);
+                return string.Format(CultureInfo.InvariantCulture, "The build failed with {0} error(s) that are not UGG diagnostics; the findings above are incomplete.", other.Count);
             }
 
             return exitCode != 0 && uggLines == 0

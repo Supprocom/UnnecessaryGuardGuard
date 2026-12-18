@@ -34,29 +34,23 @@ Requirements:
 
 ## A first example
 
+A check that can't fire:
+
 ```csharp
-static decimal TakerFee(string venue) => venue switch
+public static void Run() => Submit(new Order());
+
+private static void Submit(Order order)
 {
-    "binance" => 0.0010m,
-    "kraken"  => 0.0026m,
-    _         => 0m,
-};
+    ArgumentNullException.ThrowIfNull(order);
+    // ...
+}
 ```
 
-An unknown venue trades with no fee, and nothing records it. UGG reports:
-
 ```
-warning UGG3103: [silent narrowing] Every value this switch doesn't list gets the constant 0 and nothing records it. ...
+UGG1001 Error line 14: 'order is null' is never true here: order is not null. Delete this check.
 ```
 
-The fix makes the case visible:
-
-```csharp
-    _ => throw new ArgumentOutOfRangeException(nameof(venue), venue, "No taker fee is known for this venue."),
-```
-
-The branch now throws, so UGG reports nothing. `ugg prove` later checks that at least one test fails when that branch is
-removed.
+The only caller passes a new order, so `order` is never null here and the check can't fire. Delete it.
 
 A limit:
 
@@ -66,33 +60,46 @@ foreach (var order in openOrders.Take(50))
 ```
 
 ```
-error UGG7001: This bound is a literal. Take it from configuration. ...
+UGG7001 Warning line 22: This Take bound is the literal 50. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.
 ```
 
 The 51st open order is never cancelled, and the code doesn't say why it stops at 50. The fix reads the number from
 configuration:
 
 ```csharp
+[UnnecessaryGuardGuard.Configuration]
+public sealed class CancelOptions
+{
+    public required int MaxCancelsPerRun { get; init; }
+}
+
 foreach (var order in openOrders.Take(_options.MaxCancelsPerRun))
     await CancelAsync(order);
 ```
 
-A check that can't fire:
+A silent narrowing:
 
 ```csharp
-private static void Submit(Order order)
-{
-    ArgumentNullException.ThrowIfNull(order);
-    ...
-}
+public static decimal Fee(decimal? rate) => TakerFee(rate);
+
+private static decimal TakerFee(decimal? rate) => rate ?? 0m;
 ```
 
+A missing rate becomes no fee, and nothing records it. UGG reports:
+
 ```
-error UGG1001: A part of this guard never fires. ...
+UGG3103 Warning line 10: [silent narrowing] When this check fails, the constant 0m takes the tested value's place and nothing records it. Make the failure visible: throw; or log it; or count it or store the reason, and print, log or throw on that. Only if this branch really can't do any of these, explain it with '// UGG override: UGG3103' and Guard:, From:, Not fixed there:, Proof: and Trace:.
 ```
 
-`order` is declared non-null, and UGG's null-safety findings already stop every caller in the project from passing null. The
-check can't fire, so delete it.
+The fix makes the case visible:
+
+```csharp
+private static decimal TakerFee(decimal? rate) =>
+    rate ?? throw new ArgumentNullException(nameof(rate), "No taker fee rate is known.");
+```
+
+The missing rate now throws, so UGG reports no finding. `ugg prove` later checks that at least one test fails when that branch is
+removed.
 
 ## What UGG reports
 
