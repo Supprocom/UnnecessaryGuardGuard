@@ -163,7 +163,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// <summary>The C# condition of the arms in <paramref name="these"/>; an arm that takes what the others leave is "not any of the other arms".</summary>
         private static string ConditionOf(List<ArmOutcome> these, List<ArmOutcome> others) =>
             these.Any(outcome => outcome.Arm.Condition is null)
-                ? "!(" + string.Join(" || ", others.Select(outcome => outcome.Arm.Condition ?? "false")) + ")"
+                ? "!(" + string.Join(" || ", others.Select(outcome => outcome.Arm.Condition ?? throw new System.Diagnostics.UnreachableException("Only one arm takes what the others leave, and it is on the other side."))) + ")"
                 : string.Join(" || ", these.Select(outcome => outcome.Arm.Condition));
 
         /// <summary>"is 1 or 2" for the cases "is 1" and "is 2": the "is" is said once when every case starts with it.</summary>
