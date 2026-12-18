@@ -145,7 +145,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return new ClassOneFinding(
                         DiagnosticIds.NeverFires,
                         part,
-                        "'" + part.Text + "' is never true here: " + ProofText.Describe(start, context.Facts, new[] { part }) + ".");
+                        ProofText.TypeLimitReason(part) is { } typeLimit
+                            ? "'" + part.Text + "' is never true here: " + typeLimit + "."
+                            : "'" + part.Text + "' is never true here: " + ProofText.Describe(start, context.Facts, new[] { part }) + ". Delete this check.");
                 case ProofStatus.Needed:
                     return ArmAnalysis.Check(context, scope, part, remaining);
                 case ProofStatus.CoveredByParts:
@@ -155,7 +157,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return new ClassOneFinding(
                         DiagnosticIds.CoveredByLaterCheck,
                         part,
-                        "'" + part.Text + "' is covered by " + result.Coverer + ", which reads only values that exist here: move that guard up to this point and remove this one.");
+                        "'" + part.Text + "' is covered by " + result.Coverer + ", which reads only values that exist here. Move that guard up to this point and delete this check.");
                 default:
                     throw new System.Diagnostics.UnreachableException("A ProofStatus member has no branch here.");
             }
@@ -163,7 +165,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         /// <summary>The message of a part covered by another check.</summary>
         public static string CoveredMessage(FirePart part, ProofResult result, IEnumerable<FirePart> parts, FactContext context) =>
-            "'" + part.Text + "' is covered by " + result.Coverer + ": when it is true, that one is true too (" + Carrier(result.Basis, context, parts, result.Status) + ").";
+            "'" + part.Text + "' is covered by " + result.Coverer + ": when it is true, that one is true too (" + Carrier(result.Basis, context, parts, result.Status) + "). Delete this check.";
 
         private static string Carrier(FactState basis, FactContext context, IEnumerable<FirePart> parts, ProofStatus status)
         {
@@ -355,12 +357,11 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             string line = (scope.List.Operations[maskStmtIndex].Syntax.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture);
-            string coverer = "the validity assignment at line " + line;
             return scope.Parts
                 .Select(part => new ClassOneFinding(
                     DiagnosticIds.CoveredByLaterCheck,
                     part,
-                    "'" + part.Text + "' is covered by " + coverer + ": when it is true, that assignment writes the same validity value."))
+                    "'" + part.Text + "' is covered by the assignment at line " + line + ": when it is true, that assignment writes the same validity value. Delete this check."))
                 .ToImmutableArray();
         }
 

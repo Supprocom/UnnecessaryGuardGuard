@@ -69,8 +69,7 @@ namespace UnnecessaryGuardGuard.Guards
                 case GuardKind.Replace:
                     return ReplaceRule(columns.Value, shape);
                 default:
-                    // A refuse always throws; this is not a case the rule defines.
-                    return (OwnMeaningPrefix + GuardKinds.Name(kind), false);
+                    throw new System.Diagnostics.UnreachableException("A refuse always throws, so its trace is never none.");
             }
         }
 

@@ -227,7 +227,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 + "public int E(string? s) { if (s == null) throw new UnreachableException(\"never\"); return s.Length; }\n";
             var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(members)).ConfigureAwait(true);
             var summary = Assert.Single(all, d => string.Equals(d.Id, "UGG0001", StringComparison.Ordinal)).GetMessage(System.Globalization.CultureInfo.InvariantCulture);
-            Assert.Contains("narrowings: traceless reject 1, replace 1, skip 1; traced throws 1; assertions 1;", summary, StringComparison.Ordinal);
+            Assert.Contains("silent narrowings reported: reject 1, replace 1, skip 1; narrowings that leave a record: throws 1; assertions: 1;", summary, StringComparison.Ordinal);
         }
     }
 }

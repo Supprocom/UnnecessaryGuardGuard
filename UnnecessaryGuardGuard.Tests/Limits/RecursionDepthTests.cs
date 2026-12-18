@@ -189,7 +189,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             var message = diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture);
 
             Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Info, diagnostic.Severity);
-            Assert.Equal("The source of this loop bound passes through more than 8 callers and could not be resolved; consider verifying that the limit comes from configuration. [draft text]", message);
+            Assert.Equal("The source of this loop bound passes through more than 8 callers and could not be resolved; consider verifying that the limit comes from configuration.", message);
         }
 
         [Fact]

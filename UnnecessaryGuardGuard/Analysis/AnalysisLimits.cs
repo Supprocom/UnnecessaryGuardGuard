@@ -112,7 +112,6 @@ namespace UnnecessaryGuardGuard.Analysis
                 {
                     var shipped = key.Get(Defaults);
 
-                    // [draft text] The two messages below are drafts for the owner's wording batch.
                     if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value))
                     {
                         problems.Add(new LimitProblem(key.Key, string.Format(CultureInfo.InvariantCulture, "'{0}' = '{1}' is not a non-negative integer; the default {2} is used.", key.Key, text, shipped)));

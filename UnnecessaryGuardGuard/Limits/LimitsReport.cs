@@ -61,7 +61,7 @@ namespace UnnecessaryGuardGuard.Limits
                     Emit(
                         UggDescriptors.LiteralBound,
                         site.At,
-                        string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. A limit must come from configuration, not from a literal in code.", site.How, phrase));
+                        string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", site.How, phrase));
                 }
             }
 
@@ -250,7 +250,7 @@ namespace UnnecessaryGuardGuard.Limits
                     EmitInfo(
                         DiagnosticIds.LiteralBound,
                         site.At,
-                        string.Format(CultureInfo.InvariantCulture, "This {0} argument is {1} and may act as a bound by its name; consider moving it to configuration if it is a limit. [draft text]", site.Position, phrase));
+                        string.Format(CultureInfo.InvariantCulture, "This {0} argument is {1} and may act as a bound by its name; consider moving it to configuration if it is a limit.", site.Position, phrase));
                 }
                 else
                 {
@@ -258,9 +258,25 @@ namespace UnnecessaryGuardGuard.Limits
                     Emit(
                         UggDescriptors.LiteralBound,
                         site.At,
-                        string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. A limit must come from configuration, not from a literal in code.", site.Position, phrase));
+                        LiteralBoundMessage(site, phrase));
                 }
             }
+        }
+
+        private static string LiteralBoundMessage(LiteralBoundSite site, string phrase)
+        {
+            const string Naming = " Name it (a const or an enum member) if it identifies a kind or a state; if it is a limit, take it from configuration. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.";
+            if (site.IsEquality && string.Equals(site.Position, "switch", StringComparison.Ordinal))
+            {
+                return string.Format(CultureInfo.InvariantCulture, "This switch label is {0}.{1}", phrase, Naming);
+            }
+
+            if (site.IsEquality && string.Equals(site.Position, "comparison", StringComparison.Ordinal))
+            {
+                return string.Format(CultureInfo.InvariantCulture, "This comparison is with {0}.{1}", phrase, Naming);
+            }
+
+            return string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", site.Position, phrase);
         }
 
         private HashSet<IPropertySymbol> ResolveRepeatedRefusalProperties() =>
@@ -285,7 +301,7 @@ namespace UnnecessaryGuardGuard.Limits
             Emit(
                 UggDescriptors.LiteralBound,
                 site.At,
-                string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. A limit must come from configuration, not from a literal in code.", site.Position, phrase));
+                string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", site.Position, phrase));
         }
 
         // A literal an analyzed caller passes to a parameter that holds a bound is reported at the caller (spec 20.4).
@@ -299,7 +315,7 @@ namespace UnnecessaryGuardGuard.Limits
                     EmitInfo(
                         DiagnosticIds.LiteralBound,
                         site.At,
-                        string.Format(CultureInfo.InvariantCulture, "The source of this {0} bound passes through more than {1} callers and could not be resolved; consider verifying that the limit comes from configuration. [draft text]", site.Position, _state.Facts.MaxDepth));
+                        string.Format(CultureInfo.InvariantCulture, "The source of this {0} bound passes through more than {1} callers and could not be resolved; consider verifying that the limit comes from configuration.", site.Position, _state.Facts.MaxDepth));
                 }
 
                 foreach (var literal in found.OrderBy(literal => Order(literal.Origin.Syntax.GetLocation())))
@@ -318,14 +334,14 @@ namespace UnnecessaryGuardGuard.Limits
                         EmitInfo(
                             DiagnosticIds.LiteralBound,
                             literal.Origin.Syntax.GetLocation(),
-                            string.Format(CultureInfo.InvariantCulture, "{0} is passed to a parameter that may act as a {1} bound by its name; consider moving it to configuration if it is a limit. [draft text]", phrase, site.Position));
+                            string.Format(CultureInfo.InvariantCulture, "{0} is passed to a parameter that may act as a {1} bound by its name; consider moving it to configuration if it is a limit.", phrase, site.Position));
                     }
                     else
                     {
                         Emit(
                             UggDescriptors.LiteralBound,
                             literal.Origin.Syntax.GetLocation(),
-                            string.Format(CultureInfo.InvariantCulture, "{0} is passed to a parameter that is a {1} bound. A limit must come from configuration, not from a literal in code.", phrase, site.Position));
+                            string.Format(CultureInfo.InvariantCulture, "{0} is passed to a parameter that is a {1} bound. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", phrase, site.Position));
                     }
                 }
             }
@@ -379,14 +395,14 @@ namespace UnnecessaryGuardGuard.Limits
                         EmitInfo(
                             DiagnosticIds.LiteralParameterDefaultBound,
                             value.GetLocation(),
-                            string.Format(CultureInfo.InvariantCulture, "The default value of '{0}' may act as a {1} bound by its name; consider moving it to configuration if it is a limit. [draft text]", site.Parameter.Name, site.Position));
+                            string.Format(CultureInfo.InvariantCulture, "The default value of '{0}' may act as a {1} bound by its name; consider moving it to configuration if it is a limit.", site.Parameter.Name, site.Position));
                     }
                     else
                     {
                         Emit(
                             UggDescriptors.LiteralParameterDefaultBound,
                             value.GetLocation(),
-                            string.Format(CultureInfo.InvariantCulture, "The default value of '{0}' is used as a {1} bound. A limit must come from configuration, not from a default in code.", site.Parameter.Name, site.Position));
+                            string.Format(CultureInfo.InvariantCulture, "The default value of '{0}' is used as a {1} bound. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7002' and Why:.", site.Parameter.Name, site.Position));
                     }
                 }
             }

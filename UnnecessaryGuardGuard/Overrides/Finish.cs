@@ -14,10 +14,10 @@ namespace UnnecessaryGuardGuard.Overrides
     /// </summary>
     internal static class Finish
     {
-        // Draft wording of the part for a project that references a test framework but is not skipped as a test project (spec 13).
+        // The approved wording (Part E) of the part for a project that references a test framework but is not skipped as a test project (spec 13).
         private const string NotSkippedAsTestProject =
             "not skipped as a test project: it references a test framework, but IsTestProject is not true or IsPackable is not false. "
-            + "To skip it, set <IsTestProject>true</IsTestProject> and <IsPackable>false</IsPackable> in its project file. [draft text]";
+            + "To skip it, set `<IsTestProject>true</IsTestProject>` and `<IsPackable>false</IsPackable>` in its project file.";
 
         /// <summary>Reports the narrowings and the override problems, and prints the summary line.</summary>
         public static void Run(CompilationAnalysisContext context, UggCompilationState state)
@@ -113,7 +113,7 @@ namespace UnnecessaryGuardGuard.Overrides
                 {
                     var message = string.Format(
                         CultureInfo.InvariantCulture,
-                        "The override names {0} but lacks the line(s): {1}.",
+                        "The override for {0} lacks the line(s): {1}. Add them to the comment.",
                         missing.Key,
                         string.Join(", ", missing.Value));
                     state.Sink.Report(Diagnostic.Create(UggDescriptors.OverrideMissingLine, location, message), context.ReportDiagnostic);
@@ -125,17 +125,17 @@ namespace UnnecessaryGuardGuard.Overrides
         {
             if (UggDescriptors.Find(id) is null)
             {
-                return string.Format(CultureInfo.InvariantCulture, "The override names an unknown ID ('{0}').", id);
+                return string.Format(CultureInfo.InvariantCulture, "The override names an unknown ID ('{0}'). Correct the ID in the comment, or delete the comment.", id);
             }
 
             if (!UggDiagnosticSink.IsOverridable(id))
             {
-                return string.Format(CultureInfo.InvariantCulture, "The override names {0}, an ID that can't be overridden.", id);
+                return string.Format(CultureInfo.InvariantCulture, "The override names {0}, an ID that can't be overridden. Delete that ID from the comment.", id);
             }
 
             return block.IsUsed(id)
                 ? null
-                : string.Format(CultureInfo.InvariantCulture, "The override names {0}, but no {0} is reported at this statement.", id);
+                : string.Format(CultureInfo.InvariantCulture, "The override names {0}, but no {0} is reported at this statement. Delete the override. If the code now leaves a trace or the guard is gone, the override is no longer needed.", id);
         }
 
         /// <summary>The traceless narrowings reported in a project, by kind (spec 13).</summary>
@@ -169,7 +169,7 @@ namespace UnnecessaryGuardGuard.Overrides
             var dialHits = state.Dials.Describe(state.Facts.ExhaustedRequests);
             var message = string.Format(
                 CultureInfo.InvariantCulture,
-                "UnnecessaryGuardGuard: narrowings: traceless {0}; traced {1}; assertions {2}; overrides {3}; boundaries {4}{5}; generator files not analyzed {6}{7}.",
+                "UnnecessaryGuardGuard: silent narrowings reported: {0}; narrowings that leave a record: {1}; assertions: {2}; overrides: {3}; boundaries: {4}{5}; generated files not analyzed: {6}{7}.",
                 counts.Describe(),
                 ListOf(state.TracedCounts.OrderBy(pair => pair.Key, StringComparer.Ordinal)),
                 state.AssertionCount,

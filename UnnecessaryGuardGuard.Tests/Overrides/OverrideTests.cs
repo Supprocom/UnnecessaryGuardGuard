@@ -25,7 +25,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                 """;
             var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnIfConditions("UGG1002")).ConfigureAwait(true);
             Assert.Empty(ProbeRun.Ids(diagnostics));
-            Assert.Contains("overrides UGG1002 x1", ProbeRun.Summary(diagnostics), System.StringComparison.Ordinal);
+            Assert.Contains("overrides: UGG1002 x1", ProbeRun.Summary(diagnostics), System.StringComparison.Ordinal);
         }
 
         [Fact]
@@ -126,7 +126,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                 """;
             var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnIfConditions("UGG1002", "UGG1003")).ConfigureAwait(true);
             Assert.Empty(ProbeRun.Ids(diagnostics));
-            Assert.Contains("overrides UGG1002 x1, UGG1003 x1", ProbeRun.Summary(diagnostics), System.StringComparison.Ordinal);
+            Assert.Contains("overrides: UGG1002 x1, UGG1003 x1", ProbeRun.Summary(diagnostics), System.StringComparison.Ordinal);
         }
 
         [Fact]
@@ -218,7 +218,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             var message = ProbeRun.MessageOf(diagnostics, "UGG3003");
             Assert.Contains("UGG3101", message, System.StringComparison.Ordinal);
             Assert.Contains("Trace:", message, System.StringComparison.Ordinal);
-            Assert.Contains("overrides UGG3101 x1", ProbeRun.Summary(diagnostics), System.StringComparison.Ordinal);
+            Assert.Contains("overrides: UGG3101 x1", ProbeRun.Summary(diagnostics), System.StringComparison.Ordinal);
         }
 
         [Fact]
@@ -343,7 +343,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                 """;
             var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnNullableDirectives("UGG4003")).ConfigureAwait(true);
             Assert.Empty(ProbeRun.Ids(diagnostics));
-            Assert.Contains("overrides UGG4003 x1", ProbeRun.Summary(diagnostics), System.StringComparison.Ordinal);
+            Assert.Contains("overrides: UGG4003 x1", ProbeRun.Summary(diagnostics), System.StringComparison.Ordinal);
         }
 
         [Fact]

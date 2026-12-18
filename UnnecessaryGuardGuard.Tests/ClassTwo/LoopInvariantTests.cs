@@ -487,7 +487,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             var finding = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG2001", StringComparison.Ordinal));
             var innerLoopLine = source.Substring(0, source.IndexOf("for (int j", StringComparison.Ordinal)).Count(c => c == '\n') + 1;
             Assert.Equal(
-                "This test doesn't depend on the loop. It belongs before the loop at line " + innerLoopLine.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".",
+                "'i < 0' gives the same answer on every pass: it reads only i, and the loop never writes it. Move it before the loop at line " + innerLoopLine.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".",
                 finding.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
         }
     }

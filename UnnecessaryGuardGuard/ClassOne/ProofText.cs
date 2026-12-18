@@ -110,6 +110,93 @@ namespace UnnecessaryGuardGuard.ClassOne
                 : string.Join("; ", clauses.Take(UnnecessaryGuardGuard.Analysis.AnalysisLimits.Current.ValuesShown + 1));
         }
 
+        /// <summary>
+        /// The reason when a comparison can't be true only because of its operand's type: the operand is above the type's
+        /// <c>MaxValue</c> or below its <c>MinValue</c>. Null for any other part.
+        /// </summary>
+        public static string? TypeLimitReason(FirePart part)
+        {
+            if (part.Source is not IBinaryOperation binary)
+            {
+                return null;
+            }
+
+            IOperation left = Unwrap(binary.LeftOperand);
+            IOperation right = Unwrap(binary.RightOperand);
+            bool constantOnRight = right.ConstantValue.HasValue && !left.ConstantValue.HasValue;
+            bool constantOnLeft = left.ConstantValue.HasValue && !right.ConstantValue.HasValue;
+            if (!constantOnRight && !constantOnLeft)
+            {
+                return null;
+            }
+
+            IOperation value = constantOnRight ? left : right;
+            IOperation constant = constantOnRight ? right : left;
+            bool valueIsGreater = binary.OperatorKind == (constantOnRight ? BinaryOperatorKind.GreaterThan : BinaryOperatorKind.LessThan);
+            bool valueIsLess = binary.OperatorKind == (constantOnRight ? BinaryOperatorKind.LessThan : BinaryOperatorKind.GreaterThan);
+            if ((!valueIsGreater && !valueIsLess)
+                || value.Type is not { } type
+                || !SymbolEqualityComparer.Default.Equals(type, constant.Type)
+                || constant.ConstantValue.Value is not { } literal
+                || TypeBounds(type.SpecialType) is not var (name, minimum, maximum))
+            {
+                return null;
+            }
+
+            string article = name is "int" or "sbyte" ? "an" : "a";
+            if (valueIsGreater && IsValue(literal, maximum))
+            {
+                return Normalize(value.Syntax) + " is " + article + " " + name + ", and " + name + ".MaxValue is the largest " + name;
+            }
+
+            if (valueIsLess && IsValue(literal, minimum))
+            {
+                return Normalize(value.Syntax) + " is " + article + " " + name + ", and " + name + ".MinValue is the smallest " + name;
+            }
+
+            return null;
+        }
+
+        private static IOperation Unwrap(IOperation operation)
+        {
+            while (operation is IConversionOperation { IsImplicit: true } conversion && !conversion.ConstantValue.HasValue)
+            {
+                operation = conversion.Operand;
+            }
+
+            return operation;
+        }
+
+        private static bool IsValue(object literal, System.Numerics.BigInteger expected) =>
+            literal switch
+            {
+                sbyte v => v == expected,
+                byte v => v == expected,
+                short v => v == expected,
+                ushort v => v == expected,
+                int v => v == expected,
+                uint v => v == expected,
+                long v => v == expected,
+                ulong v => v == expected,
+                char v => v == expected,
+                _ => false,
+            };
+
+        private static (string Name, System.Numerics.BigInteger Minimum, System.Numerics.BigInteger Maximum)? TypeBounds(SpecialType type) =>
+            type switch
+            {
+                SpecialType.System_SByte => ("sbyte", sbyte.MinValue, sbyte.MaxValue),
+                SpecialType.System_Byte => ("byte", byte.MinValue, byte.MaxValue),
+                SpecialType.System_Int16 => ("short", short.MinValue, short.MaxValue),
+                SpecialType.System_UInt16 => ("ushort", ushort.MinValue, ushort.MaxValue),
+                SpecialType.System_Int32 => ("int", int.MinValue, int.MaxValue),
+                SpecialType.System_UInt32 => ("uint", uint.MinValue, uint.MaxValue),
+                SpecialType.System_Int64 => ("long", long.MinValue, long.MaxValue),
+                SpecialType.System_UInt64 => ("ulong", ulong.MinValue, ulong.MaxValue),
+                SpecialType.System_Char => ("char", char.MinValue, char.MaxValue),
+                _ => null,
+            };
+
         /// <summary>The words for a fact beyond what its type says.</summary>
         public static string Brief(ITypeSymbol? type, ValueFact fact)
         {
@@ -148,7 +235,6 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// <summary>
         /// A float fact in words that cannot be misread: "positive" is the finite values above zero, so it is written
         /// "finite positive", and an infinity is written as one. The range is added when it is narrower than the classes imply.
-        /// [draft text] for the owner's review of the message texts.
         /// </summary>
         public static string DescribeFloat(FloatClass classes, FloatInterval range)
         {
@@ -224,7 +310,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return string.Empty;
             }
 
-            // [draft text] A settled boolean fact is written "is true" or "is false" rather than "is 1" or "is 0".
+            // A settled boolean fact is written "is true" or "is false" rather than "is 1" or "is 0".
             if (range.IsPoint && range.Lo is { } point)
             {
                 return isBoolean ? (point != 0 ? "is true" : "is false") : "is " + point.ToString(CultureInfo.InvariantCulture);

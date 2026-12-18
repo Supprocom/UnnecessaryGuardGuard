@@ -104,7 +104,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
             Assert.False(outcome.Success);
             var error = Assert.Single(outcome.Errors);
             Assert.Equal("UGG9002", error.Code);
-            Assert.Contains("RunAnalyzers=false", error.Message, StringComparison.Ordinal);
+            Assert.Equal("analyzers are switched off (RunAnalyzers=false); UnnecessaryGuardGuard can't run. Switch analyzers back on.", error.Message);
         }
 
         [Fact]
@@ -115,7 +115,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
             Assert.False(outcome.Success);
             var error = Assert.Single(outcome.Errors);
             Assert.Equal("UGG9002", error.Code);
-            Assert.Contains("RunAnalyzersDuringBuild=false", error.Message, StringComparison.Ordinal);
+            Assert.Equal("analyzers are switched off for builds (RunAnalyzersDuringBuild=false); UnnecessaryGuardGuard can't run. Switch analyzers back on.", error.Message);
         }
 
         [Fact]
@@ -176,6 +176,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
             Assert.False(outcome.Success);
             var error = Assert.Single(outcome.Errors);
             Assert.Equal("UGG9005", error.Code);
+            Assert.Equal("this project has IsTestProject=true and IsPackable=true; a packable project is not a test project. Remove the IsTestProject setting or set IsPackable to false.", error.Message);
         }
 
         [Theory]
@@ -235,8 +236,8 @@ namespace UnnecessaryGuardGuard.Tests.Targets
             Assert.Equal(
                 new[]
                 {
-                    "UGG9004: Referencing is not a test project but references the test project " + firstTest + ". Move the shared code to a project that isn't a test project.",
-                    "UGG9004: Referencing is not a test project but references the test project " + secondTest + ". Move the shared code to a project that isn't a test project.",
+                    "Referencing is not a test project but references the test project " + firstTest + ". Move the shared code to a project that isn't a test project.",
+                    "Referencing is not a test project but references the test project " + secondTest + ". Move the shared code to a project that isn't a test project.",
                 },
                 outcome.Errors.Select(e => e.Message).ToArray());
         }

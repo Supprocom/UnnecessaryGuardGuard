@@ -47,20 +47,20 @@
     </PropertyGroup>
     <Error Code="UGG9002"
            Condition="'$(RunAnalyzers)' == 'false'"
-           Text="UGG9002: analyzers are switched off (RunAnalyzers=false); UnnecessaryGuardGuard can't run. Switch analyzers back on." />
+           Text="analyzers are switched off (RunAnalyzers=false); UnnecessaryGuardGuard can't run. Switch analyzers back on." />
     <Error Code="UGG9002"
            Condition="'$(RunAnalyzers)' == '' and '$(RunAnalyzersDuringBuild)' == 'false'"
-           Text="UGG9002: analyzers are switched off for builds (RunAnalyzersDuringBuild=false); UnnecessaryGuardGuard can't run. Switch analyzers back on." />
+           Text="analyzers are switched off for builds (RunAnalyzersDuringBuild=false); UnnecessaryGuardGuard can't run. Switch analyzers back on." />
     <Error Code="UGG9002"
            Condition="'$(_UnnecessaryGuardGuardAnalyzerCount)' == '0'"
-           Text="UGG9002: the UnnecessaryGuardGuard analyzer (UnnecessaryGuardGuard.dll) is not among this project's analyzers (for example ExcludeAssets=&quot;analyzers&quot;); UnnecessaryGuardGuard can't run. Let the package's analyzers load." />
+           Text="the UnnecessaryGuardGuard analyzer (UnnecessaryGuardGuard.dll) is not among this project's analyzers (for example ExcludeAssets=&quot;analyzers&quot;); UnnecessaryGuardGuard can't run. Let the package's analyzers load." />
   </Target>
 
   <!-- UGG9005: a packable project marked as a test project. -->
   <Target Name="UnnecessaryGuardGuardCheckTestProjectIsNotPackable" BeforeTargets="CoreCompile">
     <Error Code="UGG9005"
            Condition="'$(IsTestProject)' == 'true' and '$(IsPackable)' == 'true'"
-           Text="UGG9005: this project has IsTestProject=true and IsPackable=true; a packable project is not a test project. Remove the IsTestProject setting or set IsPackable to false." />
+           Text="this project has IsTestProject=true and IsPackable=true; a packable project is not a test project. Remove the IsTestProject setting or set IsPackable to false." />
   </Target>
 
   <!-- UGG9004, callee side: answers whether this project is a test project. -->
@@ -82,6 +82,6 @@
     </ItemGroup>
     <Error Code="UGG9004" ContinueOnError="ErrorAndContinue"
            Condition="'@(_UnnecessaryGuardGuardReferencedTestProject)' != ''"
-           Text="UGG9004: $(MSBuildProjectName) is not a test project but references the test project %(_UnnecessaryGuardGuardReferencedTestProject.Identity). Move the shared code to a project that isn&apos;t a test project." />
+           Text="$(MSBuildProjectName) is not a test project but references the test project %(_UnnecessaryGuardGuardReferencedTestProject.Identity). Move the shared code to a project that isn&apos;t a test project." />
   </Target>
 </Project>

@@ -2181,7 +2181,7 @@ namespace UnnecessaryGuardGuard.Guards
                     ImmutableArray.Create<IOperation>(invocation),
                     firesWhenConditionFalse: false,
                     exceptionType: null,
-                    new SiteColumns(SiteColumns.NotApplicable, "none", SiteColumnRules.ClampValue(invocation)));
+                    new SiteColumns(SiteColumns.NotApplicable, "none", SiteColumnRules.ClampValue(invocation), Phrase: SiteColumnRules.ClampRange(invocation)));
             }
         }
 

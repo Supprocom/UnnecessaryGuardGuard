@@ -84,7 +84,7 @@ namespace UnnecessaryGuardGuard.Typing
             }
 
             var node = context.Node;
-            var message = $"'{SyntaxSnippet.Of(node)}' silences the compiler's null check. Remove the '!' and make the value non-null where it comes from.";
+            var message = "`!` switches off the null check here, so a null would travel on before anything fails. Say why it can't be null and fail loudly if it ever is: `x ?? throw new UnreachableException(\"<why it can't be null>\")`, or throw an exception with the reason. Only if that is really impossible here, explain it with '// UGG override: UGG4003' and Why:.";
             _state.Sink.Report(Diagnostic.Create(UggDescriptors.TypeCheckingOff, node.GetLocation(), message), context.ReportDiagnostic);
         }
     }

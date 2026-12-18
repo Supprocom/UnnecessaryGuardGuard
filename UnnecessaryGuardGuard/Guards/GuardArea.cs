@@ -156,6 +156,62 @@ namespace UnnecessaryGuardGuard.Guards
         private static string MemberName(ISymbol symbol) =>
             ((symbol as IMethodSymbol)?.AssociatedSymbol ?? symbol).ToDisplayString();
 
+        private static readonly string[] LineSeparator = { ", " };
+
+        private const string FixList = "throw; or log it; or count it or store the reason, and print, log or throw on that";
+
+        internal static string LinesPhrase(string lines)
+        {
+            var parts = lines.Split(LineSeparator, System.StringSplitOptions.None);
+            return parts.Length == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Length - 1)) + " and " + parts[parts.Length - 1];
+        }
+
+        private static string MethodNameOf(ISymbol symbol) => ((symbol as IMethodSymbol)?.AssociatedSymbol ?? symbol).Name;
+
+        private static string NounOf(SyntaxNode node, GuardKind kind) => kind == GuardKind.Swallow || node is Microsoft.CodeAnalysis.CSharp.Syntax.CatchClauseSyntax
+            ? "catch"
+            : node is Microsoft.CodeAnalysis.CSharp.Syntax.SwitchSectionSyntax or Microsoft.CodeAnalysis.CSharp.Syntax.SwitchExpressionArmSyntax ? "branch" : "check";
+
+        // The Info text of a narrowing UGG can't show is a loss. One method chooses the form: (a) when the trace could not be followed
+        // and it was a count, (b) otherwise. Form (c) has no source of its own yet.
+        internal static string InfoText(string noun, string id, string lines, string method, LoudSinkOutcome? unproven)
+        {
+            const string Ending = " Consider whether it throws, logs, or counts or stores the reason and prints, logs or throws on that. If it really can't, consider '// UGG override: ";
+            if (unproven is { Kind: UnprovenKind.Count } count)
+            {
+                var because = count.Reason == UnprovenReason.HopCap
+                    ? "the count passes through more than " + AnalysisLimits.Current.CrossMethodDepth.ToString(System.Globalization.CultureInfo.InvariantCulture) + " calls"
+                    : "the count is passed to " + CalleeName(count.Callee) + ", which UGG can't see into";
+                return "[silent narrowing] UGG can't tell whether this " + noun + " leaves a record, because " + because + "." + Ending + id + "' with " + lines + ".";
+            }
+
+            return "[silent narrowing] Nothing records this " + noun + ", but UGG can't show that anything is lost: it may be " + method + "'s own answer, as this shape often is." + Ending + id + "' with " + lines + ".";
+        }
+
+        private static string CalleeName(IMethodSymbol? callee) =>
+            callee is null ? "a call" : callee.ContainingType is { } type ? type.Name + "." + callee.Name : callee.Name;
+
+        // The Warning text of each narrowing; null when the site has no words for what it replaces or clamps (today's text stands).
+        internal static string? WarningText(GuardKind kind, bool switchForm, string? phrase, string id, string lines)
+        {
+            string Override(string until) => " Only if " + until + ", explain it with '// UGG override: " + id + "' and " + lines + ".";
+            switch (kind)
+            {
+                case GuardKind.Replace when phrase is not null && switchForm:
+                    return "[silent narrowing] Every value this switch doesn't list gets " + phrase + " and nothing records it. If the listed cases are all that can arrive, list the rest by name and make the default throw UnreachableException. Otherwise make it visible: " + FixList + "." + Override("it really can't");
+                case GuardKind.Replace when phrase is not null:
+                    return "[silent narrowing] When this check fails, " + phrase + " takes the tested value's place and nothing records it. Make the failure visible: " + FixList + "." + Override("this branch really can't do any of these");
+                case GuardKind.Clamp when phrase is not null:
+                    return "[silent narrowing] A value outside " + phrase + " is clamped and nothing records it. Read the limit from configuration, or make the clamp visible: " + FixList + "." + Override("it really can't");
+                case GuardKind.Skip:
+                    return "[silent narrowing] When this check fails, the input is passed over and nothing records it. Make it visible: " + FixList + "." + Override("this branch really can't do any of these");
+                case GuardKind.Swallow:
+                    return "[silent narrowing] This catch ends normally and nothing records the exception. Rethrow it; or log it; or count it or store it, and print, log or throw on that." + Override("this catch really can't do any of these");
+                default:
+                    return null;
+            }
+        }
+
         private static Diagnostic CreateGuardDiagnostic(GuardSite guard)
         {
             var kindName = GuardKinds.Name(guard.Kind);
@@ -176,6 +232,15 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var id = GuardKinds.DiagnosticId(guard.Kind);
+            if (!guard.Columns.Reported || guard.Exempt)
+            {
+                return Diagnostic.Create(
+                    UggDescriptors.Find(id) ?? throw new System.Diagnostics.UnreachableException("Every narrowing ID has a descriptor."),
+                    guard.Location,
+                    properties.ToImmutable(),
+                    "This site is listed, not reported.");
+            }
+
             if (guard.Columns.UnprovenMaybe)
             {
                 properties[DiagnosticProperties.UnprovenMaybe] = "true";
@@ -183,14 +248,14 @@ namespace UnnecessaryGuardGuard.Guards
                     UggDescriptors.For(id, DiagnosticSeverity.Info),
                     guard.Location,
                     properties.ToImmutable(),
-                    $"[silent narrowing] This {kindName} guard may narrow silently under an unchecked assumption; consider whether '// UGG override: {id}' with {lines} is needed. [draft text]");
+                    InfoText(NounOf(guard.Node, guard.Kind), id, LinesPhrase(lines), MethodNameOf(guard.ContainingSymbol), guard.Columns.TraceUnproven));
             }
 
             return Diagnostic.Create(
                 UggDescriptors.Find(id) ?? throw new System.Diagnostics.UnreachableException("Every narrowing ID has a descriptor."),
                 guard.Location,
                 properties.ToImmutable(),
-                $"[silent narrowing] This {kindName} guard needs its explanation: '// UGG override: {id}' with {lines}.");
+                WarningText(guard.Kind, guard.Node is Microsoft.CodeAnalysis.CSharp.Syntax.SwitchSectionSyntax or Microsoft.CodeAnalysis.CSharp.Syntax.SwitchExpressionArmSyntax, guard.Columns.Phrase, id, LinesPhrase(lines)) ?? throw new System.Diagnostics.UnreachableException("Only a replace by a hardcoded default and a skip over the method's own constants are reported as Warnings."));
         }
 
         private static Diagnostic CreateDropDiagnostic(DropSite drop)
@@ -212,14 +277,14 @@ namespace UnnecessaryGuardGuard.Guards
                     UggDescriptors.For(DiagnosticIds.DropWithoutOverride, DiagnosticSeverity.Info),
                     drop.Location,
                     properties.ToImmutable(),
-                    "[silent narrowing] This loop exit may drop elements silently if the sequence holds inputs; consider whether '// UGG override: UGG3002' with Drop: and Trace: is needed. [draft text]");
+                    InfoText("loop exit", DiagnosticIds.DropWithoutOverride, "Drop: and Trace:", MethodNameOf(drop.ContainingSymbol), drop.Columns.TraceUnproven));
             }
 
             return Diagnostic.Create(
                 UggDescriptors.DropWithoutOverride,
                 drop.Location,
                 properties.ToImmutable(),
-                "[silent narrowing] This drop needs its explanation: '// UGG override: UGG3002' with Drop: and Trace:.");
+                "[silent narrowing] When this condition holds, the loop's current element is passed over and nothing records it. Make it visible: " + FixList + ". Only if this branch really can't, explain it with '// UGG override: UGG3002' and Drop: and Trace:.");
         }
     }
 }

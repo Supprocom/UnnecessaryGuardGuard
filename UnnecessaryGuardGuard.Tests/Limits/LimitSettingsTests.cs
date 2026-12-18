@@ -97,7 +97,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             var problem = Assert.Single(problems);
             Assert.Equal(name, problem.Key);
             Assert.Contains("'" + name + "' = " + (shipped - 1).ToString(CultureInfo.InvariantCulture) + " is below UnnecessaryGuardGuard's default " + shipped.ToString(CultureInfo.InvariantCulture), problem.Message, StringComparison.Ordinal);
-            Assert.Contains("a lower value would hide findings. Remove the setting or raise it.", problem.Message, StringComparison.Ordinal);
+            Assert.Equal("'" + name + "' = " + (shipped - 1).ToString(CultureInfo.InvariantCulture) + " is below UnnecessaryGuardGuard's default " + shipped.ToString(CultureInfo.InvariantCulture) + "; a lower value would hide findings. Remove the setting or raise it.", problem.Message);
             Assert.Equal(shipped, key.Get(limits));
             Assert.Empty(found);
         }
@@ -125,8 +125,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             var (limits, problems, found) = Read(new MapOptions(("ugg_limit_class_one_steps", value)));
 
             var problem = Assert.Single(problems);
-            Assert.Contains("is not a non-negative integer", problem.Message, StringComparison.Ordinal);
-            Assert.Contains("ugg_limit_class_one_steps", problem.Message, StringComparison.Ordinal);
+            Assert.Equal("'ugg_limit_class_one_steps' = '" + value + "' is not a non-negative integer; the default " + AnalysisLimits.Defaults.ClassOneSteps.ToString(CultureInfo.InvariantCulture) + " is used.", problem.Message);
             Assert.Equal(AnalysisLimits.Defaults.ClassOneSteps, limits.ClassOneSteps);
             Assert.Empty(found);
         }

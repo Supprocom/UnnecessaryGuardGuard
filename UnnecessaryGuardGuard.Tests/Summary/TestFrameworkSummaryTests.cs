@@ -11,7 +11,7 @@ namespace UnnecessaryGuardGuard.Tests.Summary
     {
         private const string Text =
             "not skipped as a test project: it references a test framework, but IsTestProject is not true or IsPackable is not false. "
-            + "To skip it, set <IsTestProject>true</IsTestProject> and <IsPackable>false</IsPackable> in its project file. [draft text]";
+            + "To skip it, set `<IsTestProject>true</IsTestProject>` and `<IsPackable>false</IsPackable>` in its project file.";
 
         private const string Source = "namespace N { public class C { public int M(int x) => x; } }\n";
 
@@ -60,7 +60,7 @@ namespace UnnecessaryGuardGuard.Tests.Summary
             var summary = await SummaryAsync(new HarnessOptions { PackageReferences = packages }).ConfigureAwait(true);
 
             Assert.DoesNotContain("not skipped as a test project", summary, StringComparison.Ordinal);
-            Assert.Contains("generator files not analyzed 0; limits: ", summary, StringComparison.Ordinal);
+            Assert.Contains("generated files not analyzed: 0; limits: ", summary, StringComparison.Ordinal);
             Assert.EndsWith("snippet-length 60 (default).", summary, StringComparison.Ordinal);
         }
 

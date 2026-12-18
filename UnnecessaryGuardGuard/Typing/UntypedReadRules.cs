@@ -289,7 +289,7 @@ namespace UnnecessaryGuardGuard.Typing
 
         private void Report(Action<Diagnostic> report, SyntaxNode node)
         {
-            var message = $"'{SyntaxSnippet.Of(node)}' reads an untyped value. Type it inside a [GuardBoundary] method, or remove the untyped input.";
+            var message = "This reads an untyped value without checking it. Check it where it is read, with a pattern or a Try* method, and on a mismatch throw or log it. Or move the read into a boundary. Only if neither is possible, explain it with '// UGG override: UGG4002' and Why:.";
             _state.Sink.Report(Diagnostic.Create(UggDescriptors.UntypedRead, node.GetLocation(), message), report);
         }
     }
