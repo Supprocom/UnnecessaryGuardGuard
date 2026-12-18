@@ -5,6 +5,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -23,14 +24,14 @@ namespace UnnecessaryGuardGuard.Guards
         public static SiteColumns Of(Compilation compilation, string failing, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, IOperation? value)
         {
             var (trace, unproven) = EvaluateTrace(compilation, kind, branch, returnType, branchIsValue: false, value);
-            return new SiteColumns(failing, trace, ValueOf(kind, value), UnprovenMaybe: unproven);
+            return new SiteColumns(failing, trace, ValueOf(kind, value), UnprovenMaybe: unproven is not null, TraceUnproven: unproven, Phrase: kind is GuardKind.Replace or GuardKind.Reject ? ReplacementPhrase(value) : null);
         }
 
         /// <summary>The columns of an expression arm whose value is <paramref name="value"/>.</summary>
         public static SiteColumns OfExpression(Compilation compilation, string failing, GuardKind kind, IOperation value, ITypeSymbol? returnType)
         {
             var (trace, unproven) = EvaluateTrace(compilation, kind, Branch(value), returnType, branchIsValue: true, value);
-            return new SiteColumns(failing, trace, ValueOf(kind, value), UnprovenMaybe: unproven);
+            return new SiteColumns(failing, trace, ValueOf(kind, value), UnprovenMaybe: unproven is not null, TraceUnproven: unproven, Phrase: kind is GuardKind.Replace or GuardKind.Reject ? ReplacementPhrase(value) : null);
         }
 
         /// <summary>The columns of a null-coalescing expression whose fallback is <paramref name="whenNull"/>.</summary>
@@ -38,11 +39,11 @@ namespace UnnecessaryGuardGuard.Guards
         {
             if (IsInsideLoudStatement(compilation, coalesce))
             {
-                return new SiteColumns("known", "throws", ClassifyCoalesceValue(compilation, whenNull, depth: 0));
+                return new SiteColumns("known", "throws", ClassifyCoalesceValue(compilation, whenNull, depth: 0), Phrase: ReplacementPhrase(whenNull));
             }
 
             var (trace, unproven) = EvaluateTrace(compilation, GuardKind.Replace, Branch(whenNull), returnType, branchIsValue: true, whenNull);
-            return new SiteColumns("known", trace, ClassifyCoalesceValue(compilation, whenNull, depth: 0), UnprovenMaybe: unproven);
+            return new SiteColumns("known", trace, ClassifyCoalesceValue(compilation, whenNull, depth: 0), UnprovenMaybe: unproven is not null, TraceUnproven: unproven, Phrase: ReplacementPhrase(whenNull));
         }
 
         private static bool IsInsideLoudStatement(Compilation compilation, IOperation operation)
@@ -169,6 +170,74 @@ namespace UnnecessaryGuardGuard.Guards
         public static string ValueOf(GuardKind kind, IOperation? value) =>
             kind is GuardKind.Reject or GuardKind.Replace ? (value is null ? "computed" : Classify(value)) : "none";
 
+        /// <summary>The range a two-sided clamp call holds a value in, "lo to hi" with both bounds as written; null for a one-sided clamp.</summary>
+        public static string? ClampRange(IInvocationOperation invocation)
+        {
+            var method = invocation.TargetMethod;
+            var arguments = invocation.Arguments;
+            if (string.Equals(method.Name, "Clamp", StringComparison.Ordinal) && arguments.Length == 3)
+            {
+                return arguments[1].Value.Syntax.ToString() + " to " + arguments[2].Value.Syntax.ToString();
+            }
+
+            bool outerIsMin = string.Equals(method.Name, "Min", StringComparison.Ordinal);
+            if ((!outerIsMin && !string.Equals(method.Name, "Max", StringComparison.Ordinal)) || arguments.Length != 2)
+            {
+                return null;
+            }
+
+            foreach (var inner in new[] { 0, 1 })
+            {
+                if (ValidityTests.StripConversions(arguments[inner].Value) is IInvocationOperation nested
+                    && nested.Arguments.Length == 2
+                    && string.Equals(nested.TargetMethod.Name, outerIsMin ? "Max" : "Min", StringComparison.Ordinal)
+                    && string.Equals(nested.TargetMethod.ContainingType?.ToDisplayString(), method.ContainingType?.ToDisplayString(), StringComparison.Ordinal))
+                {
+                    var outerBound = arguments[1 - inner].Value;
+                    var innerBound = nested.Arguments.FirstOrDefault(argument => argument.Value.ConstantValue.HasValue)?.Value;
+                    if (innerBound is null)
+                    {
+                        return null;
+                    }
+
+                    var low = outerIsMin ? innerBound : outerBound;
+                    var high = outerIsMin ? outerBound : innerBound;
+                    return low.Syntax.ToString() + " to " + high.Syntax.ToString();
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>The words for what takes the tested value's place, as the warning names it, or null when the site has no value to name.</summary>
+        public static string? ReplacementPhrase(IOperation? value)
+        {
+            if (value is null)
+            {
+                return null;
+            }
+
+            var stripped = ValidityTests.StripConversions(value) ?? value;
+            var code = SyntaxSnippet.Of(stripped.Syntax);
+            switch (stripped)
+            {
+                case IDefaultValueOperation:
+                    return "default";
+                case ICollectionExpressionOperation { Elements.IsEmpty: true }:
+                    return "an empty collection";
+                case IInvocationOperation call when IsEmptyFactory(call.TargetMethod):
+                    return "an empty collection";
+                case IObjectCreationOperation creation when IsEmptyCollection(creation):
+                    return "an empty collection";
+                case IFieldReferenceOperation { Field.IsConst: true } constant:
+                    return "the constant " + constant.Field.Name + " (" + System.Convert.ToString(constant.ConstantValue.Value, System.Globalization.CultureInfo.InvariantCulture) + ")";
+                case ILiteralOperation:
+                    return "the constant " + code;
+                default:
+                    return stripped.ConstantValue.HasValue ? "the constant " + code : "'" + code + "'";
+            }
+        }
+
         /// <summary>constant (null included), default, empty or computed.</summary>
         public static string Classify(IOperation value)
         {
@@ -192,7 +261,7 @@ namespace UnnecessaryGuardGuard.Guards
         public static string TraceOf(Compilation compilation, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue, IOperation? value = null) =>
             EvaluateTrace(compilation, kind, branch, returnType, branchIsValue, value).Trace;
 
-        private static (string Trace, bool UnprovenTrace) EvaluateTrace(
+        private static (string Trace, LoudSinkOutcome? Unproven) EvaluateTrace(
             Compilation compilation,
             GuardKind kind,
             ImmutableArray<IOperation> branch,
@@ -203,7 +272,7 @@ namespace UnnecessaryGuardGuard.Guards
             _ = returnType;
             if (kind == GuardKind.Refuse)
             {
-                return ("throws", false);
+                return ("throws", null);
             }
 
             var allNodes = branch.SelectMany(Nodes).ToList();
@@ -211,29 +280,29 @@ namespace UnnecessaryGuardGuard.Guards
             var calls = nodes.OfType<IInvocationOperation>().ToList();
             if (nodes.Any(node => IsThrowing(compilation, node)))
             {
-                return ("throws", false);
+                return ("throws", null);
             }
 
             if (calls.Any(IsLogging))
             {
-                return ("logs", false);
+                return ("logs", null);
             }
 
             var countOutcome = EvaluateCountsOutcome(compilation, nodes, calls);
             if (countOutcome == LoudSinkOutcome.ProvenLoud)
             {
-                return ("counts", false);
+                return ("counts", null);
             }
 
             if (calls.Any(call => IsDiagnosticReport(compilation, call)))
             {
-                return ("reason", false);
+                return ("reason", null);
             }
 
             var reasonOutcome = EvaluateReasonWritesOutcome(compilation, nodes, calls);
             if (reasonOutcome == LoudSinkOutcome.ProvenLoud)
             {
-                return ("reason", false);
+                return ("reason", null);
             }
 
             var returned = allNodes.OfType<IReturnOperation>().Where(statement => statement.Kind == OperationKind.Return).Select(statement => statement.ReturnedValue);
@@ -243,12 +312,14 @@ namespace UnnecessaryGuardGuard.Guards
             var resultReasonOutcome = ResultReason.Evaluate(compilation, replacements);
             if (resultReasonOutcome == LoudSinkOutcome.ProvenLoud)
             {
-                return ("result-reason", false);
+                return ("result-reason", null);
             }
 
-            var unproven = countOutcome == LoudSinkOutcome.Unproven
-                || reasonOutcome == LoudSinkOutcome.Unproven
-                || resultReasonOutcome == LoudSinkOutcome.Unproven;
+            LoudSinkOutcome? unproven =
+                countOutcome.Level == LoudLevel.Unproven ? countOutcome with { Kind = UnprovenKind.Count }
+                : reasonOutcome.Level == LoudLevel.Unproven ? reasonOutcome with { Kind = UnprovenKind.Reason }
+                : resultReasonOutcome.Level == LoudLevel.Unproven ? resultReasonOutcome with { Kind = UnprovenKind.Reason }
+                : null;
             return ("none", unproven);
         }
 

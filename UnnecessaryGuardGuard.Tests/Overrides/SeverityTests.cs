@@ -151,7 +151,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         public async Task TheSummaryCountsTheNarrowingsByKindAndTraceAsync()
         {
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Members)).ConfigureAwait(true);
-            Assert.Contains("narrowings: traceless skip 1; traced throws 3; assertions 0;", Message(diagnostics, DiagnosticIds.Summary), StringComparison.Ordinal);
+            Assert.Contains("silent narrowings reported: skip 1; narrowings that leave a record: throws 3; assertions: 0;", Message(diagnostics, DiagnosticIds.Summary), StringComparison.Ordinal);
         }
 
         [Fact]

@@ -32,7 +32,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 if (stoppedAtLimit)
                 {
                     var props = System.Collections.Immutable.ImmutableDictionary<string, string?>.Empty.Add(DiagnosticProperties.UnprovenMaybe, "true");
-                    var infoMessage = $"'{parameter.Name}' is marked PropagatesNonFinite, and UGG stopped at its analysis budget before proving non-finite propagation in '{method.Name}' ({reason}); consider verifying non-finite propagation. [draft text]";
+                    var infoMessage = $"'{parameter.Name}' is marked PropagatesNonFinite, and UGG stopped at its analysis budget before proving non-finite propagation in '{method.Name}' ({reason}); consider verifying non-finite propagation.";
                     state.Sink.Report(
                         Diagnostic.Create(UggDescriptors.For(DiagnosticIds.PropagatesNonFiniteUnproven, DiagnosticSeverity.Info), method.Locations[0], props, infoMessage),
                         report);

@@ -748,13 +748,46 @@ namespace UnnecessaryGuardGuard.ClassTwo
         private static Diagnostic CreateDiagnostic(GuardSite guard, ILoopOperation loop)
         {
             var line = loop.Syntax.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+            var names = ReadNames(guard);
+            var reads = names.Count == 0
+                ? "the loop never writes the values it reads"
+                : "it reads only " + string.Join(names.Count == 2 ? " and " : ", ", names) + ", and the loop never writes " + (names.Count == 1 ? "it" : "them");
             return Diagnostic.Create(
                 UggDescriptors.LoopInvariant,
                 guard.Location,
                 string.Format(
                     CultureInfo.InvariantCulture,
-                    "This test doesn't depend on the loop. It belongs before the loop at line {0}.",
+                    "'{0}' gives the same answer on every pass: {1}. Move it before the loop at line {2}.",
+                    guard.ConditionText,
+                    reads,
                     line));
+        }
+
+        // The variables, parameters and fields the condition reads, by name: for 'options.Strict' that is options.
+        private static List<string> ReadNames(GuardSite guard)
+        {
+            var roots = guard.FireConditionParts.IsEmpty ? new[] { guard.Operation } : guard.FireConditionParts.ToArray();
+            var names = new List<string>();
+            foreach (var root in roots)
+            {
+                foreach (var node in root.DescendantsAndSelf())
+                {
+                    string? name = node switch
+                    {
+                        ILocalReferenceOperation local => local.Local.Name,
+                        IParameterReferenceOperation parameter => parameter.Parameter.Name,
+                        IFieldReferenceOperation { Instance: null or IInstanceReferenceOperation, Field.IsConst: false } field => field.Field.Name,
+                        IPropertyReferenceOperation { Instance: null or IInstanceReferenceOperation } property => property.Property.Name,
+                        _ => null,
+                    };
+                    if (name is not null && !names.Contains(name))
+                    {
+                        names.Add(name);
+                    }
+                }
+            }
+
+            return names;
         }
     }
 }

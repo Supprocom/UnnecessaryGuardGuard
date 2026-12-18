@@ -82,7 +82,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             if (depth > AnalysisLimits.Current.CrossMethodDepth)
             {
-                return LoudSinkOutcome.Unproven;
+                return new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.HopCap);
             }
 
             var definition = symbol.OriginalDefinition;
@@ -354,7 +354,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return LoudSinkOutcome.ProvenLoud;
             }
 
-            return IsKnownSilentExternalCall(call.TargetMethod) ? best : Max(best, LoudSinkOutcome.Unproven);
+            return IsKnownSilentExternalCall(call.TargetMethod) ? best : Max(best, new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, call.TargetMethod));
         }
 
         private static bool IsKnownSilentExternalCall(IMethodSymbol method)
@@ -579,10 +579,10 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         internal static LoudSinkOutcome Max(LoudSinkOutcome left, LoudSinkOutcome right) =>
-            (LoudSinkOutcome)Math.Max((int)left, (int)right);
+            right.Level > left.Level ? right : left;
 
         internal static LoudSinkOutcome Min(LoudSinkOutcome left, LoudSinkOutcome right) =>
-            (LoudSinkOutcome)Math.Min((int)left, (int)right);
+            right.Level < left.Level ? right : left;
 
         private static List<SyntaxNode> ReadsOf(Compilation compilation, ISymbol symbol)
         {

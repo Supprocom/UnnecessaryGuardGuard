@@ -96,12 +96,12 @@ namespace UnnecessaryGuardGuard.ClassOne
             if (covered.All(outcome => outcome.Result.Status == ProofStatus.Never))
             {
                 string facts = ProofText.Describe(covered[0].Result.Basis, context.Facts, new[] { part });
-                return new ClassOneFinding(DiagnosticIds.NeverFires, part, "'" + part.Text + "' is never true here, in every case of " + arms.Subject + ": " + facts + ".");
+                return new ClassOneFinding(DiagnosticIds.NeverFires, part, "'" + part.Text + "' is never true here, in every case of " + arms.Subject + ": " + facts + ". Delete this check.");
             }
 
             ProofResult first = covered.First(outcome => outcome.Result.Status != ProofStatus.Never).Result;
             string text = GuardProof.CoveredMessage(part, first, scope.Parts, context.Facts.Context);
-            return new ClassOneFinding(DiagnosticIds.CoveredByLaterCheck, part, text.TrimEnd('.') + ", in every case of " + arms.Subject + ".");
+            return new ClassOneFinding(DiagnosticIds.CoveredByLaterCheck, part, text.Substring(0, text.Length - " Delete this check.".Length).TrimEnd('.') + ", in every case of " + arms.Subject + ". Delete this check.");
         }
 
         private static string Words(ArmSet arms, List<ArmOutcome> outcomes)

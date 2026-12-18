@@ -1,15 +1,19 @@
+using Microsoft.CodeAnalysis;
+
 namespace UnnecessaryGuardGuard.Guards
 {
-    /// <summary>Whether a recorded count or stored reason reaches a loud sink (throw, console, logger &gt;= Information, or non-Hidden diagnostic).</summary>
-    internal enum LoudSinkOutcome
+    /// <summary>
+    /// The outcome of following a count or stored reason, with, when it is unproven, why, the callee that was passed it, and whether it
+    /// was a count or a reason. Two outcomes are equal when their levels are.
+    /// </summary>
+    internal readonly record struct LoudSinkOutcome(LoudLevel Level, UnprovenReason? Reason = null, IMethodSymbol? Callee = null, UnprovenKind? Kind = null)
     {
-        /// <summary>Only stored, returned, written to a file, or never read: no trace.</summary>
-        ProvenSilent = 0,
+        public static LoudSinkOutcome ProvenSilent => new(LoudLevel.ProvenSilent);
 
-        /// <summary>Forwarded into an unresolvable call or past the hop cap: unproven (Owner's Bar: Info worded consider).</summary>
-        Unproven = 1,
+        public static LoudSinkOutcome ProvenLoud => new(LoudLevel.ProvenLoud);
 
-        /// <summary>Reaches a throw, console output, logger at Information or above, or non-Hidden ReportDiagnostic.</summary>
-        ProvenLoud = 2,
+        public bool Equals(LoudSinkOutcome other) => Level == other.Level;
+
+        public override int GetHashCode() => (int)Level;
     }
 }

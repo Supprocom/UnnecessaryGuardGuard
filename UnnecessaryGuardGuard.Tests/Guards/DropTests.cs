@@ -126,7 +126,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Equal("drop", drop.Properties[DiagnosticProperties.SiteKind]);
             Assert.Equal(StableHash.OfCondition("row.IsPadding"), drop.Properties[DiagnosticProperties.SiteConditionHash]);
             Assert.Equal(
-                "[silent narrowing] This loop exit may drop elements silently if the sequence holds inputs; consider whether '// UGG override: UGG3002' with Drop: and Trace: is needed. [draft text]",
+                "[silent narrowing] Nothing records this loop exit, but UGG can't show that anything is lost: it may be A's own answer, as this shape often is. Consider whether it throws, logs, or counts or stores the reason and prints, logs or throws on that. If it really can't, consider '// UGG override: UGG3002' with Drop: and Trace:.",
                 drop.GetMessage(CultureInfo.InvariantCulture));
         }
     }

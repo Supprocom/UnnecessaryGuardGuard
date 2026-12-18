@@ -153,8 +153,8 @@ namespace UnnecessaryGuardGuard.Contracts
                         UggDescriptors.ArgumentContractUnproven,
                         argument.Value.Syntax.GetLocation(),
                         facts,
-                        provenUnprovenMessage: $"The argument for '{original.Name}' of '{original.ContainingSymbol.Name}' must meet {Describe(contract)}, and UGG can't prove it. Make the value meet it where it comes from.",
-                        cutMessage: $"The argument for '{original.Name}' of '{original.ContainingSymbol.Name}' has contract {Describe(contract)} and UGG stopped at its analysis budget{CutReasonSuffix(facts)}; consider verifying that the value meets {Describe(contract)} where it comes from. [draft text]");
+                        provenUnprovenMessage: $"The argument for '{original.Name}' of '{original.ContainingSymbol.Name}' must meet {Describe(contract)}, and nothing here proves it. Make the value meet it where it comes from.",
+                        cutMessage: $"The argument for '{original.Name}' of '{original.ContainingSymbol.Name}' has contract {Describe(contract)} and UGG stopped at its analysis budget{CutReasonSuffix(facts)}; consider verifying that the value meets {Describe(contract)} where it comes from.");
                 }
             }
         }
@@ -187,8 +187,8 @@ namespace UnnecessaryGuardGuard.Contracts
                     UggDescriptors.MemberContractUnproven,
                     returned.Syntax.GetLocation(),
                     LazyFacts(),
-                    provenUnprovenMessage: $"This return of '{method.Name}' must meet {Describe(unproven)}, and UGG can't prove it.",
-                    cutMessage: $"This return of '{method.Name}' has contract {Describe(unproven)} and UGG stopped at its analysis budget{CutReasonSuffix(LazyFacts())}; consider verifying that the returned value meets {Describe(unproven)}. [draft text]");
+                    provenUnprovenMessage: $"This return of '{method.Name}' must meet {Describe(unproven)}, and nothing here proves it.",
+                    cutMessage: $"This return of '{method.Name}' has contract {Describe(unproven)} and UGG stopped at its analysis budget{CutReasonSuffix(LazyFacts())}; consider verifying that the returned value meets {Describe(unproven)}.");
             }
         }
 
@@ -225,8 +225,8 @@ namespace UnnecessaryGuardGuard.Contracts
                     UggDescriptors.MemberContractUnproven,
                     site.Syntax.GetLocation(),
                     facts,
-                    provenUnprovenMessage: $"This write into '{symbol.Name}' must meet {Describe(contract)}, and UGG can't prove it.",
-                    cutMessage: $"This write into '{symbol.Name}' has contract {Describe(contract)} and UGG stopped at its analysis budget{CutReasonSuffix(facts)}; consider verifying that the written value meets {Describe(contract)}. [draft text]");
+                    provenUnprovenMessage: $"This write into '{symbol.Name}' must meet {Describe(contract)}, and nothing here proves it.",
+                    cutMessage: $"This write into '{symbol.Name}' has contract {Describe(contract)} and UGG stopped at its analysis budget{CutReasonSuffix(facts)}; consider verifying that the written value meets {Describe(contract)}.");
             }
         }
 

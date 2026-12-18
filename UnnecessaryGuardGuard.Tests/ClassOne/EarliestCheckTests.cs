@@ -65,7 +65,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("public int M(int x) { if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); int t = x + 1; if (x < 0 || x > 10) throw new ArgumentOutOfRangeException(nameof(x)); return x + t; }")).ConfigureAwait(true);
             var message = diagnostics.Single(d => string.Equals(d.Id, "UGG1002", StringComparison.Ordinal)).GetMessage(CultureInfo.InvariantCulture);
             _output.WriteLine(message);
-            Assert.Equal("'x < 0' is covered by the guard 'x < 0 || x > 10' at line 8, which reads only values that exist here: move that guard up to this point and remove this one.", message);
+            Assert.Equal("'x < 0' is covered by the guard 'x < 0 || x > 10' at line 8, which reads only values that exist here. Move that guard up to this point and delete this check.", message);
         }
 
         [Fact]

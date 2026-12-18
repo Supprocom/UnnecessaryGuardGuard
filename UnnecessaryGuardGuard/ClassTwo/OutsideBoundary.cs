@@ -54,7 +54,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 string message = entry.IsOpenOutside
                     ? string.Format(
                         CultureInfo.InvariantCulture,
-                        "'{0}.{1}' is tested here, and every creation of {0} in this project is inside {2}, though {0} can also be constructed from outside; consider moving the bound into {2}. Other tests of it: {3}. [draft text]",
+                        "'{0}.{1}' is tested here, and every creation of {0} in this project is inside {2}, though {0} can also be constructed from outside; consider moving the bound into {2}. Other tests of it: {3}.",
                         type.Name,
                         member.Name,
                         boundaryText,
