@@ -16,7 +16,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             + "private readonly Logger _log = new Logger();\n"
             + "private readonly Options _options = new Options();\n"
             + "private bool _flag;\n"
-            + "private const bool Log = false;\n";
+            + "private const bool Log = false;\n"
+            + "private const bool On = true;\n";
 
         private const string Types =
             "}\n[UnnecessaryGuardGuard.Configuration] public sealed class Options { public bool LogSkippedRows { get; set; } public int Level { get; set; } public Mode Mode { get; set; } }\n"
@@ -36,7 +37,13 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 data.Add(name + " literal switch", "if (false) " + trace, "UGG3105");
                 data.Add(name + " non-config switch", "if (_flag) " + trace, "UGG3105");
                 data.Add(name + " config and false switch", "if (_options.LogSkippedRows && false) " + trace, "UGG3105");
-                data.Add(name + " config or true switch", "if (_options.LogSkippedRows || true) " + trace, "UGG3105");
+                data.Add(name + " config or true switch", "if (_options.LogSkippedRows || true) " + trace, string.Empty);
+                data.Add(name + " config or const true switch", "if (_options.LogSkippedRows || On) " + trace, string.Empty);
+                data.Add(name + " literal true", "if (true) " + trace, string.Empty);
+                data.Add(name + " const true", "if (On) " + trace, string.Empty);
+                data.Add(name + " negated const false", "if (!Log) " + trace, string.Empty);
+                data.Add(name + " else of const false", "if (Log) { } else " + "{ " + trace + " }", string.Empty);
+                data.Add(name + " else of const true", "if (On) { } else " + "{ " + trace + " }", "UGG3105");
                 data.Add(name + " config threshold switch", "if (_options.Level > 1) " + trace, string.Empty);
                 data.Add(name + " config enum switch", "if (_options.Mode == Mode.Verbose) " + trace, string.Empty);
                 data.Add(name + " config and threshold switch", "if (_options.LogSkippedRows && _options.Level > 1) " + trace, string.Empty);
