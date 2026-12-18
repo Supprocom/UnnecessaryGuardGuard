@@ -428,6 +428,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                             _routes.AddEdge(parameter, site, ValueFor(values, value, parameter.Type));
                         }
 
+                        // A property's setter or init accessor writes the property with its one argument.
+                        if (method is { MethodKind: MethodKind.PropertySet, AssociatedSymbol: IPropertySymbol written, Parameters.Length: > 0 })
+                        {
+                            IOperation? written0 = values.Positional is { Count: > 0 } first ? first[0] : null;
+                            _routes.AddEdge(written, site, ValueFor(values, written0, written.Type));
+                        }
+
                         break;
                     case IFieldSymbol or IPropertySymbol:
                         _routes.AddEdge(member, site, ValueFor(values, values.Single, member is IFieldSymbol field ? field.Type : ((IPropertySymbol)member).Type));
@@ -516,6 +523,61 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 var types = new List<INamedTypeSymbol>();
                 (bool unresolved, bool informed) = DeserializedTypes(target, owner, arguments, instance, types);
                 if (unresolved || !informed)
+                {
+                    _routes.AddUnresolved(site, null, ReachMask.ConstructorParameters | ReachMask.InstanceMembers);
+                    return;
+                }
+
+                foreach (INamedTypeSymbol type in types)
+                {
+                    AddUninvited(type, site);
+                }
+            }
+
+            // A call into code this analysis cannot see (not this compilation, not the framework) may create or fill an instance by reflection: the types it is given count as deserialized.
+            private void VisitUnknownLibrary(IOperation call, IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments, string ns)
+            {
+                if (call is not IInvocationOperation
+                    || target.Locations.Any(location => location.IsInSource)
+                    || string.Equals(ns, "System", StringComparison.Ordinal)
+                    || ns.StartsWith("System.", StringComparison.Ordinal)
+                    || UnderAny(ns, DeserializerNamespaces))
+                {
+                    return;
+                }
+
+                var types = new List<INamedTypeSymbol>();
+                bool unresolved = false;
+                foreach (ITypeSymbol argument in target.TypeArguments)
+                {
+                    unresolved |= argument is ITypeParameterSymbol;
+                    DeepTypes(argument, types);
+                }
+
+                foreach (IArgumentOperation argument in arguments)
+                {
+                    IOperation value = Strip(argument.Value);
+                    if (value is ITypeOfOperation typeOf)
+                    {
+                        unresolved |= typeOf.TypeOperand is ITypeParameterSymbol;
+                        DeepTypes(typeOf.TypeOperand, types);
+                    }
+                    else if (argument.Parameter?.Type is { } parameterType
+                        && (parameterType.SpecialType == SpecialType.System_Object || (parameterType is INamedTypeSymbol declared && !IsInSource(declared)))
+                        && value.Type is INamedTypeSymbol named
+                        && IsInSource(named))
+                    {
+                        types.Add(named.OriginalDefinition);
+                    }
+                }
+
+                if (types.Count == 0 && !unresolved)
+                {
+                    return;
+                }
+
+                RouteSite site = SiteOf(RouteKind.Deserialization, call);
+                if (unresolved)
                 {
                     _routes.AddUnresolved(site, null, ReachMask.ConstructorParameters | ReachMask.InstanceMembers);
                     return;
