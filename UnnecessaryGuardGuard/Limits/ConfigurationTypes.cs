@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Guards;
 
@@ -93,6 +95,53 @@ namespace UnnecessaryGuardGuard.Limits
 
             VisitMarked(compilation.GlobalNamespace, result);
             return result.ToImmutableHashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        }
+
+        private static readonly ConditionalWeakTable<Compilation, Lazy<ImmutableHashSet<INamedTypeSymbol>>> OfCompilation = new();
+
+        /// <summary>
+        /// The configuration types of a compilation, resolved from every loader call and generic call in its source trees. For
+        /// guard analysis, which runs before the compilation-end resolution of <see cref="Resolve"/>; the same resolution, the same types.
+        /// </summary>
+        public static ImmutableHashSet<INamedTypeSymbol> Of(Compilation compilation) =>
+            OfCompilation.GetValue(compilation, key => new Lazy<ImmutableHashSet<INamedTypeSymbol>>(() => Scan(key))).Value;
+
+        private static ImmutableHashSet<INamedTypeSymbol> Scan(Compilation compilation)
+        {
+            var loaders = new List<LoaderCall>();
+            var genericCalls = new List<GenericCall>();
+            foreach (var tree in compilation.SyntaxTrees)
+            {
+                var model = compilation.GetSemanticModel(tree);
+                foreach (var syntax in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+                {
+                    if (model.GetOperation(syntax) is not IInvocationOperation invocation)
+                    {
+                        continue;
+                    }
+
+                    if (LoadedType(invocation) is { } loaded)
+                    {
+                        loaders.Add(loaded is ITypeParameterSymbol { ContainingSymbol: IMethodSymbol } parameter
+                            ? new LoaderCall(null, parameter)
+                            : new LoaderCall(loaded, null));
+                    }
+
+                    if (invocation.TargetMethod.IsGenericMethod)
+                    {
+                        genericCalls.Add(new GenericCall(invocation.TargetMethod.OriginalDefinition, invocation.TargetMethod.TypeArguments));
+                    }
+                }
+            }
+
+            return Resolve(compilation, loaders, genericCalls);
+        }
+
+        /// <summary>True when the property or field is declared on a configuration type or on a type one derives from.</summary>
+        public static bool IsMemberOf(ISymbol member, ImmutableHashSet<INamedTypeSymbol> configurationTypes)
+        {
+            var declaring = member.ContainingType?.OriginalDefinition;
+            return declaring is not null && configurationTypes.Any(type => DerivesFromSymbol(type, declaring));
         }
 
         /// <summary>True when the property is declared on a configuration type or on a type one derives from.</summary>
