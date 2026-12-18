@@ -212,11 +212,6 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 lines.Add("ugg prove: unknown (timed out): " + Count(unknown));
             }
 
-            if (notRunBranches.Count > 0)
-            {
-                lines.Add("ugg prove: not run (no test result) [draft text]: " + Count(notRunBranches.Count));
-            }
-
             var fallbacks = outcomes.Values.Count(o => o.Fallback);
             lines.Add("ugg prove: " + Count(fallbacks) + " branch(es) fell back to whole test projects (a hit no test is known for).");
             return new DeletionResult(
@@ -234,8 +229,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                     .OrderBy(cache => cache.SourcePath, StringComparer.Ordinal)
                     .Select(cache => string.Create(CultureInfo.InvariantCulture, $"deletion cache {cache.SourcePath}: {cache.Malformed.Count} malformed line(s), first at line {cache.Malformed[0]}; those sites are tested again"))
                     .ToImmutableArray(),
-                notRunBranches.Count,
-                notRunBranches.Select(c => c.Site.NotRun()).ToImmutableArray());
+                notRunBranches.Count);
         }
 
         /// <summary>The traced branches, numbered from 1. The one place that picks them is <see cref="TracedSites"/>.</summary>

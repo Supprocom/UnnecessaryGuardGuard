@@ -90,5 +90,31 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
             Assert.Contains("ugg prove: limits: ", text, StringComparison.Ordinal);
             Assert.Equal(1, code);
         }
+
+        [Fact]
+        public async Task TheFourVerdictsOfASummaryAddUpToTheTracedBranchesEvenWithATimedOutRun()
+        {
+            using var solution = new TinySolution(Frameworks.XunitV2OnVsTest);
+            solution.WriteLibrary(Library);
+            solution.WriteTests(Tests);
+            using var log = new StringWriter();
+            var cancellation = TestContext.Current.CancellationToken;
+            Assert.Equal(0, await new ProcessDotnetRunner(log).RunAsync(solution.Root, new[] { "restore", solution.SolutionPath }, cancellation).ConfigureAwait(true));
+            using var output = new StringWriter();
+
+            await ProveCommand.RunAsync(solution.SolutionPath, new ProveOptions(), output, new TimeOutWhenASwitchIsOffRunner(log), null, cancellation).ConfigureAwait(true);
+
+            var summary = Assert.Single(output.ToString().Split('\n'), l => l.StartsWith("ugg prove: deletion test:", StringComparison.Ordinal));
+            var match = System.Text.RegularExpressions.Regex.Match(
+                summary,
+                @"^ugg prove: deletion test: (?<traced>\d+) traced branch\(es\): (?<defended>\d+) defended \(\d+ by cached tests\), (?<undefended>\d+) undefended, (?<unknown>\d+) unknown \(timed out, no test went red\), (?<notrun>\d+) not run \(no test result\); (?<timedout>\d+) had a run that timed out\.$",
+                System.Text.RegularExpressions.RegexOptions.None,
+                TimeSpan.FromSeconds(5));
+            Assert.True(match.Success, summary);
+            int Count(string name) => int.Parse(match.Groups[name].Value, System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Equal(Count("traced"), Count("defended") + Count("undefended") + Count("unknown") + Count("notrun"));
+            Assert.Equal(1, Count("unknown"));
+            Assert.Equal(1, Count("timedout"));
+        }
     }
 }
