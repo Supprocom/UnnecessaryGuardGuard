@@ -264,7 +264,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     bool writes = node is IAssignmentOperation or IIncrementOrDecrementOperation or IDeconstructionAssignmentOperation or IAwaitOperation
                         || node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out };
                     // UGG override: UGG7001
-                    // Why: a killing call can only hurt a part when there is another part: the least that is "another" is two parts.
+                    // Why: a killing call (one that writes state) only matters to a part when the fire has another part to be hurt by it, so the question is "more than one part"; the count is of this fire's parts, and no symbol or API gives it.
                     if (writes || (parts.Length > 1 && FactCalls.IsKillingCall(node)))
                     {
                         return false;

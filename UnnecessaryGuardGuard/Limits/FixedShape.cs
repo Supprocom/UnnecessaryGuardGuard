@@ -168,7 +168,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             // UGG override: UGG7001
-            // Why: a width shows a bound only when two or more shifted values share it: one value is not a repeat.
+            // Why: a width shows a bound only when more than one shifted value shares it, so the question is "more than one"; the count is of this width's values, and no symbol or API gives it.
             return shiftedByWidth.Any(pair => pair.Value.Skip(1).Any() && boundValue == (long)pair.Key * pair.Value.Count);
         }
 

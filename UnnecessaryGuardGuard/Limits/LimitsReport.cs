@@ -283,7 +283,7 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         // UGG override: UGG7001
-        // Why: a property is repeated when it has two or more refusals: one is not a repeat.
+        // Why: a property is repeated when it has more than one refusal, so the question is "more than one"; the count is of this property's refusals, and no symbol or API gives it.
         private HashSet<IPropertySymbol> ResolveRepeatedRefusalProperties() =>
             new(
                 _store.Refusals

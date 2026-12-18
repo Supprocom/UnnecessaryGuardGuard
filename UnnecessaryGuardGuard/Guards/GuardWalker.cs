@@ -2704,7 +2704,7 @@ namespace UnnecessaryGuardGuard.Guards
             && HasAdditionalBypassedStatements(RegionOf(conditional!));
 
         // UGG override: UGG7001
-        // Why: "additional" means beyond the first bypassed statement: skipping one and finding another is "more than one".
+        // Why: "additional" means a bypassed statement beyond the first, so the question is "more than one"; the count is of this region, and no symbol or API gives it.
         private static bool HasAdditionalBypassedStatements(System.Collections.Generic.List<IOperation> region) =>
             region.Skip(1).Any();
 

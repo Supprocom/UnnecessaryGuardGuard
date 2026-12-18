@@ -265,7 +265,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
                     IEnumerable<IFieldSymbol> targets = fields.Distinct(SymbolEqualityComparer.Default).OfType<IFieldSymbol>().ToList();
                     // UGG override: UGG7001
-                    // Why: "single" is the one-target case: exactly one write target.
+                    // Why: "single" means the write has exactly one target field, which decides whether the route is certain; the count is of this write's targets, and no symbol or API gives it.
                     bool single = targets.Count() == 1;
                     foreach (IFieldSymbol field in targets)
                     {

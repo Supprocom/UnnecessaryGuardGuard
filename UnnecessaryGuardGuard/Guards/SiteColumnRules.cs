@@ -184,24 +184,19 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             bool outerIsMin = string.Equals(method.Name, "Min", StringComparison.Ordinal);
-            // UGG override: UGG7001
-            // Why: Math.Min and Math.Max take two arguments: the nested call below is matched by that shape.
-            if ((!outerIsMin && !string.Equals(method.Name, "Max", StringComparison.Ordinal)) || arguments.Length != 2)
+            if ((!outerIsMin && !string.Equals(method.Name, "Max", StringComparison.Ordinal)) || arguments is not [var firstArgument, var secondArgument])
             {
                 return null;
             }
 
-            foreach (var inner in new[] { 0, 1 })
+            foreach (var (inner, outer) in new[] { (firstArgument, secondArgument), (secondArgument, firstArgument) })
             {
-                // UGG override: UGG7001
-                // Why: Math.Min and Math.Max take two arguments: the nested call is matched by that shape.
-                if (ValidityTests.StripConversions(arguments[inner].Value) is IInvocationOperation nested
-                    && nested.Arguments.Length == 2
+                if (ValidityTests.StripConversions(inner.Value) is IInvocationOperation { Arguments: [var nestedFirst, var nestedSecond] } nested
                     && string.Equals(nested.TargetMethod.Name, outerIsMin ? "Max" : "Min", StringComparison.Ordinal)
                     && string.Equals(nested.TargetMethod.ContainingType?.ToDisplayString(), method.ContainingType?.ToDisplayString(), StringComparison.Ordinal))
                 {
-                    var outerBound = arguments[1 - inner].Value;
-                    var innerBound = nested.Arguments.FirstOrDefault(argument => argument.Value.ConstantValue.HasValue)?.Value;
+                    var outerBound = outer.Value;
+                    var innerBound = nestedFirst.Value.ConstantValue.HasValue ? nestedFirst.Value : nestedSecond.Value.ConstantValue.HasValue ? nestedSecond.Value : null;
                     if (innerBound is null)
                     {
                         return null;
