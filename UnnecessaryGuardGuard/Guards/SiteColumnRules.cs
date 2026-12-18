@@ -513,9 +513,10 @@ namespace UnnecessaryGuardGuard.Guards
         /// The helper a call reaches whose body throws on some paths only: it has a throw, no return statement, and its end point can
         /// be reached, so the call may return. Null for a call to a helper that always throws, to one that never does, or to one UGG can't read.
         /// </summary>
-        internal static IMethodSymbol? ThrowsOnSomePathsHelper(Compilation compilation, IOperation node)
+        internal static IMethodSymbol? ThrowsOnSomePathsHelper(Compilation compilation, IOperation node, int depth = 0)
         {
-            if (node is not IInvocationOperation call
+            if (depth >= Analysis.AnalysisLimits.Current.HelperBodyDepth
+                || node is not IInvocationOperation call
                 || GuardWalker.IsThrowHelper(call.TargetMethod)
                 || GuardWalker.IsDoesNotReturn(call.TargetMethod)
                 || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp)
@@ -525,7 +526,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return !Nodes(helperOp!).OfType<IReturnOperation>().Any(ret => ret.Kind == OperationKind.Return)
-                && Nodes(helperOp!).Any(inner => !ReferenceEquals(inner, helperOp) && (inner is IThrowOperation || ThrowsOnSomePathsHelper(compilation, inner) is not null || IsThrowing(compilation, inner, 1)))
+                && Nodes(helperOp!).Any(inner => !ReferenceEquals(inner, helperOp) && (inner is IThrowOperation || ThrowsOnSomePathsHelper(compilation, inner, depth + 1) is not null || IsThrowing(compilation, inner, depth + 1)))
                     ? call.TargetMethod
                     : null;
         }

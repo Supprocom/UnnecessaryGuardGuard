@@ -58,5 +58,21 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Equal(3, found.Length);
             Assert.All(found, diagnostic => Assert.DoesNotContain("throws on some paths only", diagnostic.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal));
         }
+
+        [Fact]
+        public async Task HelpersThatCallEachOtherDoNotRecurseWithoutEndAsync()
+        {
+            var found = await GuardsAsync(
+                "using System;\n"
+                + "public static class C\n{\n"
+                + "    static void Ping(int n) { if (n > 0) { Pong(n - 1); } else { throw new InvalidOperationException(\"no\"); } }\n"
+                + "    static void Pong(int n) { if (n > 0) { Ping(n - 1); } else { throw new InvalidOperationException(\"no\"); } }\n"
+                + "    public static string M(string? a)\n    {\n"
+                + "        if (a is null)\n        {\n            Ping(3);\n            a = \"\";\n        }\n"
+                + "        return a;\n    }\n}\n").ConfigureAwait(true);
+
+            Assert.Single(found);
+            Assert.Equal(DiagnosticSeverity.Info, found[0].Severity);
+        }
     }
 }
