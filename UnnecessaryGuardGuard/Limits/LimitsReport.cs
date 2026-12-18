@@ -23,6 +23,7 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly Dictionary<(SyntaxTree? Tree, int Start, string Id), bool> _covered = new();
         private HashSet<IPropertySymbol> _limitProperties = new(SymbolEqualityComparer.Default);
         private HashSet<IPropertySymbol> _repeatedRefusalProperties = new(SymbolEqualityComparer.Default);
+        private readonly IdentityUse _identityUse;
         private HashSet<(IParameterSymbol Parameter, long Value)> _dotNetParameters = new(DotNetMeaning.ParameterValueComparer.Instance);
         private readonly LimitResolver _resolver;
 
@@ -34,6 +35,7 @@ namespace UnnecessaryGuardGuard.Limits
             var configurationTypes = ConfigurationTypes.Resolve(state.Compilation, store.Loaders, store.GenericCalls);
             state.ConfigurationTypes = configurationTypes;
             _resolver = new LimitResolver(state, store, configurationTypes);
+            _identityUse = new IdentityUse(state.Compilation, state.GetSemanticModel);
         }
 
         public void Run()
@@ -218,9 +220,10 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if ((site.GuardLocation is { } clamp && _state.IsClassOneGuard(clamp))
                     || _state.IsInsideClassOnePart(site.At)
-                    || (site.ComparedParameter is { } comparedParam && site.LiteralValue is { } literalVal && _dotNetParameters.Contains((comparedParam, literalVal))))
+                    || (site.ComparedParameter is { } comparedParam && site.LiteralValue is { } literalVal && _dotNetParameters.Contains((comparedParam, literalVal)))
+                    || (_identityUse.IsIdentityOnlyConstant(site.Origin)))
                 {
-                    // Class 1 already reported this guard or condition part as useless, or a .NET API defines the value.
+                    // Class 1 already reported this guard or condition part as useless, a .NET API defines the value, or the value is a named constant used only for identity.
                     continue;
                 }
 
@@ -384,7 +387,7 @@ namespace UnnecessaryGuardGuard.Limits
                     var defaultOp = _state.GetSemanticModel(value.SyntaxTree).GetOperation(value);
                     if (defaultOp is null
                         || Literals.IsZero(defaultOp)
-                        || Literals.ContainsNamedSource(defaultOp, _state.Compilation, _state.GetSemanticModel)
+                        || Literals.ContainsNamedSource(defaultOp, _state.Compilation, _state.GetSemanticModel, dotNetNamedClears: !ConfigurationTypes.IsMemberOf(site.Parameter.ContainingSymbol, ConfigurationTypes.Of(_state.Compilation)))
                         || (Literals.IntegerValue(defaultOp) is { } defVal && _dotNetParameters.Contains((site.Parameter.OriginalDefinition, defVal))))
                     {
                         continue;

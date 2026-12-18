@@ -1006,7 +1006,7 @@ namespace UnnecessaryGuardGuard.Limits
         private void CoalesceFallback(ICoalesceOperation coalesce, ValueFlow flow)
         {
             var from = flow.Classify(coalesce.Value);
-            if (flow.Classify(coalesce.WhenNull) is { IsLiteral: true, Origin: { } origin } literal && IsNumberLike(coalesce.WhenNull))
+            if (flow.ClassifyKeepingDotNetNamedValues(coalesce.WhenNull) is { IsLiteral: true, Origin: { } origin } literal && IsNumberLike(coalesce.WhenNull))
             {
                 if (from.IsFromProperty)
                 {
@@ -1723,7 +1723,7 @@ namespace UnnecessaryGuardGuard.Limits
                 || context.SemanticModel.GetOperation(syntax.Default.Value, context.CancellationToken) is not { } defaultOp
                 || ConstantReads.IsNull(defaultOp)
                 || Literals.IsZero(defaultOp)
-                || !IsLiteralInitializer(defaultOp))
+                || !IsLiteralInitializer(defaultOp, dotNetNamedClears: !ConfigurationTypes.IsMemberOf(parameter.ContainingSymbol, ConfigurationTypes.Of(_state.Compilation))))
             {
                 return;
             }
@@ -1754,10 +1754,10 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private bool IsLiteralInitializer(IOperation operation)
+        private bool IsLiteralInitializer(IOperation operation, bool dotNetNamedClears = true)
         {
             var stripped = ValidityTests.StripConversions(operation);
-            if (Literals.ContainsNamedSource(stripped, _state.Compilation))
+            if (Literals.ContainsNamedSource(stripped, _state.Compilation, modelProvider: null, dotNetNamedClears))
             {
                 return false;
             }
@@ -1767,7 +1767,7 @@ namespace UnnecessaryGuardGuard.Limits
                 case null:
                     return false;
                 case IInvocationOperation invocation when Literals.IsTimeSpanFactory(invocation.TargetMethod):
-                    return invocation.Arguments.All(argument => IsLiteralInitializer(argument.Value));
+                    return invocation.Arguments.All(argument => IsLiteralInitializer(argument.Value, dotNetNamedClears));
                 case IObjectCreationOperation { Constructor: { } constructor } creation when Literals.IsTimeSpanConstructor(constructor):
                     return creation.Arguments.All(argument => IsLiteralInitializer(argument.Value));
                 default:
