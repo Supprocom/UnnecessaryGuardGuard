@@ -172,7 +172,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static bool IsPatternCase(string brief) =>
             string.Equals(brief, "is null", StringComparison.Ordinal)
             || string.Equals(brief, "is not null", StringComparison.Ordinal)
-            || (brief.StartsWith("is ", StringComparison.Ordinal) && long.TryParse(brief.AsSpan("is ".Length), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out _));
+            || (brief.StartsWith("is ", StringComparison.Ordinal) && long.TryParse(brief.Substring("is ".Length), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out _));
 
         private static List<string>? CasesOf(List<ArmOutcome> outcomes, ILocalSymbol local, TrackedValue key)
         {
