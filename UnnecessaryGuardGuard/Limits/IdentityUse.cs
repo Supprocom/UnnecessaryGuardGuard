@@ -48,7 +48,8 @@ namespace UnnecessaryGuardGuard.Limits
 
         private bool ComputeVerdict(IFieldSymbol field)
         {
-            if (!SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, _compilation.Assembly))
+            // A constant of this assembly, or a member of an enum (even a .NET or Roslyn one): its uses are the uses in this compilation.
+            if (!SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, _compilation.Assembly) && field.ContainingType?.TypeKind != TypeKind.Enum)
             {
                 return false;
             }
