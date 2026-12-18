@@ -47,7 +47,7 @@ private static void Submit(Order order)
 ```
 
 ```
-error UGG1001: 'order is null' is never true here: order is not null. Delete this check.
+UGG1001 Error line 14: 'order is null' is never true here: order is not null. Delete this check.
 ```
 
 The only caller passes a new order, so `order` is never null here and the check can't fire. Delete it.
@@ -60,7 +60,7 @@ foreach (var order in openOrders.Take(50))
 ```
 
 ```
-warning UGG7001: This Take bound is the literal 50. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.
+UGG7001 Warning line 22: This Take bound is the literal 50. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.
 ```
 
 The 51st open order is never cancelled, and the code doesn't say why it stops at 50. The fix reads the number from
@@ -88,7 +88,7 @@ private static decimal TakerFee(decimal? rate) => rate ?? 0m;
 A missing rate becomes no fee, and nothing records it. UGG reports:
 
 ```
-warning UGG3103: [silent narrowing] When this check fails, the constant 0m takes the tested value's place and nothing records it. Make the failure visible: throw; or log it; or count it or store the reason, and print, log or throw on that. Only if this branch really can't do any of these, explain it with '// UGG override: UGG3103' and Guard:, From:, Not fixed there:, Proof: and Trace:.
+UGG3103 Warning line 10: [silent narrowing] When this check fails, the constant 0m takes the tested value's place and nothing records it. Make the failure visible: throw; or log it; or count it or store the reason, and print, log or throw on that. Only if this branch really can't do any of these, explain it with '// UGG override: UGG3103' and Guard:, From:, Not fixed there:, Proof: and Trace:.
 ```
 
 The fix makes the case visible:
