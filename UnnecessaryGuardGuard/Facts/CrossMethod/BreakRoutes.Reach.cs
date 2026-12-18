@@ -552,7 +552,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     {
                         DeepTypes(typeOf.TypeOperand, types);
                     }
-                    else if (argument.Parameter?.Type.SpecialType == SpecialType.System_Object
+                    else if (argument.Parameter?.Type is { } parameterType
+                        && (parameterType.SpecialType == SpecialType.System_Object || (parameterType is INamedTypeSymbol declared && !IsInSource(declared)))
                         && value.Type is INamedTypeSymbol named
                         && IsInSource(named))
                     {
