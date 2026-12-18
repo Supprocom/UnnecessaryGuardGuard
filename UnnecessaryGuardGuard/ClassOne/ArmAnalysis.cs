@@ -80,7 +80,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 outcomes.Add(new ArmOutcome(arm, GuardProof.Prove(context, scope, state, part, remaining)));
             }
 
-            return Classify(context, scope, part, arms, outcomes);
+            return Classify(context, scope, part, arms, outcomes, local, key);
         }
 
         /// <summary>
@@ -108,7 +108,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             return false;
         }
 
-        private static ClassOneFinding? Classify(ProofContext context, GuardScope scope, FirePart part, ArmSet arms, List<ArmOutcome> outcomes)
+        private static ClassOneFinding? Classify(ProofContext context, GuardScope scope, FirePart part, ArmSet arms, List<ArmOutcome> outcomes, ILocalSymbol local, TrackedValue key)
         {
             List<ArmOutcome> covered = outcomes.Where(outcome => outcome.Result.Status != ProofStatus.Needed).ToList();
             List<ArmOutcome> needed = outcomes.Where(outcome => outcome.Result.Status == ProofStatus.Needed).ToList();
@@ -119,7 +119,8 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (needed.Count > 0)
             {
-                string message = "'" + part.Text + "' is covered when " + Words(arms, covered) + "; needed when " + Words(arms, needed) + ".";
+                (string coveredWords, string neededWords, bool draft) = CaseWords(arms, covered, needed, local, key);
+                string message = (draft ? "[draft text] " : string.Empty) + "'" + part.Text + "' is covered when " + coveredWords + ", and needed when " + neededWords + ".";
                 return new ClassOneFinding(DiagnosticIds.CoveredInSomeCases, part, message);
             }
 
@@ -134,10 +135,53 @@ namespace UnnecessaryGuardGuard.ClassOne
             return new ClassOneFinding(DiagnosticIds.CoveredByLaterCheck, part, text.Substring(0, text.Length - " Delete this check.".Length).TrimEnd('.') + ", in every case of " + arms.Subject + ". Delete this check.");
         }
 
-        private static string Words(ArmSet arms, List<ArmOutcome> outcomes)
+        /// <summary>
+        /// The two case lists of the message, "x is cases" for each. A switch names its subject and the patterns of its arms. A
+        /// chain of conditionals has no subject: x is the local the chain defined, and the cases are what the facts say of it in each
+        /// arm ("name is null", "name is not null"). When the facts name no case, or the same case lies on both sides, the text is
+        /// the draft fallback: the arm labels, marked "[draft text]".
+        /// </summary>
+        private static (string Covered, string Needed, bool Draft) CaseWords(ArmSet arms, List<ArmOutcome> covered, List<ArmOutcome> needed, ILocalSymbol local, TrackedValue key)
         {
-            List<string> labels = outcomes.Select(outcome => outcome.Arm.Label).ToList();
-            return arms.Subject.Length == 0 ? ProofText.List(labels) : arms.Subject + " is " + ProofText.List(labels);
+            if (arms.Subject.Length > 0)
+            {
+                return (arms.Subject + " is " + ProofText.List(covered.Select(outcome => outcome.Arm.Label).ToList()), arms.Subject + " is " + ProofText.List(needed.Select(outcome => outcome.Arm.Label).ToList()), false);
+            }
+
+            List<string>? coveredCases = CasesOf(covered, local, key);
+            List<string>? neededCases = CasesOf(needed, local, key);
+            if (coveredCases is null || neededCases is null || coveredCases.Intersect(neededCases, StringComparer.Ordinal).Any())
+            {
+                return (ProofText.List(covered.Select(outcome => outcome.Arm.Label).ToList()), ProofText.List(needed.Select(outcome => outcome.Arm.Label).ToList()), true);
+            }
+
+            return (local.Name + " " + Joined(coveredCases), local.Name + " " + Joined(neededCases), false);
+        }
+
+        /// <summary>"is 1 or 2" for the cases "is 1" and "is 2": the "is" is said once when every case starts with it.</summary>
+        private static string Joined(List<string> cases) =>
+            cases.All(text => text.StartsWith("is ", StringComparison.Ordinal))
+                ? "is " + ProofText.List(cases.Select(text => text.Substring("is ".Length)).ToList())
+                : ProofText.List(cases);
+
+        private static List<string>? CasesOf(List<ArmOutcome> outcomes, ILocalSymbol local, TrackedValue key)
+        {
+            var cases = new List<string>();
+            foreach (ArmOutcome outcome in outcomes)
+            {
+                string brief = ProofText.Brief(local.Type, outcome.Result.Basis.Get(key));
+                if (brief.Length == 0)
+                {
+                    return null;
+                }
+
+                if (!cases.Contains(brief, StringComparer.Ordinal))
+                {
+                    cases.Add(brief);
+                }
+            }
+
+            return cases;
         }
 
         private static ArmSource? FindSource(GuardScope scope, ILocalSymbol local)

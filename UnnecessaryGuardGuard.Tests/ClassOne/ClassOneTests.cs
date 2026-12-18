@@ -60,6 +60,20 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             """);
 
         [Fact]
+        public async Task PartiallyCoveredMessageOfAChainNamesTheValueAndItsCasesAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+                public void M(object o, bool flag, ref int hits)
+                {
+                    string? name = o is string text ? text : null;
+                    if (flag || name is null) hits++;
+                }
+                """)).ConfigureAwait(true);
+            string message = diagnostics.Single(d => string.Equals(d.Id, "UGG1003", StringComparison.Ordinal)).GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Equal("'flag' is covered when name is null, and needed when name is not null.", message);
+        }
+
+        [Fact]
         public async Task PartiallyCoveredMessageNamesBothSetsOfCasesAsync()
         {
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
@@ -82,7 +96,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 """)).ConfigureAwait(true);
             string message = diagnostics.Single(d => string.Equals(d.Id, "UGG1003", StringComparison.Ordinal)).GetMessage(System.Globalization.CultureInfo.InvariantCulture);
             Assert.Contains("covered when opcode is 2, 26 or 47", message, StringComparison.Ordinal);
-            Assert.Contains("needed when opcode is 9", message, StringComparison.Ordinal);
+            Assert.Contains(", and needed when opcode is 9", message, StringComparison.Ordinal);
         }
 
         [Fact]

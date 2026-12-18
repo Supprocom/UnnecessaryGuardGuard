@@ -34,7 +34,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         private static readonly int[] ControlK = { 0, 0, 0 };
 
         private const string CoveredWhen = "covered when ";
-        private const string NeededWhen = "; needed when ";
+        private const string NeededWhen = ", and needed when ";
 
         [Fact]
         public async Task ReportedPartsCanBeRemovedWithoutChangingTheBehaviourAsync()
