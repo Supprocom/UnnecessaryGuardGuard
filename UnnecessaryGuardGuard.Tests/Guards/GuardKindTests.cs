@@ -205,7 +205,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Equal("C.M(int)", replace.Properties[DiagnosticProperties.SiteMember]);
             Assert.Equal(StableHash.OfCondition("i < 0"), replace.Properties[DiagnosticProperties.SiteConditionHash]);
             Assert.Equal(
-                "[silent narrowing] This replace guard needs its explanation: '// UGG override: UGG3103' with Guard:, From:, Not fixed there:, Proof:, Trace:.",
+                "[silent narrowing] This replace guard may narrow silently under an unchecked assumption; consider whether '// UGG override: UGG3103' with Guard:, From:, Not fixed there:, Proof:, Trace: is needed. [draft text]",
                 replace.GetMessage(CultureInfo.InvariantCulture));
         }
 

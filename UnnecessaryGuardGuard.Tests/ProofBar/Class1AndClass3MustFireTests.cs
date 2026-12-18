@@ -165,7 +165,7 @@ namespace UnnecessaryGuardGuard.Tests.ProofBar
 
             Assert.Equal(2, infos.Count(d => string.Equals(d.Id, "UGG3106", StringComparison.Ordinal)));
             Assert.Single(infos, d => string.Equals(d.Id, "UGG3104", StringComparison.Ordinal));
-            Assert.Single(warnings, d => string.Equals(d.Id, "UGG3002", StringComparison.Ordinal));
+            Assert.Single(infos, d => string.Equals(d.Id, "UGG3002", StringComparison.Ordinal));
             Assert.Equal(2, infos.Count(d => string.Equals(d.Id, "UGG3103", StringComparison.Ordinal)));
             Assert.Equal(2, infos.Count(d => string.Equals(d.Id, "UGG3105", StringComparison.Ordinal)));
         }

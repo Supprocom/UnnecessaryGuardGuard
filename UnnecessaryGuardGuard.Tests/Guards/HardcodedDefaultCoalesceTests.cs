@@ -29,10 +29,14 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 public int[] OrStatic(int[]? xs) => xs ?? DefaultTags;
                 public int[] OrParameter(int[]? xs, int[] other) => xs ?? other;
                 public int[] OrInstanceField(int[]? xs) => xs ?? _field;
+                public int[] OrStaticGetOnly(int[]? xs) => xs ?? DefaultList;
+                public int[] OrStaticSettable(int[]? xs) => xs ?? Settable;
+                private static int[] DefaultList { get; } = [5];
+                private static int[] Settable { get; set; } = [6];
             }
             """;
 
-        private static readonly int[] HardcodedLines = { 10, 11, 12, 13 };
+        private static readonly int[] HardcodedLines = { 10, 11, 12, 13, 16 };
 
         [Fact]
         public async Task AHardcodedDefaultCoalesceIsAWarningWhileAParameterOrInstanceFieldDefaultIsNotReportedAsync()

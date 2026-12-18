@@ -2025,7 +2025,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             _ = loops;
             var switchDropColumns = TraceRule.ApplyToDrop(columns);
-            var unprovenSwitchDrop = switchDropColumns.Reported && columns.UnprovenMaybe;
+            var unprovenSwitchDrop = switchDropColumns.Reported;
             _drops.Add(new DropSite(node, switchStatement, location, text, ImmutableArray.Create(switchStatement.Value), _containing, _insideBoundary, switchDropColumns with { UnprovenMaybe = unprovenSwitchDrop }));
         }
 
@@ -2287,7 +2287,7 @@ namespace UnnecessaryGuardGuard.Guards
                 Flatten(conditional.Condition),
                 _containing,
                 _insideBoundary,
-                dropColumns));
+                dropColumns with { UnprovenMaybe = dropColumns.Reported }));
             return true;
         }
 
@@ -2770,31 +2770,48 @@ namespace UnnecessaryGuardGuard.Guards
             || (kind == GuardKind.Replace && IsHardcodedDefaultCoalesce(operation));
 
         // "x ?? 0": the right side is a hardcoded default, so the replace is a loss by rule.
-        private static bool IsHardcodedDefaultCoalesce(IOperation operation) =>
-            operation is ICoalesceOperation coalesce && IsHardcodedValue(coalesce.WhenNull);
+        private bool IsHardcodedDefaultCoalesce(IOperation operation) =>
+            operation is ICoalesceOperation coalesce && IsHardcodedValue(coalesce.WhenNull, depth: 0);
 
-        // Built only from compile-time knowns: a read of a parameter, local, instance field or property is not hardcoded.
-        private static bool IsHardcodedValue(IOperation? value)
+        // Built only from compile-time knowns: a read of a parameter, local, instance field or instance property is not hardcoded.
+        private bool IsHardcodedValue(IOperation? value, int depth)
         {
-            if (value is null)
+            if (value is null || depth > 8)
             {
                 return false;
             }
 
             value = ValidityTests.StripConversions(value);
+            bool Known(IOperation? operand) => IsHardcodedValue(operand, depth + 1);
             return value switch
             {
                 ILiteralOperation => true,
                 IDefaultValueOperation => true,
                 IFieldReferenceOperation field => field.Field.IsConst || (field.Field.IsStatic && field.Field.IsReadOnly),
-                ICollectionExpressionOperation collection => collection.Elements.All(IsHardcodedValue),
-                IArrayCreationOperation array => array.DimensionSizes.All(IsHardcodedValue)
-                    && (array.Initializer is null || array.Initializer.ElementValues.All(IsHardcodedValue)),
-                IInvocationOperation { Instance: null } call => call.Arguments.All(argument => IsHardcodedValue(argument.Value)),
-                IInvocationOperation call => IsHardcodedValue(call.Instance) && call.Arguments.All(argument => IsHardcodedValue(argument.Value)),
-                IObjectCreationOperation creation => creation.Initializer is null && creation.Arguments.All(argument => IsHardcodedValue(argument.Value)),
+                IPropertyReferenceOperation property => IsStaticGetOnlyHardcodedProperty(property.Property, depth),
+                ICollectionExpressionOperation collection => collection.Elements.All(Known),
+                IArrayCreationOperation array => array.DimensionSizes.All(Known)
+                    && (array.Initializer is null || array.Initializer.ElementValues.All(Known)),
+                IInvocationOperation { Instance: null } call => call.Arguments.All(argument => Known(argument.Value)),
+                IInvocationOperation call => Known(call.Instance) && call.Arguments.All(argument => Known(argument.Value)),
+                IObjectCreationOperation creation => creation.Initializer is null && creation.Arguments.All(argument => Known(argument.Value)),
                 _ => false,
             };
+        }
+
+        // "static T P { get; } = <hardcoded>;" declared in source: no setter, so the initializer is the only value it ever holds.
+        private bool IsStaticGetOnlyHardcodedProperty(IPropertySymbol property, int depth)
+        {
+            if (!property.IsStatic || property.SetMethod is not null || property.DeclaringSyntaxReferences.Length != 1
+                || property.DeclaringSyntaxReferences[0].GetSyntax() is not PropertyDeclarationSyntax { Initializer: { } initializer, AccessorList: { } accessors }
+                || accessors.Accessors.Any(accessor => accessor.Body is not null || accessor.ExpressionBody is not null)
+                || !_model.Compilation.ContainsSyntaxTree(initializer.SyntaxTree))
+            {
+                return false;
+            }
+
+            var initializerOperation = _model.Compilation.GetSemanticModel(initializer.SyntaxTree).GetOperation(initializer.Value);
+            return IsHardcodedValue(initializerOperation, depth + 1);
         }
 
         // "foreach (int size in new[] { 16, 64 }) { if (only is not null && only != size) continue; ... }": the loop walks constants

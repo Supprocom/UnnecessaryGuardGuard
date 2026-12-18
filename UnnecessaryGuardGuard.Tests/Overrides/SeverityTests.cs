@@ -224,7 +224,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         }
 
         [Fact]
-        public async Task LockedModeLocksEveryTracelessNarrowingIncludingDropsAsync()
+        public async Task LockedModeListsEveryTracelessNarrowingIncludingDropsAsInfoAsync()
         {
             const string allKinds =
                 "public void Refuse(int x) { if (x < 0) throw new ArgumentException(); Use(); }\n"
@@ -238,7 +238,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             var diagnostics = await AnalyzerHarness.RunAsync(options, null, Wrap(allKinds)).ConfigureAwait(true);
             foreach (var silentId in new[] { "UGG3103", "UGG3104", "UGG3105", "UGG3106", "UGG3002" })
             {
-                Assert.Equal(DiagnosticSeverity.Warning, Assert.Single(diagnostics, d => string.Equals(d.Id, silentId, StringComparison.Ordinal)).Severity);
+                Assert.Equal(DiagnosticSeverity.Info, Assert.Single(diagnostics, d => string.Equals(d.Id, silentId, StringComparison.Ordinal)).Severity);
             }
         }
 

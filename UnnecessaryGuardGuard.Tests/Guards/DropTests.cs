@@ -126,7 +126,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Equal("drop", drop.Properties[DiagnosticProperties.SiteKind]);
             Assert.Equal(StableHash.OfCondition("row.IsPadding"), drop.Properties[DiagnosticProperties.SiteConditionHash]);
             Assert.Equal(
-                "[silent narrowing] This drop needs its explanation: '// UGG override: UGG3002' with Drop: and Trace:.",
+                "[silent narrowing] This loop exit may drop elements silently if the sequence holds inputs; consider whether '// UGG override: UGG3002' with Drop: and Trace: is needed. [draft text]",
                 drop.GetMessage(CultureInfo.InvariantCulture));
         }
     }
