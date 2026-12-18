@@ -89,7 +89,7 @@ namespace UnnecessaryGuardGuard.Facts
         private static FloatClass Lift(FloatClass a, Func<int, int> single)
         {
             int result = 0;
-            for (int x = 1; x <= PosInf; x <<= 1)
+            foreach (int x in FloatClass.EachBit)
             {
                 if ((a.Bits & x) != 0)
                 {
@@ -103,14 +103,14 @@ namespace UnnecessaryGuardGuard.Facts
         private static FloatClass Lift(FloatClass a, FloatClass b, Func<int, int, int> pair)
         {
             int result = 0;
-            for (int x = 1; x <= PosInf; x <<= 1)
+            foreach (int x in FloatClass.EachBit)
             {
                 if ((a.Bits & x) == 0)
                 {
                     continue;
                 }
 
-                for (int y = 1; y <= PosInf; y <<= 1)
+                foreach (int y in FloatClass.EachBit)
                 {
                     if ((b.Bits & y) != 0)
                     {

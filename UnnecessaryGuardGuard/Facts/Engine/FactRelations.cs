@@ -46,7 +46,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public static FloatClass NarrowFloat(FloatClass x, BinaryOperatorKind kind, FloatClass y, bool truth)
         {
             int result = 0;
-            for (int a = FloatClass.NaNBit; a <= FloatClass.PositiveInfinityBit; a <<= 1)
+            foreach (int a in FloatClass.EachBit)
             {
                 if ((x.Bits & a) != 0 && Possible(a, kind, y, truth))
                 {
@@ -59,7 +59,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private static bool Possible(int x, BinaryOperatorKind kind, FloatClass y, bool truth)
         {
-            for (int b = FloatClass.NaNBit; b <= FloatClass.PositiveInfinityBit; b <<= 1)
+            foreach (int b in FloatClass.EachBit)
             {
                 if ((y.Bits & b) != 0 && (truth ? CanBeTrue(x, kind, b) : CanBeFalse(x, kind, b)))
                 {

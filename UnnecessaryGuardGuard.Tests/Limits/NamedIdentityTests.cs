@@ -108,5 +108,94 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             Assert.NotEmpty(texts);
         }
+
+        private const string Flags = """
+            public static class Flags
+            {
+                private const int Nan = 1;
+                private const int Neg = 2;
+                private const int Zero = 8;
+                private const int Pos = 16;
+                private const int PosInf = 32;
+                private const int NegInf = 4;
+
+            """;
+
+        [Fact]
+        public async Task ReturningANamedTagIsNotAFindingAsync()
+        {
+            var texts = await LimitTextsAsync(Flags + """
+                    public static int Add(int a, int b)
+                    {
+                        if (a == Nan || b == Nan)
+                        {
+                            return Nan;
+                        }
+
+                        return a | b;
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.Empty(texts);
+        }
+
+        [Fact]
+        public async Task SelectingANamedTagWithATernaryIsNotAFindingAsync()
+        {
+            var texts = await LimitTextsAsync(Flags + """
+                    public static int Negate(int a, int b)
+                    {
+                        if (a == Nan || b == Nan)
+                        {
+                            return b == PosInf ? Nan : NegInf;
+                        }
+
+                        return a | b;
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.Empty(texts);
+        }
+
+        [Fact]
+        public async Task ComposingAndTestingNamedFlagsIsNotAFindingAsync()
+        {
+            var texts = await LimitTextsAsync(Flags + """
+                    public static int Sign(int a)
+                    {
+                        if (a == Zero)
+                        {
+                            return Neg | Zero | Pos;
+                        }
+
+                        return (a & Zero) != 0 ? Pos : Neg;
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.Empty(texts);
+        }
+
+        [Fact]
+        public async Task OrderingANamedTagKeepsTheFindingAsync()
+        {
+            var texts = await LimitTextsAsync(Flags + """
+                    public static int Scan()
+                    {
+                        var total = 0;
+                        for (var x = 1; x <= PosInf; x <<= 1)
+                        {
+                            total |= x;
+                        }
+
+                        return total == Nan ? Nan : total;
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.NotEmpty(texts);
+        }
     }
 }

@@ -37,16 +37,6 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
         }
 
-        private static readonly int[] FloatClassBits =
-        {
-            FloatClass.NaNBit,
-            FloatClass.NegativeInfinityBit,
-            FloatClass.NegativeBit,
-            FloatClass.ZeroBit,
-            FloatClass.PositiveBit,
-            FloatClass.PositiveInfinityBit,
-        };
-
         /// <summary>
         /// The fact of an operand: its value, or for the length of a tracked value (<c>s.Length</c>, <c>list.Count</c>) the length
         /// the state holds for that value.
@@ -65,7 +55,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return stored;
             }
 
-            int surviving = FloatClassBits
+            int surviving = FloatClass.EachBit
                 .Where(bit => (stored.Floats.Bits & bit) != 0 && !facts.Refine(state.With(key, WithSingleFloatClass(stored, bit))).IsBottom)
                 .Aggregate(0, static (acc, bit) => acc | bit);
             return surviving == stored.Floats.Bits ? stored : stored.WithFloats(FloatClass.FromBits(surviving));

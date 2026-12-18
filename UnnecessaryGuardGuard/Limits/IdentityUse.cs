@@ -12,8 +12,9 @@ namespace UnnecessaryGuardGuard.Limits
 {
     /// <summary>
     /// A named constant (or enum member) that is only an identity value: compared with <c>==</c> or <c>!=</c>, matched by a
-    /// constant pattern or a case label, or stored as a tag (a plain assignment, an initializer of a variable, an argument of an
-    /// <c>Interlocked</c> or <c>Volatile</c> call). It is never an operand, an ordering comparison, an index, a size, a bound or a
+    /// constant pattern or a case label, stored as a tag (a plain assignment, an initializer of a variable, an argument of an
+    /// <c>Interlocked</c> or <c>Volatile</c> call), returned or selected by a ternary or a switch arm, or composed or tested with
+    /// <c>|</c>, <c>&amp;</c> or <c>^</c>. It is never an arithmetic operand, an ordering comparison, an index, a size, a bound or a
     /// count, so it limits nothing. A bare literal written as an identity value is not covered: it has no name to look up.
     /// </summary>
     internal sealed class IdentityUse
@@ -270,14 +271,26 @@ namespace UnnecessaryGuardGuard.Limits
             switch (node.Parent)
             {
                 case BinaryExpressionSyntax binary:
-                    return (binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression))
-                        && !IsQuantity(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left, model);
+                    // Flags composed or tested with | & ^ are tags joined, as == tests joined by ||: the constants in them are only operands.
+                    return binary.IsKind(SyntaxKind.BitwiseOrExpression) || binary.IsKind(SyntaxKind.BitwiseAndExpression) || binary.IsKind(SyntaxKind.ExclusiveOrExpression)
+                        || ((binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression))
+                            && !IsQuantity(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left, model));
+                case ReturnStatementSyntax:
+                case ArrowExpressionClauseSyntax:
+                    // A tag returned is a tag passed on.
+                    return true;
+                case ConditionalExpressionSyntax conditional:
+                    // A tag selected by a ternary; the tested condition is another matter.
+                    return !ReferenceEquals(conditional.Condition, node);
+                case SwitchExpressionArmSyntax arm:
+                    return ReferenceEquals(arm.Expression, node);
                 case ConstantPatternSyntax pattern:
                     return !IsQuantityPattern(pattern, model);
                 case CaseSwitchLabelSyntax label:
                     return !(label.Parent?.Parent is SwitchStatementSyntax statement && IsQuantity(statement.Expression, model));
                 case AssignmentExpressionSyntax assignment:
-                    return assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
+                    return (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) || assignment.IsKind(SyntaxKind.OrAssignmentExpression)
+                            || assignment.IsKind(SyntaxKind.AndAssignmentExpression) || assignment.IsKind(SyntaxKind.ExclusiveOrAssignmentExpression))
                         && ReferenceEquals(assignment.Right, node)
                         && assignment.Left is not ElementAccessExpressionSyntax;
                 case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }:
