@@ -70,7 +70,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 }
                 """)).ConfigureAwait(true);
             string message = diagnostics.Single(d => string.Equals(d.Id, "UGG1003", StringComparison.Ordinal)).GetMessage(System.Globalization.CultureInfo.InvariantCulture);
-            Assert.Equal("'flag' is covered when name is null, and needed when name is not null.", message);
+            Assert.True(string.Equals("'flag' is covered when name is null, and needed when name is not null.", message, StringComparison.Ordinal), message);
         }
 
         [Fact]

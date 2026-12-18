@@ -164,12 +164,21 @@ namespace UnnecessaryGuardGuard.ClassOne
                 ? "is " + ProofText.List(cases.Select(text => text.Substring("is ".Length)).ToList())
                 : ProofText.List(cases);
 
+        // The compiler's own flow state of the arm's value: a pattern variable (o is string text) is not null where it is in scope.
+        private static bool IsNotNullByFlow(IOperation value) =>
+            value.SemanticModel is { } model && model.GetTypeInfo(value.Syntax).Nullability.FlowState == NullableFlowState.NotNull;
+
         private static List<string>? CasesOf(List<ArmOutcome> outcomes, ILocalSymbol local, TrackedValue key)
         {
             var cases = new List<string>();
             foreach (ArmOutcome outcome in outcomes)
             {
                 string brief = ProofText.Brief(local.Type, outcome.Result.Basis.Get(key));
+                if (brief.Length == 0 && local.Type is { IsValueType: false } && IsNotNullByFlow(outcome.Arm.Value))
+                {
+                    brief = "is not null";
+                }
+
                 if (brief.Length == 0)
                 {
                     return null;
