@@ -269,14 +269,25 @@ namespace UnnecessaryGuardGuard.Guards
         {
             result.Add(operation);
             var conditional = operation as IConditionalOperation;
+            var fixedValue = conditional is null ? null : ConstantTruth(conditional.Condition);
             foreach (var child in operation.ChildOperations.Where(child => child is not (IAnonymousFunctionOperation or ILocalFunctionOperation)))
             {
-                if (conditional is not null
-                    && !ReferenceEquals(child, conditional.Condition)
-                    && !IsConfigurationSwitch(compilation, conditional.Condition)
-                    && !BothArmsTrace(compilation, kind, conditional, returnType, branchIsValue))
+                if (conditional is not null && !ReferenceEquals(child, conditional.Condition))
                 {
-                    continue;
+                    // A condition that is always true runs its first arm every time (an unswitched trace) and never the other; always false is the reverse.
+                    var isFirstArm = ReferenceEquals(child, conditional.WhenTrue);
+                    if (fixedValue is { } always)
+                    {
+                        if (isFirstArm != always)
+                        {
+                            continue;
+                        }
+                    }
+                    else if (!IsConfigurationSwitch(compilation, conditional.Condition)
+                        && !BothArmsTrace(compilation, kind, conditional, returnType, branchIsValue))
+                    {
+                        continue;
+                    }
                 }
 
                 CollectTraceNodes(compilation, kind, child, returnType, branchIsValue, result);
@@ -288,14 +299,48 @@ namespace UnnecessaryGuardGuard.Guards
             && !string.Equals(EvaluateTrace(compilation, kind, ImmutableArray.Create(conditional.WhenTrue), returnType, branchIsValue, null).Trace, "none", StringComparison.Ordinal)
             && !string.Equals(EvaluateTrace(compilation, kind, ImmutableArray.Create(whenFalse), returnType, branchIsValue, null).Trace, "none", StringComparison.Ordinal);
 
+        // The value of a condition that does not depend on anything run: Roslyn's constant, or ! && || folded over constant leaves.
+        // Null when something non-constant decides it.
+        private static bool? ConstantTruth(IOperation operation)
+        {
+            if (operation.ConstantValue is { HasValue: true, Value: bool constant })
+            {
+                return constant;
+            }
+
+            switch (ValidityTests.StripConversions(operation))
+            {
+                case IParenthesizedOperation parenthesized:
+                    return ConstantTruth(parenthesized.Operand);
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not:
+                    return ConstantTruth(not.Operand) is { } inner ? !inner : null;
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.And } and:
+                    {
+                        var left = ConstantTruth(and.LeftOperand);
+                        var right = ConstantTruth(and.RightOperand);
+                        return left == false || right == false ? false : left == true && right == true ? true : null;
+                    }
+
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr or BinaryOperatorKind.Or } or:
+                    {
+                        var left = ConstantTruth(or.LeftOperand);
+                        var right = ConstantTruth(or.RightOperand);
+                        return left == true || right == true ? true : left == false && right == false ? false : null;
+                    }
+
+                default:
+                    return null;
+            }
+        }
+
         // A condition the code base's configuration holds: every non-constant leaf it reads (through !, &&, ||, comparisons,
-        // parentheses and conversions) is a member of a configuration type. A constant that fixes it (false in &&, true in ||) is not.
+        // parentheses and conversions) is a member of a configuration type. A condition that is constant as a whole is not.
         private static bool IsConfigurationSwitch(Compilation compilation, IOperation condition) =>
-            !condition.ConstantValue.HasValue && ReadsOnlyConfiguration(compilation, condition);
+            ConstantTruth(condition) is null && ReadsOnlyConfiguration(compilation, condition);
 
         private static bool ReadsOnlyConfiguration(Compilation compilation, IOperation operation)
         {
-            if (operation.ConstantValue.HasValue)
+            if (operation.ConstantValue.HasValue || ConstantTruth(operation) is not null)
             {
                 return true;
             }
@@ -307,8 +352,7 @@ namespace UnnecessaryGuardGuard.Guards
                 case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not:
                     return ReadsOnlyConfiguration(compilation, not.Operand);
                 case IBinaryOperation binary:
-                    return !FixesTheSwitch(binary)
-                        && ReadsOnlyConfiguration(compilation, binary.LeftOperand)
+                    return ReadsOnlyConfiguration(compilation, binary.LeftOperand)
                         && ReadsOnlyConfiguration(compilation, binary.RightOperand);
                 case IPropertyReferenceOperation property:
                     return Limits.ConfigurationTypes.IsMemberOf(property.Property, Limits.ConfigurationTypes.Of(compilation));
@@ -318,17 +362,6 @@ namespace UnnecessaryGuardGuard.Guards
                     return false;
             }
         }
-
-        private static bool FixesTheSwitch(IBinaryOperation binary) =>
-            binary.OperatorKind switch
-            {
-                BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.And => IsConstant(binary.LeftOperand, false) || IsConstant(binary.RightOperand, false),
-                BinaryOperatorKind.ConditionalOr or BinaryOperatorKind.Or => IsConstant(binary.LeftOperand, true) || IsConstant(binary.RightOperand, true),
-                _ => false,
-            };
-
-        private static bool IsConstant(IOperation operation, bool value) =>
-            operation.ConstantValue is { HasValue: true, Value: bool constant } && constant == value;
 
         private static LoudSinkOutcome EvaluateCountsOutcome(Compilation compilation, List<IOperation> nodes, List<IInvocationOperation> calls)
         {
