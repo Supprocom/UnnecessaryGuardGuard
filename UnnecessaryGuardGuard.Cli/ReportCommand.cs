@@ -165,11 +165,35 @@ namespace UnnecessaryGuardGuard.Cli
             }
         }
 
-        private static readonly Regex NonUggBuildError = new(@"\berror (?!UGG)[A-Za-z]+\d+:[^\r\n]*", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(10));
+        // "error CS0029:" (coded) or "error :" (uncoded). NonBacktracking: no timeout is needed; lookarounds are not available, so the UGG code is filtered after the match.
+        private static readonly Regex BuildErrorLine = new(@"\berror (?<code>[A-Za-z]+\d+)? ?:[^\r\n]*", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture | RegexOptions.NonBacktracking);
 
-        /// <summary>The number of distinct build errors that are not UGG diagnostics (a compile or restore error): the report is incomplete when there is one.</summary>
-        internal static int CountNonUggBuildErrors(string buildLog) =>
-            NonUggBuildError.Matches(buildLog).Select(match => match.Value).Distinct(StringComparer.Ordinal).Count();
+        /// <summary>The report's "incomplete" line, or null when the build is complete: incomplete when a non-UGG error line exists, or the build exit code is non-zero and no UGG error line explains it.</summary>
+        internal static string? IncompleteBuildLine(int exitCode, string buildLog)
+        {
+            var other = new HashSet<string>(StringComparer.Ordinal);
+            var uggLines = 0;
+            foreach (Match match in BuildErrorLine.Matches(buildLog))
+            {
+                if (match.Groups["code"].Value.StartsWith("UGG", StringComparison.Ordinal))
+                {
+                    uggLines++;
+                }
+                else
+                {
+                    other.Add(match.Value);
+                }
+            }
+
+            if (other.Count > 0)
+            {
+                return string.Format(CultureInfo.InvariantCulture, "The build failed with {0} error(s) that are not UGG diagnostics; the findings above are incomplete. [draft text]", other.Count);
+            }
+
+            return exitCode != 0 && uggLines == 0
+                ? string.Format(CultureInfo.InvariantCulture, "The build exited with code {0} and wrote no error line; the findings above are incomplete. [draft text]", exitCode)
+                : null;
+        }
 
         private static async Task<int> WriteReportOutputAsync(
             TextWriter output,
@@ -213,16 +237,13 @@ namespace UnnecessaryGuardGuard.Cli
                 CultureInfo.InvariantCulture,
                 "Build exit code {0} (UGG errors fail the build; the report is report-only).",
                 exitCode)).ConfigureAwait(false);
-            var otherErrors = CountNonUggBuildErrors(buildLog);
-            if (otherErrors > 0)
+            var incomplete = IncompleteBuildLine(exitCode, buildLog);
+            if (incomplete is not null)
             {
-                await output.WriteLineAsync(string.Format(
-                    CultureInfo.InvariantCulture,
-                    "The build failed with {0} error(s) that are not UGG diagnostics; the findings above are incomplete. [draft text]",
-                    otherErrors)).ConfigureAwait(false);
+                await output.WriteLineAsync(incomplete).ConfigureAwait(false);
             }
 
-            return otherErrors;
+            return incomplete is null ? 0 : 1;
         }
 
         private static (IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> Counts, IReadOnlyDictionary<string, string> DialHits, IReadOnlyDictionary<string, string> Limits) TallyFindings(
