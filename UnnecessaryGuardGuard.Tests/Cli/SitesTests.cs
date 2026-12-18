@@ -104,15 +104,15 @@ namespace UnnecessaryGuardGuard.Tests.Cli
         [Fact]
         public void TheWriterWritesEveryColumnOfTheHeaderAndTheParserReadsEachEarlierListing()
         {
-            var row = new SiteRow("src/A.cs", 12, 5, "UGG3103", "replace", "guard", "C.M(int)", "abc123", 0, "reported as error", "x ?? 0", "known", "none", "constant", "traceless:constant", "parameter:x@src/A.cs:12");
+            var row = new SiteRow("src/A.cs", 12, 5, "UGG3103", "replace", "guard", "C.M(int)", "abc123", 0, "reported as error", "x ?? 0", "known", "none", "constant", "traceless:constant", "parameter:x@src/A.cs:12", "src/A.cs:30 > src/A.cs:34");
             var fields = row.Format("listed").Split('\t');
             Assert.Equal(SiteRow.Header.Length, fields.Length);
             var byName = SiteRow.Header.Zip(fields, (name, field) => (name, field)).ToDictionary(pair => pair.name, pair => pair.field, StringComparer.Ordinal);
-            var distinct = new SiteRow("PATH.cs", 1, 2, "ID", "KIND", "FORM", "MEMBER", "HASH", 3, "STATUS", "CODE", "FAILING", "TRACE", "VALUE", "RULE", "ROOT").Format("MARK").Split('\t');
+            var distinct = new SiteRow("PATH.cs", 1, 2, "ID", "KIND", "FORM", "MEMBER", "HASH", 3, "STATUS", "CODE", "FAILING", "TRACE", "VALUE", "RULE", "ROOT", "CHAIN").Format("MARK").Split('\t');
             var expected = new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["site"] = "site", ["mark"] = "MARK", ["location"] = "PATH.cs:1:2", ["id"] = "ID", ["kind"] = "KIND", ["form"] = "FORM", ["member"] = "MEMBER",
-                ["identity"] = "HASH#3", ["status"] = "STATUS", ["code"] = "CODE", ["failing"] = "FAILING", ["trace"] = "TRACE", ["value"] = "VALUE", ["rule"] = "RULE", ["root"] = "ROOT",
+                ["identity"] = "HASH#3", ["status"] = "STATUS", ["code"] = "CODE", ["failing"] = "FAILING", ["trace"] = "TRACE", ["value"] = "VALUE", ["rule"] = "RULE", ["root"] = "ROOT", ["chain"] = "CHAIN",
             };
             for (var index = 0; index < SiteRow.Header.Length; index++)
             {
@@ -121,15 +121,24 @@ namespace UnnecessaryGuardGuard.Tests.Cli
 
             Assert.Equal(SiteRow.Header.Length, byName.Count);
             var parsed = SiteRow.Parse(string.Join("\t", distinct))!;
-            Assert.Equal(("FAILING", "TRACE", "VALUE", "RULE", "ROOT"), (parsed.Failing, parsed.Trace, parsed.Value, parsed.Rule, parsed.Root));
+            Assert.Equal(("FAILING", "TRACE", "VALUE", "RULE", "ROOT", "CHAIN"), (parsed.Failing, parsed.Trace, parsed.Value, parsed.Rule, parsed.Root, parsed.Chain));
             Assert.Equal(row, SiteRow.Parse(string.Join("\t", fields)));
-            foreach (var last in new[] { "rule", "value", "code" })
+            foreach (var last in new[] { "root", "rule", "value", "code" })
             {
                 var through = Array.IndexOf(SiteRow.Header, last) + 1;
                 Assert.NotNull(SiteRow.Parse(string.Join("\t", fields.Take(through))));
             }
 
             Assert.Null(SiteRow.Parse(string.Join("\t", fields.Take(Array.IndexOf(SiteRow.Header, "code")))));
+        }
+
+        [Fact]
+        public void ASiteLineCarriesTheChainOfItsTraceAndAnEarlierListingReadsWithoutIt()
+        {
+            var row = new SiteRow("src/A.cs", 12, 5, "-", "skip", "guard", "C.M(int)", "abc123", 0, "traced, not reported", "continue;", "known", "logs", "none", "trace:logs", string.Empty, "src/A.cs:30 > src/A.cs:34");
+            Assert.Equal(row, SiteRow.Parse(row.Format("listed")));
+            var withoutChain = string.Join("\t", row.Format("listed").Split('\t').Take(Array.IndexOf(SiteRow.Header, "chain")));
+            Assert.Equal(row with { Chain = string.Empty }, SiteRow.Parse(withoutChain));
         }
 
         private static async Task<IReadOnlyList<SiteRow>> RowsAsync(string source)

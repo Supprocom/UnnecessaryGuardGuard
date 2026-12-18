@@ -69,6 +69,43 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Equal(DiagnosticSeverity.Info, reported.Severity);
         }
 
+        [Theory]
+        [InlineData("private static void Warn(bool x) { if (x) { Console.Error.WriteLine(\"w\"); } }\n", "Warn(true);")]
+        [InlineData("private static void Warn(bool x) { if (x) { return; } Console.Error.WriteLine(\"w\"); }\n", "Warn(true);")]
+        public async Task ACalleeThatWritesOnSomePathsOnlyIsAnUnprovenTraceAsync(string callee, string call)
+        {
+            var diagnostics = await GuardDiagnosticsAsync(callee + Member(call)).ConfigureAwait(true);
+            var reported = Assert.Single(diagnostics);
+            Assert.Equal("UGG3105", reported.Id);
+            Assert.Equal(DiagnosticSeverity.Info, reported.Severity);
+        }
+
+        [Theory]
+        [InlineData("private static void Warn(bool x) { Console.Error.WriteLine(\"w\"); }\n")]
+        [InlineData("private static void Warn(bool x) { if (x) { Console.Error.WriteLine(\"a\"); } else { Console.Error.WriteLine(\"b\"); } }\n")]
+        [InlineData("private static void Warn(bool x) { if (x) { throw new InvalidOperationException(); } Console.Error.WriteLine(\"w\"); }\n")]
+        public async Task ACalleeThatWritesOnEveryPathIsATraceAsync(string callee) =>
+            Assert.Empty(await GuardDiagnosticsAsync(callee + Member("Warn(true);")).ConfigureAwait(true));
+
+        [Fact]
+        public async Task TheListingShowsTheChainFromTheCalleeToTheConsoleWriteAsync()
+        {
+            const string Members =
+                "private static void Warn(string m)\n{\n    Console.Error.WriteLine(m);\n}\n"
+                + "private static void WarnTwice(string m)\n{\n    Warn(m);\n}\n"
+                + "public void M(string[] rows) { foreach (var row in rows) { if (row.Length == 0) { WarnTwice(\"x\"); continue; } Use(); } }\n";
+            var sites = await SitesAsync(Members).ConfigureAwait(true);
+            var site = Assert.Single(sites);
+            Assert.Equal("trace:logs", site.Rule);
+            var source = Wrap(Members).Split('\n');
+            int LineOf(string text) => System.Array.FindIndex(source, line => line.Contains(text, System.StringComparison.Ordinal)) + 1;
+            var hops = site.Chain.Split(new[] { " > " }, System.StringSplitOptions.None);
+            Assert.Equal(3, hops.Length);
+            Assert.EndsWith(":" + LineOf("private static void WarnTwice").ToString(System.Globalization.CultureInfo.InvariantCulture), hops[0], System.StringComparison.Ordinal);
+            Assert.EndsWith(":" + LineOf("private static void Warn(string m)").ToString(System.Globalization.CultureInfo.InvariantCulture), hops[1], System.StringComparison.Ordinal);
+            Assert.EndsWith(":" + LineOf("Console.Error.WriteLine(m)").ToString(System.Globalization.CultureInfo.InvariantCulture), hops[2], System.StringComparison.Ordinal);
+        }
+
         private static PortableExecutableReference LibraryReference(string source)
         {
             var compilation = AnalyzerHarness.Compile(new HarnessOptions { AssemblyName = "LoggingLibrary" }, source);

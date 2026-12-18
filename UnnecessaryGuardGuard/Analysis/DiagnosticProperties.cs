@@ -27,6 +27,9 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>For the narrowing IDs: the value put in place of the tested one (constant, default, empty, computed or none).</summary>
         public const string SiteValue = "UggSiteValue";
 
+        /// <summary>The chain from the site's trace call to the logging call, for a site traced by a call (<c>ugg report --sites</c>).</summary>
+        public const string SiteChain = "UggSiteChain";
+
         /// <summary>For the narrowing IDs: the name of the trace or traceless rule that matched (for example <c>trace:logs</c>, <c>traceless:constant</c>).</summary>
         public const string SiteRule = "UggSiteRule";
 

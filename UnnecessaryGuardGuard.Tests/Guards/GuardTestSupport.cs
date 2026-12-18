@@ -63,7 +63,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                     site.Diagnostic.Id,
                     site.Diagnostic.Properties[DiagnosticProperties.SiteKind] ?? string.Empty,
                     site.Rule ?? site.Diagnostic.Properties[DiagnosticProperties.SiteRule] ?? string.Empty,
-                    site.Status))
+                    site.Status,
+                    site.Diagnostic.Properties.TryGetValue(DiagnosticProperties.SiteChain, out var chain) ? chain ?? string.Empty : string.Empty))
                 .ToList();
         }
 
@@ -72,7 +73,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             string.Join(",", (await SitesAsync(members, options).ConfigureAwait(false)).Select(site => site.Rule));
 
         /// <summary>One site as the listing shows it.</summary>
-        internal sealed record SiteView(string Id, string Kind, string Rule, string Status);
+        internal sealed record SiteView(string Id, string Kind, string Rule, string Status, string Chain = "");
 
         /// <summary>The kinds of every guard and drop site of the members, reported or not (traced ones too), in source order.</summary>
         public static async Task<IReadOnlyList<string>> KindsAsync(string members, HarnessOptions? options = null) =>

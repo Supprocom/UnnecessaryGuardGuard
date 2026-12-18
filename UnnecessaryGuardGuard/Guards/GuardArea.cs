@@ -129,6 +129,7 @@ namespace UnnecessaryGuardGuard.Guards
             properties[DiagnosticProperties.SiteCode] = DivertingCode(site.Node, divertsWhenFalse: false);
             properties[DiagnosticProperties.SiteFailing] = site.Columns.Failing;
             properties[DiagnosticProperties.SiteTrace] = site.Columns.Trace;
+            properties[DiagnosticProperties.SiteChain] = site.Columns.Chain;
             properties[DiagnosticProperties.SiteValue] = site.Columns.Value;
             properties[DiagnosticProperties.SiteRule] = site.Columns.Rule;
             properties[DiagnosticProperties.SiteFlow] = site.Columns.TraceVia;
@@ -234,6 +235,7 @@ namespace UnnecessaryGuardGuard.Guards
             properties[DiagnosticProperties.SiteCode] = DivertingCode(guard.Node, guard.FiresWhenConditionFalse);
             properties[DiagnosticProperties.SiteFailing] = guard.Columns.Failing;
             properties[DiagnosticProperties.SiteTrace] = guard.Columns.Trace;
+            properties[DiagnosticProperties.SiteChain] = guard.Columns.Chain;
             properties[DiagnosticProperties.SiteValue] = guard.Columns.Value;
             properties[DiagnosticProperties.SiteRule] = guard.Columns.Rule;
             if (guard.Columns.Root is not null)
@@ -283,6 +285,7 @@ namespace UnnecessaryGuardGuard.Guards
             properties[DiagnosticProperties.SiteCode] = DivertingCode(drop.Node, divertsWhenFalse: false);
             properties[DiagnosticProperties.SiteFailing] = drop.Columns.Failing;
             properties[DiagnosticProperties.SiteTrace] = drop.Columns.Trace;
+            properties[DiagnosticProperties.SiteChain] = drop.Columns.Chain;
             properties[DiagnosticProperties.SiteValue] = drop.Columns.Value;
             properties[DiagnosticProperties.SiteRule] = drop.Columns.Rule;
             if (drop.Columns.UnprovenMaybe)
