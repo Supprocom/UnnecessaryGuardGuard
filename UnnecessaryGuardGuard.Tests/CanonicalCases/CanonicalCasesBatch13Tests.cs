@@ -2144,7 +2144,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    public static int Name2(double value12) { return default!; }
+                    public static int Name2(double value12) => (int)(Name18(value12) >> 32);
+                    public static ulong Name18(double value19) => (ulong)global::System.BitConverter.DoubleToInt64Bits(value19);
                     public static uint Name3(double value13) { return default!; }
                     public static double Name6() { return default!; }
                 }
@@ -2263,7 +2264,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    public static int Name2(double value12) { return default!; }
+                    public static int Name2(double value12) => (int)(Name18(value12) >> 32);
+                    public static ulong Name18(double value19) => (ulong)global::System.BitConverter.DoubleToInt64Bits(value19);
                     public static uint Name3(double value13) { return default!; }
                     public static double Name6() { return default!; }
                 }
