@@ -2776,7 +2776,7 @@ namespace UnnecessaryGuardGuard.Guards
         // Built only from compile-time knowns: a read of a parameter, local, instance field or instance property is not hardcoded.
         private bool IsHardcodedValue(IOperation? value, int depth)
         {
-            if (value is null || depth > 8)
+            if (value is null || depth > AnalysisLimits.Current.HardcodedValueDepth)
             {
                 return false;
             }
@@ -3624,7 +3624,7 @@ namespace UnnecessaryGuardGuard.Guards
                         return true;
                     }
 
-                    return depth < 3
+                    return depth < AnalysisLimits.Current.ThrowHelperDepth
                         && TryGetCompilationMethodBody(method, out var helperBody)
                         && !ContainsNormalReturn(helperBody!)
                         && AlwaysThrows(helperBody, depth + 1, out exceptionType);
@@ -3636,7 +3636,7 @@ namespace UnnecessaryGuardGuard.Guards
         private bool TryInspectHelperThrowType(IMethodSymbol method, int depth, out ITypeSymbol? exceptionType)
         {
             exceptionType = null;
-            if (depth > 3 || !TryGetCompilationMethodBody(method, out var body) || body is null)
+            if (depth > AnalysisLimits.Current.ThrowHelperDepth || !TryGetCompilationMethodBody(method, out var body) || body is null)
             {
                 return false;
             }

@@ -12,6 +12,9 @@ namespace UnnecessaryGuardGuard.Guards
     /// <summary>Reads the trace and value columns of a site off its diverting branch (spec 2.2).</summary>
     internal static class SiteColumnRules
     {
+        // Microsoft.Extensions.Logging.LogLevel.Information; matched by name, so the enum is not referenced.
+        private const int LogLevelInformation = 2;
+
         private static readonly char[] Space = { ' ' };
 
         private static readonly string[] ValidityWords = { "valid" };
@@ -496,7 +499,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return true;
             }
 
-            if (depth >= 2 || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp))
+            if (depth >= Analysis.AnalysisLimits.Current.HelperBodyDepth || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp))
             {
                 return false;
             }
@@ -573,7 +576,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return !IsHiddenDiagnosticReport(compilation, call, outerDescriptor);
             }
 
-            if (depth >= 2 || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp))
+            if (depth >= Analysis.AnalysisLimits.Current.HelperBodyDepth || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp))
             {
                 return false;
             }
@@ -746,8 +749,10 @@ namespace UnnecessaryGuardGuard.Guards
             symbol.GetAttributes().Any(attribute => string.Equals(attribute.AttributeClass?.ToDisplayString(), fullName, StringComparison.Ordinal));
 
         [GuardBoundary]
+        // UGG override: UGG7001
+        // Why: LogLevel.Information is 2 in Microsoft.Extensions.Logging, whose enum is matched by name and not referenced here.
         private static bool IsLevelBelowInformation(string? typeName, object? value) =>
-            string.Equals(typeName, "LogLevel", StringComparison.Ordinal) && value is int level && level < 2;
+            string.Equals(typeName, "LogLevel", StringComparison.Ordinal) && value is int level && level < LogLevelInformation;
 
         // LogTrace, LogDebug, Log(LogLevel.Trace, ...) and a [LoggerMessage] method whose level is Trace or Debug.
         private static bool IsBelowInformation(IInvocationOperation call) =>

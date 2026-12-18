@@ -12,6 +12,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
     {
         internal sealed partial class Collector
         {
+            // System.Runtime.CompilerServices.UnsafeAccessorKind values (the enum is not in netstandard2.0): Constructor 0, Method 1, StaticMethod 2.
+            private const int UnsafeAccessorMethod = 1;
+            private const int UnsafeAccessorStaticMethod = 2;
+
             private Dictionary<IMethodSymbol, List<IMethodSymbol>>? _overriders;
 
             /// <summary>Joins what the walk saw with what the declarations say, and closes the starts and entries over the calls.</summary>
@@ -196,7 +200,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     var site = new RouteSite(RouteKind.Reflection, LocationOf(attribute, accessor));
                     string name = ConstantReads.TypedClassOf<string>(attribute.NamedArguments.FirstOrDefault(pair => string.Equals(pair.Key, "Name", StringComparison.Ordinal)).Value) ?? accessor.Name;
                     bool isConstructor = kind == 0;
-                    bool isMethod = kind is 1 or 2;
+                    bool isMethod = kind is UnsafeAccessorMethod or UnsafeAccessorStaticMethod;
                     ITypeSymbol? targetType = isConstructor ? accessor.ReturnType : accessor.Parameters.FirstOrDefault()?.Type;
                     if (targetType is not INamedTypeSymbol owner || !IsInSource(owner))
                     {
@@ -220,7 +224,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     {
                         foreach (CallSite call in index.SitesOf(accessor))
                         {
-                            AddAccessorEdges(site, member, call, isMethod || isConstructor, skipFirst: kind == 1);
+                            AddAccessorEdges(site, member, call, isMethod || isConstructor, skipFirst: kind == UnsafeAccessorMethod);
                         }
                     }
                 }

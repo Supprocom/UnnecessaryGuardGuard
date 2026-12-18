@@ -22,6 +22,10 @@ namespace UnnecessaryGuardGuard.ClassTwo
     /// </summary>
     internal sealed class LoopInvariantArea : UggArea
     {
+        // Math.Clamp(value, min, max): the positions of min and max among the parameters.
+        private const int ClampMinOrdinal = 1;
+        private const int ClampMaxOrdinal = 2;
+
         /// <inheritdoc />
         public override void Register(CompilationStartAnalysisContext context, UggCompilationState state) =>
             context.RegisterOperationBlockAction(blockContext => AnalyzeBlocks(blockContext, state));
@@ -382,8 +386,8 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
             if (clampOperation is IInvocationOperation { TargetMethod.Name: "Clamp" } call)
             {
-                IOperation? minOp = call.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == 1)?.Value;
-                IOperation? maxOp = call.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == 2)?.Value;
+                IOperation? minOp = call.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == ClampMinOrdinal)?.Value;
+                IOperation? maxOp = call.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == ClampMaxOrdinal)?.Value;
                 if (minOp is null || maxOp is null)
                 {
                     return false;

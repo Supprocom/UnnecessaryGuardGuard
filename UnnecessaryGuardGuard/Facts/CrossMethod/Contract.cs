@@ -207,12 +207,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             var result = Interval.Top;
-            if (low > -9.0e18)
+            if (low > (double)long.MinValue)
             {
                 result = result.Meet(Interval.AtLeast((long)low));
             }
 
-            if (high < 9.0e18)
+            if (high < (double)long.MaxValue)
             {
                 result = result.Meet(Interval.AtMost((long)high));
             }

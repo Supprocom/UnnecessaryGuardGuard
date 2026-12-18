@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -369,7 +370,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return invocation.Arguments.Length == 2
                     || (invocation.Arguments.Length == 3
                         && invocation.Arguments[2].Value.ConstantValue is { HasValue: true, Value: int cmp }
-                        && cmp is >= 0 and <= 5);
+                        && cmp is >= 0 and <= (int)StringComparison.OrdinalIgnoreCase);
             }
 
             return false;

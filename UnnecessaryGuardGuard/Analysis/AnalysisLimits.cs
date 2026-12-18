@@ -62,6 +62,15 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>How many characters of source a message shows.</summary>
         public int SnippetLength { get; init; } = 60;
 
+        /// <summary>How many levels deep an expression is searched for a hardcoded value (a compile-time known).</summary>
+        public int HardcodedValueDepth { get; init; } = 8;
+
+        /// <summary>How many calls deep a throw helper is followed to the exception it throws.</summary>
+        public int ThrowHelperDepth { get; init; } = 3;
+
+        /// <summary>How many calls deep a helper's body is inspected for the column rules.</summary>
+        public int HelperBodyDepth { get; init; } = 2;
+
         /// <summary>The shipped defaults.</summary>
         public static AnalysisLimits Defaults { get; } = new();
 
@@ -95,7 +104,10 @@ namespace UnnecessaryGuardGuard.Analysis
             new LimitKey("ugg_limit_widen_everywhere_after_visits", "widen-everywhere-after-visits", limits => limits.WidenEverywhereAfterVisits, (limits, value) => limits with { WidenEverywhereAfterVisits = value }, PerCompilation: false, MayGoLower: false),
             new LimitKey("ugg_limit_input_depth", "input-depth", limits => limits.InputDepth, (limits, value) => limits with { InputDepth = value }, PerCompilation: false, MayGoLower: true),
             new LimitKey("ugg_limit_values_shown", "values-shown", limits => limits.ValuesShown, (limits, value) => limits with { ValuesShown = value }, PerCompilation: false, MayGoLower: false),
-            new LimitKey("ugg_limit_snippet_length", "snippet-length", limits => limits.SnippetLength, (limits, value) => limits with { SnippetLength = value }, PerCompilation: false, MayGoLower: false));
+            new LimitKey("ugg_limit_snippet_length", "snippet-length", limits => limits.SnippetLength, (limits, value) => limits with { SnippetLength = value }, PerCompilation: false, MayGoLower: false),
+            new LimitKey("ugg_limit_hardcoded_value_depth", "hardcoded-value-depth", limits => limits.HardcodedValueDepth, (limits, value) => limits with { HardcodedValueDepth = value }, PerCompilation: false, MayGoLower: false),
+            new LimitKey("ugg_limit_throw_helper_depth", "throw-helper-depth", limits => limits.ThrowHelperDepth, (limits, value) => limits with { ThrowHelperDepth = value }, PerCompilation: false, MayGoLower: false),
+            new LimitKey("ugg_limit_helper_body_depth", "helper-body-depth", limits => limits.HelperBodyDepth, (limits, value) => limits with { HelperBodyDepth = value }, PerCompilation: false, MayGoLower: false));
 
         /// <summary>
         /// Reads the settings found in <paramref name="options"/> over <paramref name="fallback"/>. A value that is not a non-negative
