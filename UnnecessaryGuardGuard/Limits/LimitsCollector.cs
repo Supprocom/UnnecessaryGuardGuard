@@ -447,9 +447,7 @@ namespace UnnecessaryGuardGuard.Limits
             if (!TrySplit((binary.LeftOperand, binary.RightOperand), flow, out var value, out _, out var bound)
                 || bound is not { IsLiteral: true, Origin: { } origin }
                 || origin.Type?.SpecialType != SpecialType.System_Char
-                || !IsQuantity(value, binary)
-                || Literals.IsZero(origin)
-                || Literals.IntegerValue(origin) is 1 or -1)
+                || !IsQuantity(value, binary))
             {
                 return false;
             }
@@ -791,8 +789,7 @@ namespace UnnecessaryGuardGuard.Limits
                     ? right
                     : (stepOp.OperatorKind == BinaryOperatorKind.Add && left.IsLiteral && !right.IsLiteral ? left : Provenance.Unknown);
                 if (step is { IsLiteral: true, Origin: { } stepOrigin }
-                    && !Literals.IsZero(stepOrigin)
-                    && IsSteppedClampLiteral(stepOrigin))
+                    && !Literals.IsZero(stepOrigin))
                 {
                     _store.LiteralBounds.Add(new LiteralBoundSite(
                         stepOrigin.Syntax.GetLocation(),
@@ -810,9 +807,6 @@ namespace UnnecessaryGuardGuard.Limits
         private static bool IsMathClampOwner(string qualifiedOwner) =>
             qualifiedOwner is "System.Math" or "System.MathF" or "System.Int32" or "System.Int64"
                 or "System.UInt32" or "System.UInt64" or "System.Single" or "System.Double";
-
-        private static bool IsSteppedClampLiteral(IOperation stepOrigin) =>
-            IsNamedConstSymbolOrigin(stepOrigin) || Literals.IntegerValue(stepOrigin) is not (0 or 1 or -1);
 
         private static bool IsNamedConstSymbolOrigin(IOperation origin) =>
             ValidityTests.StripConversions(origin) is IFieldReferenceOperation { Field.IsConst: true }
