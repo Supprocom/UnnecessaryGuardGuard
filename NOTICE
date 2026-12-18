@@ -1,4 +1,4 @@
-Supprocom.UnnecessaryGuardGuard: compile-time errors for unnecessary guards and untyped inputs in C#
+Supprocom.UnnecessaryGuardGuard: Compile-time errors for provably unnecessary guards, warnings and suggestions for code that hides whether a guard is needed, for C#.
 Copyright (C) 2026 mkn8rn
 Contact: supprocom@mkn8rn.com
 
