@@ -1,4 +1,3 @@
-UGG1003	UnnecessaryGuardGuard/Facts/CrossMethod/BreakRoutes.Unsafe.cs	if (reach.ScopedUnresolved || name is null)
 UGG3103	UnnecessaryGuardGuard.Cli/BuildLogParser.cs	total = (total ?? 0) + milliseconds;
 UGG3103	UnnecessaryGuardGuard.Cli/Prove/DeletionRunner.cs	return new PlanRun(DeletionVerdict.Judge(whole, baseline), whole.TimedOut, baseline?.RowCount ?? 0);
 UGG3103	UnnecessaryGuardGuard.Cli/Prove/ProjectReferences.cs	var dependency = reference.Compilation.AssemblyName ?? string.Empty;

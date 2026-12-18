@@ -219,7 +219,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
 
                 string? name = nameArgument.Value.ConstantValue is { HasValue: true, Value: string constant } ? constant : null;
-                if (reach.ScopedUnresolved || name is null)
+                if (name is null || reach.ScopedUnresolved)
                 {
                     _routes.AddUnresolved(site, ScopeOf(reach.Types), Everything);
                     return;
