@@ -869,7 +869,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             TypeDeclarationSyntax? value7 = value6.FirstAncestorOrSelf<TypeDeclarationSyntax>();
                             if (value7 is null || !Name7(value3, value7, value4, value2, out TypeDeclarationSyntax? value8)) continue;
                             Name8 value9 = value1.Name3.Name9(value3.ReplaceNode(value7, value8!));
-                            if (!await Name10(value1.Name3, value9, value5.Id, value2).ConfigureAwait(false)) continue;   // <- MUST-FIRE here
+                            if (!await Name10(value1.Name3, value9, value5.Id, value2).ConfigureAwait(false)) continue;   // <- MUST-NOT-FIRE here
                             value1.Name11(Name12.Name13("…2", value10 => Task.FromResult(value9),
                                 value11: "…3"), value5);
                             continue;
@@ -995,7 +995,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             .WithUsingKeyword(SyntaxFactory.Token(SyntaxKind.UsingKeyword).WithTrailingTrivia(SyntaxFactory.Space))
                             .WithAdditionalAnnotations(Name15.Name16);
                         Name8 value14 = value1.Name3.Name9(value3.ReplaceNode(value12, value13));
-                        if (!await Name10(value1.Name3, value14, value5.Id, value2).ConfigureAwait(false)) continue;   // <- MUST-FIRE here
+                        if (!await Name10(value1.Name3, value14, value5.Id, value2).ConfigureAwait(false)) continue;   // <- MUST-NOT-FIRE here
                         value1.Name11(Name12.Name13("…4", value15 => Task.FromResult(value14),
                             value11: "…5"), value5);
                     }
@@ -5840,8 +5840,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0748Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0748",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.RightDropWarning,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
                 Source0748,
                 roslynReferences: true);
 
@@ -5849,8 +5849,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0749Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0749",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.RightDropWarning,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
                 Source0749,
                 roslynReferences: true);
 

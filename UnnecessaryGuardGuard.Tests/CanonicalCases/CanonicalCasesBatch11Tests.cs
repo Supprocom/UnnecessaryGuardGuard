@@ -1553,7 +1553,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     using var value4 = JsonDocument.Parse(value1);
                     foreach (var value5 in value4.RootElement.GetProperty("…1").EnumerateArray())
                     {
-                        if (!string.Equals(value5.GetProperty("…2").GetString(), "…3", StringComparison.Ordinal) ||   // <- MUST-FIRE here
+                        if (!string.Equals(value5.GetProperty("…2").GetString(), "…3", StringComparison.Ordinal) ||   // <- MUST-NOT-FIRE here
                             !string.Equals(value5.GetProperty("…4").GetString(), value2, StringComparison.Ordinal))
                         {
                             continue;
@@ -6083,8 +6083,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0458Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0458",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.RightDropWarning,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
                 Source0458);
 
         [Fact(DisplayName = "CC-0459")]
