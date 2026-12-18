@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Xunit;
 
@@ -19,6 +20,30 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         {
             var report = Diagnostic.Create(UggDescriptors.For("UGG2003", severity), Location.None, "x");
             Assert.Equal(claims, SoundnessLaneTests.MakesAClaim(report));
+        }
+
+        [Fact]
+        public void TheSameSeedGivesTheSameProgramsAndAnotherSeedOthers()
+        {
+            static string[] Sources(ulong seed)
+            {
+                var generator = new ProgramGenerator(new SoundnessRandom(seed));
+                return Enumerable.Range(0, 30).Select(_ => ProgramRenderer.RenderSingle(generator.Next(), edit: null)).ToArray();
+            }
+
+            Assert.Equal(Sources(7), Sources(7));
+            Assert.NotEqual(Sources(7), Sources(8));
+        }
+
+        [Fact]
+        public void TheSeedComesFromTheSettingOrTheCommitUnderTest()
+        {
+            const string Commit = "0123456789abcdef0123456789abcdef01234567";
+            Assert.Equal(42UL, SoundnessLaneTests.SeedFrom("42", Commit));
+            Assert.Equal(0x01234567UL, SoundnessLaneTests.SeedFrom(Commit, null));
+            Assert.Equal(0x01234567UL, SoundnessLaneTests.SeedFrom(null, Commit));
+            Assert.Equal(0x89abcdefUL, SoundnessLaneTests.SeedFrom(null, "89abcdef" + Commit.Substring(8)));
+            Assert.Equal(20260101UL, SoundnessLaneTests.SeedFrom(null, null));
         }
 
         [Fact]
