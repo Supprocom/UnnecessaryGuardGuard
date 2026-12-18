@@ -23,7 +23,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
     public sealed class SoundnessLaneTests
     {
         private const int BatchSize = 20;
-        private const int DefaultPrograms = 6000;
+        private const int DefaultPrograms = 500;
         private const int InputsPerProgram = 60;
         private const int InputLength = 3;
         private const int DefaultSeed = 20260101;
@@ -40,7 +40,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         public async Task ReportedPartsCanBeRemovedWithoutChangingTheBehaviourAsync()
         {
             int programs = ReadNumber("UGG_SOUNDNESS_PROGRAMS", DefaultPrograms);
-            ulong seed = (ulong)ReadNumber("UGG_SOUNDNESS_SEED", DefaultSeed);
+            ulong seed = SeedFrom(Environment.GetEnvironmentVariable("UGG_SOUNDNESS_SEED"), HeadCommit());
+            TestContext.Current.SendDiagnosticMessage(string.Create(CultureInfo.InvariantCulture, $"Soundness lane: seed {seed}, {programs} programs (UGG_SOUNDNESS_PROGRAMS; the gate default is {DefaultPrograms}, the full lane is 6000)."));
             var generator = new ProgramGenerator(new SoundnessRandom(seed));
             var inputRandom = new SoundnessRandom(seed ^ 0xA5A5A5A5UL);
             var tally = new LaneTally();
@@ -60,7 +61,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             watch.Stop();
             string summary = string.Create(
                 CultureInfo.InvariantCulture,
-                $"Soundness lane: {tally.Programs} programs, reports checked {string.Join(", ", tally.CheckedByCode.Select(pair => pair.Key + "=" + pair.Value))} (round 0), later rounds: {string.Join(", ", tally.CheckedLaterRounds.Select(pair => pair.Key + "=" + pair.Value))}, {tally.Executions} paired executions, {tally.Failures.Count} failures, {watch.Elapsed.TotalSeconds:F1} s.\nPrograms by shape: {string.Join(", ", tally.ProgramsByShape.Select(pair => pair.Key + "=" + pair.Value))}\nReports by shape: {string.Join(", ", tally.ReportsByShape.Select(pair => pair.Key + "=" + pair.Value))}\n{FactSourceTally.Format(tally)}");
+                $"Soundness lane: seed {seed}, {tally.Programs} programs, reports checked {string.Join(", ", tally.CheckedByCode.Select(pair => pair.Key + "=" + pair.Value))} (round 0), later rounds: {string.Join(", ", tally.CheckedLaterRounds.Select(pair => pair.Key + "=" + pair.Value))}, {tally.Executions} paired executions, {tally.Failures.Count} failures, {watch.Elapsed.TotalSeconds:F1} s.\nPrograms by shape: {string.Join(", ", tally.ProgramsByShape.Select(pair => pair.Key + "=" + pair.Value))}\nReports by shape: {string.Join(", ", tally.ReportsByShape.Select(pair => pair.Key + "=" + pair.Value))}\n{FactSourceTally.Format(tally)}");
             TestContext.Current.SendDiagnosticMessage(summary);
             string? summaryFile = Environment.GetEnvironmentVariable("UGG_SOUNDNESS_SUMMARY_FILE");
             if (!string.IsNullOrEmpty(summaryFile))
@@ -256,6 +257,9 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             return removedNow;
         }
 
+        /// <summary>A report claims a part is unnecessary only as an Error or Warning; an Info ("consider ...") makes no claim to check.</summary>
+        internal static bool MakesAClaim(Diagnostic report) => report.Severity > DiagnosticSeverity.Info;
+
         private static void CheckClassTwoBatch(
             LoadedProgram original,
             string source,
@@ -264,7 +268,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             SoundnessRandom inputRandom,
             LaneTally tally)
         {
-            foreach (Diagnostic report in reports)
+            foreach (Diagnostic report in reports.Where(MakesAClaim))
             {
                 tally.CheckedByCode[report.Id] = tally.CheckedByCode.GetValueOrDefault(report.Id) + 1;
                 ProgramSpan owner = programSpans.FirstOrDefault(p => p.Contains(report.Location.SourceSpan.Start))
@@ -397,6 +401,46 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// The seed of a run: the setting when it is a number, the first eight hex digits of a 40-digit commit hash when it is one, otherwise the
+        /// first eight hex digits of the commit under test, otherwise the fixed default. The same commit gives the same programs; another commit, others.
+        /// </summary>
+        internal static ulong SeedFrom(string? setting, string? headCommit)
+        {
+            if (!string.IsNullOrWhiteSpace(setting))
+            {
+                string trimmed = setting.Trim();
+                if (ulong.TryParse(trimmed, NumberStyles.None, CultureInfo.InvariantCulture, out ulong number))
+                {
+                    return number;
+                }
+
+                if (trimmed.Length == 40 && ulong.TryParse(trimmed.AsSpan(0, 8), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ulong fromHash))
+                {
+                    return fromHash;
+                }
+            }
+
+            return headCommit is { Length: >= 8 } && ulong.TryParse(headCommit.AsSpan(0, 8), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ulong head)
+                ? head
+                : DefaultSeed;
+        }
+
+        private static string? HeadCommit()
+        {
+            var info = new System.Diagnostics.ProcessStartInfo("git", "rev-parse HEAD")
+            {
+                WorkingDirectory = SelfCheck.SelfCheckLaneTests.RepositoryRoot(),
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            using var process = System.Diagnostics.Process.Start(info);
+            string? text = process?.StandardOutput.ReadToEnd().Trim();
+            process?.WaitForExit();
+            return process is { ExitCode: 0 } ? text : null;
         }
 
         private static int ReadNumber(string name, int fallback) =>

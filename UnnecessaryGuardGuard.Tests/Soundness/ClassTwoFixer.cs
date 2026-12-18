@@ -175,14 +175,28 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             return (ApplyEdits(source, fixedEdits), ApplyEdits(source, probeEdits));
         }
 
+        /// <summary>The type and member of an Error or Warning UGG2003 text ("'T.M' is tested here, but values of T ..."); any other text fails loudly with the whole message.</summary>
+        internal static string[] TypeAndMemberOfOutsideBoundary(string message)
+        {
+            int quoteEnd = message.IndexOf("' is tested here, but values of ", StringComparison.Ordinal);
+            if (quoteEnd < 1 || message[0] != '\'')
+            {
+                throw new InvalidOperationException("The soundness lane does not understand this UGG2003 text: " + message);
+            }
+
+            string[] typeAndMember = message.Substring(1, quoteEnd - 1).Split('.');
+            return typeAndMember.Length == 2
+                ? typeAndMember
+                : throw new InvalidOperationException("The soundness lane does not understand this UGG2003 text: " + message);
+        }
+
         private static (string FixedSource, string ProbeSource) FixOutsideBoundary(
             string source,
             SyntaxNode root,
             TextSpan singleSpan,
             string message)
         {
-            int quoteEnd = message.IndexOf("' is tested here, but values of ", StringComparison.Ordinal);
-            string[] typeAndMember = message.Substring(1, quoteEnd - 1).Split('.');
+            string[] typeAndMember = TypeAndMemberOfOutsideBoundary(message);
             string typeName = typeAndMember[0];
             string memberName = typeAndMember[1];
             const string InsideMarker = "are only made inside ";
