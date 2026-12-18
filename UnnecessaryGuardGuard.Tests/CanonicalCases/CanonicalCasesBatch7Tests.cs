@@ -996,6 +996,26 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
             }
             // END_CITED
+            internal sealed class Name1
+            {
+                internal Name1(int value1, int value2)
+                {
+                    Value1 = value1;
+                    Value2 = value2;
+                }
+
+                internal int Value1 { get; }
+                internal int Value2 { get; }
+            }
+
+            internal static class Name2
+            {
+                internal static void Name3(Name1 value1)
+                {
+                    SlotBank value2 = new SlotBank(value1.Value1);
+                    SlotBank value3 = new(value1.Value2);
+                }
+            }
             }
             """";
 
