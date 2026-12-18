@@ -4815,6 +4815,102 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        private const string Source1281 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1281
+            {
+                internal sealed class Name1
+                {
+            // BEGIN_CITED
+                    private int Name2(object value1, bool value2)
+                    {
+                        string? value3 = value1 is string value4 ? value4 : null;
+                        if (value3 is null || value2)   // <- MUST-NOT-FIRE here
+                        {
+                            return 1;
+                        }
+
+                        return 0;
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source1282 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1282
+            {
+                internal sealed class Name1
+                {
+            // BEGIN_CITED
+                    private int Name2(object value1, bool value2)
+                    {
+                        string? value3 = value1 is string value4 ? value4 : null;
+                        if (value2 || value3 is null)   // <- MUST-FIRE here
+                        {
+                            return 1;
+                        }
+
+                        return 0;
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source1283 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1283
+            {
+                internal sealed class Name1
+                {
+            // BEGIN_CITED
+                    private int Name2(object value1, bool value2)
+                    {
+                        string? value3 = value1 is string value4 ? value4 : null;
+                        if (!(value3 is not null && value2))   // <- MUST-NOT-FIRE here
+                        {
+                            return 1;
+                        }
+
+                        return 0;
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source1284 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1284
+            {
+                internal sealed class Name1
+                {
+            // BEGIN_CITED
+                    private int Name2(object value1, bool value2)
+                    {
+                        string? value3 = value1 is string value4 ? value4 : null;
+                        if (!(value2 && value3 is not null))   // <- MUST-FIRE here
+                        {
+                            return 1;
+                        }
+
+                        return 0;
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
         [Fact(DisplayName = "CC-1240")]
         public Task CC1240Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -5148,5 +5244,37 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.RightLimitError,
                 Source1280);
+
+        [Fact(DisplayName = "CC-1281")]
+        public Task CC1281Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1281",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1281);
+
+        [Fact(DisplayName = "CC-1282")]
+        public Task CC1282Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1282",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1PartlyRedundant,
+                Source1282);
+
+        [Fact(DisplayName = "CC-1283")]
+        public Task CC1283Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1283",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1283);
+
+        [Fact(DisplayName = "CC-1284")]
+        public Task CC1284Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1284",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1PartlyRedundant,
+                Source1284);
     }
 }

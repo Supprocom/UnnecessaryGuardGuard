@@ -72,10 +72,40 @@ namespace UnnecessaryGuardGuard.ClassOne
 
                 state = context.AssignKey(state, key, arm.Value);
                 state = context.Transfer(state, source.Between);
+                if (IsDecidedByEarlierPart(context, scope, part, state))
+                {
+                    continue;
+                }
+
                 outcomes.Add(new ArmOutcome(arm, GuardProof.Prove(context, scope, state, part, remaining)));
             }
 
             return Classify(context, scope, part, arms, outcomes);
+        }
+
+        /// <summary>
+        /// True when the part is not evaluated in the arm: the guard fires when any part is true, parts are tested in source
+        /// order, and an earlier part that is already true in the arm ends the test (a || b skips b where a is true; a &amp;&amp; b negated
+        /// skips the test of b where a is false). Such a part is neither covered nor needed in the arm.
+        /// </summary>
+        private static bool IsDecidedByEarlierPart(ProofContext context, GuardScope scope, FirePart part, FactState state)
+        {
+            FactState reached = state;
+            foreach (FirePart earlier in scope.Parts)
+            {
+                if (ReferenceEquals(earlier, part))
+                {
+                    return false;
+                }
+
+                reached = earlier.Assume(context, reached, truth: false);
+                if (reached.IsBottom)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static ClassOneFinding? Classify(ProofContext context, GuardScope scope, FirePart part, ArmSet arms, List<ArmOutcome> outcomes)

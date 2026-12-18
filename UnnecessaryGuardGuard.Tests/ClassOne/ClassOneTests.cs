@@ -385,6 +385,19 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             }
             """);
 
+        // The four shapes of short-circuit order: a part is evaluated in an arm only when no earlier part of its chain decides the result there.
+        [Theory]
+        [InlineData("value3 is null || value2", false)]
+        [InlineData("value2 || value3 is null", true)]
+        [InlineData("!(value3 is not null && value2)", false)]
+        [InlineData("!(value2 && value3 is not null)", true)]
+        public async Task APartAfterThePartThatCoversItIsNotReportedAsync(string condition, bool reported)
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(
+                "public int M(object value1, bool value2) { string? value3 = value1 is string value4 ? value4 : null; if (" + condition + ") { return 1; } return 0; }")).ConfigureAwait(true);
+            Assert.Equal(reported, diagnostics.Any(d => string.Equals(d.Id, "UGG1003", StringComparison.Ordinal)));
+        }
+
         [Fact]
         public async Task AGuardThatRunsOutOfBudgetGivesNoReportAsync()
         {
