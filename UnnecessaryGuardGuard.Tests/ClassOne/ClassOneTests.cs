@@ -60,6 +60,46 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             """);
 
         [Fact]
+        public async Task PartiallyCoveredMessageOfAChainNamesTheValueAndItsCasesAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+                public void M(object o, bool flag, ref int hits)
+                {
+                    string? name = o is string text ? text : null;
+                    if (flag || name is null) hits++;
+                }
+                """)).ConfigureAwait(true);
+            string message = diagnostics.Single(d => string.Equals(d.Id, "UGG1003", StringComparison.Ordinal)).GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+            Assert.True(string.Equals("'flag' is covered when name is null, and needed when name is not null.", message, StringComparison.Ordinal), message);
+        }
+
+        [Theory]
+        [InlineData("public void M(int family, int n, bool flag, ref int hits) { int rows = family == 1 ? n : 0; if (rows > 0 || flag) hits++; }",
+            "'rows > 0' is covered when family is not 1, and needed when family is 1.")]
+        [InlineData("public void M(bool firstIsVector, bool secondIsVector, int n, bool flag, ref int hits) { int rows = secondIsVector ? 0 : firstIsVector ? n : throw new ArgumentException(); if (rows > 0 || flag) hits++; }",
+            "'rows > 0' is covered when secondIsVector is true, and needed when firstIsVector is true.")]
+        public async Task PartiallyCoveredMessageOfAChainSaysEachTestAsACaseAsync(string members, string expected)
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(members)).ConfigureAwait(true);
+            var report = diagnostics.Single(d => string.Equals(d.Id, "UGG1003", StringComparison.Ordinal));
+            string message = report.GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+            Assert.True(string.Equals(expected, message, StringComparison.Ordinal), message);
+            Assert.DoesNotContain("draft", message, StringComparison.Ordinal);
+        }
+
+        [Theory]
+        [InlineData("public void M(int family, int n, bool flag, ref int hits) { int rows = family == 1 ? n : 0; if (rows > 0 || flag) hits++; }", "!((family == 1))", "(family == 1)")]
+        [InlineData("public void M(bool firstIsVector, bool secondIsVector, int n, bool flag, ref int hits) { int rows = secondIsVector ? 0 : firstIsVector ? n : throw new ArgumentException(); if (rows > 0 || flag) hits++; }", "(secondIsVector)", "(firstIsVector)")]
+        [InlineData("public void M(int op, int n, bool flag, ref int hits) { int rows = op switch { 1 => n, 2 => 0, _ => 0 }; if (rows > 0 || flag) hits++; }", "!((op is 1))", "(op is 1)")]
+        public async Task PartiallyCoveredReportCarriesTheConditionsOfItsArmsAsync(string members, string covered, string needed)
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(members)).ConfigureAwait(true);
+            var report = diagnostics.Single(d => string.Equals(d.Id, "UGG1003", StringComparison.Ordinal));
+            Assert.Equal(covered, report.Properties["UggCoveredWhen"], StringComparer.Ordinal);
+            Assert.Equal(needed, report.Properties["UggNeededWhen"], StringComparer.Ordinal);
+        }
+
+        [Fact]
         public async Task PartiallyCoveredMessageNamesBothSetsOfCasesAsync()
         {
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
@@ -82,7 +122,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 """)).ConfigureAwait(true);
             string message = diagnostics.Single(d => string.Equals(d.Id, "UGG1003", StringComparison.Ordinal)).GetMessage(System.Globalization.CultureInfo.InvariantCulture);
             Assert.Contains("covered when opcode is 2, 26 or 47", message, StringComparison.Ordinal);
-            Assert.Contains("needed when opcode is 9", message, StringComparison.Ordinal);
+            Assert.Contains(", and needed when opcode is 9", message, StringComparison.Ordinal);
         }
 
         [Fact]

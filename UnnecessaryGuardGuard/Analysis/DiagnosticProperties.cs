@@ -33,6 +33,12 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>For a skip: "true" when the input test stopped at its depth cap and counted a local as an input.</summary>
         public const string SiteCapReached = "UggSiteCapReached";
 
+        /// <summary>For UGG1003: the C# condition under which the arms the message names as covered are taken, so a tool need not read it from the words.</summary>
+        public const string CoveredWhen = "UggCoveredWhen";
+
+        /// <summary>For UGG1003: the C# condition under which the arms the message names as needed are taken.</summary>
+        public const string NeededWhen = "UggNeededWhen";
+
         /// <summary>"true" when a finding rests on an unchecked assumption (Owner's Bar): reported as Info ("consider") unless the Uncertainty category is raised.</summary>
         public const string UnprovenMaybe = "UggUnprovenMaybe";
     }

@@ -4,8 +4,9 @@ namespace UnnecessaryGuardGuard.ClassOne
     internal sealed class ClassOneFinding
     {
         /// <summary>Builds a finding.</summary>
-        public ClassOneFinding(string id, FirePart part, string message)
+        public ClassOneFinding(string id, FirePart part, string message, System.Collections.Immutable.ImmutableDictionary<string, string?>? properties = null)
         {
+            Properties = properties ?? System.Collections.Immutable.ImmutableDictionary<string, string?>.Empty;
             Id = id;
             Part = part;
             Message = message;
@@ -19,6 +20,9 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         /// <summary>The part, where the finding is reported.</summary>
         public Microsoft.CodeAnalysis.SyntaxNode Syntax => Part.Syntax;
+
+        /// <summary>The diagnostic properties of the finding (UGG1003: the C# condition of its covered and its needed arms).</summary>
+        public System.Collections.Immutable.ImmutableDictionary<string, string?> Properties { get; }
 
         /// <summary>The message, with the proof.</summary>
         public string Message { get; }

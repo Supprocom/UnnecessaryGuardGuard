@@ -80,7 +80,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 outcomes.Add(new ArmOutcome(arm, GuardProof.Prove(context, scope, state, part, remaining)));
             }
 
-            return Classify(context, scope, part, arms, outcomes);
+            return Classify(context, scope, part, arms, outcomes, local, key);
         }
 
         /// <summary>
@@ -108,7 +108,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             return false;
         }
 
-        private static ClassOneFinding? Classify(ProofContext context, GuardScope scope, FirePart part, ArmSet arms, List<ArmOutcome> outcomes)
+        private static ClassOneFinding? Classify(ProofContext context, GuardScope scope, FirePart part, ArmSet arms, List<ArmOutcome> outcomes, ILocalSymbol local, TrackedValue key)
         {
             List<ArmOutcome> covered = outcomes.Where(outcome => outcome.Result.Status != ProofStatus.Needed).ToList();
             List<ArmOutcome> needed = outcomes.Where(outcome => outcome.Result.Status == ProofStatus.Needed).ToList();
@@ -119,8 +119,12 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (needed.Count > 0)
             {
-                string message = "'" + part.Text + "' is covered when " + Words(arms, covered) + "; needed when " + Words(arms, needed) + ".";
-                return new ClassOneFinding(DiagnosticIds.CoveredInSomeCases, part, message);
+                (string coveredWords, string neededWords) = CaseWords(arms, covered, needed, local, key);
+                string message = "'" + part.Text + "' is covered when " + coveredWords + ", and needed when " + neededWords + ".";
+                var properties = System.Collections.Immutable.ImmutableDictionary<string, string?>.Empty
+                    .Add(UnnecessaryGuardGuard.Analysis.DiagnosticProperties.CoveredWhen, ConditionOf(covered, needed))
+                    .Add(UnnecessaryGuardGuard.Analysis.DiagnosticProperties.NeededWhen, ConditionOf(needed, covered));
+                return new ClassOneFinding(DiagnosticIds.CoveredInSomeCases, part, message, properties);
             }
 
             if (covered.All(outcome => outcome.Result.Status == ProofStatus.Never))
@@ -134,10 +138,73 @@ namespace UnnecessaryGuardGuard.ClassOne
             return new ClassOneFinding(DiagnosticIds.CoveredByLaterCheck, part, text.Substring(0, text.Length - " Delete this check.".Length).TrimEnd('.') + ", in every case of " + arms.Subject + ". Delete this check.");
         }
 
-        private static string Words(ArmSet arms, List<ArmOutcome> outcomes)
+        /// <summary>
+        /// The two case lists of the message, "x is cases" for each. A switch names its subject and the patterns of its arms. In a
+        /// chain of conditionals, x is the local the chain defined when the facts say a C# pattern of it in every arm ("name is null",
+        /// "name is not null"); otherwise each arm is its test said as a case ("family is not X", "flag is true").
+        /// </summary>
+        private static (string Covered, string Needed) CaseWords(ArmSet arms, List<ArmOutcome> covered, List<ArmOutcome> needed, ILocalSymbol local, TrackedValue key)
         {
-            List<string> labels = outcomes.Select(outcome => outcome.Arm.Label).ToList();
-            return arms.Subject.Length == 0 ? ProofText.List(labels) : arms.Subject + " is " + ProofText.List(labels);
+            if (arms.Subject.Length > 0)
+            {
+                return (arms.Subject + " is " + ProofText.List(covered.Select(outcome => outcome.Arm.Label).ToList()), arms.Subject + " is " + ProofText.List(needed.Select(outcome => outcome.Arm.Label).ToList()));
+            }
+
+            List<string>? coveredCases = CasesOf(covered, local, key);
+            List<string>? neededCases = CasesOf(needed, local, key);
+            if (coveredCases is not null && neededCases is not null && !coveredCases.Intersect(neededCases, StringComparer.Ordinal).Any())
+            {
+                return (local.Name + " " + Joined(coveredCases), local.Name + " " + Joined(neededCases));
+            }
+
+            return (string.Join(" or ", covered.Select(outcome => outcome.Arm.Label)), string.Join(" or ", needed.Select(outcome => outcome.Arm.Label)));
+        }
+
+        /// <summary>The C# condition of the arms in <paramref name="these"/>; an arm that takes what the others leave is "not any of the other arms".</summary>
+        private static string ConditionOf(List<ArmOutcome> these, List<ArmOutcome> others) =>
+            these.Any(outcome => outcome.Arm.Condition is null)
+                ? "!(" + string.Join(" || ", others.Select(outcome => outcome.Arm.Condition ?? throw new System.Diagnostics.UnreachableException("Only one arm takes what the others leave, and it is on the other side."))) + ")"
+                : string.Join(" || ", these.Select(outcome => outcome.Arm.Condition));
+
+        /// <summary>"is 1 or 2" for the cases "is 1" and "is 2": the "is" is said once when every case starts with it.</summary>
+        private static string Joined(List<string> cases) =>
+            cases.All(text => text.StartsWith("is ", StringComparison.Ordinal))
+                ? "is " + ProofText.List(cases.Select(text => text.Substring("is ".Length)).ToList())
+                : ProofText.List(cases);
+
+        // The compiler's own flow state of the arm's value: a pattern variable (o is string text) is not null where it is in scope.
+        private static bool IsNotNullByFlow(IOperation value) =>
+            value.SemanticModel is { } model && model.GetTypeInfo(value.Syntax).Nullability.FlowState == NullableFlowState.NotNull;
+
+        // A case is said as a C# pattern after "is", so that "x is null", "x is not null" and "x is 5" can be read back as code.
+        private static bool IsPatternCase(string brief) =>
+            string.Equals(brief, "is null", StringComparison.Ordinal)
+            || string.Equals(brief, "is not null", StringComparison.Ordinal)
+            || (brief.StartsWith("is ", StringComparison.Ordinal) && long.TryParse(brief.Substring("is ".Length), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out _));
+
+        private static List<string>? CasesOf(List<ArmOutcome> outcomes, ILocalSymbol local, TrackedValue key)
+        {
+            var cases = new List<string>();
+            foreach (ArmOutcome outcome in outcomes)
+            {
+                string brief = ProofText.Brief(local.Type, outcome.Result.Basis.Get(key));
+                if (brief.Length == 0 && local.Type is { IsValueType: false } && IsNotNullByFlow(outcome.Arm.Value))
+                {
+                    brief = "is not null";
+                }
+
+                if (!IsPatternCase(brief))
+                {
+                    return null;
+                }
+
+                if (!cases.Contains(brief, StringComparer.Ordinal))
+                {
+                    cases.Add(brief);
+                }
+            }
+
+            return cases;
         }
 
         private static ArmSource? FindSource(GuardScope scope, ILocalSymbol local)
@@ -220,8 +287,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
 
                 int index = position;
+                bool discard = current.Pattern is IDiscardPatternOperation;
+                string pattern = discard ? "any other value" : ProofText.Normalize(current.Pattern.Syntax);
                 arms.Add(new Arm(
-                    current.Pattern is IDiscardPatternOperation ? "any other value" : ProofText.Normalize(current.Pattern.Syntax),
+                    pattern,
+                    discard ? null : "(" + ProofText.Normalize(expression.Value.Syntax) + " is " + pattern + ")",
                     current.Value,
                     (context, state) => NarrowSwitch(context, state, expression, index)));
             }
@@ -255,7 +325,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 IOperation test = current.Condition;
                 if (!Throws(current.WhenTrue))
                 {
-                    arms.Add(new Arm(ProofText.Normalize(test.Syntax), current.WhenTrue, (context, state) => NarrowChain(context, state, before, test)));
+                    arms.Add(new Arm(PhraseOf(test, truth: true), "(" + ProofText.Normalize(test.Syntax) + ")", current.WhenTrue, (context, state) => NarrowChain(context, state, before, test)));
                 }
 
                 tests.Add(test);
@@ -273,7 +343,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 IOperation[] all = tests.ToArray();
                 if (!Throws(current.WhenFalse))
                 {
-                    arms.Add(new Arm("none of the tests holds", current.WhenFalse, (context, state) => NarrowChain(context, state, all, test: null)));
+                    arms.Add(new Arm(string.Join(" and ", all.Select(test => PhraseOf(test, truth: false))), null, current.WhenFalse, (context, state) => NarrowChain(context, state, all, test: null)));
                 }
 
                 if (arms.Count > MostArms)
@@ -285,6 +355,29 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// A test of a chain said as its case: a comparison with a constant is "x is C" or "x is not C" (the operand and the constant
+        /// as written), any other test T is "T is true" or "T is false".
+        /// </summary>
+        private static string PhraseOf(IOperation test, bool truth)
+        {
+            IOperation stripped = ValidityTests.StripConversions(test) ?? test;
+            if (stripped is IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } comparison)
+            {
+                IOperation? operand = comparison.RightOperand.ConstantValue.HasValue && !comparison.LeftOperand.ConstantValue.HasValue ? comparison.LeftOperand
+                    : comparison.LeftOperand.ConstantValue.HasValue && !comparison.RightOperand.ConstantValue.HasValue ? comparison.RightOperand
+                    : null;
+                if (operand is not null)
+                {
+                    IOperation constant = ReferenceEquals(operand, comparison.LeftOperand) ? comparison.RightOperand : comparison.LeftOperand;
+                    bool equal = (comparison.OperatorKind == BinaryOperatorKind.Equals) == truth;
+                    return ProofText.Normalize(operand.Syntax) + (equal ? " is " : " is not ") + ProofText.Normalize(constant.Syntax);
+                }
+            }
+
+            return ProofText.Normalize(test.Syntax) + (truth ? " is true" : " is false");
         }
 
         private static FactState NarrowChain(ProofContext context, FactState state, IOperation[] falseTests, IOperation? test)
@@ -300,14 +393,19 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private sealed class Arm
         {
-            public Arm(string label, IOperation value, Func<ProofContext, FactState, FactState> narrow)
+            public Arm(string label, string? condition, IOperation value, Func<ProofContext, FactState, FactState> narrow)
             {
                 Label = label;
+                Condition = condition;
                 Value = value;
                 Narrow = narrow;
             }
 
+            /// <summary>The case in words: a pattern of a switch, a test of a chain said as its case.</summary>
             public string Label { get; }
+
+            /// <summary>The C# condition of the arm, or null for the arm that takes what the others leave.</summary>
+            public string? Condition { get; }
 
             public IOperation Value { get; }
 
