@@ -74,5 +74,22 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Single(found);
             Assert.Equal(DiagnosticSeverity.Info, found[0].Severity);
         }
+
+        [Fact]
+        public async Task HelpersThatCallEachOtherAndNeverThrowStayUnprovenAsync()
+        {
+            var found = await GuardsAsync(
+                "using System;\n"
+                + "public static class C\n{\n"
+                + "    static void Ping(int n) { if (n > 0) { Pong(n - 1); } }\n"
+                + "    static void Pong(int n) { if (n > 0) { Ping(n - 1); } }\n"
+                + "    public static string M(string? a)\n    {\n"
+                + "        if (a is null)\n        {\n            Ping(3);\n            a = \"\";\n        }\n"
+                + "        return a;\n    }\n}\n").ConfigureAwait(true);
+
+            var guard = Assert.Single(found);
+            Assert.Equal(DiagnosticSeverity.Info, guard.Severity);
+            Assert.Contains("throws on some paths only", guard.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
     }
 }

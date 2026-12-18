@@ -515,12 +515,21 @@ namespace UnnecessaryGuardGuard.Guards
         /// </summary>
         internal static IMethodSymbol? ThrowsOnSomePathsHelper(Compilation compilation, IOperation node, int depth = 0)
         {
-            if (depth >= Analysis.AnalysisLimits.Current.HelperBodyDepth
-                || node is not IInvocationOperation call
+            if (node is not IInvocationOperation call
                 || GuardWalker.IsThrowHelper(call.TargetMethod)
                 || GuardWalker.IsDoesNotReturn(call.TargetMethod)
-                || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp)
-                || EndPointUnreachable(compilation, helperOp!))
+                || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp))
+            {
+                return null;
+            }
+
+            // The search is as deep as the helper-body limit: a helper chain longer than that is not read to its end, so it is not proven.
+            if (depth >= Analysis.AnalysisLimits.Current.HelperBodyDepth)
+            {
+                return call.TargetMethod;
+            }
+
+            if (EndPointUnreachable(compilation, helperOp!))
             {
                 return null;
             }
