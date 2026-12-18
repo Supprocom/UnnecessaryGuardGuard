@@ -5388,6 +5388,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     return value11->Name18 + value7;
                 }
             // END_CITED
+                    internal ulong Name42(ulong value62) => Name2.Name4 | ((ulong)Name2.Name6(Name7) << 32) | (uint)value62;
                     private const string Name22 = "…";
                     private Name33.Name41 Name15;
                     private Name31 Name25;
@@ -6490,7 +6491,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
 
                     ref Name1.Name2 value4 = ref Name3[value1];
-                    if (value4.Name5 != Name1.Name6   // <- MUST-FIRE here
+                    if (value4.Name5 != Name1.Name6   // <- MUST-NOT-FIRE here
                         || value4.Name7 != value2)
                     {
                         Name8(
@@ -6982,8 +6983,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1239Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1239",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitNamedConstantMessage,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
                 Source1239);
     }
 }

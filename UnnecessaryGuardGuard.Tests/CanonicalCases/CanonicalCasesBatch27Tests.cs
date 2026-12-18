@@ -121,6 +121,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     internal static ulong Name3(ulong value13) { return default!; }
                     internal static uint Name5(ulong value14) { return default!; }
                     internal static void Name9(ulong value15, ulong value16, scoped out uint value17, scoped out uint value18, scoped out nuint value19) { value17 = default!; value18 = default!; value19 = default!; }
+                    internal static (ulong A, ulong B) Name34(ulong value51, long value52, uint value53, uint value54, nuint value55) =>
+                        (value51 | ((ulong)Name6(value52) << 32) | value53,
+                         ((ulong)value54 << 40) | (value55 & 0xFF_FFFF_FFFFUL));
                 }
                 public enum Name21
                 {
@@ -169,6 +172,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     return value9 + value7;
                 }
             // END_CITED
+                    internal void Name35(out ulong value56, out ulong value57, uint value58, uint value59, nuint value60)
+                    {
+                        (value56, value57) = Name2.Name34(Name2.Name4, Name7, value58, value59, value60);
+                    }
                     private static readonly nuint Name14;
                     internal long Name7 { get; set; }
                     private Name26 Name19;
@@ -2317,6 +2324,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     return value2;
                 }
             // END_CITED
+                    internal static bool Name4(long value4, long value5) => value4 == Name1 * value5;
                     private const byte Name1 = 7;
                 }
             }
@@ -4740,6 +4748,73 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        private const string Source1280 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            namespace CanonicalCase_1280
+            {
+                internal unsafe partial class Name1
+                {
+                    internal readonly struct Name2
+                    {
+                        internal readonly int Name3;
+                        internal readonly int Name4;
+                    }
+
+                    internal readonly struct Name5
+                    {
+                        internal readonly int Name6;
+                        internal readonly int Name7;
+                    }
+
+                    private readonly Name2[] Name8 = default!;
+
+            // BEGIN_CITED
+                    private bool Name9(in Name5 value1)
+                    {
+                        foreach (ref readonly Name2 value2 in Name8.AsSpan(value1.Name6, value1.Name7))
+                        {
+                            if (value2.Name3 < -1 || value2.Name4 != 0)   // <- MUST-FIRE here
+                            {
+                                return false;
+                            }
+                        }
+
+                        return true;
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
         [Fact(DisplayName = "CC-1240")]
         public Task CC1240Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -5064,5 +5139,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.Class2Duplicated,
                 Source1279,
                 isPackable: true);
+
+
+        [Fact(DisplayName = "CC-1280")]
+        public Task CC1280Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1280",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1280);
     }
 }

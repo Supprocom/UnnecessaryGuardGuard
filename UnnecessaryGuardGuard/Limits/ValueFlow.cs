@@ -38,6 +38,21 @@ namespace UnnecessaryGuardGuard.Limits
         /// <summary>True when the parameter is assigned anywhere in the member.</summary>
         public bool IsParameterWritten(IParameterSymbol parameter) => _writtenParameters.Contains(parameter);
 
+        /// <summary>
+        /// Where a value comes from when a .NET-named field written in it is not taken as its source: the value of a fallback for a
+        /// configuration read, where a .NET-named default is still a hardcoded default.
+        /// </summary>
+        public Provenance ClassifyKeepingDotNetNamedValues(IOperation? value)
+        {
+            var operation = ValidityTests.StripConversions(value);
+            if (operation is null || Literals.ContainsNamedSource(operation, _compilation, modelProvider: null, dotNetNamedClears: false))
+            {
+                return Provenance.Unknown;
+            }
+
+            return Literals.IsConstant(operation) ? Provenance.Literal(operation, ImmutableArray<IFieldSymbol>.Empty) : Classify(operation);
+        }
+
         /// <summary>Where a value comes from.</summary>
         public Provenance Classify(IOperation? value)
         {

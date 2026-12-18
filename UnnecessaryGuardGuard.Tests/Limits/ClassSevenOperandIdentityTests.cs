@@ -1,0 +1,522 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Tests.Harness;
+using Xunit;
+
+namespace UnnecessaryGuardGuard.Tests.Limits
+{
+    public sealed class ClassSevenOperandIdentityTests
+    {
+        private static Task<Diagnostic[]> LimitErrorsAsync(string source) => FindingsAsync(source, "UGG7001");
+
+        private static async Task<Diagnostic[]> FindingsAsync(string source, string id)
+        {
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
+            return all.Where(d => string.Equals(d.Id, id, StringComparison.Ordinal)).ToArray();
+        }
+
+        [Fact]
+        public async Task ConstantUsedOnlyForIdentityIsNotAFindingAsync()
+        {
+            var found = await LimitErrorsAsync("""
+                using System.Threading;
+
+                public sealed class Slot
+                {
+                    private const int Ready = 1;
+                    private int _state;
+                    private int _tag;
+
+                    public bool IsReady(int observed) => observed == Ready;
+
+                    public void Check(int observed)
+                    {
+                        if (observed != Ready)
+                        {
+                            throw new System.InvalidOperationException("state");
+                        }
+
+                        Volatile.Write(ref _state, Ready);
+                        _tag = Ready;
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.Empty(found);
+        }
+
+        [Fact]
+        public async Task ConstantAlsoUsedAsALoopBoundStillFiresAsync()
+        {
+            var found = await LimitErrorsAsync("""
+                public sealed class Slot
+                {
+                    private const int Ready = 4;
+
+                    public bool Same(int observed) => observed == Ready;
+
+                    public int Count()
+                    {
+                        var total = 0;
+                        for (var i = 0; i < Ready; i++)
+                        {
+                            total += i;
+                        }
+
+                        return total;
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.NotEmpty(found);
+        }
+
+        [Fact]
+        public async Task ConstantComparedWithACountStillFiresAsync()
+        {
+            var found = await LimitErrorsAsync("""
+                using System;
+                using System.Collections.Generic;
+
+                public static class Cap
+                {
+                    private const int Max = 16;
+
+                    public static void Add(List<int> list, int value)
+                    {
+                        if (list.Count == Max)
+                        {
+                            throw new InvalidOperationException("full");
+                        }
+
+                        list.Add(value);
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.NotEmpty(found);
+        }
+
+        [Fact]
+        public async Task ConstantComparedWithALengthStillFiresAsync()
+        {
+            var found = await LimitErrorsAsync("""
+                public static class Record
+                {
+                    private const int FieldCount = 14;
+
+                    public static bool Skip(string[] fields)
+                    {
+                        if (fields.Length != FieldCount)
+                        {
+                            return true;
+                        }
+
+                        return false;
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.NotEmpty(found);
+        }
+
+        [Fact]
+        public async Task ConstantComparedWithALoopCounterStillFiresAsync()
+        {
+            var found = await LimitErrorsAsync("""
+                public static class Spin
+                {
+                    private const int Limit = 100;
+
+                    public static int Run()
+                    {
+                        for (var i = 0; ; i++)
+                        {
+                            if (i == Limit)
+                            {
+                                break;
+                            }
+                        }
+
+                        return 0;
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.NotEmpty(found);
+        }
+
+        [Fact]
+        public async Task MagicNumberReadThroughVolatileAndStateConstantAreIdentityAsync()
+        {
+            var found = await LimitErrorsAsync("""
+                using System;
+                using System.Threading;
+
+                public sealed class Header
+                {
+                    private const int ExpectedMagic = 5638873;
+                    private const int StateActive = 2;
+                    private int _magic;
+                    private int _state;
+
+                    public void Check()
+                    {
+                        if (Volatile.Read(ref _magic) != ExpectedMagic)
+                        {
+                            throw new InvalidOperationException("magic");
+                        }
+
+                        if (_state == StateActive)
+                        {
+                            throw new InvalidOperationException("state");
+                        }
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.Empty(found);
+        }
+
+        [Fact]
+        public async Task UserPropertyCalledCountIsNotAQuantityAsync()
+        {
+            var found = await LimitErrorsAsync("""
+                using System;
+
+                public sealed class Tally
+                {
+                    public int Count { get; set; }
+                }
+
+                public static class Check
+                {
+                    private const int Expected = 7;
+
+                    public static void Run(Tally tally)
+                    {
+                        if (tally.Count == Expected)
+                        {
+                            throw new InvalidOperationException("kind");
+                        }
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.Empty(found);
+        }
+
+        [Fact]
+        public async Task LocalCalledSizeIsNotAQuantityAsync()
+        {
+            var found = await LimitErrorsAsync("""
+                using System;
+
+                public static class Check
+                {
+                    private const int Expected = 7;
+
+                    private static int GetIt() => 3;
+
+                    public static void Run()
+                    {
+                        int size = GetIt();
+                        if (size == Expected)
+                        {
+                            throw new InvalidOperationException("kind");
+                        }
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.Empty(found);
+        }
+
+        [Fact]
+        public async Task ConstantComparedWithALocalThatIsArithmeticStillFiresAsync()
+        {
+            var found = await LimitErrorsAsync("""
+                using System;
+
+                public static class Check
+                {
+                    private const int Limit = 7;
+
+                    public static void Run(int width, int height)
+                    {
+                        int area = width * height;
+                        if (area == Limit)
+                        {
+                            throw new InvalidOperationException("area");
+                        }
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.NotEmpty(found);
+        }
+
+        [Fact]
+        public async Task PublicConstantUsedOnlyForIdentityIsNotAFindingAsync()
+        {
+            var found = await LimitErrorsAsync("""
+                using System;
+
+                public sealed class Slot
+                {
+                    public const int Ready = 1;
+
+                    public void Check(int observed)
+                    {
+                        if (observed != Ready)
+                        {
+                            throw new InvalidOperationException("state");
+                        }
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.Empty(found);
+        }
+
+        [Fact]
+        public async Task SourceConstantAddedToADotNetConstantStillFiresAsync()
+        {
+            var found = await LimitErrorsAsync("""
+                using System;
+                using System.Security.Cryptography;
+
+                public static class Frame
+                {
+                    private const int HeaderBytes = 16;
+
+                    public static void Check(int n)
+                    {
+                        if (n > HeaderBytes + SHA256.HashSizeInBytes)
+                        {
+                            throw new InvalidOperationException("frame");
+                        }
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.NotEmpty(found);
+        }
+
+        [Fact]
+        public async Task SizeOfAddedToADotNetConstantIsNotAFindingAsync()
+        {
+            var found = await LimitErrorsAsync("""
+                using System;
+                using System.Security.Cryptography;
+
+                public static class Frame
+                {
+                    public static void Check(int n)
+                    {
+                        if (n > sizeof(long) + SHA256.HashSizeInBytes)
+                        {
+                            throw new InvalidOperationException("frame");
+                        }
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.Empty(found);
+        }
+
+        [Fact]
+        public async Task DotNetDefaultOnANonConfigurationTypeIsNotAFindingAsync()
+        {
+            var found = await FindingsAsync("""
+                using System;
+
+                public static class Gate
+                {
+                    public static void Over(double x, double limit = double.NaN)
+                    {
+                        if (x > limit)
+                        {
+                            throw new InvalidOperationException("limit");
+                        }
+                    }
+                }
+                """, "UGG7002").ConfigureAwait(true);
+
+            Assert.Empty(found);
+        }
+
+        [Fact]
+        public async Task DotNetDefaultOnAConfigurationTypeStillFiresAsync()
+        {
+            var found = await FindingsAsync("""
+                using System;
+
+                namespace UnnecessaryGuardGuard
+                {
+                    [AttributeUsage(AttributeTargets.Class)]
+                    public sealed class ConfigurationAttribute : Attribute { }
+                }
+
+                [UnnecessaryGuardGuard.Configuration]
+                public sealed class Options
+                {
+                    public void Over(double x, double limit = double.NaN)
+                    {
+                        if (x > limit)
+                        {
+                            throw new InvalidOperationException("limit");
+                        }
+                    }
+                }
+                """, "UGG7002").ConfigureAwait(true);
+
+            Assert.NotEmpty(found);
+        }
+
+        [Fact]
+        public async Task BareOneComparedForEqualityFiresWhileTheSameValueAsANamedConstantDoesNotAsync()
+        {
+            var bare = await LimitErrorsAsync("""
+                using System;
+
+                public sealed class Slot
+                {
+                    private int _state;
+
+                    public void Check()
+                    {
+                        if (_state == 1)
+                        {
+                            throw new InvalidOperationException("state");
+                        }
+                    }
+                }
+                """).ConfigureAwait(true);
+            var named = await LimitErrorsAsync("""
+                using System;
+
+                public sealed class Slot
+                {
+                    private const int Active = 1;
+                    private int _state;
+
+                    public void Check()
+                    {
+                        if (_state == Active)
+                        {
+                            throw new InvalidOperationException("state");
+                        }
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.NotEmpty(bare);
+            Assert.Empty(named);
+        }
+
+        [Fact]
+        public async Task NanFallbackOfAConfigurationValueStillFiresAsync()
+        {
+            var found = await LimitErrorsAsync("""
+                using System;
+
+                namespace UnnecessaryGuardGuard
+                {
+                    [AttributeUsage(AttributeTargets.Class)]
+                    public sealed class ConfigurationAttribute : Attribute { }
+                }
+
+                [UnnecessaryGuardGuard.Configuration]
+                public sealed class Options
+                {
+                    public double? Threshold { get; set; }
+                }
+
+                public static class Use
+                {
+                    public static double Read(Options options) => options.Threshold ?? double.NaN;
+                }
+                """).ConfigureAwait(true);
+
+            Assert.NotEmpty(found);
+        }
+
+        [Fact]
+        public async Task NanFallbackOfAnyValueStillFiresAsync()
+        {
+            var found = await LimitErrorsAsync("""
+                using System;
+
+                public sealed class Options
+                {
+                    public double? Threshold { get; set; }
+                }
+
+                public static class Use
+                {
+                    public static double Read(Options options) => options.Threshold ?? double.NaN;
+                }
+                """).ConfigureAwait(true);
+
+            Assert.NotEmpty(found);
+        }
+
+        [Fact]
+        public async Task BareLiteralIdentityValueStillFiresAsync()
+        {
+            var found = await LimitErrorsAsync("""
+                public sealed class Slot
+                {
+                    public void Check(int observed)
+                    {
+                        if (observed != 7)
+                        {
+                            throw new System.InvalidOperationException("state");
+                        }
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.NotEmpty(found);
+        }
+
+        [Fact]
+        public async Task DotNetConstantWrittenByNameIsNotAFindingAsync()
+        {
+            var found = await LimitErrorsAsync("""
+                using System;
+                using System.Security.Cryptography;
+
+                public static class Digests
+                {
+                    public static ReadOnlySpan<byte> Slot(byte[] digests, int index) =>
+                        digests.AsSpan(index * SHA256.HashSizeInBytes, SHA256.HashSizeInBytes);
+                }
+                """).ConfigureAwait(true);
+
+            Assert.Empty(found);
+        }
+
+        [Fact]
+        public async Task OwnConstantWrittenAsTheSameSizeStillFiresAsync()
+        {
+            var found = await LimitErrorsAsync("""
+                using System;
+
+                public static class Digests
+                {
+                    private const int HashSize = 32;
+
+                    public static ReadOnlySpan<byte> Slot(byte[] digests, int index) =>
+                        digests.AsSpan(index * HashSize, HashSize);
+                }
+                """).ConfigureAwait(true);
+
+            Assert.NotEmpty(found);
+        }
+
+    }
+}
