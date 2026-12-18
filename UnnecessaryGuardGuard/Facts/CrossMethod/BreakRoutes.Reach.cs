@@ -527,6 +527,51 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
             }
 
+            // A call into code this analysis cannot see (not this compilation, not the framework) may create or fill an instance by reflection: the types it is given count as deserialized.
+            private void VisitUnknownLibrary(IOperation call, IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments, string ns)
+            {
+                if (call is not IInvocationOperation
+                    || target.Locations.Any(location => location.IsInSource)
+                    || string.Equals(ns, "System", StringComparison.Ordinal)
+                    || ns.StartsWith("System.", StringComparison.Ordinal)
+                    || UnderAny(ns, DeserializerNamespaces))
+                {
+                    return;
+                }
+
+                var types = new List<INamedTypeSymbol>();
+                foreach (ITypeSymbol argument in target.TypeArguments)
+                {
+                    DeepTypes(argument, types);
+                }
+
+                foreach (IArgumentOperation argument in arguments)
+                {
+                    IOperation value = Strip(argument.Value);
+                    if (value is ITypeOfOperation typeOf)
+                    {
+                        DeepTypes(typeOf.TypeOperand, types);
+                    }
+                    else if (argument.Parameter?.Type.SpecialType == SpecialType.System_Object
+                        && value.Type is INamedTypeSymbol named
+                        && IsInSource(named))
+                    {
+                        types.Add(named.OriginalDefinition);
+                    }
+                }
+
+                if (types.Count == 0)
+                {
+                    return;
+                }
+
+                RouteSite site = SiteOf(RouteKind.Deserialization, call);
+                foreach (INamedTypeSymbol type in types)
+                {
+                    AddUninvited(type, site);
+                }
+            }
+
             // The types a deserializing call names: its type arguments, its typeof arguments and the typeof arguments of the serializer it is called on.
             private (bool Unresolved, bool Informed) DeserializedTypes(IMethodSymbol target, INamedTypeSymbol owner, ImmutableArray<IArgumentOperation> arguments, IOperation? instance, List<INamedTypeSymbol> types)
             {

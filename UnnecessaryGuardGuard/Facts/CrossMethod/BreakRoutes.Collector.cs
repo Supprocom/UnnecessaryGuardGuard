@@ -224,6 +224,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 {
                     VisitReflection(call, target, arguments, instance, owner, ns, function, root);
                     VisitDeserialization(call, target, arguments, instance, owner, ns);
+                    VisitUnknownLibrary(call, target, arguments, ns);
                     VisitStart(call, target, arguments, owner, ns);
                     VisitInterop(call, target, arguments, ns, function);
                     VisitUnsafeClass(call, target, arguments, owner, function);
