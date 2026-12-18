@@ -633,6 +633,25 @@ namespace UnnecessaryGuardGuard.Limits
             name is "Add" or "AddRange" or "AddFirst" or "AddLast" or "Enqueue" or "Push" or "Append" or "AppendLine" or "Insert" or "TryAdd" or "TryEnqueue"
             || name.StartsWith("Write", StringComparison.Ordinal);
 
+        // A remainder that feeds floating-point arithmetic is an operand of that arithmetic: it cannot be an index, a size or a bound.
+        private static bool IsOnlyAnOperand(IOperation remainder)
+        {
+            for (var current = remainder.Parent; current is IParenthesizedOperation or IConversionOperation or IBinaryOperation; current = current.Parent)
+            {
+                if (current is IBinaryOperation { OperatorKind: not (BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide) })
+                {
+                    return false;
+                }
+
+                if (current.Type?.SpecialType is SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private static void CollectLoopModulusBounds(ILoopOperation loop, HashSet<ILocalSymbol> counters, List<BoundCandidate> found)
         {
             if (counters.Count == 0)
@@ -650,7 +669,7 @@ namespace UnnecessaryGuardGuard.Limits
                 bool readsCounter = remainder.LeftOperand.DescendantsAndSelf()
                     .OfType<ILocalReferenceOperation>()
                     .Any(local => counters.Contains(local.Local));
-                if (readsCounter && Literals.IntegerValue(remainder.RightOperand) is not (0 or 1 or 2 or -1 or -2))
+                if (readsCounter && !IsOnlyAnOperand(remainder) && Literals.IntegerValue(remainder.RightOperand) is not (0 or 1 or 2 or -1 or -2))
                 {
                     Add(found, remainder.RightOperand, "loop modulus", ImmutableArray<long>.Empty);
                 }

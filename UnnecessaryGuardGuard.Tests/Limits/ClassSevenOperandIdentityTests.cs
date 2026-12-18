@@ -465,6 +465,75 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
+        public async Task LoopModulusThatOnlyFeedsFloatingPointArithmeticIsNotAFindingAsync()
+        {
+            var found = await LimitErrorsAsync("""
+                public static class Fill
+                {
+                    public static double[] Vector(int length)
+                    {
+                        var values = new double[length];
+                        for (var i = 0; i < values.Length; i++)
+                        {
+                            values[i] = 1.0 + ((i * 7) % 13) * 0.05;
+                        }
+
+                        return values;
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.Empty(found);
+        }
+
+        [Fact]
+        public async Task LoopModulusThatIsComparedStillFiresAsync()
+        {
+            var found = await LimitErrorsAsync("""
+                public static class Fill
+                {
+                    public static int Count(int length)
+                    {
+                        var hits = 0;
+                        for (var i = 0; i < length; i++)
+                        {
+                            if (i % 13 == 5)
+                            {
+                                hits++;
+                            }
+                        }
+
+                        return hits;
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.NotEmpty(found);
+        }
+
+        [Fact]
+        public async Task LoopModulusThatSelectsASlotStillFiresAsync()
+        {
+            var found = await LimitErrorsAsync("""
+                public static class Fill
+                {
+                    public static int[] Spread(int length)
+                    {
+                        var slots = new int[length];
+                        for (var i = 0; i < length; i++)
+                        {
+                            slots[i % 13] += i;
+                        }
+
+                        return slots;
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.NotEmpty(found);
+        }
+
+        [Fact]
         public async Task BareLiteralIdentityValueStillFiresAsync()
         {
             var found = await LimitErrorsAsync("""
