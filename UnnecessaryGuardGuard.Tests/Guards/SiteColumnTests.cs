@@ -37,7 +37,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Theory]
         [InlineData("public int M(int x) { if (x < 0) { throw new ArgumentException(); } return x; }", "throws")]
-        [InlineData("public void M(int[] xs) { foreach (var x in xs) { if (x < 0) { if (xs.Length > 5) { throw new ArgumentException(); } continue; } Use(); } }", "throws")]
+        // The throw is not on the path to the exit: the continue is reached when xs.Length <= 5, and nothing traces there.
+        [InlineData("public void M(int[] xs) { foreach (var x in xs) { if (x < 0) { if (xs.Length > 5) { throw new ArgumentException(); } continue; } Use(); } }", "none")]
         [InlineData("public Outcome M(object? o) { if (o == null) { return Outcome.Failed; } return Outcome.Ok; }", "none")]
         [InlineData("public bool M(object? o) { if (o == null) { return false; } return true; }", "none")]
         [InlineData("public int M(object? o) { if (o == null) { _logger.LogWarning(\"none\"); return 0; } return 1; }", "logs")]

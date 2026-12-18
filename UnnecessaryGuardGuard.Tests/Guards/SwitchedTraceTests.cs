@@ -19,8 +19,9 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             + "private const bool Log = false;\n";
 
         private const string Types =
-            "}\n[UnnecessaryGuardGuard.Configuration] public sealed class Options { public bool LogSkippedRows { get; set; } }\n"
-            + "namespace UnnecessaryGuardGuard { public sealed class ConfigurationAttribute : Attribute { } }\n"
+            "}\n[UnnecessaryGuardGuard.Configuration] public sealed class Options { public bool LogSkippedRows { get; set; } public int Level { get; set; } public Mode Mode { get; set; } }\n"
+            + "public enum Mode { Quiet, Verbose }\n"
+            + "namespace UnnecessaryGuardGuard { public sealed class ConfigurationAttribute : Attribute { } }\n\n"
             + "public class Unused\n{\n";
 
         public static TheoryData<string, string, string> Rows()
@@ -34,9 +35,16 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 data.Add(name + " const switch", "if (Log) " + trace, "UGG3105");
                 data.Add(name + " literal switch", "if (false) " + trace, "UGG3105");
                 data.Add(name + " non-config switch", "if (_flag) " + trace, "UGG3105");
+                data.Add(name + " config and false switch", "if (_options.LogSkippedRows && false) " + trace, "UGG3105");
+                data.Add(name + " config or true switch", "if (_options.LogSkippedRows || true) " + trace, "UGG3105");
+                data.Add(name + " config threshold switch", "if (_options.Level > 1) " + trace, string.Empty);
+                data.Add(name + " config enum switch", "if (_options.Mode == Mode.Verbose) " + trace, string.Empty);
+                data.Add(name + " config and threshold switch", "if (_options.LogSkippedRows && _options.Level > 1) " + trace, string.Empty);
                 data.Add(name + " config and non-config switch", "if (_options.LogSkippedRows && _flag) " + trace, "UGG3105");
             }
 
+            data.Add("both arms trace", "if (row.Length > 5) throw new ArgumentException(\"skip\"); else _log.LogWarning(\"skip\");", string.Empty);
+            data.Add("one data-conditional arm traces", "if (row.Length > 5) _log.LogWarning(\"skip\");", "UGG3105");
             return data;
         }
 

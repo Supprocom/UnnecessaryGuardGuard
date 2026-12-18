@@ -288,24 +288,28 @@ namespace UnnecessaryGuardGuard.Guards
             && !string.Equals(EvaluateTrace(compilation, kind, ImmutableArray.Create(conditional.WhenTrue), returnType, branchIsValue, null).Trace, "none", StringComparison.Ordinal)
             && !string.Equals(EvaluateTrace(compilation, kind, ImmutableArray.Create(whenFalse), returnType, branchIsValue, null).Trace, "none", StringComparison.Ordinal);
 
-        // A condition the code base's configuration holds: reads of properties or fields of its configuration types, with !, && and ||.
-        private static bool IsConfigurationSwitch(Compilation compilation, IOperation condition)
+        // A condition the code base's configuration holds: every non-constant leaf it reads (through !, &&, ||, comparisons,
+        // parentheses and conversions) is a member of a configuration type. A constant that fixes it (false in &&, true in ||) is not.
+        private static bool IsConfigurationSwitch(Compilation compilation, IOperation condition) =>
+            !condition.ConstantValue.HasValue && ReadsOnlyConfiguration(compilation, condition);
+
+        private static bool ReadsOnlyConfiguration(Compilation compilation, IOperation operation)
         {
-            if (condition.ConstantValue.HasValue)
+            if (operation.ConstantValue.HasValue)
             {
-                return false;
+                return true;
             }
 
-            var stripped = ValidityTests.StripConversions(condition);
-            switch (stripped)
+            switch (ValidityTests.StripConversions(operation))
             {
                 case IParenthesizedOperation parenthesized:
-                    return IsConfigurationSwitch(compilation, parenthesized.Operand);
+                    return ReadsOnlyConfiguration(compilation, parenthesized.Operand);
                 case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not:
-                    return IsConfigurationSwitch(compilation, not.Operand);
-                case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } binary:
-                    return (binary.LeftOperand.ConstantValue.HasValue || IsConfigurationSwitch(compilation, binary.LeftOperand))
-                        && (binary.RightOperand.ConstantValue.HasValue || IsConfigurationSwitch(compilation, binary.RightOperand));
+                    return ReadsOnlyConfiguration(compilation, not.Operand);
+                case IBinaryOperation binary:
+                    return !FixesTheSwitch(binary)
+                        && ReadsOnlyConfiguration(compilation, binary.LeftOperand)
+                        && ReadsOnlyConfiguration(compilation, binary.RightOperand);
                 case IPropertyReferenceOperation property:
                     return Limits.ConfigurationTypes.IsMemberOf(property.Property, Limits.ConfigurationTypes.Of(compilation));
                 case IFieldReferenceOperation field:
@@ -314,6 +318,17 @@ namespace UnnecessaryGuardGuard.Guards
                     return false;
             }
         }
+
+        private static bool FixesTheSwitch(IBinaryOperation binary) =>
+            binary.OperatorKind switch
+            {
+                BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.And => IsConstant(binary.LeftOperand, false) || IsConstant(binary.RightOperand, false),
+                BinaryOperatorKind.ConditionalOr or BinaryOperatorKind.Or => IsConstant(binary.LeftOperand, true) || IsConstant(binary.RightOperand, true),
+                _ => false,
+            };
+
+        private static bool IsConstant(IOperation operation, bool value) =>
+            operation.ConstantValue is { HasValue: true, Value: bool constant } && constant == value;
 
         private static LoudSinkOutcome EvaluateCountsOutcome(Compilation compilation, List<IOperation> nodes, List<IInvocationOperation> calls)
         {
