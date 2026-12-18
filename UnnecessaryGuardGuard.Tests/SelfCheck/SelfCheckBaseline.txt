@@ -67,20 +67,5 @@ UGG7001	UnnecessaryGuardGuard.Cli/SiteRow.cs	if (location.Length < 3 || identity
 UGG7001	UnnecessaryGuardGuard.Cli/WorkspaceReport.cs	if (projects.Length == 1)
 UGG7001	UnnecessaryGuardGuard.Cli/WorkspaceReport.cs	if (solutions.Length == 1)
 UGG7001	UnnecessaryGuardGuard.Cli/WorkspaceReport.cs	var multiTargeted = perFileCount.TryGetValue(projectFile, out var tfmCount) && tfmCount > 1;
-UGG7001	UnnecessaryGuardGuard/Analysis/SeverityPolicy.cs	?? DiagnosticSeverity.Info;
-UGG7001	UnnecessaryGuardGuard/Analysis/SeverityPolicy.cs	if (DiagnosticIds.IsNarrowing(id) && severity < DiagnosticSeverity.Warning)
-UGG7001	UnnecessaryGuardGuard/Analysis/SeverityPolicy.cs	if (maybeSeverity < DiagnosticSeverity.Info)
-UGG7001	UnnecessaryGuardGuard/Facts/Engine/FactRelations.cs	for (int a = FloatClass.NaNBit; a <= FloatClass.PositiveInfinityBit; a <<= 1)
-UGG7001	UnnecessaryGuardGuard/Facts/Engine/FactRelations.cs	for (int b = FloatClass.NaNBit; b <= FloatClass.PositiveInfinityBit; b <<= 1)
-UGG7001	UnnecessaryGuardGuard/Facts/FloatOps.cs	for (int x = 1; x <= PosInf; x <<= 1)
-UGG7001	UnnecessaryGuardGuard/Facts/FloatOps.cs	for (int x = 1; x <= PosInf; x <<= 1)
-UGG7001	UnnecessaryGuardGuard/Facts/FloatOps.cs	for (int y = 1; y <= PosInf; y <<= 1)
-UGG7001	UnnecessaryGuardGuard/Facts/FloatOps.cs	if (a == Nan || b == Nan || (IsInfinite(a) && IsInfinite(b)))
-UGG7001	UnnecessaryGuardGuard/Facts/FloatOps.cs	if (a == Nan || b == Nan || IsInfinite(a) || b == Zero)
-UGG7001	UnnecessaryGuardGuard/Facts/FloatOps.cs	if (a == Nan || b == Nan)
-UGG7001	UnnecessaryGuardGuard/Facts/FloatOps.cs	if (a == Nan || b == Nan)
-UGG7001	UnnecessaryGuardGuard/Facts/FloatOps.cs	if (a == Nan || b == Nan)
-UGG7001	UnnecessaryGuardGuard/Facts/FloatOps.cs	if (a == Nan || b == Nan)
-UGG7001	UnnecessaryGuardGuard/Facts/FloatOps.cs	if (a == Zero || b == Zero)
 UGG7002	UnnecessaryGuardGuard.Cli/Prove/SwitchSpec.cs	int InputEnd = -1);
 UGG7002	UnnecessaryGuardGuard.Cli/Prove/SwitchSpec.cs	int InputStart = -1,
