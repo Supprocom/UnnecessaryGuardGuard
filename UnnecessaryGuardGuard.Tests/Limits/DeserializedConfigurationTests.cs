@@ -14,7 +14,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
     /// </summary>
     public sealed class DeserializedConfigurationTests
     {
-        private static readonly string[] AllInfo = { "UGG7002:Info", "UGG7004:Info", "UGG7005:Info", "UGG7005:Info" };
+        private static readonly string[] AllInfo = { "UGG7001:Info", "UGG7001:Info", "UGG7002:Info", "UGG7004:Info", "UGG7005:Info", "UGG7005:Info" };
         private static readonly string[] AllWarning = { "UGG7002:Warning", "UGG7004:Warning", "UGG7005:Warning", "UGG7005:Warning" };
 
         private static async Task<Diagnostic[]> ClassSevenAsync(string marker, string load)
@@ -60,6 +60,14 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             var ids = found.Select(d => d.Id + ":" + d.Severity).OrderBy(x => x, StringComparer.Ordinal).ToArray();
             Assert.Equal(AllInfo, ids);
+        }
+
+        [Fact]
+        public async Task EveryRefusedLiteralOfATypeOnlyADeserializerLoadsCarriesAnInfoAsync()
+        {
+            var found = await ClassSevenAsync(string.Empty, "JsonSerializer.Deserialize<Settings>(json)!").ConfigureAwait(true);
+
+            Assert.Equal(2, found.Count(d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Info));
         }
 
         [Fact]

@@ -310,12 +310,21 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void ReportRefusalLiteralBound(LiteralBoundSite site)
         {
+            var phrase = Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields);
             if (LimitOf(site.NarrowedFrom) is { } limitProperty && _repeatedRefusalProperties.Contains(limitProperty))
             {
+                if (IsUnproven(limitProperty))
+                {
+                    // The repeated-refusal finding stands for this literal on a proven limit; on an unproven one it still names the literal, as an Info.
+                    EmitInfo(
+                        DiagnosticIds.LiteralBound,
+                        site.At,
+                        string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}, and {2} may be a limit property; {3}", site.Position, phrase, DisplayOf(limitProperty), UnprovenNote(limitProperty)));
+                }
+
                 return;
             }
 
-            var phrase = Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields);
             Emit(
                 UggDescriptors.LiteralBound,
                 site.At,

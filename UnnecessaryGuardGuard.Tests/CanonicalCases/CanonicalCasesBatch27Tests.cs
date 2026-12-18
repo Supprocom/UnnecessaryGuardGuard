@@ -4911,12 +4911,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        private const string Source1285 =
+        private const string Source1298 =
             """"
             using System;
             using System.Text.Json;
 
-            namespace CanonicalCase_1285
+            namespace CanonicalCase_1298
             {
                 internal sealed class Name1 { public int? Name2 { get; set; } }
 
@@ -4940,12 +4940,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        private const string Source1286 =
+        private const string Source1299 =
             """"
             using System;
             using System.Text.Json;
 
-            namespace CanonicalCase_1286
+            namespace CanonicalCase_1299
             {
                 internal sealed record Name1(string Name2, int? Name3);
 
@@ -5335,20 +5335,20 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.Class1PartlyRedundant,
                 Source1284);
 
-        [Fact(DisplayName = "CC-1285")]
-        public Task CC1285Async() =>
+        [Fact(DisplayName = "CC-1298")]
+        public Task CC1298Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-1285",
+                "CC-1298",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.InfoOnlyClass7,
-                Source1285);
+                Source1298);
 
-        [Fact(DisplayName = "CC-1286")]
-        public Task CC1286Async() =>
+        [Fact(DisplayName = "CC-1299")]
+        public Task CC1299Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-1286",
+                "CC-1299",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.InfoOnlyClass7,
-                Source1286);
+                Source1299);
     }
 }
