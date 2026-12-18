@@ -201,9 +201,15 @@ namespace UnnecessaryGuardGuard.Guards
             IOperation? value)
         {
             _ = returnType;
-            var nodes = branch.SelectMany(Nodes).ToList();
+            if (kind == GuardKind.Refuse)
+            {
+                return ("throws", false);
+            }
+
+            var allNodes = branch.SelectMany(Nodes).ToList();
+            var nodes = TraceNodes(compilation, kind, branch, returnType, branchIsValue);
             var calls = nodes.OfType<IInvocationOperation>().ToList();
-            if (kind == GuardKind.Refuse || nodes.Any(node => IsThrowing(compilation, node)))
+            if (nodes.Any(node => IsThrowing(compilation, node)))
             {
                 return ("throws", false);
             }
@@ -230,7 +236,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return ("reason", false);
             }
 
-            var returned = nodes.OfType<IReturnOperation>().Where(statement => statement.Kind == OperationKind.Return).Select(statement => statement.ReturnedValue);
+            var returned = allNodes.OfType<IReturnOperation>().Where(statement => statement.Kind == OperationKind.Return).Select(statement => statement.ReturnedValue);
             var replacements = kind == GuardKind.Replace
                 ? returned.Concat(branchIsValue ? branch : Enumerable.Empty<IOperation>()).Append(value).OfType<IOperation>().Distinct().ToList()
                 : new List<IOperation>();
@@ -245,6 +251,84 @@ namespace UnnecessaryGuardGuard.Guards
                 || resultReasonOutcome == LoudSinkOutcome.Unproven;
             return ("none", unproven);
         }
+
+        // The nodes that can trace the branch. A node on one arm of a conditional counts only when the conditional is a switch
+        // the code base's own configuration holds; a conditional whose arms both trace switches neither.
+        private static List<IOperation> TraceNodes(Compilation compilation, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue)
+        {
+            var result = new List<IOperation>();
+            foreach (var root in branch)
+            {
+                CollectTraceNodes(compilation, kind, root, returnType, branchIsValue, result);
+            }
+
+            return result;
+        }
+
+        private static void CollectTraceNodes(Compilation compilation, GuardKind kind, IOperation operation, ITypeSymbol? returnType, bool branchIsValue, List<IOperation> result)
+        {
+            result.Add(operation);
+            var conditional = operation as IConditionalOperation;
+            foreach (var child in operation.ChildOperations.Where(child => child is not (IAnonymousFunctionOperation or ILocalFunctionOperation)))
+            {
+                if (conditional is not null
+                    && !ReferenceEquals(child, conditional.Condition)
+                    && !IsConfigurationSwitch(compilation, conditional.Condition)
+                    && !BothArmsTrace(compilation, kind, conditional, returnType, branchIsValue))
+                {
+                    continue;
+                }
+
+                CollectTraceNodes(compilation, kind, child, returnType, branchIsValue, result);
+            }
+        }
+
+        private static bool BothArmsTrace(Compilation compilation, GuardKind kind, IConditionalOperation conditional, ITypeSymbol? returnType, bool branchIsValue) =>
+            conditional.WhenFalse is { } whenFalse
+            && !string.Equals(EvaluateTrace(compilation, kind, ImmutableArray.Create(conditional.WhenTrue), returnType, branchIsValue, null).Trace, "none", StringComparison.Ordinal)
+            && !string.Equals(EvaluateTrace(compilation, kind, ImmutableArray.Create(whenFalse), returnType, branchIsValue, null).Trace, "none", StringComparison.Ordinal);
+
+        // A condition the code base's configuration holds: every non-constant leaf it reads (through !, &&, ||, comparisons,
+        // parentheses and conversions) is a member of a configuration type. A constant that fixes it (false in &&, true in ||) is not.
+        private static bool IsConfigurationSwitch(Compilation compilation, IOperation condition) =>
+            !condition.ConstantValue.HasValue && ReadsOnlyConfiguration(compilation, condition);
+
+        private static bool ReadsOnlyConfiguration(Compilation compilation, IOperation operation)
+        {
+            if (operation.ConstantValue.HasValue)
+            {
+                return true;
+            }
+
+            switch (ValidityTests.StripConversions(operation))
+            {
+                case IParenthesizedOperation parenthesized:
+                    return ReadsOnlyConfiguration(compilation, parenthesized.Operand);
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not:
+                    return ReadsOnlyConfiguration(compilation, not.Operand);
+                case IBinaryOperation binary:
+                    return !FixesTheSwitch(binary)
+                        && ReadsOnlyConfiguration(compilation, binary.LeftOperand)
+                        && ReadsOnlyConfiguration(compilation, binary.RightOperand);
+                case IPropertyReferenceOperation property:
+                    return Limits.ConfigurationTypes.IsMemberOf(property.Property, Limits.ConfigurationTypes.Of(compilation));
+                case IFieldReferenceOperation field:
+                    return Limits.ConfigurationTypes.IsMemberOf(field.Field, Limits.ConfigurationTypes.Of(compilation));
+                default:
+                    return false;
+            }
+        }
+
+        private static bool FixesTheSwitch(IBinaryOperation binary) =>
+            binary.OperatorKind switch
+            {
+                BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.And => IsConstant(binary.LeftOperand, false) || IsConstant(binary.RightOperand, false),
+                BinaryOperatorKind.ConditionalOr or BinaryOperatorKind.Or => IsConstant(binary.LeftOperand, true) || IsConstant(binary.RightOperand, true),
+                _ => false,
+            };
+
+        private static bool IsConstant(IOperation operation, bool value) =>
+            operation.ConstantValue is { HasValue: true, Value: bool constant } && constant == value;
 
         private static LoudSinkOutcome EvaluateCountsOutcome(Compilation compilation, List<IOperation> nodes, List<IInvocationOperation> calls)
         {
