@@ -28,7 +28,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Fact]
         public Task MinAndMaxOfComputedValuesAreNotGuardsAsync() => VerifyAsync("""
             public int A(int i, int j) => Math.Min(i, j);
-            public int B(int i, int j) => Math.Max(i + 1, j * 2);
+            public int B(int i, int j) => Math.Max(i + {|UGG7001:1|}, j * 2);
             public double C2(double d, double e) => double.Max(d, e);
             """);
 

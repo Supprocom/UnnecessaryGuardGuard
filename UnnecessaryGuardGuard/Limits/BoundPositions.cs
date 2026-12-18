@@ -669,7 +669,7 @@ namespace UnnecessaryGuardGuard.Limits
                 bool readsCounter = remainder.LeftOperand.DescendantsAndSelf()
                     .OfType<ILocalReferenceOperation>()
                     .Any(local => counters.Contains(local.Local));
-                if (readsCounter && !IsOnlyAnOperand(remainder) && Literals.IntegerValue(remainder.RightOperand) is not (0 or 1 or 2 or -1 or -2))
+                if (readsCounter && !IsOnlyAnOperand(remainder))
                 {
                     Add(found, remainder.RightOperand, "loop modulus", ImmutableArray<long>.Empty);
                 }
