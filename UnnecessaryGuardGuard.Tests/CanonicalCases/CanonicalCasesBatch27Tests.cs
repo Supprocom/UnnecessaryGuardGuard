@@ -4296,6 +4296,433 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        private const string Source1275 =
+            """"
+            using System;
+            namespace CanonicalCase_1275
+            {
+            internal static class Name10
+            {
+                private static long Name2(int value1, int value2, bool value3, int value4, int value5) => 0;
+
+            // BEGIN_CITED
+            private static int Name1(int value1, bool value2)
+            {
+                if (!value2)
+                {
+                    return value1 <= 4096 ? 200_000 : 100_000;
+                }
+
+                return value1 switch
+                {
+                    <= 64 => 500_000,
+                    <= 4096 => 40_000,
+                    <= 131072 => 4_000,
+                    _ => 256,
+                };
+            }
+
+            private static bool Name3(int value1, int value2, bool value3, int value4)
+            {
+                int value5 = Name1(value2, value3);
+                int value6 = Math.Max(64, value5 / 4);
+
+                for (int value7 = 0; value7 < 8; value7++)
+                {
+                    int value8 = value7 & 3;
+                    int value9 = value2 >= 65536 ? Math.Min(value6, 64) : value6;   // <- MUST-FIRE here
+                    _ = Name2(value8, value2, value3, value9, value1);
+                    _ = Name2(value8, value2, value3, value6, value1);
+                }
+
+                return true;
+            }
+            // END_CITED
+            }
+            }
+            """";
+
+        private const string Source1276 =
+            """"
+            using System;
+            namespace CanonicalCase_1276
+            {
+            internal static class Name10
+            {
+                private enum Name4 { Name5, Name6, Name7 }
+                private static readonly Name4[][] Name8 =
+                [
+                    [Name4.Name5, Name4.Name6, Name4.Name7],
+                    [Name4.Name5, Name4.Name7, Name4.Name6],
+                ];
+                private static long Name2(Name4 value1, int value2, int value3, bool value4, int value5, int value6) => 0;
+
+            // BEGIN_CITED
+            private static int Name1(int value1, bool value2)
+            {
+                if (!value2)
+                {
+                    return value1 <= 4096 ? 200_000 : 100_000;
+                }
+
+                return value1 switch
+                {
+                    <= 64 => 500_000,
+                    <= 4096 => 40_000,
+                    <= 131072 => 4_000,
+                    _ => 256,
+                };
+            }
+
+            private static bool Name3(int value1, int value2, bool value3, int value4)
+            {
+                int value5 = Name1(value2, value3);
+
+                for (int value6 = 0; value6 < value4; value6++)
+                {
+                    int value7 = value6 & 3;
+                    Name4[] value8 = Name8[value6 % Name8.Length];
+                    foreach (Name4 value9 in value8)
+                    {
+                        if (value2 >= 65536 && value9 != Name4.Name7)
+                        {
+                            _ = Name2(value9, value7, value2, value3, Math.Min(value5, 8), value1);   // <- MUST-FIRE here
+                        }
+
+                        _ = Name2(value9, value7, value2, value3, value5, value1);
+                    }
+                }
+
+                return true;
+            }
+            // END_CITED
+            }
+            }
+            """";
+
+        private const string Source1277 =
+            """"
+            using System;
+            namespace CanonicalCase_1277
+            {
+            internal static class Name10
+            {
+            // BEGIN_CITED
+                private const int Name1 = 8;
+
+                private static int Name2(int value1, bool value2) =>
+                    !value2
+                        ? (value1 <= 1024 ? 1_000_000 : 400_000)
+                        : value1 switch
+                        {
+                            <= 64 => 400_000,
+                            <= 1024 => 150_000,
+                            _ => 32_000
+                        };
+
+                private static long Name3(int value1, int value2) => 0;
+
+                private static void Name4(int value1, bool value2)
+                {
+                    int value3 = Math.Max(2_000, Name2(value1, value2) / Name1);
+                    int value4 = Math.Max(512, value3 / 4);
+
+                    int value5 = Math.Max(8, (350_000 / Math.Max(1, value4 * Name1)) + 4);   // <- MUST-FIRE here
+                    for (int value6 = 0; value6 < value5; value6++)
+                    {
+                        for (int value7 = 0; value7 < Name1; value7++)
+                        {
+                            _ = Name3(value7, value4);
+                        }
+                    }
+                }
+            // END_CITED
+            }
+            }
+            """";
+
+        private const string Source1278 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_1278
+            {
+            public sealed class Name2
+            {
+                public long Name4, Name5, Name6, Name7, Name8, Name9, Name10;
+                public int Name17;
+                public static readonly Name2 Name18 = new();
+            }
+            public sealed class Name3
+            {
+                public long Name19, Name20;
+            }
+            public sealed class Name21 { public static readonly Name21 Name22 = new(); public int Name23; public void Name24() { } public int Name25; }
+            public sealed class Name26 { public int Name27; }
+            public sealed class Name28 { }
+            public sealed class Name29 { public int Name30; }
+            public enum Name31 { Name32 }
+            internal static class Name40
+            {
+                public static void Name41(Name28 value1, Name31 value2) { }
+                public static void Name42(IEnumerable<Name29> value1, Name31 value2) { }
+                public static Name31 Name43(Name21 value1) => Name31.Name32;
+                public static int Name44(int value1) => value1;
+                public static Name3 Name45(int value1) => new();
+                public static void Name46(int value1) { }
+                public static Name47 Name48(Name28 value1, Name2 value2) => new();
+            }
+            public sealed class Name47 { }
+            // BEGIN_CITED
+            internal static class Name1
+            {
+                internal static void Name11(Name2 value1)
+                {
+                    ArgumentNullException.ThrowIfNull(value1); // <- MUST-FIRE here
+                    Name13(value1.Name4, nameof(Name2.Name4), "…1");
+                    Name13(value1.Name5, nameof(Name2.Name5), "…2");
+                    Name13(value1.Name6, nameof(Name2.Name6), "…3");
+                    Name13(value1.Name7, nameof(Name2.Name7), "…4");
+                    Name13(value1.Name8, nameof(Name2.Name8), "…5");
+                    if (value1.Name17 < 0)
+                    {
+                        throw Name15(nameof(Name2.Name17), value1.Name17, "…6");
+                    }
+                    if (value1.Name9 > int.MaxValue)
+                    {
+                        throw Name15(nameof(Name2.Name9), value1.Name9, "…7");
+                    }
+                    if (value1.Name9 < 1)
+                    {
+                        throw Name15(nameof(Name2.Name9), value1.Name9, "…8");
+                    }
+                }
+
+                internal static void Name12(Name2 value1, Name3 value2)
+                {
+                    ArgumentNullException.ThrowIfNull(value1);
+                    Name14(value1.Name4, value2.Name19, nameof(Name2.Name4), "…9", "…10");
+                    Name14(value1.Name7, value2.Name19, nameof(Name2.Name7), "…9", "…10");
+                    Name14(value1.Name5, value2.Name20, nameof(Name2.Name5), "…11", "…12");
+                    Name14(value1.Name6, value2.Name20, nameof(Name2.Name6), "…11", "…12");
+                }
+
+                private static void Name13(long value1, string value2, string value3)
+                {
+                    if (value1 >= 1)
+                        return;
+                    throw Name15(value2, value1, value3);
+                }
+
+                private static void Name14(long value1, long value2, string value3, string value4, string value5)
+                {
+                    if (value1 <= value2)
+                        return;
+                    throw Name15(value3, value1, value4 + value5);
+                }
+
+                private static ArgumentOutOfRangeException Name15(string value1, long value2, string value3) =>
+                    new(value1, value2, value3);
+            }
+            // END_CITED
+            public static class Name50
+            {
+                private static Name31 Name51(Name28 value1) => Name31.Name32;
+            // BEGIN_CITED
+                public static Name47[] Name52(
+                    string value1,
+                    bool value2,
+                    IReadOnlyList<Name28> value3,
+                    IReadOnlyList<Name29> value4,
+                    IReadOnlyList<Name29?> value5,
+                    Name2 value6,
+                    Name21 value7)
+                {
+                    ArgumentNullException.ThrowIfNull(value7);
+                    value7.Name24();
+                    Name1.Name11(value6);
+                    ArgumentException.ThrowIfNullOrWhiteSpace(value1);
+                    ArgumentNullException.ThrowIfNull(value3);
+                    ArgumentNullException.ThrowIfNull(value4);
+                    ArgumentNullException.ThrowIfNull(value5);
+                    if (value4.Count != value3.Count || value5.Count != value3.Count)
+                        throw new ArgumentException("…13", nameof(value4));
+
+                    var value8 = Name40.Name43(value7);
+                    foreach (var value9 in value3)
+                        Name40.Name41(value9, value8);
+                    foreach (var value10 in value4)
+                        Name40.Name42(new[] { value10 }, value8);
+
+                    Name1.Name12(value6, Name40.Name45(value6.Name17));
+                    return new Name47[value3.Count];
+                }
+            // END_CITED
+            }
+            internal static class Name60
+            {
+                private static int Name61(Name26 value1, Name28 value2, Name2 value3, Name21 value4, bool value5) => 0;
+                private static Name62 Name63(Name26 value1, int value2, Name2 value3, Name21 value4) => new();
+                public sealed class Name62 { }
+            // BEGIN_CITED
+                internal static Name62 Name64(
+                    Name26 value1,
+                    Name28 value2,
+                    Name2 value3,
+                    Name21 value4)
+                {
+                    Name1.Name11(value3);
+                    var value5 = Name61(value1, value2, value3, value4, true);
+                    Name40.Name46(value3.Name17);
+                    Name1.Name12(value3, Name40.Name45(value3.Name17));
+                    return Name63(value1, value5, value3, value4);
+                }
+            // END_CITED
+            }
+            }
+            """";
+
+        private const string Source1279 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_1279
+            {
+            public sealed class Name2
+            {
+                public long Name4, Name5, Name6, Name7, Name8, Name9, Name10;
+                public int Name17;
+                public static readonly Name2 Name18 = new();
+            }
+            public sealed class Name3
+            {
+                public long Name19, Name20;
+            }
+            public sealed class Name21 { public static readonly Name21 Name22 = new(); public int Name23; public void Name24() { } public int Name25; }
+            public sealed class Name26 { public int Name27; }
+            public sealed class Name28 { }
+            public sealed class Name29 { public int Name30; }
+            public enum Name31 { Name32 }
+            internal static class Name40
+            {
+                public static void Name41(Name28 value1, Name31 value2) { }
+                public static void Name42(IEnumerable<Name29> value1, Name31 value2) { }
+                public static Name31 Name43(Name21 value1) => Name31.Name32;
+                public static int Name44(int value1) => value1;
+                public static Name3 Name45(int value1) => new();
+                public static void Name46(int value1) { }
+                public static Name47 Name48(Name28 value1, Name2 value2) => new();
+            }
+            public sealed class Name47 { }
+            // BEGIN_CITED
+            internal static class Name1
+            {
+                internal static void Name11(Name2 value1)
+                {
+                    ArgumentNullException.ThrowIfNull(value1);
+                    Name13(value1.Name4, nameof(Name2.Name4), "…1");
+                    Name13(value1.Name5, nameof(Name2.Name5), "…2");
+                    Name13(value1.Name6, nameof(Name2.Name6), "…3");
+                    Name13(value1.Name7, nameof(Name2.Name7), "…4");
+                    Name13(value1.Name8, nameof(Name2.Name8), "…5");
+                    if (value1.Name17 < 0)
+                    {
+                        throw Name15(nameof(Name2.Name17), value1.Name17, "…6");
+                    }
+                    if (value1.Name9 > int.MaxValue)
+                    {
+                        throw Name15(nameof(Name2.Name9), value1.Name9, "…7");
+                    }
+                    if (value1.Name9 < 1)
+                    {
+                        throw Name15(nameof(Name2.Name9), value1.Name9, "…8");
+                    }
+                }
+
+                internal static void Name12(Name2 value1, Name3 value2)
+                {
+                    ArgumentNullException.ThrowIfNull(value1); // <- MUST-FIRE here
+                    Name14(value1.Name4, value2.Name19, nameof(Name2.Name4), "…9", "…10");
+                    Name14(value1.Name7, value2.Name19, nameof(Name2.Name7), "…9", "…10");
+                    Name14(value1.Name5, value2.Name20, nameof(Name2.Name5), "…11", "…12");
+                    Name14(value1.Name6, value2.Name20, nameof(Name2.Name6), "…11", "…12");
+                }
+
+                private static void Name13(long value1, string value2, string value3)
+                {
+                    if (value1 >= 1)
+                        return;
+                    throw Name15(value2, value1, value3);
+                }
+
+                private static void Name14(long value1, long value2, string value3, string value4, string value5)
+                {
+                    if (value1 <= value2)
+                        return;
+                    throw Name15(value3, value1, value4 + value5);
+                }
+
+                private static ArgumentOutOfRangeException Name15(string value1, long value2, string value3) =>
+                    new(value1, value2, value3);
+            }
+            // END_CITED
+            public static class Name50
+            {
+                private static Name31 Name51(Name28 value1) => Name31.Name32;
+            // BEGIN_CITED
+                public static Name47[] Name52(
+                    string value1,
+                    bool value2,
+                    IReadOnlyList<Name28> value3,
+                    IReadOnlyList<Name29> value4,
+                    IReadOnlyList<Name29?> value5,
+                    Name2 value6,
+                    Name21 value7)
+                {
+                    ArgumentNullException.ThrowIfNull(value7);
+                    value7.Name24();
+                    Name1.Name11(value6);
+                    ArgumentException.ThrowIfNullOrWhiteSpace(value1);
+                    ArgumentNullException.ThrowIfNull(value3);
+                    ArgumentNullException.ThrowIfNull(value4);
+                    ArgumentNullException.ThrowIfNull(value5);
+                    if (value4.Count != value3.Count || value5.Count != value3.Count)
+                        throw new ArgumentException("…13", nameof(value4));
+
+                    var value8 = Name40.Name43(value7);
+                    foreach (var value9 in value3)
+                        Name40.Name41(value9, value8);
+                    foreach (var value10 in value4)
+                        Name40.Name42(new[] { value10 }, value8);
+
+                    Name1.Name12(value6, Name40.Name45(value6.Name17));
+                    return new Name47[value3.Count];
+                }
+            // END_CITED
+            }
+            internal static class Name60
+            {
+                private static int Name61(Name26 value1, Name28 value2, Name2 value3, Name21 value4, bool value5) => 0;
+                private static Name62 Name63(Name26 value1, int value2, Name2 value3, Name21 value4) => new();
+                public sealed class Name62 { }
+            // BEGIN_CITED
+                internal static Name62 Name64(
+                    Name26 value1,
+                    Name28 value2,
+                    Name2 value3,
+                    Name21 value4)
+                {
+                    Name1.Name11(value3);
+                    var value5 = Name61(value1, value2, value3, value4, true);
+                    Name40.Name46(value3.Name17);
+                    Name1.Name12(value3, Name40.Name45(value3.Name17));
+                    return Name63(value1, value5, value3, value4);
+                }
+            // END_CITED
+            }
+            }
+            """";
+
         [Fact(DisplayName = "CC-1240")]
         public Task CC1240Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -4578,5 +5005,47 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source1273);
+
+        [Fact(DisplayName = "CC-1275")]
+        public Task CC1275Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1275",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class2LoopInvariant,
+                Source1275);
+
+        [Fact(DisplayName = "CC-1276")]
+        public Task CC1276Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1276",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class2LoopInvariant,
+                Source1276);
+
+        [Fact(DisplayName = "CC-1277")]
+        public Task CC1277Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1277",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1NeverTrue,
+                Source1277);
+
+        [Fact(DisplayName = "CC-1278")]
+        public Task CC1278Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1278",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class2Duplicated,
+                Source1278,
+                isPackable: true);
+
+        [Fact(DisplayName = "CC-1279")]
+        public Task CC1279Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1279",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class2Duplicated,
+                Source1279,
+                isPackable: true);
     }
 }
