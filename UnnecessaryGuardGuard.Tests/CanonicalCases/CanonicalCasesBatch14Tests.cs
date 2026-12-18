@@ -5266,7 +5266,39 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private Name1(Name2 value75, Name5 value76, Name6 value77, global::System.Collections.Generic.IReadOnlyList<Name143> value78, int[] value79, int[] value80, int[] value81, Name142[] value82, int[] value83, nint[] value84, global::System.Collections.Generic.List<Name1.Name17> value85, int value86, int value87, int value88, ulong value89, nint value90, nint value91, nint value92, nint value93, nint value94, bool value95) { }
                     public void Dispose() { }
                     private static Name1.Name158 Name47(Name140 value96, Name139 value97, Name5 value98, bool value34, Name94 value99) { return default!; }
-                    private static int Name54(Name140 value100, Name141.Name159 value101, Name139 value102, Name5 value103) { return default!; }
+                    private static int Name54(Name140 value100, Name141.Name159 value101, Name139 value102, Name5 value103)
+                    {
+                        if (value101.Name56 == IntPtr.Zero)
+                            return 0;
+                        return Name150(value100, value101.Name52, value102, value103.Name62);
+                    }
+
+                    private static int Name150(Name140 value126, int value127, Name139 value128, int value129)
+                    {
+                        var value130 = new int[value126.Name38.Count];
+                        for (var value131 = 0; value131 < value130.Length; value131++)
+                            value130[value131] = value128.Name10[value126.Name38[value131]];
+                        var value132 = Name151(value128.Name10[value126.Name25], value130);
+                        return Name152(value127, value132, value129) ? value132 : 0;
+                    }
+
+                    private static int Name151(int value133, ReadOnlySpan<int> value134)
+                    {
+                        var value135 = value133;
+                        foreach (ref readonly var value136 in value134)
+                            if (value136 > value135)
+                                value135 = value136;
+                        return value135;
+                    }
+
+                    private static bool Name152(int value137, int value138, int value139) => Name153(value137) && value138 > value139;
+
+                    private static bool Name153(int value140) => value140 switch
+                    {
+                        0 or 1 or 2 or 3 or 6 or 9 or 11 or 12 or 13 or 15 or 20 or 21 or 26 or 27 or 28 or 29 or 31 or 32 or 33 or 36
+                            or 37 or 38 or 39 or 40 or 41 or 42 or 44 or 45 or 47 or 50 or 51 or 52 or 53 or 54 or 55 or 57 => true,
+                        _ => false
+                    };
                     private static nint Name55(nint value104, nint value105, uint value106, uint value107, int value108, ulong value109, int value110, ulong value111, int? value112, nint[] value113, global::System.Collections.Generic.List<Name1.Name17> value114, string? value115) { return default!; }
                     private static int Name51(Name140 value116, int value117, Name139 value118) { return default!; }
                     private static Name141.Name159[] Name18(Name2 value119, Name139 value120, Name5 value121, Name6 value122) { return default!; }

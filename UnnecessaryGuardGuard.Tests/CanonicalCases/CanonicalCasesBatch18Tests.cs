@@ -5412,7 +5412,35 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         private readonly Name10.Name12 Name1 = default!;
                         private static bool Name7(global::Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax value10) { return default!; }
                         private bool Name8(global::Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax value11, global::Microsoft.CodeAnalysis.ISymbol value12) { return default!; }
-                        private static global::Microsoft.CodeAnalysis.IOperation? Name3(global::Microsoft.CodeAnalysis.IOperation? value13) { return default!; }
+                        private static global::Microsoft.CodeAnalysis.IOperation? Name3(global::Microsoft.CodeAnalysis.IOperation? value13)
+                        {
+                            while (true)
+                            {
+                                switch (value13)
+                                {
+                                    case global::Microsoft.CodeAnalysis.Operations.IConversionOperation value90:
+                                        value13 = value90.Operand;
+                                        break;
+                                    case global::Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation value91 when Name92(value91):
+                                        value13 = value91.Instance;
+                                        break;
+                                    case global::Microsoft.CodeAnalysis.Operations.IInvocationOperation value93 when Name92(value93):
+                                        value13 = value93.Instance;
+                                        break;
+                                    default:
+                                        return value13;
+                                }
+                            }
+                        }
+    
+                        private static bool Name92(global::Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation value94) =>
+                            value94.Property.ContainingType.OriginalDefinition.SpecialType == global::Microsoft.CodeAnalysis.SpecialType.System_Nullable_T
+                            && string.Equals(value94.Property.Name, "…90", StringComparison.Ordinal);
+    
+                        private static bool Name92(global::Microsoft.CodeAnalysis.Operations.IInvocationOperation value95) =>
+                            value95.TargetMethod.ContainingType.OriginalDefinition.SpecialType == global::Microsoft.CodeAnalysis.SpecialType.System_Nullable_T
+                            && string.Equals(value95.TargetMethod.Name, "…91", StringComparison.Ordinal)
+                            && value95.Arguments.Length == 0;
                         private static global::Microsoft.CodeAnalysis.ISymbol? Name6(global::Microsoft.CodeAnalysis.IOperation? value14) { return default!; }
                         private static bool Name5(global::Microsoft.CodeAnalysis.ISymbol value15, string value16) { return default!; }
                     }
@@ -5969,7 +5997,35 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
             // END_CITED
                         private readonly Name7.Name9 Name1 = default!;
-                        private static global::Microsoft.CodeAnalysis.IOperation? Name4(global::Microsoft.CodeAnalysis.IOperation? value7) { return default!; }
+                        private static global::Microsoft.CodeAnalysis.IOperation? Name4(global::Microsoft.CodeAnalysis.IOperation? value7)
+                        {
+                            while (true)
+                            {
+                                switch (value7)
+                                {
+                                    case global::Microsoft.CodeAnalysis.Operations.IConversionOperation value90:
+                                        value7 = value90.Operand;
+                                        break;
+                                    case global::Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation value91 when Name92(value91):
+                                        value7 = value91.Instance;
+                                        break;
+                                    case global::Microsoft.CodeAnalysis.Operations.IInvocationOperation value93 when Name92(value93):
+                                        value7 = value93.Instance;
+                                        break;
+                                    default:
+                                        return value7;
+                                }
+                            }
+                        }
+    
+                        private static bool Name92(global::Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation value94) =>
+                            value94.Property.ContainingType.OriginalDefinition.SpecialType == global::Microsoft.CodeAnalysis.SpecialType.System_Nullable_T
+                            && string.Equals(value94.Property.Name, "…90", StringComparison.Ordinal);
+    
+                        private static bool Name92(global::Microsoft.CodeAnalysis.Operations.IInvocationOperation value95) =>
+                            value95.TargetMethod.ContainingType.OriginalDefinition.SpecialType == global::Microsoft.CodeAnalysis.SpecialType.System_Nullable_T
+                            && string.Equals(value95.TargetMethod.Name, "…91", StringComparison.Ordinal)
+                            && value95.Arguments.Length == 0;
                         private bool Name5(global::Microsoft.CodeAnalysis.ITypeSymbol? value8) { return default!; }
                     }
                     private unsafe partial interface Name9
@@ -6063,11 +6119,64 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         return false;
                     }
             // END_CITED
-                        private global::Microsoft.CodeAnalysis.ISymbol? Name2(global::Microsoft.CodeAnalysis.IOperation value10) { return default!; }
+                        private global::Microsoft.CodeAnalysis.ISymbol? Name2(global::Microsoft.CodeAnalysis.IOperation value10)
+                        {
+                            global::Microsoft.CodeAnalysis.SemanticModel value102 = Name43.Name41.GetSemanticModel(value10.Syntax.SyntaxTree);
+                            return value102.GetSymbolInfo(value10.Syntax, Name43.Name42).Symbol;
+                        }
+
+                        private readonly Name8.Name40 Name43 = default!;
+                        private unsafe partial interface Name40
+                        {
+                            global::Microsoft.CodeAnalysis.Compilation Name41 { get; }
+                            global::System.Threading.CancellationToken Name42 { get; }
+                        }
                         private bool Name5(global::Microsoft.CodeAnalysis.IMethodSymbol value11, global::Microsoft.CodeAnalysis.IFieldSymbol value12, global::System.Collections.Generic.HashSet<global::Microsoft.CodeAnalysis.ISymbol> value13, bool? value14 = default) { return default!; }
                         private static global::Microsoft.CodeAnalysis.IMethodSymbol Name4(global::Microsoft.CodeAnalysis.IMethodSymbol value15, global::Microsoft.CodeAnalysis.IFieldSymbol value16) { return default!; }
-                        private static string? Name3(string value17) { return default!; }
-                        private static global::Microsoft.CodeAnalysis.IOperation? Name1(global::Microsoft.CodeAnalysis.IOperation? value18) { return default!; }
+                        private static string? Name3(string value17)
+                {
+                    return value17 switch
+                    {
+                        "…92" => "…100",
+                        "…93" => "…101",
+                        "…94" => "…102",
+                        "…95" => "…103",
+                        "…96" => "…104",
+                        "…97" => "…105",
+                        "…98" => "…106",
+                        "…99" => "…107",
+                        _ => null
+                    };
+                }
+                        private static global::Microsoft.CodeAnalysis.IOperation? Name1(global::Microsoft.CodeAnalysis.IOperation? value18)
+                        {
+                            while (true)
+                            {
+                                switch (value18)
+                                {
+                                    case global::Microsoft.CodeAnalysis.Operations.IConversionOperation value90:
+                                        value18 = value90.Operand;
+                                        break;
+                                    case global::Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation value91 when Name92(value91):
+                                        value18 = value91.Instance;
+                                        break;
+                                    case global::Microsoft.CodeAnalysis.Operations.IInvocationOperation value93 when Name92(value93):
+                                        value18 = value93.Instance;
+                                        break;
+                                    default:
+                                        return value18;
+                                }
+                            }
+                        }
+    
+                        private static bool Name92(global::Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation value94) =>
+                            value94.Property.ContainingType.OriginalDefinition.SpecialType == global::Microsoft.CodeAnalysis.SpecialType.System_Nullable_T
+                            && string.Equals(value94.Property.Name, "…90", StringComparison.Ordinal);
+    
+                        private static bool Name92(global::Microsoft.CodeAnalysis.Operations.IInvocationOperation value95) =>
+                            value95.TargetMethod.ContainingType.OriginalDefinition.SpecialType == global::Microsoft.CodeAnalysis.SpecialType.System_Nullable_T
+                            && string.Equals(value95.TargetMethod.Name, "…91", StringComparison.Ordinal)
+                            && value95.Arguments.Length == 0;
                     }
                 }
             }

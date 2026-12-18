@@ -147,8 +147,17 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     return new Name1(value1.Name17(value3), value9, Name6.Name7, null);
                 }
             // END_CITED
-                    private readonly global::System.Threading.Tasks.ParallelOptions Name14 = default!;
+                    private readonly global::System.Threading.Tasks.ParallelOptions Name14;
                     private readonly Name33 Name6 = default!;
+                    public Name31(int value141 = -1)
+                    {
+                        if (value141 == 0 || value141 < -1)
+                            throw new ArgumentOutOfRangeException(nameof(value141));
+
+                        Name12 = value141;
+                        Name14 = new global::System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = value141 };
+                    }
+
                     public int Name12 { get; }
                     private void Name13(Name2.Name37 value22, Name3[] value23, int value24, long[] value25) { }
                 }

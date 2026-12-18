@@ -190,7 +190,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     return false;
                 }
             // END_CITED
-                    internal static global::System.Collections.Generic.IReadOnlyList<Name1> Name2 { get; }
+                    private static global::System.Lazy<Name1[]> Name20 = default!;
+                    internal static void Name21(global::System.Func<Name1[]> value147) { Name20 = new(value147); }
+                    internal static global::System.Collections.Generic.IReadOnlyList<Name1> Name2 => Name20.Value;
                     private static readonly global::System.Collections.Generic.HashSet<string> Name6 = default!;
                 }
                 internal abstract unsafe partial class Name13
@@ -199,8 +201,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class Name14
                 {
-                    internal Name15 Name7 { get; }
-                    internal Name13? Name4 { get; }
+                    private readonly Name15 value143;
+                    private readonly Name13? value144;
+                    internal Name14(Name15 value145, Name13? value146 = null)
+                    {
+                        value143 = value145;
+                        value144 = value146;
+                    }
+    
+                    internal Name15 Name7 => value143;
+                    internal Name13? Name4 => value144;
                 }
                 public unsafe partial class Name15
                 {

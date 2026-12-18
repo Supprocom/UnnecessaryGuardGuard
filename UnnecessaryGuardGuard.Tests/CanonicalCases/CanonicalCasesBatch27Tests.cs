@@ -1440,8 +1440,25 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     public override global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.DiagnosticDescriptor> SupportedDiagnostics { get; }
                     public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value25) { }
-                    private static global::Microsoft.CodeAnalysis.IOperation Name11(global::Microsoft.CodeAnalysis.IOperation value26) { return default!; }
-                    private static global::Microsoft.CodeAnalysis.ISymbol? Name2(global::Microsoft.CodeAnalysis.IOperation? value27) { return default!; }
+                    private static global::Microsoft.CodeAnalysis.IOperation Name11(global::Microsoft.CodeAnalysis.IOperation value26)
+                    {
+                        while (value26 is global::Microsoft.CodeAnalysis.Operations.IConversionOperation value33)
+                        {
+                            value26 = value33.Operand;
+                        }
+    
+                        return value26;
+                    }
+                    private static global::Microsoft.CodeAnalysis.ISymbol? Name2(global::Microsoft.CodeAnalysis.IOperation? value27) => value27 is null ? null : Name11(value27) switch
+                    {
+                        global::Microsoft.CodeAnalysis.Operations.ILocalReferenceOperation value28 => value28.Local,
+                        global::Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation { Property.Name: "…20", Instance: { } value29 }
+                            when value29.Type?.OriginalDefinition.SpecialType == global::Microsoft.CodeAnalysis.SpecialType.System_Nullable_T => Name2(value29),
+                        global::Microsoft.CodeAnalysis.Operations.IParameterReferenceOperation value30 => value30.Parameter,
+                        global::Microsoft.CodeAnalysis.Operations.IFieldReferenceOperation value31 => value31.Field,
+                        global::Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation value32 => value32.Property,
+                        _ => null
+                    };
                     private unsafe partial class Name19
                     {
             // BEGIN_CITED
