@@ -51,8 +51,14 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         }
 
         [Fact]
-        public void ARunThatWroteNoResultIsRed() =>
-            Assert.True(DeletionVerdict.Judge(new ProjectRun(null, 1, false), Baseline).Red);
+        public void ARunThatWroteNoResultIsNotRunAndNeverRed()
+        {
+            var verdict = DeletionVerdict.Judge(new ProjectRun(null, 1, false), Baseline);
+
+            Assert.True(verdict.NoResult);
+            Assert.False(verdict.Red);
+            Assert.False(verdict.Unknown);
+        }
 
         [Fact]
         public void ACrashedHostThatStoppedWritingResultsIsRed() =>

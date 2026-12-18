@@ -31,6 +31,27 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             }
         }
 
+        /// <summary>
+        /// Copies the global.json the SDK finds from <paramref name="solutionDirectory"/> into the root of the copy when it lies above that
+        /// folder (a repository root's global.json), so the SDK, which walks up from the copy, reads the same file as it does from the original.
+        /// </summary>
+        public static void CopyGoverningGlobalJson(string solutionDirectory, string destination)
+        {
+            for (var directory = new DirectoryInfo(solutionDirectory); directory is not null; directory = directory.Parent)
+            {
+                var path = Path.Combine(directory.FullName, "global.json");
+                if (File.Exists(path))
+                {
+                    if (!string.Equals(Path.TrimEndingDirectorySeparator(directory.FullName), Path.TrimEndingDirectorySeparator(Path.GetFullPath(solutionDirectory)), StringComparison.Ordinal))
+                    {
+                        File.Copy(path, Path.Combine(destination, "global.json"), overwrite: true);
+                    }
+
+                    return;
+                }
+            }
+        }
+
         /// <summary>True when a relative path has a skipped folder among its directories.</summary>
         // UGG override: UGG7001
         // Why: drops the file name from a path: path structure, not a bound

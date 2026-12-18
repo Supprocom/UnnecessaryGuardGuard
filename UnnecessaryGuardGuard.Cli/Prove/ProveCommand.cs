@@ -77,7 +77,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             }
 
             var deletion = await DeletionTest.RunAsync(projects, solution, options, runner ?? new ProcessDotnetRunner(), failures, progress, cancellationToken).ConfigureAwait(false);
-            foreach (var line in failures.Concat(deletion.Undefended).Concat(Lines(deletion.UnknownBranches)).Concat(Lines(deletion.CacheNotes)).Append(limitsLine))
+            foreach (var line in failures.Concat(deletion.Undefended).Concat(Lines(deletion.UnknownBranches)).Concat(Lines(deletion.NotRunBranches)).Concat(Lines(deletion.CacheNotes)).Append(limitsLine))
             {
                 await output.WriteLineAsync(line).ConfigureAwait(false);
             }
@@ -139,16 +139,16 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             return (limits, line, problems);
         }
 
-        /// <summary>0 when nothing failed and every branch is defended; 1 for a problem, an undefended branch or an unknown one (its runs timed out).</summary>
+        /// <summary>0 when nothing failed and every branch is defended; 1 for a problem, an undefended branch, an unknown one (its runs timed out) or one not run (its runs wrote no result).</summary>
         internal static int ExitCode(int failures, DeletionResult deletion) =>
-            failures == 0 && deletion.Undefended.Length == 0 && deletion.Unknown == 0 ? 0 : 1;
+            failures == 0 && deletion.Undefended.Length == 0 && deletion.Unknown == 0 && deletion.NotRun == 0 ? 0 : 1;
 
         private static ProofPlan Plan(IReadOnlyList<LoadedProject> projects, string solution, ProveOptions options, List<string> failures)
         {
             var testProjects = projects.Where(p => p.Packages.IsTestProject).ToList();
             var tests = testProjects.SelectMany(p => TestResolver.FindTests(p.Name, p.Compilation)).ToImmutableArray();
-            var mtp = GlobalJsonUsesMtp(Path.GetFullPath(Path.Combine(solution, "..")));
-            var platforms = testProjects.ToDictionary(p => p.Name, p => PlatformDetector.Detect(p.Packages.PackageIds, mtp), StringComparer.Ordinal);
+            var solutionDirectory = Path.GetFullPath(Path.Combine(solution, ".."));
+            var platforms = testProjects.ToDictionary(p => p.Name, p => PlatformOf(p, solutionDirectory), StringComparer.Ordinal);
             var switched = ImmutableArray.CreateBuilder<ProofTarget>();
             var deleted = ImmutableArray.CreateBuilder<ProofTarget>();
             var caches = new Dictionary<string, ProofCache>(StringComparer.Ordinal);
@@ -275,6 +275,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         {
             var copy = SolutionCopy.NewTemporaryFolder();
             SolutionCopy.Copy(solutionDirectory, copy);
+            SolutionCopy.CopyGoverningGlobalJson(solutionDirectory, copy);
             var notApplied = ImmutableHashSet.CreateBuilder<int>();
             foreach (var byTree in items.GroupBy(t => t.Tree))
             {
@@ -396,7 +397,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 if (!rowsByClass.TryGetValue((test.ProjectName, test.ClassName), out var rows))
                 {
                     var projectInCopy = Path.Combine(copy, Path.GetRelativePath(solutionDirectory, project.FilePath));
-                    rows = await runner.RunAsync(projectInCopy, plan.Platforms[project.Name], test.ClassName, switchOff, cancellationToken).ConfigureAwait(false);
+                    rows = await runner.RunAsync(projectInCopy, TestFolder(copy, solutionDirectory, project), plan.Platforms[project.Name], test.ClassName, switchOff, cancellationToken).ConfigureAwait(false);
                     rowsByClass[(test.ProjectName, test.ClassName)] = rows;
                 }
 
@@ -423,6 +424,21 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             return ok;
         }
 
+        /// <summary>
+        /// The folder <c>dotnet test</c> runs in for a test project: its own folder under <paramref name="root"/> (the solution folder, or a copy
+        /// of it). The runner choice is read from this same folder, so prove and the SDK read the same global.json.
+        /// </summary>
+        internal static string TestFolder(string root, string solutionDirectory, LoadedProject project) =>
+            Path.GetFullPath(Path.Combine(root, Path.GetRelativePath(solutionDirectory, project.Directory)));
+
+        /// <summary>The test platform of a test project, chosen from the global.json the SDK finds from <see cref="TestFolder"/>.</summary>
+        internal static TestPlatform PlatformOf(LoadedProject project, string solutionDirectory) =>
+            PlatformDetector.Detect(project.Packages.PackageIds, GlobalJsonUsesMtp(TestFolder(solutionDirectory, solutionDirectory, project)));
+
+        /// <summary>
+        /// Whether the first global.json found walking up from <paramref name="startDirectory"/> selects Microsoft.Testing.Platform, as the
+        /// SDK finds it. A global.json above the solution folder is in the copy too (<see cref="SolutionCopy.CopyGoverningGlobalJson"/>).
+        /// </summary>
         internal static bool GlobalJsonUsesMtp(string startDirectory)
         {
             for (var directory = new DirectoryInfo(startDirectory); directory is not null; directory = directory.Parent)
