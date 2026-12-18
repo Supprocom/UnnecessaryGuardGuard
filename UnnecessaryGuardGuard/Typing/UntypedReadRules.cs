@@ -118,6 +118,11 @@ namespace UnnecessaryGuardGuard.Typing
         /// </summary>
         private bool IsCheckedReadWithTracedFailure(IOperation read, Compilation compilation, ISymbol containing)
         {
+            if (read is IConversionOperation { IsTryCast: true })
+            {
+                return IsTryCastWithTracedNullSide(read, compilation, containing);
+            }
+
             if (!(read is IIsPatternOperation or IIsTypeOperation
                 || read is IInvocationOperation { TargetMethod.Name: var name } tried
                     && name.StartsWith("Try", StringComparison.Ordinal)
@@ -142,6 +147,13 @@ namespace UnnecessaryGuardGuard.Typing
             }
 
             var side = ValidityTests.FailingSide(conditional.Condition);
+            var directOnly = false;
+            if (side == FailSide.Unknown)
+            {
+                side = SideOfReadInCondition(read, conditional.Condition);
+                directOnly = true;
+            }
+
             var failing = side switch
             {
                 FailSide.WhenTrue => conditional.WhenTrue,
@@ -161,7 +173,90 @@ namespace UnnecessaryGuardGuard.Typing
                 ? GuardKind.Reject
                 : GuardKind.Skip;
             var trace = SiteColumnRules.TraceOf(compilation, failingKind, SiteColumnRules.Branch(failing), returnType, branchIsValue: conditional.Syntax is not StatementSyntax);
-            return TraceRule.IsTrace(trace);
+            return directOnly ? IsDirectTrace(trace, failing) : TraceRule.IsTrace(trace);
+        }
+
+        /// <summary>
+        /// A trace of the failing side that needs no look into a helper: the branch itself throws (a throw statement or expression, or a
+        /// <c>ThrowIf*</c> or [DoesNotReturn] call) or logs or reports. A helper whose body throws is not looked into here.
+        /// </summary>
+        private static bool IsDirectTrace(string trace, IOperation failing) =>
+            string.Equals(trace, "logs", StringComparison.Ordinal)
+            || string.Equals(trace, "reason", StringComparison.Ordinal)
+            || ThrowsDirectly(failing);
+
+        // The branch throws on every path: a throw, a call to a ThrowIf* or [DoesNotReturn] method, a block holding one, or an
+        // if with both arms doing so. A throw under a condition that may be false, or inside a helper that is only read, is not one.
+        private static bool ThrowsDirectly(IOperation? branch)
+        {
+            switch (ValidityTests.StripConversions(branch))
+            {
+                case IThrowOperation:
+                    return true;
+                case IExpressionStatementOperation { Operation: IInvocationOperation call }:
+                    return GuardWalker.IsThrowHelper(call.TargetMethod) || GuardWalker.IsDoesNotReturn(call.TargetMethod);
+                case IInvocationOperation invocation:
+                    return GuardWalker.IsThrowHelper(invocation.TargetMethod) || GuardWalker.IsDoesNotReturn(invocation.TargetMethod);
+                case IBlockOperation block:
+                    return block.Operations.Any(ThrowsDirectly);
+                case IConditionalOperation { WhenFalse: { } whenFalse } conditional:
+                    return ThrowsDirectly(conditional.WhenTrue) && ThrowsDirectly(whenFalse);
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// The side of the condition the read itself fails on: the read's own failing side, carried up through negations and the
+        /// logical operators that pass it on (a failing <c>||</c> operand makes the condition true, a failing <c>&amp;&amp;</c> operand
+        /// makes it false), whatever the other operands test.
+        /// </summary>
+        private static FailSide SideOfReadInCondition(IOperation read, IOperation condition)
+        {
+            var side = ValidityTests.FailingSide(read);
+            for (var child = read; side != FailSide.Unknown && !ReferenceEquals(child, condition) && child.Parent is { } parent; child = parent)
+            {
+                switch (parent)
+                {
+                    case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not }:
+                        side = side == FailSide.WhenTrue ? FailSide.WhenFalse : FailSide.WhenTrue;
+                        break;
+                    case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr or BinaryOperatorKind.Or }:
+                        side = side == FailSide.WhenTrue ? side : FailSide.Unknown;
+                        break;
+                    case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.And }:
+                        side = side == FailSide.WhenFalse ? side : FailSide.Unknown;
+                        break;
+                    case IParenthesizedOperation or IConversionOperation:
+                        break;
+                    default:
+                        return FailSide.Unknown;
+                }
+            }
+
+            return side;
+        }
+
+        /// <summary>
+        /// An <c>as</c> read whose null side is the right operand of a <c>??</c>: that operand is the failing side, and it is traced
+        /// when it throws, logs or reports.
+        /// </summary>
+        private static bool IsTryCastWithTracedNullSide(IOperation read, Compilation compilation, ISymbol containing)
+        {
+            var child = read;
+            while (child.Parent is IParenthesizedOperation parenthesized)
+            {
+                child = parenthesized;
+            }
+
+            if (child.Parent is not ICoalesceOperation coalesce || !ReferenceEquals(coalesce.Value, child))
+            {
+                return false;
+            }
+
+            var returnType = GuardWalker.EffectiveReturnType((containing as IMethodSymbol)?.ReturnType);
+            var trace = SiteColumnRules.TraceOf(compilation, GuardKind.Skip, SiteColumnRules.Branch(coalesce.WhenNull), returnType, branchIsValue: true);
+            return IsDirectTrace(trace, coalesce.WhenNull);
         }
 
         private static bool ExitsFlow(IOperation? branch) =>
