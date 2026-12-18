@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Security;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -57,7 +58,7 @@ namespace UnnecessaryGuardGuard.Cli
             + SecurityElement.Escape(directory.TrimEnd('/', '\\') + "/")
             + "$(MSBuildProjectName)" + SarifReader.FrameworkSeparator + "$(TargetFramework).sarif,version=2.1</ErrorLog></PropertyGroup></Project>";
 
-        /// <summary>Runs the report and returns the exit code: 0 when the build or workspace ran, 1 when nothing could be analyzed, 2 when the path doesn't exist.</summary>
+        /// <summary>Runs the report and returns the exit code: 0 when the build or workspace ran and its only build errors are UGG diagnostics, 1 when nothing could be analyzed or the build failed with an error that is not a UGG diagnostic, 2 when the path doesn't exist.</summary>
         public static async Task<int> RunAsync(string path, bool inject, TextWriter output, TextWriter error, CancellationToken cancellationToken)
         {
             var full = Path.GetFullPath(path);
@@ -111,9 +112,9 @@ namespace UnnecessaryGuardGuard.Cli
                 return CommandLine.Findings;
             }
 
-            await WriteReportOutputAsync(output, buildFindings, workspaceResult, workspaceProblem, logFile, exitCode, cancellationToken).ConfigureAwait(false);
+            var otherErrors = await WriteReportOutputAsync(output, buildFindings, workspaceResult, workspaceProblem, logFile, exitCode, cancellationToken).ConfigureAwait(false);
             Directory.Delete(work, recursive: true);
-            return CommandLine.Success;
+            return otherErrors > 0 ? CommandLine.Findings : CommandLine.Success;
         }
 
         /// <summary>Reads every UGG and UGGO finding from the SARIF files a report build wrote.</summary>
@@ -164,7 +165,13 @@ namespace UnnecessaryGuardGuard.Cli
             }
         }
 
-        private static async Task WriteReportOutputAsync(
+        private static readonly Regex NonUggBuildError = new(@"\berror (?!UGG)[A-Za-z]+\d+:[^\r\n]*", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(10));
+
+        /// <summary>The number of distinct build errors that are not UGG diagnostics (a compile or restore error): the report is incomplete when there is one.</summary>
+        internal static int CountNonUggBuildErrors(string buildLog) =>
+            NonUggBuildError.Matches(buildLog).Select(match => match.Value).Distinct(StringComparer.Ordinal).Count();
+
+        private static async Task<int> WriteReportOutputAsync(
             TextWriter output,
             IReadOnlyList<ReportFinding> buildFindings,
             WorkspaceAnalysisResult? workspaceResult,
@@ -206,6 +213,16 @@ namespace UnnecessaryGuardGuard.Cli
                 CultureInfo.InvariantCulture,
                 "Build exit code {0} (UGG errors fail the build; the report is report-only).",
                 exitCode)).ConfigureAwait(false);
+            var otherErrors = CountNonUggBuildErrors(buildLog);
+            if (otherErrors > 0)
+            {
+                await output.WriteLineAsync(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "The build failed with {0} error(s) that are not UGG diagnostics; the findings above are incomplete. [draft text]",
+                    otherErrors)).ConfigureAwait(false);
+            }
+
+            return otherErrors;
         }
 
         private static (IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> Counts, IReadOnlyDictionary<string, string> DialHits, IReadOnlyDictionary<string, string> Limits) TallyFindings(
