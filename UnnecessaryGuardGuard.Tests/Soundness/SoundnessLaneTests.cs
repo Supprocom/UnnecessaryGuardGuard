@@ -330,7 +330,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             (string subject, List<string> coveredArms) = Arms(covered);
             (_, List<string> neededArms) = Arms(needed);
             string Test(string arm) => subject.Length == 0 ? "(" + arm + ")" : "(" + subject + " is " + arm + ")";
-            bool IsCatchAll(string arm) => arm is "any other value" or "none of the tests holds";
+            bool IsCatchAll(string arm) => arm is "any other value" or "none of the tests holds" || arm.EndsWith(" is false", StringComparison.Ordinal) || arm.EndsWith(" are all false", StringComparison.Ordinal);
             return coveredArms.Any(IsCatchAll)
                 ? "!(" + string.Join(" || ", neededArms.Select(Test)) + ")"
                 : string.Join(" || ", coveredArms.Select(Test));

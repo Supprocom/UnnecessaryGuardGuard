@@ -168,6 +168,12 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static bool IsNotNullByFlow(IOperation value) =>
             value.SemanticModel is { } model && model.GetTypeInfo(value.Syntax).Nullability.FlowState == NullableFlowState.NotNull;
 
+        // A case is said as a C# pattern after "is", so that "x is null", "x is not null" and "x is 5" can be read back as code.
+        private static bool IsPatternCase(string brief) =>
+            string.Equals(brief, "is null", StringComparison.Ordinal)
+            || string.Equals(brief, "is not null", StringComparison.Ordinal)
+            || (brief.StartsWith("is ", StringComparison.Ordinal) && long.TryParse(brief.AsSpan("is ".Length), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out _));
+
         private static List<string>? CasesOf(List<ArmOutcome> outcomes, ILocalSymbol local, TrackedValue key)
         {
             var cases = new List<string>();
@@ -179,7 +185,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     brief = "is not null";
                 }
 
-                if (brief.Length == 0)
+                if (!IsPatternCase(brief))
                 {
                     return null;
                 }
@@ -326,7 +332,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 IOperation[] all = tests.ToArray();
                 if (!Throws(current.WhenFalse))
                 {
-                    arms.Add(new Arm("none of the tests holds", current.WhenFalse, (context, state) => NarrowChain(context, state, all, test: null)));
+                    arms.Add(new Arm(NoTestHolds(all), current.WhenFalse, (context, state) => NarrowChain(context, state, all, test: null)));
                 }
 
                 if (arms.Count > MostArms)
@@ -338,6 +344,13 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             return null;
+        }
+
+        /// <summary>The label of the last arm of a chain: the tests it names, all false ("a == 1 is false", "a, b and c are all false").</summary>
+        private static string NoTestHolds(IOperation[] tests)
+        {
+            List<string> texts = tests.Select(test => ProofText.Normalize(test.Syntax)).ToList();
+            return texts.Count == 1 ? texts[0] + " is false" : ProofText.List(texts) + " are all false";
         }
 
         private static FactState NarrowChain(ProofContext context, FactState state, IOperation[] falseTests, IOperation? test)
