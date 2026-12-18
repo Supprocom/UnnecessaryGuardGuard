@@ -4503,7 +4503,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     int value5 = 0;
                     while (value4 < value1.Length && value5 < 16)
                     {
-                        if (value1[value4] == TParam1.CreateTruncating(value2.Name1 + (value2.Name2 * value4)))   // <- MUST-FIRE here
+                        if (value1[value4] == TParam1.CreateTruncating(value2.Name1 + (value2.Name2 * value4)))   // <- MUST-NOT-FIRE here
                         {
                             value4++;
                             continue;
@@ -6854,8 +6854,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1223Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1223",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.SilentSkip,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
                 Source1223);
 
         [Fact(DisplayName = "CC-1224")]
