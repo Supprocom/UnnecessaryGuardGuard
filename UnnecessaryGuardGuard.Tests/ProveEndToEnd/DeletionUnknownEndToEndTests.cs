@@ -31,6 +31,8 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
                     if (s == null) { Skipped++; return -1; }
                     return s.Length;
                 }
+
+                public static void Report() => System.Console.Error.WriteLine(Skipped);
             }
             """;
 

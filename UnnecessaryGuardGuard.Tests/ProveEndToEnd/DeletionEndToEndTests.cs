@@ -43,6 +43,8 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
                         default: throw new System.Diagnostics.UnreachableException();
                     }
                 }
+
+                public static void Report() => System.Console.Error.WriteLine(Skipped);
             }
             """;
 
