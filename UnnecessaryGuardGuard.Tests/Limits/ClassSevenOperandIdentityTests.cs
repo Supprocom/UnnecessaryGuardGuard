@@ -417,8 +417,27 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             Assert.Empty(named);
         }
 
+        [Theory]
+        [InlineData("double?", "x ?? double.NaN", false)]
+        [InlineData("float?", "x ?? float.NaN", false)]
+        [InlineData("double?", "x ?? 0.5", true)]
+        [InlineData("double?", "x ?? (double.NaN + 1)", true)]
+        public async Task CoalesceFallbackFiresOnlyWhenAnOperandIsABareLiteralAsync(string type, string expression, bool fires)
+        {
+            var found = await LimitErrorsAsync($$"""
+                using System;
+
+                public static class Use
+                {
+                    public static {{type.TrimEnd('?')}} Read({{type}} x) => {{expression}};
+                }
+                """).ConfigureAwait(true);
+
+            Assert.True(fires == (found.Length != 0), string.Join(" ; ", found.Select(d => d.GetMessage(null) + "@" + d.Location.GetLineSpan().StartLinePosition)));
+        }
+
         [Fact]
-        public async Task NanFallbackOfAConfigurationValueStillFiresAsync()
+        public async Task NanFallbackOfAConfigurationValueIsNotAFindingAsync()
         {
             var found = await LimitErrorsAsync("""
                 using System;
@@ -441,27 +460,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 }
                 """).ConfigureAwait(true);
 
-            Assert.NotEmpty(found);
-        }
-
-        [Fact]
-        public async Task NanFallbackOfAnyValueStillFiresAsync()
-        {
-            var found = await LimitErrorsAsync("""
-                using System;
-
-                public sealed class Options
-                {
-                    public double? Threshold { get; set; }
-                }
-
-                public static class Use
-                {
-                    public static double Read(Options options) => options.Threshold ?? double.NaN;
-                }
-                """).ConfigureAwait(true);
-
-            Assert.NotEmpty(found);
+            Assert.Empty(found);
         }
 
         [Fact]

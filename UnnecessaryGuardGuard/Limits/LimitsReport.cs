@@ -57,7 +57,8 @@ namespace UnnecessaryGuardGuard.Limits
                 }
                 else if (string.Equals(site.How, "?? fallback", StringComparison.Ordinal)
                     && site.Origin is { } fallbackOrigin
-                    && !Literals.IsZero(fallbackOrigin))
+                    && !Literals.IsZero(fallbackOrigin)
+                    && !Literals.ContainsNamedSource(fallbackOrigin, _state.Compilation))
                 {
                     var phrase = Literals.NounPhrase(fallbackOrigin, site.Text, _store.LiteralFields);
                     Emit(
