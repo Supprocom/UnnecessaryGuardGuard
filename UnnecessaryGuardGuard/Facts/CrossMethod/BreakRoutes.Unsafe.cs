@@ -308,8 +308,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 IOperation value = Strip(node);
                 return value is IInvocationOperation { TargetMethod: { Name: "Constant" } method } constant
                     && IsNamed(method.ContainingType, "System.Linq.Expressions.Expression")
-                    && constant.Arguments.Length >= 1
-                    ? Strip(constant.Arguments[0].Value)
+                    && constant.Arguments is [var constantArgument, ..]
+                    ? Strip(constantArgument.Value)
                     : null;
             }
         }

@@ -178,12 +178,14 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var method = invocation.TargetMethod;
             var arguments = invocation.Arguments;
-            if (string.Equals(method.Name, "Clamp", StringComparison.Ordinal) && arguments.Length == 3)
+            if (string.Equals(method.Name, "Clamp", StringComparison.Ordinal) && arguments is [_, var clampLow, var clampHigh])
             {
-                return arguments[1].Value.Syntax.ToString() + " to " + arguments[2].Value.Syntax.ToString();
+                return clampLow.Value.Syntax.ToString() + " to " + clampHigh.Value.Syntax.ToString();
             }
 
             bool outerIsMin = string.Equals(method.Name, "Min", StringComparison.Ordinal);
+            // UGG override: UGG7001
+            // Why: Math.Min and Math.Max take two arguments: the nested call below is matched by that shape.
             if ((!outerIsMin && !string.Equals(method.Name, "Max", StringComparison.Ordinal)) || arguments.Length != 2)
             {
                 return null;
@@ -191,6 +193,8 @@ namespace UnnecessaryGuardGuard.Guards
 
             foreach (var inner in new[] { 0, 1 })
             {
+                // UGG override: UGG7001
+                // Why: Math.Min and Math.Max take two arguments: the nested call is matched by that shape.
                 if (ValidityTests.StripConversions(arguments[inner].Value) is IInvocationOperation nested
                     && nested.Arguments.Length == 2
                     && string.Equals(nested.TargetMethod.Name, outerIsMin ? "Max" : "Min", StringComparison.Ordinal)
@@ -748,9 +752,9 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool HasAttribute(ISymbol symbol, string fullName) =>
             symbol.GetAttributes().Any(attribute => string.Equals(attribute.AttributeClass?.ToDisplayString(), fullName, StringComparison.Ordinal));
 
-        [GuardBoundary]
         // UGG override: UGG7001
         // Why: LogLevel.Information is 2 in Microsoft.Extensions.Logging, whose enum is matched by name and not referenced here.
+        [GuardBoundary]
         private static bool IsLevelBelowInformation(string? typeName, object? value) =>
             string.Equals(typeName, "LogLevel", StringComparison.Ordinal) && value is int level && level < LogLevelInformation;
 

@@ -339,6 +339,8 @@ namespace UnnecessaryGuardGuard.Facts
                 return true;
             }
 
+            // UGG override: UGG7001
+            // Why: long.MinValue times -1 overflows (the negation of MinValue does not fit in a long); -1 is the one multiplier that does it.
             if ((a == -1 && b == long.MinValue) || (b == -1 && a == long.MinValue))
             {
                 return false;

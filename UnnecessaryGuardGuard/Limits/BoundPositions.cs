@@ -219,9 +219,9 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 Add(found, invocation.Arguments.FirstOrDefault()?.Value, "CancelAfter", none);
             }
-            else if (string.Equals(owner, "System.Diagnostics.Process", StringComparison.Ordinal) && string.Equals(method.Name, "WaitForExit", StringComparison.Ordinal) && method.Parameters.Length == 1)
+            else if (string.Equals(owner, "System.Diagnostics.Process", StringComparison.Ordinal) && string.Equals(method.Name, "WaitForExit", StringComparison.Ordinal) && invocation.Arguments is [var waitArgument])
             {
-                Add(found, invocation.Arguments[0].Value, "WaitForExit", none);
+                Add(found, waitArgument.Value, "WaitForExit", none);
             }
             else if (string.Equals(owner, "System.Threading.Tasks.Task", StringComparison.Ordinal) && string.Equals(method.Name, "Delay", StringComparison.Ordinal))
             {
@@ -300,9 +300,9 @@ namespace UnnecessaryGuardGuard.Limits
                 var value = creation.Arguments.FirstOrDefault(argument => string.Equals(argument.Parameter?.Name, parameter, StringComparison.Ordinal))?.Value;
                 Add(found, value, "new " + creation.Type?.Name, ImmutableArray<long>.Empty);
             }
-            else if (string.Equals(type, "System.Threading.CancellationTokenSource", StringComparison.Ordinal) && creation.Arguments.Length == 1)
+            else if (string.Equals(type, "System.Threading.CancellationTokenSource", StringComparison.Ordinal) && creation.Arguments is [var millisecondsArgument])
             {
-                Add(found, creation.Arguments[0].Value, "new CancellationTokenSource", ImmutableArray<long>.Empty);
+                Add(found, millisecondsArgument.Value, "new CancellationTokenSource", ImmutableArray<long>.Empty);
             }
 
             foreach (var argument in creation.Arguments)

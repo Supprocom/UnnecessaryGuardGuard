@@ -384,9 +384,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             maskSymbol = null;
             maskIndex = null;
             maskConstant = false;
-            if (branch is not IBlockOperation { Operations.Length: 2 } block
-                || block.Operations[1] is not IBranchOperation { BranchKind: BranchKind.Continue }
-                || block.Operations[0] is not IExpressionStatementOperation { Operation: ISimpleAssignmentOperation assign }
+            if (branch is not IBlockOperation { Operations: [IExpressionStatementOperation { Operation: ISimpleAssignmentOperation assign }, IBranchOperation { BranchKind: BranchKind.Continue }] }
                 || assign.Value.ConstantValue is not { HasValue: true, Value: bool constantBool }
                 || !TryExtractElementAccess(assign.Target, out maskSymbol, out maskIndex))
             {
@@ -403,9 +401,9 @@ namespace UnnecessaryGuardGuard.ClassOne
             indexExpr = null;
             switch (FactContext.Unwrap(target))
             {
-                case IArrayElementReferenceOperation { Indices.Length: 1 } arrayEl:
+                case IArrayElementReferenceOperation { Indices: [var onlyIndex] } arrayEl:
                     containerSymbol = StatementSafety.SymbolOf(FactContext.Unwrap(arrayEl.ArrayReference));
-                    indexExpr = arrayEl.Indices[0];
+                    indexExpr = onlyIndex;
                     return containerSymbol is not null;
                 case IPropertyReferenceOperation spanEl when FactContext.IsSpanIndexer(spanEl) && spanEl.Instance is { } inst:
                     containerSymbol = StatementSafety.SymbolOf(FactContext.Unwrap(inst));

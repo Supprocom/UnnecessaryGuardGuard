@@ -282,6 +282,8 @@ namespace UnnecessaryGuardGuard.Limits
             return string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", site.Position, phrase);
         }
 
+        // UGG override: UGG7001
+        // Why: a property is repeated when it has two or more refusals: one is not a repeat.
         private HashSet<IPropertySymbol> ResolveRepeatedRefusalProperties() =>
             new(
                 _store.Refusals

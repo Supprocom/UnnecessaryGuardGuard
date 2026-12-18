@@ -148,7 +148,7 @@ namespace UnnecessaryGuardGuard.Typing
             }
 
             // A span of bytes keeps the memory as bytes.
-            return constructor.ContainingType is { TypeArguments.Length: 1 } span && span.TypeArguments[0].SpecialType != SpecialType.System_Byte;
+            return constructor.ContainingType is { TypeArguments: [{ SpecialType: not SpecialType.System_Byte }] };
         }
 
         private static bool IsMemoryMarshalRead(IMethodSymbol method, string name)
@@ -162,9 +162,9 @@ namespace UnnecessaryGuardGuard.Typing
 
             // Cast between different types. A cast whose target is byte writes typed data out as bytes: not a read.
             return string.Equals(name, "Cast", StringComparison.Ordinal)
-                && method.TypeArguments.Length == 2
-                && !SymbolEqualityComparer.Default.Equals(method.TypeArguments[0], method.TypeArguments[1])
-                && method.TypeArguments[1].SpecialType != SpecialType.System_Byte;
+                && method.TypeArguments is [var fromType, var toType]
+                && !SymbolEqualityComparer.Default.Equals(fromType, toType)
+                && toType.SpecialType != SpecialType.System_Byte;
         }
 
         private static bool IsUnsafeRead(IMethodSymbol method, string name)
@@ -177,13 +177,15 @@ namespace UnnecessaryGuardGuard.Typing
             if (string.Equals(name, "As", StringComparison.Ordinal))
             {
                 // As<T>(object) reads an object as T; As<TFrom, TTo> between different types.
+
+                // UGG override: UGG7001
+                // Why: Unsafe.As<T>(object) has one type argument and Unsafe.As<TFrom, TTo>(ref TFrom) has two: the arities that tell the overloads apart.
                 return method.TypeArguments.Length == 1
-                    || (method.TypeArguments.Length == 2 && !SymbolEqualityComparer.Default.Equals(method.TypeArguments[0], method.TypeArguments[1]));
+                    || (method.TypeArguments is [var fromType, var toType] && !SymbolEqualityComparer.Default.Equals(fromType, toType));
             }
 
             return string.Equals(name, "AsRef", StringComparison.Ordinal)
-                && method.Parameters.Length == 1
-                && method.Parameters[0].Type is IPointerTypeSymbol;
+                && method.Parameters is [{ Type: IPointerTypeSymbol }];
         }
 
         private static bool IsBinaryReaderRead(IMethodSymbol method, string name)
@@ -208,7 +210,7 @@ namespace UnnecessaryGuardGuard.Typing
             type switch
             {
                 IArrayTypeSymbol array => array.ElementType.SpecialType == SpecialType.System_Byte,
-                INamedTypeSymbol { TypeArguments.Length: 1 } named => named.TypeArguments[0].SpecialType == SpecialType.System_Byte,
+                INamedTypeSymbol { TypeArguments: [var elementType] } => elementType.SpecialType == SpecialType.System_Byte,
                 _ => false,
             };
 

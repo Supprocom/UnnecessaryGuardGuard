@@ -270,6 +270,8 @@ namespace UnnecessaryGuardGuard.Facts
 
         private static bool ExactProduct(double a, double b, double product)
         {
+            // UGG override: UGG7001
+            // Why: Dekker splitting multiplies by 2^27 + 1 and squares halves: operands under 1e150 keep those products finite (the square root of double.MaxValue is about 1.3e154), and a product above 1e-290 keeps the error terms out of the denormals (below about 2.2e-308).
             if (!IsSafeForSplit(a) || !IsSafeForSplit(b) || double.IsInfinity(product) || (product != 0 && Math.Abs(product) < 1e-290))
             {
                 return false;
@@ -292,6 +294,8 @@ namespace UnnecessaryGuardGuard.Facts
             return product == a && ExactProduct(quotient, b, product);
         }
 
+        // UGG override: UGG7001
+        // Why: operands under 1e150 keep the split products finite: the square root of double.MaxValue is about 1.3e154, so 1e150 leaves room for the 2^27 + 1 factor.
         private static bool IsSafeForSplit(double value) => !double.IsNaN(value) && !double.IsInfinity(value) && Math.Abs(value) < 1e150;
 
         private static void Split(double value, out double high, out double low)

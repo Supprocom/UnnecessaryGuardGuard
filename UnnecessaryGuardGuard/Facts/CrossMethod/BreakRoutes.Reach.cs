@@ -399,6 +399,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             private TypeReach ResolveTypeArgument(IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments)
             {
+                // UGG override: UGG7001
+                // Why: Activator.CreateInstance<T> and its like have exactly one type argument: that is the shape being matched.
                 if (target.TypeArguments.Length == 1)
                 {
                     return target.TypeArguments[0] is ITypeParameterSymbol ? TypeReach.Unknown : ReachOf(target.TypeArguments[0]);
@@ -499,7 +501,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         return initializer.ElementValues.Select(Unbox).ToList();
                     }
 
-                    if (creation.DimensionSizes.Length == 1 && creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: 0 })
+                    if (creation.DimensionSizes is [{ ConstantValue: { HasValue: true, Value: 0 } }])
                     {
                         return new List<IOperation>();
                     }

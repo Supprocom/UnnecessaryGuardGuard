@@ -263,6 +263,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 {
                     bool writes = node is IAssignmentOperation or IIncrementOrDecrementOperation or IDeconstructionAssignmentOperation or IAwaitOperation
                         || node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out };
+                    // UGG override: UGG7001
+                    // Why: a killing call can only hurt a part when there is another part: the least that is "another" is two parts.
                     if (writes || (parts.Length > 1 && FactCalls.IsKillingCall(node)))
                     {
                         return false;

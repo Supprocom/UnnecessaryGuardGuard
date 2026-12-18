@@ -302,13 +302,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private TrackedValue? TryGetElementKey(IArrayElementReferenceOperation element)
         {
-            if (element.Indices.Length != 1)
+            if (element.Indices is not [var onlyIndex])
             {
                 return null;
             }
 
             TrackedValue? array = TryGetKey(Unwrap(element.ArrayReference));
-            TrackedValue? index = TryGetKey(Unwrap(element.Indices[0]));
+            TrackedValue? index = TryGetKey(Unwrap(onlyIndex));
             bool simple = array is { Kind: TrackedKind.Local or TrackedKind.Parameter or TrackedKind.Field } && index is { Kind: TrackedKind.Local or TrackedKind.Parameter };
             if (!simple || array is null || index is null || FactTypes.FamilyOf(index.Type) != FactFamily.Integer)
             {
@@ -318,10 +318,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return TrackedValue.ForElement(array, index, element.Type);
         }
 
+        // UGG override: UGG7001
+        // Why: Span<T> and ReadOnlySpan<T> have exactly one type parameter: their arity is 1.
         internal static bool IsSpanType(ITypeSymbol? type) =>
             type is INamedTypeSymbol { Arity: 1, Name: "Span" or "ReadOnlySpan" } named
             && FactTypes.IsInSystemNamespace(named);
 
+        // UGG override: UGG7001
+        // Why: a span indexer takes exactly one index.
         internal static bool IsSpanIndexer(IPropertyReferenceOperation reference) =>
             reference.Property.IsIndexer
             && reference.Arguments.Length == 1
@@ -330,13 +334,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private TrackedValue? TryGetSpanElementKey(IPropertyReferenceOperation indexer)
         {
-            if (indexer.Instance is not { } instance || indexer.Arguments.Length != 1)
+            if (indexer.Instance is not { } instance || indexer.Arguments is not [var onlyIndexArgument])
             {
                 return null;
             }
 
             TrackedValue? span = TryGetKey(Unwrap(instance));
-            TrackedValue? index = TryGetKey(Unwrap(indexer.Arguments[0].Value));
+            TrackedValue? index = TryGetKey(Unwrap(onlyIndexArgument.Value));
             bool simple = span is { Kind: TrackedKind.Local or TrackedKind.Parameter or TrackedKind.Field }
                 && index is { Kind: TrackedKind.Local or TrackedKind.Parameter };
             if (!simple || span is null || index is null || FactTypes.FamilyOf(index.Type) != FactFamily.Integer)

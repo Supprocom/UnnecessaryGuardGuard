@@ -213,6 +213,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static bool AddRangeHelper(IMethodSymbol method, ImmutableArray<IArgumentOperation> arguments, SyntaxNode syntax, ImmutableArray<FirePart>.Builder parts)
         {
             IOperation value = arguments[0].Value;
+            // UGG override: UGG7001
+            // Why: the next line reads arguments[1]: it exists only when the call has two arguments.
             bool hasOther = arguments.Length >= 2 && !arguments[1].IsImplicit && !arguments[1].Value.IsImplicit;
             IOperation? other = hasOther ? arguments[1].Value : null;
             switch (method.Name)
@@ -262,8 +264,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             {
                 if (attribute.AttributeClass is { } type
                     && string.Equals(type.ToDisplayString(), "System.Diagnostics.CodeAnalysis.DoesNotReturnIfAttribute", StringComparison.Ordinal)
-                    && attribute.ConstructorArguments.Length == 1
-                    && ConstantReads.BoolOf(attribute.ConstructorArguments[0]) is { } value)
+                    && attribute.ConstructorArguments is [var argument]
+                    && ConstantReads.BoolOf(argument) is { } value)
                 {
                     return value;
                 }

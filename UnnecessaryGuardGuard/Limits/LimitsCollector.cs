@@ -95,8 +95,8 @@ namespace UnnecessaryGuardGuard.Limits
                     or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual or BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals:
                     yield return (binary.LeftOperand, binary.RightOperand, binary.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals);
                     break;
-                case IInvocationOperation { Arguments.Length: >= 2 } helper when IsComparingThrowHelper(helper.TargetMethod):
-                    yield return (helper.Arguments[0].Value, helper.Arguments[1].Value, helper.TargetMethod.Name is "ThrowIfEqual" or "ThrowIfNotEqual");
+                case IInvocationOperation { Arguments: [var comparedArgument, var boundArgument, ..] } helper when IsComparingThrowHelper(helper.TargetMethod):
+                    yield return (comparedArgument.Value, boundArgument.Value, helper.TargetMethod.Name is "ThrowIfEqual" or "ThrowIfNotEqual");
                     break;
                 case IIsPatternOperation isPattern:
                     foreach (var (target, constant, isEquality) in PatternComparisons(isPattern.Value, isPattern.Pattern))
@@ -128,7 +128,7 @@ namespace UnnecessaryGuardGuard.Limits
 
                 if (fn is IAnonymousFunctionOperation { Body: var body })
                 {
-                    return body.Operations.Length == 1 && body.Operations[0] is IReturnOperation { ReturnedValue: { } retVal }
+                    return body.Operations is [IReturnOperation { ReturnedValue: { } retVal }]
                         ? retVal
                         : body;
                 }
@@ -932,6 +932,8 @@ namespace UnnecessaryGuardGuard.Limits
                 || TryExtractCompositeLiteralBound(binary.RightOperand, flow, out literal);
         }
 
+        // UGG override: UGG7001
+        // Why: a byte is 8 bits: sizeof(x) * 8 is a size in bits.
         private static bool IsBitsPerByteSizeOfMultiply(IBinaryOperation binary, IOperation mulOrigin) =>
             !IsNamedConstSymbolOrigin(mulOrigin)
             && Literals.IntegerValue(mulOrigin) == 8
@@ -1066,7 +1068,7 @@ namespace UnnecessaryGuardGuard.Limits
             type switch
             {
                 IArrayTypeSymbol array => array.ElementType,
-                INamedTypeSymbol { TypeArguments.Length: 1 } generic => generic.TypeArguments[0],
+                INamedTypeSymbol { TypeArguments: [var elementType] } => elementType,
                 _ => null,
             };
 
@@ -1145,17 +1147,17 @@ namespace UnnecessaryGuardGuard.Limits
                 case IInvocationOperation invocation:
                     var arguments = invocation.Arguments.Select(argument => argument.Value).ToList();
                     operandType = invocation.TargetMethod.Parameters.Length > 0 ? invocation.TargetMethod.Parameters[0].Type : null;
-                    if (string.Equals(invocation.TargetMethod.Name, "Clamp", StringComparison.Ordinal) && arguments.Count == 3)
+                    if (string.Equals(invocation.TargetMethod.Name, "Clamp", StringComparison.Ordinal) && arguments is [var clampValue, var clampLow, var clampHigh])
                     {
-                        value = arguments[0];
-                        bounds.Add(arguments[1]);
-                        bounds.Add(arguments[2]);
+                        value = clampValue;
+                        bounds.Add(clampLow);
+                        bounds.Add(clampHigh);
                     }
-                    else if (arguments.Count == 2 && flow.Classify(arguments[0]).IsLiteral != flow.Classify(arguments[1]).IsLiteral)
+                    else if (arguments is [var leftArgument, var rightArgument] && flow.Classify(leftArgument).IsLiteral != flow.Classify(rightArgument).IsLiteral)
                     {
-                        var firstIsLiteral = flow.Classify(arguments[0]).IsLiteral;
-                        bounds.Add(firstIsLiteral ? arguments[0] : arguments[1]);
-                        value = firstIsLiteral ? arguments[1] : arguments[0];
+                        var firstIsLiteral = flow.Classify(leftArgument).IsLiteral;
+                        bounds.Add(firstIsLiteral ? leftArgument : rightArgument);
+                        value = firstIsLiteral ? rightArgument : leftArgument;
                     }
 
                     break;
@@ -1641,8 +1643,8 @@ namespace UnnecessaryGuardGuard.Limits
             && (ValidityTests.IsNumeric(type) || string.Equals(LimitNames.QualifiedName(type), "System.TimeSpan", StringComparison.Ordinal));
 
         private static ITypeSymbol? UnwrapNullableType(ITypeSymbol? type) =>
-            type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.Length: 1 } nullable
-                ? nullable.TypeArguments[0]
+            type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var underlyingType] }
+                ? underlyingType
                 : type;
 
         private static bool IsBareIntegerLiteralOrigin(IOperation origin)
@@ -1708,8 +1710,7 @@ namespace UnnecessaryGuardGuard.Limits
                 IParameterReferenceOperation param => param.Parameter.Type,
                 _ => null,
             };
-            return declaredType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.Length: 1 } nullable
-                && nullable.TypeArguments[0].SpecialType == SpecialType.System_Boolean;
+            return declaredType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [{ SpecialType: SpecialType.System_Boolean }] };
         }
 
         /// <summary>Records non-zero numeric or <c>TimeSpan</c> optional parameter defaults.</summary>

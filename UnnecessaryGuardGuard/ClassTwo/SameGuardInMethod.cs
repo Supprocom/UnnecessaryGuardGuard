@@ -29,6 +29,8 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 return name;
             }
 
+            // UGG override: UGG7001
+            // Why: two guards are the least that can repeat: the meaning of "same guard again".
             var groups = block.Guards
                 .Where(guard => !GuardBlock.IsNested(guard) && IsStatementGuard(guard))
                 .Select(guard => (Guard: guard, Shape: GuardShape.Of(guard, Name)))

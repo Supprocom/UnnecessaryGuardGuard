@@ -46,9 +46,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return string.Empty;
             }
 
-            if (items.Count == 1)
+            if (items is [var only])
             {
-                return items[0];
+                return only;
             }
 
             return string.Join(", ", items.Take(items.Count - 1)) + " or " + items[items.Count - 1];

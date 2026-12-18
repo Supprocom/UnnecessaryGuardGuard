@@ -221,7 +221,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             long magnitude = Math.Max(Math.Abs(lo), Math.Abs(hi));
-            return lo >= 0 && b.Lo is >= 1 ? Interval.Range(0, magnitude) : Interval.Range(-magnitude, magnitude);
+            return lo >= 0 && b.Lo is > 0 ? Interval.Range(0, magnitude) : Interval.Range(-magnitude, magnitude);
         }
 
         private static Interval RemainderRange(Interval a, Interval b)

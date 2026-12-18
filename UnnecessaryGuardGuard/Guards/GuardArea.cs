@@ -81,10 +81,10 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var operands = guard.Operation switch
             {
-                IInvocationOperation invocation when string.Equals(invocation.TargetMethod.Name, "Clamp", System.StringComparison.Ordinal) && invocation.Arguments.Length >= 1 =>
-                    new[] { invocation.Arguments[0].Value },
-                IInvocationOperation invocation when invocation.Arguments.Length == 2
-                    && invocation.Arguments[0].Value.ConstantValue.HasValue != invocation.Arguments[1].Value.ConstantValue.HasValue =>
+                IInvocationOperation invocation when string.Equals(invocation.TargetMethod.Name, "Clamp", System.StringComparison.Ordinal) && invocation.Arguments is [var clampValue, ..] =>
+                    new[] { clampValue.Value },
+                IInvocationOperation invocation when invocation.Arguments is [var firstOperand, var secondOperand]
+                    && firstOperand.Value.ConstantValue.HasValue != secondOperand.Value.ConstantValue.HasValue =>
                     invocation.Arguments.Select(argument => argument.Value).Where(value => !value.ConstantValue.HasValue),
                 IConditionalOperation { Condition: var condition } => condition.DescendantsAndSelf(),
                 _ => Enumerable.Empty<IOperation>(),
@@ -163,7 +163,7 @@ namespace UnnecessaryGuardGuard.Guards
         internal static string LinesPhrase(string lines)
         {
             var parts = lines.Split(LineSeparator, System.StringSplitOptions.None);
-            return parts.Length == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Length - 1)) + " and " + parts[parts.Length - 1];
+            return parts is [var onlyPart] ? onlyPart : string.Join(", ", parts.Take(parts.Length - 1)) + " and " + parts[parts.Length - 1];
         }
 
         private static string MethodNameOf(ISymbol symbol) => ((symbol as IMethodSymbol)?.AssociatedSymbol ?? symbol).Name;

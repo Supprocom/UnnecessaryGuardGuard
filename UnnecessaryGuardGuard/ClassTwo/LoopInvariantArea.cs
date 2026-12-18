@@ -187,7 +187,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
         private static bool IfBranchIsHoistable(GuardSite guard, IOperation diverting, ILoopOperation loop, LoopWrites writes, ISymbolFacts? symbolFacts)
         {
-            IOperation single = diverting is IBlockOperation { Operations.Length: 1 } one ? one.Operations[0] : diverting;
+            IOperation single = diverting is IBlockOperation { Operations: [var only] } ? only : diverting;
             if (guard.Kind == GuardKind.Refuse)
             {
                 if (single is IThrowOperation thrown)
@@ -718,7 +718,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
             ValueFact collectionFact = facts.Evaluate(preState, forEach.Collection);
             return (collectionType.IsValueType || collectionFact.Nullness == NullState.NotNull)
-                && collectionFact.Length.Lo is >= 1;
+                && collectionFact.Length.Lo is > 0;
         }
 
         private static bool NodeCanThrow(IOperation node, Func<(MethodFacts? Facts, FactState? State)> stateProvider)
@@ -753,6 +753,8 @@ namespace UnnecessaryGuardGuard.ClassTwo
         {
             var line = loop.Syntax.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
             var names = ReadNames(guard);
+            // UGG override: UGG7001
+            // Why: the words follow the count of names: "it" for one, "them" for several, " and " for exactly two. The text is approved message text.
             var reads = names.Count == 0
                 ? "the loop never writes the values it reads"
                 : "it reads only " + string.Join(names.Count == 2 ? " and " : ", ", names) + ", and the loop never writes " + (names.Count == 1 ? "it" : "them");
