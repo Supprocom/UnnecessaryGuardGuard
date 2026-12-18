@@ -232,6 +232,13 @@ namespace UnnecessaryGuardGuard.Tests.Targets
             Assert.Contains(outcome.Errors, e => e.Message.Contains(secondTest, StringComparison.Ordinal));
             Assert.DoesNotContain(outcome.Errors, e => e.Message.Contains(production, StringComparison.Ordinal));
             Assert.DoesNotContain(outcome.Errors, e => e.Message.Contains(notTest, StringComparison.Ordinal));
+            Assert.Equal(
+                new[]
+                {
+                    "UGG9004: Referencing is not a test project but references the test project " + firstTest + ". Move the shared code to a project that isn't a test project.",
+                    "UGG9004: Referencing is not a test project but references the test project " + secondTest + ". Move the shared code to a project that isn't a test project.",
+                },
+                outcome.Errors.Select(e => e.Message).ToArray());
         }
 
         [Fact]
