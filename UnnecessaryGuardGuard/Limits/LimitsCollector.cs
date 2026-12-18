@@ -337,7 +337,8 @@ namespace UnnecessaryGuardGuard.Limits
                     ContainingType: containingType,
                     Origin: origin,
                     ComparedParameter: comparedParameter,
-                    LiteralValue: comparedLiteral));
+                    LiteralValue: comparedLiteral,
+                    IsEquality: isEquality));
                 return;
             }
 

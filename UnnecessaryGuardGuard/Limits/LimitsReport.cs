@@ -258,9 +258,25 @@ namespace UnnecessaryGuardGuard.Limits
                     Emit(
                         UggDescriptors.LiteralBound,
                         site.At,
-                        string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. A limit must come from configuration, not from a literal in code.", site.Position, phrase));
+                        LiteralBoundMessage(site, phrase));
                 }
             }
+        }
+
+        private static string LiteralBoundMessage(LiteralBoundSite site, string phrase)
+        {
+            const string Naming = " Name it (a const or an enum member) if it identifies a kind or a state; if it is a limit, take it from configuration. [draft text]";
+            if (site.IsEquality && string.Equals(site.Position, "switch", StringComparison.Ordinal))
+            {
+                return string.Format(CultureInfo.InvariantCulture, "This switch label is {0}.{1}", phrase, Naming);
+            }
+
+            if (site.IsEquality && string.Equals(site.Position, "comparison", StringComparison.Ordinal))
+            {
+                return string.Format(CultureInfo.InvariantCulture, "This comparison is with {0}.{1}", phrase, Naming);
+            }
+
+            return string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. A limit must come from configuration, not from a literal in code.", site.Position, phrase);
         }
 
         private HashSet<IPropertySymbol> ResolveRepeatedRefusalProperties() =>
