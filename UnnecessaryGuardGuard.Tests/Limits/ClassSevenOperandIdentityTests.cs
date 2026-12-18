@@ -433,7 +433,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 }
                 """).ConfigureAwait(true);
 
-            Assert.Equal(fires, found.Length != 0);
+            Assert.True(fires == (found.Length != 0), string.Join(" ; ", found.Select(d => d.GetMessage(null) + "@" + d.Location.GetLineSpan().StartLinePosition)));
         }
 
         [Fact]
