@@ -1,0 +1,252 @@
+UGG1003	UnnecessaryGuardGuard/Facts/CrossMethod/BreakRoutes.Unsafe.cs	if (reach.ScopedUnresolved || name is null)
+UGG3103	UnnecessaryGuardGuard.Cli/BuildLogParser.cs	total = (total ?? 0) + milliseconds;
+UGG3103	UnnecessaryGuardGuard.Cli/Prove/DeletionRunner.cs	return new PlanRun(DeletionVerdict.Judge(whole, baseline), whole.TimedOut, baseline?.RowCount ?? 0);
+UGG3103	UnnecessaryGuardGuard.Cli/Prove/ProjectReferences.cs	var dependency = reference.Compilation.AssemblyName ?? string.Empty;
+UGG3103	UnnecessaryGuardGuard.Cli/Prove/ProveCommand.cs	foreach (var (relativePath, text) in extraFiles ?? Array.Empty<(string, string)>())
+UGG3103	UnnecessaryGuardGuard.Cli/Prove/TrxParser.cs	methods[id] = (((string?)method.Attribute("className")) ?? string.Empty, ((string?)method.Attribute("name")) ?? string.Empty);
+UGG3103	UnnecessaryGuardGuard.Cli/Prove/TrxParser.cs	methods[id] = (((string?)method.Attribute("className")) ?? string.Empty, ((string?)method.Attribute("name")) ?? string.Empty);
+UGG3103	UnnecessaryGuardGuard.Cli/Prove/TrxParser.cs	rows.Add(new TrxRow(method.ClassName, method.Name, ((string?)result.Attribute("outcome")) ?? string.Empty));
+UGG3103	UnnecessaryGuardGuard.Cli/SiteRows.cs	diagnostic.Properties.TryGetValue(key, out var value) ? value ?? string.Empty : string.Empty;
+UGG3103	UnnecessaryGuardGuard.Cli/SitesReport.cs	var root = Path.GetDirectoryName(path) ?? string.Empty;
+UGG3103	UnnecessaryGuardGuard.Cli/WorkspaceReport.cs	.OrderBy(p => p.FilePath ?? string.Empty, StringComparer.Ordinal)
+UGG3103	UnnecessaryGuardGuard.Cli/WorkspaceReport.cs	markerPath = Path.Combine(Path.GetDirectoryName(projectFile) ?? string.Empty, MarkerFileName);
+UGG3103	UnnecessaryGuardGuard.Cli/WorkspaceReport.cs	tfm = readTfm ?? string.Empty;
+UGG3103	UnnecessaryGuardGuard/Analysis/SeverityPolicy.cs	DiagnosticSeverity maybeSeverity = Configured(
+UGG3103	UnnecessaryGuardGuard/ClassOne/GuardActions.cs	"branch:" + branched.BranchKind + ":" + (branched.Target?.Name ?? string.Empty),
+UGG3103	UnnecessaryGuardGuard/ClassOne/GuardActions.cs	foreach (IArgumentOperation argument in creation.Arguments.OrderBy(a => a.Parameter?.Ordinal ?? 0))
+UGG3103	UnnecessaryGuardGuard/ClassOne/GuardActions.cs	foreach (IArgumentOperation argument in invocation.Arguments.OrderBy(a => a.Parameter?.Ordinal ?? 0))
+UGG3103	UnnecessaryGuardGuard/ClassOne/GuardActions.cs	string param = argument.Parameter?.Name ?? string.Empty;
+UGG3103	UnnecessaryGuardGuard/ClassOne/ProofResult.cs	Coverer = coverer ?? string.Empty;
+UGG3103	UnnecessaryGuardGuard/ClassOne/ProofText.cs	private static string Number(long? value) => value?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+UGG3103	UnnecessaryGuardGuard/ClassTwo/GuardShape.cs	? Tag(text, "ret:default:") && Tag(text, stripped.Type?.ToDisplayString() ?? string.Empty)
+UGG3103	UnnecessaryGuardGuard/ClassTwo/GuardShape.cs	foreach (IArgumentOperation argument in call.Arguments.OrderBy(a => a.Parameter?.Ordinal ?? 0))
+UGG3103	UnnecessaryGuardGuard/ClassTwo/GuardShape.cs	foreach (IArgumentOperation argument in creation.Arguments.OrderBy(a => a.Parameter?.Ordinal ?? 0))
+UGG3103	UnnecessaryGuardGuard/ClassTwo/GuardShape.cs	string param = argument.Parameter?.Name ?? string.Empty;
+UGG3103	UnnecessaryGuardGuard/ClassTwo/GuardShape.cs	string param = argument.Parameter?.Name ?? string.Empty;
+UGG3103	UnnecessaryGuardGuard/ClassTwo/SameGuardAcrossCalls.cs	IMethodBodyBaseOperation method => (method.BlockBody ?? method.ExpressionBody)?.Operations ?? default,
+UGG3103	UnnecessaryGuardGuard/Facts/CrossMethod/CompilationFacts.Requests.cs	dials?.NonConvergence ?? 0);
+UGG3103	UnnecessaryGuardGuard/Facts/CrossMethod/CompilationFacts.Requests.cs	dials?.RefinementDepth ?? 0,
+UGG3103	UnnecessaryGuardGuard/Facts/CrossMethod/CompilationFacts.Requests.cs	int nonConvHits = (dials?.NonConvergence ?? 0) - frame.NonConvergenceBefore;
+UGG3103	UnnecessaryGuardGuard/Facts/CrossMethod/CompilationFacts.Requests.cs	int refHits = (dials?.RefinementDepth ?? 0) - frame.RefinementBefore;
+UGG3103	UnnecessaryGuardGuard/Facts/Engine/PredicateKey.cs	hash = (hash * 31) + (_constants[i]?.GetHashCode() ?? 0);
+UGG3103	UnnecessaryGuardGuard/Facts/Engine/PredicateKey.cs	hash = (hash * 31) + (_keys[i]?.GetHashCode() ?? 0);
+UGG3103	UnnecessaryGuardGuard/Facts/Engine/TrackedValue.cs	TrackedKind.Local or TrackedKind.Parameter or TrackedKind.Field => Symbol?.Name ?? "?",
+UGG3103	UnnecessaryGuardGuard/Facts/Engine/TrackedValue.cs	hash = (hash * 31) + (Array?.GetHashCode() ?? 0);
+UGG3103	UnnecessaryGuardGuard/Facts/Engine/TrackedValue.cs	return (hash * 31) + (Index?.GetHashCode() ?? 0);
+UGG3103	UnnecessaryGuardGuard/Guards/GuardFinder.cs	return (method.BlockBody ?? method.ExpressionBody)?.Operations ?? ImmutableArray<IOperation>.Empty;
+UGG3103	UnnecessaryGuardGuard/Guards/GuardWalker.cs	BypassedRegion(conditional, SkipExitOf(conditional.WhenTrue) ?? SkipExitOf(conditional.WhenFalse) ?? SkipExit.Return);
+UGG3103	UnnecessaryGuardGuard/Guards/GuardWalker.cs	var owner = method.ContainingType?.Name ?? string.Empty;
+UGG3103	UnnecessaryGuardGuard/Guards/ResultReason.cs	(parameter.ContainingSymbol?.DeclaringSyntaxReferences ?? ImmutableArray<SyntaxReference>.Empty).SelectMany(reference =>
+UGG3103	UnnecessaryGuardGuard/Guards/SiteColumnRules.cs	&& (creation.Initializer?.Initializers.IsEmpty ?? true)
+UGG3103	UnnecessaryGuardGuard/Guards/SiteColumnRules.cs	var owner = WordsOf(method.ContainingType?.Name ?? string.Empty);
+UGG3103	UnnecessaryGuardGuard/Guards/SymbolReads.cs	decls = definition.ContainingSymbol?.DeclaringSyntaxReferences ?? ImmutableArray<SyntaxReference>.Empty;
+UGG3103	UnnecessaryGuardGuard/Guards/SymbolReads.cs	var ns = owner.ContainingNamespace?.ToDisplayString() ?? string.Empty;
+UGG3103	UnnecessaryGuardGuard/Limits/Literals.cs	valueText = ConstantReads.DisplayOfOperationConstant(stripped) ?? string.Empty;
+UGG3103	UnnecessaryGuardGuard/Limits/Literals.cs	valueText = ConstantReads.DisplayOfSymbolConstant(constField) ?? ConstantReads.DisplayOfOperationConstant(stripped) ?? string.Empty;
+UGG3103	UnnecessaryGuardGuard/Limits/Literals.cs	valueText = ConstantReads.DisplayOfSymbolConstant(local) ?? ConstantReads.DisplayOfOperationConstant(stripped) ?? string.Empty;
+UGG3103	UnnecessaryGuardGuard/NullSafety/WriteRules.cs	isAsync = member?.IsAsync ?? false;
+UGG3103	UnnecessaryGuardGuard/Overrides/Finish.cs	.OrderBy(d => d.Location.SourceTree?.FilePath ?? string.Empty, StringComparer.Ordinal)
+UGG3103	UnnecessaryGuardGuard/Overrides/Finish.cs	var kind = diagnostic.Properties.TryGetValue(DiagnosticProperties.SiteKind, out var name) ? name ?? string.Empty : string.Empty;
+UGG3103	UnnecessaryGuardGuard/Overrides/OverrideListingAnalyzer.cs	return block.Lines
+UGG4002	UnnecessaryGuardGuard.Cli/Prove/TrxParser.cs	private static bool IsNamed(XElement element, string localName) => string.Equals(element.Name.LocalName, localName, StringComparison.Ordinal);
+UGG4002	UnnecessaryGuardGuard/ClassOne/GuardActions.cs	else if (stripped.ConstantValue.Value is null)
+UGG4002	UnnecessaryGuardGuard/ClassOne/GuardActions.cs	if (stripped.ConstantValue.Value is string str)
+UGG4002	UnnecessaryGuardGuard/ClassOne/ProofText.cs	literal switch
+UGG4002	UnnecessaryGuardGuard/ClassOne/ProofText.cs	|| constant.ConstantValue.Value is not { } literal
+UGG4002	UnnecessaryGuardGuard/Facts/CrossMethod/CompilationFacts.Requests.cs	KindExit => key is IMethodSymbol m && Exits.ContainsKey(m),
+UGG4002	UnnecessaryGuardGuard/Facts/CrossMethod/CompilationFacts.Requests.cs	KindFact => key is ISymbol s && Facts.ContainsKey(s),
+UGG4002	UnnecessaryGuardGuard/Facts/CrossMethod/CompilationFacts.Requests.cs	KindMethodFacts => key is SyntaxNode n && Methods.ContainsKey(n),
+UGG4002	UnnecessaryGuardGuard/Facts/CrossMethod/CompilationFacts.Requests.cs	KindPure => key is ISymbol p && Pure.ContainsKey(p),
+UGG4003	UnnecessaryGuardGuard.Cli/Prove/DeletionRunner.cs	Directory.CreateDirectory(Path.GetDirectoryName(traceFile)!);
+UGG4003	UnnecessaryGuardGuard.Cli/Prove/DeletionRunner.cs	var red = result.Verdict.FailedTests.Select(t => RedOf(project.Name, t.ClassName, t.MethodName)).Where(t => t is not null).Select(t => t!).ToImmutableArray();
+UGG4003	UnnecessaryGuardGuard.Cli/Prove/SwitchRewriter.cs	var visited = (BinaryExpressionSyntax)base.VisitBinaryExpression(node)!;
+UGG4003	UnnecessaryGuardGuard.Cli/Prove/SwitchRewriter.cs	var visited = (CatchClauseSyntax)base.VisitCatchClause(node)!;
+UGG4003	UnnecessaryGuardGuard.Cli/Prove/SwitchRewriter.cs	var visited = (ConditionalExpressionSyntax)base.VisitConditionalExpression(node)!;
+UGG4003	UnnecessaryGuardGuard.Cli/Prove/SwitchRewriter.cs	var visited = (ExpressionStatementSyntax)base.VisitExpressionStatement(node)!;
+UGG4003	UnnecessaryGuardGuard.Cli/Prove/SwitchRewriter.cs	var visited = (IfStatementSyntax)base.VisitIfStatement(node)!;
+UGG4003	UnnecessaryGuardGuard.Cli/Prove/SwitchRewriter.cs	var visited = (InvocationExpressionSyntax)base.VisitInvocationExpression(node)!;
+UGG4003	UnnecessaryGuardGuard.Cli/Prove/SwitchRewriter.cs	var visited = (SwitchExpressionSyntax)base.VisitSwitchExpression(node)!;
+UGG4003	UnnecessaryGuardGuard.Cli/Prove/SwitchRewriter.cs	var visited = (SwitchStatementSyntax)base.VisitSwitchStatement(node)!;
+UGG4003	UnnecessaryGuardGuard/Guards/GuardWalker.cs	&& !ContainsNormalReturn(helperBody!)
+UGG4003	UnnecessaryGuardGuard/Guards/GuardWalker.cs	&& !HasAdditionalBypassedStatements(RegionOf(conditional!));
+UGG4003	UnnecessaryGuardGuard/Guards/GuardWalker.cs	&& HasAdditionalBypassedStatements(RegionOf(conditional!));
+UGG4003	UnnecessaryGuardGuard/Guards/GuardWalker.cs	.Select(prop => ((IFieldReferenceOperation)prop.Instance!).Field)
+UGG4003	UnnecessaryGuardGuard/Guards/GuardWalker.cs	if (!_writes!.TryGetValue(local, out var list))
+UGG4003	UnnecessaryGuardGuard/Guards/GuardWalker.cs	|| !BypassedRegionMutatesFieldWithInput(conditional, collectionField!))
+UGG4003	UnnecessaryGuardGuard/Guards/SiteColumnRules.cs	&& Nodes(helperOp!).Any(inner => !ReferenceEquals(inner, helperOp) && IsThrowing(compilation, inner, depth + 1));
+UGG4003	UnnecessaryGuardGuard/Guards/SiteColumnRules.cs	return !Nodes(helperOp!).OfType<IReturnOperation>().Any(ret => ret.Kind == OperationKind.Return)
+UGG4003	UnnecessaryGuardGuard/Guards/SiteColumnRules.cs	return Nodes(helperOp!).OfType<IInvocationOperation>().Any(inner => IsDiagnosticReport(compilation, inner, depth + 1, forwarded));
+UGG4003	UnnecessaryGuardGuard/Limits/LimitsReport.cs	.Select(group => (IPropertySymbol)group.Key!),
+UGG7001	UnnecessaryGuardGuard.Cli/BuildLogParser.cs	if (tokens.Length != 3)
+UGG7001	UnnecessaryGuardGuard.Cli/BuildLogParser.cs	if (tokens.Length >= 3
+UGG7001	UnnecessaryGuardGuard.Cli/CommandLine.cs	if (args.Length != 2 || string.IsNullOrWhiteSpace(args[1]))
+UGG7001	UnnecessaryGuardGuard.Cli/CommandLine.cs	if (args.Length == 3 && string.Equals(args[0], "report", StringComparison.Ordinal) && string.Equals(args[2], "--inject", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(args[1]))
+UGG7001	UnnecessaryGuardGuard.Cli/CommandLine.cs	if (args.Length == 3)
+UGG7001	UnnecessaryGuardGuard.Cli/CommandLine.cs	if (args.Length >= 2 && string.Equals(args[0], "prove", StringComparison.Ordinal))
+UGG7001	UnnecessaryGuardGuard.Cli/CommandLine.cs	if (args.Length >= 3 && string.Equals(args[0], "report", StringComparison.Ordinal) && string.Equals(args[2], "--sites", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(args[1]))
+UGG7001	UnnecessaryGuardGuard.Cli/CommandLine.cs	return args.Length == 5 && string.Equals(args[3], "--diff", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(args[4])
+UGG7001	UnnecessaryGuardGuard.Cli/Prove/DeletionCache.cs	if (parts.Length == 4)
+UGG7001	UnnecessaryGuardGuard.Cli/Prove/DeletionRunner.cs	for (var attempt = 0; attempt < 2; attempt++)
+UGG7001	UnnecessaryGuardGuard.Cli/Prove/SwitchRewriter.cs	if (section.Labels.Count == 1)
+UGG7001	UnnecessaryGuardGuard.Cli/Prove/TestResolver.cs	return new TestResolution(name, matches.Count == 1 ? matches[0] : null);
+UGG7001	UnnecessaryGuardGuard.Cli/ReportFormatter.cs	percent > TargetPercent ? " - over the target" : string.Empty));
+UGG7001	UnnecessaryGuardGuard.Cli/SiteRow.cs	if ((fields.Length != FieldCount && fields.Length != ColumnsFieldCount && fields.Length != EarlierFieldCount) || !string.Equals(fields[0], Prefix, StringComparison.Ordinal) || string.Equals(fields[1], "removed", StringComparison.Ordinal))
+UGG7001	UnnecessaryGuardGuard.Cli/SiteRow.cs	if ((fields.Length != FieldCount && fields.Length != ColumnsFieldCount && fields.Length != EarlierFieldCount) || !string.Equals(fields[0], Prefix, StringComparison.Ordinal) || string.Equals(fields[1], "removed", StringComparison.Ordinal))
+UGG7001	UnnecessaryGuardGuard.Cli/SiteRow.cs	if ((fields.Length != FieldCount && fields.Length != ColumnsFieldCount && fields.Length != EarlierFieldCount) || !string.Equals(fields[0], Prefix, StringComparison.Ordinal) || string.Equals(fields[1], "removed", StringComparison.Ordinal))
+UGG7001	UnnecessaryGuardGuard.Cli/SiteRow.cs	if (location.Length < 3 || identity.Length != 2
+UGG7001	UnnecessaryGuardGuard.Cli/SiteRow.cs	if (location.Length < 3 || identity.Length != 2
+UGG7001	UnnecessaryGuardGuard.Cli/WorkspaceReport.cs	if (projects.Length == 1)
+UGG7001	UnnecessaryGuardGuard.Cli/WorkspaceReport.cs	if (solutions.Length == 1)
+UGG7001	UnnecessaryGuardGuard.Cli/WorkspaceReport.cs	var multiTargeted = perFileCount.TryGetValue(projectFile, out var tfmCount) && tfmCount > 1;
+UGG7001	UnnecessaryGuardGuard/Analysis/SeverityPolicy.cs	?? DiagnosticSeverity.Info;
+UGG7001	UnnecessaryGuardGuard/Analysis/SeverityPolicy.cs	if (DiagnosticIds.IsNarrowing(id) && severity < DiagnosticSeverity.Warning)
+UGG7001	UnnecessaryGuardGuard/Analysis/SeverityPolicy.cs	if (maybeSeverity < DiagnosticSeverity.Info)
+UGG7001	UnnecessaryGuardGuard/ClassOne/ArmAnalysis.cs	case IVariableDeclarationGroupOperation { Declarations.Length: 1 } group
+UGG7001	UnnecessaryGuardGuard/ClassOne/ArmAnalysis.cs	when group.Declarations[0].Declarators.Length == 1
+UGG7001	UnnecessaryGuardGuard/ClassOne/ClassOneArea.cs	if (writes || (parts.Length > 1 && FactCalls.IsKillingCall(node)))
+UGG7001	UnnecessaryGuardGuard/ClassOne/FireParts.cs	&& attribute.ConstructorArguments.Length == 1
+UGG7001	UnnecessaryGuardGuard/ClassOne/FireParts.cs	bool hasOther = arguments.Length >= 2 && !arguments[1].IsImplicit && !arguments[1].Value.IsImplicit;
+UGG7001	UnnecessaryGuardGuard/ClassOne/GuardActions.cs	&& attribute.ConstructorArguments.Length == 1
+UGG7001	UnnecessaryGuardGuard/ClassOne/GuardActions.cs	&& invocation.Arguments.Length == 2
+UGG7001	UnnecessaryGuardGuard/ClassOne/GuardActions.cs	if (ctor.Parameters.Length == 1
+UGG7001	UnnecessaryGuardGuard/ClassOne/GuardProof.cs	case IArrayElementReferenceOperation { Indices.Length: 1 } arrayEl:
+UGG7001	UnnecessaryGuardGuard/ClassOne/GuardProof.cs	if (branch is not IBlockOperation { Operations.Length: 2 } block
+UGG7001	UnnecessaryGuardGuard/ClassOne/ProofText.cs	if (items.Count == 1)
+UGG7001	UnnecessaryGuardGuard/ClassOne/StatementSafety.cs	&& cmp is >= 0 and <= 5);
+UGG7001	UnnecessaryGuardGuard/ClassOne/StatementSafety.cs	&& invocation.Arguments.Length == 1
+UGG7001	UnnecessaryGuardGuard/ClassOne/StatementSafety.cs	&& method.Parameters.Length == 1
+UGG7001	UnnecessaryGuardGuard/ClassOne/StatementSafety.cs	return invocation.Arguments.Length == 2
+UGG7001	UnnecessaryGuardGuard/ClassOne/StatementSafety.cs	|| (invocation.Arguments.Length == 3
+UGG7001	UnnecessaryGuardGuard/ClassTwo/GuardShape.cs	IBlockOperation { Operations.Length: 1 } block => block.Operations[0],
+UGG7001	UnnecessaryGuardGuard/ClassTwo/LoopInvariantArea.cs	&& collectionFact.Length.Lo is >= 1;
+UGG7001	UnnecessaryGuardGuard/ClassTwo/LoopInvariantArea.cs	: "it reads only " + string.Join(names.Count == 2 ? " and " : ", ", names) + ", and the loop never writes " + (names.Count == 1 ? "it" : "them");
+UGG7001	UnnecessaryGuardGuard/ClassTwo/LoopInvariantArea.cs	: "it reads only " + string.Join(names.Count == 2 ? " and " : ", ", names) + ", and the loop never writes " + (names.Count == 1 ? "it" : "them");
+UGG7001	UnnecessaryGuardGuard/ClassTwo/LoopInvariantArea.cs	IOperation single = diverting is IBlockOperation { Operations.Length: 1 } one ? one.Operations[0] : diverting;
+UGG7001	UnnecessaryGuardGuard/ClassTwo/LoopInvariantArea.cs	IOperation? maxOp = call.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == 2)?.Value;
+UGG7001	UnnecessaryGuardGuard/ClassTwo/LoopInvariantArea.cs	IOperation? minOp = call.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == 1)?.Value;
+UGG7001	UnnecessaryGuardGuard/ClassTwo/SameGuardAcrossCalls.cs	if (uses.Select(use => use.Callee).Distinct(SymbolEqualityComparer.Default).Count() < 2)
+UGG7001	UnnecessaryGuardGuard/ClassTwo/SameGuardInMethod.cs	.Where(group => group.Count() >= 2)
+UGG7001	UnnecessaryGuardGuard/Contracts/CalleeRefusal.cs	else if ((kind == BinaryOperatorKind.LessThan && limit > 1) || (kind == BinaryOperatorKind.LessThanOrEqual && limit >= 1))
+UGG7001	UnnecessaryGuardGuard/Contracts/CalleeRefusal.cs	else if ((kind == BinaryOperatorKind.LessThan && limit > 1) || (kind == BinaryOperatorKind.LessThanOrEqual && limit >= 1))
+UGG7001	UnnecessaryGuardGuard/Contracts/CalleeRefusal.cs	if (method.DeclaringSyntaxReferences.Length != 1
+UGG7001	UnnecessaryGuardGuard/Contracts/CalleeRefusal.cs	var other = helper.Arguments.Length > 1 ? helper.Arguments[1].Value.ConstantValue : default;
+UGG7001	UnnecessaryGuardGuard/Contracts/ElementProof.cs	creation.Type is IArrayTypeSymbol { Rank: 1 }
+UGG7001	UnnecessaryGuardGuard/DiagnosticIds.cs	id.Length == 7 && id.StartsWith("UGG", System.StringComparison.Ordinal) && (id[3] == '1' || id[3] == '2')
+UGG7001	UnnecessaryGuardGuard/DiagnosticIds.cs	id.Length == 7 && id.StartsWith("UGG31", System.StringComparison.Ordinal) && id[5] == '0' && id[6] >= '1' && id[6] <= '6';
+UGG7001	UnnecessaryGuardGuard/DiagnosticIds.cs	id.Length == 7 && id.StartsWith("UGG7", System.StringComparison.Ordinal);
+UGG7001	UnnecessaryGuardGuard/Facts/CrossMethod/BreakRoutes.Complete.cs	AddAccessorEdges(site, member, call, isMethod || isConstructor, skipFirst: kind == 1);
+UGG7001	UnnecessaryGuardGuard/Facts/CrossMethod/BreakRoutes.Complete.cs	bool isMethod = kind is 1 or 2;
+UGG7001	UnnecessaryGuardGuard/Facts/CrossMethod/BreakRoutes.Complete.cs	bool isMethod = kind is 1 or 2;
+UGG7001	UnnecessaryGuardGuard/Facts/CrossMethod/BreakRoutes.Complete.cs	bool single = targets.Count() == 1;
+UGG7001	UnnecessaryGuardGuard/Facts/CrossMethod/BreakRoutes.Reach.cs	if (creation.DimensionSizes.Length == 1 && creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: 0 })
+UGG7001	UnnecessaryGuardGuard/Facts/CrossMethod/BreakRoutes.Reach.cs	if (target.TypeArguments.Length == 1)
+UGG7001	UnnecessaryGuardGuard/Facts/CrossMethod/BreakRoutes.Unsafe.cs	&& constant.Arguments.Length >= 1
+UGG7001	UnnecessaryGuardGuard/Facts/CrossMethod/CompilationFacts.ThrowHelpers.cs	&& (inner is ThrowStatementSyntax || inner is BlockSyntax { Statements.Count: 1 } single && single.Statements[0] is ThrowStatementSyntax));
+UGG7001	UnnecessaryGuardGuard/Facts/CrossMethod/CompilationFacts.ThrowHelpers.cs	IBlockOperation { Operations.Length: 1 } block => ThrowOf(block.Operations[0]),
+UGG7001	UnnecessaryGuardGuard/Facts/CrossMethod/CompilationFacts.ThrowHelpers.cs	if (method.DeclaringSyntaxReferences.Length != 1
+UGG7001	UnnecessaryGuardGuard/Facts/CrossMethod/Contract.cs	case "InRangeAttribute" when attribute.ConstructorArguments.Length == 2:
+UGG7001	UnnecessaryGuardGuard/Facts/CrossMethod/Contract.cs	case IArrayTypeSymbol { Rank: 1 } array:
+UGG7001	UnnecessaryGuardGuard/Facts/CrossMethod/Contract.cs	case INamedTypeSymbol { Name: "ImmutableArray", TypeArguments.Length: 1 } immutable:
+UGG7001	UnnecessaryGuardGuard/Facts/CrossMethod/Contract.cs	case INamedTypeSymbol { TypeArguments.Length: 1 } named when SequenceTypes.Contains(named.Name, StringComparer.Ordinal) && FactTypes.IsInSystemNamespace(named):
+UGG7001	UnnecessaryGuardGuard/Facts/CrossMethod/Contract.cs	if (NotEmpty && !(fact.Length.Lo is >= 1))
+UGG7001	UnnecessaryGuardGuard/Facts/CrossMethod/Contract.cs	if (high < 9.0e18)
+UGG7001	UnnecessaryGuardGuard/Facts/CrossMethod/Contract.cs	if (low > -9.0e18)
+UGG7001	UnnecessaryGuardGuard/Facts/Engine/FactArithmetic.cs	return lo >= 0 && b.Lo is >= 1 ? Interval.Range(0, magnitude) : Interval.Range(-magnitude, magnitude);
+UGG7001	UnnecessaryGuardGuard/Facts/Engine/FactAssumer.cs	if (invocation.Arguments.Length != 1 || !method.IsStatic)
+UGG7001	UnnecessaryGuardGuard/Facts/Engine/FactContext.cs	&& reference.Arguments.Length == 1
+UGG7001	UnnecessaryGuardGuard/Facts/Engine/FactContext.cs	if (element.Indices.Length != 1)
+UGG7001	UnnecessaryGuardGuard/Facts/Engine/FactContext.cs	if (indexer.Instance is not { } instance || indexer.Arguments.Length != 1)
+UGG7001	UnnecessaryGuardGuard/Facts/Engine/FactContext.cs	type is INamedTypeSymbol { Arity: 1, Name: "Span" or "ReadOnlySpan" } named
+UGG7001	UnnecessaryGuardGuard/Facts/Engine/FactEvaluator.cs	if (arguments.Length == 1 && FactCalls.NameIs(name, "Abs"))
+UGG7001	UnnecessaryGuardGuard/Facts/Engine/FactEvaluator.cs	if (arguments.Length == 1 && FactTypes.FamilyOf(arguments[0].Value.Type) == FactFamily.Float)
+UGG7001	UnnecessaryGuardGuard/Facts/Engine/FactEvaluator.cs	if (arguments.Length == 1)
+UGG7001	UnnecessaryGuardGuard/Facts/Engine/FactEvaluator.cs	if (arguments.Length == 2 && arguments.All(argument => FactTypes.FamilyOf(argument.Value.Type) == FactFamily.Float))
+UGG7001	UnnecessaryGuardGuard/Facts/Engine/FactEvaluator.cs	if (arguments.Length == 2 && name is "Min" or "Max")
+UGG7001	UnnecessaryGuardGuard/Facts/Engine/FactEvaluator.cs	if (arguments.Length == 2)
+UGG7001	UnnecessaryGuardGuard/Facts/Engine/FactEvaluator.cs	if (creation.DimensionSizes.Length != 1)
+UGG7001	UnnecessaryGuardGuard/Facts/Engine/FactRelations.cs	for (int a = FloatClass.NaNBit; a <= FloatClass.PositiveInfinityBit; a <<= 1)
+UGG7001	UnnecessaryGuardGuard/Facts/Engine/FactRelations.cs	for (int b = FloatClass.NaNBit; b <= FloatClass.PositiveInfinityBit; b <<= 1)
+UGG7001	UnnecessaryGuardGuard/Facts/FloatInterval.cs	if (!IsSafeForSplit(a) || !IsSafeForSplit(b) || double.IsInfinity(product) || (product != 0 && Math.Abs(product) < 1e-290))
+UGG7001	UnnecessaryGuardGuard/Facts/FloatInterval.cs	private static bool IsSafeForSplit(double value) => !double.IsNaN(value) && !double.IsInfinity(value) && Math.Abs(value) < 1e150;
+UGG7001	UnnecessaryGuardGuard/Facts/FloatOps.cs	for (int x = 1; x <= PosInf; x <<= 1)
+UGG7001	UnnecessaryGuardGuard/Facts/FloatOps.cs	for (int x = 1; x <= PosInf; x <<= 1)
+UGG7001	UnnecessaryGuardGuard/Facts/FloatOps.cs	for (int y = 1; y <= PosInf; y <<= 1)
+UGG7001	UnnecessaryGuardGuard/Facts/FloatOps.cs	if (a == Nan || b == Nan || (IsInfinite(a) && IsInfinite(b)))
+UGG7001	UnnecessaryGuardGuard/Facts/FloatOps.cs	if (a == Nan || b == Nan || IsInfinite(a) || b == Zero)
+UGG7001	UnnecessaryGuardGuard/Facts/FloatOps.cs	if (a == Nan || b == Nan)
+UGG7001	UnnecessaryGuardGuard/Facts/FloatOps.cs	if (a == Nan || b == Nan)
+UGG7001	UnnecessaryGuardGuard/Facts/FloatOps.cs	if (a == Nan || b == Nan)
+UGG7001	UnnecessaryGuardGuard/Facts/FloatOps.cs	if (a == Nan || b == Nan)
+UGG7001	UnnecessaryGuardGuard/Facts/FloatOps.cs	if (a == Zero || b == Zero)
+UGG7001	UnnecessaryGuardGuard/Facts/Interval.cs	if ((a == -1 && b == long.MinValue) || (b == -1 && a == long.MinValue))
+UGG7001	UnnecessaryGuardGuard/Facts/Interval.cs	if ((a == -1 && b == long.MinValue) || (b == -1 && a == long.MinValue))
+UGG7001	UnnecessaryGuardGuard/Guards/GuardArea.cs	IInvocationOperation invocation when invocation.Arguments.Length == 2
+UGG7001	UnnecessaryGuardGuard/Guards/GuardArea.cs	IInvocationOperation invocation when string.Equals(invocation.TargetMethod.Name, "Clamp", System.StringComparison.Ordinal) && invocation.Arguments.Length >= 1 =>
+UGG7001	UnnecessaryGuardGuard/Guards/GuardArea.cs	return parts.Length == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Length - 1)) + " and " + parts[parts.Length - 1];
+UGG7001	UnnecessaryGuardGuard/Guards/GuardWalker.cs	&& _body.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Count(read => SymbolEqualityComparer.Default.Equals(read.Local, local)) == 1;
+UGG7001	UnnecessaryGuardGuard/Guards/GuardWalker.cs	IBlockOperation { Operations.Length: 1 } block => IsBareBoolReturn(block.Operations[0], expected),
+UGG7001	UnnecessaryGuardGuard/Guards/GuardWalker.cs	IBlockOperation { Operations.Length: 1 } block => IsBareReturnFalse(block.Operations[0]),
+UGG7001	UnnecessaryGuardGuard/Guards/GuardWalker.cs	case IBlockOperation { Operations.Length: 1 } block:
+UGG7001	UnnecessaryGuardGuard/Guards/GuardWalker.cs	if (!property.IsStatic || property.SetMethod is not null || property.DeclaringSyntaxReferences.Length != 1
+UGG7001	UnnecessaryGuardGuard/Guards/GuardWalker.cs	if (branch is not IBlockOperation block || block.Operations.Length <= 1)
+UGG7001	UnnecessaryGuardGuard/Guards/GuardWalker.cs	if (conditional.WhenTrue is not IBlockOperation { Operations.Length: >= 2 } block)
+UGG7001	UnnecessaryGuardGuard/Guards/GuardWalker.cs	if (depth > 3 || !TryGetCompilationMethodBody(method, out var body) || body is null)
+UGG7001	UnnecessaryGuardGuard/Guards/GuardWalker.cs	if (invocation.Arguments.Length != 2)
+UGG7001	UnnecessaryGuardGuard/Guards/GuardWalker.cs	if (statements.Length == 1 && statements[0] is IBlockOperation block)
+UGG7001	UnnecessaryGuardGuard/Guards/GuardWalker.cs	if (thrownTypes.Count == 1)
+UGG7001	UnnecessaryGuardGuard/Guards/GuardWalker.cs	if (type is INamedTypeSymbol { IsGenericType: true, TypeArguments.Length: 1 } named)
+UGG7001	UnnecessaryGuardGuard/Guards/GuardWalker.cs	if (value is null || depth > 8)
+UGG7001	UnnecessaryGuardGuard/Guards/GuardWalker.cs	region.Skip(1).Any();
+UGG7001	UnnecessaryGuardGuard/Guards/GuardWalker.cs	return depth < 3
+UGG7001	UnnecessaryGuardGuard/Guards/GuardWalker.cs	section.Body.Length == 1
+UGG7001	UnnecessaryGuardGuard/Guards/GuardWalker.cs	var body = lockOperation.Body is IBlockOperation { Operations.Length: 1 } single ? single.Operations[0] : lockOperation.Body;
+UGG7001	UnnecessaryGuardGuard/Guards/GuardWalker.cs	|| (method.Parameters.Length == 2 && SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, method.Parameters[1].Type))))
+UGG7001	UnnecessaryGuardGuard/Guards/SiteColumnRules.cs	&& nested.Arguments.Length == 2
+UGG7001	UnnecessaryGuardGuard/Guards/SiteColumnRules.cs	if ((!outerIsMin && !string.Equals(method.Name, "Max", StringComparison.Ordinal)) || arguments.Length != 2)
+UGG7001	UnnecessaryGuardGuard/Guards/SiteColumnRules.cs	if (depth >= 2 || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp))
+UGG7001	UnnecessaryGuardGuard/Guards/SiteColumnRules.cs	if (depth >= 2 || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp))
+UGG7001	UnnecessaryGuardGuard/Guards/SiteColumnRules.cs	if (string.Equals(method.Name, "Clamp", StringComparison.Ordinal) && arguments.Length == 3)
+UGG7001	UnnecessaryGuardGuard/Guards/SiteColumnRules.cs	string.Equals(typeName, "LogLevel", StringComparison.Ordinal) && value is int level && level < 2;
+UGG7001	UnnecessaryGuardGuard/Guards/ValidityTests.cs	return method.IsGenericMethod && method.Parameters.Length == 1;
+UGG7001	UnnecessaryGuardGuard/Guards/ValidityTests.cs	return sides.Count == 1 ? sides[0] : FailSide.Unknown;
+UGG7001	UnnecessaryGuardGuard/Limits/BoundPositions.cs	else if (string.Equals(owner, "System.Diagnostics.Process", StringComparison.Ordinal) && string.Equals(method.Name, "WaitForExit", StringComparison.Ordinal) && method.Parameters.Length == 1)
+UGG7001	UnnecessaryGuardGuard/Limits/BoundPositions.cs	else if (string.Equals(type, "System.Threading.CancellationTokenSource", StringComparison.Ordinal) && creation.Arguments.Length == 1)
+UGG7001	UnnecessaryGuardGuard/Limits/BoundPositions.cs	if (readsCounter && !IsOnlyAnOperand(remainder) && Literals.IntegerValue(remainder.RightOperand) is not (0 or 1 or 2 or -1 or -2))
+UGG7001	UnnecessaryGuardGuard/Limits/BoundPositions.cs	if (readsCounter && !IsOnlyAnOperand(remainder) && Literals.IntegerValue(remainder.RightOperand) is not (0 or 1 or 2 or -1 or -2))
+UGG7001	UnnecessaryGuardGuard/Limits/BoundPositions.cs	if (readsCounter && !IsOnlyAnOperand(remainder) && Literals.IntegerValue(remainder.RightOperand) is not (0 or 1 or 2 or -1 or -2))
+UGG7001	UnnecessaryGuardGuard/Limits/BoundPositions.cs	if (readsCounter && !IsOnlyAnOperand(remainder) && Literals.IntegerValue(remainder.RightOperand) is not (0 or 1 or 2 or -1 or -2))
+UGG7001	UnnecessaryGuardGuard/Limits/ConfigurationTypes.cs	if (candidate is { TypeArguments.Length: 1 }
+UGG7001	UnnecessaryGuardGuard/Limits/DotNetMeaning.cs	literalValue == -1L
+UGG7001	UnnecessaryGuardGuard/Limits/DotNetMeaning.cs	literalValue == -1L
+UGG7001	UnnecessaryGuardGuard/Limits/DotNetMeaning.cs	return writes.Count == 1 && writes[0] is { } single && ReadsSymbolDirectly(single, target, flow, seen);
+UGG7001	UnnecessaryGuardGuard/Limits/DotNetMeaning.cs	|| (literalValue == -1L
+UGG7001	UnnecessaryGuardGuard/Limits/FixedShape.cs	&& attribute.ConstructorArguments.Length == 1
+UGG7001	UnnecessaryGuardGuard/Limits/FixedShape.cs	if (array.DimensionSizes.Length == 1 && Literals.IntegerValue(array.DimensionSizes[0]) is { } size)
+UGG7001	UnnecessaryGuardGuard/Limits/FixedShape.cs	return shiftedByWidth.Any(pair => pair.Value.Skip(1).Any() && boundValue == (long)pair.Key * pair.Value.Count);
+UGG7001	UnnecessaryGuardGuard/Limits/LimitsCollector.cs	&& Literals.IntegerValue(mulOrigin) == 8
+UGG7001	UnnecessaryGuardGuard/Limits/LimitsCollector.cs	INamedTypeSymbol { TypeArguments.Length: 1 } generic => generic.TypeArguments[0],
+UGG7001	UnnecessaryGuardGuard/Limits/LimitsCollector.cs	IsNamedConstSymbolOrigin(stepOrigin) || Literals.IntegerValue(stepOrigin) is not (0 or 1 or -1);
+UGG7001	UnnecessaryGuardGuard/Limits/LimitsCollector.cs	IsNamedConstSymbolOrigin(stepOrigin) || Literals.IntegerValue(stepOrigin) is not (0 or 1 or -1);
+UGG7001	UnnecessaryGuardGuard/Limits/LimitsCollector.cs	case IInvocationOperation { Arguments.Length: >= 2 } helper when IsComparingThrowHelper(helper.TargetMethod):
+UGG7001	UnnecessaryGuardGuard/Limits/LimitsCollector.cs	else if (arguments.Count == 2 && flow.Classify(arguments[0]).IsLiteral != flow.Classify(arguments[1]).IsLiteral)
+UGG7001	UnnecessaryGuardGuard/Limits/LimitsCollector.cs	if (string.Equals(invocation.TargetMethod.Name, "Clamp", StringComparison.Ordinal) && arguments.Count == 3)
+UGG7001	UnnecessaryGuardGuard/Limits/LimitsCollector.cs	return body.Operations.Length == 1 && body.Operations[0] is IReturnOperation { ReturnedValue: { } retVal }
+UGG7001	UnnecessaryGuardGuard/Limits/LimitsCollector.cs	return declaredType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.Length: 1 } nullable
+UGG7001	UnnecessaryGuardGuard/Limits/LimitsCollector.cs	type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.Length: 1 } nullable
+UGG7001	UnnecessaryGuardGuard/Limits/LimitsCollector.cs	|| Literals.IntegerValue(origin) is 1 or -1)
+UGG7001	UnnecessaryGuardGuard/Limits/LimitsCollector.cs	|| Literals.IntegerValue(origin) is 1 or -1)
+UGG7001	UnnecessaryGuardGuard/Limits/LimitsReport.cs	.Where(group => group.Skip(1).Any())
+UGG7001	UnnecessaryGuardGuard/NullSafety/WriteRules.cs	INamedTypeSymbol { TypeArguments.Length: 1 } named => new NullTarget(named.TypeArguments[0], named.TypeArguments[0].NullableAnnotation, null),
+UGG7001	UnnecessaryGuardGuard/NullSafety/WriteRules.cs	if (isAsync && type is INamedTypeSymbol { TypeArguments.Length: 1 } task)
+UGG7001	UnnecessaryGuardGuard/NullSafety/WriteRules.cs	return type is INamedTypeSymbol { TypeArguments.Length: 1 } sequence && IsGenericSequence(sequence)
+UGG7001	UnnecessaryGuardGuard/Overrides/OverrideParser.cs	AddBlock(tree, lines, lineBreaks <= 1 ? TargetOfToken(token) : null, builder);
+UGG7001	UnnecessaryGuardGuard/Overrides/OverrideParser.cs	if (lines.Count > 0 && lineBreaks > 1)
+UGG7001	UnnecessaryGuardGuard/Overrides/OverrideParser.cs	var directive = trivia.IsDirective && lineBreaks <= 1 ? trivia.GetStructure() : null;
+UGG7001	UnnecessaryGuardGuard/Typing/TypingSymbols.cs	&& method.Parameters.Length == 1
+UGG7001	UnnecessaryGuardGuard/Typing/TypingSymbols.cs	&& method.TypeArguments.Length == 2
+UGG7001	UnnecessaryGuardGuard/Typing/TypingSymbols.cs	INamedTypeSymbol { TypeArguments.Length: 1 } named => named.TypeArguments[0].SpecialType == SpecialType.System_Byte,
+UGG7001	UnnecessaryGuardGuard/Typing/TypingSymbols.cs	return constructor.ContainingType is { TypeArguments.Length: 1 } span && span.TypeArguments[0].SpecialType != SpecialType.System_Byte;
+UGG7001	UnnecessaryGuardGuard/Typing/TypingSymbols.cs	return method.TypeArguments.Length == 1
+UGG7001	UnnecessaryGuardGuard/Typing/TypingSymbols.cs	|| (method.TypeArguments.Length == 2 && !SymbolEqualityComparer.Default.Equals(method.TypeArguments[0], method.TypeArguments[1]));
+UGG7002	UnnecessaryGuardGuard.Cli/Prove/SwitchSpec.cs	int InputEnd = -1);
+UGG7002	UnnecessaryGuardGuard.Cli/Prove/SwitchSpec.cs	int InputStart = -1,
