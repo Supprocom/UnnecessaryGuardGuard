@@ -212,6 +212,7 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
                 var options = new CompilationWithAnalyzersOptions(AnalyzerHarness.AnalyzerOptionsFor(compilation, Options), null, concurrent, logAnalyzerExecutionTime: false, reportSuppressedDiagnostics: false);
                 var diagnostics = await compilation.WithAnalyzers(ImmutableArray.Create(analyzer ?? new UggAnalyzer()), options)
                     .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+                AnalyzerHarness.FailOnAnalyzerCrash(diagnostics);
                 return diagnostics
                     .Select(d => string.Create(CultureInfo.InvariantCulture, $"{d.Id} {d.Severity} {d.Location.SourceTree?.FilePath}:{d.Location.SourceSpan.Start}-{d.Location.SourceSpan.End} {d.GetMessage(CultureInfo.InvariantCulture)}"))
                     .OrderBy(line => line, StringComparer.Ordinal)

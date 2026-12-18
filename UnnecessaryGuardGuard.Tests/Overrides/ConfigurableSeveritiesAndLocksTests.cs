@@ -312,6 +312,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             var provider = new SplitOptionsProvider(baseAnalyzerOptions.AnalyzerConfigOptionsProvider, tree, fileResult.AnalyzerOptions, globalResult.AnalyzerOptions);
             var withAnalyzers = compilation.WithAnalyzers(ImmutableArray.Create(AnalyzerFor(id, isListing)), new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty, provider));
             var diagnostics = await withAnalyzers.GetAnalyzerDiagnosticsAsync(CancellationToken.None).ConfigureAwait(false);
+            AnalyzerHarness.FailOnAnalyzerCrash(diagnostics);
             return diagnostics.Where(d => string.Equals(d.Id, id, StringComparison.Ordinal)).ToImmutableArray();
         }
 

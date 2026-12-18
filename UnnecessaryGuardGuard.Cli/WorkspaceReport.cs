@@ -469,7 +469,8 @@ namespace UnnecessaryGuardGuard.Cli
                 .GetAnalyzerDiagnosticsAsync(cancellationToken)
                 .ConfigureAwait(false);
             return diagnostics
-                .Where(d => d.Id.StartsWith("UGG", StringComparison.Ordinal))
+                .Where(d => d.Id.StartsWith("UGG", StringComparison.Ordinal)
+                    || (ReportFinding.IsAnalyzerCrashId(d.Id) && ReportFinding.IsFromUgg(d.GetMessage(CultureInfo.InvariantCulture))))
                 .Select(d => ToFinding(projectName, d))
                 .OrderBy(f => f.File, StringComparer.Ordinal)
                 .ThenBy(f => f.Line)

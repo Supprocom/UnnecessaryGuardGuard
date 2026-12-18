@@ -55,6 +55,7 @@ namespace UnnecessaryGuardGuard.Tests.SuppressionRoutes
                 new CompilationWithAnalyzersOptions(analyzerOptions, null, concurrentAnalysis: true, logAnalyzerExecutionTime: false, reportSuppressedDiagnostics: reportSuppressed));
 
             var fromAnalyzers = await withAnalyzers.GetAnalyzerDiagnosticsAsync(CancellationToken.None).ConfigureAwait(false);
+            AnalyzerHarness.FailOnAnalyzerCrash(fromAnalyzers);
             var fromAll = await withAnalyzers.GetAllDiagnosticsAsync(CancellationToken.None).ConfigureAwait(false);
             var result = await withAnalyzers.GetAnalysisResultAsync(CancellationToken.None).ConfigureAwait(false);
             return new RouteOutcome(Probe(fromAnalyzers), Probe(fromAll), Probe(result.GetAllDiagnostics()));
