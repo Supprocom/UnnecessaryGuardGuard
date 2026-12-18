@@ -929,7 +929,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return !IsBelowInformation(call);
             }
 
-            return depth < 2
+            return depth < Analysis.AnalysisLimits.Current.CrossMethodDepth
                 && CanInspectHelperBody(compilation, method, out var helperOp)
                 && Nodes(helperOp!).OfType<IInvocationOperation>().Any(inner => !ReferenceEquals(inner, call) && IsLogging(compilation, inner, depth + 1));
         }
@@ -1006,8 +1006,7 @@ namespace UnnecessaryGuardGuard.Guards
             var method = call.TargetMethod;
             return IsLoggingNamespace(method.ContainingType)
                 || IsConsole(method.ContainingType)
-                || (ValidityTests.StripConversions(call.Instance) is { } instance
-                    && (instance as IPropertyReferenceOperation)?.Property.ContainingType is { } owner
+                || (ValidityTests.StripConversions(call.Instance) is IPropertyReferenceOperation { Property.ContainingType: { } owner }
                     && IsConsole(owner))
                 || HasAttribute(method, "Microsoft.Extensions.Logging.LoggerMessageAttribute");
         }
