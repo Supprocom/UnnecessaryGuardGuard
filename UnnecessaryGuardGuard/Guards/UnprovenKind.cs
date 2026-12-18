@@ -8,5 +8,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         /// <summary>A stored reason.</summary>
         Reason,
+
+        /// <summary>A throw in a helper that throws on some paths.</summary>
+        Throw,
     }
 }

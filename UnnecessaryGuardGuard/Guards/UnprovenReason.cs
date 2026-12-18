@@ -8,5 +8,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         /// <summary>The count or reason passes through more calls than the hop cap.</summary>
         HopCap,
+
+        /// <summary>The call is to a helper that throws on some paths only, so it may return.</summary>
+        ThrowsOnSomePaths,
     }
 }

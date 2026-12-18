@@ -317,10 +317,12 @@ namespace UnnecessaryGuardGuard.Guards
                 return ("result-reason", null);
             }
 
+            var someHelper = nodes.Select(node => ThrowsOnSomePathsHelper(compilation, node)).FirstOrDefault(helper => helper is not null);
             LoudSinkOutcome? unproven =
                 countOutcome.Level == LoudLevel.Unproven ? countOutcome with { Kind = UnprovenKind.Count }
                 : reasonOutcome.Level == LoudLevel.Unproven ? reasonOutcome with { Kind = UnprovenKind.Reason }
                 : resultReasonOutcome.Level == LoudLevel.Unproven ? resultReasonOutcome with { Kind = UnprovenKind.Reason }
+                : someHelper is not null ? new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.ThrowsOnSomePaths, someHelper, UnprovenKind.Throw)
                 : null;
             return ("none", unproven);
         }
@@ -503,8 +505,59 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            return !Nodes(helperOp).OfType<IReturnOperation>().Any(ret => ret.Kind == OperationKind.Return)
+            return EndPointUnreachable(compilation, helperOp)
                 && Nodes(helperOp).Any(inner => !ReferenceEquals(inner, helperOp) && IsThrowing(compilation, inner, depth + 1));
+        }
+
+        /// <summary>
+        /// The helper a call reaches whose body throws on some paths only: it has a throw, no return statement, and its end point can
+        /// be reached, so the call may return. Null for a call to a helper that always throws, to one that never does, or to one UGG can't read.
+        /// </summary>
+        internal static IMethodSymbol? ThrowsOnSomePathsHelper(Compilation compilation, IOperation node)
+        {
+            if (node is not IInvocationOperation call
+                || GuardWalker.IsThrowHelper(call.TargetMethod)
+                || GuardWalker.IsDoesNotReturn(call.TargetMethod)
+                || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp)
+                || EndPointUnreachable(compilation, helperOp!))
+            {
+                return null;
+            }
+
+            return !Nodes(helperOp!).OfType<IReturnOperation>().Any(ret => ret.Kind == OperationKind.Return)
+                && Nodes(helperOp!).Any(inner => !ReferenceEquals(inner, helperOp) && (inner is IThrowOperation || ThrowsOnSomePathsHelper(compilation, inner) is not null || IsThrowing(compilation, inner, 1)))
+                    ? call.TargetMethod
+                    : null;
+        }
+
+        // A helper throws only when no path reaches its end and no return statement leaves it. A conditional throw
+        // (if (!ok) throw ...) lets the call return, so it is no throw at its call site. An expression body counts only as a throw expression.
+        private static bool EndPointUnreachable(Compilation compilation, IOperation helperOp)
+        {
+            var syntax = helperOp.Syntax;
+            ArrowExpressionClauseSyntax? arrow;
+            BlockSyntax? block;
+            switch (syntax)
+            {
+                case BaseMethodDeclarationSyntax method:
+                    block = method.Body;
+                    arrow = method.ExpressionBody;
+                    break;
+                case LocalFunctionStatementSyntax local:
+                    block = local.Body;
+                    arrow = local.ExpressionBody;
+                    break;
+                default:
+                    return false;
+            }
+
+            if (block is not null)
+            {
+                var flow = compilation.GetSemanticModel(syntax.SyntaxTree).AnalyzeControlFlow(block);
+                return flow.Succeeded && !flow.EndPointIsReachable && flow.ReturnStatements.IsEmpty;
+            }
+
+            return arrow?.Expression is ThrowExpressionSyntax;
         }
 
         internal static bool CanInspectHelperBody(Compilation compilation, IMethodSymbol method, out IOperation? bodyOperation)
