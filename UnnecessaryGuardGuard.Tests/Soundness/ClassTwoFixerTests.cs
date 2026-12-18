@@ -42,7 +42,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             Assert.Equal(42UL, SoundnessLaneTests.SeedFrom("42", Commit));
             Assert.Equal(0x01234567UL, SoundnessLaneTests.SeedFrom(Commit, null));
             Assert.Equal(0x01234567UL, SoundnessLaneTests.SeedFrom(null, Commit));
-            Assert.Equal(0x89abcdefUL, SoundnessLaneTests.SeedFrom(null, "89abcdef" + Commit.Substring(8)));
+            Assert.Equal(0x89abcdefUL, SoundnessLaneTests.SeedFrom(null, "89abcdef0123456789abcdef0123456789abcdef"));
             Assert.Equal(20260101UL, SoundnessLaneTests.SeedFrom(null, null));
         }
 
