@@ -112,7 +112,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return false;
                 }
 
-                if (current is IThrowOperation || (current is IInvocationOperation call && (IsLogging(call) || IsDiagnosticReport(compilation, call) || IsThrowing(compilation, call))))
+                if (current is IThrowOperation || (current is IInvocationOperation call && (IsLogging(compilation, call) || IsDiagnosticReport(compilation, call) || IsThrowing(compilation, call))))
                 {
                     return true;
                 }
@@ -339,7 +339,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return ("throws", null);
             }
 
-            if (calls.Any(IsLogging))
+            if (calls.Any(call => IsLogging(compilation, call)))
             {
                 return ("logs", null);
             }
@@ -377,7 +377,7 @@ namespace UnnecessaryGuardGuard.Guards
                 : reasonOutcome.Level == LoudLevel.Unproven ? reasonOutcome with { Kind = UnprovenKind.Reason }
                 : resultReasonOutcome.Level == LoudLevel.Unproven ? resultReasonOutcome with { Kind = UnprovenKind.Reason }
                 : someHelper is { } read ? new LoudSinkOutcome(LoudLevel.Unproven, read.CapStopped ? UnprovenReason.HelperDepthCap : UnprovenReason.ThrowsOnSomePaths, read.Helper, UnprovenKind.Throw)
-                : null;
+                : calls.Select(call => UnprovenLoggingOutcome(compilation, call)).FirstOrDefault(outcome => outcome is not null);
             return ("none", unproven);
         }
 
@@ -913,17 +913,25 @@ namespace UnnecessaryGuardGuard.Guards
             return best;
         }
 
-        // Whole words only (Math.Log, Catalog and Dialog are not logging); a call below Information level, or conditional, is not.
-        internal static bool IsLogging(IInvocationOperation call)
+        // A call is logging by what it does. A known logging API: Microsoft.Extensions.Logging, System.Console (also through Console.Out
+        // and Console.Error), a [LoggerMessage] method. A callee whose source UGG has: followed, with the depth cap the throw and
+        // diagnostic helpers use, to such a call. A call below Information level, or [Conditional], is not.
+        internal static bool IsLogging(Compilation compilation, IInvocationOperation call, int depth = 0)
         {
             var method = call.TargetMethod;
-            var words = WordsOf(method.Name);
-            var owner = WordsOf(method.ContainingType?.Name ?? string.Empty);
-            var named = words.Concat(owner).Any(word => LoggingWords.Contains(word))
-                || string.Join(" ", words).Contains("Write Line", StringComparison.Ordinal)
-                || string.Equals(method.ContainingType?.ToDisplayString(), "System.Console", StringComparison.Ordinal)
-                || HasAttribute(method, "Microsoft.Extensions.Logging.LoggerMessageAttribute");
-            return named && !IsMath(method.ContainingType) && !IsCompiledOut(call) && !IsBelowInformation(call);
+            if (IsCompiledOut(call))
+            {
+                return false;
+            }
+
+            if (IsKnownLoggingApi(call))
+            {
+                return !IsBelowInformation(call);
+            }
+
+            return depth < 2
+                && CanInspectHelperBody(compilation, method, out var helperOp)
+                && Nodes(helperOp!).OfType<IInvocationOperation>().Any(inner => !ReferenceEquals(inner, call) && IsLogging(compilation, inner, depth + 1));
         }
 
         /// <summary>
@@ -974,6 +982,42 @@ namespace UnnecessaryGuardGuard.Guards
             return defined;
         }
 
+        /// <summary>
+        /// A call that looked like logging by its name (the words Log, Trace, Warn and the like) into a method UGG can't follow: no source, or
+        /// virtual, abstract or interface so the target is not known. It might be a trace, so the site is unproven.
+        /// </summary>
+        internal static bool IsUnprovenLogging(Compilation compilation, IInvocationOperation call)
+        {
+            var method = call.TargetMethod;
+            if (IsLogging(compilation, call)
+                || IsKnownLoggingApi(call)
+                || HasAttribute(method, "System.Diagnostics.ConditionalAttribute")
+                || CanInspectHelperBody(compilation, method, out _))
+            {
+                return false;
+            }
+
+            var words = WordsOf(method.Name).Concat(WordsOf(method.ContainingType?.Name ?? string.Empty));
+            return words.Any(word => LoggingWords.Contains(word)) && !IsMath(method.ContainingType);
+        }
+
+        private static bool IsKnownLoggingApi(IInvocationOperation call)
+        {
+            var method = call.TargetMethod;
+            return IsLoggingNamespace(method.ContainingType)
+                || IsConsole(method.ContainingType)
+                || (ValidityTests.StripConversions(call.Instance) is { } instance
+                    && (instance as IPropertyReferenceOperation)?.Property.ContainingType is { } owner
+                    && IsConsole(owner))
+                || HasAttribute(method, "Microsoft.Extensions.Logging.LoggerMessageAttribute");
+        }
+
+        private static bool IsConsole(INamedTypeSymbol? type) =>
+            string.Equals(type?.ToDisplayString(), "System.Console", StringComparison.Ordinal);
+
+        private static bool IsLoggingNamespace(INamedTypeSymbol? type) =>
+            string.Equals(type?.ContainingNamespace?.ToDisplayString(), "Microsoft.Extensions.Logging", StringComparison.Ordinal);
+
         // Math.Log and the numbers' own Log are logarithms.
         private static bool IsMath(INamedTypeSymbol? owner) =>
             owner is not null
@@ -1003,9 +1047,10 @@ namespace UnnecessaryGuardGuard.Guards
             && value is int level
             && named.GetMembers("Information").OfType<IFieldSymbol>().Select(field => field.ConstantValue).OfType<int>().Any(information => level < information);
 
+
         // LogTrace, LogDebug, Log(LogLevel.Trace, ...) and a [LoggerMessage] method whose level is Trace or Debug.
         private static bool IsBelowInformation(IInvocationOperation call) =>
-            call.TargetMethod.Name is "LogTrace" or "LogDebug"
+            (IsLoggingNamespace(call.TargetMethod.ContainingType) && call.TargetMethod.Name is "LogTrace" or "LogDebug")
             || call.Arguments.Any(argument => IsLevelBelowInformation(argument.Value.Type, argument.Value.ConstantValue.Value))
             || call.TargetMethod.GetAttributes()
                 .Where(attribute => string.Equals(attribute.AttributeClass?.ToDisplayString(), "Microsoft.Extensions.Logging.LoggerMessageAttribute", StringComparison.Ordinal))

@@ -18,7 +18,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             + "public sealed class QuietSlot { public int valid; }\n"
             + "public enum Outcome { Ok, Failed }\n"
             + "public interface ISink { void Send(int count); }\n"
-            + "public sealed class Logger { public void LogWarning(string m) { } public void LogInformation(string m) { } public void LogDebug(string m) { } }\n"
+            + "public sealed class Logger { public void LogWarning(string m) { Console.Error.WriteLine(m); } public void LogInformation(string m) { Console.Error.WriteLine(m); } public void LogDebug(string m) { } }\n"
             + "private readonly Logger _logger = new Logger();\n"
             + "private int _seen;\n"
             + "private int _unprinted;\n"
