@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
@@ -42,8 +43,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
 
                 var report = output.ToString() + error;
                 Assert.NotEqual(0, exit);
-                Assert.Contains("The build failed", report, StringComparison.Ordinal);
-                Assert.Contains("incomplete", report, StringComparison.Ordinal);
+                Assert.Contains("The build failed with 1 error(s) that are not UGG diagnostics; the findings above are incomplete.", report.Split('\n').Select(line => line.TrimEnd('\r')), StringComparer.Ordinal);
             }
             finally
             {
