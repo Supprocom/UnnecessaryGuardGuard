@@ -59,6 +59,13 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
             XunitSource,
             MicrosoftTestingPlatform: true);
 
+        /// <summary>What <c>dotnet new xunit3</c> writes: xunit.v3.mtp-v2 alone, the test runner in the test project's own global.json.</summary>
+        public static FrameworkSpec XunitV3Template { get; } = new(
+            "xUnit v3 (dotnet new xunit3)",
+            new[] { ("xunit.v3.mtp-v2", "4.0.4") },
+            XunitSource,
+            MicrosoftTestingPlatform: true);
+
         public static FrameworkSpec XunitV2OnVsTest { get; } = new(
             "xUnit v2 (VSTest)",
             new[] { ("xunit", "2.9.3"), ("Microsoft.NET.Test.Sdk", "17.14.1"), ("xunit.runner.visualstudio", "3.1.5") },

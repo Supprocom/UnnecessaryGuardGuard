@@ -34,8 +34,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             }
 
             var testProjects = projects.Where(p => p.Packages.IsTestProject).ToList();
-            var mtp = ProveCommand.GlobalJsonUsesMtp(solutionDirectory);
-            var platforms = testProjects.ToDictionary(p => p.Name, p => PlatformDetector.Detect(p.Packages.PackageIds, mtp), StringComparer.Ordinal);
+            var platforms = testProjects.ToDictionary(p => p.Name, p => ProveCommand.PlatformOf(p, solutionDirectory), StringComparer.Ordinal);
             var referenced = candidates.SelectMany(c => c.TestProjects).Select(p => p.Name).Distinct(StringComparer.Ordinal).Count();
             await SayAsync(progress, "ugg prove: deletion test: " + Count(candidates.Count) + " site(s), " + Count(referenced) + " test project(s)").ConfigureAwait(false);
             var state = new State(platforms, TestIndex(testProjects), progress, candidates.Count);
@@ -142,7 +141,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 state.Progress,
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"[{state.Done}/{state.Total}] {(outcome.Unknown ? "unknown" : outcome.Defended ? "defended" : "undefended")}{(outcome.TimedOut ? " (timeout)" : string.Empty)} {candidate.Site.RelativePath}:{candidate.Site.Line} {candidate.Site.KindName} {candidate.Site.Trace}: {tests}, {outcome.How}, {elapsed.TotalSeconds:F1}s")).ConfigureAwait(false);
+                    $"[{state.Done}/{state.Total}] {(outcome.NotRun ? "not run" : outcome.Unknown ? "unknown" : outcome.Defended ? "defended" : "undefended")}{(outcome.TimedOut ? " (timeout)" : string.Empty)} {candidate.Site.RelativePath}:{candidate.Site.Line} {candidate.Site.KindName} {candidate.Site.Trace}: {tests}, {outcome.How}, {elapsed.TotalSeconds:F1}s")).ConfigureAwait(false);
         }
 
         /// <summary>The trace hook, added to each xUnit test project that references a rewritten project.</summary>
@@ -198,7 +197,8 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         private static DeletionResult Summarize(List<DeletionCandidate> candidates, State state)
         {
             var outcomes = state.Outcomes;
-            var undefended = candidates.Where(c => outcomes.TryGetValue(c, out var o) && !o.Defended && !o.Unknown).ToList();
+            var undefended = candidates.Where(c => outcomes.TryGetValue(c, out var o) && !o.Defended && !o.Unknown && !o.NotRun).ToList();
+            var notRunBranches = candidates.Where(c => outcomes.TryGetValue(c, out var o) && o.NotRun).ToList();
             var unknownBranches = candidates.Where(c => outcomes.TryGetValue(c, out var o) && o.Unknown).ToList();
             var unknown = unknownBranches.Count;
             var lines = ImmutableArray.CreateBuilder<string>();
@@ -210,6 +210,11 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             if (unknown > 0)
             {
                 lines.Add("ugg prove: unknown (timed out): " + Count(unknown));
+            }
+
+            if (notRunBranches.Count > 0)
+            {
+                lines.Add("ugg prove: not run (no test result) [draft text]: " + Count(notRunBranches.Count));
             }
 
             var fallbacks = outcomes.Values.Count(o => o.Fallback);
@@ -228,7 +233,9 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                     .Where(cache => cache.Malformed.Count > 0)
                     .OrderBy(cache => cache.SourcePath, StringComparer.Ordinal)
                     .Select(cache => string.Create(CultureInfo.InvariantCulture, $"deletion cache {cache.SourcePath}: {cache.Malformed.Count} malformed line(s), first at line {cache.Malformed[0]}; those sites are tested again"))
-                    .ToImmutableArray());
+                    .ToImmutableArray(),
+                notRunBranches.Count,
+                notRunBranches.Select(c => c.Site.NotRun()).ToImmutableArray());
         }
 
         /// <summary>The traced branches, numbered from 1. The one place that picks them is <see cref="TracedSites"/>.</summary>
@@ -286,9 +293,9 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 var entries = new List<DeletionEntry>();
                 foreach (var candidate in group)
                 {
-                    if (!outcomes.TryGetValue(candidate, out var outcome))
+                    if (!outcomes.TryGetValue(candidate, out var outcome) || outcome.NotRun)
                     {
-                        // Not evaluated this time (its build failed): what the cache knew stays.
+                        // Not evaluated this time (its build failed, or its runs wrote no result): what the cache knew stays.
                         if (cache.Find(candidate.Site.Identity) is { } known)
                         {
                             entries.Add(known);

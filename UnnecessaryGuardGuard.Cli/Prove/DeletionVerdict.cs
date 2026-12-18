@@ -12,12 +12,16 @@ namespace UnnecessaryGuardGuard.Cli.Prove
     /// <param name="Red">True when the run shows the branch was needed.</param>
     /// <param name="FailedTests">The (class, method) pairs that failed because of the switch.</param>
     /// <param name="Unknown">True when the run timed out: neither defended nor undefended, and never a basis for removal.</param>
-    internal sealed record DeletionVerdict(bool Red, ImmutableArray<(string ClassName, string MethodName)> FailedTests, bool Unknown = false)
+    /// <param name="NoResult">True when the run wrote no test result: no verdict, the branch is not run.</param>
+    internal sealed record DeletionVerdict(bool Red, ImmutableArray<(string ClassName, string MethodName)> FailedTests, bool Unknown = false, bool NoResult = false)
     {
         public static DeletionVerdict Green { get; } = new(false, ImmutableArray<(string, string)>.Empty);
 
         /// <summary>A run that timed out.</summary>
         public static DeletionVerdict TimedOut { get; } = new(false, ImmutableArray<(string, string)>.Empty, Unknown: true);
+
+        /// <summary>A run that wrote no test result.</summary>
+        public static DeletionVerdict NotRun { get; } = new(false, ImmutableArray<(string, string)>.Empty, NoResult: true);
 
         /// <summary>Reads a whole-project run against the same project's run with nothing switched off.</summary>
         public static DeletionVerdict Judge(ProjectRun run, DeletionBaseline? baseline)
@@ -29,7 +33,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
             if (run.Rows is not { } rows)
             {
-                return new DeletionVerdict(true, ImmutableArray<(string, string)>.Empty);
+                return NotRun;
             }
 
             var failed = rows

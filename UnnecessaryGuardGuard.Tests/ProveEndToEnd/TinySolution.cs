@@ -97,6 +97,16 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
         /// <summary>Only the needed guard has an override; the redundant one is left without (no longer a proof guard).</summary>
         public void UseOnlyTheNeededProof() => File.WriteAllText(Path.Combine(Root, "Lib", "Gate.cs"), GateWithOneProof);
 
+        /// <summary>Moves the solution folder's global.json into the test project's folder, as <c>dotnet new xunit3</c> writes it (only the test runner).</summary>
+        public void UseTheTemplateGlobalJson()
+        {
+            File.Delete(Path.Combine(Root, "global.json"));
+            File.WriteAllText(Path.Combine(Root, "Tests", "global.json"), "{\n  \"test\": {\n    \"runner\": \"Microsoft.Testing.Platform\"\n  }\n}\n");
+        }
+
+        /// <summary>Deletes every global.json, so the SDK default (VSTest) applies.</summary>
+        public void DeleteGlobalJson() => File.Delete(Path.Combine(Root, "global.json"));
+
         /// <summary>Replaces the library's one source file.</summary>
         public void WriteLibrary(string source) => File.WriteAllText(Path.Combine(Root, "Lib", "Gate.cs"), source);
 

@@ -22,6 +22,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         private readonly IReadOnlyDictionary<(string Project, string ClassName, string MethodName), string> _testIndex;
         private readonly Dictionary<string, Dictionary<int, ISet<string>>> _hits = new(StringComparer.Ordinal);
         private readonly Dictionary<string, ImmutableArray<TrxRow>> _baselineRows = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _noResult = new(StringComparer.Ordinal);
 
         private sealed record PlanRun(DeletionVerdict Verdict, bool TimedOut, int Tests);
 
@@ -60,6 +61,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 watch.Stop();
                 if (run.Rows is not { } rows)
                 {
+                    _noResult.Add(project.Name);
                     failures.Add("add a TRX reporter to run the deletion test in project " + project.Name + " (its run with nothing switched off wrote no result)");
                     continue;
                 }
@@ -88,11 +90,19 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             }
 
             var timedOut = false;
+            var notRun = false;
             var fallback = false;
             var ran = 0;
             var whole = false;
             foreach (var project in candidate.TestProjects.OrderBy(p => _baselines.TryGetValue(p.Name, out var b) ? b.Elapsed : TimeSpan.MaxValue))
             {
+                if (_noResult.Contains(project.Name))
+                {
+                    // Its run with nothing switched off wrote no result: nothing it says about this branch counts.
+                    notRun = true;
+                    continue;
+                }
+
                 var plan = ProjectPlan.Choose(candidate.Delete || !_hits.TryGetValue(project.Name, out var hits) ? null : hits, candidate.Number, _limits.MaxSelectedTests);
                 if (!plan.Run)
                 {
@@ -103,12 +113,18 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 whole |= plan.Tests.IsEmpty;
                 var result = await RunPlanAsync(project, plan, switchOff, cancellationToken).ConfigureAwait(false);
                 timedOut |= result.TimedOut;
+                notRun |= result.Verdict.NoResult;
                 ran += result.Tests;
                 if (result.Verdict.Red)
                 {
                     var red = result.Verdict.FailedTests.Select(t => RedOf(project.Name, t.ClassName, t.MethodName)).Where(t => t is not null).Select(t => t!).ToImmutableArray();
                     return new DeletionOutcome(true, false, red, result.TimedOut, whole ? -1 : ran, whole ? "whole project" : "traced", fallback);
                 }
+            }
+
+            if (notRun)
+            {
+                return DeletionOutcome.NoResult("no test result");
             }
 
             return ran == 0 && !whole
@@ -128,7 +144,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             foreach (var byClass in cached.GroupBy(t => (t.Project, t.ClassName)))
             {
                 var project = candidate.TestProjects.FirstOrDefault(p => string.Equals(p.Name, byClass.Key.Project, StringComparison.Ordinal));
-                if (project is null)
+                if (project is null || _noResult.Contains(project.Name))
                 {
                     continue;
                 }
@@ -166,7 +182,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 var run = await RunAsync(project, className, null, switchOff, baseline, null, cancellationToken).ConfigureAwait(false);
                 timedOut |= run.TimedOut;
                 var verdict = DeletionVerdict.Judge(run, Expected(baseline, project.Name, new[] { (className, (string?)null) }));
-                if (verdict.Red)
+                if (verdict.Red || verdict.NoResult)
                 {
                     return new PlanRun(verdict, timedOut, plan.Tests.Length);
                 }
@@ -216,7 +232,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 var results = Path.Combine(_copy, ".ugg-results", Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(results);
                 var args = TestCommandLine.Build(_platforms[project.Name], projectInCopy, className, _configuration, results, "ugg.trx", switchOff, methodNames, traceFile);
-                run = await StartAsync(Path.GetFullPath(Path.Combine(projectInCopy, "..")), args, results, limit, cancellationToken).ConfigureAwait(false);
+                run = await StartAsync(ProveCommand.TestFolder(_copy, _solutionDirectory, project), args, results, limit, cancellationToken).ConfigureAwait(false);
                 if (!run.TimedOut)
                 {
                     break;

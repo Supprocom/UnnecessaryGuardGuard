@@ -25,6 +25,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         /// <summary>The TRX rows of the class, or null when no TRX file was written (a Microsoft.Testing.Platform project without a reporter).</summary>
         public async Task<ImmutableArray<TrxRow>?> RunAsync(
             string projectPathInCopy,
+            string workingDirectory,
             TestPlatform platform,
             string className,
             int? switchOff,
@@ -33,7 +34,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             var results = Path.Combine(_copyRoot, ".ugg-results", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(results);
             var args = TestCommandLine.Build(platform, projectPathInCopy, className, _configuration, results, "ugg.trx", switchOff);
-            await _runner.RunAsync(Path.GetFullPath(Path.Combine(projectPathInCopy, "..")), args, cancellationToken).ConfigureAwait(false);
+            await _runner.RunAsync(workingDirectory, args, cancellationToken).ConfigureAwait(false);
             var trx = Directory.EnumerateFiles(results, "*.trx", SearchOption.AllDirectories).FirstOrDefault();
             if (trx is null)
             {
