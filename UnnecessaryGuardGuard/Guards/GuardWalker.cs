@@ -387,7 +387,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var applied = ApplyOwnMeaningGuardRules(TraceRule.Apply(columns, kind, shape, testsInput), kind, operation, firesWhenConditionFalse);
-            var unprovenMaybe = applied.Reported && !(kind == GuardKind.Skip && IsFilteredOwnConstantsSkip(operation, firesWhenConditionFalse));
+            var unprovenMaybe = applied.Reported && !IsCheckedLoss(kind, operation, firesWhenConditionFalse);
             var site = new GuardSite(
                 node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false,
                 applied with { CapReached = capReached && applied.Reported, UnprovenMaybe = unprovenMaybe }, helper);
@@ -2763,6 +2763,38 @@ namespace UnnecessaryGuardGuard.Guards
             return (exit == SkipExit.Continue && (TestsEnumDiscriminator(conditional.Condition) || ComparesForLoopCounterWithVariable(conditional.Condition)))
                 || (unknownSide && _containing is IMethodSymbol { ReturnsVoid: false } && exit is SkipExit.Continue or SkipExit.Break)
                 || (unknownSide && EnclosingLoopOfBreak(conditional) is null && exit == SkipExit.Return && HasPriorWriteToBufferParameter(conditional));
+        }
+
+        private bool IsCheckedLoss(GuardKind kind, IOperation operation, bool firesWhenConditionFalse) =>
+            (kind == GuardKind.Skip && IsFilteredOwnConstantsSkip(operation, firesWhenConditionFalse))
+            || (kind == GuardKind.Replace && IsHardcodedDefaultCoalesce(operation));
+
+        // "x ?? 0": the right side is a hardcoded default, so the replace is a loss by rule.
+        private static bool IsHardcodedDefaultCoalesce(IOperation operation) =>
+            operation is ICoalesceOperation coalesce && IsHardcodedValue(coalesce.WhenNull);
+
+        // Built only from compile-time knowns: a read of a parameter, local, instance field or property is not hardcoded.
+        private static bool IsHardcodedValue(IOperation? value)
+        {
+            if (value is null)
+            {
+                return false;
+            }
+
+            value = ValidityTests.StripConversions(value);
+            return value switch
+            {
+                ILiteralOperation => true,
+                IDefaultValueOperation => true,
+                IFieldReferenceOperation field => field.Field.IsConst || (field.Field.IsStatic && field.Field.IsReadOnly),
+                ICollectionExpressionOperation collection => collection.Elements.All(IsHardcodedValue),
+                IArrayCreationOperation array => array.DimensionSizes.All(IsHardcodedValue)
+                    && (array.Initializer is null || array.Initializer.ElementValues.All(IsHardcodedValue)),
+                IInvocationOperation { Instance: null } call => call.Arguments.All(argument => IsHardcodedValue(argument.Value)),
+                IInvocationOperation call => IsHardcodedValue(call.Instance) && call.Arguments.All(argument => IsHardcodedValue(argument.Value)),
+                IObjectCreationOperation creation => creation.Initializer is null && creation.Arguments.All(argument => IsHardcodedValue(argument.Value)),
+                _ => false,
+            };
         }
 
         // "foreach (int size in new[] { 16, 64 }) { if (only is not null && only != size) continue; ... }": the loop walks constants
