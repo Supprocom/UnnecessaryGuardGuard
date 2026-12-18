@@ -45,7 +45,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public async Task RowClampWithAnOverriddenLimitsErrorKeepsItsUgg3104Async()
         {
             var text = await RunAsync("    public int M(int x)\n    {\n" + OverrideOf7001 + "        int y = Math.Min(x, 10);\n        return y;\n    }\n").ConfigureAwait(true);
-            Assert.True(text.Contains("UGG3104 Error", StringComparison.Ordinal) || text.Contains("UGG3104 Warning", StringComparison.Ordinal) || text.Contains("UGG3104 Info", StringComparison.Ordinal), "row 1 " + text);
+            Assert.True(text.Contains("UGG3104 Error", StringComparison.Ordinal) || text.Contains("UGG3104 Info", StringComparison.Ordinal) || text.Contains("UGG3104 Info", StringComparison.Ordinal), "row 1 " + text);
         }
 
         [Fact]
@@ -64,8 +64,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 + OverrideOf1001
                 + "        int y = Math.Max(x, 0);\n        return y;\n    }\n").ConfigureAwait(true);
             Assert.True(
-                text.StartsWith("diagnostics: [UGG3104 Warning", StringComparison.Ordinal)
-                && text.Contains("reported as warning", StringComparison.Ordinal)
+                text.StartsWith("diagnostics: [UGG3104 Info", StringComparison.Ordinal)
+                && text.Contains("reported as suggestion", StringComparison.Ordinal)
                 && !text.Contains("UGG3004", StringComparison.Ordinal),
                 "row 3a " + text);
         }
@@ -76,14 +76,14 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             var onlyClassOneOverridden = await RunAsync("    public int M(int x)\n    {\n        if (x <= 0) { throw new ArgumentException(); }\n        Use();\n" + OverrideOf1001 + "        int y = Math.Max(x, 1);\n        return y;\n    }\n").ConfigureAwait(true);
             Assert.True(
                 onlyClassOneOverridden.Contains("UGG7001 Error", StringComparison.Ordinal)
-                && onlyClassOneOverridden.Contains("UGG3104 Warning", StringComparison.Ordinal)
-                && onlyClassOneOverridden.Contains("reported as warning", StringComparison.Ordinal),
+                && onlyClassOneOverridden.Contains("UGG3104 Info", StringComparison.Ordinal)
+                && onlyClassOneOverridden.Contains("reported as suggestion", StringComparison.Ordinal),
                 "row 3b " + onlyClassOneOverridden);
 
             var bothOverridden = await RunAsync("    public int M(int x)\n    {\n        if (x <= 0) { throw new ArgumentException(); }\n        Use();\n" + OverrideOf1001And7001 + "        int y = Math.Max(x, 1);\n        return y;\n    }\n").ConfigureAwait(true);
             Assert.True(
-                bothOverridden.StartsWith("diagnostics: [UGG3104 Warning", StringComparison.Ordinal)
-                && bothOverridden.Contains("reported as warning", StringComparison.Ordinal)
+                bothOverridden.StartsWith("diagnostics: [UGG3104 Info", StringComparison.Ordinal)
+                && bothOverridden.Contains("reported as suggestion", StringComparison.Ordinal)
                 && !bothOverridden.Contains("UGG3004", StringComparison.Ordinal),
                 "row 3c " + bothOverridden);
         }

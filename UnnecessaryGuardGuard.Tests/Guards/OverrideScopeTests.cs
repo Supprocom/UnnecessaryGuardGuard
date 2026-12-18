@@ -70,14 +70,14 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Contains("UGGO7001", outcome.Listed, StringComparer.Ordinal);
         }
 
-        private static readonly string[] ExpectedWithoutOverride = { "UGG3105 Warning", "UGG7001 Error" };
+        private static readonly string[] ExpectedWithoutOverride = { "UGG3105 Info", "UGG7001 Error" };
 
         [Fact]
         public async Task WithoutAnOverrideBothTheLimitsErrorAndTheGuardAreReportedAsync()
         {
             var outcome = await RunAsync(Source(string.Empty, string.Empty)).ConfigureAwait(true);
             Assert.True(outcome.Diagnostics.OrderBy(d => d, StringComparer.Ordinal).SequenceEqual(ExpectedWithoutOverride, StringComparer.Ordinal), "(b) " + outcome.Text);
-            Assert.Equal("reported as warning", outcome.StatusOf("UGG3105"));
+            Assert.Equal("reported as suggestion", outcome.StatusOf("UGG3105"));
         }
 
         [Fact]

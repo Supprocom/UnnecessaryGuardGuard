@@ -387,7 +387,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var applied = ApplyOwnMeaningGuardRules(TraceRule.Apply(columns, kind, shape, testsInput), kind, operation, firesWhenConditionFalse);
-            var unprovenMaybe = applied.Reported && (columns.UnprovenMaybe || IsUnprovenGuardMaybe(kind, shape, operation, firesWhenConditionFalse, capReached));
+            var unprovenMaybe = applied.Reported && !IsCheckedLoss(kind, operation, firesWhenConditionFalse);
             var site = new GuardSite(
                 node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false,
                 applied with { CapReached = capReached && applied.Reported, UnprovenMaybe = unprovenMaybe }, helper);
@@ -1013,7 +1013,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             var rawColumns = SiteColumnRules.Of(_model.Compilation, SiteColumns.FailingName(ValidityTests.FailingSide(condition)), GuardKind.Skip, SiteColumnRules.Branch(dropBranch), _returnType, value: null);
             var dropColumns = TraceRule.ApplyToDrop(rawColumns);
-            var unprovenDrop = dropColumns.Reported && (rawColumns.UnprovenMaybe || IsDropUnproven(conditional, dropExit, dropBranch, loops));
+            var unprovenDrop = dropColumns.Reported;
             _drops.Add(new DropSite(
                 ifStatement,
                 conditional,
@@ -2025,7 +2025,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             _ = loops;
             var switchDropColumns = TraceRule.ApplyToDrop(columns);
-            var unprovenSwitchDrop = switchDropColumns.Reported && columns.UnprovenMaybe;
+            var unprovenSwitchDrop = switchDropColumns.Reported;
             _drops.Add(new DropSite(node, switchStatement, location, text, ImmutableArray.Create(switchStatement.Value), _containing, _insideBoundary, switchDropColumns with { UnprovenMaybe = unprovenSwitchDrop }));
         }
 
@@ -2287,7 +2287,7 @@ namespace UnnecessaryGuardGuard.Guards
                 Flatten(conditional.Condition),
                 _containing,
                 _insideBoundary,
-                dropColumns));
+                dropColumns with { UnprovenMaybe = dropColumns.Reported }));
             return true;
         }
 
@@ -2763,6 +2763,55 @@ namespace UnnecessaryGuardGuard.Guards
             return (exit == SkipExit.Continue && (TestsEnumDiscriminator(conditional.Condition) || ComparesForLoopCounterWithVariable(conditional.Condition)))
                 || (unknownSide && _containing is IMethodSymbol { ReturnsVoid: false } && exit is SkipExit.Continue or SkipExit.Break)
                 || (unknownSide && EnclosingLoopOfBreak(conditional) is null && exit == SkipExit.Return && HasPriorWriteToBufferParameter(conditional));
+        }
+
+        private bool IsCheckedLoss(GuardKind kind, IOperation operation, bool firesWhenConditionFalse) =>
+            (kind == GuardKind.Skip && IsFilteredOwnConstantsSkip(operation, firesWhenConditionFalse))
+            || (kind == GuardKind.Replace && IsHardcodedDefaultCoalesce(operation));
+
+        // "x ?? 0": the right side is a hardcoded default, so the replace is a loss by rule.
+        private bool IsHardcodedDefaultCoalesce(IOperation operation) =>
+            operation is ICoalesceOperation coalesce && IsHardcodedValue(coalesce.WhenNull, depth: 0);
+
+        // Built only from compile-time knowns: a read of a parameter, local, instance field or instance property is not hardcoded.
+        private bool IsHardcodedValue(IOperation? value, int depth)
+        {
+            if (value is null || depth > 8)
+            {
+                return false;
+            }
+
+            value = ValidityTests.StripConversions(value);
+            bool Known(IOperation? operand) => IsHardcodedValue(operand, depth + 1);
+            return value switch
+            {
+                ILiteralOperation => true,
+                IDefaultValueOperation => true,
+                IFieldReferenceOperation field => field.Field.IsConst || (field.Field.IsStatic && field.Field.IsReadOnly),
+                IPropertyReferenceOperation property => IsStaticGetOnlyHardcodedProperty(property.Property, depth),
+                ICollectionExpressionOperation collection => collection.Elements.All(Known),
+                IArrayCreationOperation array => array.DimensionSizes.All(Known)
+                    && (array.Initializer is null || array.Initializer.ElementValues.All(Known)),
+                IInvocationOperation { Instance: null } call => call.Arguments.All(argument => Known(argument.Value)),
+                IInvocationOperation call => Known(call.Instance) && call.Arguments.All(argument => Known(argument.Value)),
+                IObjectCreationOperation creation => creation.Initializer is null && creation.Arguments.All(argument => Known(argument.Value)),
+                _ => false,
+            };
+        }
+
+        // "static T P { get; } = <hardcoded>;" declared in source: no setter, so the initializer is the only value it ever holds.
+        private bool IsStaticGetOnlyHardcodedProperty(IPropertySymbol property, int depth)
+        {
+            if (!property.IsStatic || property.SetMethod is not null || property.DeclaringSyntaxReferences.Length != 1
+                || property.DeclaringSyntaxReferences[0].GetSyntax() is not PropertyDeclarationSyntax { Initializer: { } initializer, AccessorList: { } accessors }
+                || accessors.Accessors.Any(accessor => accessor.Body is not null || accessor.ExpressionBody is not null)
+                || !_model.Compilation.ContainsSyntaxTree(initializer.SyntaxTree))
+            {
+                return false;
+            }
+
+            var initializerOperation = _model.Compilation.GetSemanticModel(initializer.SyntaxTree).GetOperation(initializer.Value);
+            return IsHardcodedValue(initializerOperation, depth + 1);
         }
 
         // "foreach (int size in new[] { 16, 64 }) { if (only is not null && only != size) continue; ... }": the loop walks constants

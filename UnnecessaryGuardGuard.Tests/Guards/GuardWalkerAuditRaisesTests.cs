@@ -28,7 +28,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 + "}\n";
             var diagnostics = await GuardDiagnosticsAsync(member).ConfigureAwait(true);
             var hit = Assert.Single(diagnostics);
-            Assert.True(hit.Severity >= DiagnosticSeverity.Warning);
+            Assert.Equal(DiagnosticSeverity.Info, hit.Severity);
         }
 
         [Fact]
@@ -49,7 +49,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 + "}\n";
             var diagnostics = await GuardDiagnosticsAsync(member).ConfigureAwait(true);
             var hit = Assert.Single(diagnostics);
-            Assert.True(hit.Severity >= DiagnosticSeverity.Warning);
+            Assert.Equal(DiagnosticSeverity.Info, hit.Severity);
         }
 
         [Fact]
@@ -81,7 +81,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             var diagnostics = await GuardDiagnosticsAsync(member).ConfigureAwait(true);
             var hit = Assert.Single(diagnostics);
             Assert.Equal("UGG3105", hit.Id);
-            Assert.True(hit.Severity >= DiagnosticSeverity.Warning);
+            Assert.Equal(DiagnosticSeverity.Info, hit.Severity);
         }
 
         [Fact]
@@ -209,7 +209,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             var diagnostics = await GuardDiagnosticsAsync(nonCovering).ConfigureAwait(true);
             var hit = Assert.Single(diagnostics);
             Assert.Equal("UGG3105", hit.Id);
-            Assert.True(hit.Severity >= DiagnosticSeverity.Warning);
+            Assert.Equal(DiagnosticSeverity.Info, hit.Severity);
 
             const string uncertainHelper =
                 "private static void CustomFill(int[] src, int len) { _ = src; _ = len; }\n"
@@ -225,7 +225,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         }
 
         [Fact]
-        public async Task AnExhaustiveEnumSwitchWithoutDefaultInsideALoopReportsDropWarningAsync()
+        public async Task AnExhaustiveEnumSwitchWithoutDefaultInsideALoopReportsDropInfoAsync()
         {
             const string member =
                 "public enum Mode { A, B }\n"
@@ -242,7 +242,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             var diagnostics = await GuardDiagnosticsAsync(member, new HarnessOptions { IsPackable = true }).ConfigureAwait(true);
             var hit = Assert.Single(diagnostics);
             Assert.Equal("UGG3002", hit.Id);
-            Assert.True(hit.Severity >= DiagnosticSeverity.Warning);
+            Assert.Equal(DiagnosticSeverity.Info, hit.Severity);
         }
 
         [Fact]
@@ -277,7 +277,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             var diagnostics = await GuardDiagnosticsAsync(member).ConfigureAwait(true);
             var hit = Assert.Single(diagnostics);
             Assert.Equal("UGG3104", hit.Id);
-            Assert.True(hit.Severity >= DiagnosticSeverity.Warning);
+            Assert.Equal(DiagnosticSeverity.Info, hit.Severity);
         }
     }
 }
