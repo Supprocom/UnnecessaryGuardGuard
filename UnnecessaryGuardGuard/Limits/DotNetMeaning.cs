@@ -17,6 +17,9 @@ namespace UnnecessaryGuardGuard.Limits
     /// </summary>
     internal static class DotNetMeaning
     {
+        // The value .NET gives to "no limit", "infinite" or "not found" (Timeout.Infinite, an unbounded capacity, IndexOf).
+        private const long Minus1Sentinel = -1L;
+
         public sealed class ParameterValueComparer : IEqualityComparer<(IParameterSymbol Parameter, long Value)>
         {
             public static readonly ParameterValueComparer Instance = new();
@@ -156,13 +159,13 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static bool IsDotNetParameterDefiningLiteral(IParameterSymbol dotNetParameter, long literalValue) =>
             ConstantReads.IntegerOfDefault(dotNetParameter) == literalValue
-            || (literalValue == -1L
+            || (literalValue == Minus1Sentinel
                 && dotNetParameter.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64
                 && (LimitNames.HasWordPart(dotNetParameter.Name, "timeout")
                     || dotNetParameter.Name is "millisecondsDelay" or "dueTime" or "period"));
 
         private static bool DefinesPropertyLiteral(IPropertySymbol property, long literalValue, Compilation compilation) =>
-            literalValue == -1L
+            literalValue == Minus1Sentinel
             && property.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64
             && EnumerateSelfAndBaseProperties(property)
                 .Any(candidate => IsDotNetSymbol(candidate, compilation)
@@ -170,7 +173,7 @@ namespace UnnecessaryGuardGuard.Limits
                         || LimitNames.HasWordPart(candidate.Name, "timeout")));
 
         private static bool DefinesReturnLiteral(IMethodSymbol method, long literalValue, Compilation compilation) =>
-            literalValue == -1L
+            literalValue == Minus1Sentinel
             && method.ReturnType.SpecialType == SpecialType.System_Int32
             && EnumerateSelfAndBaseMethods(method)
                 .Any(candidate => IsDotNetSymbol(candidate, compilation) && IsMinusOneReturnMethod(candidate));
@@ -253,7 +256,7 @@ namespace UnnecessaryGuardGuard.Limits
                     }
 
                     var writes = flow.AssignmentsOf(local);
-                    return writes.Count == 1 && writes[0] is { } single && ReadsSymbolDirectly(single, target, flow, seen);
+                    return writes is [{ } single] && ReadsSymbolDirectly(single, target, flow, seen);
                 default:
                     return false;
             }

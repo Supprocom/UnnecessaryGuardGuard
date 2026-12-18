@@ -299,6 +299,18 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
+        public void TheLimitsThatReplacedLiteralsDefaultToTheOldLiterals()
+        {
+            // Class 7 on UGG's own source: each depth was a literal in the code before it became a setting.
+            Assert.Equal(8, AnalysisLimits.Defaults.HardcodedValueDepth);
+            Assert.Equal(3, AnalysisLimits.Defaults.ThrowHelperDepth);
+            Assert.Equal(2, AnalysisLimits.Defaults.HelperBodyDepth);
+            Assert.Equal("ugg_limit_hardcoded_value_depth", AnalysisLimits.Keys[15].Key);
+            Assert.Equal("ugg_limit_throw_helper_depth", AnalysisLimits.Keys[16].Key);
+            Assert.Equal("ugg_limit_helper_body_depth", AnalysisLimits.Keys[17].Key);
+        }
+
+        [Fact]
         public void TheSnippetLengthTakesEffect()
         {
             var node = Microsoft.CodeAnalysis.CSharp.SyntaxFactory.ParseExpression("abcdefghijklmnop");

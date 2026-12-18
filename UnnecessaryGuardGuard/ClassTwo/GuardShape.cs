@@ -82,7 +82,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             IOperation? branch = guard.FiresWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
             return branch switch
             {
-                IBlockOperation { Operations.Length: 1 } block => block.Operations[0],
+                IBlockOperation { Operations: [var only] } => only,
                 IBlockOperation => null,
                 _ => branch,
             };

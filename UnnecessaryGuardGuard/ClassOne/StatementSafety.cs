@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -205,8 +206,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return !method.Name.StartsWith("Parse", System.StringComparison.Ordinal)
                     && !method.Name.StartsWith("CreateChecked", System.StringComparison.Ordinal)
                     && !(string.Equals(method.Name, "CompareTo", System.StringComparison.Ordinal)
-                        && method.Parameters.Length == 1
-                        && method.Parameters[0].Type.SpecialType == SpecialType.System_Object);
+                        && method.Parameters is [{ Type.SpecialType: SpecialType.System_Object }]);
             }
 
             return type.SpecialType == SpecialType.System_String
@@ -355,21 +355,23 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (FactCalls.IsMathType(type)
                 && string.Equals(method.Name, "Abs", System.StringComparison.Ordinal)
-                && invocation.Arguments.Length == 1
+                && invocation.Arguments is [var absArgument]
                 && FactTypes.FamilyOf(method.ReturnType) == FactFamily.Integer
                 && FactTypes.TryGetRange(method.ReturnType, out Interval tr))
             {
-                return tr.Lo is not < 0 || !facts.Evaluate(state, invocation.Arguments[0].Value).Range.Contains(tr.Lo.Value);
+                return tr.Lo is not < 0 || !facts.Evaluate(state, absArgument.Value).Range.Contains(tr.Lo.Value);
             }
 
             if (type.SpecialType == SpecialType.System_String
                 && method.IsStatic
                 && string.Equals(method.Name, "Equals", System.StringComparison.Ordinal))
             {
+                // UGG override: UGG7001
+                // Why: string.Equals(a, b) takes two arguments and string.Equals(a, b, comparison) takes three.
                 return invocation.Arguments.Length == 2
                     || (invocation.Arguments.Length == 3
                         && invocation.Arguments[2].Value.ConstantValue is { HasValue: true, Value: int cmp }
-                        && cmp is >= 0 and <= 5);
+                        && cmp is >= 0 and <= (int)StringComparison.OrdinalIgnoreCase);
             }
 
             return false;

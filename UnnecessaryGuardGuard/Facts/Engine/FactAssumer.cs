@@ -499,12 +499,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             IMethodSymbol method = invocation.TargetMethod;
-            if (invocation.Arguments.Length != 1 || !method.IsStatic)
+            if (invocation.Arguments is not [var onlyArgument] || !method.IsStatic)
             {
                 return state;
             }
 
-            IOperation argument = invocation.Arguments[0].Value;
+            IOperation argument = onlyArgument.Value;
             switch (method.ContainingType.SpecialType)
             {
                 case SpecialType.System_Single:

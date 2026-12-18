@@ -49,18 +49,21 @@ namespace UnnecessaryGuardGuard
         /// <summary>A limit setting (<c>ugg_limit_*</c>) that is not a non-negative integer or is below the shipped default.</summary>
         public const string LimitSettingRejected = "UGG9007";
 
+        /// <summary>The shape of every diagnostic ID: the prefix and four digits.</summary>
+        private const string IdFormat = "UGG0000";
+
         /// <summary>True for Class 1 and Class 2 (UGG1001-UGG1003, UGG2001-UGG2003): errors whatever a project asks (spec 5a). UGG1004 is an Info a project may raise, never lower.</summary>
         public static bool IsAlwaysError(string id) =>
-            id.Length == 7 && id.StartsWith("UGG", System.StringComparison.Ordinal) && (id[3] == '1' || id[3] == '2')
+            id.Length == IdFormat.Length && id.StartsWith("UGG", System.StringComparison.Ordinal) && (id[3] == '1' || id[3] == '2')
             && !string.Equals(id, PotentiallyNecessary, System.StringComparison.Ordinal);
 
         /// <summary>True for UGG7001-UGG7005, the limits (Class 7): at least a warning whatever a project asks (spec 5a).</summary>
         public static bool IsLimits(string id) =>
-            id.Length == 7 && id.StartsWith("UGG7", System.StringComparison.Ordinal);
+            id.Length == IdFormat.Length && id.StartsWith("UGG7", System.StringComparison.Ordinal);
 
         /// <summary>True for UGG3101-UGG3106, the narrowing guards.</summary>
         public static bool IsGuardNarrowing(string id) =>
-            id.Length == 7 && id.StartsWith("UGG31", System.StringComparison.Ordinal) && id[5] == '0' && id[6] >= '1' && id[6] <= '6';
+            id.Length == IdFormat.Length && id.StartsWith("UGG31", System.StringComparison.Ordinal) && id[5] == '0' && id[6] >= '1' && id[6] <= '6';
 
         /// <summary>True for a narrowing diagnostic: UGG3101-UGG3106 and UGG3002 (spec 5).</summary>
         public static bool IsNarrowing(string id) => IsGuardNarrowing(id) || string.Equals(id, DropWithoutOverride, System.StringComparison.Ordinal);

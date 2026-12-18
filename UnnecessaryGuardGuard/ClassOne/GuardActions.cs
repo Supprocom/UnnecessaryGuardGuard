@@ -68,8 +68,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             foreach (AttributeData attribute in parameter.GetAttributes())
             {
                 if (string.Equals(attribute.AttributeClass?.ToDisplayString(), CallerArgumentAttributeName, StringComparison.Ordinal)
-                    && attribute.ConstructorArguments.Length == 1
-                    && ConstantReads.StringOf(attribute.ConstructorArguments[0]) is { } targetParamName)
+                    && attribute.ConstructorArguments is [var argument]
+                    && ConstantReads.StringOf(argument) is { } targetParamName)
                 {
                     IArgumentOperation? targetArg = invocation.Arguments.FirstOrDefault(a =>
                         string.Equals(a.Parameter?.Name, targetParamName, StringComparison.Ordinal));
@@ -93,7 +93,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (string.Equals(method.Name, "ThrowIfNull", StringComparison.Ordinal)
                 && string.Equals(method.ContainingType.ToDisplayString(), "System.ArgumentNullException", StringComparison.Ordinal)
-                && invocation.Arguments.Length == 2
+                && invocation.Arguments.Length == method.Parameters.Length
                 && invocation.Arguments.FirstOrDefault(a => string.Equals(a.Parameter?.Name, "paramName", StringComparison.Ordinal)) is { } nullParamArg
                 && ResolveCallerArgumentParamName(invocation, nullParamArg) is { } nullParamName)
             {
@@ -193,8 +193,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
-            if (ctor.Parameters.Length == 1
-                && string.Equals(ctor.Parameters[0].Name, "paramName", StringComparison.Ordinal)
+            if (ctor.Parameters is [{ Name: "paramName" }]
                 && string.Equals(ctor.ContainingType.ToDisplayString(), "System.ArgumentNullException", StringComparison.Ordinal)
                 && creation.Arguments.Length == 1
                 && creation.Arguments[0].Value.ConstantValue is { HasValue: true, Value: string nullParamName })

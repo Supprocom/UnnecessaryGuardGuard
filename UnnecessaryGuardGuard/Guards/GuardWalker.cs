@@ -44,13 +44,13 @@ namespace UnnecessaryGuardGuard.Guards
 
         internal static ITypeSymbol? EffectiveReturnType(ITypeSymbol? type)
         {
-            if (type is INamedTypeSymbol { IsGenericType: true, TypeArguments.Length: 1 } named)
+            if (type is INamedTypeSymbol { IsGenericType: true, TypeArguments: [var resultType] } named)
             {
                 var definition = named.OriginalDefinition.ToDisplayString();
                 if (string.Equals(definition, "System.Threading.Tasks.Task<TResult>", StringComparison.Ordinal)
                     || string.Equals(definition, "System.Threading.Tasks.ValueTask<TResult>", StringComparison.Ordinal))
                 {
-                    return named.TypeArguments[0];
+                    return resultType;
                 }
             }
 
@@ -134,13 +134,13 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsPropertyBoundMinOrMax(IInvocationOperation invocation)
         {
-            if (invocation.Arguments.Length != 2)
+            if (invocation.Arguments is not [var firstArgument, var secondArgument])
             {
                 return false;
             }
 
-            var first = ValidityTests.StripConversions(invocation.Arguments[0].Value);
-            var second = ValidityTests.StripConversions(invocation.Arguments[1].Value);
+            var first = ValidityTests.StripConversions(firstArgument.Value);
+            var second = ValidityTests.StripConversions(secondArgument.Value);
             bool firstProp = IsUserDefinedSettingProperty(first);
             bool secondProp = IsUserDefinedSettingProperty(second);
             if (firstProp == secondProp)
@@ -454,7 +454,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsBareBoolReturn(IOperation operation, bool expected) =>
             operation switch
             {
-                IBlockOperation { Operations.Length: 1 } block => IsBareBoolReturn(block.Operations[0], expected),
+                IBlockOperation { Operations: [var only] } => IsBareBoolReturn(only, expected),
                 IReturnOperation { Kind: OperationKind.Return, ReturnedValue: { } val } =>
                     ValidityTests.StripConversions(val) is { } stripped
                     && (expected ? ConstantReads.IsTrue(stripped) : ConstantReads.IsFalse(stripped)),
@@ -1167,14 +1167,14 @@ namespace UnnecessaryGuardGuard.Guards
         {
             switch (operation)
             {
-                case IBlockOperation { Operations.Length: 1 } block:
-                    return IsSingleAssignment(block.Operations[0], symbol);
+                case IBlockOperation { Operations: [var only] }:
+                    return IsSingleAssignment(only, symbol);
                 case IExpressionStatementOperation statement:
                     return statement.Operation is ISimpleAssignmentOperation assignment
                         && ReferencedSymbol(assignment.Target) is { } target
                         && SymbolEqualityComparer.Default.Equals(target, symbol);
                 case ILockOperation lockOperation:
-                    var body = lockOperation.Body is IBlockOperation { Operations.Length: 1 } single ? single.Operations[0] : lockOperation.Body;
+                    var body = lockOperation.Body is IBlockOperation { Operations: [var onlyInLock] } ? onlyInLock : lockOperation.Body;
                     return body is IConditionalOperation inner && IsExactLazyForm(inner, symbol);
                 default:
                     return false;
@@ -1905,14 +1905,13 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsMembershipPredicate(ISwitchOperation switchStatement) =>
             switchStatement.Cases.Length > 0
             && switchStatement.Cases.All(section =>
-                section.Body.Length == 1
-                && section.Body[0] is IReturnOperation { ReturnedValue: { } returned }
+                section.Body is [IReturnOperation { ReturnedValue: { } returned }]
                 && ValidityTests.StripConversions(returned) is { ConstantValue: { HasValue: true, Value: bool } });
 
         private static ImmutableArray<IOperation> BodyWithoutClosingBreak(ISwitchCaseOperation section, ISwitchOperation switchStatement)
         {
             var statements = section.Body;
-            if (statements.Length == 1 && statements[0] is IBlockOperation block)
+            if (statements is [IBlockOperation block])
             {
                 statements = block.Operations;
             }
@@ -2325,7 +2324,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsBareReturnFalse(IOperation branch) => branch switch
         {
-            IBlockOperation { Operations.Length: 1 } block => IsBareReturnFalse(block.Operations[0]),
+            IBlockOperation { Operations: [var only] } => IsBareReturnFalse(only),
             IReturnOperation { Kind: OperationKind.Return, ReturnedValue: { } val } =>
                 ValidityTests.StripConversions(val) is { } stripped && ConstantReads.IsFalse(stripped),
             _ => false,
@@ -2580,7 +2579,7 @@ namespace UnnecessaryGuardGuard.Guards
                 || _containing is not IMethodSymbol { ReturnsVoid: false } method
                 || method.ReturnType.SpecialType != SpecialType.System_Int32
                 || !(method.Name is "Compare" or "CompareTo"
-                    || (method.Parameters.Length == 2 && SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, method.Parameters[1].Type))))
+                    || (method.Parameters is [var left, var right] && SymbolEqualityComparer.Default.Equals(left.Type, right.Type))))
             {
                 return false;
             }
@@ -2704,6 +2703,8 @@ namespace UnnecessaryGuardGuard.Guards
             IsIdempotentRelaxationShape(operation, firesWhenConditionFalse, out var conditional)
             && HasAdditionalBypassedStatements(RegionOf(conditional!));
 
+        // UGG override: UGG7001
+        // Why: "additional" means a bypassed statement beyond the first, so the question is "more than one"; the count is of this region, and no symbol or API gives it.
         private static bool HasAdditionalBypassedStatements(System.Collections.Generic.List<IOperation> region) =>
             region.Skip(1).Any();
 
@@ -2776,7 +2777,7 @@ namespace UnnecessaryGuardGuard.Guards
         // Built only from compile-time knowns: a read of a parameter, local, instance field or instance property is not hardcoded.
         private bool IsHardcodedValue(IOperation? value, int depth)
         {
-            if (value is null || depth > 8)
+            if (value is null || depth > AnalysisLimits.Current.HardcodedValueDepth)
             {
                 return false;
             }
@@ -2802,8 +2803,8 @@ namespace UnnecessaryGuardGuard.Guards
         // "static T P { get; } = <hardcoded>;" declared in source: no setter, so the initializer is the only value it ever holds.
         private bool IsStaticGetOnlyHardcodedProperty(IPropertySymbol property, int depth)
         {
-            if (!property.IsStatic || property.SetMethod is not null || property.DeclaringSyntaxReferences.Length != 1
-                || property.DeclaringSyntaxReferences[0].GetSyntax() is not PropertyDeclarationSyntax { Initializer: { } initializer, AccessorList: { } accessors }
+            if (!property.IsStatic || property.SetMethod is not null || property.DeclaringSyntaxReferences is not [var declarationReference]
+                || declarationReference.GetSyntax() is not PropertyDeclarationSyntax { Initializer: { } initializer, AccessorList: { } accessors }
                 || accessors.Accessors.Any(accessor => accessor.Body is not null || accessor.ExpressionBody is not null)
                 || !_model.Compilation.ContainsSyntaxTree(initializer.SyntaxTree))
             {
@@ -2860,6 +2861,8 @@ namespace UnnecessaryGuardGuard.Guards
                     return elements.All(element => element.ConstantValue.HasValue);
                 case ILocalReferenceOperation { Local: var local } when depth == 0 && _body is not null:
                     var writes = WritesOf(local);
+                    // UGG override: UGG7001
+                    // Why: the list is a constant only if its name is read exactly once (the one read that is this use); a second read could see another value.
                     return writes.Count > 0
                         && writes.All(write => IsOwnConstantList(write.Value, depth + 1))
                         && _body.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Count(read => SymbolEqualityComparer.Default.Equals(read.Local, local)) == 1;
@@ -3060,6 +3063,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsFieldTeardown(IConditionalOperation conditional)
         {
+            // UGG override: UGG7001
+            // Why: a field teardown is a reset plus the statement it guards: two statements are the least a teardown block has.
             if (conditional.WhenTrue is not IBlockOperation { Operations.Length: >= 2 } block)
             {
                 return false;
@@ -3393,6 +3398,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static ImmutableArray<IOperation> PreExitStatements(IOperation? branch)
         {
+            // UGG override: UGG7001
+            // Why: the last statement of the block is the exit itself; there are statements before it only when the block has more than one.
             if (branch is not IBlockOperation block || block.Operations.Length <= 1)
             {
                 return ImmutableArray<IOperation>.Empty;
@@ -3624,7 +3631,7 @@ namespace UnnecessaryGuardGuard.Guards
                         return true;
                     }
 
-                    return depth < 3
+                    return depth < AnalysisLimits.Current.ThrowHelperDepth
                         && TryGetCompilationMethodBody(method, out var helperBody)
                         && !ContainsNormalReturn(helperBody!)
                         && AlwaysThrows(helperBody, depth + 1, out exceptionType);
@@ -3636,7 +3643,7 @@ namespace UnnecessaryGuardGuard.Guards
         private bool TryInspectHelperThrowType(IMethodSymbol method, int depth, out ITypeSymbol? exceptionType)
         {
             exceptionType = null;
-            if (depth > 3 || !TryGetCompilationMethodBody(method, out var body) || body is null)
+            if (depth > AnalysisLimits.Current.ThrowHelperDepth || !TryGetCompilationMethodBody(method, out var body) || body is null)
             {
                 return false;
             }
@@ -3647,9 +3654,9 @@ namespace UnnecessaryGuardGuard.Guards
                 .Where(t => t is not null)
                 .Distinct(SymbolEqualityComparer.Default)
                 .ToList();
-            if (thrownTypes.Count == 1)
+            if (thrownTypes is [var thrownType])
             {
-                exceptionType = thrownTypes[0] as ITypeSymbol;
+                exceptionType = thrownType as ITypeSymbol;
                 return true;
             }
 

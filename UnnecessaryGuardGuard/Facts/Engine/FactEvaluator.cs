@@ -244,9 +244,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             ImmutableArray<IArgumentOperation> arguments = invocation.Arguments;
             string name = invocation.TargetMethod.Name;
             bool single = FactTypes.IsSingle(invocation.Type);
-            if (arguments.Length == 1 && FactTypes.FamilyOf(arguments[0].Value.Type) == FactFamily.Float)
+            if (arguments is [var onlyArgument] && FactTypes.FamilyOf(onlyArgument.Value.Type) == FactFamily.Float)
             {
-                FloatInterval a = Evaluate(state, arguments[0].Value).FloatRange;
+                FloatInterval a = Evaluate(state, onlyArgument.Value).FloatRange;
                 return name switch
                 {
                     "Abs" => FloatInterval.Abs(a),
@@ -255,10 +255,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 };
             }
 
-            if (arguments.Length == 2 && arguments.All(argument => FactTypes.FamilyOf(argument.Value.Type) == FactFamily.Float))
+            if (arguments is [var firstArgument, var secondArgument] && arguments.All(argument => FactTypes.FamilyOf(argument.Value.Type) == FactFamily.Float))
             {
-                FloatInterval a = Evaluate(state, arguments[0].Value).FloatRange;
-                FloatInterval b = Evaluate(state, arguments[1].Value).FloatRange;
+                FloatInterval a = Evaluate(state, firstArgument.Value).FloatRange;
+                FloatInterval b = Evaluate(state, secondArgument.Value).FloatRange;
                 return name switch
                 {
                     "Min" => FloatInterval.Min(a, b),
@@ -274,9 +274,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             ImmutableArray<IArgumentOperation> arguments = invocation.Arguments;
             string name = invocation.TargetMethod.Name;
-            if (arguments.Length == 1)
+            if (arguments is [var onlyArgument])
             {
-                FloatClass a = Evaluate(state, arguments[0].Value).Floats;
+                FloatClass a = Evaluate(state, onlyArgument.Value).Floats;
                 return name switch
                 {
                     "Abs" => FloatOps.Abs(a),
@@ -293,10 +293,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 };
             }
 
-            if (arguments.Length == 2)
+            if (arguments is [var firstArgument, var secondArgument])
             {
-                FloatClass a = Evaluate(state, arguments[0].Value).Floats;
-                FloatClass b = Evaluate(state, arguments[1].Value).Floats;
+                FloatClass a = Evaluate(state, firstArgument.Value).Floats;
+                FloatClass b = Evaluate(state, secondArgument.Value).Floats;
                 return name switch
                 {
                     "Pow" => FloatOps.Pow(a, b),
@@ -315,15 +315,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             string name = invocation.TargetMethod.Name;
             ITypeSymbol returnType = invocation.TargetMethod.ReturnType;
             FactTypes.TryGetRange(returnType, out Interval typeRange);
-            if (arguments.Length == 1 && FactCalls.NameIs(name, "Abs"))
+            if (arguments is [var onlyArgument] && FactCalls.NameIs(name, "Abs"))
             {
-                return FactArithmetic.AbsRange(Evaluate(state, arguments[0].Value).Range).Meet(typeRange);
+                return FactArithmetic.AbsRange(Evaluate(state, onlyArgument.Value).Range).Meet(typeRange);
             }
 
-            if (arguments.Length == 2 && name is "Min" or "Max")
+            if (arguments is [var firstArgument, var secondArgument] && name is "Min" or "Max")
             {
-                Interval a = Evaluate(state, arguments[0].Value).Range;
-                Interval b = Evaluate(state, arguments[1].Value).Range;
+                Interval a = Evaluate(state, firstArgument.Value).Range;
+                Interval b = Evaluate(state, secondArgument.Value).Range;
                 return (FactCalls.NameIs(name, "Min") ? FactArithmetic.MinRange(a, b) : FactArithmetic.MaxRange(a, b)).Meet(typeRange);
             }
 
@@ -368,12 +368,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private ValueFact EvaluateArrayCreation(FactState state, IArrayCreationOperation creation)
         {
             ValueFact result = NotNullOf(creation.Type);
-            if (creation.DimensionSizes.Length != 1)
+            if (creation.DimensionSizes is not [var onlySize])
             {
                 return result;
             }
 
-            return result.WithLength(Evaluate(state, creation.DimensionSizes[0]).Range.Meet(LengthRange));
+            return result.WithLength(Evaluate(state, onlySize).Range.Meet(LengthRange));
         }
 
         private ValueFact EvaluateConditional(FactState state, IConditionalOperation conditional)

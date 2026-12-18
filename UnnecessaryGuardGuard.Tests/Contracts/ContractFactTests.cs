@@ -25,6 +25,14 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         }
 
         [Fact]
+        public void InRangeBetweenNineEighteenAndTwoToTheSixtyThreeNowBoundsALong()
+        {
+            // The ends are compared with long's own limits (2^63 and -2^63); the old literals 9.0e18 and -9.0e18 left these ranges unbounded.
+            var probe = CrossProbe.Create("static void M([InRange(-9.1e18, 9.1e18)] long n) { Probe(n); }", after: Attributes, usings: "using UnnecessaryGuardGuard;\n");
+            Assert.Equal(Interval.Range((long)-9.1e18, (long)9.1e18), probe.At("M", 0).Range);
+        }
+
+        [Fact]
         public void NotEmptyParameterGivesALengthOfAtLeastOne()
         {
             var probe = CrossProbe.Create("static void M([NotEmpty] string s, [NotEmpty] int[] a) { Probe(s); Probe(a); }", after: Attributes, usings: "using UnnecessaryGuardGuard;\n");

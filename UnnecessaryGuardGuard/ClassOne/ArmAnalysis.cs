@@ -139,10 +139,9 @@ namespace UnnecessaryGuardGuard.ClassOne
             IOperation? value = null;
             switch (statement)
             {
-                case IVariableDeclarationGroupOperation { Declarations.Length: 1 } group
-                    when group.Declarations[0].Declarators.Length == 1
-                        && SymbolEqualityComparer.Default.Equals(group.Declarations[0].Declarators[0].Symbol, local):
-                    value = group.Declarations[0].Declarators[0].Initializer?.Value;
+                case IVariableDeclarationGroupOperation { Declarations: [{ Declarators: [var declarator] }] }
+                    when SymbolEqualityComparer.Default.Equals(declarator.Symbol, local):
+                    value = declarator.Initializer?.Value;
                     break;
                 case IExpressionStatementOperation { Operation: ISimpleAssignmentOperation { Target: ILocalReferenceOperation target } assignment }
                     when SymbolEqualityComparer.Default.Equals(target.Local, local):

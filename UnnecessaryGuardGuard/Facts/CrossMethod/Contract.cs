@@ -88,9 +88,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     case "PropagatesNonFiniteAttribute":
                         propagates = true;
                         break;
-                    case "InRangeAttribute" when attribute.ConstructorArguments.Length == 2:
-                        minimum = ConstantReads.DoubleOf(attribute.ConstructorArguments[0]);
-                        maximum = ConstantReads.DoubleOf(attribute.ConstructorArguments[1]);
+                    case "InRangeAttribute" when attribute.ConstructorArguments is [var lowArgument, var highArgument]:
+                        minimum = ConstantReads.DoubleOf(lowArgument);
+                        maximum = ConstantReads.DoubleOf(highArgument);
                         break;
                     default:
                         break;
@@ -105,6 +105,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>The element type of an array, span or list of numbers; null for any other type.</summary>
         public static ITypeSymbol? ElementTypeOf(ITypeSymbol? type)
         {
+            // UGG override: UGG7001
+            // Why: a one-dimensional array and a sequence type with one type argument are what "a sequence of T" means: rank 1 and one type argument.
             switch (type)
             {
                 case IArrayTypeSymbol { Rank: 1 } array:
@@ -143,7 +145,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>True when the fact of the value proves the contract's claim about the value (<c>NotEmpty</c>, or a number's range).</summary>
         public bool ValueProven(ITypeSymbol type, ValueFact fact)
         {
-            if (NotEmpty && !(fact.Length.Lo is >= 1))
+            if (NotEmpty && !(fact.Length.Lo is > 0))
             {
                 return false;
             }
@@ -207,12 +209,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             var result = Interval.Top;
-            if (low > -9.0e18)
+            if (low > (double)long.MinValue)
             {
                 result = result.Meet(Interval.AtLeast((long)low));
             }
 
-            if (high < 9.0e18)
+            if (high < (double)long.MaxValue)
             {
                 result = result.Meet(Interval.AtMost((long)high));
             }

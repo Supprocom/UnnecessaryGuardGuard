@@ -57,7 +57,7 @@ namespace UnnecessaryGuardGuard.Limits
         {
             if (creation is IArrayCreationOperation array)
             {
-                if (array.DimensionSizes.Length == 1 && Literals.IntegerValue(array.DimensionSizes[0]) is { } size)
+                if (array.DimensionSizes is [var onlySize] && Literals.IntegerValue(onlySize) is { } size)
                 {
                     sizes.Add(size);
                 }
@@ -94,8 +94,8 @@ namespace UnnecessaryGuardGuard.Limits
             foreach (var attribute in type.GetAttributes())
             {
                 if (string.Equals(attribute.AttributeClass?.ToDisplayString(), "System.Runtime.CompilerServices.InlineArrayAttribute", StringComparison.Ordinal)
-                    && attribute.ConstructorArguments.Length == 1
-                    && ConstantReads.IntOf(attribute.ConstructorArguments[0]) is { } length)
+                    && attribute.ConstructorArguments is [var lengthArgument]
+                    && ConstantReads.IntOf(lengthArgument) is { } length)
                 {
                     sizes.Add(length);
                 }
@@ -167,6 +167,8 @@ namespace UnnecessaryGuardGuard.Limits
                 }
             }
 
+            // UGG override: UGG7001
+            // Why: a width shows a bound only when more than one shifted value shares it, so the question is "more than one"; the count is of this width's values, and no symbol or API gives it.
             return shiftedByWidth.Any(pair => pair.Value.Skip(1).Any() && boundValue == (long)pair.Key * pair.Value.Count);
         }
 

@@ -131,14 +131,14 @@ namespace UnnecessaryGuardGuard.NullSafety
             var annotation = method.ReturnNullableAnnotation;
             if (returned.Kind == OperationKind.YieldReturn)
             {
-                return type is INamedTypeSymbol { TypeArguments.Length: 1 } sequence && IsGenericSequence(sequence)
-                    ? new NullTarget(sequence.TypeArguments[0], sequence.TypeArguments[0].NullableAnnotation, null)
+                return type is INamedTypeSymbol { TypeArguments: [var elementType] } sequence && IsGenericSequence(sequence)
+                    ? new NullTarget(elementType, elementType.NullableAnnotation, null)
                     : null;
             }
 
-            if (isAsync && type is INamedTypeSymbol { TypeArguments.Length: 1 } task)
+            if (isAsync && type is INamedTypeSymbol { TypeArguments: [var resultType] })
             {
-                type = task.TypeArguments[0];
+                type = resultType;
                 annotation = type.NullableAnnotation;
             }
 
@@ -209,7 +209,7 @@ namespace UnnecessaryGuardGuard.NullSafety
             var element = collection.Type switch
             {
                 IArrayTypeSymbol array => new NullTarget(array.ElementType, array.ElementNullableAnnotation, null),
-                INamedTypeSymbol { TypeArguments.Length: 1 } named => new NullTarget(named.TypeArguments[0], named.TypeArguments[0].NullableAnnotation, null),
+                INamedTypeSymbol { TypeArguments: [var elementType] } => new NullTarget(elementType, elementType.NullableAnnotation, null),
                 _ => null,
             };
 

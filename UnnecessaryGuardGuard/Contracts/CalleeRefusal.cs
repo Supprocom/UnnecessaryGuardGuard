@@ -29,8 +29,8 @@ namespace UnnecessaryGuardGuard.Contracts
             }
 
             var method = callee.OriginalDefinition;
-            if (method.DeclaringSyntaxReferences.Length != 1
-                || method.DeclaringSyntaxReferences[0].GetSyntax() is not BaseMethodDeclarationSyntax { Body: { } body } declaration
+            if (method.DeclaringSyntaxReferences is not [var declarationReference]
+                || declarationReference.GetSyntax() is not BaseMethodDeclarationSyntax { Body: { } body } declaration
                 || !state.Compilation.ContainsSyntaxTree(declaration.SyntaxTree)
                 || parameter.Ordinal >= method.Parameters.Length
                 || state.GetSemanticModel(declaration.SyntaxTree).GetOperation(body) is not IBlockOperation block)
@@ -146,7 +146,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 }
 
                 var owner = method.ContainingType?.Name;
-                var other = helper.Arguments.Length > 1 ? helper.Arguments[1].Value.ConstantValue : default;
+                var other = helper.Arguments is [_, var second, ..] ? second.Value.ConstantValue : default;
                 var limit = other.HasValue ? ConstantReads.DoubleOfValue(other.Value) : null;
                 switch (owner + "." + method.Name)
                 {
@@ -221,7 +221,10 @@ namespace UnnecessaryGuardGuard.Contracts
                         _nan = true;
                     }
                 }
-                else if ((kind == BinaryOperatorKind.LessThan && limit > 1) || (kind == BinaryOperatorKind.LessThanOrEqual && limit >= 1))
+                else
+                // UGG override: UGG7001
+                // Why: NotEmpty rules out a length of 0 and nothing else: 1 is the least length it allows, so a bound above 1 (or at least 1 when inclusive) refuses a length the contract allows.
+                if ((kind == BinaryOperatorKind.LessThan && limit > 1) || (kind == BinaryOperatorKind.LessThanOrEqual && limit >= 1))
                 {
                     // A length below a bound the contract allows (the contract rules out a length of 0 and nothing else).
                     _empty = true;

@@ -192,10 +192,10 @@ namespace UnnecessaryGuardGuard.Limits
             var first = method.Parameters.FirstOrDefault()?.Type as INamedTypeSymbol;
             foreach (var candidate in new[] { first, method.ContainingType })
             {
-                if (candidate is { TypeArguments.Length: 1 }
+                if (candidate is { TypeArguments: [var optionsType] }
                     && string.Equals(LimitNames.QualifiedName(candidate), "Microsoft.Extensions.Options.OptionsBuilder", StringComparison.Ordinal))
                 {
-                    return candidate.TypeArguments[0];
+                    return optionsType;
                 }
             }
 

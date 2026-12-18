@@ -69,15 +69,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // A cheap syntactic test first, so most methods never reach the operation tree.
         private static bool HasOnlyThrowingTests(IMethodSymbol method)
         {
-            if (method.DeclaringSyntaxReferences.Length != 1
-                || method.DeclaringSyntaxReferences[0].GetSyntax() is not MethodDeclarationSyntax { Body: { } body })
+            if (method.DeclaringSyntaxReferences is not [var declarationReference]
+                || declarationReference.GetSyntax() is not MethodDeclarationSyntax { Body: { } body })
             {
                 return false;
             }
 
             return body.Statements.Count > 0 && body.Statements.All(static statement =>
                 statement is IfStatementSyntax { Else: null, Statement: { } inner }
-                && (inner is ThrowStatementSyntax || inner is BlockSyntax { Statements.Count: 1 } single && single.Statements[0] is ThrowStatementSyntax));
+                && (inner is ThrowStatementSyntax || inner is BlockSyntax { Statements: [ThrowStatementSyntax] }));
         }
 
         private static IThrowOperation? ThrowOf(IOperation operation) =>
@@ -85,7 +85,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 IThrowOperation thrown => thrown,
                 IExpressionStatementOperation { Operation: IThrowOperation thrown } => thrown,
-                IBlockOperation { Operations.Length: 1 } block => ThrowOf(block.Operations[0]),
+                IBlockOperation { Operations: [var only] } => ThrowOf(only),
                 _ => null,
             };
     }

@@ -12,6 +12,9 @@ namespace UnnecessaryGuardGuard.Guards
     /// <summary>Reads the trace and value columns of a site off its diverting branch (spec 2.2).</summary>
     internal static class SiteColumnRules
     {
+        // Microsoft.Extensions.Logging.LogLevel.Information; matched by name, so the enum is not referenced.
+        private const int LogLevelInformation = 2;
+
         private static readonly char[] Space = { ' ' };
 
         private static readonly string[] ValidityWords = { "valid" };
@@ -175,26 +178,25 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var method = invocation.TargetMethod;
             var arguments = invocation.Arguments;
-            if (string.Equals(method.Name, "Clamp", StringComparison.Ordinal) && arguments.Length == 3)
+            if (string.Equals(method.Name, "Clamp", StringComparison.Ordinal) && arguments is [_, var clampLow, var clampHigh])
             {
-                return arguments[1].Value.Syntax.ToString() + " to " + arguments[2].Value.Syntax.ToString();
+                return clampLow.Value.Syntax.ToString() + " to " + clampHigh.Value.Syntax.ToString();
             }
 
             bool outerIsMin = string.Equals(method.Name, "Min", StringComparison.Ordinal);
-            if ((!outerIsMin && !string.Equals(method.Name, "Max", StringComparison.Ordinal)) || arguments.Length != 2)
+            if ((!outerIsMin && !string.Equals(method.Name, "Max", StringComparison.Ordinal)) || arguments is not [var firstArgument, var secondArgument])
             {
                 return null;
             }
 
-            foreach (var inner in new[] { 0, 1 })
+            foreach (var (inner, outer) in new[] { (firstArgument, secondArgument), (secondArgument, firstArgument) })
             {
-                if (ValidityTests.StripConversions(arguments[inner].Value) is IInvocationOperation nested
-                    && nested.Arguments.Length == 2
+                if (ValidityTests.StripConversions(inner.Value) is IInvocationOperation { Arguments: [var nestedFirst, var nestedSecond] } nested
                     && string.Equals(nested.TargetMethod.Name, outerIsMin ? "Max" : "Min", StringComparison.Ordinal)
                     && string.Equals(nested.TargetMethod.ContainingType?.ToDisplayString(), method.ContainingType?.ToDisplayString(), StringComparison.Ordinal))
                 {
-                    var outerBound = arguments[1 - inner].Value;
-                    var innerBound = nested.Arguments.FirstOrDefault(argument => argument.Value.ConstantValue.HasValue)?.Value;
+                    var outerBound = outer.Value;
+                    var innerBound = nestedFirst.Value.ConstantValue.HasValue ? nestedFirst.Value : nestedSecond.Value.ConstantValue.HasValue ? nestedSecond.Value : null;
                     if (innerBound is null)
                     {
                         return null;
@@ -496,7 +498,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return true;
             }
 
-            if (depth >= 2 || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp))
+            if (depth >= Analysis.AnalysisLimits.Current.HelperBodyDepth || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp))
             {
                 return false;
             }
@@ -573,7 +575,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return !IsHiddenDiagnosticReport(compilation, call, outerDescriptor);
             }
 
-            if (depth >= 2 || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp))
+            if (depth >= Analysis.AnalysisLimits.Current.HelperBodyDepth || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp))
             {
                 return false;
             }
@@ -745,9 +747,11 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool HasAttribute(ISymbol symbol, string fullName) =>
             symbol.GetAttributes().Any(attribute => string.Equals(attribute.AttributeClass?.ToDisplayString(), fullName, StringComparison.Ordinal));
 
+        // UGG override: UGG7001
+        // Why: LogLevel.Information is 2 in Microsoft.Extensions.Logging, whose enum is matched by name and not referenced here.
         [GuardBoundary]
         private static bool IsLevelBelowInformation(string? typeName, object? value) =>
-            string.Equals(typeName, "LogLevel", StringComparison.Ordinal) && value is int level && level < 2;
+            string.Equals(typeName, "LogLevel", StringComparison.Ordinal) && value is int level && level < LogLevelInformation;
 
         // LogTrace, LogDebug, Log(LogLevel.Trace, ...) and a [LoggerMessage] method whose level is Trace or Debug.
         private static bool IsBelowInformation(IInvocationOperation call) =>
