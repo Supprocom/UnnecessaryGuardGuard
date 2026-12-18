@@ -73,7 +73,9 @@ namespace UnnecessaryGuardGuard
         public static readonly DiagnosticDescriptor SameGuardOnEveryPath = Error(DiagnosticIds.SameGuardOnEveryPath, "The same guard stands on every path from one point", "{0}");
         public static readonly DiagnosticDescriptor OutsideItsBoundary = Error(DiagnosticIds.OutsideItsBoundary, "This value is checked outside the boundary that makes it", "{0}");
 
-        public static readonly DiagnosticDescriptor RefuseWithoutOverride = Narrowing(DiagnosticIds.RefuseWithoutOverride, "A refuse needs its explanation", loud: true);
+        /// <summary>The descriptor of a listed refuse site (ugg report --sites). It is not supported: nothing reports a refuse, so it cannot be configured.</summary>
+        public static readonly DiagnosticDescriptor ListedRefuse = new(DiagnosticIds.RefuseWithoutOverride, "A refuse is listed, never reported", "{0}", LoudCategory, DiagnosticSeverity.Warning, isEnabledByDefault: true);
+
         public static readonly DiagnosticDescriptor RejectWithoutOverride = Narrowing(DiagnosticIds.RejectWithoutOverride, "A reject needs its explanation", loud: true);
         public static readonly DiagnosticDescriptor ReplaceWithoutOverride = Narrowing(DiagnosticIds.ReplaceWithoutOverride, "A replace needs its explanation", loud: false);
         public static readonly DiagnosticDescriptor ClampWithoutOverride = Narrowing(DiagnosticIds.ClampWithoutOverride, "A clamp needs its explanation", loud: false);

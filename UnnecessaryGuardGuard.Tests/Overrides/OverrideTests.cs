@@ -137,7 +137,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                 {
                     void M(int x)
                     {
-                        // UGG override: UGG3101, UGG3002
+                        // UGG override: UGG3102, UGG3002
                         // Guard: g
                         // From: f
                         // Not fixed there: n
@@ -147,13 +147,13 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                     }
                 }
                 """;
-            var required = new Dictionary<string, string>(StringComparer.Ordinal) { ["UGG3101"] = GuardLines, ["UGG3002"] = "Drop:;Trace:" };
+            var required = new Dictionary<string, string>(StringComparer.Ordinal) { ["UGG3102"] = GuardLines, ["UGG3002"] = "Drop:;Trace:" };
             var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnGuards(required)).ConfigureAwait(true);
             ProbeRun.AssertIds(diagnostics, "UGG3003");
             var message = ProbeRun.MessageOf(diagnostics, "UGG3003");
             Assert.Contains("UGG3002", message, System.StringComparison.Ordinal);
             Assert.Contains("Drop:", message, System.StringComparison.Ordinal);
-            Assert.DoesNotContain("UGG3101", message, System.StringComparison.Ordinal);
+            Assert.DoesNotContain("UGG3102", message, System.StringComparison.Ordinal);
         }
 
         [Fact]
@@ -164,7 +164,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                 {
                     void M(int x)
                     {
-                        // UGG override: UGG3101, UGG3002
+                        // UGG override: UGG3102, UGG3002
                         // Trace: t
                         // Drop: d
                         // Proof: P.T
@@ -175,7 +175,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                     }
                 }
                 """;
-            var required = new Dictionary<string, string>(StringComparer.Ordinal) { ["UGG3101"] = GuardLines, ["UGG3002"] = "Drop:;Trace:" };
+            var required = new Dictionary<string, string>(StringComparer.Ordinal) { ["UGG3102"] = GuardLines, ["UGG3002"] = "Drop:;Trace:" };
             var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnGuards(required)).ConfigureAwait(true);
             Assert.Empty(ProbeRun.Ids(diagnostics));
         }
@@ -203,7 +203,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                 {
                     void M(int x)
                     {
-                        // UGG override: UGG3101
+                        // UGG override: UGG3102
                         // Guard: g
                         // From: f
                         // Not fixed there: n
@@ -212,13 +212,13 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                     }
                 }
                 """;
-            var required = new Dictionary<string, string>(StringComparer.Ordinal) { ["UGG3101"] = GuardLines };
+            var required = new Dictionary<string, string>(StringComparer.Ordinal) { ["UGG3102"] = GuardLines };
             var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnGuards(required)).ConfigureAwait(true);
             ProbeRun.AssertIds(diagnostics, "UGG3003");
             var message = ProbeRun.MessageOf(diagnostics, "UGG3003");
-            Assert.Contains("UGG3101", message, System.StringComparison.Ordinal);
+            Assert.Contains("UGG3102", message, System.StringComparison.Ordinal);
             Assert.Contains("Trace:", message, System.StringComparison.Ordinal);
-            Assert.Contains("overrides: UGG3101 x1", ProbeRun.Summary(diagnostics), System.StringComparison.Ordinal);
+            Assert.Contains("overrides: UGG3102 x1", ProbeRun.Summary(diagnostics), System.StringComparison.Ordinal);
         }
 
         [Fact]
@@ -276,8 +276,8 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                     }
                 }
                 """;
-            var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnIfConditions("UGG3101")).ConfigureAwait(true);
-            ProbeRun.AssertIds(diagnostics, "UGG3004", "UGG3101");
+            var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnIfConditions("UGG3102")).ConfigureAwait(true);
+            ProbeRun.AssertIds(diagnostics, "UGG3004", "UGG3102");
             Assert.Contains("unknown ID ('UGG3001')", ProbeRun.MessageOf(diagnostics, "UGG3004"), System.StringComparison.Ordinal);
         }
 

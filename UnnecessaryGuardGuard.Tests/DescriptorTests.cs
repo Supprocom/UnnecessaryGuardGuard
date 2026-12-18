@@ -7,7 +7,7 @@ namespace UnnecessaryGuardGuard.Tests
 {
     public sealed class DescriptorTests
     {
-        private static readonly string[] Narrowings = { "UGG3101", "UGG3102", "UGG3103", "UGG3104", "UGG3105", "UGG3106", "UGG3002" };
+        private static readonly string[] Narrowings = { "UGG3102", "UGG3103", "UGG3104", "UGG3105", "UGG3106", "UGG3002" };
 
         [Fact]
         public void DefaultDescriptorsAreEnabledAndConfigurableWhileLockedDescriptorsCarryLockTags()
@@ -53,7 +53,6 @@ namespace UnnecessaryGuardGuard.Tests
         }
 
         [Theory]
-        [InlineData("UGG3101", UggDescriptors.LoudCategory)]
         [InlineData("UGG3102", UggDescriptors.LoudCategory)]
         [InlineData("UGG3103", UggDescriptors.SilentCategory)]
         [InlineData("UGG3104", UggDescriptors.SilentCategory)]
