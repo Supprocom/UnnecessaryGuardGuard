@@ -36,7 +36,6 @@ UGG3103	UnnecessaryGuardGuard/Facts/Engine/TrackedValue.cs	return (hash * 31) + 
 UGG3103	UnnecessaryGuardGuard/Guards/GuardFinder.cs	return (method.BlockBody ?? method.ExpressionBody)?.Operations ?? ImmutableArray<IOperation>.Empty;
 UGG3103	UnnecessaryGuardGuard/Guards/GuardWalker.cs	BypassedRegion(conditional, SkipExitOf(conditional.WhenTrue) ?? SkipExitOf(conditional.WhenFalse) ?? SkipExit.Return);
 UGG3103	UnnecessaryGuardGuard/Guards/GuardWalker.cs	var owner = method.ContainingType?.Name ?? string.Empty;
-UGG3103	UnnecessaryGuardGuard/Guards/ResultReason.cs	(parameter.ContainingSymbol?.DeclaringSyntaxReferences ?? ImmutableArray<SyntaxReference>.Empty).SelectMany(reference =>
 UGG3103	UnnecessaryGuardGuard/Guards/SiteColumnRules.cs	&& (creation.Initializer?.Initializers.IsEmpty ?? true)
 UGG3103	UnnecessaryGuardGuard/Guards/SiteColumnRules.cs	var owner = WordsOf(method.ContainingType?.Name ?? string.Empty);
 UGG3103	UnnecessaryGuardGuard/Guards/SymbolReads.cs	decls = definition.ContainingSymbol?.DeclaringSyntaxReferences ?? ImmutableArray<SyntaxReference>.Empty;

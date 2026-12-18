@@ -157,6 +157,13 @@ namespace UnnecessaryGuardGuard.Guards
                     continue;
                 }
 
+                if (IsDeclaredInAnotherCompilation(compilation, parameter))
+                {
+                    // What the foreign type does with the reason is judged in its own compilation, so here it is not proven.
+                    best = SymbolReads.Max(best, new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, parameter.ContainingSymbol as IMethodSymbol, UnprovenKind.Reason));
+                    continue;
+                }
+
                 foreach (var member in StoredMembersOfParameter(compilation, parameter))
                 {
                     best = SymbolReads.Max(best, SymbolReads.EvaluateLoudSink(compilation, member, statement));
@@ -164,6 +171,13 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return best;
+        }
+
+        // The method of the parameter has source, and none of it is in this compilation (a project reference loaded as source).
+        private static bool IsDeclaredInAnotherCompilation(Compilation compilation, IParameterSymbol parameter)
+        {
+            var references = parameter.ContainingSymbol.DeclaringSyntaxReferences;
+            return !references.IsEmpty && !references.Any(reference => compilation.ContainsSyntaxTree(reference.SyntaxTree));
         }
 
         // The fields and properties a parameter ends up in: assigned, initialized, or passed on to a parameter that is.
@@ -181,7 +195,9 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         private static IEnumerable<IOperation> ScanRoots(Compilation compilation, IParameterSymbol parameter) =>
-            (parameter.ContainingSymbol?.DeclaringSyntaxReferences ?? ImmutableArray<SyntaxReference>.Empty).SelectMany(reference =>
+            parameter.ContainingSymbol.DeclaringSyntaxReferences
+            .Where(reference => compilation.ContainsSyntaxTree(reference.SyntaxTree))
+            .SelectMany(reference =>
             {
                 var syntax = reference.GetSyntax();
                 var model = compilation.GetSemanticModel(syntax.SyntaxTree);
