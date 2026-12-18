@@ -18,7 +18,7 @@ namespace UnnecessaryGuardGuard.Cli
         /// <summary>The last line, when any project listed one.</summary>
         public const string Closing = "UGG analysed a project whose references don't resolve; the findings are wrong. Restore and build it first. [draft text]";
 
-        /// <summary>One line for a project with unresolved-reference errors: its name, how many, and the first three with their locations; null when it has none.</summary>
+        /// <summary>One line for a project with unresolved-reference errors: its name, how many, and the first ones with their locations (as many as ugg_limit_values_shown, 3 by default); null when it has none.</summary>
         public static string? LineFor(string projectName, Compilation compilation)
         {
             var errors = compilation.GetDiagnostics()
@@ -32,7 +32,7 @@ namespace UnnecessaryGuardGuard.Cli
                 return null;
             }
 
-            var first = errors.Take(3).Select(d =>
+            var first = errors.Take(UnnecessaryGuardGuard.Analysis.AnalysisLimits.Defaults.ValuesShown).Select(d =>
             {
                 var span = d.Location.GetLineSpan();
                 return string.Format(CultureInfo.InvariantCulture, "{0} {1}:{2}:{3}", d.Id, span.Path, span.StartLinePosition.Line + 1, span.StartLinePosition.Character + 1);
