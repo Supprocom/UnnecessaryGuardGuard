@@ -82,6 +82,6 @@
     </ItemGroup>
     <Error Code="UGG9004" ContinueOnError="ErrorAndContinue"
            Condition="'@(_UnnecessaryGuardGuardReferencedTestProject)' != ''"
-           Text="UGG9004: this project is not a test project but references the test project %(_UnnecessaryGuardGuardReferencedTestProject.Identity). Remove the reference, or the IsTestProject setting of the referenced project." />
+           Text="UGG9004: $(MSBuildProjectName) is not a test project but references the test project %(_UnnecessaryGuardGuardReferencedTestProject.Identity). Move the shared code to a project that isn&apos;t a test project." />
   </Target>
 </Project>
