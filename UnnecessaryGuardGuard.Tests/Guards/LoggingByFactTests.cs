@@ -80,6 +80,16 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Equal(DiagnosticSeverity.Info, reported.Severity);
         }
 
+        [Fact]
+        public async Task TheInfoOfACalleeThatLogsOnSomePathsOnlySaysSoAsync()
+        {
+            const string Callee = "private static void Warn(bool x) { if (x) { Console.Error.WriteLine(\"w\"); } }\n";
+            var diagnostics = await GuardDiagnosticsAsync(Callee + Member("Warn(true);")).ConfigureAwait(true);
+            var message = Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Contains("UGG can't tell whether this check leaves a record, because the failure goes to C.Warn, which logs only on some paths [draft text].", message, System.StringComparison.Ordinal);
+            Assert.DoesNotContain("the count is passed", message, System.StringComparison.Ordinal);
+        }
+
         [Theory]
         [InlineData("private static void Warn(bool x) { Console.Error.WriteLine(\"w\"); }\n")]
         [InlineData("private static void Warn(bool x) { if (x) { Console.Error.WriteLine(\"a\"); } else { Console.Error.WriteLine(\"b\"); } }\n")]

@@ -1146,11 +1146,10 @@ namespace UnnecessaryGuardGuard.Guards
         internal static LoudSinkOutcome? UnprovenLoggingOutcome(Compilation compilation, IInvocationOperation call)
         {
             var method = call.TargetMethod;
-            var unproven = new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, method, UnprovenKind.Count);
             var followed = FollowCall(compilation, call);
             if (followed.Level == CallSink.Some)
             {
-                return unproven;
+                return new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.SomePaths, method, UnprovenKind.Call);
             }
 
             if (followed.Level == CallSink.Every
@@ -1162,7 +1161,9 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var words = WordsOf(method.Name).Concat(WordsOf(method.ContainingType?.Name ?? string.Empty));
-            return words.Any(word => LoggingWords.Contains(word)) && !IsMath(method.ContainingType) ? unproven : null;
+            return words.Any(word => LoggingWords.Contains(word)) && !IsMath(method.ContainingType)
+                ? new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, method, UnprovenKind.Call)
+                : null;
         }
 
         private static bool IsKnownLoggingApi(IInvocationOperation call)

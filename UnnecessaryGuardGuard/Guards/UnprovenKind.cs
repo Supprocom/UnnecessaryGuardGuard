@@ -11,5 +11,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         /// <summary>A throw in a helper that throws on some paths.</summary>
         Throw,
+
+        /// <summary>A call that might log: into a method UGG can't see into, or into one that logs on some paths only.</summary>
+        Call,
     }
 }

@@ -173,6 +173,13 @@ namespace UnnecessaryGuardGuard.Guards
         {
             // [draft text] The ending names the one line an override needs.
             const string Ending = " Consider whether it throws, logs, or counts or stores the reason and prints, logs or throws on that. If it really can't, consider '// UGG override: ";
+            if (unproven is { Kind: UnprovenKind.Call } call)
+            {
+                var goesTo = "the failure goes to " + CalleeName(call.Callee) + ", which "
+                    + (call.Reason == UnprovenReason.SomePaths ? "logs only on some paths [draft text]" : "UGG can't see into [draft text]");
+                return "[silent narrowing] UGG can't tell whether this " + noun + " leaves a record, because " + goesTo + "." + Ending + id + "' with " + lines + ".";
+            }
+
             if (unproven is { Kind: UnprovenKind.Count } count)
             {
                 var because = count.Reason == UnprovenReason.HopCap
