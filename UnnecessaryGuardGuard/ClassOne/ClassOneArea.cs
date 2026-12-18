@@ -316,7 +316,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 DiagnosticIds.CoveredInSomeCases => UggDescriptors.CoveredInSomeCases,
                 _ => throw new System.Diagnostics.UnreachableException(),
             };
-            return Diagnostic.Create(descriptor, finding.Syntax.GetLocation(), finding.Message);
+            return Diagnostic.Create(descriptor, finding.Syntax.GetLocation(), finding.Properties, finding.Message);
         }
     }
 }

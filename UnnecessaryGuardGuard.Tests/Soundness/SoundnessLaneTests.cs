@@ -33,9 +33,6 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         private static readonly double[] ControlB = { 1.0, 1.0, 1.0 };
         private static readonly int[] ControlK = { 0, 0, 0 };
 
-        private const string CoveredWhen = "covered when ";
-        private const string NeededWhen = ", and needed when ";
-
         [Fact]
         public async Task ReportedPartsCanBeRemovedWithoutChangingTheBehaviourAsync()
         {
@@ -314,43 +311,11 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 return new ProgramEdit(span.GuardIndex, new HashSet<int> { span.PartIndex }, onlyWhen: null);
             }
 
-            string message = report.GetMessage(CultureInfo.InvariantCulture);
-            int start = message.IndexOf(CoveredWhen, StringComparison.Ordinal) + CoveredWhen.Length;
-            int end = message.IndexOf(NeededWhen, start, StringComparison.Ordinal);
-            string covered = message.Substring(start, end - start);
-            string needed = message.Substring(end + NeededWhen.Length).TrimEnd('.');
-            return new ProgramEdit(span.GuardIndex, new HashSet<int> { span.PartIndex }, ArmCondition(covered, needed));
-        }
-
-        /// <summary>
-        /// The C# condition under which the arms a UGG1003 message names as covered are taken.
-        /// </summary>
-        internal static string ArmCondition(string covered, string needed)
-        {
-            (string subject, List<string> coveredArms) = Arms(covered);
-            (_, List<string> neededArms) = Arms(needed);
-            string Test(string arm) => subject.Length == 0 ? "(" + arm + ")" : "(" + subject + " is " + arm + ")";
-            bool IsCatchAll(string arm) => arm is "any other value" or "none of the tests holds" || arm.EndsWith(" is false", StringComparison.Ordinal) || arm.EndsWith(" are all false", StringComparison.Ordinal);
-            return coveredArms.Any(IsCatchAll)
-                ? "!(" + string.Join(" || ", neededArms.Select(Test)) + ")"
-                : string.Join(" || ", coveredArms.Select(Test));
-        }
-
-        private static (string Subject, List<string> Arms) Arms(string text)
-        {
-            string subject = string.Empty;
-            int isAt = text.IndexOf(" is ", StringComparison.Ordinal);
-            if (isAt > 0 && text.Take(isAt).All(c => char.IsLetterOrDigit(c) || c == '_'))
-            {
-                subject = text.Substring(0, isAt);
-                text = text.Substring(isAt + " is ".Length);
-            }
-
-            int orAt = text.LastIndexOf(" or ", StringComparison.Ordinal);
-            var arms = orAt < 0
-                ? new List<string> { text }
-                : text.Substring(0, orAt).Split(", ").Append(text.Substring(orAt + " or ".Length)).ToList();
-            return (subject, arms);
+            // The arms come from the diagnostic's properties, not from the words of the message.
+            string covered = report.Properties.TryGetValue("UggCoveredWhen", out var condition) && condition is not null
+                ? condition
+                : throw new InvalidOperationException("A UGG1003 report has no UggCoveredWhen property: " + report.GetMessage(CultureInfo.InvariantCulture));
+            return new ProgramEdit(span.GuardIndex, new HashSet<int> { span.PartIndex }, covered);
         }
 
         private static string? Compare(LoadedProgram original, ProgramSpec program, ProgramEdit edit, IReadOnlyList<ProgramInput> inputs, Diagnostic report, HashSet<(int Guard, int Part)>? removed = null)
