@@ -275,6 +275,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         {
             var copy = SolutionCopy.NewTemporaryFolder();
             SolutionCopy.Copy(solutionDirectory, copy);
+            SolutionCopy.CopyGoverningGlobalJson(solutionDirectory, copy);
             var notApplied = ImmutableHashSet.CreateBuilder<int>();
             foreach (var byTree in items.GroupBy(t => t.Tree))
             {
@@ -432,27 +433,20 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
         /// <summary>The test platform of a test project, chosen from the global.json the SDK finds from <see cref="TestFolder"/>.</summary>
         internal static TestPlatform PlatformOf(LoadedProject project, string solutionDirectory) =>
-            PlatformDetector.Detect(project.Packages.PackageIds, GlobalJsonUsesMtp(TestFolder(solutionDirectory, solutionDirectory, project), solutionDirectory));
+            PlatformDetector.Detect(project.Packages.PackageIds, GlobalJsonUsesMtp(TestFolder(solutionDirectory, solutionDirectory, project)));
 
         /// <summary>
         /// Whether the first global.json found walking up from <paramref name="startDirectory"/> selects Microsoft.Testing.Platform, as the
-        /// SDK finds it. The walk stops at <paramref name="stopDirectory"/> (the solution folder): prove copies only that folder, so a
-        /// global.json above it is not there when the tests run.
+        /// SDK finds it. A global.json above the solution folder is in the copy too (<see cref="SolutionCopy.CopyGoverningGlobalJson"/>).
         /// </summary>
-        internal static bool GlobalJsonUsesMtp(string startDirectory, string stopDirectory)
+        internal static bool GlobalJsonUsesMtp(string startDirectory)
         {
-            var stop = Path.TrimEndingDirectorySeparator(Path.GetFullPath(stopDirectory));
             for (var directory = new DirectoryInfo(startDirectory); directory is not null; directory = directory.Parent)
             {
                 var path = Path.Combine(directory.FullName, "global.json");
                 if (File.Exists(path))
                 {
                     return PlatformDetector.GlobalJsonUsesMicrosoftTestingPlatform(File.ReadAllText(path));
-                }
-
-                if (string.Equals(Path.TrimEndingDirectorySeparator(directory.FullName), stop, StringComparison.Ordinal))
-                {
-                    break;
                 }
             }
 

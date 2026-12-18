@@ -97,5 +97,18 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
             Assert.Contains("1 defended", output, StringComparison.Ordinal);
             Assert.Equal(0, code);
         }
+
+        [Fact]
+        public async Task AGlobalJsonAboveTheSolutionFolderIsInTheCopyAndTheBranchIsDefended()
+        {
+            using var solution = new TinySolution(Frameworks.XunitV3OnMicrosoftTestingPlatform);
+            solution.UseGlobalJsonAboveTheSolution();
+
+            var (code, output, _) = await ProveAsync(solution).ConfigureAwait(true);
+
+            Assert.DoesNotContain("add a TRX reporter", output, StringComparison.Ordinal);
+            Assert.Contains("1 defended", output, StringComparison.Ordinal);
+            Assert.Equal(0, code);
+        }
     }
 }

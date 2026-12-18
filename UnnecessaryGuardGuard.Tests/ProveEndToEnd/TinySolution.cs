@@ -71,47 +71,68 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
         public TinySolution(FrameworkSpec framework)
         {
             Root = Path.Combine(Path.GetTempPath(), "ugg-e2e-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(Path.Combine(Root, "Lib"));
-            Directory.CreateDirectory(Path.Combine(Root, "Tests"));
+            Directory.CreateDirectory(Path.Combine(SolutionDirectory, "Lib"));
+            Directory.CreateDirectory(Path.Combine(SolutionDirectory, "Tests"));
             File.WriteAllText(
-                Path.Combine(Root, "Lib", "Lib.csproj"),
+                Path.Combine(SolutionDirectory, "Lib", "Lib.csproj"),
                 "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>disable</ImplicitUsings></PropertyGroup></Project>\n");
-            File.WriteAllText(Path.Combine(Root, "Tests", "Tests.csproj"), TestProject(framework));
-            File.WriteAllText(Path.Combine(Root, "Tests", "GateTests.cs"), framework.TestSource);
+            File.WriteAllText(Path.Combine(SolutionDirectory, "Tests", "Tests.csproj"), TestProject(framework));
+            File.WriteAllText(Path.Combine(SolutionDirectory, "Tests", "GateTests.cs"), framework.TestSource);
             File.WriteAllText(
-                Path.Combine(Root, "Tiny.slnx"),
+                Path.Combine(SolutionDirectory, "Tiny.slnx"),
                 "<Solution>\n  <Project Path=\"Lib/Lib.csproj\" />\n  <Project Path=\"Tests/Tests.csproj\" />\n</Solution>\n");
-            File.WriteAllText(Path.Combine(Root, "global.json"), GlobalJson(framework));
+            File.WriteAllText(Path.Combine(SolutionDirectory, "global.json"), GlobalJson(framework));
             UseBothProofs();
         }
 
+        private string? _solutionDirectory;
+
         public string Root { get; }
 
-        public string SolutionPath => Path.Combine(Root, "Tiny.slnx");
+        /// <summary>The solution's folder: <see cref="Root"/>, or <c>Root/src</c> after <see cref="UseGlobalJsonAboveTheSolution"/>.</summary>
+        public string SolutionDirectory => _solutionDirectory ?? Root;
 
-        public string LibDirectory => Path.Combine(Root, "Lib");
+        public string SolutionPath => Path.Combine(SolutionDirectory, "Tiny.slnx");
+
+        public string LibDirectory => Path.Combine(SolutionDirectory, "Lib");
 
         /// <summary>Both guards carry a complete override with a Proof: line.</summary>
-        public void UseBothProofs() => File.WriteAllText(Path.Combine(Root, "Lib", "Gate.cs"), GateWithBothProofs);
+        public void UseBothProofs() => File.WriteAllText(Path.Combine(SolutionDirectory, "Lib", "Gate.cs"), GateWithBothProofs);
 
         /// <summary>Only the needed guard has an override; the redundant one is left without (no longer a proof guard).</summary>
-        public void UseOnlyTheNeededProof() => File.WriteAllText(Path.Combine(Root, "Lib", "Gate.cs"), GateWithOneProof);
+        public void UseOnlyTheNeededProof() => File.WriteAllText(Path.Combine(SolutionDirectory, "Lib", "Gate.cs"), GateWithOneProof);
 
         /// <summary>Moves the solution folder's global.json into the test project's folder, as <c>dotnet new xunit3</c> writes it (only the test runner).</summary>
         public void UseTheTemplateGlobalJson()
         {
-            File.Delete(Path.Combine(Root, "global.json"));
-            File.WriteAllText(Path.Combine(Root, "Tests", "global.json"), "{\n  \"test\": {\n    \"runner\": \"Microsoft.Testing.Platform\"\n  }\n}\n");
+            File.Delete(Path.Combine(SolutionDirectory, "global.json"));
+            File.WriteAllText(Path.Combine(SolutionDirectory, "Tests", "global.json"), "{\n  \"test\": {\n    \"runner\": \"Microsoft.Testing.Platform\"\n  }\n}\n");
+        }
+
+        /// <summary>
+        /// Moves the solution into <c>Root/src</c> and puts the Microsoft.Testing.Platform global.json one level above it, in <c>Root</c>, as a
+        /// repository root would have it.
+        /// </summary>
+        public void UseGlobalJsonAboveTheSolution()
+        {
+            var source = SolutionDirectory;
+            var src = Path.Combine(Root, "src");
+            Directory.CreateDirectory(src);
+            Directory.Move(Path.Combine(source, "Lib"), Path.Combine(src, "Lib"));
+            Directory.Move(Path.Combine(source, "Tests"), Path.Combine(src, "Tests"));
+            File.Move(Path.Combine(source, "Tiny.slnx"), Path.Combine(src, "Tiny.slnx"));
+            File.Move(Path.Combine(source, "global.json"), Path.Combine(Root, "global.json"));
+            _solutionDirectory = src;
         }
 
         /// <summary>Deletes every global.json, so the SDK default (VSTest) applies.</summary>
-        public void DeleteGlobalJson() => File.Delete(Path.Combine(Root, "global.json"));
+        public void DeleteGlobalJson() => File.Delete(Path.Combine(SolutionDirectory, "global.json"));
 
         /// <summary>Replaces the library's one source file.</summary>
-        public void WriteLibrary(string source) => File.WriteAllText(Path.Combine(Root, "Lib", "Gate.cs"), source);
+        public void WriteLibrary(string source) => File.WriteAllText(Path.Combine(SolutionDirectory, "Lib", "Gate.cs"), source);
 
         /// <summary>Replaces the test project's one source file.</summary>
-        public void WriteTests(string source) => File.WriteAllText(Path.Combine(Root, "Tests", "GateTests.cs"), source);
+        public void WriteTests(string source) => File.WriteAllText(Path.Combine(SolutionDirectory, "Tests", "GateTests.cs"), source);
 
         public string DeletionCacheFile => Path.Combine(LibDirectory, "obj", "UnnecessaryGuardGuard", "deletions.txt");
 

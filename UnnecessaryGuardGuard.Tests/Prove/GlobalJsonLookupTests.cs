@@ -23,7 +23,7 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         {
             File.WriteAllText(Path.Combine(Tests, "global.json"), Mtp);
 
-            Assert.True(ProveCommand.GlobalJsonUsesMtp(Tests, Solution));
+            Assert.True(ProveCommand.GlobalJsonUsesMtp(Tests));
         }
 
         [Fact]
@@ -31,7 +31,7 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         {
             File.WriteAllText(Path.Combine(Solution, "global.json"), Mtp);
 
-            Assert.True(ProveCommand.GlobalJsonUsesMtp(Tests, Solution));
+            Assert.True(ProveCommand.GlobalJsonUsesMtp(Tests));
         }
 
         [Fact]
@@ -40,19 +40,38 @@ namespace UnnecessaryGuardGuard.Tests.Prove
             File.WriteAllText(Path.Combine(Solution, "global.json"), Mtp);
             File.WriteAllText(Path.Combine(Tests, "global.json"), SdkOnly);
 
-            Assert.False(ProveCommand.GlobalJsonUsesMtp(Tests, Solution));
+            Assert.False(ProveCommand.GlobalJsonUsesMtp(Tests));
         }
 
         [Fact]
-        public void AGlobalJsonAboveTheSolutionFolderIsNotSeenBecauseTheCopyDoesNotHaveIt()
+        public void AGlobalJsonAboveTheSolutionFolderIsFoundAsTheSdkFindsIt()
         {
             File.WriteAllText(Path.Combine(_root, "global.json"), Mtp);
 
-            Assert.False(ProveCommand.GlobalJsonUsesMtp(Tests, Solution));
+            Assert.True(ProveCommand.GlobalJsonUsesMtp(Tests));
         }
 
         [Fact]
-        public void NoGlobalJsonMeansVsTest() => Assert.False(ProveCommand.GlobalJsonUsesMtp(Tests, Solution));
+        public void TheCopyGetsTheGlobalJsonFromAboveTheSolutionFolderAndNothingWhenTheSolutionFolderHasItsOwn()
+        {
+            var copy = Path.Combine(_root, "copy");
+            Directory.CreateDirectory(copy);
+            File.WriteAllText(Path.Combine(_root, "global.json"), Mtp);
+
+            SolutionCopy.CopyGoverningGlobalJson(Solution, copy);
+
+            Assert.Equal(Mtp, File.ReadAllText(Path.Combine(copy, "global.json")));
+
+            File.Delete(Path.Combine(copy, "global.json"));
+            File.WriteAllText(Path.Combine(Solution, "global.json"), SdkOnly);
+
+            SolutionCopy.CopyGoverningGlobalJson(Solution, copy);
+
+            Assert.False(File.Exists(Path.Combine(copy, "global.json")));
+        }
+
+        [Fact]
+        public void NoGlobalJsonMeansVsTest() => Assert.False(ProveCommand.GlobalJsonUsesMtp(Tests));
 
         public void Dispose() => Directory.Delete(_root, recursive: true);
     }
