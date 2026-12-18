@@ -34,9 +34,9 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             string Describe(SiteRow row) => row.Id + " " + row.Kind + " " + row.Form + " | " + row.Status + " | " + row.Code;
             var described = rows.OrderBy(row => row.Line).Select(Describe).ToList();
 
-            Assert.Contains("UGG3103 replace guard | reported as warning | { return 0; }", described, StringComparer.Ordinal);
+            Assert.Contains("UGG3103 replace guard | reported as suggestion | { return 0; }", described, StringComparer.Ordinal);
             Assert.Contains("UGG3105 skip guard | overridden | continue;", described, StringComparer.Ordinal);
-            Assert.Contains("UGG3104 clamp guard | reported as warning | Math.Min(x, 10)", described, StringComparer.Ordinal);
+            Assert.Contains("UGG3104 clamp guard | reported as suggestion | Math.Min(x, 10)", described, StringComparer.Ordinal);
             Assert.Contains("UGG3103 replace guard | reported as warning | s ?? \"none\"", described, StringComparer.Ordinal);
             Assert.Contains("- skip ?. | counted, not reported in 0.1.0 | .Length", described, StringComparer.Ordinal);
             Assert.Contains("- skip Where | counted, not reported in 0.1.0 | (values, v => v > 0)", described, StringComparer.Ordinal);

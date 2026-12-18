@@ -381,15 +381,17 @@ namespace UnnecessaryGuardGuard.Tests.ProofBar
         }
 
         [Fact]
-        public async Task SectionEProofBarUnprovenClass3ShapesDoNotRaiseWarningsWhileExhaustiveEnumDefaultStaysWarningAsync()
+        public async Task SectionEProofBarUnprovenClass3ShapesDoNotRaiseWarningsWhileExhaustiveEnumDefaultIsInfoAsync()
         {
             var diagnostics = await AnalyzerHarness.RunAsync(new HarnessOptions { IsPackable = true }, null, SectionEProofBarSource).ConfigureAwait(true);
             Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, DiagnosticIds.DropWithoutOverride, StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning);
             Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, DiagnosticIds.ClampWithoutOverride, StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning);
             Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, DiagnosticIds.SkipWithoutOverride, StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning);
 
-            var replaceWarnings = diagnostics.Where(d => string.Equals(d.Id, DiagnosticIds.ReplaceWithoutOverride, StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning).ToList();
-            var exhaustiveReplace = Assert.Single(replaceWarnings);
+            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, DiagnosticIds.ReplaceWithoutOverride, StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning);
+            var replaceInfos = diagnostics.Where(d => string.Equals(d.Id, DiagnosticIds.ReplaceWithoutOverride, StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Info
+                && SectionEProofBarSource.AsSpan(d.Location.SourceSpan.Start, d.Location.SourceSpan.Length).ToString().Contains("_ => 0", StringComparison.Ordinal)).ToList();
+            var exhaustiveReplace = Assert.Single(replaceInfos);
             Assert.Contains("_ => 0", SectionEProofBarSource.AsSpan(exhaustiveReplace.Location.SourceSpan.Start, exhaustiveReplace.Location.SourceSpan.Length).ToString(), StringComparison.Ordinal);
         }
     }

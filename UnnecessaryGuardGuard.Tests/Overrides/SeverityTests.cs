@@ -16,9 +16,9 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
     /// </summary>
     public sealed class SeverityTests
     {
-        // A skip (UGG3105, silent), a refuse (UGG3101, loud), an untyped read (UGG4002) and a guard that never fires (UGG1001).
+        // A skip over the method's own constants (UGG3105, silent, a checked loss), a refuse (UGG3101, loud), an untyped read (UGG4002) and a guard that never fires (UGG1001).
         private const string Members =
-            "public void Skip(int x) { if (x < 0) return; Use(); }\n"
+            "public void Skip(int? only) { int[] sizes = [16, 64]; foreach (int size in sizes) { if (only is not null && only.Value != size) continue; Use(); } }\n"
             + "public void Refuse(int x) { if (x < 0) throw new ArgumentException(); Use(); }\n"
             + "public string? Read(object o) => o.ToString();\n"
             + "public void Twice(int x) { if (x < 0) throw new ArgumentException(); Use(); if (x < 0) throw new ArgumentException(); }\n";
@@ -124,7 +124,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         [Fact]
         public async Task APragmaDoesNotHideANarrowingInLockedModeAsync()
         {
-            const string members = "public void Skip(int x)\n{\n#pragma warning disable UGG3105\n    if (x < 0) return;\n#pragma warning restore UGG3105\n    Use();\n}\n";
+            const string members = "public void Skip(int? only)\n{\n    int[] sizes = [16, 64];\n    foreach (int size in sizes)\n    {\n#pragma warning disable UGG3105\n        if (only is not null && only.Value != size) continue;\n#pragma warning restore UGG3105\n        Use();\n    }\n}\n";
             var diagnostics = await AnalyzerHarness.RunAsync(new HarnessOptions { NarrowingLocked = true }, null, Wrap(members)).ConfigureAwait(true);
             var skip = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG3105", StringComparison.Ordinal));
             Assert.False(skip.IsSuppressed);

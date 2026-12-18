@@ -161,11 +161,13 @@ namespace UnnecessaryGuardGuard.Tests.ProofBar
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Class3MustFireSource).ConfigureAwait(true);
             var warnings = diagnostics.Where(d => d.Severity >= DiagnosticSeverity.Warning).ToList();
 
-            Assert.Equal(2, warnings.Count(d => string.Equals(d.Id, "UGG3106", StringComparison.Ordinal)));
-            Assert.Single(warnings, d => string.Equals(d.Id, "UGG3104", StringComparison.Ordinal));
+            var infos = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Info).ToList();
+
+            Assert.Equal(2, infos.Count(d => string.Equals(d.Id, "UGG3106", StringComparison.Ordinal)));
+            Assert.Single(infos, d => string.Equals(d.Id, "UGG3104", StringComparison.Ordinal));
             Assert.Single(warnings, d => string.Equals(d.Id, "UGG3002", StringComparison.Ordinal));
-            Assert.Equal(2, warnings.Count(d => string.Equals(d.Id, "UGG3103", StringComparison.Ordinal)));
-            Assert.Equal(2, warnings.Count(d => string.Equals(d.Id, "UGG3105", StringComparison.Ordinal)));
+            Assert.Equal(2, infos.Count(d => string.Equals(d.Id, "UGG3103", StringComparison.Ordinal)));
+            Assert.Equal(2, infos.Count(d => string.Equals(d.Id, "UGG3105", StringComparison.Ordinal)));
         }
     }
 }

@@ -154,7 +154,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
-        public async Task ExhaustiveEnumSwitchStatementWithoutDefaultStaysWarningAsync()
+        public async Task ExhaustiveEnumSwitchStatementWithoutDefaultIsInfoAsync()
         {
             const string source = """
                 public enum WorkKind
@@ -182,7 +182,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
             var skipFinding = Assert.Single(diagnostics, d => string.Equals(d.Id, DiagnosticIds.SkipWithoutOverride, StringComparison.Ordinal));
-            Assert.Equal(DiagnosticSeverity.Warning, skipFinding.Severity);
+            Assert.Equal(DiagnosticSeverity.Info, skipFinding.Severity);
         }
 
         [Fact]
