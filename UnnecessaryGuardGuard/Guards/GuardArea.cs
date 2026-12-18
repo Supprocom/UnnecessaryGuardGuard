@@ -232,6 +232,15 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var id = GuardKinds.DiagnosticId(guard.Kind);
+            if (!guard.Columns.Reported || guard.Exempt)
+            {
+                return Diagnostic.Create(
+                    UggDescriptors.Find(id) ?? throw new System.Diagnostics.UnreachableException("Every narrowing ID has a descriptor."),
+                    guard.Location,
+                    properties.ToImmutable(),
+                    "This site is listed, not reported.");
+            }
+
             if (guard.Columns.UnprovenMaybe)
             {
                 properties[DiagnosticProperties.UnprovenMaybe] = "true";
@@ -246,7 +255,7 @@ namespace UnnecessaryGuardGuard.Guards
                 UggDescriptors.Find(id) ?? throw new System.Diagnostics.UnreachableException("Every narrowing ID has a descriptor."),
                 guard.Location,
                 properties.ToImmutable(),
-                WarningText(guard.Kind, guard.Node is Microsoft.CodeAnalysis.CSharp.Syntax.SwitchSectionSyntax or Microsoft.CodeAnalysis.CSharp.Syntax.SwitchExpressionArmSyntax, guard.Columns.Phrase, id, LinesPhrase(lines)) ?? $"[silent narrowing] This {kindName} guard needs its explanation: '// UGG override: {id}' with {lines}.");
+                WarningText(guard.Kind, guard.Node is Microsoft.CodeAnalysis.CSharp.Syntax.SwitchSectionSyntax or Microsoft.CodeAnalysis.CSharp.Syntax.SwitchExpressionArmSyntax, guard.Columns.Phrase, id, LinesPhrase(lines)) ?? throw new System.Diagnostics.UnreachableException("Only a replace by a hardcoded default and a skip over the method's own constants are reported as Warnings."));
         }
 
         private static Diagnostic CreateDropDiagnostic(DropSite drop)
