@@ -56,7 +56,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.DoesNotContain(notNamed, message, StringComparison.Ordinal);
         }
 
-        // [draft text] A float class is written so that "positive" cannot be read to include +infinity.
+        // A float class is written so that "positive" cannot be read to include +infinity.
         [Theory]
         [InlineData(FloatClass.NaNBit, "is NaN")]
         [InlineData(FloatClass.NegativeInfinityBit, "is -infinity")]
@@ -102,7 +102,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.DoesNotContain("a has length", message, StringComparison.Ordinal);
         }
 
-        // [draft text] A boolean operand fact is written "is true" or "is false", never "is 1" or "is 0".
+        // A boolean operand fact is written "is true" or "is false", never "is 1" or "is 0".
         [Theory]
         [InlineData("double v3 = 1.5; if (!double.IsFinite(v3)) throw new InvalidOperationException();", "double.IsFinite(v3) is true", "is 1")]
         [InlineData("int? nn = 5; if (!nn.HasValue) throw new InvalidOperationException();", "nn.HasValue is true", "is 1")]

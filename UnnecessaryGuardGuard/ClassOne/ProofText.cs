@@ -235,7 +235,6 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// <summary>
         /// A float fact in words that cannot be misread: "positive" is the finite values above zero, so it is written
         /// "finite positive", and an infinity is written as one. The range is added when it is narrower than the classes imply.
-        /// [draft text] for the owner's review of the message texts.
         /// </summary>
         public static string DescribeFloat(FloatClass classes, FloatInterval range)
         {
@@ -311,7 +310,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return string.Empty;
             }
 
-            // [draft text] A settled boolean fact is written "is true" or "is false" rather than "is 1" or "is 0".
+            // A settled boolean fact is written "is true" or "is false" rather than "is 1" or "is 0".
             if (range.IsPoint && range.Lo is { } point)
             {
                 return isBoolean ? (point != 0 ? "is true" : "is false") : "is " + point.ToString(CultureInfo.InvariantCulture);
