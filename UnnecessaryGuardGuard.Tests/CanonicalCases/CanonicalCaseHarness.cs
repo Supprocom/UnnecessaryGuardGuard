@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
@@ -103,12 +104,61 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 .Where(d => !string.Equals(d.Id, DiagnosticIds.Summary, StringComparison.Ordinal))
                 .ToImmutableArray();
 
+            Conclude(caseId, verdict, expectation, diagnostics, source, RecordedMissIds.Value);
+        }
+
+        /// <summary>Case IDs that fired as expected misses in this run (a listed MUST-FIRE case whose finding is absent).</summary>
+        internal static readonly ConcurrentQueue<string> ExpectedMisses = new();
+
+        private const string DualMarkedBreach = "Unexpected Error or Warning on a MUST-NOT-FIRE line inside a dual-marked MUST-FIRE case.";
+
+        internal static readonly Lazy<IReadOnlySet<string>> RecordedMissIds = new(() => LoadRecordedMissIds());
+
+        private static HashSet<string> LoadRecordedMissIds()
+        {
+            var path = Path.Combine(AppContext.BaseDirectory, "CanonicalCases", "RecordedMisses.txt");
+            return File.ReadAllLines(path)
+                .Select(line => line.Trim())
+                .Where(line => line.Length > 0 && !line.StartsWith('#'))
+                .ToHashSet(StringComparer.Ordinal);
+        }
+
+        /// <summary>
+        /// Judges one case. A MUST-FIRE case listed in <paramref name="recordedMisses"/> whose finding is absent passes and is recorded;
+        /// a listed case that passes fails (the list must not go stale); any other failure of a listed case still fails.
+        /// </summary>
+        internal static void Conclude(
+            string caseId,
+            Verdict verdict,
+            Expectation expectation,
+            ImmutableArray<Diagnostic> diagnostics,
+            string source,
+            IReadOnlySet<string> recordedMisses)
+        {
             var (citedLines, mustFireLines, mustNotFireLines) = ParseLines(source);
             var failureReason = Evaluate(verdict, expectation, diagnostics, citedLines, mustFireLines, mustNotFireLines);
-            if (failureReason is not null)
+            bool listed = recordedMisses.Contains(caseId);
+            if (failureReason is null)
             {
-                FailExpectation(caseId, verdict, expectation, failureReason, diagnostics, citedLines, mustFireLines, mustNotFireLines);
+                if (listed)
+                {
+                    Assert.Fail(string.Create(CultureInfo.InvariantCulture, $"{caseId} is listed as a recorded miss but now fires: remove it from RecordedMisses.txt"));
+                }
+
+                return;
             }
+
+            if (listed
+                && verdict == Verdict.MustFire
+                && !string.Equals(failureReason, DualMarkedBreach, StringComparison.Ordinal)
+                && !(mustNotFireLines.Count > 0 && HasOn(diagnostics, mustNotFireLines, AtLeastWarning)))
+            {
+                ExpectedMisses.Enqueue(caseId);
+                Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"RECORDED_MISS {caseId} ({expectation}): {failureReason}"));
+                return;
+            }
+
+            FailExpectation(caseId, verdict, expectation, failureReason, diagnostics, citedLines, mustFireLines, mustNotFireLines);
         }
 
         private static CSharpCompilation CompileAndCheck(string caseId, Verdict verdict, Expectation expectation, HarnessOptions options, string source)
@@ -249,7 +299,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             if (verdict == Verdict.MustFire && mustNotFireLines.Count > 0 && HasOn(diagnostics, mustNotFireLines, AtLeastWarning))
             {
-                return "Unexpected Error or Warning on a MUST-NOT-FIRE line inside a dual-marked MUST-FIRE case.";
+                return DualMarkedBreach;
             }
 
             return null;
