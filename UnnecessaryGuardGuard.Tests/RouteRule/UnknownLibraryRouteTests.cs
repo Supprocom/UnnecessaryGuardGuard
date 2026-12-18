@@ -73,6 +73,20 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
         public async Task AnInstanceGivenToALibraryAsItsInterfaceIsAnUninvitedTypeAsync() =>
             Assert.False(await ReportsClassOneAsync("ThirdParty.Yaml.Registry.Add(s);").ConfigureAwait(true));
 
+        [Fact]
+        public async Task AReflectedInitAccessorBreaksThePropertyDefaultAsync() =>
+            Assert.False(await ReportsClassOneAsync("typeof(Settings).GetMethod(\"set_Slots\")!.Invoke(s, new object[] { -1 });").ConfigureAwait(true));
+
+        [Fact]
+        public async Task ATypeParameterBoundAtTheCallSiteIsAnUninvitedTypeAsync()
+        {
+            var options = new HarnessOptions { ExtraReferences = new[] { InMemoryLibrary.Build("ThirdParty.Yaml", Library) } };
+            string source = Code("Load<Settings>(text);").Replace("internal static class Loader\n", "internal static class Loader\n", StringComparison.Ordinal)
+                .Replace("public static void Load(string text, Settings s)", "public static T Load<T>(string s) => new ThirdParty.Yaml.Deserializer().Deserialize<T>(s);\n    public static void Run(string text, Settings s)", StringComparison.Ordinal);
+            var diagnostics = await AnalyzerHarness.RunAsync(options, null, source).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, "UGG1001", StringComparison.Ordinal));
+        }
+
         [Theory]
         [InlineData("typeof(Settings).GetProperty(\"Slots\")!.SetValue(s, -1);")]
         [InlineData("typeof(Settings).GetField(\"<Slots>k__BackingField\", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(s, -1);")]

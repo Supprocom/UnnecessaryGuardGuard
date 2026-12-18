@@ -428,6 +428,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                             _routes.AddEdge(parameter, site, ValueFor(values, value, parameter.Type));
                         }
 
+                        // A property's setter or init accessor writes the property with its one argument.
+                        if (method is { MethodKind: MethodKind.PropertySet, AssociatedSymbol: IPropertySymbol written, Parameters.Length: > 0 })
+                        {
+                            IOperation? written0 = values.Positional is { Count: > 0 } first ? first[0] : null;
+                            _routes.AddEdge(written, site, ValueFor(values, written0, written.Type));
+                        }
+
                         break;
                     case IFieldSymbol or IPropertySymbol:
                         _routes.AddEdge(member, site, ValueFor(values, values.Single, member is IFieldSymbol field ? field.Type : ((IPropertySymbol)member).Type));
@@ -540,8 +547,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
 
                 var types = new List<INamedTypeSymbol>();
+                bool unresolved = false;
                 foreach (ITypeSymbol argument in target.TypeArguments)
                 {
+                    unresolved |= argument is ITypeParameterSymbol;
                     DeepTypes(argument, types);
                 }
 
@@ -550,6 +559,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     IOperation value = Strip(argument.Value);
                     if (value is ITypeOfOperation typeOf)
                     {
+                        unresolved |= typeOf.TypeOperand is ITypeParameterSymbol;
                         DeepTypes(typeOf.TypeOperand, types);
                     }
                     else if (argument.Parameter?.Type is { } parameterType
@@ -561,12 +571,18 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     }
                 }
 
-                if (types.Count == 0)
+                if (types.Count == 0 && !unresolved)
                 {
                     return;
                 }
 
                 RouteSite site = SiteOf(RouteKind.Deserialization, call);
+                if (unresolved)
+                {
+                    _routes.AddUnresolved(site, null, ReachMask.ConstructorParameters | ReachMask.InstanceMembers);
+                    return;
+                }
+
                 foreach (INamedTypeSymbol type in types)
                 {
                     AddUninvited(type, site);
