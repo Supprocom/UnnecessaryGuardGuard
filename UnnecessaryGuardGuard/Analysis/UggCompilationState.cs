@@ -261,6 +261,9 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>The configuration types (spec 20.1), set by the limits area at the end of the compilation; empty before.</summary>
         public ImmutableHashSet<INamedTypeSymbol> ConfigurationTypes { get; set; } = ImmutableHashSet.Create<INamedTypeSymbol>(SymbolEqualityComparer.Default);
 
+        /// <summary>The configuration types a binding API or the marker attribute proves (no deserializer); the rest of <see cref="ConfigurationTypes"/> is unproven.</summary>
+        public ImmutableHashSet<INamedTypeSymbol> ProvenConfigurationTypes { get; set; } = ImmutableHashSet.Create<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+
         /// <summary>
         /// Traceless clamps waiting for the end of the compilation: whether the clamped value is a configuration limit (and the
         /// clamp so no narrowing of its own) is known only once the configuration types are.

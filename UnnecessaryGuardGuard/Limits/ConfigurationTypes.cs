@@ -23,8 +23,15 @@ namespace UnnecessaryGuardGuard.Limits
         private static readonly string[] BinderLoaders = { "Get", "GetValue", "Bind" };
 
         /// <summary>The type a loader call loads: a concrete type, or a type parameter of the containing method. Null when the call is not a loader.</summary>
-        public static ITypeSymbol? LoadedType(IInvocationOperation invocation)
+        public static ITypeSymbol? LoadedType(IInvocationOperation invocation) => LoadedType(invocation, out _);
+
+        /// <summary>
+        /// As <see cref="LoadedType(IInvocationOperation)"/>; <paramref name="deserializer"/> is true when the loader is a JSON, Newtonsoft or
+        /// YAML deserialize call. Those prove nothing about the loaded type: it may be settings or a stored record.
+        /// </summary>
+        public static ITypeSymbol? LoadedType(IInvocationOperation invocation, out bool deserializer)
         {
+            deserializer = false;
             var method = invocation.TargetMethod;
             var owner = LimitNames.QualifiedName(method.ContainingType);
             var name = method.Name;
@@ -48,18 +55,19 @@ namespace UnnecessaryGuardGuard.Limits
             var isYaml = owner is "YamlDotNet.Serialization.IDeserializer" or "YamlDotNet.Serialization.Deserializer" && string.Equals(name, "Deserialize", StringComparison.Ordinal);
             var isJson = string.Equals(owner, "System.Text.Json.JsonSerializer", StringComparison.Ordinal) && string.Equals(name, "Deserialize", StringComparison.Ordinal);
             var isNewtonsoft = string.Equals(owner, "Newtonsoft.Json.JsonConvert", StringComparison.Ordinal) && string.Equals(name, "DeserializeObject", StringComparison.Ordinal);
-            return isYaml || isJson || isNewtonsoft ? GenericArgument(method) ?? TypeOfArgument(invocation) : null;
+            deserializer = isYaml || isJson || isNewtonsoft;
+            return deserializer ? GenericArgument(method) ?? TypeOfArgument(invocation) : null;
         }
 
         /// <summary>
         /// Resolves the configuration types from what the members collected: loader calls, the generic calls that carry type
         /// parameters through generic loaders to any depth, the properties' types, and the marker attribute.
         /// </summary>
-        public static ImmutableHashSet<INamedTypeSymbol> Resolve(Compilation compilation, IEnumerable<LoaderCall> loaders, IEnumerable<GenericCall> genericCalls)
+        public static ImmutableHashSet<INamedTypeSymbol> Resolve(Compilation compilation, IEnumerable<LoaderCall> loaders, IEnumerable<GenericCall> genericCalls, bool provenOnly = false)
         {
             var result = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
             var loaderParameters = new HashSet<(IMethodSymbol Method, int Index)>(new MethodParameterComparer());
-            foreach (var loader in loaders)
+            foreach (var loader in loaders.Where(loader => !provenOnly || !loader.Deserializer))
             {
                 if (loader.TypeParameter is { ContainingSymbol: IMethodSymbol method } parameter)
                 {
@@ -120,11 +128,11 @@ namespace UnnecessaryGuardGuard.Limits
                         continue;
                     }
 
-                    if (LoadedType(invocation) is { } loaded)
+                    if (LoadedType(invocation, out var deserializer) is { } loaded)
                     {
                         loaders.Add(loaded is ITypeParameterSymbol { ContainingSymbol: IMethodSymbol } parameter
-                            ? new LoaderCall(null, parameter)
-                            : new LoaderCall(loaded, null));
+                            ? new LoaderCall(null, parameter, deserializer)
+                            : new LoaderCall(loaded, null, deserializer));
                     }
 
                     if (invocation.TargetMethod.IsGenericMethod)
@@ -143,6 +151,13 @@ namespace UnnecessaryGuardGuard.Limits
             var declaring = member.ContainingType?.OriginalDefinition;
             return declaring is not null && configurationTypes.Any(type => DerivesFromSymbol(type, declaring));
         }
+
+        /// <summary>
+        /// True when the member is on a configuration type that only a deserializer loads: UGG can't tell whether that type is settings or a
+        /// stored record, so what rests on it is an Info, not a finding.
+        /// </summary>
+        public static bool IsUnprovenMember(ISymbol member, ImmutableHashSet<INamedTypeSymbol> configurationTypes, ImmutableHashSet<INamedTypeSymbol> provenTypes) =>
+            IsMemberOf(member, configurationTypes) && !IsMemberOf(member, provenTypes);
 
         /// <summary>True when the property is declared on a configuration type or on a type one derives from.</summary>
         public static bool IsPropertyOf(IPropertySymbol property, ImmutableHashSet<INamedTypeSymbol> configurationTypes)
