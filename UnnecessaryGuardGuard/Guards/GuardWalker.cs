@@ -387,7 +387,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var applied = ApplyOwnMeaningGuardRules(TraceRule.Apply(columns, kind, shape, testsInput), kind, operation, firesWhenConditionFalse);
-            var unprovenMaybe = applied.Reported && (columns.UnprovenMaybe || IsUnprovenGuardMaybe(kind, shape, operation, firesWhenConditionFalse, capReached));
+            var unprovenMaybe = applied.Reported && !(kind == GuardKind.Skip && IsFilteredOwnConstantsSkip(operation, firesWhenConditionFalse));
             var site = new GuardSite(
                 node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false,
                 applied with { CapReached = capReached && applied.Reported, UnprovenMaybe = unprovenMaybe }, helper);
@@ -1013,7 +1013,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             var rawColumns = SiteColumnRules.Of(_model.Compilation, SiteColumns.FailingName(ValidityTests.FailingSide(condition)), GuardKind.Skip, SiteColumnRules.Branch(dropBranch), _returnType, value: null);
             var dropColumns = TraceRule.ApplyToDrop(rawColumns);
-            var unprovenDrop = dropColumns.Reported && (rawColumns.UnprovenMaybe || IsDropUnproven(conditional, dropExit, dropBranch, loops));
+            var unprovenDrop = dropColumns.Reported;
             _drops.Add(new DropSite(
                 ifStatement,
                 conditional,
