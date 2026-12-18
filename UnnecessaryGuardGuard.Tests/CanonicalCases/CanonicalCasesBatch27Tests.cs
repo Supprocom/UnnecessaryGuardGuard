@@ -4222,6 +4222,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             """"
             using System;
             using System.IO;
+            using System.Text.Json;
             namespace CanonicalCase_1273
             {
             // BEGIN_CITED
@@ -4273,6 +4274,25 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
             }
             // END_CITED
+            internal sealed class Name30
+            {
+                public int? Name31 { get; set; }
+                public int? Name32 { get; set; }
+            }
+            internal static class Name35
+            {
+                public static Name1 Name36(byte[] value20)
+                {
+                    var value21 = JsonSerializer.Deserialize<Name30>(value20);
+                    return new Name1
+                    {
+                        Name2 = value21?.Name31 ?? 3,
+                        Name3 = value21?.Name31 is not null,
+                        Name4 = value21?.Name32 ?? 4,
+                        Name5 = value21?.Name32 is not null,
+                    };
+                }
+            }
             }
             """";
 
