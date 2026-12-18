@@ -586,32 +586,67 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             internal sealed class Name1
             {
                 public int Name2 { get; init; } = 3;
+                public bool Name3 { get; init; }
+                public int Name4 { get; init; } = 2;
+                public int Name5 { get; init; } = 4;
+                public bool Name6 { get; init; }
                 public void Validate()
                 {
-                    if (Name2 is < 1 or > 4)
+                    Require(Name2 is >= 1 and <= 4);
+                    Require(Name4 is >= 1 and <= 32);
+                    Require(Name5 is >= 2 and <= 8);
+                }
+                private static void Require(bool value1)
+                {
+                    if (!value1)
                         throw new InvalidDataException("…");
                 }
             }
-            internal sealed class Name3
+            internal sealed class Name7
             {
-                public Name3(int value1, int value2)
+                public int Name8 { get; init; } = 2;
+                public void Validate()
                 {
-                    if (value2 > 2 && value1 < (2 * value2) - 1)
-                        throw new InvalidDataException("…");
-                    Name4 = Math.Max(value1, 1);
-                    Name5 = value2;
+                    if (Name8 is < 1 or > 32)
+                        throw new ArgumentOutOfRangeException("…");
                 }
-                public int Name4 { get; }
-                public int Name5 { get; }
             }
-            internal sealed class Name6
+            internal sealed class Name9
             {
-                public Name6(Name1 value3, Name3 value4)
+                public Name9(int value2, int value3)
                 {
-                    value3.Validate();
-                    if (value4.Name5 <= 2)
+                    Name10 = Math.Max(value2, 1);
+                    Name11 = value3;
+                }
+                public int Name10 { get; }
+                public int Name11 { get; }
+                public bool Name12 => Name11 > 2;
+            }
+            internal static class Name13
+            {
+                public static Name9 Name14(Name7 value4, int value5)
+                {
+                    value4.Validate();
+                    if (value4.Name8 > 2 && value5 < (2 * value4.Name8) - 1)
+                        throw new InvalidDataException("…");
+                    return new Name9(value5, value4.Name8);
+                }
+            }
+            internal sealed class Name15
+            {
+                public Name15(Name1 value6, Name9 value7)
+                {
+                    value6.Validate();
+                    if (!value7.Name12)
                         throw new InvalidOperationException("…");
-                    var value5 = Math.Min(value3.Name2, value4.Name4);   // <- MUST-FIRE here
+                    if (value6.Name4 > value7.Name11)
+                        throw new InvalidOperationException("…");
+                    if (value6.Name3 && value6.Name2 > value7.Name10)
+                        throw new InvalidOperationException("…");
+                    var value8 = (2 * value6.Name5) - 1;
+                    if (value6.Name6 && value8 > value7.Name10)
+                        throw new InvalidOperationException("…");
+                    var value9 = Math.Min(value6.Name2, value7.Name10);   // <- MUST-FIRE here
                 }
             }
             // END_CITED
