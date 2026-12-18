@@ -65,6 +65,25 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
             }
         }
 
+        private sealed class TimeOutOnceWhenASwitchIsOffRunner : IDotnetRunner
+        {
+            private readonly ProcessDotnetRunner _inner;
+            private bool _timedOut;
+
+            public TimeOutOnceWhenASwitchIsOffRunner(TextWriter log) => _inner = new ProcessDotnetRunner(log);
+
+            public Task<int> RunAsync(string workingDirectory, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+            {
+                if (!_timedOut && string.Equals(arguments[0], "test", StringComparison.Ordinal) && arguments.Any(a => a.Contains("UGG_SWITCH_OFF=", StringComparison.Ordinal)))
+                {
+                    _timedOut = true;
+                    throw new OperationCanceledException("simulated timeout");
+                }
+
+                return _inner.RunAsync(workingDirectory, arguments, cancellationToken);
+            }
+        }
+
         public DeletionUnknownEndToEndTests() => MsBuildRegistration.EnsureRegistered();
 
         [Fact]
@@ -115,6 +134,26 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
             Assert.Equal(Count("traced"), Count("defended") + Count("undefended") + Count("unknown") + Count("notrun"));
             Assert.Equal(1, Count("unknown"));
             Assert.Equal(1, Count("timedout"));
+        }
+
+        [Fact]
+        public async Task ARunThatTimesOutOnceAndIsRecheckedIsCountedAsATimedOutRunWithItsVerdict()
+        {
+            using var solution = new TinySolution(Frameworks.XunitV2OnVsTest);
+            solution.WriteLibrary(Library);
+            solution.WriteTests(Tests);
+            using var log = new StringWriter();
+            var cancellation = TestContext.Current.CancellationToken;
+            Assert.Equal(0, await new ProcessDotnetRunner(log).RunAsync(solution.Root, new[] { "restore", solution.SolutionPath }, cancellation).ConfigureAwait(true));
+            using var output = new StringWriter();
+
+            var code = await ProveCommand.RunAsync(solution.SolutionPath, new ProveOptions(), output, new TimeOutOnceWhenASwitchIsOffRunner(log), null, cancellation).ConfigureAwait(true);
+
+            Assert.Contains(
+                "ugg prove: deletion test: 1 traced branch(es): 1 defended (0 by cached tests), 0 undefended, 0 unknown (timed out, no test went red), 0 not run (no test result); 1 had a run that timed out.",
+                output.ToString().Split('\n').Select(l => l.TrimEnd('\r')),
+                StringComparer.Ordinal);
+            Assert.Equal(0, code);
         }
     }
 }

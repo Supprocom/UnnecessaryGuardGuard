@@ -218,7 +218,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 outcomes.Count,
                 outcomes.Values.Count(o => o.Defended),
                 outcomes.Values.Count(o => o.CacheHit),
-                outcomes.Values.Count(o => o.TimedOut),
+                outcomes.Values.Count(o => o.TimedOut || o.Rechecked),
                 undefended.Select(c => c.Site.Undefended()).ToImmutableArray(),
                 fallbacks,
                 lines.ToImmutable(),

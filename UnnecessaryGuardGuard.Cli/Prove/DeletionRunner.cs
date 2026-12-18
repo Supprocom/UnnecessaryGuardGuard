@@ -24,7 +24,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         private readonly Dictionary<string, ImmutableArray<TrxRow>> _baselineRows = new(StringComparer.Ordinal);
         private readonly HashSet<string> _noResult = new(StringComparer.Ordinal);
 
-        private sealed record PlanRun(DeletionVerdict Verdict, bool TimedOut, int Tests);
+        private sealed record PlanRun(DeletionVerdict Verdict, bool TimedOut, int Tests, bool Rechecked = false);
 
         public DeletionRunner(
             IDotnetRunner dotnet,
@@ -93,6 +93,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
             var timedOut = false;
             var notRun = false;
+            var rechecked = false;
             var fallback = false;
             var ran = 0;
             var whole = false;
@@ -116,22 +117,23 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 var result = await RunPlanAsync(project, plan, switchOff, cancellationToken).ConfigureAwait(false);
                 timedOut |= result.TimedOut;
                 notRun |= result.Verdict.NoResult;
+                rechecked |= result.Rechecked;
                 ran += result.Tests;
                 if (result.Verdict.Red)
                 {
                     var red = result.Verdict.FailedTests.Select(t => RedOf(project.Name, t.ClassName, t.MethodName)).OfType<RedTest>().ToImmutableArray();
-                    return new DeletionOutcome(true, false, red, result.TimedOut, whole ? -1 : ran, whole ? "whole project" : "traced", fallback);
+                    return new DeletionOutcome(true, false, red, result.TimedOut, whole ? -1 : ran, whole ? "whole project" : "traced", fallback, Rechecked: rechecked);
                 }
             }
 
             if (notRun)
             {
-                return DeletionOutcome.NoResult("no test result");
+                return DeletionOutcome.NoResult("no test result") with { Rechecked = rechecked };
             }
 
             return ran == 0 && !whole
-                ? DeletionOutcome.Undefended("not hit by any test")
-                : new DeletionOutcome(false, false, ImmutableArray<RedTest>.Empty, timedOut, whole ? -1 : ran, whole ? "whole project" : "traced", fallback, Unknown: timedOut);
+                ? DeletionOutcome.Undefended("not hit by any test") with { Rechecked = rechecked }
+                : new DeletionOutcome(false, false, ImmutableArray<RedTest>.Empty, timedOut, whole ? -1 : ran, whole ? "whole project" : "traced", fallback, Unknown: timedOut, Rechecked: rechecked);
         }
 
         private RedTest? RedOf(string project, string className, string methodName)
@@ -154,7 +156,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 var run = await RunAsync(project, byClass.Key.ClassName, null, switchOff, null, null, cancellationToken).ConfigureAwait(false);
                 if (run.Rows is { } rows && DeletionVerdict.FailedAmong(byClass, rows) is { IsEmpty: false } stillRed)
                 {
-                    return new DeletionOutcome(true, true, stillRed, false, cached.Length, "cached", false);
+                    return new DeletionOutcome(true, true, stillRed, false, cached.Length, "cached", false, Rechecked: run.RecheckedAfterTimeout);
                 }
             }
 
@@ -167,30 +169,32 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             if (plan.Tests.IsEmpty)
             {
                 var whole = await RunAsync(project, null, null, switchOff, baseline, null, cancellationToken).ConfigureAwait(false);
-                return new PlanRun(DeletionVerdict.Judge(whole, baseline), whole.TimedOut, baseline?.RowCount ?? 0);
+                return new PlanRun(DeletionVerdict.Judge(whole, baseline), whole.TimedOut, baseline?.RowCount ?? 0, whole.RecheckedAfterTimeout);
             }
 
             var tests = plan.Tests.Select(Split).ToList();
             if (_platforms[project.Name] != TestPlatform.MicrosoftTestingPlatformXunitV3)
             {
                 var run = await RunAsync(project, null, plan.Tests, switchOff, baseline, null, cancellationToken).ConfigureAwait(false);
-                return new PlanRun(DeletionVerdict.Judge(run, Expected(baseline, project.Name, tests)), run.TimedOut, plan.Tests.Length);
+                return new PlanRun(DeletionVerdict.Judge(run, Expected(baseline, project.Name, tests)), run.TimedOut, plan.Tests.Length, run.RecheckedAfterTimeout);
             }
 
             // xUnit v3's query selects by class: the hitting tests' classes run, one run each.
             var timedOut = false;
+            var rechecked = false;
             foreach (var className in tests.Select(t => t.ClassName).Distinct(StringComparer.Ordinal))
             {
                 var run = await RunAsync(project, className, null, switchOff, baseline, null, cancellationToken).ConfigureAwait(false);
                 timedOut |= run.TimedOut;
+                rechecked |= run.RecheckedAfterTimeout;
                 var verdict = DeletionVerdict.Judge(run, Expected(baseline, project.Name, new[] { (className, (string?)null) }));
                 if (verdict.Red || verdict.NoResult)
                 {
-                    return new PlanRun(verdict, timedOut, plan.Tests.Length);
+                    return new PlanRun(verdict, timedOut, plan.Tests.Length, rechecked);
                 }
             }
 
-            return new PlanRun(DeletionVerdict.Green, timedOut, plan.Tests.Length);
+            return new PlanRun(DeletionVerdict.Green, timedOut, plan.Tests.Length, rechecked);
         }
 
         private static (string ClassName, string? MethodName) Split(string test)
@@ -229,6 +233,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             var limit = baseline is null ? _limits.UnknownBaselineLimit : TimeSpan.FromTicks(Math.Max(baseline.Elapsed.Ticks * _limits.TimeoutFactor, _limits.MinimumTestLimit.Ticks));
             var projectInCopy = Path.Combine(_copy, Path.GetRelativePath(_solutionDirectory, project.FilePath));
             ProjectRun run = new(null, 0, false);
+            var firstTimedOut = false;
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 var results = Path.Combine(_copy, ".ugg-results", Guid.NewGuid().ToString("N"));
@@ -239,9 +244,11 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 {
                     break;
                 }
+
+                firstTimedOut |= attempt == 0;
             }
 
-            return run;
+            return firstTimedOut && !run.TimedOut ? run with { RecheckedAfterTimeout = true } : run;
         }
 
         private async Task<ProjectRun> StartAsync(string workingDirectory, ImmutableArray<string> args, string results, TimeSpan limit, CancellationToken cancellationToken)
