@@ -4698,11 +4698,19 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 public unsafe partial class Name1 : global::System.Collections.Generic.IReadOnlyList<Name11>
                 {
+                    private readonly Name11[] value19;
+                    public Name1(int value17, global::System.Collections.Generic.IEnumerable<Name11> value18)
+                    {
+                        ArgumentOutOfRangeException.ThrowIfNegative(value17);
+                        ArgumentNullException.ThrowIfNull(value18);
+                        Name2 = value17;
+                        value19 = global::System.Linq.Enumerable.ToArray(value18);
+                    }
                     public int Name2 { get; }
-                    public int Count { get; }
-                    public Name11 this[int value9] { get => default!; }
-                    public global::System.Collections.Generic.IEnumerator<Name11> GetEnumerator() { return default!; }
-                    global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() { return default!; }
+                    public int Count => value19.Length;
+                    public Name11 this[int value9] => value19[value9];
+                    public global::System.Collections.Generic.IEnumerator<Name11> GetEnumerator() => ((global::System.Collections.Generic.IEnumerable<Name11>)value19).GetEnumerator();
+                    global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() => value19.GetEnumerator();
                 }
                 public static unsafe partial class Name10
                 {

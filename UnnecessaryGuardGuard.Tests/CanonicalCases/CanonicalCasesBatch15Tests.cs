@@ -507,8 +507,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    public static int Name3(int value48, int value49) { return default!; }
-                    public static int Name2(int value50, int value51) { return default!; }
+                    public static int Name3(int value48, int value49) => Math.Min(value48, value49);
+                    public static int Name2(int value50, int value51) => Math.Max(value50, value51);
                 }
                 public static unsafe partial class Name11
                 {
@@ -4974,7 +4974,50 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
             // END_CITED
                     private static readonly string[] Name13 = default!;
-                    internal static long Name6(int value17, int value18) { return default!; }
+                    private const int Name23 = 59;
+                    private static int[] Name25 = default!;
+                    internal static void Name30(int[] value34) { Name25 = value34; }
+                    internal static long Name6(int value17, int value18) => Name27(value17, value18, sizeof(float));
+                    internal static long Name27(int value19, int value20, int value21)
+                    {
+                        long value22 = int.MaxValue / (value21 * (long)value20);
+                        if (Name24(value19, int.MaxValue) <= value22)
+                            return int.MaxValue;
+                        long value23 = 1;
+                        long value24 = int.MaxValue;
+                        while (value23 < value24)
+                        {
+                            var value25 = value23 + ((value24 - value23 + 1) / 2);
+                            if (Name24(value19, value25) <= value22)
+                                value23 = value25;
+                            else
+                                value24 = value25 - 1;
+                        }
+
+                        return value23;
+                    }
+
+                    internal static long Name24(int value26, long value27) => value26 switch
+                    {
+                        >= Name23 => Name28(value26 - Name23, value27),
+                        44 or 47 or 48 => value27,
+                        2 or 3 or 4 or 8 or 21 => value27 * 2,
+                        22 => value27 * (value27 - 1),
+                        15 => value27 * (value27 + 1),
+                        53 or 54 => 118,
+                        55 or 56 or 57 or 58 => 236,
+                        _ => 0
+                    };
+
+                    internal static int Name29(int value28) => value28 is 2 or 4 or 5 or 6 or 7 or 9 or 10 or 18 or 21 or 22 or 23 or 24 ? 2 : 1;
+
+                    internal static long Name28(int value29, long value30)
+                    {
+                        var value31 = Name25[value29];
+                        var value32 = value31 == 25 ? 0 : Name29(value31);
+                        var value33 = value31 == 25 ? 2 : 1;
+                        return Name24(value31, value30) + ((value32 + value33) * value30);
+                    }
                 }
                 internal unsafe readonly partial record struct Name17
                 {
