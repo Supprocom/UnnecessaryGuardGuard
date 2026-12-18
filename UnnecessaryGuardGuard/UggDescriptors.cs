@@ -97,11 +97,11 @@ namespace UnnecessaryGuardGuard
         public static readonly DiagnosticDescriptor MemberContractUnproven = Error(DiagnosticIds.MemberContractUnproven, "A value is not proven to meet its member's contract", "{0}");
         public static readonly DiagnosticDescriptor PropagatesNonFiniteUnproven = Error(DiagnosticIds.PropagatesNonFiniteUnproven, "A PropagatesNonFinite parameter is not proven", "{0}");
 
-        public static readonly DiagnosticDescriptor LiteralBound = Error(DiagnosticIds.LiteralBound, "A bound is a literal", "{0}");
-        public static readonly DiagnosticDescriptor LiteralParameterDefaultBound = Error(DiagnosticIds.LiteralParameterDefaultBound, "A literal parameter default is used as a bound", "{0}");
-        public static readonly DiagnosticDescriptor LiteralWrittenIntoLimit = Error(DiagnosticIds.LiteralWrittenIntoLimit, "A literal is written into a limit property", "{0}");
-        public static readonly DiagnosticDescriptor ConfiguredValueNarrowed = Error(DiagnosticIds.ConfiguredValueNarrowed, "A configured value is narrowed or replaced by a literal", "{0}");
-        public static readonly DiagnosticDescriptor LimitRefusedAtSeveralSites = Error(DiagnosticIds.LimitRefusedAtSeveralSites, "A limit is refused against literals at more than one site", "{0}");
+        public static readonly DiagnosticDescriptor LiteralBound = Limit(DiagnosticIds.LiteralBound, "A bound is a literal", "{0}");
+        public static readonly DiagnosticDescriptor LiteralParameterDefaultBound = Limit(DiagnosticIds.LiteralParameterDefaultBound, "A literal parameter default is used as a bound", "{0}");
+        public static readonly DiagnosticDescriptor LiteralWrittenIntoLimit = Limit(DiagnosticIds.LiteralWrittenIntoLimit, "A literal is written into a limit property", "{0}");
+        public static readonly DiagnosticDescriptor ConfiguredValueNarrowed = Limit(DiagnosticIds.ConfiguredValueNarrowed, "A configured value is narrowed or replaced by a literal", "{0}");
+        public static readonly DiagnosticDescriptor LimitRefusedAtSeveralSites = Limit(DiagnosticIds.LimitRefusedAtSeveralSites, "A limit is refused against literals at more than one site", "{0}");
 
         public static readonly DiagnosticDescriptor ToolInputsMissing = Error(DiagnosticIds.ToolInputsMissing, "UnnecessaryGuardGuard's build inputs are missing", "{0}", compilationEnd: true);
         public static readonly DiagnosticDescriptor LimitSettingRejected = Error(DiagnosticIds.LimitSettingRejected, "A limit setting is not accepted", "{0}", compilationEnd: true);
@@ -123,6 +123,9 @@ namespace UnnecessaryGuardGuard
 
         private static DiagnosticDescriptor Narrowing(string id, string title, bool loud) =>
             Finding(id, title, "{0}", loud ? LoudCategory : SilentCategory, DiagnosticSeverity.Warning);
+
+        private static DiagnosticDescriptor Limit(string id, string title, string message) =>
+            Finding(id, title, message, Category, DiagnosticSeverity.Warning);
 
         private static DiagnosticDescriptor Error(string id, string title, string message, bool compilationEnd = false) =>
             Finding(id, title, message, Category, DiagnosticSeverity.Error, compilationEnd);

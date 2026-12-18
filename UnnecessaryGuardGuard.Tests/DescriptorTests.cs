@@ -28,12 +28,12 @@ namespace UnnecessaryGuardGuard.Tests
         }
 
         [Fact]
-        public void TheDefaultsAreAWarningForEveryNarrowingInfoForTheSummaryAndAnErrorForEveryOtherFinding()
+        public void TheDefaultsAreAWarningForEveryNarrowingAndLimitInfoForTheSummaryAndAnErrorForEveryOtherFinding()
         {
             foreach (var id in UggDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal))
             {
                 var expected = string.Equals(id, DiagnosticIds.Summary, StringComparison.Ordinal) || string.Equals(id, DiagnosticIds.PotentiallyNecessary, StringComparison.Ordinal) ? DiagnosticSeverity.Info
-                    : Narrowings.Contains(id, StringComparer.Ordinal) ? DiagnosticSeverity.Warning : DiagnosticSeverity.Error;
+                    : Narrowings.Contains(id, StringComparer.Ordinal) || DiagnosticIds.IsLimits(id) ? DiagnosticSeverity.Warning : DiagnosticSeverity.Error;
                 Assert.Equal(expected, UggDescriptors.Find(id)!.DefaultSeverity);
             }
         }

@@ -75,7 +75,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         {
             var onlyClassOneOverridden = await RunAsync("    public int M(int x)\n    {\n        if (x <= 0) { throw new ArgumentException(); }\n        Use();\n" + OverrideOf1001 + "        int y = Math.Max(x, 1);\n        return y;\n    }\n").ConfigureAwait(true);
             Assert.True(
-                onlyClassOneOverridden.Contains("UGG7001 Error", StringComparison.Ordinal)
+                onlyClassOneOverridden.Contains("UGG7001 Warning", StringComparison.Ordinal)
                 && onlyClassOneOverridden.Contains("UGG3104 Info", StringComparison.Ordinal)
                 && onlyClassOneOverridden.Contains("reported as suggestion", StringComparison.Ordinal),
                 "row 3b " + onlyClassOneOverridden);
@@ -111,7 +111,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public async Task RowAnOverrideOfTheGuardsOwnIdLeavesTheLimitsErrorAsync()
         {
             var text = await RunAsync("    public int M(int x)\n    {\n" + OverrideOf3104 + "        int y = Math.Min(x, 10);\n        return y;\n    }\n").ConfigureAwait(true);
-            Assert.True(text.Contains("UGG7001 Error", StringComparison.Ordinal), "row 5 " + text);
+            Assert.True(text.Contains("UGG7001 Warning", StringComparison.Ordinal), "row 5 " + text);
         }
     }
 }

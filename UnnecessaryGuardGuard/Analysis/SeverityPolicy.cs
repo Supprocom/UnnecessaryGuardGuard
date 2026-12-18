@@ -48,7 +48,7 @@ namespace UnnecessaryGuardGuard.Analysis
             }
 
             DiagnosticSeverity? requested = Requested(descriptor, tree);
-            DiagnosticSeverity severity = requested.GetValueOrDefault(descriptor.DefaultSeverity);
+            DiagnosticSeverity severity = requested.GetValueOrDefault(DiagnosticIds.IsLimits(id) ? DiagnosticSeverity.Error : descriptor.DefaultSeverity);
             if (DiagnosticIds.IsLimits(id) && (severity < DiagnosticSeverity.Warning || (requested is null && _build.WarningsNotAsErrors.Contains(id))))
             {
                 severity = DiagnosticSeverity.Warning;

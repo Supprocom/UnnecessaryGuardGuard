@@ -167,7 +167,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
 
             var pragmaAndSuppress = $"#pragma warning disable {id}\n" + MemberSuppressedSourceFor(id, category, isListing) + $"\n#pragma warning restore {id}\n";
             var lockedDefault = new HarnessOptions { NarrowingLocked = true };
-            var expectedDefault = isListing ? DiagnosticSeverity.Info : UggDescriptors.Find(id)!.DefaultSeverity;
+            var expectedDefault = isListing ? DiagnosticSeverity.Info : DiagnosticIds.IsLimits(id) ? DiagnosticSeverity.Error : UggDescriptors.Find(id)!.DefaultSeverity;
             var matched = await RunRawAsync(id, isListing, lockedDefault, pragmaAndSuppress).ConfigureAwait(true);
             Assert.Equal(expectedDefault, Assert.Single(matched).Severity);
         }
