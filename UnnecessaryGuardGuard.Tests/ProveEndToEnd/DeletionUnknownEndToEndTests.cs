@@ -84,7 +84,7 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
             var text = output.ToString();
             var line = Assert.Single(text.Split('\n'), l => l.StartsWith("Unknown (the test runs timed out", StringComparison.Ordinal));
             Assert.Contains("Lib/Gate.cs:", line, StringComparison.Ordinal);
-            Assert.Contains("1 unknown (timed out)", text, StringComparison.Ordinal);
+            Assert.Contains("1 unknown (timed out, no test went red)", text, StringComparison.Ordinal);
             Assert.DoesNotContain("No test fails without this branch", text, StringComparison.Ordinal);
             Assert.Contains("unknown (timeout)", progress.ToString(), StringComparison.Ordinal);
             Assert.Contains("ugg prove: limits: ", text, StringComparison.Ordinal);

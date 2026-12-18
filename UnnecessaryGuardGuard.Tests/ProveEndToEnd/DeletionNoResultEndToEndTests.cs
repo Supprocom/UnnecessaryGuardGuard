@@ -44,7 +44,7 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
 
         public DeletionNoResultEndToEndTests() => MsBuildRegistration.EnsureRegistered();
 
-        private static async Task<(int Code, string Output, string Progress)> ProveAsync(TinySolution solution)
+        private static async Task<(int Code, string Output, string Progress)> ProveAsync(TinySolution solution, ProveOptions? options = null)
         {
             solution.WriteLibrary(Library);
             solution.WriteTests(Tests);
@@ -53,7 +53,7 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
             await new ProcessDotnetRunner(log).RunAsync(solution.Root, new[] { "restore", solution.SolutionPath }, cancellation).ConfigureAwait(true);
             using var output = new StringWriter();
             using var progress = new StringWriter();
-            var code = await ProveCommand.RunAsync(solution.SolutionPath, new ProveOptions(), output, new ProcessDotnetRunner(log), progress, cancellation).ConfigureAwait(true);
+            var code = await ProveCommand.RunAsync(solution.SolutionPath, options ?? new ProveOptions(), output, new ProcessDotnetRunner(log), progress, cancellation).ConfigureAwait(true);
             return (code, output.ToString(), progress.ToString());
         }
 
@@ -65,7 +65,7 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
 
             var (code, output, progress) = await ProveAsync(solution).ConfigureAwait(true);
 
-            Assert.Contains("add a TRX reporter to run the deletion test in project Tests (its run with nothing switched off wrote no result)", output, StringComparison.Ordinal);
+            Assert.Contains("Prove couldn't run the tests in Tests: its run with nothing switched off wrote no result.", output, StringComparison.Ordinal);
             Assert.DoesNotContain("defended", progress.Replace("undefended", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
             Assert.Contains(" 0 defended ", output, StringComparison.Ordinal);
             Assert.Contains("1 not run (no test result)", output, StringComparison.Ordinal);
@@ -80,7 +80,7 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
 
             var (code, output, progress) = await ProveAsync(solution).ConfigureAwait(true);
 
-            Assert.DoesNotContain("add a TRX reporter", output, StringComparison.Ordinal);
+            Assert.DoesNotContain("Prove couldn't run the tests", output, StringComparison.Ordinal);
             Assert.Contains("1 defended", output, StringComparison.Ordinal);
             Assert.Contains("0 not run (no test result)", output, StringComparison.Ordinal);
             Assert.Contains("defended", progress, StringComparison.Ordinal);
@@ -106,9 +106,23 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
 
             var (code, output, _) = await ProveAsync(solution).ConfigureAwait(true);
 
-            Assert.DoesNotContain("add a TRX reporter", output, StringComparison.Ordinal);
+            Assert.DoesNotContain("Prove couldn't run the tests", output, StringComparison.Ordinal);
             Assert.Contains("1 defended", output, StringComparison.Ordinal);
             Assert.Equal(0, code);
+        }
+
+        [Fact]
+        public async Task ADeleteModeRunThatWritesNoResultIsNotRunNeverDefended()
+        {
+            using var solution = new TinySolution(Frameworks.XunitV3OnMicrosoftTestingPlatform);
+            solution.DeleteGlobalJson();
+
+            var (code, output, progress) = await ProveAsync(solution, new ProveOptions(DeleteProjectGlob: "Lib")).ConfigureAwait(true);
+
+            Assert.Contains("[1/1] not run ", progress, StringComparison.Ordinal);
+            Assert.DoesNotContain("defended", progress.Replace("undefended", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+            Assert.Contains("1 not run (no test result)", output, StringComparison.Ordinal);
+            Assert.Equal(1, code);
         }
     }
 }

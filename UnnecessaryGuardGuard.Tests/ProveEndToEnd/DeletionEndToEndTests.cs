@@ -123,7 +123,7 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
             var line = Assert.Single(first.Output.Split('\n'), l => l.StartsWith("No test fails without this branch:", StringComparison.Ordinal));
             Assert.Contains("Lib/Gate.cs:" + (LineOf(Library, "public static int Undefended") + 2), line, StringComparison.Ordinal);
             Assert.EndsWith(" counts", line.TrimEnd('\r'), StringComparison.Ordinal);
-            Assert.Contains("2 traced branch(es) tested, 1 defended (0 by cached tests), 1 undefended, 0 timeout(s)", first.Output, StringComparison.Ordinal);
+            Assert.Contains("2 traced branch(es): 1 defended (0 by cached tests), 1 undefended, 0 with a run that timed out", first.Output, StringComparison.Ordinal);
             Assert.Contains("2 site(s), 1 test project(s)", first.Progress, StringComparison.Ordinal);
             Assert.Contains(expectedFallbacks + " branch(es) fell back", first.Progress, StringComparison.Ordinal);
             Assert.Equal(1, first.ExitCode);

@@ -177,7 +177,7 @@ namespace UnnecessaryGuardGuard.Tests.Prove
             Assert.Equal(1, ProveCommand.ExitCode(0, unknown));
             Assert.Equal(1, ProveCommand.ExitCode(0, undefended));
             Assert.Equal(1, ProveCommand.ExitCode(1, clean));
-            Assert.Contains("1 unknown (timed out)", unknown.Summary(), StringComparison.Ordinal);
+            Assert.Contains("1 unknown (timed out, no test went red)", unknown.Summary(), StringComparison.Ordinal);
         }
     }
 }

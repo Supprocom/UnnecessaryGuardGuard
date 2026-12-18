@@ -62,7 +62,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 if (run.Rows is not { } rows)
                 {
                     _noResult.Add(project.Name);
-                    failures.Add("add a TRX reporter to run the deletion test in project " + project.Name + " (its run with nothing switched off wrote no result)");
+                    failures.Add("Prove couldn't run the tests in " + project.Name + ": its run with nothing switched off wrote no result. Two causes seen: a Microsoft.Testing.Platform project (xUnit v3 on .NET 10) with no global.json at or above the solution folder that sets \"test\": { \"runner\": \"Microsoft.Testing.Platform\" }; an MSTest project on Microsoft.Testing.Platform without the Microsoft.Testing.Extensions.TrxReport package. The dotnet test output above names the error. [draft text]");
                     continue;
                 }
 

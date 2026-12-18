@@ -54,7 +54,7 @@ namespace UnnecessaryGuardGuard.Tests.Prove
 
                 var outcome = await deletion.EvaluateAsync(candidate, new Dictionary<string, DeletionCache>(StringComparer.Ordinal), TestContext.Current.CancellationToken).ConfigureAwait(true);
 
-                Assert.Equal("add a TRX reporter to run the deletion test in project Prod.Tests (its run with nothing switched off wrote no result)", Assert.Single(failures));
+                Assert.StartsWith("Prove couldn't run the tests in Prod.Tests: its run with nothing switched off wrote no result. ", Assert.Single(failures), StringComparison.Ordinal);
                 Assert.True(outcome.NotRun);
                 Assert.False(outcome.Defended);
                 Assert.False(outcome.Unknown);
