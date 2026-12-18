@@ -4205,7 +4205,17 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
             // END_CITED
                     internal const int Name1 = -352;
-                    private static long Name2(long[] value14, int value15, int value16) { return default!; }
+                    private static long Name2(long[] value14, int value15, int value16)
+                    {
+                        var value170 = value15 - Name1;
+                        var value171 = value170 >> 5;
+                        var value172 = value170 & 31;
+                        var value173 = (ulong)value14[value171] | ((ulong)value14[value171 + 1] << 32);
+                        var value174 = value173 >> value172;
+                        if (value172 != 0)
+                            value174 |= (ulong)value14[value171 + 2] << (64 - value172);
+                        return (long)(value174 & ((1UL << value16) - 1UL));
+                    }
                     private static bool Name3(long[] value17, int value18, int value19) { return default!; }
                 }
             }

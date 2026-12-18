@@ -473,16 +473,62 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 public unsafe partial class Name16 : global::System.Collections.Generic.IReadOnlyList<double>
                 {
-                    public int Count { get; }
-                    public double this[int value13] { get => default!; }
-                    public global::System.Collections.Generic.IEnumerator<double> GetEnumerator() { return default!; }
-                    global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() { return default!; }
+                    private readonly double[] values;
+                    public Name16(global::System.Collections.Generic.IEnumerable<double> value150)
+                    {
+                        ArgumentNullException.ThrowIfNull(value150);
+                        values = global::System.Linq.Enumerable.ToArray(value150);
+                        for (var value151 = 0; value151 < values.Length; value151++)
+                            if (!double.IsFinite(values[value151]))
+                                throw new ArgumentException("…150", nameof(value150));
+                    }
+
+                    internal Name16(double[] value152, bool value153)
+                    {
+                        values = value153 ? value152 : (double[])value152.Clone();
+                    }
+
+                    public int Count => values.Length;
+                    public double this[int value13] => values[value13];
+                    public global::System.Collections.Generic.IEnumerator<double> GetEnumerator() => ((global::System.Collections.Generic.IEnumerable<double>)values).GetEnumerator();
+                    global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() => values.GetEnumerator();
                 }
                 public unsafe partial class Name17
                 {
+                    private readonly double[] values;
+                    public Name17(int value160, int value161, global::System.Collections.Generic.IEnumerable<double> value162)
+                    {
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value160);
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value161);
+                        ArgumentNullException.ThrowIfNull(value162);
+                        values = global::System.Linq.Enumerable.ToArray(value162);
+                        if (value160 > int.MaxValue / value161 || values.Length != value160 * value161)
+                            throw new ArgumentException("…151", nameof(value162));
+                        for (var value163 = 0; value163 < values.Length; value163++)
+                            if (!double.IsFinite(values[value163]))
+                                throw new ArgumentException("…152", nameof(value162));
+                        Name12 = value160;
+                        Name13 = value161;
+                    }
+
+                    internal Name17(int value164, int value165, double[] value166, bool value167)
+                    {
+                        Name12 = value164;
+                        Name13 = value165;
+                        values = value167 ? value166 : (double[])value166.Clone();
+                    }
+
                     public int Name12 { get; }
                     public int Name13 { get; }
-                    public double this[int value14, int value15] { get => default!; }
+                    public double this[int value14, int value15] => values[Name170(value14, value15)];
+                    private int Name170(int value168, int value169)
+                    {
+                        if ((uint)value168 >= (uint)Name12)
+                            throw new ArgumentOutOfRangeException(nameof(value168));
+                        if ((uint)value169 >= (uint)Name13)
+                            throw new ArgumentOutOfRangeException(nameof(value169));
+                        return value168 * Name13 + value169;
+                    }
                 }
                 public enum Name4
                 {
@@ -644,10 +690,25 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 public unsafe partial class Name1 : global::System.Collections.Generic.IReadOnlyList<float>
                 {
-                    public int Count { get; }
-                    public float this[int value5] { get => default!; }
-                    public global::System.Collections.Generic.IEnumerator<float> GetEnumerator() { return default!; }
-                    global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() { return default!; }
+                    private readonly float[] values;
+                    public Name1(global::System.Collections.Generic.IEnumerable<float> value150)
+                    {
+                        ArgumentNullException.ThrowIfNull(value150);
+                        values = global::System.Linq.Enumerable.ToArray(value150);
+                        for (var value151 = 0; value151 < values.Length; value151++)
+                            if (!float.IsFinite(values[value151]))
+                                throw new ArgumentException("…150", nameof(value150));
+                    }
+
+                    internal Name1(float[] value152, bool value153)
+                    {
+                        values = value153 ? value152 : (float[])value152.Clone();
+                    }
+
+                    public int Count => values.Length;
+                    public float this[int value5] => values[value5];
+                    public global::System.Collections.Generic.IEnumerator<float> GetEnumerator() => ((global::System.Collections.Generic.IEnumerable<float>)values).GetEnumerator();
+                    global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() => values.GetEnumerator();
                 }
                 public unsafe readonly partial struct Name4
                 {
@@ -703,9 +764,40 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 public unsafe partial class Name1
                 {
+                    private readonly float[] values;
+                    public Name1(int value160, int value161, global::System.Collections.Generic.IEnumerable<float> value162)
+                    {
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value160);
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value161);
+                        ArgumentNullException.ThrowIfNull(value162);
+                        values = global::System.Linq.Enumerable.ToArray(value162);
+                        if (value160 > int.MaxValue / value161 || values.Length != value160 * value161)
+                            throw new ArgumentException("…151", nameof(value162));
+                        for (var value163 = 0; value163 < values.Length; value163++)
+                            if (!float.IsFinite(values[value163]))
+                                throw new ArgumentException("…152", nameof(value162));
+                        Name2 = value160;
+                        Name3 = value161;
+                    }
+
+                    internal Name1(int value164, int value165, float[] value166, bool value167)
+                    {
+                        Name2 = value164;
+                        Name3 = value165;
+                        values = value167 ? value166 : (float[])value166.Clone();
+                    }
+
                     public int Name2 { get; }
                     public int Name3 { get; }
-                    public float this[int value6, int value7] { get => default!; }
+                    public float this[int value6, int value7] => values[Name170(value6, value7)];
+                    private int Name170(int value168, int value169)
+                    {
+                        if ((uint)value168 >= (uint)Name2)
+                            throw new ArgumentOutOfRangeException(nameof(value168));
+                        if ((uint)value169 >= (uint)Name3)
+                            throw new ArgumentOutOfRangeException(nameof(value169));
+                        return value168 * Name3 + value169;
+                    }
                 }
                 public unsafe readonly partial struct Name6
                 {
@@ -762,10 +854,25 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 public unsafe partial class Name1 : global::System.Collections.Generic.IReadOnlyList<Name7>
                 {
-                    public int Count { get; }
-                    public Name7 this[int value5] { get => default!; }
-                    public global::System.Collections.Generic.IEnumerator<Name7> GetEnumerator() { return default!; }
-                    global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() { return default!; }
+                    private readonly Name7[] values;
+                    public Name1(global::System.Collections.Generic.IEnumerable<Name7> value150)
+                    {
+                        ArgumentNullException.ThrowIfNull(value150);
+                        values = global::System.Linq.Enumerable.ToArray(value150);
+                        for (var value151 = 0; value151 < values.Length; value151++)
+                            if (!float.IsFinite(values[value151].Name3) && float.IsFinite(values[value151].Name4))
+                                throw new ArgumentException("…150", nameof(value150));
+                    }
+
+                    internal Name1(Name7[] value152, bool value153)
+                    {
+                        values = value153 ? value152 : (Name7[])value152.Clone();
+                    }
+
+                    public int Count => values.Length;
+                    public Name7 this[int value5] => values[value5];
+                    public global::System.Collections.Generic.IEnumerator<Name7> GetEnumerator() => ((global::System.Collections.Generic.IEnumerable<Name7>)values).GetEnumerator();
+                    global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() => values.GetEnumerator();
                 }
                 public unsafe readonly partial struct Name6
                 {
