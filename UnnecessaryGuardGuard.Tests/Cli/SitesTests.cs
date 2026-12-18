@@ -48,6 +48,19 @@ namespace UnnecessaryGuardGuard.Tests.Cli
         }
 
         [Fact]
+        public async Task ATracedRefuseSiteKeepsItsIdWhileNoSupportedDiagnosticHasIt()
+        {
+            Assert.DoesNotContain(new UggAnalyzer().SupportedDiagnostics, descriptor => string.Equals(descriptor.Id, "UGG3101", StringComparison.Ordinal));
+            Assert.DoesNotContain(UggDescriptors.All, descriptor => string.Equals(descriptor.Id, "UGG3101", StringComparison.Ordinal));
+
+            var rows = await RowsAsync(Wrap("public void Refuse(int x) { if (x < 0) throw new ArgumentException(); Use(); }\n")).ConfigureAwait(true);
+
+            var refuse = Assert.Single(rows, row => string.Equals(row.Kind, "refuse", StringComparison.Ordinal));
+            Assert.Equal("UGG3101", refuse.Id);
+            Assert.Equal("traced, not reported", refuse.Status);
+        }
+
+        [Fact]
         public async Task TheListingIsTheSameOnEveryRunAsync()
         {
             var first = SitesFormatter.Format(await RowsAsync(Wrap(Members)).ConfigureAwait(true), previous: null);

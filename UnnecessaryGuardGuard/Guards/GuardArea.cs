@@ -131,7 +131,7 @@ namespace UnnecessaryGuardGuard.Guards
             properties[DiagnosticProperties.SiteValue] = site.Columns.Value;
             properties[DiagnosticProperties.SiteRule] = site.Columns.Rule;
             return Diagnostic.Create(
-                UggDescriptors.Find(GuardKinds.DiagnosticId(site.Kind)) ?? throw new System.Diagnostics.UnreachableException("Every narrowing ID has a descriptor."),
+                DescriptorOf(GuardKinds.DiagnosticId(site.Kind)),
                 site.Location,
                 properties.ToImmutable(),
                 "This site is listed, not reported.");
@@ -212,6 +212,11 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
+        private static DiagnosticDescriptor DescriptorOf(string id) =>
+            string.Equals(id, DiagnosticIds.RefuseWithoutOverride, System.StringComparison.Ordinal)
+                ? UggDescriptors.ListedRefuse
+                : UggDescriptors.Find(id) ?? throw new System.Diagnostics.UnreachableException("Every narrowing ID has a descriptor.");
+
         private static Diagnostic CreateGuardDiagnostic(GuardSite guard)
         {
             var kindName = GuardKinds.Name(guard.Kind);
@@ -235,7 +240,7 @@ namespace UnnecessaryGuardGuard.Guards
             if (!guard.Columns.Reported || guard.Exempt)
             {
                 return Diagnostic.Create(
-                    UggDescriptors.Find(id) ?? throw new System.Diagnostics.UnreachableException("Every narrowing ID has a descriptor."),
+                    DescriptorOf(id),
                     guard.Location,
                     properties.ToImmutable(),
                     "This site is listed, not reported.");
@@ -252,7 +257,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return Diagnostic.Create(
-                UggDescriptors.Find(id) ?? throw new System.Diagnostics.UnreachableException("Every narrowing ID has a descriptor."),
+                DescriptorOf(id),
                 guard.Location,
                 properties.ToImmutable(),
                 WarningText(guard.Kind, guard.Node is Microsoft.CodeAnalysis.CSharp.Syntax.SwitchSectionSyntax or Microsoft.CodeAnalysis.CSharp.Syntax.SwitchExpressionArmSyntax, guard.Columns.Phrase, id, LinesPhrase(lines)) ?? throw new System.Diagnostics.UnreachableException("Only a replace by a hardcoded default and a skip over the method's own constants are reported as Warnings."));
