@@ -170,6 +170,8 @@ namespace UnnecessaryGuardGuard.Cli
                     continue;
                 }
 
+                // UGG override: UGG7001
+                // Why: tfmCount is how many target frameworks this project file lists, and a project is multi-targeted exactly when it lists more than one, so 1 is the boundary between one framework and several by the definition of the term, not a limit; no symbol or API reports the multi-targeted fact, which is why the count is compared.
                 var multiTargeted = perFileCount.TryGetValue(projectFile, out var tfmCount) && tfmCount > 1;
                 var prepared = await PrepareProjectAsync(project, solution, compilations, workspaceProperties, forceTargets: inject, needTfm: multiTargeted, cancellationToken).ConfigureAwait(false);
                 if (prepared is not { } ready)
@@ -523,15 +525,15 @@ namespace UnnecessaryGuardGuard.Cli
             if (Directory.Exists(full))
             {
                 var solutions = Directory.GetFiles(full, "*.slnx").Concat(Directory.GetFiles(full, "*.sln")).ToArray();
-                if (solutions.Length == 1)
+                if (solutions is [var onlySolution])
                 {
-                    return solutions[0];
+                    return onlySolution;
                 }
 
                 var projects = Directory.GetFiles(full, "*.csproj");
-                if (projects.Length == 1)
+                if (projects is [var onlyProject])
                 {
-                    return projects[0];
+                    return onlyProject;
                 }
             }
 

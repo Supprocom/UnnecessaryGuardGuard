@@ -68,16 +68,16 @@ namespace UnnecessaryGuardGuard.Cli
 
             var location = fields[2].Split(':');
             var identity = fields[7].Split('#');
-            if (location.Length < 3 || identity.Length != 2
-                || !int.TryParse(location[location.Length - 2], NumberStyles.None, CultureInfo.InvariantCulture, out var lineNumber)
-                || !int.TryParse(location[location.Length - 1], NumberStyles.None, CultureInfo.InvariantCulture, out var column)
-                || !int.TryParse(identity[1], NumberStyles.None, CultureInfo.InvariantCulture, out var ordinal))
+            if (location is not [_, .., var lineText, var columnText] || identity is not [var identityName, var ordinalText]
+                || !int.TryParse(lineText, NumberStyles.None, CultureInfo.InvariantCulture, out var lineNumber)
+                || !int.TryParse(columnText, NumberStyles.None, CultureInfo.InvariantCulture, out var column)
+                || !int.TryParse(ordinalText, NumberStyles.None, CultureInfo.InvariantCulture, out var ordinal))
             {
                 return null;
             }
 
             var path = string.Join(":", location, 0, location.Length - 2);
-            return new SiteRow(path, lineNumber, column, fields[3], fields[4], fields[5], fields[6], identity[0], ordinal, fields[8], fields[9], FieldOrEmpty(fields, Array.IndexOf(Header, "failing")), FieldOrEmpty(fields, Array.IndexOf(Header, "trace")), FieldOrEmpty(fields, Array.IndexOf(Header, "value")), FieldOrEmpty(fields, Array.IndexOf(Header, "rule")), FieldOrEmpty(fields, Array.IndexOf(Header, "root")));
+            return new SiteRow(path, lineNumber, column, fields[3], fields[4], fields[5], fields[6], identityName, ordinal, fields[8], fields[9], FieldOrEmpty(fields, Array.IndexOf(Header, "failing")), FieldOrEmpty(fields, Array.IndexOf(Header, "trace")), FieldOrEmpty(fields, Array.IndexOf(Header, "value")), FieldOrEmpty(fields, Array.IndexOf(Header, "rule")), FieldOrEmpty(fields, Array.IndexOf(Header, "root")));
         }
 
         // A listing from before the columns existed has none of them.
