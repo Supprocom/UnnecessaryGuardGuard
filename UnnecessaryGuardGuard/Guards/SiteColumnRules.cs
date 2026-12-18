@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
@@ -938,20 +940,74 @@ namespace UnnecessaryGuardGuard.Guards
                 return IsBelowInformation(call) ? CallSinkResult.None : new CallSinkResult(CallSink.Every, PlaceOf(call.Syntax.GetLocation()));
             }
 
-            if (depth >= Analysis.AnalysisLimits.Current.CrossMethodDepth || !CanInspectHelperBody(compilation, method, out var helperOp))
+            if (!CanInspectHelperBody(compilation, method, out var helperOp))
             {
                 return CallSinkResult.None;
             }
 
-            var graph = GraphOf(helperOp!);
+            if (depth >= Analysis.AnalysisLimits.Current.CrossMethodDepth)
+            {
+                _incompleteFollow = true;
+                return CallSinkResult.None;
+            }
+
+            // What a callee reaches does not depend on who calls it, so it is worked out once. A result that was cut short (the depth cap, or a
+            // call back into a callee being followed) is not kept: it would depend on where the walk started.
+            var key = method.OriginalDefinition;
+            var memo = FollowMemo.GetValue(compilation, _ => new ConcurrentDictionary<IMethodSymbol, CallSinkResult>(SymbolEqualityComparer.Default));
+            if (memo.TryGetValue(key, out var cached))
+            {
+                return cached;
+            }
+
+            if (!FollowsInProgress.Add(key))
+            {
+                _incompleteFollow = true;
+                return CallSinkResult.None;
+            }
+
+            var outerIncomplete = _incompleteFollow;
+            _incompleteFollow = false;
+            CallSinkResult result;
+            try
+            {
+                result = FollowBody(compilation, method, helperOp!, depth);
+            }
+            finally
+            {
+                FollowsInProgress.Remove(key);
+            }
+
+            if (!_incompleteFollow)
+            {
+                memo[key] = result;
+            }
+
+            _incompleteFollow |= outerIncomplete;
+            return result;
+        }
+
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, CallSinkResult>> FollowMemo = new();
+
+        [ThreadStatic]
+        private static HashSet<IMethodSymbol>? _followsInProgress;
+
+        [ThreadStatic]
+        private static bool _incompleteFollow;
+
+        private static HashSet<IMethodSymbol> FollowsInProgress => _followsInProgress ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+
+        private static CallSinkResult FollowBody(Compilation compilation, IMethodSymbol method, IOperation helperOp, int depth)
+        {
+            var graph = GraphOf(helperOp);
             var calls = graph is null
-                ? Nodes(helperOp!).OfType<IInvocationOperation>().Select(inner => (Block: (BasicBlock?)null, Inner: inner))
+                ? Nodes(helperOp).OfType<IInvocationOperation>().Select(inner => (Block: (BasicBlock?)null, Inner: inner))
                 : graph.Blocks.SelectMany(block => block.Operations.Concat(block.BranchValue is { } value ? new[] { value } : Array.Empty<IOperation>())
                     .SelectMany(operation => operation.DescendantsAndSelf()).OfType<IInvocationOperation>().Select(inner => (Block: (BasicBlock?)block, Inner: inner)));
             var sinkBlocks = new HashSet<BasicBlock>();
             var chain = string.Empty;
             var any = false;
-            foreach (var (block, inner) in calls.Where(entry => !ReferenceEquals(entry.Inner, call)))
+            foreach (var (block, inner) in calls)
             {
                 var found = FollowCall(compilation, inner, depth + 1);
                 if (found.Level == CallSink.None)
