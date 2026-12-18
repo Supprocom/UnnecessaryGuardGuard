@@ -131,6 +131,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
                 new CompilationWithAnalyzersOptions(_analyzerOptions, null, concurrentAnalysis: true, logAnalyzerExecutionTime: true, reportSuppressedDiagnostics: false));
             var wall = Stopwatch.StartNew();
             var findings = await withAnalyzers.GetAnalyzerDiagnosticsAsync(cancellationToken).ConfigureAwait(false);
+            AnalyzerHarness.FailOnAnalyzerCrash(findings);
             wall.Stop();
             var telemetry = await withAnalyzers.GetAnalyzerTelemetryInfoAsync(analyzer, cancellationToken).ConfigureAwait(false);
             return (wall.Elapsed, telemetry.ExecutionTime, findings.Length, findings);

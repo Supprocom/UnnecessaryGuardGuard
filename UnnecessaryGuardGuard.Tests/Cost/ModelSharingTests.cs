@@ -21,7 +21,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
                 ImmutableArray.Create<DiagnosticAnalyzer>(probe),
                 new CompilationWithAnalyzersOptions(new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty), null, concurrentAnalysis: false, logAnalyzerExecutionTime: false));
 
-            await withAnalyzers.GetAnalyzerDiagnosticsAsync(CancellationToken.None).ConfigureAwait(true);
+            AnalyzerHarness.FailOnAnalyzerCrash(await withAnalyzers.GetAnalyzerDiagnosticsAsync(CancellationToken.None).ConfigureAwait(true));
 
             Assert.True(probe.Ran, "the probe action did not run");
             Assert.True(probe.SameCompilation, "the action context model belongs to another Compilation object than the one analyzers are given");

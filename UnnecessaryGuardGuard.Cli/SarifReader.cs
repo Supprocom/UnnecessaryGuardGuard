@@ -104,9 +104,13 @@ namespace UnnecessaryGuardGuard.Cli
         [GuardBoundary]
         private static ReportFinding? ReadOne(JsonElement result, string project)
         {
-            if (!result.TryGetProperty("ruleId", out var rule)
-                || rule.GetString() is not { } id
-                || !id.StartsWith("UGG", StringComparison.Ordinal))
+            if (!result.TryGetProperty("ruleId", out var rule) || rule.GetString() is not { } id)
+            {
+                return null;
+            }
+
+            var isCrash = ReportFinding.IsAnalyzerCrashId(id);
+            if (!id.StartsWith("UGG", StringComparison.Ordinal) && !isCrash)
             {
                 return null;
             }
@@ -119,6 +123,11 @@ namespace UnnecessaryGuardGuard.Cli
                 && textProp.GetString() is { } msgText
                 ? msgText
                 : string.Empty;
+            if (isCrash && !ReportFinding.IsFromUgg(message))
+            {
+                return null;
+            }
+
             var (file, line) = ReadLocation(result);
             return new ReportFinding(project, id, level, file, line, message);
         }

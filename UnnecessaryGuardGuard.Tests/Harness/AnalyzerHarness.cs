@@ -134,11 +134,29 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             var analyzerOptions = AnalyzerOptionsFor(compilation, options);
             var withAnalyzers = compilation.WithAnalyzers(analyzers, analyzerOptions);
             var diagnostics = await withAnalyzers.GetAnalyzerDiagnosticsAsync(CancellationToken.None).ConfigureAwait(false);
+            FailOnAnalyzerCrash(diagnostics);
             return diagnostics
                 .OrderBy(d => d.Location.SourceTree?.FilePath, StringComparer.Ordinal)
                 .ThenBy(d => d.Location.SourceSpan.Start)
                 .ThenBy(d => d.Id, StringComparer.Ordinal)
                 .ToImmutableArray();
+        }
+
+        /// <summary>
+        /// Fails when an analyzer of UGG threw (AD0001 or AD0002): a method it crashed on reports nothing, so a test that expects no
+        /// diagnostic would pass for the wrong reason. The exception's message is quoted.
+        /// </summary>
+        public static void FailOnAnalyzerCrash(ImmutableArray<Diagnostic> diagnostics)
+        {
+            var crashes = diagnostics
+                .Where(d => (string.Equals(d.Id, "AD0001", StringComparison.Ordinal) || string.Equals(d.Id, "AD0002", StringComparison.Ordinal))
+                    && d.GetMessage(CultureInfo.InvariantCulture).Contains("UnnecessaryGuardGuard", StringComparison.Ordinal))
+                .Select(d => d.GetMessage(CultureInfo.InvariantCulture))
+                .ToList();
+            if (crashes.Count > 0)
+            {
+                Assert.Fail("UGG's analyzer threw on " + crashes.Count + " item(s); the findings are incomplete:\n" + string.Join("\n", crashes.Select(message => message.Length > 900 ? message[..900] : message)));
+            }
         }
 
         /// <summary>Checks one source written with <c>{|ID:text|}</c> marks. UGG0001 is ignored unless marked.</summary>

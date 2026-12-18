@@ -196,6 +196,15 @@ namespace UnnecessaryGuardGuard.Cli
                 : null;
         }
 
+        /// <summary>The analyzer, the exception and its message, and the syntax it crashed on, from the compiler's analyzer-exception message.</summary>
+        internal static string CrashSummary(string message)
+        {
+            var lines = message.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0).ToList();
+            var first = lines.Count > 0 ? lines[0] : message;
+            var node = lines.FirstOrDefault(line => line.StartsWith("SyntaxNode:", StringComparison.Ordinal) || line.StartsWith("Symbol:", StringComparison.Ordinal));
+            return node is null ? first : first + " (" + node + ")";
+        }
+
         private static async Task<int> WriteReportOutputAsync(
             TextWriter output,
             IReadOnlyList<ReportFinding> buildFindings,
@@ -205,9 +214,11 @@ namespace UnnecessaryGuardGuard.Cli
             int exitCode,
             CancellationToken cancellationToken)
         {
-            var combined = workspaceResult is null
+            var everything = workspaceResult is null
                 ? buildFindings
                 : buildFindings.Concat(workspaceResult.Findings).ToList();
+            var crashes = everything.Where(f => f.IsAnalyzerCrash).ToList();
+            var combined = everything.Where(f => !f.IsAnalyzerCrash).ToList();
             var (byProject, dialHits, limits) = TallyFindings(combined);
             var buildLog = await File.ReadAllTextAsync(logFile, cancellationToken).ConfigureAwait(false);
             var lines = ReportFormatter.Format(
@@ -244,7 +255,20 @@ namespace UnnecessaryGuardGuard.Cli
                 await output.WriteLineAsync(incomplete).ConfigureAwait(false);
             }
 
-            return incomplete is null ? 0 : 1;
+            foreach (var crash in crashes)
+            {
+                await output.WriteLineAsync("UGG analyzer crash in " + crash.Project + ": " + CrashSummary(crash.Message)).ConfigureAwait(false);
+            }
+
+            if (crashes.Count > 0)
+            {
+                await output.WriteLineAsync(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "UGG crashed on {0} method(s); the findings are incomplete. [draft text]",
+                    crashes.Count)).ConfigureAwait(false);
+            }
+
+            return incomplete is null && crashes.Count == 0 ? 0 : 1;
         }
 
         private static (IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> Counts, IReadOnlyDictionary<string, string> DialHits, IReadOnlyDictionary<string, string> Limits) TallyFindings(

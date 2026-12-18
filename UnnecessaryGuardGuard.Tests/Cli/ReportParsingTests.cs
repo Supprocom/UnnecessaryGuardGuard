@@ -219,6 +219,38 @@ namespace UnnecessaryGuardGuard.Tests.Cli
         }
 
         [Fact]
+        public void AnAnalyzerCrashOfUggIsReadAndOneOfAnotherAnalyzerIsNot()
+        {
+            const string CrashSarif = """
+                {
+                  "version": "2.1.0",
+                  "runs": [
+                    {
+                      "results": [
+                        {
+                          "ruleId": "AD0001",
+                          "level": "warning",
+                          "message": { "text": "Analyzer 'UnnecessaryGuardGuard.UggAnalyzer' threw an exception of type 'System.ArgumentException' with message 'SyntaxTree is not part of the compilation'." }
+                        },
+                        {
+                          "ruleId": "AD0001",
+                          "level": "warning",
+                          "message": { "text": "Analyzer 'Meziantou.Analyzer.SomeAnalyzer' threw an exception of type 'System.InvalidOperationException'." }
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """;
+
+            var findings = SarifReader.ReadFindings(CrashSarif, "Core");
+
+            var crash = Assert.Single(findings);
+            Assert.True(crash.IsAnalyzerCrash);
+            Assert.Equal("AD0001", crash.Id);
+        }
+
+        [Fact]
         public void InToolProjectsAreMarkedWithNoCompileTimeShare()
         {
             var byProject = new Dictionary<string, IReadOnlyDictionary<string, int>>(StringComparer.Ordinal)

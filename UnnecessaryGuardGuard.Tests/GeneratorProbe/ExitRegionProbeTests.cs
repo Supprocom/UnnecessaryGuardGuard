@@ -95,6 +95,7 @@ namespace UnnecessaryGuardGuard.Tests.GeneratorProbe
                     var analyzer = new ProbeAnalyzer(root, detail, lines);
                     var diagnostics = await ready.Compilation.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(analyzer), new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty, ready.Options))
                         .GetAnalyzerDiagnosticsAsync(cancellation).ConfigureAwait(true);
+                    UnnecessaryGuardGuard.Tests.Harness.AnalyzerHarness.FailOnAnalyzerCrash(diagnostics);
                     lines.Enqueue(("~" + file, "  project " + Path.GetFileName(file) + ": analyzer diagnostics " + diagnostics.Length.ToString(CultureInfo.InvariantCulture) + (diagnostics.Length > 0 ? " first: " + diagnostics[0].GetMessage(CultureInfo.InvariantCulture)[..Math.Min(200, diagnostics[0].GetMessage(CultureInfo.InvariantCulture).Length)] : string.Empty)));
                 }
             }
