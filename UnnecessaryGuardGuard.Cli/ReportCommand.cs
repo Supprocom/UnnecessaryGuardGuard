@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Security;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -57,7 +58,7 @@ namespace UnnecessaryGuardGuard.Cli
             + SecurityElement.Escape(directory.TrimEnd('/', '\\') + "/")
             + "$(MSBuildProjectName)" + SarifReader.FrameworkSeparator + "$(TargetFramework).sarif,version=2.1</ErrorLog></PropertyGroup></Project>";
 
-        /// <summary>Runs the report and returns the exit code: 0 when the build or workspace ran, 1 when nothing could be analyzed, 2 when the path doesn't exist.</summary>
+        /// <summary>Runs the report and returns the exit code: 0 when the build or workspace ran and its only build errors are UGG diagnostics, 1 when nothing could be analyzed or the build failed with an error that is not a UGG diagnostic, 2 when the path doesn't exist.</summary>
         public static async Task<int> RunAsync(string path, bool inject, TextWriter output, TextWriter error, CancellationToken cancellationToken)
         {
             var full = Path.GetFullPath(path);
@@ -111,9 +112,9 @@ namespace UnnecessaryGuardGuard.Cli
                 return CommandLine.Findings;
             }
 
-            await WriteReportOutputAsync(output, buildFindings, workspaceResult, workspaceProblem, logFile, exitCode, cancellationToken).ConfigureAwait(false);
+            var otherErrors = await WriteReportOutputAsync(output, buildFindings, workspaceResult, workspaceProblem, logFile, exitCode, cancellationToken).ConfigureAwait(false);
             Directory.Delete(work, recursive: true);
-            return CommandLine.Success;
+            return otherErrors > 0 ? CommandLine.Findings : CommandLine.Success;
         }
 
         /// <summary>Reads every UGG and UGGO finding from the SARIF files a report build wrote.</summary>
@@ -164,7 +165,37 @@ namespace UnnecessaryGuardGuard.Cli
             }
         }
 
-        private static async Task WriteReportOutputAsync(
+        // "error CS0029:" (coded) or "error :" (uncoded). NonBacktracking: no timeout is needed; lookarounds are not available, so the UGG code is filtered after the match.
+        private static readonly Regex BuildErrorLine = new(@"\berror (?<code>[A-Za-z]+\d+)? ?:[^\r\n]*", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture | RegexOptions.NonBacktracking);
+
+        /// <summary>The report's "incomplete" line, or null when the build is complete: incomplete when a non-UGG error line exists, or the build exit code is non-zero and no UGG error line explains it.</summary>
+        internal static string? IncompleteBuildLine(int exitCode, string buildLog)
+        {
+            var other = new HashSet<string>(StringComparer.Ordinal);
+            var uggLines = 0;
+            foreach (Match match in BuildErrorLine.Matches(buildLog))
+            {
+                if (match.Groups["code"].Value.StartsWith("UGG", StringComparison.Ordinal))
+                {
+                    uggLines++;
+                }
+                else
+                {
+                    other.Add(match.Value);
+                }
+            }
+
+            if (other.Count > 0)
+            {
+                return string.Format(CultureInfo.InvariantCulture, "The build failed with {0} error(s) that are not UGG diagnostics; the findings above are incomplete. [draft text]", other.Count);
+            }
+
+            return exitCode != 0 && uggLines == 0
+                ? string.Format(CultureInfo.InvariantCulture, "The build exited with code {0} and wrote no error line; the findings above are incomplete. [draft text]", exitCode)
+                : null;
+        }
+
+        private static async Task<int> WriteReportOutputAsync(
             TextWriter output,
             IReadOnlyList<ReportFinding> buildFindings,
             WorkspaceAnalysisResult? workspaceResult,
@@ -206,6 +237,13 @@ namespace UnnecessaryGuardGuard.Cli
                 CultureInfo.InvariantCulture,
                 "Build exit code {0} (UGG errors fail the build; the report is report-only).",
                 exitCode)).ConfigureAwait(false);
+            var incomplete = IncompleteBuildLine(exitCode, buildLog);
+            if (incomplete is not null)
+            {
+                await output.WriteLineAsync(incomplete).ConfigureAwait(false);
+            }
+
+            return incomplete is null ? 0 : 1;
         }
 
         private static (IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> Counts, IReadOnlyDictionary<string, string> DialHits, IReadOnlyDictionary<string, string> Limits) TallyFindings(
