@@ -256,6 +256,9 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             return removedNow;
         }
 
+        /// <summary>A report claims a part is unnecessary only as an Error or Warning; an Info ("consider ...") makes no claim to check.</summary>
+        internal static bool MakesAClaim(Diagnostic report) => report.Severity > DiagnosticSeverity.Info;
+
         private static void CheckClassTwoBatch(
             LoadedProgram original,
             string source,
@@ -264,7 +267,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             SoundnessRandom inputRandom,
             LaneTally tally)
         {
-            foreach (Diagnostic report in reports)
+            foreach (Diagnostic report in reports.Where(MakesAClaim))
             {
                 tally.CheckedByCode[report.Id] = tally.CheckedByCode.GetValueOrDefault(report.Id) + 1;
                 ProgramSpan owner = programSpans.FirstOrDefault(p => p.Contains(report.Location.SourceSpan.Start))
