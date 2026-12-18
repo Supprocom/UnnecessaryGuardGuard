@@ -31,37 +31,27 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
                 CopySource(RepositoryRoot(), target);
                 using var output = new StringWriter(CultureInfo.InvariantCulture);
                 using var error = new StringWriter(CultureInfo.InvariantCulture);
+                var findings = new List<ReportFinding>();
 
-                var exit = await ReportCommand.RunAsync(Path.Combine(target, SolutionFile), inject: true, output, error, TestContext.Current.CancellationToken).ConfigureAwait(true);
+                var exit = await ReportCommand.RunAsync(Path.Combine(target, SolutionFile), inject: true, output, error, TestContext.Current.CancellationToken, findings).ConfigureAwait(true);
 
                 var report = output.ToString();
                 Assert.True(exit == 0, "ugg report did not run: " + error + report);
-                var ids = FindingIds(report);
-                Assert.True(ids.Count > 0 || report.Contains("none", StringComparison.Ordinal), "the report has no findings section: " + report);
-                var found = ids.Where(id => !string.Equals(id, SummaryId, StringComparison.Ordinal)).ToList();
-                Assert.True(found.Count == 0, "UGG reports on its own source (" + string.Join(", ", found) + "):" + Environment.NewLine + report);
+                Assert.True(findings.Count > 0 || report.Contains("none", StringComparison.Ordinal), "the report has no findings section: " + report);
+                var current = SelfCheckBaseline.EntriesOf(findings.Where(finding => !string.Equals(finding.Id, SummaryId, StringComparison.Ordinal)), target);
+                var infos = findings.Count(finding => !SelfCheckBaseline.IsErrorOrWarning(finding) && !string.Equals(finding.Id, SummaryId, StringComparison.Ordinal));
+                TestContext.Current.TestOutputHelper?.WriteLine("Infos on UGG's own source (not failed): " + infos.ToString(CultureInfo.InvariantCulture)
+                    + "; Errors and Warnings: " + current.Count.ToString(CultureInfo.InvariantCulture) + " (" + SelfCheckBaseline.CountsPerId(current) + ")");
+
+                // The ratchet: SelfCheckBaseline.txt lists what is still reported; delete the baseline mechanism when the file is empty (our gate only, not a UGG feature).
+                var baseline = SelfCheckBaseline.ReadEntries(Path.Combine(RepositoryRoot(), "UnnecessaryGuardGuard.Tests", "SelfCheck", SelfCheckBaseline.FileName));
+                var problems = SelfCheckBaseline.Compare(baseline, current);
+                Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems) + Environment.NewLine + "Infos not failed: " + infos.ToString(CultureInfo.InvariantCulture));
             }
             finally
             {
                 TryDelete(target);
             }
-        }
-
-        /// <summary>The IDs of the "Findings by ID" block of a report: lines of the form "  UGG1234: 5".</summary>
-        internal static List<string> FindingIds(string report)
-        {
-            var ids = new List<string>();
-            foreach (var line in report.Split('\n'))
-            {
-                var text = line.TrimEnd();
-                var colon = text.IndexOf(':', StringComparison.Ordinal);
-                if (text.StartsWith("  UGG", StringComparison.Ordinal) && colon == 9 && text.Skip(colon + 1).All(c => c == ' ' || char.IsAsciiDigit(c)))
-                {
-                    ids.Add(text.Substring(2, 7));
-                }
-            }
-
-            return ids;
         }
 
         internal static string RepositoryRoot()

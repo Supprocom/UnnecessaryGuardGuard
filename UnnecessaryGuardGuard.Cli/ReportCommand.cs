@@ -58,8 +58,8 @@ namespace UnnecessaryGuardGuard.Cli
             + SecurityElement.Escape(directory.TrimEnd('/', '\\') + "/")
             + "$(MSBuildProjectName)" + SarifReader.FrameworkSeparator + "$(TargetFramework).sarif,version=2.1</ErrorLog></PropertyGroup></Project>";
 
-        /// <summary>Runs the report and returns the exit code: 0 when the build or workspace ran and its only build errors are UGG diagnostics, 1 when nothing could be analyzed or the build failed with an error that is not a UGG diagnostic, 2 when the path doesn't exist.</summary>
-        public static async Task<int> RunAsync(string path, bool inject, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        /// <summary>Runs the report (when <paramref name="collectedFindings"/> is given, every finding of every project is also added to it) and returns the exit code: 0 when the build or workspace ran and its only build errors are UGG diagnostics, 1 when nothing could be analyzed or the build failed with an error that is not a UGG diagnostic, 2 when the path doesn't exist.</summary>
+        public static async Task<int> RunAsync(string path, bool inject, TextWriter output, TextWriter error, CancellationToken cancellationToken, List<ReportFinding>? collectedFindings = null)
         {
             var full = Path.GetFullPath(path);
             if (!File.Exists(full) && !Directory.Exists(full))
@@ -112,6 +112,7 @@ namespace UnnecessaryGuardGuard.Cli
                 return CommandLine.Findings;
             }
 
+            collectedFindings?.AddRange(workspaceResult is null ? buildFindings : buildFindings.Concat(workspaceResult.Findings));
             var otherErrors = await WriteReportOutputAsync(output, buildFindings, workspaceResult, workspaceProblem, logFile, exitCode, cancellationToken).ConfigureAwait(false);
             Directory.Delete(work, recursive: true);
             return otherErrors > 0 ? CommandLine.Findings : CommandLine.Success;
