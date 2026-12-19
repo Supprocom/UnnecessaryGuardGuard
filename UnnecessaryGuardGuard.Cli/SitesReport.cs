@@ -46,12 +46,6 @@ namespace UnnecessaryGuardGuard.Cli
                 previous = lines.Select(SiteRow.Parse).OfType<SiteRow>().ToList();
             }
 
-            if (build)
-            {
-                // The build `ugg report` runs: restores, and builds the source generators the workspace loads as analyzers.
-                _ = await ReportCommand.BuildOnlyAsync(full, cancellationToken).ConfigureAwait(false);
-            }
-
             if (!MSBuildLocator.IsRegistered)
             {
                 MSBuildLocator.RegisterDefaults();
@@ -62,7 +56,18 @@ namespace UnnecessaryGuardGuard.Cli
             IReadOnlyList<string> unresolved;
             try
             {
+                if (build)
+                {
+                    // The build `ugg report` runs: restores, and builds the source generators the workspace loads as analyzers. A failed restore stops here.
+                    _ = await ReportCommand.BuildOnlyAsync(full, cancellationToken).ConfigureAwait(false);
+                }
+
                 (sites, failures, unresolved) = await CollectAsync(full, error, cancellationToken).ConfigureAwait(false);
+            }
+            catch (WorkspaceIncompleteException incomplete)
+            {
+                await incomplete.WriteToAsync(error).ConfigureAwait(false);
+                return CommandLine.Findings;
             }
             catch (WorkspaceLoadException problem)
             {

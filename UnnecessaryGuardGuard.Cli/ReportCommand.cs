@@ -95,16 +95,10 @@ namespace UnnecessaryGuardGuard.Cli
             {
                 (workspaceResult, workspaceProblem) = await TryAnalyzeWorkspaceAsync(full, inject, sarifFiles, error, cancellationToken).ConfigureAwait(false);
             }
-            catch (WorkspaceLoadException problem)
+            catch (Exception problem) when (problem is WorkspaceLoadException or WorkspaceIncompleteException)
             {
-                foreach (var failure in problem.Failures)
-                {
-                    await error.WriteLineAsync(failure).ConfigureAwait(false);
-                }
-
-                return CommandLine.UsageError;
+                return await WriteWorkspaceFailureAsync(problem, error).ConfigureAwait(false);
             }
-
 
             if (sarifFiles.Length == 0 && (workspaceResult is null || workspaceResult.AnalyzedProjects.Count == 0))
             {
@@ -150,6 +144,18 @@ namespace UnnecessaryGuardGuard.Cli
             return null;
         }
 
+        // A project the workspace could not load exits 2; a listing that cannot be complete (restore, property query) exits 1.
+        private static async Task<int> WriteWorkspaceFailureAsync(Exception problem, TextWriter error)
+        {
+            var failures = problem is WorkspaceIncompleteException incomplete ? incomplete.Failures : ((WorkspaceLoadException)problem).Failures;
+            foreach (var failure in failures)
+            {
+                await error.WriteLineAsync(failure).ConfigureAwait(false);
+            }
+
+            return problem is WorkspaceIncompleteException ? CommandLine.Findings : CommandLine.UsageError;
+        }
+
         /// <summary>Reads every UGG and UGGO finding from the SARIF files a report build wrote.</summary>
         internal static async Task<IReadOnlyList<ReportFinding>> ReadSarifFindingsAsync(IEnumerable<string> sarifFiles, CancellationToken cancellationToken)
         {
@@ -176,7 +182,24 @@ namespace UnnecessaryGuardGuard.Cli
             {
                 var targetsFile = Path.Combine(work, "ugg-report.targets");
                 await File.WriteAllTextAsync(targetsFile, ReportTargets(work), cancellationToken).ConfigureAwait(false);
-                return await RunBuildAsync(fullPath, targetsFile, Path.Combine(work, "build.log"), cancellationToken).ConfigureAwait(false);
+                var logFile = Path.Combine(work, "build.log");
+                var exitCode = await RunBuildAsync(fullPath, targetsFile, logFile, cancellationToken).ConfigureAwait(false);
+                if (exitCode != 0)
+                {
+                    var log = await File.ReadAllTextAsync(logFile, cancellationToken).ConfigureAwait(false);
+                    var restoreErrors = BuildErrorLine.Matches(log).Cast<Match>()
+                        .Where(match => match.Groups["code"].Value.StartsWith("NU", StringComparison.Ordinal))
+                        .Select(match => match.Value)
+                        .Distinct(StringComparer.Ordinal)
+                        .ToList();
+                    if (restoreErrors.Count > 0)
+                    {
+                        restoreErrors.Insert(0, "The restore failed; the listing is incomplete. [draft text]");
+                        throw new WorkspaceIncompleteException(restoreErrors);
+                    }
+                }
+
+                return exitCode;
             }
             finally
             {
