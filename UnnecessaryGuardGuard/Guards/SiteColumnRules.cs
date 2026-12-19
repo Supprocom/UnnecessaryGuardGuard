@@ -1168,7 +1168,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (followed.Level == CallSink.Every
                 || IsKnownLoggingApi(call)
-                || HasAttribute(method, "System.Diagnostics.ConditionalAttribute")
+                || IsCompiledOut(call)
                 || CanInspectHelperBody(compilation, method, out _))
             {
                 return null;
@@ -1185,10 +1185,16 @@ namespace UnnecessaryGuardGuard.Guards
             var method = call.TargetMethod;
             return IsLoggingNamespace(method.ContainingType)
                 || IsConsole(method.ContainingType)
+                || IsDiagnosticsTrace(method.ContainingType)
                 || (ValidityTests.StripConversions(call.Instance) is IPropertyReferenceOperation { Property.ContainingType: { } owner }
                     && IsConsole(owner))
                 || HasAttribute(method, "Microsoft.Extensions.Logging.LoggerMessageAttribute");
         }
+
+        // System.Diagnostics.Trace and Debug write to the trace listeners; whether the call is compiled at all is IsCompiledOut's question.
+        private static bool IsDiagnosticsTrace(INamedTypeSymbol? type) =>
+            string.Equals(type?.ToDisplayString(), "System.Diagnostics.Trace", StringComparison.Ordinal)
+            || string.Equals(type?.ToDisplayString(), "System.Diagnostics.Debug", StringComparison.Ordinal);
 
         private static bool IsConsole(INamedTypeSymbol? type) =>
             string.Equals(type?.ToDisplayString(), "System.Console", StringComparison.Ordinal);

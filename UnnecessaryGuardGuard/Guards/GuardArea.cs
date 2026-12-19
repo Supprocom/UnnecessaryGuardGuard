@@ -177,7 +177,7 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 var goesTo = "the failure goes to " + CalleeName(call.Callee) + ", which "
                     + (call.Reason == UnprovenReason.SomePaths ? "logs only on some paths [draft text]" : "UGG can't see into [draft text]");
-                return "[silent narrowing] UGG can't tell whether this " + noun + " leaves a record, because " + goesTo + "." + Ending + id + "' with " + lines + ".";
+                return "[silent narrowing] UGG can't tell whether this " + noun + " leaves a record, because " + goesTo + "." + Ending + id + "' with Why:.";
             }
 
             if (unproven is { Kind: UnprovenKind.Count } count)
