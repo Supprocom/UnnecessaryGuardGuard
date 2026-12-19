@@ -12,6 +12,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
     /// </summary>
     internal static class TrxParser
     {
+        [GuardBoundary]
         private static bool IsNamed(XElement element, string localName) => string.Equals(element.Name.LocalName, localName, StringComparison.Ordinal);
 
         [GuardBoundary]

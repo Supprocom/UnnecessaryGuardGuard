@@ -284,6 +284,16 @@ namespace UnnecessaryGuardGuard.ClassOne
             return builder.ToString();
         }
 
+        /// <summary>The text a compile-time constant has in an action's key. The compiler gives its value as an untyped object, and this is where it is read.</summary>
+        [GuardBoundary]
+        private static string ConstantKey(IOperation constant) =>
+            constant.ConstantValue.Value switch
+            {
+                string str => "s:" + str.Length.ToString(CultureInfo.InvariantCulture) + ":" + str,
+                null => "null",
+                var other => "c:" + constant.Type?.ToDisplayString() + ":" + Convert.ToString(other, CultureInfo.InvariantCulture),
+            };
+
         private static bool AppendActionExpression(StringBuilder builder, IOperation? expression, HashSet<ISymbol> reads)
         {
             IOperation? stripped = ValidityTests.StripConversions(expression);
@@ -300,20 +310,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (stripped.ConstantValue.HasValue)
             {
-                if (stripped.ConstantValue.Value is string str)
-                {
-                    builder.Append("s:").Append(str.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(str);
-                }
-                else if (stripped.ConstantValue.Value is null)
-                {
-                    builder.Append("null");
-                }
-                else
-                {
-                    builder.Append("c:").Append(stripped.Type?.ToDisplayString()).Append(':')
-                        .Append(Convert.ToString(stripped.ConstantValue.Value, CultureInfo.InvariantCulture));
-                }
-
+                builder.Append(ConstantKey(stripped));
                 return true;
             }
 
