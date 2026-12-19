@@ -123,11 +123,9 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         }
 
         /// <summary>Whether a project name matches a glob whose only wildcard is <c>*</c>.</summary>
-        // UGG override: UGG7001
-        // Why: the glob comes from the command line and is matched against project names from the user's solution, so the
-        // match timeout is a required backstop against catastrophic backtracking, not a limit on the domain.
+        // NonBacktracking matches in time linear in the name, however the glob is written, so no time limit is needed.
         public static bool MatchesGlob(string name, string glob) =>
-            Regex.IsMatch(name, "^" + Regex.Escape(glob).Replace("\\*", ".*", StringComparison.Ordinal) + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+            Regex.IsMatch(name, "^" + Regex.Escape(glob).Replace("\\*", ".*", StringComparison.Ordinal) + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
         private static System.Collections.Generic.IEnumerable<string> Lines(System.Collections.Immutable.ImmutableArray<string> lines) =>
             lines.IsDefault ? System.Linq.Enumerable.Empty<string>() : lines;
