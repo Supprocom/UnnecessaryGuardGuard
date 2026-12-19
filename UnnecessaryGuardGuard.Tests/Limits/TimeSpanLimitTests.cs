@@ -34,7 +34,6 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("_ = new Timer(_ => { }, null, TimeSpan.Zero, TimeSpan.Zero);")]
         [InlineData("_ = new Timer(_ => { }, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30));")]
         [InlineData("new Timer(_ => { }, null, 1000, 500).Change(0, 250);")]
-        [InlineData("_ = new System.Diagnostics.Process().WaitForExit(TimeSpan.Zero);")]
         [InlineData("_ = th.Join(TimeSpan.FromSeconds(0));")]
         [InlineData("_ = th.Join(TimeSpan.FromSeconds(-1));")]
         public async Task AnUndocumentedTimeSpanLimitIsAFindingAsync(string statement) =>
@@ -43,6 +42,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [Theory]
         [InlineData("_ = h.WaitOne(TimeSpan.Zero);")]
         [InlineData("_ = h.WaitOne(TimeSpan.FromSeconds(0));")]
+        [InlineData("_ = new System.Diagnostics.Process().WaitForExit(TimeSpan.Zero);")]
+        [InlineData("_ = new System.Diagnostics.Process().WaitForExit(TimeSpan.FromMilliseconds(-1));")]
         [InlineData("_ = h.WaitOne(TimeSpan.FromMilliseconds(-1));")]
         [InlineData("_ = h.WaitOne(new TimeSpan(0, 0, 0, 0, -1));")]
         [InlineData("_ = h.WaitOne(new TimeSpan(0, 0, 0));")]

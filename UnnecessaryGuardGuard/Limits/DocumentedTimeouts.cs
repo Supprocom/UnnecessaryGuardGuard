@@ -56,8 +56,11 @@ namespace UnnecessaryGuardGuard.Limits
             new("System.Collections.Concurrent.BlockingCollection<T>", "TryTake", "millisecondsTimeout", MinusOne: true, Zero: false),
             // https://learn.microsoft.com/en-us/dotnet/api/system.threading.timer.-ctor and .../timer.change
             //   dueTime: "Specify InfiniteTimeSpan to prevent the timer from starting. Specify Zero to start the timer immediately."; period: "Specify InfiniteTimeSpan to disable periodic signaling."
-            // Process.WaitForExit(TimeSpan timeout): https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.process.waitforexit has no sentence for 0 or -1
-            // on that overload ("The amount of time to wait for the associated process to exit."; remarks: "See WaitForExit(Int32) remarks."), so it is not in the table and its 0 is a finding.
+            // Process.WaitForExit(TimeSpan timeout): https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.process.waitforexit
+            //   the overload says "The amount of time to wait for the associated process to exit." and, in its remarks, "See WaitForExit(Int32) remarks."; the Int32 overload's sentence is
+            //   "A value of 0 specifies an immediate return, and a value of -1 specifies an infinite wait." The reference makes the Int32 values the documented values of the TimeSpan
+            //   overload (0 ms and -1 ms); this is the coordinator's reading, for Overwatch's review.
+            new("System.Diagnostics.Process", "WaitForExit", "timeout", MinusOne: true, Zero: true),
             // https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.delay
             //   "The number of milliseconds to wait before completing the returned task, or -1 to wait indefinitely."   (no sentence for 0)
             new("System.Threading.Tasks.Task", "Delay", "millisecondsDelay", MinusOne: true, Zero: false),
