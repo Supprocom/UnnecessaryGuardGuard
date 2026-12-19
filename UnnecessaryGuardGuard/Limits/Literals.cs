@@ -96,12 +96,13 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         private static double? TimeSpanConstructorMilliseconds(List<double?> parts) =>
-            parts.Count switch
+            parts switch
             {
-                1 => parts[0] / 10000,
-                3 => (parts[0] * 3600000) + (parts[1] * 60000) + (parts[2] * 1000),
-                4 => (parts[0] * 86400000) + (parts[1] * 3600000) + (parts[2] * 60000) + (parts[3] * 1000),
-                5 => (parts[0] * 86400000) + (parts[1] * 3600000) + (parts[2] * 60000) + (parts[3] * 1000) + parts[4],
+                [var ticks] => ticks / 10000,
+                [var hours, var minutes, var seconds] => (hours * 3600000) + (minutes * 60000) + (seconds * 1000),
+                [var days, var hours, var minutes, var seconds] => (days * 86400000) + (hours * 3600000) + (minutes * 60000) + (seconds * 1000),
+                [var days, var hours, var minutes, var seconds, var milliseconds] =>
+                    (days * 86400000) + (hours * 3600000) + (minutes * 60000) + (seconds * 1000) + milliseconds,
                 _ => null,
             };
 
