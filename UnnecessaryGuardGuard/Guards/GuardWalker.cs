@@ -3571,22 +3571,33 @@ namespace UnnecessaryGuardGuard.Guards
         // constant. Nothing is dropped; the early return is the answer itself (owner, 15 Dec about 16:08Z: a skip on the method's own defining test is no finding).
         private static bool IsExistenceAnswer(IConditionalOperation conditional, IOperation dropBranch)
         {
-            if (ReturnedConstant(dropBranch) is not { } matched
+            var matched = ReturnedConstant(dropBranch);
+            if (!matched.HasValue
                 || EnclosingLoop(conditional) is not { } loop
-                || loop.Syntax.Parent is not BlockSyntax block)
+                || loop.Syntax.Parent is not BlockSyntax block
+                || loop.SemanticModel is not { } model)
             {
                 return false;
             }
 
-            var afterLoop = block.Statements.SkipWhile(statement => !ReferenceEquals(statement, loop.Syntax)).Skip(1).FirstOrDefault();
-            return afterLoop is ReturnStatementSyntax { Expression: { } expression }
-                && loop.SemanticModel is { } model
-                && model.GetConstantValue(expression) is { HasValue: true } other
-                && !object.Equals(other.Value, matched);
+            var seenLoop = false;
+            foreach (var statement in block.Statements)
+            {
+                if (seenLoop)
+                {
+                    return statement is ReturnStatementSyntax { Expression: { } expression }
+                        && model.GetConstantValue(expression) is { HasValue: true } other
+                        && !object.Equals(other.Value, matched.Value);
+                }
+
+                seenLoop = ReferenceEquals(statement, loop.Syntax);
+            }
+
+            return false;
         }
 
-        private static object? ReturnedConstant(IOperation branch) =>
-            branch.DescendantsAndSelf().OfType<IReturnOperation>().FirstOrDefault() is { ReturnedValue: { ConstantValue: { HasValue: true } constant } } ? constant.Value : null;
+        private static Optional<object?> ReturnedConstant(IOperation branch) =>
+            branch.DescendantsAndSelf().OfType<IReturnOperation>().Select(returned => returned.ReturnedValue).OfType<IOperation>().Select(value => value.ConstantValue).FirstOrDefault(constant => constant.HasValue);
 
         // A loop that builds the method's answer from the elements that pass a test: `if (!passes) continue;` then an Add to a collection that the method returns.
         // The test selects what the answer is made of; the elements it passes over are not the method's input (owner, 15 Dec about 16:08Z and 14:29:29Z).

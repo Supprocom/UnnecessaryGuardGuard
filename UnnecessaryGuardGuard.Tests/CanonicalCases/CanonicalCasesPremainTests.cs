@@ -218,7 +218,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1375",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoClass3,
+                CanonicalCaseHarness.Expectation.NoDropAtAnySeverity,
                 Source1375);
 
         [Fact(DisplayName = "CC-1376")]
@@ -226,7 +226,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1376",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoClass3,
+                CanonicalCaseHarness.Expectation.NoDropAtAnySeverity,
                 Source1376);
     }
 }

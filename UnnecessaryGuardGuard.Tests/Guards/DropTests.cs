@@ -21,6 +21,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             """);
 
         [Fact]
+        // B is an existence search (a match returns 1, the end of the loop returns 0): the answer itself, no drop (owner, 15 Dec about 16:08Z).
         public Task ForeachBreakAndReturnOnTheElementAreDropsAsync() => VerifyAsync("""
             public void A(List<Row> rows)
             {
@@ -34,7 +35,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             {
                 foreach (var row in rows)
                 {
-                    if ({|UGG3002:!row.IsPadding|}) return 1;
+                    if (!row.IsPadding) return 1;
                 }
 
                 return 0;
