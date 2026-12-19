@@ -75,7 +75,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public async Task ACalleeThatWritesOnSomePathsOnlyIsAnUnprovenTraceAsync(string callee, string call)
         {
             var diagnostics = await GuardDiagnosticsAsync(callee + Member(call)).ConfigureAwait(true);
-            var reported = Assert.Single(diagnostics);
+            // The callee may hold a guard of its own (an early return), which is a site of its own: the one at the call is the one named.
+            var reported = Assert.Single(diagnostics, d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("which logs only on some paths", System.StringComparison.Ordinal));
             Assert.Equal("UGG3105", reported.Id);
             Assert.Equal(DiagnosticSeverity.Info, reported.Severity);
         }
