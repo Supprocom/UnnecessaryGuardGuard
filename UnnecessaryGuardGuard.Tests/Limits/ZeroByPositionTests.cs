@@ -208,6 +208,23 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
+        public async Task TheZeroOfAReplacementShapeIsDecidedByTheFactNotTheShapeAsync()
+        {
+            var tag = await RunAsync("""
+                public static class C
+                {
+                    private static int _mode;
+
+                    public static int Run() => _mode == 0 ? 5 : _mode;
+
+                    public static void Start() { _mode = 1; }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.Contains("0", tag.Findings, StringComparer.Ordinal);
+        }
+
+        [Fact]
         public async Task ACountPropertyThatIsNotACollectionsIsNoLongerAQuantityAsync()
         {
             var userCount = await RunAsync(UserCountSource).ConfigureAwait(true);

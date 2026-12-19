@@ -54,6 +54,16 @@ namespace UnnecessaryGuardGuard.Limits
         public bool IsOnlyComparedWithConstants(ISymbol symbol)
         {
             var definition = symbol.OriginalDefinition;
+            foreach (var reference in symbol.DeclaringSyntaxReferences)
+            {
+                // A declaration that sets the value from something that is not a constant makes it a computed value.
+                if (reference.GetSyntax() is VariableDeclaratorSyntax { Initializer: { } initializer }
+                    && !_modelOf(reference.SyntaxTree).GetConstantValue(initializer.Value).HasValue)
+                {
+                    return false;
+                }
+            }
+
             var uses = 0;
             foreach (var tree in symbol is ILocalSymbol ? symbol.Locations.Select(location => location.SourceTree).OfType<SyntaxTree>() : _compilation.SyntaxTrees)
             {

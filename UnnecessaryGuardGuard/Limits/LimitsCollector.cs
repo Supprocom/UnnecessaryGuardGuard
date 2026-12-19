@@ -1266,7 +1266,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             if (!isEquality || !IsBareIntegerLiteralOrigin(origin) || IsQuantity(value, guardOperation)
-                || IsBitTest(value) || IsComparedZeroOfReplacement(value, guardOperation) || IsUsedInArithmetic(value, guardOperation))
+                || IsBitTest(value) || IsConfiguredLimit(value) || IsUsedInArithmetic(value, guardOperation))
             {
                 return (true, false);
             }
@@ -1278,19 +1278,10 @@ namespace UnnecessaryGuardGuard.Limits
         private static bool IsBitTest(IOperation value) =>
             ValidityTests.StripConversions(value) is IBinaryOperation { OperatorKind: BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr or BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift };
 
-        // x == 0 ? K : x: the compared zero of a replacement (E3).
-        private static bool IsComparedZeroOfReplacement(IOperation value, IOperation guardOperation)
-        {
-            var parent = guardOperation.Parent;
-            while (parent is IParenthesizedOperation)
-            {
-                parent = parent.Parent;
-            }
-
-            return parent is IConditionalOperation conditional
-                && ((conditional.WhenTrue is { } whenTrue && SyntaxFactory.AreEquivalent(ValidityTests.StripConversions(whenTrue)?.Syntax, value.Syntax, topLevel: false))
-                    || (conditional.WhenFalse is { } whenFalse && SyntaxFactory.AreEquivalent(ValidityTests.StripConversions(whenFalse)?.Syntax, value.Syntax, topLevel: false)));
-        }
+        // A property of a configuration type is a limit, and a limit is a quantity.
+        private bool IsConfiguredLimit(IOperation value) =>
+            ValidityTests.StripConversions(value) is IPropertyReferenceOperation property
+            && ConfigurationTypes.IsMemberOf(property.Property, ConfigurationTypes.Of(_state.Compilation));
 
         // A parameter or local that is added to, subtracted from, scaled or stepped in its method is a quantity: n == 0 as the base case of Down(n - 1).
         private static bool IsUsedInArithmetic(IOperation value, IOperation guardOperation)
