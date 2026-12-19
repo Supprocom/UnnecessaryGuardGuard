@@ -359,7 +359,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1391",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
+                CanonicalCaseHarness.Expectation.Class3Narrowing,
                 Source1391);
 
         [Fact(DisplayName = "CC-1392")]
@@ -367,7 +367,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1392",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
+                CanonicalCaseHarness.Expectation.Class3Narrowing,
                 Source1392);
 
         [Fact(DisplayName = "CC-1393")]
