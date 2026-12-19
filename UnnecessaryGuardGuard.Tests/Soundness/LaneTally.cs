@@ -24,5 +24,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         public int Programs { get; set; }
 
         public int Executions { get; set; }
+
+        public System.TimeSpan Elapsed { get; set; }
     }
 }
