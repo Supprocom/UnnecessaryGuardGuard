@@ -23,10 +23,12 @@ namespace UnnecessaryGuardGuard.Cli
     /// <param name="Trace">throws, logs, counts, reason, result-reason or none: what the diverting branch does about the failure.</param>
     /// <param name="Value">constant, default, empty, computed or none: the value put in place of the tested one.</param>
     /// <param name="Rule">The trace or traceless rule that matched (<c>trace:logs</c>, <c>traceless:constant</c>, <c>own-meaning:not-an-input</c>, <c>assertion</c>, ...).</param>
-    internal sealed record SiteRow(string Path, int Line, int Column, string Id, string Kind, string Form, string Member, string Hash, int Ordinal, string Status, string Code, string Failing, string Trace, string Value, string Rule = "")
+    /// <param name="Root">For a replace by <c>??</c>: the root of the left operand, kind:name@declaration (kind: parameter, local, field, property, call or other); empty for any other site.</param>
+    internal sealed record SiteRow(string Path, int Line, int Column, string Id, string Kind, string Form, string Member, string Hash, int Ordinal, string Status, string Code, string Failing, string Trace, string Value, string Rule = "", string Root = "")
     {
         private const string Prefix = "site";
-        private const int FieldCount = 14;
+        private const int FieldCount = 15;
+        private const int RuleFieldCount = 14;
         private const int ColumnsFieldCount = 13;
         private const int EarlierFieldCount = 10;
 
@@ -49,13 +51,14 @@ namespace UnnecessaryGuardGuard.Cli
             Failing,
             Trace,
             Value,
-            Rule);
+            Rule,
+            Clean(Root));
 
         /// <summary>A site line of an earlier listing, or null for any other line (the listing's other text, a removed site).</summary>
         public static SiteRow? Parse(string line)
         {
             var fields = line.Split('\t');
-            if ((fields.Length != FieldCount && fields.Length != ColumnsFieldCount && fields.Length != EarlierFieldCount) || !string.Equals(fields[0], Prefix, StringComparison.Ordinal) || string.Equals(fields[1], "removed", StringComparison.Ordinal))
+            if ((fields.Length != FieldCount && fields.Length != RuleFieldCount && fields.Length != ColumnsFieldCount && fields.Length != EarlierFieldCount) || !string.Equals(fields[0], Prefix, StringComparison.Ordinal) || string.Equals(fields[1], "removed", StringComparison.Ordinal))
             {
                 return null;
             }
@@ -71,7 +74,7 @@ namespace UnnecessaryGuardGuard.Cli
             }
 
             var path = string.Join(":", location, 0, location.Length - 2);
-            return new SiteRow(path, lineNumber, column, fields[3], fields[4], fields[5], fields[6], identity[0], ordinal, fields[8], fields[9], FieldOrEmpty(fields, 10), FieldOrEmpty(fields, 11), FieldOrEmpty(fields, 12), FieldOrEmpty(fields, 13));
+            return new SiteRow(path, lineNumber, column, fields[3], fields[4], fields[5], fields[6], identity[0], ordinal, fields[8], fields[9], FieldOrEmpty(fields, 10), FieldOrEmpty(fields, 11), FieldOrEmpty(fields, 12), FieldOrEmpty(fields, 13), FieldOrEmpty(fields, 14));
         }
 
         // A listing from before the columns existed has none of them.

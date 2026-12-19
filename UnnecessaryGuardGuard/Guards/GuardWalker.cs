@@ -390,7 +390,7 @@ namespace UnnecessaryGuardGuard.Guards
             var unprovenMaybe = applied.Reported && (columns.TraceUnproven is not null || !IsCheckedLoss(kind, operation, firesWhenConditionFalse));
             var site = new GuardSite(
                 node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false,
-                applied with { CapReached = capReached && applied.Reported, UnprovenMaybe = unprovenMaybe }, helper);
+                applied with { CapReached = capReached && applied.Reported, UnprovenMaybe = unprovenMaybe, Root = kind == GuardKind.Replace && operation is ICoalesceOperation rooted ? CoalesceLeftRoot(rooted).Description : null }, helper);
             (narrowingOnly ? _narrowingOnly : _guards).Add(site);
         }
 
@@ -2778,7 +2778,146 @@ namespace UnnecessaryGuardGuard.Guards
 
         private bool IsCheckedLoss(GuardKind kind, IOperation operation, bool firesWhenConditionFalse) =>
             (kind == GuardKind.Skip && IsFilteredOwnConstantsSkip(operation, firesWhenConditionFalse))
-            || (kind == GuardKind.Replace && IsHardcodedDefaultCoalesce(operation));
+            || (kind == GuardKind.Replace && IsHardcodedDefaultCoalesce(operation) && operation is ICoalesceOperation coalesce && CoalesceLeftRootIsParameter(coalesce));
+
+        // The source of the left operand of "??": through any "?." receivers down to the root. A parameter is a value the caller hands in, so
+        // a default taking its place is a loss by rule. Anything else (a property, field, call result, element, local) has a source UGG
+        // does not follow, so the site stays Info.
+        internal bool CoalesceLeftRootIsParameter(ICoalesceOperation coalesce) => string.Equals(CoalesceLeftRoot(coalesce).Kind, "parameter", StringComparison.Ordinal);
+
+        // The root of the left operand: its kind (parameter, local, field, property, call or other) and a description kind:name@declaration.
+        internal (string Kind, string Description) CoalesceLeftRoot(ICoalesceOperation coalesce)
+        {
+            var root = ValidityTests.StripConversions(coalesce.Value);
+            while (root is not null)
+            {
+                switch (root)
+                {
+                    case IConditionalAccessOperation access:
+                        root = ValidityTests.StripConversions(access.Operation);
+                        continue;
+                    case IParenthesizedOperation parenthesized:
+                        root = ValidityTests.StripConversions(parenthesized.Operand);
+                        continue;
+                    default:
+                        return DescribeRoot(root);
+                }
+            }
+
+            return ("other", "other:-");
+        }
+
+        private (string Kind, string Description) DescribeRoot(IOperation root)
+        {
+            if (root is ILocalReferenceOperation viaLocal && ParameterBehindLocal(viaLocal.Local, new System.Collections.Generic.HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)) is { } behind)
+            {
+                return ("parameter", "parameter-via-local:" + behind);
+            }
+
+            var (kind, symbol) = root switch
+            {
+                IParameterReferenceOperation parameter => ("parameter", (ISymbol?)parameter.Parameter),
+                ILocalReferenceOperation local => ("local", local.Local),
+                IFieldReferenceOperation field => ("field", field.Field),
+                IPropertyReferenceOperation { Property.IsIndexer: false } property => ("property", property.Property),
+                IInvocationOperation call => ("call", call.TargetMethod),
+                _ => ("other", null),
+            };
+            var declaration = symbol?.Locations.FirstOrDefault(location => location.IsInSource)?.GetLineSpan();
+            var where = declaration is { } span ? span.Path + ":" + (span.StartLinePosition.Line + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) : "metadata";
+            return (kind, kind + ":" + (symbol?.Name ?? root.Kind.ToString()) + "@" + where);
+        }
+
+        // A local whose every write is a parameter (or another such local): the chain "x→p", or null. The writes are the declaration's
+        // initializer and every assignment in the method; a compound assignment, an increment, a ref/out/address-of use, a write inside a
+        // lambda or local function, a ref local, or a declaration that is no plain statement (foreach, pattern, out var, catch) is not
+        // single-source.
+        private string? ParameterBehindLocal(ILocalSymbol local, System.Collections.Generic.HashSet<ILocalSymbol> seen)
+        {
+            if (_body is null || local.IsRef || !seen.Add(local))
+            {
+                return null;
+            }
+
+            var values = new System.Collections.Generic.List<IOperation>();
+            if (!CollectLocalWrites(local, values, out _) || values.Count == 0)
+            {
+                return null;
+            }
+
+            string? source = null;
+            foreach (var value in values)
+            {
+                var next = ValidityTests.StripConversions(value) switch
+                {
+                    IParameterReferenceOperation parameter => parameter.Parameter.Name,
+                    ILocalReferenceOperation other => ParameterBehindLocal(other.Local, seen),
+                    _ => null,
+                };
+                if (next is null)
+                {
+                    return null;
+                }
+
+                source ??= next;
+            }
+
+            return local.Name + "→" + source;
+        }
+
+        // Every write to the local in the method body into values; false when one of them is not a plain value (see ParameterBehindLocal).
+        private bool CollectLocalWrites(ILocalSymbol local, System.Collections.Generic.List<IOperation> values, out IVariableDeclaratorOperation? declarator)
+        {
+            declarator = null;
+            if (_body is null)
+            {
+                return false;
+            }
+
+            foreach (var node in _body.DescendantsAndSelf())
+            {
+                switch (node)
+                {
+                    case IVariableDeclaratorOperation d when SymbolEqualityComparer.Default.Equals(d.Symbol, local):
+                        if (declarator is not null || d.Parent is not IVariableDeclarationOperation { Parent: IVariableDeclarationGroupOperation or IForLoopOperation or IUsingOperation })
+                        {
+                            return false;
+                        }
+
+                        declarator = d;
+                        if (d.GetVariableInitializer() is { } init)
+                        {
+                            values.Add(init.Value);
+                        }
+
+                        break;
+                    case IAssignmentOperation assign when ValidityTests.StripConversions(assign.Target) is ILocalReferenceOperation target && SymbolEqualityComparer.Default.Equals(target.Local, local):
+                        if (assign is not ISimpleAssignmentOperation simple || IsInsideNestedFunction(node, _body))
+                        {
+                            return false;
+                        }
+
+                        values.Add(simple.Value);
+                        break;
+                    case IIncrementOrDecrementOperation step when ValidityTests.StripConversions(step.Target) is ILocalReferenceOperation incremented && SymbolEqualityComparer.Default.Equals(incremented.Local, local):
+                        return false;
+                    case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument when ValidityTests.StripConversions(argument.Value) is ILocalReferenceOperation passed && SymbolEqualityComparer.Default.Equals(passed.Local, local):
+                        return false;
+                    case IAddressOfOperation address when ValidityTests.StripConversions(address.Reference) is ILocalReferenceOperation addressed && SymbolEqualityComparer.Default.Equals(addressed.Local, local):
+                        return false;
+                    case IDeclarationPatternOperation pattern when SymbolEqualityComparer.Default.Equals(pattern.DeclaredSymbol, local):
+                        return false;
+                    case IDeclarationExpressionOperation expression when expression.Expression is ILocalReferenceOperation declared && SymbolEqualityComparer.Default.Equals(declared.Local, local):
+                        return false;
+                    case ICatchClauseOperation catchClause when catchClause.Locals.Contains(local, SymbolEqualityComparer.Default):
+                        return false;
+                    default:
+                        break;
+                }
+            }
+
+            return declarator is not null;
+        }
 
         // "x ?? 0": the right side is a hardcoded default, so the replace is a loss by rule.
         private bool IsHardcodedDefaultCoalesce(IOperation operation) =>

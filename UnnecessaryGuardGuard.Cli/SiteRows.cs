@@ -41,7 +41,8 @@ namespace UnnecessaryGuardGuard.Cli
                     Property(diagnostic, DiagnosticProperties.SiteFailing),
                     Property(diagnostic, DiagnosticProperties.SiteTrace),
                     Property(diagnostic, DiagnosticProperties.SiteValue),
-                    rule));
+                    rule,
+                    Property(diagnostic, DiagnosticProperties.SiteRoot)));
             }
 
             foreach (var site in counted)
