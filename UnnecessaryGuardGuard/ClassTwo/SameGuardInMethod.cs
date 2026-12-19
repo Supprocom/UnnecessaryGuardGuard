@@ -169,8 +169,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             foreach (var guard in guards)
             {
                 // UGG override: UGG3002
-                // Drop: a duplicate guard in a different try, catch or finally region than the target is not merged.
-                // Trace: moving it across a protected region changes which handler sees its throw; it stays and is reported as it is today, and UGG says less, never more.
+                // Why: a duplicate guard in a different try, catch or finally region than the target is not merged; moving it across a protected region changes which handler sees its throw; it stays and is reported as it is today, and UGG says less, never more.
                 if (!ReferenceEquals(ProtectedRegionOf(guard.Node), targetRegion))
                 {
                     return false;
@@ -202,8 +201,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 foreach (var node in root.DescendantsAndSelf())
                 {
                     // UGG override: UGG3002
-                    // Drop: reads inside the duplicate guards themselves are not counted as reads of the assigned target.
-                    // Trace: the merge removes those guards, so a read inside one is gone after it; only reads outside them can see the value early.
+                    // Why: reads inside the duplicate guards themselves are not counted as reads of the assigned target; the merge removes those guards, so a read inside one is gone after it; only reads outside them can see the value early.
                     if (groupOperations.Any(op => op.Syntax.Span.Contains(node.Syntax.Span)))
                     {
                         continue;

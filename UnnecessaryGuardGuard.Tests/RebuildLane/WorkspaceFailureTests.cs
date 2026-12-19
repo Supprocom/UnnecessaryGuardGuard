@@ -3,7 +3,6 @@ using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Cli;
-using UnnecessaryGuardGuard.Cli.Prove;
 using UnnecessaryGuardGuard.Tests.Targets;
 using Xunit;
 
@@ -57,23 +56,6 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             Assert.Contains(Prefix, error.ToString(), StringComparison.Ordinal);
             Assert.Contains(Refusal, error.ToString(), StringComparison.Ordinal);
             Assert.DoesNotContain("Findings by ID", output.ToString(), StringComparison.Ordinal);
-        }
-
-        [Fact]
-        public async Task TheProofRunStopsWithExitCodeTwoAndTheMessageAsync()
-        {
-            using var folder = await CreateAsync().ConfigureAwait(true);
-            var solution = Path.Combine(folder.Root, "F.slnx");
-            await File.WriteAllTextAsync(solution, "<Solution>\n  <Project Path=\"F.csproj\" />\n</Solution>\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
-            using var output = new StringWriter(CultureInfo.InvariantCulture);
-            using var progress = new StringWriter(CultureInfo.InvariantCulture);
-
-            var exit = await ProveCommand.RunAsync(solution, new ProveOptions(SkipDeletionTest: true), output, runner: null, progress, TestContext.Current.CancellationToken).ConfigureAwait(true);
-
-            Assert.Equal(2, exit);
-            Assert.Contains(Prefix, progress.ToString() + output.ToString(), StringComparison.Ordinal);
-            Assert.Contains(Refusal, progress.ToString() + output.ToString(), StringComparison.Ordinal);
-            Assert.DoesNotContain("guard(s) proven", output.ToString(), StringComparison.Ordinal);
         }
 
         private static async Task<Folder> CreateAsync()

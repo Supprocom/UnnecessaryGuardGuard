@@ -13,9 +13,7 @@ namespace UnnecessaryGuardGuard.Overrides
     /// </summary>
     internal sealed class OverrideIndex : IOverrideIndex
     {
-        private const string DefaultRequiredLine = "Why:";
-
-        private static readonly char[] KeySeparator = { ';' };
+        private const string RequiredLine = "Why:";
 
         private readonly Dictionary<SyntaxTree, Lazy<TreeOverrides>> _byTree = new();
         private readonly ImmutableArray<SyntaxTree> _orderedTrees;
@@ -58,23 +56,12 @@ namespace UnnecessaryGuardGuard.Overrides
             }
 
             block.MarkUsed(diagnostic.Id);
-            var missing = RequiredLines(diagnostic).Where(line => !block.HasLine(line)).ToImmutableArray();
-            if (!missing.IsEmpty)
+            if (!block.HasLine(RequiredLine))
             {
-                block.RecordMissing(diagnostic.Id, missing);
+                block.RecordMissing(diagnostic.Id, ImmutableArray.Create(RequiredLine));
             }
 
             return true;
-        }
-
-        private static string[] RequiredLines(Diagnostic diagnostic)
-        {
-            if (diagnostic.Properties.TryGetValue(DiagnosticProperties.RequiredLines, out var list) && list is not null)
-            {
-                return list.Split(KeySeparator, StringSplitOptions.RemoveEmptyEntries);
-            }
-
-            return new[] { DefaultRequiredLine };
         }
 
         private sealed class TreeOverrides

@@ -30,21 +30,15 @@ the flagged statement. Its first line names the finding:
 
 One search for `// UGG override:` finds every one.
 
-| Overridden ID | Lines the block needs |
-|---|---|
-| UGG3103-UGG3106 | `Guard:`, `From:`, `Not fixed there:`, `Proof:`, `Trace:` |
-| UGG3002 | `Drop:`, `Trace:` |
-| any other overridable ID | `Why:` |
+An override needs only a `Why:` line.
 
 ```csharp
 // UGG override: UGG3002
-// Drop: skips padding rows, which the layout adds after the last real row.
-// Trace: none; padding is not data and the row count already leaves it out.
+// Why: skips padding rows, which the layout adds after the last real row; padding is not data.
 if (row.IsPadding) continue;
 ```
 
-`Proof:` names the tests that fail without the guard; `ugg prove` checks them. An override that is no longer needed is an
-error (UGG3004): a guard the code no longer has, or one that now leaves a trace, takes its override with it.
+An override that is no longer needed is an error (UGG3004): a guard the code no longer has, or one that now leaves a trace, takes its override with it.
 
 Each override comment raises a UGGO suggestion at its header (UGGO1001 and so on, in the categories
 `UnnecessaryGuardGuard.Overrides.Class1` to `.Class7`), so overrides stay visible.

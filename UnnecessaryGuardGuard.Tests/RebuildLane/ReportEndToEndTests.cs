@@ -7,7 +7,6 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Cli;
-using UnnecessaryGuardGuard.Cli.Prove;
 using UnnecessaryGuardGuard.Tests.Targets;
 using Xunit;
 
@@ -132,12 +131,12 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 """;
 
             private readonly StringWriter _log = new(CultureInfo.InvariantCulture);
-            private readonly ProcessDotnetRunner _runner;
+            private readonly DotnetProcess _runner;
 
             public ThreeProjectFixture(bool includeErrors)
             {
                 Root = Directory.CreateTempSubdirectory("ugg-report-e2e-").FullName;
-                _runner = new ProcessDotnetRunner(_log);
+                _runner = new DotnetProcess(_log);
                 Write("Three.slnx", Slnx);
                 Write("LibA/LibA.csproj", ProjectXml(null));
                 Write("LibB/LibB.csproj", ProjectXml("../LibA/LibA.csproj"));
@@ -242,11 +241,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                         foreach (var item in items)
                         {
                             // UGG override: UGG3105
-                            // Guard: skips negative values.
-                            // From: caller array.
-                            // Not fixed there: test fixture.
-                            // Proof: NumbersTests.SkipsNegative
-                            // Trace: none.
+                            // Why: skips negative values.
                             if (item < 0)
                             {
                                 continue;

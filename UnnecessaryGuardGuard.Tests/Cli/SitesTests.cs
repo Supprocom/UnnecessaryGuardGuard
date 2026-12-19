@@ -18,7 +18,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
     {
         private const string Members =
             "public int Replace(int x) { if (x < 0) { return 0; } return x; }\n"
-            + "public void Skip(int[] values)\n{\n    foreach (var v in values)\n    {\n        // UGG override: UGG3105\n        // Guard: skips negative values.\n        // From: the caller's data.\n        // Not fixed there: the data is foreign.\n        // Proof: T.M\n        // Trace: none.\n        if (v < 0) continue;\n        Use();\n    }\n}\n"
+            + "public void Skip(int[] values)\n{\n    foreach (var v in values)\n    {\n        // UGG override: UGG3105\n        // Why: skips negative values.\n        if (v < 0) continue;\n        Use();\n    }\n}\n"
             + "public int Clamp(int x) => Math.Min(x, 10);\n"
             + "public string Coalesce(string? s) => s ?? \"none\";\n"
             + "public int? Access(string? s) => s?.Length;\n"

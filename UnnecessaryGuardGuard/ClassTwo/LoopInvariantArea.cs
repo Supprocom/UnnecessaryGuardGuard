@@ -291,8 +291,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             foreach (IOperation node in expression.DescendantsAndSelf())
             {
                 // UGG override: UGG3002
-                // Drop: a compile-time constant is not looked at for variables the loop writes.
-                // Trace: a constant reads no variable, so it can never make the guard vary between iterations; nothing needs to show it.
+                // Why: a compile-time constant is not looked at for variables the loop writes; a constant reads no variable, so it can never make the guard vary between iterations; nothing needs to show it.
                 if (node.ConstantValue.HasValue)
                 {
                     continue;
@@ -376,8 +375,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 }
 
                 // UGG override: UGG3002
-                // Drop: a clamp whose sub-operation can throw is not offered for hoisting.
-                // Trace: the clamp stays where it is and is reported as it is today; hoisting it could move a throw, so UGG says less, never more.
+                // Why: a clamp whose sub-operation can throw is not offered for hoisting; the clamp stays where it is and is reported as it is today; hoisting it could move a throw, so UGG says less, never more.
                 if (NodeCanThrow(node, () => (facts, GetPreState())))
                 {
                     return false;
@@ -433,16 +431,14 @@ namespace UnnecessaryGuardGuard.ClassTwo
             foreach (IOperation statement in statements)
             {
                 // UGG override: UGG3002
-                // Drop: the statements after the one that holds the guard are not scanned.
-                // Trace: they run after the guard, so they cannot bypass it; the order inside the holding statement is checked right here by GuardRunsUnconditionallyFirstInStatement.
+                // Why: the statements after the one that holds the guard are not scanned; they run after the guard, so they cannot bypass it; the order inside the holding statement is checked right here by GuardRunsUnconditionallyFirstInStatement.
                 if (statement.Syntax.Span.Contains(guard.Node.Span))
                 {
                     return GuardRunsUnconditionallyFirstInStatement(guard, statement, LazyBodyState);
                 }
 
                 // UGG override: UGG3002
-                // Drop: a guard that an earlier statement can bypass (exit, branch or throw) is not offered for hoisting.
-                // Trace: the guard stays and is reported as it is today; hoisting it would make it run when the loop would have left first, so UGG says less, never more.
+                // Why: a guard that an earlier statement can bypass (exit, branch or throw) is not offered for hoisting; the guard stays and is reported as it is today; hoisting it would make it run when the loop would have left first, so UGG says less, never more.
                 if (!StatementSafety.IsStraightLine(statement)
                     || StatementHasObservablePreGuardEffect(statement, loop, symbolFacts)
                     || statement.DescendantsAndSelf().Any(node => NodeCanThrow(node, LazyBodyState)))
@@ -506,8 +502,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             foreach (IOperation node in statement.DescendantsAndSelf())
             {
                 // UGG override: UGG3002
-                // Drop: the guard's own operation and what it contains are not tested as things that bypass the guard.
-                // Trace: they are the guard, not something around it; the guard's own condition is checked separately by GuardCannotFireOnZeroTrip and ClampCannotThrow.
+                // Why: the guard's own operation and what it contains are not tested as things that bypass the guard; they are the guard, not something around it; the guard's own condition is checked separately by GuardCannotFireOnZeroTrip and ClampCannotThrow.
                 if (ReferenceEquals(node, guard.Operation) || guard.Operation.Syntax.Span.Contains(node.Syntax.Span))
                 {
                     continue;
@@ -575,8 +570,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     }
 
                     // UGG override: UGG3002
-                    // Drop: a guard whose condition can throw when the loop runs zero times is not offered for hoisting.
-                    // Trace: hoisting would run the condition on a path that never ran it; the guard stays and is reported as it is today, and UGG says less, never more.
+                    // Why: a guard whose condition can throw when the loop runs zero times is not offered for hoisting; hoisting would run the condition on a path that never ran it; the guard stays and is reported as it is today, and UGG says less, never more.
                     if (NodeCanThrow(node, () => (facts, zeroTrip)))
                     {
                         return false;

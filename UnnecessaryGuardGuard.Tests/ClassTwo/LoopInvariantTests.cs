@@ -367,10 +367,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 {
                     // UGG override: UGG2001
                     // Why: the check stays next to the use it protects.
-                    // Guard: the caller may pass null.
-                    // From: callers outside the library.
-                    // Not fixed there: the callers are not ours.
-                    // Proof: Tests.M
+                    // Why: the caller may pass null.
                     if (s == null) throw new InvalidOperationException();
                 }
             }
@@ -383,10 +380,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 for (int i = 0; i < {|UGG7001:4|}; i++)
                 {
                     {|UGG3004:// UGG override: UGG3101|}
-                    // Guard: the caller may pass null.
-                    // From: callers outside the library.
-                    // Not fixed there: the callers are not ours.
-                    // Proof: Tests.M
+                    // Why: the caller may pass null.
                     {|UGG2001:if (s == null)|} throw new InvalidOperationException();
                 }
             }

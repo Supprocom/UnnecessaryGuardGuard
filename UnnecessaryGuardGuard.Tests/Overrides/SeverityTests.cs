@@ -313,7 +313,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         {
             const string members =
                 "public void M(System.Collections.Generic.IEnumerable<int> seq)\n{\n"
-                + "// UGG override: UGG3103, UGG7001\n// Guard: g\n// From: f\n// Not fixed there: n\n// Proof: P.T\n// Trace: t\n// Why: the format fixes the size.\n"
+                + "// UGG override: UGG3103, UGG7001\n// Why: the format fixes the size.\n"
                 + "var r = seq.Take(16);\n}\n";
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Limits.LimitsTestSupport.Wrap(members)).ConfigureAwait(true);
             var stale = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG3004", StringComparison.Ordinal));

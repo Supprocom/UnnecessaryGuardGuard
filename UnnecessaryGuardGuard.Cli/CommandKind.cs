@@ -4,6 +4,5 @@ namespace UnnecessaryGuardGuard.Cli
     internal enum CommandKind
     {
         Report,
-        Prove,
     }
 }

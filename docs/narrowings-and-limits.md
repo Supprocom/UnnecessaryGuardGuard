@@ -12,9 +12,6 @@ it did?**
   - throws;
   - logs at Information level or above, or writes to the console;
   - counts what it dropped, or stores the reason, and the code then throws on that count or reason, logs it or prints it.
-
-  `ugg prove` still checks that a test fails when the branch is removed. A branch no test needs is either untested or
-  unnecessary.
 - **No.** This is reported as a warning, because a problem that leaves no trace is the hardest kind to find. The branch
   does one of these, and nothing records it:
   - puts another value in place of the one it tested;

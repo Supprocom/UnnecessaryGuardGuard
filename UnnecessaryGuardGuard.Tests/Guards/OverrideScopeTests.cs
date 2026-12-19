@@ -19,12 +19,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         private const string BothOverrides =
             "        // UGG override: UGG7001, UGG3105\n"
-            + "        // Why: the field count of the format\n"
-            + "        // Guard: skips a line with the wrong field count\n"
-            + "        // From: the file on disk\n"
-            + "        // Not fixed there: the file is foreign\n"
-            + "        // Proof: none\n"
-            + "        // Trace: none\n";
+            + "        // Why: the field count of the format; skips a line with the wrong field count\n";
 
         private static string Source(string overrideBlock, string skipBody) =>
             "using System;\nusing System.Collections.Generic;\npublic class C\n{\n"

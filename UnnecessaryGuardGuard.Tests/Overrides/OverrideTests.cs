@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -7,8 +8,6 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
 {
     public sealed class OverrideTests
     {
-        private const string GuardLines = "Guard:;From:;Not fixed there:;Proof:;Trace:";
-
         [Fact]
         public async Task ACoveredDiagnosticIsNotReportedAndIsCounted()
         {
@@ -129,55 +128,66 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             Assert.Contains("overrides: UGG1002 x1, UGG1003 x1", ProbeRun.Summary(diagnostics), System.StringComparison.Ordinal);
         }
 
-        [Fact]
-        public async Task EachIdNeedsItsOwnRequiredLines()
+        public static IEnumerable<object[]> OverridableIds() =>
+            UnnecessaryGuardGuard.UggDescriptors.All
+                .Select(descriptor => descriptor.Id)
+                .Where(UnnecessaryGuardGuard.Analysis.UggDiagnosticSink.IsOverridable)
+                .Select(id => new object[] { id });
+
+        [Theory]
+        [MemberData(nameof(OverridableIds))]
+        public async Task AHeaderAndAWhyLineCoverEveryOverridableId(string id)
         {
-            const string source = """
-                class C
-                {
-                    void M(int x)
-                    {
-                        // UGG override: UGG3102, UGG3002
-                        // Guard: g
-                        // From: f
-                        // Not fixed there: n
-                        // Proof: P.T
-                        // Trace: t
-                        if (x > 0) { }
-                    }
-                }
-                """;
-            var required = new Dictionary<string, string>(StringComparer.Ordinal) { ["UGG3102"] = GuardLines, ["UGG3002"] = "Drop:;Trace:" };
-            var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnGuards(required)).ConfigureAwait(true);
+            var source = "class C\n{\n    void M(int x)\n    {\n        // UGG override: " + id + "\n        // Why: a reason\n        if (x > 0) { }\n    }\n}\n";
+            var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnGuards(id)).ConfigureAwait(true);
+            Assert.Empty(ProbeRun.Ids(diagnostics));
+        }
+
+        [Theory]
+        [MemberData(nameof(OverridableIds))]
+        public async Task AHeaderWithoutAWhyLineStillGivesUgg3003ForEveryOverridableId(string id)
+        {
+            var source = "class C\n{\n    void M(int x)\n    {\n        // UGG override: " + id + "\n        // a plain comment\n        if (x > 0) { }\n    }\n}\n";
+            var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnGuards(id)).ConfigureAwait(true);
             ProbeRun.AssertIds(diagnostics, "UGG3003");
-            var message = ProbeRun.MessageOf(diagnostics, "UGG3003");
-            Assert.Contains("UGG3002", message, System.StringComparison.Ordinal);
-            Assert.Contains("Drop:", message, System.StringComparison.Ordinal);
-            Assert.DoesNotContain("UGG3102", message, System.StringComparison.Ordinal);
+            Assert.Contains("Why:", ProbeRun.MessageOf(diagnostics, "UGG3003"), System.StringComparison.Ordinal);
         }
 
         [Fact]
-        public async Task AllLinesOfEveryIdPresentGivesNoFinding()
+        public async Task OtherLinesInTheBlockAreIgnored()
         {
             const string source = """
                 class C
                 {
                     void M(int x)
                     {
-                        // UGG override: UGG3102, UGG3002
-                        // Trace: t
-                        // Drop: d
-                        // Proof: P.T
-                        // Not fixed there: n
-                        // From: f
-                        // Guard: g
+                        // UGG override: UGG3102
+                        // Note: g
+                        // Where: P.T
+                        // Why: a reason
                         if (x > 0) { }
                     }
                 }
                 """;
-            var required = new Dictionary<string, string>(StringComparer.Ordinal) { ["UGG3102"] = GuardLines, ["UGG3002"] = "Drop:;Trace:" };
-            var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnGuards(required)).ConfigureAwait(true);
+            var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnGuards("UGG3102")).ConfigureAwait(true);
             Assert.Empty(ProbeRun.Ids(diagnostics));
+        }
+
+        // The real analyzer, not the probe: each narrowing ID is covered by a header and a Why: line alone.
+        [Theory]
+        [InlineData("UGG3103", "public int M(int i)\n{\n    // UGG override: UGG3103\n    // Why: a reason\n    if (i < 0) return 0;\n    return i;\n}\n")]
+        [InlineData("UGG3104", "public int M(int x)\n{\n    // UGG override: UGG3104\n    // Why: a reason\n    return System.Math.Clamp(x, 0, 100);\n}\n")]
+        [InlineData("UGG3105", "public void M(int[] values)\n{\n    foreach (var v in values)\n    {\n        // UGG override: UGG3105\n        // Why: a reason\n        if (v < 0) continue;\n        Use(v);\n    }\n}\nprivate static void Use(int v) { }\n")]
+        [InlineData("UGG3102", "public bool M(object? o)\n{\n    // UGG override: UGG3102\n    // Why: a reason\n    if (o == null) return false;\n    return true;\n}\n")]
+        [InlineData("UGG3106", "public void M()\n{\n    // UGG override: UGG3106\n    // Why: a reason\n    try\n    {\n        Environment.GetEnvironmentVariable(\"A\");\n    }\n    catch (Exception)\n    {\n    }\n}\n")]
+        [InlineData("UGG3002", "public void M(System.Collections.Generic.List<Row> rows)\n{\n    foreach (var row in rows)\n    {\n        // UGG override: UGG3002\n        // Why: a reason\n        if (row.IsPadding) continue;\n    }\n}\npublic sealed class Row { public bool IsPadding { get; init; } }\n")]
+        public async Task ANarrowingIdIsCoveredByAHeaderAndAWhyLineAlone(string id, string members)
+        {
+            var source = "using System;\npublic class C\n{\n" + members + "}\n";
+            var diagnostics = await Harness.AnalyzerHarness.RunAsync(Harness.HarnessOptions.Default, null, source).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, id, StringComparison.Ordinal));
+            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, "UGG3003", StringComparison.Ordinal));
+            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, "UGG3004", StringComparison.Ordinal));
         }
 
         [Fact]
@@ -194,32 +204,6 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             }
             """,
             ProbeAnalyzer.OnIfConditions("UGG1002"));
-
-        [Fact]
-        public async Task AMissingTraceLineGivesUgg3003()
-        {
-            const string source = """
-                class C
-                {
-                    void M(int x)
-                    {
-                        // UGG override: UGG3102
-                        // Guard: g
-                        // From: f
-                        // Not fixed there: n
-                        // Proof: P.T
-                        if (x > 0) { }
-                    }
-                }
-                """;
-            var required = new Dictionary<string, string>(StringComparer.Ordinal) { ["UGG3102"] = GuardLines };
-            var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnGuards(required)).ConfigureAwait(true);
-            ProbeRun.AssertIds(diagnostics, "UGG3003");
-            var message = ProbeRun.MessageOf(diagnostics, "UGG3003");
-            Assert.Contains("UGG3102", message, System.StringComparison.Ordinal);
-            Assert.Contains("Trace:", message, System.StringComparison.Ordinal);
-            Assert.Contains("overrides: UGG3102 x1", ProbeRun.Summary(diagnostics), System.StringComparison.Ordinal);
-        }
 
         [Fact]
         public async Task AnIdNoDiagnosticMatchesGivesUgg3004()
@@ -268,10 +252,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                     void M(int x)
                     {
                         // UGG override: UGG3001
-                        // Guard: g
-                        // From: f
-                        // Not fixed there: n
-                        // Proof: P.T
+                        // Why: g
                         if (x < 0) throw new System.ArgumentException();
                     }
                 }

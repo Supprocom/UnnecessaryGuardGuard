@@ -12,10 +12,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
         private const string Override = """
             // UGG override: UGG2002
             // Why: each branch keeps its own check.
-            // Guard: the caller may pass a negative value.
-            // From: callers outside the library.
-            // Not fixed there: the callers are not ours.
-            // Proof: Tests.M
+            // Why: the caller may pass a negative value.
             """;
 
         // UGG2002 inside one method.
@@ -195,10 +192,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 if (c)
                 {
                     {|UGG3004:// UGG override: UGG3101|}
-                    // Guard: the caller may pass a negative value.
-                    // From: callers outside the library.
-                    // Not fixed there: the callers are not ours.
-                    // Proof: Tests.M
+                    // Why: the caller may pass a negative value.
                     {|UGG2002:if (x < 0)|} throw new InvalidOperationException();
                 }
                 else
@@ -618,10 +612,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 // UGG override: UGG2003
                 // Why: the bound is checked here because Make is generated.
-                // Guard: a widget may be too large.
-                // From: Make.
-                // Not fixed there: Make is generated.
-                // Proof: Tests.B
+                // Why: a widget may be too large.
                 if (w.Limit > {|UGG7001:100|}) throw new InvalidOperationException();
             }
             """);
