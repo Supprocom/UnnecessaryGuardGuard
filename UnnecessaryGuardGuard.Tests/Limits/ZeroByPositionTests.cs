@@ -94,7 +94,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 """).ConfigureAwait(true);
 
             Assert.Contains("0", parameter.Findings, StringComparer.Ordinal);
-            Assert.Contains("0", fallback.Findings, StringComparer.Ordinal);
+            Assert.Contains("0", fallback.Infos, StringComparer.Ordinal);
         }
 
         [Fact]
