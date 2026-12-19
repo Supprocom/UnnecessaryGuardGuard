@@ -119,6 +119,25 @@ namespace UnnecessaryGuardGuard.Tests.Cost
         }
 
         [Fact]
+        public async Task TheSummaryCountsTheDistinctMembersTheRowsList()
+        {
+            foreach (var (limits, source, expectedHits) in new[]
+            {
+                (AnalysisLimits.Defaults with { CrossMethodSteps = 1 }, Source, "dial hits: cross-method 1; limits: "),
+                (AnalysisLimits.Defaults with { CrossMethodDepth = 1 }, ChainSource, "dial hits: cross-method depth 2; limits: "),
+            })
+            {
+                var (rows, summary) = await RunAsync(limits, source).ConfigureAwait(true);
+                var members = rows.Select(row => row.Split('\t')[6]).Distinct(StringComparer.Ordinal).Count();
+
+                Assert.Contains("; " + expectedHits, summary, StringComparison.Ordinal);
+                Assert.EndsWith(" UGG couldn't finish " + members.ToString(CultureInfo.InvariantCulture) + " method(s); the findings are incomplete. [draft text]", summary, StringComparison.Ordinal);
+                var counted = int.Parse(expectedHits.Split(' ')[^3].TrimEnd(';'), CultureInfo.InvariantCulture);
+                Assert.Equal(members, counted);
+            }
+        }
+
+        [Fact]
         public async Task NoDialHitListsNothingAndTheSummarySaysNothingExtra()
         {
             var (rows, summary) = await RunAsync(AnalysisLimits.Defaults).ConfigureAwait(true);

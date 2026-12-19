@@ -24,8 +24,8 @@ namespace UnnecessaryGuardGuard.Overrides
         {
             var counts = ReportNarrowings(context, state);
             ReportOverrideProblems(context, state);
-            var unfinished = ReportDialHits(state);
-            ReportSummary(context, state, counts, unfinished);
+            var (unfinished, dialHits) = ReportDialHits(state);
+            ReportSummary(context, state, counts, unfinished, dialHits);
         }
 
         private static NarrowingCounts ReportNarrowings(CompilationAnalysisContext context, UggCompilationState state)
@@ -162,7 +162,7 @@ namespace UnnecessaryGuardGuard.Overrides
 
         // Lists every place a dial was hit to the site observer (ugg report --sites), in source order, and returns how many distinct members it
         // left unfinished.
-        private static int ReportDialHits(UggCompilationState state)
+        private static (int Unfinished, string Dials) ReportDialHits(UggCompilationState state)
         {
             var members = new HashSet<string>(StringComparer.Ordinal);
             var rows = new List<(DialHit Hit, string Member)>();
@@ -192,10 +192,36 @@ namespace UnnecessaryGuardGuard.Overrides
                 }
             }
 
-            return members.Count;
+            return (members.Count, DescribeDialHits(rows));
         }
 
-        private static void ReportSummary(CompilationAnalysisContext context, UggCompilationState state, NarrowingCounts counts, int unfinished)
+        // One unit everywhere: the members the listing names, per dial. The summary, the listing and "couldn't finish n method(s)" count the same hit set.
+        private static string DescribeDialHits(List<(DialHit Hit, string Member)> rows)
+        {
+            var parts = new List<string>();
+            foreach (var (kind, label) in DialLabels)
+            {
+                var count = rows.Where(row => row.Hit.Kind == kind).Select(row => row.Member).Distinct(StringComparer.Ordinal).Count();
+                if (count > 0)
+                {
+                    parts.Add(label + " " + count.ToString(CultureInfo.InvariantCulture));
+                }
+            }
+
+            return parts.Count == 0 ? string.Empty : "dial hits: " + string.Join(", ", parts);
+        }
+
+        private static readonly (DialKind Kind, string Label)[] DialLabels =
+        {
+            (DialKind.ClassOneSteps, "class-1 steps"),
+            (DialKind.PathCap, "path cap"),
+            (DialKind.CrossMethodBudget, "cross-method"),
+            (DialKind.CrossMethodDepth, "cross-method depth"),
+            (DialKind.RefinementDepth, "refinement depth"),
+            (DialKind.NonConvergence, "non-convergence"),
+        };
+
+        private static void ReportSummary(CompilationAnalysisContext context, UggCompilationState state, NarrowingCounts counts, int unfinished, string dialHits)
         {
             var overrides = state.Sink.OverrideCounts
                 .OrderBy(pair => pair.Key, StringComparer.Ordinal)
@@ -203,7 +229,6 @@ namespace UnnecessaryGuardGuard.Overrides
                 .ToList();
             var boundaries = state.Boundaries.Keys.OrderBy(name => name, StringComparer.Ordinal).ToList();
             var notAnalyzed = state.Compilation.SyntaxTrees.Count(tree => !state.IsAnalyzed(tree));
-            var dialHits = state.Dials.Describe(state.Facts.ExhaustedRequests, state.Facts.DepthRequests);
             var message = string.Format(
                 CultureInfo.InvariantCulture,
                 "UnnecessaryGuardGuard: silent narrowings reported: {0}; narrowings that leave a record: {1}; assertions: {2}; overrides: {3}; boundaries: {4}{5}; generated files not analyzed: {6}{7}.",
