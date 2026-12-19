@@ -11,6 +11,9 @@ namespace UnnecessaryGuardGuard.Limits
     /// </summary>
     internal static class DocumentedTimeouts
     {
+        // The value the documentation calls Infinite (Timeout.Infinite): a name for a state, tested only for identity.
+        private const long Infinite = -1;
+
         private sealed record Entry(string Type, string Method, string Parameter, bool MinusOne, bool Zero);
 
         private static readonly Entry[] Entries =
@@ -76,7 +79,7 @@ namespace UnnecessaryGuardGuard.Limits
                 if (string.Equals(entry.Type, ownerName, StringComparison.Ordinal)
                     && string.Equals(entry.Method, method.Name, StringComparison.Ordinal)
                     && string.Equals(entry.Parameter, parameter.Name, StringComparison.Ordinal)
-                    && (value == 0 ? entry.Zero : value == -1 && entry.MinusOne))
+                    && (value == 0 ? entry.Zero : value == Infinite && entry.MinusOne))
                 {
                     return true;
                 }
