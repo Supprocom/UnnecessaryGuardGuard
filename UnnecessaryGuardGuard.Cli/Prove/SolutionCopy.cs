@@ -53,9 +53,9 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         }
 
         /// <summary>True when a relative path has a skipped folder among its directories.</summary>
-        // UGG override: UGG7001
-        // Why: drops the file name from a path: path structure, not a bound
         public static bool IsSkipped(string relativePath) =>
-            relativePath.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).SkipLast(1).Any(SkippedFolders.Contains);
+            string.Concat(Path.GetDirectoryName(relativePath))
+                .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .Any(SkippedFolders.Contains);
     }
 }

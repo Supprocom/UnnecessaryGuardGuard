@@ -14,6 +14,10 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         [InlineData(".git/config", true)]
         [InlineData("src/binary/A.cs", false)]
         [InlineData("bin", false)]
+        [InlineData("A.cs", false)]
+        [InlineData("src/bin", false)]
+        [InlineData("obj/A.cs", true)]
+        [InlineData("src/.git/hooks/pre-commit", true)]
         public void SkipsBinObjAndGitFolders(string relative, bool skipped)
         {
             Assert.Equal(skipped, SolutionCopy.IsSkipped(relative.Replace('/', Path.DirectorySeparatorChar)));
