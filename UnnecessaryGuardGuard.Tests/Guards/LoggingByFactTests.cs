@@ -109,7 +109,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Equal("trace:logs", site.Rule);
             var source = Wrap(Members).Split('\n');
             int LineOf(string text) => System.Array.FindIndex(source, line => line.Contains(text, System.StringComparison.Ordinal)) + 1;
-            var hops = site.Chain.Split(new[] { " > " }, System.StringSplitOptions.None);
+            var hops = site.Chain.Split(" > ", System.StringSplitOptions.None);
             Assert.Equal(3, hops.Length);
             Assert.EndsWith(":" + LineOf("private static void WarnTwice").ToString(System.Globalization.CultureInfo.InvariantCulture), hops[0], System.StringComparison.Ordinal);
             Assert.EndsWith(":" + LineOf("private static void Warn(string m)").ToString(System.Globalization.CultureInfo.InvariantCulture), hops[1], System.StringComparison.Ordinal);
