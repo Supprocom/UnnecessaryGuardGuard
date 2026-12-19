@@ -251,6 +251,40 @@ namespace UnnecessaryGuardGuard.Limits
             string.Equals(name.Identifier.ValueText, local.Name, StringComparison.Ordinal)
             && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, local);
 
+        // The whole chain of | and ^ (through parentheses) has only constants as operands: Neg | Zero | Pos, and not K | (x << 32) | y.
+        private static bool IsConstantsOnlyJoin(BinaryExpressionSyntax binary, SemanticModel model)
+        {
+            SyntaxNode top = binary;
+            while (top.Parent is ParenthesizedExpressionSyntax || (top.Parent is BinaryExpressionSyntax parent && (parent.IsKind(SyntaxKind.BitwiseOrExpression) || parent.IsKind(SyntaxKind.ExclusiveOrExpression))))
+            {
+                top = top.Parent;
+            }
+
+            return AllConstant((ExpressionSyntax)top, model);
+        }
+
+        private static bool AllConstant(ExpressionSyntax expression, SemanticModel model) =>
+            expression switch
+            {
+                ParenthesizedExpressionSyntax parenthesized => AllConstant(parenthesized.Expression, model),
+                BinaryExpressionSyntax joined when joined.IsKind(SyntaxKind.BitwiseOrExpression) || joined.IsKind(SyntaxKind.ExclusiveOrExpression) =>
+                    AllConstant(joined.Left, model) && AllConstant(joined.Right, model),
+                _ => model.GetConstantValue(expression).HasValue,
+            };
+
+        // (flags & mask) != 0, (flags & mask) == mask: the mask is tested, not used as a quantity.
+        private static bool IsMaskTest(BinaryExpressionSyntax mask)
+        {
+            SyntaxNode node = mask;
+            while (node.Parent is ParenthesizedExpressionSyntax)
+            {
+                node = node.Parent;
+            }
+
+            return node.Parent is BinaryExpressionSyntax test && (test.IsKind(SyntaxKind.EqualsExpression) || test.IsKind(SyntaxKind.NotEqualsExpression))
+                || node.Parent is IsPatternExpressionSyntax;
+        }
+
         private static bool IsIdentityUse(IdentifierNameSyntax name, SemanticModel model)
         {
             SyntaxNode node = name;
@@ -271,10 +305,13 @@ namespace UnnecessaryGuardGuard.Limits
             switch (node.Parent)
             {
                 case BinaryExpressionSyntax binary:
-                    // Flags composed or tested with | & ^ are tags joined, as == tests joined by ||: the constants in them are only operands.
-                    return binary.IsKind(SyntaxKind.BitwiseOrExpression) || binary.IsKind(SyntaxKind.BitwiseAndExpression) || binary.IsKind(SyntaxKind.ExclusiveOrExpression)
-                        || ((binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression))
-                            && !IsQuantity(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left, model));
+                    // Flag constants joined with | or ^ (every operand a constant), or tested with & against a result, are tags: the constants in them are only operands.
+                    return binary.IsKind(SyntaxKind.BitwiseOrExpression) || binary.IsKind(SyntaxKind.ExclusiveOrExpression)
+                        ? IsConstantsOnlyJoin(binary, model)
+                        : binary.IsKind(SyntaxKind.BitwiseAndExpression)
+                            ? IsMaskTest(binary)
+                            : (binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression))
+                                && !IsQuantity(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left, model);
                 case ReturnStatementSyntax:
                 case ArrowExpressionClauseSyntax:
                     // A tag returned is a tag passed on.
@@ -289,8 +326,7 @@ namespace UnnecessaryGuardGuard.Limits
                 case CaseSwitchLabelSyntax label:
                     return !(label.Parent?.Parent is SwitchStatementSyntax statement && IsQuantity(statement.Expression, model));
                 case AssignmentExpressionSyntax assignment:
-                    return (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) || assignment.IsKind(SyntaxKind.OrAssignmentExpression)
-                            || assignment.IsKind(SyntaxKind.AndAssignmentExpression) || assignment.IsKind(SyntaxKind.ExclusiveOrAssignmentExpression))
+                    return assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
                         && ReferenceEquals(assignment.Right, node)
                         && assignment.Left is not ElementAccessExpressionSyntax;
                 case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }:
