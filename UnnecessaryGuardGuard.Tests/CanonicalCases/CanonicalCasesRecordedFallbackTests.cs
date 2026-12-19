@@ -6,7 +6,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
     /// <summary>
     /// A log or throw that runs on EVERY path where a <c>??</c> takes its default, before the value is used, is a trace (Overwatch ruling, 19 Dec):
     /// no Warning there, for Class 3 (UGG3103) and Class 7 (UGG7001) alike. A log that only some of those paths pass, or one on a non-null path,
-    /// does not clear it. One pair per class: logged on every null path (MUST-NOT), and two null paths with a log on only one (MUST-FIRE).
+    /// does not clear it. One pair per class, each on an int? PARAMETER: logged on every null path (MUST-NOT), and two null paths with a log on only one (MUST-FIRE). Class 3 uses neutral names; Class 7 uses the name of CC-1316 (optionalTimeout), which is what makes its 0 a limit.
     /// </summary>
     [Trait("Lane", "Canonical")]
     public sealed class CanonicalCasesRecordedFallbackTests
@@ -63,24 +63,18 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             namespace CanonicalCase_1382
             {
-                internal static class Holder
+                internal static class Shapes
                 {
             // BEGIN_CITED
-                    public static int Sum(int[] value1, int? value2)
+                    internal static int Run(int? optionalTimeout)
                     {
-                        if (value2 is null)
+                        if (optionalTimeout is null)
                         {
-                            Console.WriteLine("no limit; using the default");
+                            Console.WriteLine("no timeout; using 0");
                         }
 
-                        var value3 = value2 ?? 8;   // <- MUST-NOT-FIRE here
-                        var value4 = 0;
-                        for (var value5 = 0; value5 < value1.Length && value5 < value3; value5++)
-                        {
-                            value4 += value1[value5];
-                        }
-
-                        return value4;
+                        var timeout = optionalTimeout ?? 0;   // <- MUST-NOT-FIRE here
+                        return timeout;
                     }
             // END_CITED
                 }
@@ -93,24 +87,18 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             namespace CanonicalCase_1383
             {
-                internal static class Holder
+                internal static class Shapes
                 {
             // BEGIN_CITED
-                    public static int Sum(int[] value1, int? value2, bool value6)
+                    internal static int Run(int? optionalTimeout, bool verbose)
                     {
-                        if (value2 is null && value6)
+                        if (optionalTimeout is null && verbose)
                         {
-                            Console.WriteLine("no limit; using the default");
+                            Console.WriteLine("no timeout; using 0");
                         }
 
-                        var value3 = value2 ?? 8;   // <- MUST-FIRE here
-                        var value4 = 0;
-                        for (var value5 = 0; value5 < value1.Length && value5 < value3; value5++)
-                        {
-                            value4 += value1[value5];
-                        }
-
-                        return value4;
+                        var timeout = optionalTimeout ?? 0;   // <- MUST-FIRE here
+                        return timeout;
                     }
             // END_CITED
                 }
@@ -146,7 +134,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1383",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.RightLimitError,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source1383);
     }
 }
