@@ -19,6 +19,7 @@ namespace UnnecessaryGuardGuard.Limits
     {
         // The value .NET gives to "no limit", "infinite" or "not found" (Timeout.Infinite, an unbounded capacity, IndexOf).
         private const long Minus1Sentinel = -1L;
+        private const double InfiniteMilliseconds = -1;
 
         public sealed class ParameterValueComparer : IEqualityComparer<(IParameterSymbol Parameter, long Value)>
         {
@@ -66,15 +67,24 @@ namespace UnnecessaryGuardGuard.Limits
 
         public static bool IsDirectDotNetBound(IOperation candidateValue, IOperation literalOrigin, Compilation compilation)
         {
-            if (Literals.IntegerValue(literalOrigin) is not { } literalValue)
-            {
-                return false;
-            }
-
             var current = candidateValue;
             while (current.Parent is IConversionOperation or IParenthesizedOperation)
             {
                 current = current.Parent;
+            }
+
+            if (current.Parent is IArgumentOperation { Parameter: { } timeSpanParameter }
+                && string.Equals(LimitNames.QualifiedName(timeSpanParameter.Type), "System.TimeSpan", StringComparison.Ordinal))
+            {
+                // A TimeSpan is matched by its value in milliseconds, computed from constants (FromSeconds(0) is 0, FromMilliseconds(-1) is -1); anything else is a limit.
+                return Literals.TimeSpanMilliseconds(candidateValue) is { } milliseconds
+                    && (milliseconds == 0 || milliseconds == InfiniteMilliseconds)
+                    && DefinesParameterLiteral(timeSpanParameter, (long)milliseconds, compilation);
+            }
+
+            if (Literals.IntegerValue(literalOrigin) is not { } literalValue)
+            {
+                return false;
             }
 
             if (current.Parent is IArgumentOperation { Parameter: { } parameter })

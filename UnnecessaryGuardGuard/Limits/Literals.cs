@@ -48,6 +48,74 @@ namespace UnnecessaryGuardGuard.Limits
                 || string.Equals(LimitNames.QualifiedName(type), TimeSpanName, StringComparison.Ordinal);
         }
 
+        /// <summary>
+        /// The value of a TimeSpan in milliseconds when it is computable from constants (TimeSpan.Zero, default, Timeout.InfiniteTimeSpan, FromMilliseconds(c),
+        /// FromSeconds(c) and the other From* factories, and a TimeSpan constructor with constant arguments); null otherwise.
+        /// </summary>
+        public static double? TimeSpanMilliseconds(IOperation? operation)
+        {
+            var stripped = ValidityTests.StripConversions(operation);
+            switch (stripped)
+            {
+                case null:
+                    return null;
+                case IDefaultValueOperation:
+                    return 0;
+                case IFieldReferenceOperation { Field: { IsStatic: true } field } when string.Equals(LimitNames.QualifiedName(field.ContainingType), TimeSpanName, StringComparison.Ordinal):
+                    return field.Name switch
+                    {
+                        "Zero" => 0,
+                        "MaxValue" => double.MaxValue,
+                        "MinValue" => double.MinValue,
+                        _ => null,
+                    };
+                case IFieldReferenceOperation { Field: { IsStatic: true, Name: "InfiniteTimeSpan" } infinite }
+                    when string.Equals(LimitNames.QualifiedName(infinite.ContainingType), "System.Threading.Timeout", StringComparison.Ordinal):
+                    return -1;
+                case IInvocationOperation { Arguments: [{ Value.ConstantValue: { HasValue: true, Value: { } amount } }] } factory when IsTimeSpanFactory(factory.TargetMethod)
+                    && ConstantReads.DoubleOfValue(amount) is { } number:
+                    return factory.TargetMethod.Name switch
+                    {
+                        "FromMilliseconds" => number,
+                        "FromSeconds" => number * 1000,
+                        "FromMinutes" => number * 60000,
+                        "FromHours" => number * 3600000,
+                        "FromDays" => number * 86400000,
+                        "FromTicks" => number / 10000,
+                        "FromMicroseconds" => number / 1000,
+                        _ => null,
+                    };
+                case IObjectCreationOperation { Constructor: { } constructor } creation when IsTimeSpanConstructor(constructor)
+                    && creation.Arguments.All(argument => argument.Value.ConstantValue.HasValue)
+                    && creation.Arguments.Select(argument => ConstantReads.DoubleOfValue(argument.Value.ConstantValue.Value)).ToList() is var parts
+                    && parts.All(part => part is not null):
+                    return TimeSpanConstructorMilliseconds(parts);
+                default:
+                    return null;
+            }
+        }
+
+        private static double? TimeSpanConstructorMilliseconds(List<double?> parts) =>
+            parts switch
+            {
+                [var ticks] => ticks / 10000,
+                [var hours, var minutes, var seconds] => (hours * 3600000) + (minutes * 60000) + (seconds * 1000),
+                [var days, var hours, var minutes, var seconds] => (days * 86400000) + (hours * 3600000) + (minutes * 60000) + (seconds * 1000),
+                [var days, var hours, var minutes, var seconds, var milliseconds] =>
+                    (days * 86400000) + (hours * 3600000) + (minutes * 60000) + (seconds * 1000) + milliseconds,
+                _ => null,
+            };
+
+        /// <summary>True for <c>TimeSpan.Zero</c> and <c>default(TimeSpan)</c>.</summary>
+        public static bool IsZeroTimeSpanValue(IOperation operation) =>
+            operation switch
+            {
+                IFieldReferenceOperation { Field: { IsStatic: true, IsReadOnly: true, Name: "Zero" } field } =>
+                    string.Equals(LimitNames.QualifiedName(field.ContainingType), TimeSpanName, StringComparison.Ordinal),
+                IDefaultValueOperation { Type: { } type } => string.Equals(LimitNames.QualifiedName(type), TimeSpanName, StringComparison.Ordinal),
+                _ => false,
+            };
+
         /// <summary>True when the operation is a compile-time constant or default that equals zero.</summary>
         public static bool IsZero(IOperation operation)
         {

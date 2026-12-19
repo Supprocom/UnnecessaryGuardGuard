@@ -224,6 +224,10 @@ namespace UnnecessaryGuardGuard.Limits
                 var delayPosition = IsOperandOfWhenAny(invocation, root) ? "Task.Delay in WhenAny" : "Task.Delay";
                 Add(found, invocation.Arguments.FirstOrDefault()?.Value, delayPosition);
             }
+            else if (string.Equals(owner, "System.Threading.Timer", StringComparison.Ordinal) && string.Equals(method.Name, "Change", StringComparison.Ordinal))
+            {
+                OfTimer(invocation.Arguments, found);
+            }
             else if (method.ContainingNamespace?.ToDisplayString().StartsWith("Polly", StringComparison.Ordinal) == true && RetryMethods.Contains(method.Name, StringComparer.Ordinal))
             {
                 Add(found, ArgumentNamed(invocation, "retryCount"), "retry count");
@@ -300,6 +304,10 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 Add(found, millisecondsArgument.Value, "new CancellationTokenSource");
             }
+            else if (string.Equals(type, "System.Threading.Timer", StringComparison.Ordinal))
+            {
+                OfTimer(creation.Arguments, found);
+            }
 
             foreach (var argument in creation.Arguments)
             {
@@ -312,6 +320,18 @@ namespace UnnecessaryGuardGuard.Limits
                     && argument.Parameter is { Type.SpecialType: SpecialType.System_Int32, Name: "capacity" or "initialCapacity" or "bufferSize" })
                 {
                     Add(found, argument.Value, "new " + creation.Type?.Name);
+                }
+            }
+        }
+
+        // The interval of a Timer, as a constructor argument or as Timer.Change: a limit of the caller's own unless the documentation gives the value a meaning.
+        private static void OfTimer(ImmutableArray<IArgumentOperation> arguments, List<BoundCandidate> found)
+        {
+            foreach (var argument in arguments)
+            {
+                if (argument.Parameter is { Name: "dueTime" or "period" } parameter)
+                {
+                    Add(found, argument.Value, "Timer " + parameter.Name);
                 }
             }
         }
