@@ -114,7 +114,6 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 {
                     public static async Task YieldOrWaitForeverAsync()
                     {
-                        await Task.Delay(0);
                         Thread.Sleep(0);
                         Thread.Sleep(-1);
                         Thread.Sleep(Timeout.Infinite);
@@ -123,6 +122,9 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 }
                 """;
             Assert.Empty(await LimitFindingsAsync(mustNotFire).ConfigureAwait(true));
+
+            // Task.Delay(0): its page has no sentence that gives 0 a meaning (read 19 Dec 2026), so it is a finding like any other undocumented zero timeout.
+            Assert.Single(await LimitFindingsAsync("using System.Threading.Tasks;\npublic static class D { public static Task Yield() => Task.Delay(0); }\n").ConfigureAwait(true));
         }
 
         [Fact]

@@ -51,8 +51,9 @@ namespace UnnecessaryGuardGuard.Limits
             //   "If Timeout.Infinite is specified for the millisecondsTimeout parameter, this method behaves identically to the Join() method overload, except for the return value."
             new("System.Threading.Thread", "Join", "millisecondsTimeout", MinusOne: true, Zero: false),
             // https://learn.microsoft.com/en-us/dotnet/api/system.threading.thread.sleep
-            //   "You can specify Timeout.Infinite for the millisecondsTimeout parameter to suspend the thread indefinitely."   (no sentence for 0 was read)
-            new("System.Threading.Thread", "Sleep", "millisecondsTimeout", MinusOne: true, Zero: false),
+            //   "You can specify Timeout.Infinite for the millisecondsTimeout parameter to suspend the thread indefinitely."
+            //   "If the value of the millisecondsTimeout argument is zero, the thread relinquishes the remainder of its time slice to any thread of equal priority that is ready to run."
+            new("System.Threading.Thread", "Sleep", "millisecondsTimeout", MinusOne: true, Zero: true),
             // https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.process.waitforexit
             //   "A value of 0 specifies an immediate return, and a value of -1 specifies an infinite wait."
             new("System.Diagnostics.Process", "WaitForExit", "milliseconds", MinusOne: true, Zero: true),
