@@ -110,7 +110,7 @@ namespace UnnecessaryGuardGuard.Cli
                 await error.WriteLineAsync(line).ConfigureAwait(false);
             }
 
-            await error.WriteLineAsync(UnresolvedReferences.Closing).ConfigureAwait(false);
+            await error.WriteLineAsync(CompilationErrors.Closing).ConfigureAwait(false);
             return CommandLine.Findings;
         }
 
@@ -199,7 +199,7 @@ namespace UnnecessaryGuardGuard.Cli
                     continue;
                 }
 
-                if (UnresolvedReferences.LineFor(project.Name, ready.Compilation) is { } unresolvedLine)
+                if (CompilationErrors.LineFor(project.Name, ready.Compilation) is { } unresolvedLine)
                 {
                     unresolved.Add(unresolvedLine);
                 }

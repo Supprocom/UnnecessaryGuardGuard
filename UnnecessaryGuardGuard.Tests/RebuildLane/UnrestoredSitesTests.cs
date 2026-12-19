@@ -24,20 +24,20 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
 
         private const string AppProject = "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n    <Nullable>enable</Nullable>\n    <IsPackable>false</IsPackable>\n  </PropertyGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"../Gen/Gen.csproj\" OutputItemType=\"Analyzer\" ReferenceOutputAssembly=\"false\" />\n  </ItemGroup>\n</Project>\n";
 
-        private const string AppSource = "namespace N\n{\n    public static class G\n    {\n        public static int Zero(int x)\n        {\n            Gen.Thing? generated = null;\n            if (x < 0)\n            {\n                return 0;\n            }\n\n            return generated is null ? Gen.Thing.Max + x : 0;\n        }\n    }\n}\n";
+        private const string AppSource = "namespace N\n{\n    public static class G\n    {\n        public static int Zero(int x)\n        {\n            if (x < 0)\n            {\n                return 0;\n            }\n\n            return Gen.Thing.Max + x;\n        }\n    }\n}\n";
 
         [Fact]
         public async Task AGeneratedTypeResolvesOnlyAfterTheBuildStepAsync()
         {
             var withoutBuild = await RunGeneratorFixtureAsync(build: false).ConfigureAwait(true);
             Assert.Equal(1, withoutBuild.Exit);
-            Assert.Contains("ugg report --sites: App: 1 unresolved reference error(s): CS0246 ", withoutBuild.Error, StringComparison.Ordinal);
-            Assert.EndsWith("UGG analysed a project whose references don't resolve; the findings are wrong. Restore and build it first. [draft text]\n", withoutBuild.Error.Replace("\r", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+            Assert.Contains("ugg report --sites: App: 1 compiler error(s) the build does not have: CS0103 ", withoutBuild.Error, StringComparison.Ordinal);
+            Assert.EndsWith("UGG analysed a project whose compilation has errors the build does not have; the findings are wrong. Restore and build it first. [draft text]\n", withoutBuild.Error.Replace("\r", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
 
             var withBuild = await RunGeneratorFixtureAsync(build: true).ConfigureAwait(true);
             Assert.True(withBuild.Exit == 0, "with the build step: exit " + withBuild.Exit + ", stderr: " + withBuild.Error);
             Assert.Equal(string.Empty, withBuild.Error);
-            Assert.Contains("site\tlisted\tApp/App.cs:8:13\tUGG3103\t", withBuild.Output, StringComparison.Ordinal);
+            Assert.Contains("site\tlisted\tApp/App.cs:7:13\tUGG3103\t", withBuild.Output, StringComparison.Ordinal);
         }
 
         private static async Task<(int Exit, string Output, string Error)> RunGeneratorFixtureAsync(bool build)
@@ -90,8 +90,8 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             Assert.Equal(1, exit);
             var lines = error.Replace("\r", string.Empty, StringComparison.Ordinal).TrimEnd('\n').Split('\n');
             Assert.Equal(2, lines.Length);
-            Assert.Equal("ugg report --sites: A: 1 unresolved reference error(s): CS0246 " + Path.Combine(root, "A", "A.cs") + ":1:7", lines[0]);
-            Assert.Equal("UGG analysed a project whose references don't resolve; the findings are wrong. Restore and build it first. [draft text]", lines[1]);
+            Assert.Equal("ugg report --sites: A: 2 compiler error(s) the build does not have: CS0246 " + Path.Combine(root, "A", "A.cs") + ":1:7, CS0103 " + Path.Combine(root, "A", "A.cs") + ":6:45", lines[0]);
+            Assert.Equal("UGG analysed a project whose compilation has errors the build does not have; the findings are wrong. Restore and build it first. [draft text]", lines[1]);
             Assert.StartsWith("Narrowing sites", output, StringComparison.Ordinal);
         }
 

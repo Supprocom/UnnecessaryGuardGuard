@@ -134,7 +134,7 @@ namespace UnnecessaryGuardGuard.Cli
         /// <summary>
         /// The build step of <c>ugg report</c> for a command that reads the workspace afterwards (<c>--sites</c>): the same <c>dotnet build</c> (so a
         /// project is restored and its source generators are built before the workspace opens). Returns its exit code; what a failed build leaves
-        /// unresolved is judged afterwards by <see cref="UnresolvedReferences"/>.
+        /// unresolved is judged afterwards by <see cref="CompilationErrors"/>.
         /// </summary>
         internal static async Task<int> BuildOnlyAsync(string fullPath, CancellationToken cancellationToken)
         {
