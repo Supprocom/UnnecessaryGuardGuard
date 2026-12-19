@@ -98,8 +98,7 @@ private static decimal TakerFee(decimal? rate) =>
     rate ?? throw new ArgumentNullException(nameof(rate), "No taker fee rate is known.");
 ```
 
-The missing rate now throws, so UGG reports no finding. `ugg prove` later checks that at least one test fails when that branch is
-removed.
+The missing rate now throws, so UGG reports no finding.
 
 ## What UGG reports
 
@@ -160,7 +159,7 @@ Don't raise the UGGO diagnostics, which mark each override, to errors: every ove
 
 - [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md): which narrowings are reported and why, and why every limit is configuration.
 - [Boundaries, overrides and severity](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/boundaries-and-overrides.md): where untyped input is read, how to explain a finding, and how severity is chosen.
-- [The ugg command](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/the-ugg-command.md): `ugg report` and `ugg prove`.
+- [The ugg command](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/the-ugg-command.md): `ugg report`.
 
 ## Using it with the .NET analyzers
 
