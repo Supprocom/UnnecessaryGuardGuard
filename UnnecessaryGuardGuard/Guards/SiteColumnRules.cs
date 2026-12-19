@@ -42,6 +42,12 @@ namespace UnnecessaryGuardGuard.Guards
                 return new SiteColumns("known", "throws", ClassifyCoalesceValue(compilation, whenNull, depth: 0), Phrase: ReplacementPhrase(whenNull));
             }
 
+            // The default is recorded where it is taken: every path on which the variable may be null logs, or throws, before the value is used.
+            if (RecordedNullPath.Holds(compilation, coalesce))
+            {
+                return new SiteColumns("known", "logs", ClassifyCoalesceValue(compilation, whenNull, depth: 0), Phrase: ReplacementPhrase(whenNull));
+            }
+
             var (trace, unproven) = EvaluateTrace(compilation, GuardKind.Replace, Branch(whenNull), returnType, branchIsValue: true, whenNull);
             if (unproven is null && !TraceRule.IsTrace(trace) && EnclosingThrowsOnSomePathsHelper(compilation, coalesce) is { } helper)
             {
@@ -824,7 +830,55 @@ namespace UnnecessaryGuardGuard.Guards
                 || string.Join(" ", words).Contains("Write Line", StringComparison.Ordinal)
                 || string.Equals(method.ContainingType?.ToDisplayString(), "System.Console", StringComparison.Ordinal)
                 || HasAttribute(method, "Microsoft.Extensions.Logging.LoggerMessageAttribute");
-            return named && !IsMath(method.ContainingType) && !HasAttribute(method, "System.Diagnostics.ConditionalAttribute") && !IsBelowInformation(call);
+            return named && !IsMath(method.ContainingType) && !IsCompiledOut(call) && !IsBelowInformation(call);
+        }
+
+        /// <summary>
+        /// True when the method is <c>[Conditional]</c> on symbols none of which is defined where the call stands (the tree's own symbols, as the
+        /// project sets them, and the <c>#define</c> and <c>#undef</c> directives before the call): the call is not compiled, so it records nothing.
+        /// A default Release build defines TRACE and not DEBUG: Trace.WriteLine is a record, Debug.WriteLine is not.
+        /// </summary>
+        internal static bool IsCompiledOut(IInvocationOperation call)
+        {
+            var conditional = false;
+            var defined = false;
+            foreach (var attribute in call.TargetMethod.GetAttributes())
+            {
+                if (!string.Equals(attribute.AttributeClass?.ToDisplayString(), "System.Diagnostics.ConditionalAttribute", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                conditional = true;
+                if (attribute.ConstructorArguments is [{ Value: string symbol }, ..] && IsDefinedAt(call.Syntax, symbol))
+                {
+                    defined = true;
+                }
+            }
+
+            return conditional && !defined;
+        }
+
+        private static bool IsDefinedAt(SyntaxNode node, string symbol)
+        {
+            var tree = node.SyntaxTree;
+            var defined = tree.Options.PreprocessorSymbolNames.Contains(symbol, StringComparer.Ordinal);
+            foreach (var directive in tree.GetRoot().DescendantTrivia(descendIntoTrivia: true).Where(trivia => trivia.SpanStart < node.SpanStart).Select(trivia => trivia.GetStructure()))
+            {
+                switch (directive)
+                {
+                    case Microsoft.CodeAnalysis.CSharp.Syntax.DefineDirectiveTriviaSyntax define when string.Equals(define.Name.ValueText, symbol, StringComparison.Ordinal):
+                        defined = true;
+                        break;
+                    case Microsoft.CodeAnalysis.CSharp.Syntax.UndefDirectiveTriviaSyntax undef when string.Equals(undef.Name.ValueText, symbol, StringComparison.Ordinal):
+                        defined = false;
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            return defined;
         }
 
         // Math.Log and the numbers' own Log are logarithms.
