@@ -43,7 +43,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             Assert.Contains("- replace if (x == null) x = ... | counted, not reported in 0.1.0 | _cache = new List<int>();", described, StringComparer.Ordinal);
             Assert.Contains("UGG3101 refuse guard | traced, not reported | throw new ArgumentException();", described, StringComparer.Ordinal);
             Assert.Equal("trace:throws", rows.Single(row => string.Equals(row.Id, "UGG3101", StringComparison.Ordinal)).Rule);
-            Assert.All(rows.Where(row => string.Equals(row.Id, "UGG3103", StringComparison.Ordinal)), row => Assert.Equal("traceless:constant", row.Rule));
+            Assert.All(rows.Where(row => string.Equals(row.Id, "UGG3103", StringComparison.Ordinal)), row => Assert.StartsWith("traceless:constant", row.Rule, StringComparison.Ordinal));
             Assert.Equal(8, rows.Count);
         }
 

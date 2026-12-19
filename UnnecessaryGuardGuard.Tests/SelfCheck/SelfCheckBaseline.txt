@@ -1,5 +1,3 @@
-UGG3103	UnnecessaryGuardGuard/ClassOne/ProofResult.cs	Coverer = coverer ?? string.Empty;
-UGG3103	UnnecessaryGuardGuard/ClassOne/ProofText.cs	private static string Number(long? value) => value?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
 UGG7001	UnnecessaryGuardGuard.Cli/BuildLogParser.cs	if (tokens.Length != 3)
 UGG7001	UnnecessaryGuardGuard.Cli/BuildLogParser.cs	if (tokens.Length >= 3
 UGG7001	UnnecessaryGuardGuard.Cli/CommandLine.cs	if (args.Length != 2 || string.IsNullOrWhiteSpace(args[1]))

@@ -70,7 +70,7 @@ namespace UnnecessaryGuardGuard.Guards
             symbol is null or INamespaceSymbol
             || (symbol.DeclaredAccessibility is Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal && IsExposed(symbol.ContainingType));
 
-        private static IEnumerable<SyntaxNode> ReadsOutside(Compilation compilation, ISymbol symbol, SyntaxNode excluded) =>
+        internal static IEnumerable<SyntaxNode> ReadsOutside(Compilation compilation, ISymbol symbol, SyntaxNode excluded) =>
             ReadsOf(compilation, symbol).Where(read => !(read.SyntaxTree == excluded.SyntaxTree && excluded.Span.Contains(read.Span)));
 
         private static LoudSinkOutcome FollowSymbol(

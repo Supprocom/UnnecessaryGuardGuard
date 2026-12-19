@@ -9,6 +9,9 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>For the narrowing IDs: the guard kind (refuse, reject, replace, clamp, skip, swallow) or <c>drop</c>.</summary>
         public const string SiteKind = "UggSiteKind";
 
+        /// <summary>For a replace by <c>??</c>: how the value was followed (traced to a sink, dropped, unfollowable, exposed) and where it ended.</summary>
+        public const string SiteFlow = "UggSiteFlow";
+
         /// <summary>For the narrowing IDs: <see cref="StableHash.OfCondition(string)"/> of the condition's text.</summary>
         public const string SiteConditionHash = "UggSiteConditionHash";
 

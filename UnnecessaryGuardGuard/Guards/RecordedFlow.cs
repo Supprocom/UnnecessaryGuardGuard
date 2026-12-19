@@ -1,0 +1,681 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
+
+namespace UnnecessaryGuardGuard.Guards
+{
+    /// <summary>
+    /// Follows the value itself (not what is derived from it) from where it is produced to where it ends. Only the language's own
+    /// operations carry a value on: conversion, parentheses, <c>??</c>, the arms of <c>?:</c>, <c>await</c>, interpolation, <c>+</c> concatenation,
+    /// assignment and initialization (the target's reads are followed), a source method's parameter (its reads are followed), a
+    /// creation's stored members and a return (every caller is followed). An argument of a call without a body, that is no sink,
+    /// is unfollowable: a call may change or lose the value. A language operation that only uses the value (comparison, arithmetic,
+    /// a condition, a member read) ends the path silently.
+    /// </summary>
+    internal static class RecordedFlow
+    {
+        private static readonly HashSet<string> Stores = new(StringComparer.Ordinal) { "Add", "TryAdd", "Insert", "Enqueue", "Push", "Append", "AppendLine" };
+
+        /// <summary>Follows the value of <paramref name="coalesce"/> from where it is produced to where it ends.</summary>
+        public static Flow Of(Compilation compilation, ICoalesceOperation coalesce) => new Walk(compilation, LeftOf(coalesce), ConstantFold.Folded.OfConstant(coalesce.WhenNull.Type, coalesce.WhenNull.ConstantValue)).Value(coalesce, depth: 0);
+
+        private static SyntaxNode LeftOf(ICoalesceOperation coalesce) => (ValidityTests.StripConversions(coalesce.Value) ?? coalesce.Value).Syntax;
+
+        /// <summary>
+        /// The left operand of a coalesce read again and carried, as it is, into a call or creation argument (or thrown): each such passing on
+        /// is followed. Null when the operand is not passed on. Silent when one passing on is a proven drop, Loud when every one reaches a
+        /// sink, otherwise unfollowable.
+        /// </summary>
+        public static Flow? PassedOn(Compilation compilation, ICoalesceOperation coalesce)
+        {
+            var left = ValidityTests.StripConversions(coalesce.Value) ?? coalesce.Value;
+            IOperation root = coalesce;
+            while (root.Parent is { } up)
+            {
+                root = up;
+            }
+
+            var flows = new List<Flow>();
+            foreach (var other in root.DescendantsAndSelf())
+            {
+                if (ReferenceEquals(other, left) || other.Kind != left.Kind || !other.Syntax.IsEquivalentTo(left.Syntax, topLevel: false) || IsInside(other, coalesce))
+                {
+                    continue;
+                }
+
+                var top = other;
+                while (top.Parent is { } parent && parent is not ICoalesceOperation && Walk.Carries(top, parent))
+                {
+                    top = parent;
+                }
+
+                if (top.Parent is IArgumentOperation or IThrowOperation)
+                {
+                    flows.Add(new Walk(compilation, LeftOf(coalesce), ConstantFold.Folded.OfConstant(coalesce.WhenNull.Type, coalesce.WhenNull.ConstantValue)).Value(other, depth: 0));
+                }
+            }
+
+            if (flows.Count == 0)
+            {
+                return null;
+            }
+
+            return flows.Any(flow => flow.End == FlowEnd.Silent) ? new Flow(FlowEnd.Silent) : EveryPath(flows);
+        }
+
+        private static bool IsInside(IOperation node, IOperation ancestor)
+        {
+            for (var current = node; current is not null; current = current.Parent)
+            {
+                if (ReferenceEquals(current, ancestor))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>The ends of several paths taken together: all loud is loud, all silent is silent, anything else is unfollowable: a drop on one path proves nothing while another path ends where the follower cannot see.</summary>
+        public static Flow EveryPath(IReadOnlyList<Flow> flows)
+        {
+            if (flows.Count == 0)
+            {
+                return new Flow(FlowEnd.Silent);
+            }
+
+            if (flows.All(flow => flow.End == FlowEnd.Loud))
+            {
+                return flows[0];
+            }
+
+            return flows.All(flow => flow.End == FlowEnd.Silent) ? new Flow(FlowEnd.Silent) : new Flow(FlowEnd.Unfollowable, flows.Select(flow => flow.End == FlowEnd.Unfollowable ? flow.Via : null).FirstOrDefault(via => via is not null) ?? "the paths end differently: " + flows.Count(flow => flow.End == FlowEnd.Loud).ToString(CultureInfo.InvariantCulture) + " reach a sink, " + flows.Count(flow => flow.End == FlowEnd.Silent).ToString(CultureInfo.InvariantCulture) + " end without one", flows.Any(flow => flow.ThroughCall));
+        }
+
+        private sealed class Walk
+        {
+            private readonly Compilation _compilation;
+            private readonly HashSet<ISymbol> _active = new(SymbolEqualityComparer.Default);
+
+            private readonly SyntaxNode _left;
+            private readonly ConstantFold.Folded _default;
+            private ISymbol? _holder;
+
+            public Walk(Compilation compilation, SyntaxNode left, ConstantFold.Folded defaultValue)
+            {
+                _compilation = compilation;
+                _left = left;
+                _default = defaultValue;
+            }
+
+            public Flow Value(IOperation start, int depth)
+            {
+                if (depth > AnalysisLimits.Current.CrossMethodDepth)
+                {
+                    return Unnamed("the cross-method depth cap was reached (setting ugg_limit_cross_method_depth = " + AnalysisLimits.Current.CrossMethodDepth.ToString(CultureInfo.InvariantCulture) + ")", info: true);
+                }
+
+                var top = start;
+                while (top.Parent is { } parent && Carries(top, parent))
+                {
+                    top = parent;
+                }
+
+                return top.Parent switch
+                {
+                    IThrowOperation thrown => Loud("throw", thrown.Syntax),
+                    IArgumentOperation argument => Argument(argument, depth),
+                    IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator } => Symbol(declarator.Symbol, declarator.Syntax, depth + 1),
+                    IVariableDeclaratorOperation declarator => Symbol(declarator.Symbol, declarator.Syntax, depth + 1),
+                    IAssignmentOperation assignment when ReferenceEquals(assignment.Value, top) => Target(assignment, depth),
+                    IFieldInitializerOperation initializer => EveryPath(initializer.InitializedFields.Select(field => Symbol(field, initializer.Syntax, depth + 1)).ToList()),
+                    IPropertyInitializerOperation initializer => EveryPath(initializer.InitializedProperties.Select(property => Symbol(property, initializer.Syntax, depth + 1)).ToList()),
+                    IReturnOperation { Kind: OperationKind.Return } => Returned(top, depth),
+                    IBlockOperation or IMethodBodyBaseOperation => Returned(top, depth),
+                    IExpressionStatementOperation => new Flow(FlowEnd.Silent),
+                    IForEachLoopOperation loop when ReferenceEquals(loop.Collection, top) => new Flow(FlowEnd.Silent),
+                    INameOfOperation => new Flow(FlowEnd.Silent),
+                    IArrayElementReferenceOperation element when !ReferenceEquals(element.ArrayReference, top) => new Flow(FlowEnd.Silent),
+                    IInvocationOperation call when ReferenceEquals(call.Instance, top) => Stopped(call.TargetMethod, call.Syntax),
+                    IBinaryOperation or IUnaryOperation or IIsPatternOperation or ISwitchOperation => new Flow(FlowEnd.Silent),
+                    IConditionalOperation conditional when ReferenceEquals(conditional.Condition, top) => new Flow(FlowEnd.Silent),
+                    IMemberReferenceOperation member when ReferenceEquals(member.Instance, top) && member is IPropertyReferenceOperation or IFieldReferenceOperation => new Flow(FlowEnd.Silent),
+                    _ => Unnamed("the value goes to a consumer of kind " + ConsumerKind(top) + " that is not followed", top.Syntax),
+                };
+            }
+
+            internal static bool Carries(IOperation current, IOperation parent) =>
+                parent switch
+                {
+                    IConversionOperation or IParenthesizedOperation or ICoalesceOperation or IAwaitOperation => true,
+                    IInterpolatedStringContentOperation or IInterpolationOperation or IInterpolatedStringOperation => true,
+                    IBinaryOperation { OperatorKind: BinaryOperatorKind.Add } sum => sum.Type?.SpecialType == SpecialType.System_String,
+                    IArrayInitializerOperation { Parent: IArrayCreationOperation { IsImplicit: true } } => true,
+                    IArrayCreationOperation { IsImplicit: true } => true,
+                    IConditionalOperation conditional => !ReferenceEquals(conditional.Condition, current),
+                    ISwitchExpressionArmOperation arm => ReferenceEquals(arm.Value, current),
+                    IConditionalAccessOperation access => ReferenceEquals(access.WhenNotNull, current),
+                    ISwitchExpressionOperation => true,
+                    _ => false,
+                };
+
+            private static Flow Loud(string kind, SyntaxNode at)
+            {
+                var line = at.GetLocation().GetLineSpan();
+                return new Flow(FlowEnd.Loud, "reaches " + kind + " at " + System.IO.Path.GetFileName(line.Path) + ":" + (line.StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture));
+            }
+
+            private Flow Stopped(IMethodSymbol method, SyntaxNode at)
+            {
+                var line = at.GetLocation().GetLineSpan();
+                var why = method.DeclaringSyntaxReferences.IsEmpty && !method.IsImplicitlyDeclared ? "no source"
+                    : !SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingAssembly, _compilation.Assembly) ? "no source: declared in another assembly (" + method.ContainingAssembly?.Name + "), which this compilation sees as metadata"
+                    : method.IsAbstract || method.IsVirtual || method.ContainingType?.TypeKind == TypeKind.Interface ? "interface or virtual, implementations are not followed"
+                    : "its body can't be inspected: " + (SiteColumnRules.WhyNotInspectable(_compilation, method) ?? "unknown");
+                return new Flow(FlowEnd.Unfollowable, "stopped at " + method.ContainingType?.Name + "." + method.Name + " (" + why + ") at " + System.IO.Path.GetFileName(line.Path) + ":" + (line.StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture), ThroughCall: true);
+            }
+
+            private static string Where(SyntaxNode at)
+            {
+                var line = at.GetLocation().GetLineSpan();
+                return System.IO.Path.GetFileName(line.Path) + ":" + (line.StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture);
+            }
+
+            // The kind of the operation that takes the value, as the compiler's operation tree names it; "none" at the root.
+            private static string ConsumerKind(IOperation top)
+            {
+                var consumer = top.Parent;
+                return consumer is null ? "none" : consumer.Kind.ToString();
+            }
+
+            // An end the follower can't see past. Only the ends Overwatch ruled on (a call with no body, an interface member, a member visible outside the
+            // assembly, another assembly, the depth cap) are an Info (info: true); the others keep the verdict the code has without the follower.
+            private static Flow Unnamed(string why, SyntaxNode? at = null, bool info = false)
+            {
+                if (at is null)
+                {
+                    return new Flow(FlowEnd.Unfollowable, why, ThroughCall: info);
+                }
+
+                var line = at.GetLocation().GetLineSpan();
+                return new Flow(FlowEnd.Unfollowable, why + " at " + System.IO.Path.GetFileName(line.Path) + ":" + (line.StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture), ThroughCall: info);
+            }
+
+            private static Flow Through(Flow flow, string step) =>
+                flow.Via is not null && flow.End != FlowEnd.Silent ? flow with { Via = flow.Via + (flow.Via.Contains(" via ", StringComparison.Ordinal) ? " < " : " via ") + step } : flow;
+
+            // An argument of something other than a call: a creation, an array index, an indexer.
+            private Flow NonCallArgument(IArgumentOperation argument, int depth)
+            {
+                if (argument.Parent is IObjectCreationOperation creation)
+                {
+                    return Creation(argument, creation, depth);
+                }
+
+                if (argument.Parent is IArrayElementReferenceOperation)
+                {
+                    // The value is used as an index: it is read, nothing keeps it.
+                    return new Flow(FlowEnd.Silent);
+                }
+
+                if (argument.Parent is IPropertyReferenceOperation indexer)
+                {
+                    return new Flow(FlowEnd.Unfollowable, "stopped at the indexer " + indexer.Property.ContainingType?.Name + ".this[] (" + (indexer.Property.DeclaringSyntaxReferences.IsEmpty ? "no source" : "source indexer, not followed") + ") at " + Where(argument.Syntax), ThroughCall: true);
+                }
+
+                return Unnamed("an argument of a " + ConsumerKind(argument) + " that is not followed", argument.Syntax);
+            }
+
+            private Flow Argument(IArgumentOperation argument, int depth)
+            {
+                if (argument.Parent is not IInvocationOperation call)
+                {
+                    return NonCallArgument(argument, depth);
+                }
+
+                if (argument.Parameter is not { } parameter)
+                {
+                    return Unnamed("an argument of " + argument.Parent.Syntax.ToString().Split('(')[0] + " with no parameter (dynamic, params or arglist)", argument.Syntax);
+                }
+
+                if (SiteColumnRules.IsLogging(call))
+                {
+                    return Loud("print or log", call.Syntax);
+                }
+
+                if (SiteColumnRules.IsDiagnosticReport(_compilation, call))
+                {
+                    return Loud("reported diagnostic", call.Syntax);
+                }
+
+                var method = call.TargetMethod;
+                if (string.Equals(method.ReturnType.Name, "Diagnostic", StringComparison.Ordinal))
+                {
+                    // The arguments of a diagnostic are its message: what reports the diagnostic reports them.
+                    return Value(call, depth + 1);
+                }
+
+                // A call removed from this build (Debug.WriteLine without DEBUG) never runs: the value is dropped there, a proven drop.
+                if (SiteColumnRules.IsCompiledOut(call))
+                {
+                    return new Flow(FlowEnd.Silent);
+                }
+
+                if (SiteColumnRules.CanInspectHelperBody(_compilation, method, out _))
+                {
+                    return Through(Symbol(parameter.OriginalDefinition, call.Syntax, depth + 1), method.Name + "(" + parameter.Name + ")");
+                }
+
+                if (SiteColumnRules.IsThrowing(_compilation, call))
+                {
+                    return IsOnlyTested(parameter) ? new Flow(FlowEnd.Silent) : parameter.Type.SpecialType == SpecialType.System_String ? Loud("throw", call.Syntax) : new Flow(FlowEnd.Silent);
+                }
+
+                if (Stores.Contains(method.Name) && SiteColumnRules.SymbolOfCollection(call.Instance) is { } collection)
+                {
+                    return Through(Symbol(collection, call.Syntax, depth + 1), collection.Name);
+                }
+
+                if (method.ContainingType?.SpecialType == SpecialType.System_String && method.Name is "Format" or "Concat" or "Join")
+                {
+                    // The text may hold the value or may not: it counts only when its own path is seen to end in a sink.
+                    var text = Value(call, depth + 1);
+                    return text.End == FlowEnd.Loud ? text : Stopped(method, call.Syntax);
+                }
+
+                return Stopped(method, call.Syntax);
+            }
+
+            // A parameter that another parameter takes the expression text of ([CallerArgumentExpression]) is only tested: the message carries the text, not the value.
+            private static bool IsOnlyTested(IParameterSymbol parameter) =>
+                parameter.ContainingSymbol is IMethodSymbol method
+                && method.Parameters.Any(other => other.GetAttributes().Any(attribute =>
+                    string.Equals(attribute.AttributeClass?.Name, "CallerArgumentExpressionAttribute", StringComparison.Ordinal)
+                    && attribute.ConstructorArguments.Any(argument => string.Equals(Convert.ToString(argument.Value, CultureInfo.InvariantCulture), parameter.Name, StringComparison.Ordinal))));
+
+            private Flow Creation(IArgumentOperation argument, IObjectCreationOperation creation, int depth)
+            {
+                if (argument.Parameter is not { } parameter)
+                {
+                    return Unnamed("a constructor argument with no parameter", argument.Syntax);
+                }
+
+                if (creation.Parent is IThrowOperation or IConversionOperation { Parent: IThrowOperation } && IsException(creation.Type))
+                {
+                    return Loud("throw", creation.Syntax);
+                }
+
+                if (creation.Constructor is { } constructor && SiteColumnRules.CanInspectHelperBody(_compilation, constructor, out _))
+                {
+                    return Through(Symbol(parameter.OriginalDefinition, creation.Syntax, depth + 1), constructor.ContainingType.Name + "(" + parameter.Name + ")");
+                }
+
+                // A source type that keeps the argument (a positional record's primary constructor, a constructor that assigns it): its members' reads are followed.
+                var stored = ResultReason.StoredMembersOfParameter(_compilation, parameter.OriginalDefinition);
+                if (!stored.IsEmpty)
+                {
+                    return Through(EveryPath(stored.Select(member => Symbol(member, creation.Syntax, depth + 1)).ToList()), creation.Type?.Name + "(" + parameter.Name + ")");
+                }
+
+                return creation.Constructor is { } external ? Stopped(external, creation.Syntax) : Unnamed("a creation with no constructor", creation.Syntax);
+            }
+
+            private static bool IsException(ITypeSymbol? type)
+            {
+                for (var current = type; current is not null; current = current.BaseType)
+                {
+                    if (string.Equals(current.ToDisplayString(), "System.Exception", StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            private Flow Target(IAssignmentOperation assignment, int depth) =>
+                assignment.Target switch
+                {
+                    ILocalReferenceOperation local => Symbol(local.Local, assignment.Syntax, depth + 1),
+                    IFieldReferenceOperation field => Symbol(field.Field, assignment.Syntax, depth + 1),
+                    IPropertyReferenceOperation property => Symbol(property.Property, assignment.Syntax, depth + 1),
+                    IParameterReferenceOperation { Parameter.RefKind: RefKind.None } parameter => Symbol(parameter.Parameter, assignment.Syntax, depth + 1),
+                    IParameterReferenceOperation parameter => OutParameter(parameter.Parameter, assignment.Syntax, depth),
+                    _ => Unnamed("assigned to a " + assignment.Target.Kind + " that is not followed", assignment.Syntax),
+                };
+
+            // An out or ref parameter hands the value to the variable each caller passes: those are followed, unless the member is visible outside the assembly.
+            private Flow OutParameter(IParameterSymbol parameter, SyntaxNode writing, int depth)
+            {
+                if (parameter.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.LocalFunction } method)
+                {
+                    return Unnamed("assigned to an out or ref parameter of a member that is not followed", writing);
+                }
+
+                var definition = method.OriginalDefinition;
+                if (SymbolReads.IsExposed(definition))
+                {
+                    return Unnamed("assigned to an out or ref parameter of a member visible outside the assembly (" + definition.Name + ")", writing);
+                }
+
+                var flows = new List<Flow>();
+                foreach (var call in SymbolReads.CallSitesOf(_compilation, definition))
+                {
+                    if (_compilation.GetSemanticModel(call.SyntaxTree).GetOperation(call) is not IInvocationOperation invocation)
+                    {
+                        flows.Add(Unnamed("a call with no operation", call));
+                        continue;
+                    }
+
+                    var argument = invocation.Arguments.FirstOrDefault(candidate => SymbolEqualityComparer.Default.Equals(candidate.Parameter?.OriginalDefinition, parameter.OriginalDefinition));
+                    var carried = argument is null ? null : ValidityTests.StripConversions(argument.Value) ?? argument.Value;
+                    if (carried is IDeclarationExpressionOperation declaration)
+                    {
+                        carried = ValidityTests.StripConversions(declaration.Expression) ?? declaration.Expression;
+                    }
+
+                    ISymbol? receiver = carried switch
+                    {
+                        ILocalReferenceOperation local => local.Local,
+                        IFieldReferenceOperation field => field.Field,
+                        IParameterReferenceOperation { Parameter.RefKind: RefKind.None } byValue => byValue.Parameter,
+                        _ => null,
+                    };
+                    flows.Add(receiver is null ? Unnamed("an out argument that is not a variable", call) : Symbol(receiver, call, depth + 1));
+                }
+
+                return Through(EveryPath(flows), "out " + parameter.Name);
+            }
+
+            // The reads of a symbol outside the statement that writes it, each followed: every one must end in a sink for the value to be traced.
+            private Flow Symbol(ISymbol symbol, SyntaxNode writing, int depth)
+            {
+                if (depth > AnalysisLimits.Current.CrossMethodDepth)
+                {
+                    return Unnamed("the cross-method depth cap was reached (setting ugg_limit_cross_method_depth = " + AnalysisLimits.Current.CrossMethodDepth.ToString(CultureInfo.InvariantCulture) + ")", info: true);
+                }
+
+                var definition = symbol.OriginalDefinition;
+                if (!_active.Add(definition))
+                {
+                    return new Flow(FlowEnd.Silent);
+                }
+
+                try
+                {
+                    if (SymbolReads.IsVisibleOutside(definition))
+                    {
+                        return Unnamed("member visible outside the assembly (" + definition.Name + ")", info: true);
+                    }
+
+                    var scope = ScopeOf(definition);
+                    var reads = new List<(SyntaxNode Node, Flow Flow)>();
+                    foreach (var read in SymbolReads.ReadsOutside(_compilation, definition, writing))
+                    {
+                        var node = read.Parent is MemberAccessExpressionSyntax access && access.Name == read ? access : read.Parent is MemberBindingExpressionSyntax binding && binding.Name == read ? binding : read;
+                        reads.Add((node, _compilation.GetSemanticModel(node.SyntaxTree).GetOperation(node) is { } operation
+                            ? Value(operation, depth)
+                            : Unnamed("a read with no operation (" + Microsoft.CodeAnalysis.CSharp.CSharpExtensions.Kind(node) + " inside " + node.Parent?.GetType().Name + ")", node)));
+                    }
+
+                    // A sink that is reached only when a condition holds is not reached on every path, unless the other branch reaches one too,
+                    // the condition is the code base's own configuration switch, or it holds wherever the default is taken. A branch that can
+                    // never run (a condition fixed in code) reaches nothing.
+                    var loud = reads.Where(read => read.Flow.End == FlowEnd.Loud).Select(read => read.Node).ToList();
+                    _holder = definition;
+                    var judged = reads.Select(read => (read.Node, Flow: Judge(read.Node, read.Flow, scope, loud))).ToList();
+
+                    // The test in an if whose arm records the value (and runs wherever the default is taken) is the check, not a path of its own.
+                    var recording = judged.Where(read => read.Flow.End == FlowEnd.Loud).Select(read => read.Node).ToList();
+                    var flows = judged.Where(read => !(read.Flow.End == FlowEnd.Silent && IsTheCheckOfARecordingArm(read.Node, recording))).Select(read => read.Flow).ToList();
+
+                    return Through(EveryPath(flows), definition.Name);
+                }
+                finally
+                {
+                    _active.Remove(definition);
+                }
+            }
+
+            // The block a local lives in, or the body of the method a parameter belongs to; null for a member, whose reads are all in other methods.
+            private static SyntaxNode? ScopeOf(ISymbol symbol) =>
+                symbol switch
+                {
+                    ILocalSymbol local when !local.DeclaringSyntaxReferences.IsEmpty => local.DeclaringSyntaxReferences[0].GetSyntax().FirstAncestorOrSelf<BlockSyntax>(),
+                    IParameterSymbol parameter when !parameter.DeclaringSyntaxReferences.IsEmpty => parameter.DeclaringSyntaxReferences[0].GetSyntax().FirstAncestorOrSelf<BaseMethodDeclarationSyntax>() is { } method
+                        ? (SyntaxNode?)method.Body ?? method.ExpressionBody
+                        : null,
+                    _ => null,
+                };
+
+            private enum Reach
+            {
+                Always,
+                Never,
+                Conditional,
+            }
+
+            private Flow Judge(SyntaxNode node, Flow flow, SyntaxNode? scope, IReadOnlyList<SyntaxNode> loud)
+            {
+                if (flow.End != FlowEnd.Loud)
+                {
+                    return flow;
+                }
+
+                var (reach, text) = ReachOf(node, scope, loud);
+                return reach switch
+                {
+                    Reach.Never => new Flow(FlowEnd.Silent),
+                    Reach.Conditional => new Flow(FlowEnd.Unfollowable, "reached only under a condition [" + text + "] (" + flow.Via + ")", ThroughCall: true),
+                    _ => flow,
+                };
+            }
+
+            // Between the read and the scope there may be a construct that runs it only when something holds: a branch, a loop body, a catch, a short circuit, a lambda.
+            private (Reach Reach, string Text) ReachOf(SyntaxNode read, SyntaxNode? scope, IReadOnlyList<SyntaxNode> loudReads)
+            {
+                for (SyntaxNode? child = read, current = read.Parent; current is not null && !ReferenceEquals(current, scope); child = current, current = current.Parent)
+                {
+                    switch (current)
+                    {
+                        case IfStatementSyntax conditional when !ReferenceEquals(child, conditional.Condition):
+                            if (ArmReach(read, loudReads, conditional.Condition, conditional.Else is not null && ReferenceEquals(child, conditional.Else), conditional.Else is null ? null : (ReferenceEquals(child, conditional.Else) ? conditional.Statement : conditional.Else)) is { } blockedByIf)
+                            {
+                                return blockedByIf;
+                            }
+
+                            break;
+                        case ConditionalExpressionSyntax arms when !ReferenceEquals(child, arms.Condition):
+                            if (ArmReach(read, loudReads, arms.Condition, ReferenceEquals(child, arms.WhenFalse), ReferenceEquals(child, arms.WhenFalse) ? arms.WhenTrue : arms.WhenFalse) is { } blockedByArms)
+                            {
+                                return blockedByArms;
+                            }
+
+                            break;
+
+                        case SwitchSectionSyntax:
+                        case SwitchExpressionArmSyntax:
+                        case ForStatementSyntax:
+                        case ForEachStatementSyntax:
+                        case WhileStatementSyntax:
+                        case DoStatementSyntax:
+                        case CatchClauseSyntax:
+                        case FinallyClauseSyntax:
+                        case AnonymousFunctionExpressionSyntax:
+                        case LocalFunctionStatementSyntax:
+                            return (Reach.Conditional, Microsoft.CodeAnalysis.CSharp.CSharpExtensions.Kind(current).ToString());
+                        case BinaryExpressionSyntax logical when logical.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.LogicalAndExpression) || logical.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.LogicalOrExpression) || logical.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.CoalesceExpression):
+                            if (ReferenceEquals(child, logical.Right))
+                            {
+                                return (Reach.Conditional, logical.OperatorToken.Text + " " + logical.Right);
+                            }
+
+                            break;
+                        case ConditionalAccessExpressionSyntax access when ReferenceEquals(child, access.WhenNotNull):
+                            return (Reach.Conditional, access.Expression + "?. ...");
+                        default:
+                            break;
+                    }
+                }
+
+                return (Reach.Always, string.Empty);
+            }
+
+            // The arm of an if or ?: the read sits in: null when it runs on every path that matters, otherwise why it does not.
+            private (Reach Reach, string Text)? ArmReach(SyntaxNode read, IReadOnlyList<SyntaxNode> loudReads, ExpressionSyntax condition, bool elseArm, SyntaxNode? otherBranch)
+            {
+                var verdict = ConditionVerdict(condition, elseArm);
+                if (verdict == Reach.Never)
+                {
+                    return (Reach.Never, (elseArm ? "else of " : string.Empty) + "if (" + condition + ")");
+                }
+
+                return verdict != Reach.Always && !(otherBranch is not null && OtherBranchSinks(read, loudReads, otherBranch))
+                    ? (Reach.Conditional, (elseArm ? "else of " : string.Empty) + "if (" + condition + ")")
+                    : null;
+            }
+
+            // The arm of an if or ?: runs whenever the default is taken (the condition is implied by the null), whenever the code base's own configuration says so,
+            // always (a condition fixed true), or never (fixed false); otherwise it depends on something else.
+            private Reach ConditionVerdict(ExpressionSyntax condition, bool elseArm)
+            {
+                if (_compilation.GetSemanticModel(condition.SyntaxTree).GetOperation(condition) is { } operation)
+                {
+                    if (SiteColumnRules.ConstantTruth(operation) is not null)
+                    {
+                        // A condition fixed in code (a literal, a const) is no switch: whichever way it is fixed, the branch is not a trace.
+                        return Reach.Never;
+                    }
+
+                    if (SiteColumnRules.IsConfigurationSwitch(_compilation, operation))
+                    {
+                        return Reach.Always;
+                    }
+
+                    // The default is a constant: evaluate the condition with it (Roslyn's constants, nothing guessed). It holds wherever the default is taken
+                    // when it is true; when it is false the default passes the check and the arm is left to the condition.
+                    if (_default.IsKnown && _holder is not null && ConstantFold.Of(operation, _holder, _default) is { IsBoolean: true } atTheDefault && atTheDefault.Truth != elseArm)
+                    {
+                        return Reach.Always;
+                    }
+                }
+
+                return HoldsWhereTheDefaultIsTaken(condition, elseArm) ? Reach.Always : Reach.Conditional;
+            }
+
+            // The condition (or its negation, for an else arm) is true whenever the left operand of the coalesce is null.
+            private bool HoldsWhereTheDefaultIsTaken(ExpressionSyntax condition, bool negate)
+            {
+                switch (condition)
+                {
+                    case ParenthesizedExpressionSyntax parenthesized:
+                        return HoldsWhereTheDefaultIsTaken(parenthesized.Expression, negate);
+                    case PrefixUnaryExpressionSyntax negation when negation.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.LogicalNotExpression):
+                        return HoldsWhereTheDefaultIsTaken(negation.Operand, !negate);
+                    case BinaryExpressionSyntax either when either.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.LogicalOrExpression):
+                        return negate
+                            ? HoldsWhereTheDefaultIsTaken(either.Left, true) && HoldsWhereTheDefaultIsTaken(either.Right, true)
+                            : HoldsWhereTheDefaultIsTaken(either.Left, false) || HoldsWhereTheDefaultIsTaken(either.Right, false);
+                    case BinaryExpressionSyntax both when both.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.LogicalAndExpression):
+                        return negate
+                            ? HoldsWhereTheDefaultIsTaken(both.Left, true) || HoldsWhereTheDefaultIsTaken(both.Right, true)
+                            : HoldsWhereTheDefaultIsTaken(both.Left, false) && HoldsWhereTheDefaultIsTaken(both.Right, false);
+                    case IsPatternExpressionSyntax isPattern when IsTheLeftOperand(isPattern.Expression):
+                        return isPattern.Pattern switch
+                        {
+                            ConstantPatternSyntax { Expression: LiteralExpressionSyntax nullLiteral } when nullLiteral.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.NullLiteralExpression) => !negate,
+                            UnaryPatternSyntax { Pattern: ConstantPatternSyntax { Expression: LiteralExpressionSyntax notNull } } when notNull.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.NullLiteralExpression) => negate,
+                            _ => false,
+                        };
+                    case BinaryExpressionSyntax equality when equality.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.EqualsExpression) || equality.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.NotEqualsExpression):
+                        {
+                            var againstNull = equality.Right.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.NullLiteralExpression) ? equality.Left
+                                : equality.Left.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.NullLiteralExpression) ? equality.Right : null;
+                            return againstNull is not null && IsTheLeftOperand(againstNull)
+                                && equality.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.EqualsExpression) != negate;
+                        }
+
+                    default:
+                        return false;
+                }
+            }
+
+            private bool IsTheLeftOperand(ExpressionSyntax expression) =>
+                expression.IsEquivalentTo(_left, topLevel: false);
+
+            // The read sits in the condition of an if whose then-arm holds a read that reaches a sink, and the condition holds wherever the default is taken.
+            private bool IsTheCheckOfARecordingArm(SyntaxNode read, IReadOnlyList<SyntaxNode> recordingReads)
+            {
+                var conditional = read.FirstAncestorOrSelf<IfStatementSyntax>();
+                while (conditional is not null && !conditional.Condition.Span.Contains(read.Span))
+                {
+                    conditional = conditional.Parent?.FirstAncestorOrSelf<IfStatementSyntax>();
+                }
+
+                return conditional is not null
+                    && ConditionVerdict(conditional.Condition, elseArm: false) == Reach.Always
+                    && recordingReads.Any(other => conditional.Statement.Span.Contains(other.Span) && other.SyntaxTree == conditional.SyntaxTree);
+            }
+
+            // Another read of the same symbol that reaches a sink lies in the other branch of the same if/else or ?:.
+            private static bool OtherBranchSinks(SyntaxNode read, IReadOnlyList<SyntaxNode> loudReads, SyntaxNode otherBranch) =>
+                loudReads.Any(other => !ReferenceEquals(other, read) && other.SyntaxTree == otherBranch.SyntaxTree && otherBranch.Span.Contains(other.Span));
+
+            private Flow Returned(IOperation top, int depth)
+            {
+                var model = _compilation.GetSemanticModel(top.Syntax.SyntaxTree);
+                var enclosing = model.GetEnclosingSymbol(top.Syntax.SpanStart);
+                if (enclosing is IPropertySymbol ownProperty)
+                {
+                    return Symbol(ownProperty, top.Syntax, depth + 1);
+                }
+
+                if (enclosing is IMethodSymbol { AssociatedSymbol: IPropertySymbol accessorProperty })
+                {
+                    return Symbol(accessorProperty, top.Syntax, depth + 1);
+                }
+
+                if (enclosing is not IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.LocalFunction } method)
+                {
+                    return Unnamed("returned from a member that is not followed (" + enclosing?.Kind + (enclosing is IMethodSymbol kindOfMethod ? " " + kindOfMethod.MethodKind : string.Empty) + ")", top.Syntax);
+                }
+
+                var definition = method.OriginalDefinition;
+                if (!_active.Add(definition))
+                {
+                    return new Flow(FlowEnd.Silent);
+                }
+
+                try
+                {
+                    var calls = SymbolReads.CallSitesOf(_compilation, definition);
+                    if (calls.Count == 0)
+                    {
+                        return SymbolReads.IsExposed(definition) ? Unnamed("returned from a member visible outside the assembly (" + definition.Name + ")") : new Flow(FlowEnd.Silent);
+                    }
+
+                    var flows = calls
+                        .Select(call => _compilation.GetSemanticModel(call.SyntaxTree).GetOperation(call) is { } operation ? Value(operation, depth + 1) : Unnamed("a call with no operation", call))
+                        .ToList();
+
+                    // A caller that drops the value is a proven drop, whatever the others do.
+                    if (flows.Any(flow => flow.End == FlowEnd.Silent))
+                    {
+                        return new Flow(FlowEnd.Silent);
+                    }
+
+                    return Through(EveryPath(flows), "return of " + definition.Name);
+                }
+                finally
+                {
+                    _active.Remove(definition);
+                }
+            }
+        }
+    }
+}

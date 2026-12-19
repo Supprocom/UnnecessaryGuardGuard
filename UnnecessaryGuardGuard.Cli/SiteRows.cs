@@ -66,7 +66,7 @@ namespace UnnecessaryGuardGuard.Cli
         private static SiteRow NarrowingRow(NarrowingSite site, string root)
         {
             var diagnostic = site.Diagnostic;
-            var rule = site.Rule ?? Property(diagnostic, DiagnosticProperties.SiteRule);
+            var rule = RuleOf(site);
             var span = diagnostic.Location.GetLineSpan();
             var kind = Property(diagnostic, DiagnosticProperties.SiteKind);
             return new SiteRow(
@@ -127,6 +127,14 @@ namespace UnnecessaryGuardGuard.Cli
             }
 
             return numbered;
+        }
+
+        // The rule that matched and, for a replace by ??, how its value was followed.
+        private static string RuleOf(NarrowingSite site)
+        {
+            var rule = site.Rule ?? Property(site.Diagnostic, DiagnosticProperties.SiteRule);
+            var flow = Property(site.Diagnostic, DiagnosticProperties.SiteFlow);
+            return flow.Length > 0 ? rule + " | " + flow : rule;
         }
 
         private static string MemberOf(ISymbol? symbol) =>

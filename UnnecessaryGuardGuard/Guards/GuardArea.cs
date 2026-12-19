@@ -130,6 +130,7 @@ namespace UnnecessaryGuardGuard.Guards
             properties[DiagnosticProperties.SiteTrace] = site.Columns.Trace;
             properties[DiagnosticProperties.SiteValue] = site.Columns.Value;
             properties[DiagnosticProperties.SiteRule] = site.Columns.Rule;
+            properties[DiagnosticProperties.SiteFlow] = site.Columns.TraceVia;
             return Diagnostic.Create(
                 DescriptorOf(GuardKinds.DiagnosticId(site.Kind)),
                 site.Location,
@@ -233,6 +234,7 @@ namespace UnnecessaryGuardGuard.Guards
                 properties[DiagnosticProperties.SiteRoot] = guard.Columns.Root;
             }
 
+            properties[DiagnosticProperties.SiteFlow] = guard.Columns.TraceVia;
             if (guard.Columns.CapReached)
             {
                 properties[DiagnosticProperties.SiteCapReached] = "true";
