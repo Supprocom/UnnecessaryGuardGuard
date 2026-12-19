@@ -6,7 +6,9 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Guards;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
 
 namespace UnnecessaryGuardGuard.Limits
