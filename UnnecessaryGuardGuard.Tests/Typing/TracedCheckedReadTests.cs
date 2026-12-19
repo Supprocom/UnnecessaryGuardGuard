@@ -134,5 +134,55 @@ namespace UnnecessaryGuardGuard.Tests.Typing
 
             Assert.NotEmpty(found);
         }
+
+        [Fact]
+        public async Task ReadWhoseFailingSideCallsAHelperThrowingOnSomePathsIsInfoAsync()
+        {
+            var found = await UntypedReadsAsync("""
+                class Reader
+                {
+                    static void Note(bool ok) { if (!ok) { throw new InvalidOperationException("no"); } }
+
+                    static string Take(object payload, bool ok)
+                    {
+                        if (ok && payload is string text)
+                        {
+                            return text;
+                        }
+
+                        Note(ok);
+                        return "";
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            var read = Assert.Single(found);
+            Assert.Equal(DiagnosticSeverity.Info, read.Severity);
+        }
+
+        [Fact]
+        public async Task ReadWhoseFailingSideCallsAHelperThatNeverThrowsIsAnErrorAsync()
+        {
+            var found = await UntypedReadsAsync("""
+                class Reader
+                {
+                    static void Note(bool ok) { _ = ok; }
+
+                    static string Take(object payload, bool ok)
+                    {
+                        if (ok && payload is string text)
+                        {
+                            return text;
+                        }
+
+                        Note(ok);
+                        return "";
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            var read = Assert.Single(found);
+            Assert.Equal(DiagnosticSeverity.Error, read.Severity);
+        }
     }
 }

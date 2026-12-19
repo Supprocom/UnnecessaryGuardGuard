@@ -54,9 +54,9 @@ namespace UnnecessaryGuardGuard.Typing
                 return;
             }
 
-            if (IsRead(operation) && !IsDocumentWrite(operation) && !IsCheckedReadWithTracedFailure(operation, context.Compilation, context.ContainingSymbol))
+            if (IsRead(operation) && !IsDocumentWrite(operation) && CheckedReadTrace(operation, context.Compilation, context.ContainingSymbol) is var trace and not ReadTrace.Traced)
             {
-                Report(context.ReportDiagnostic, ReportedNode(operation));
+                Report(context.ReportDiagnostic, ReportedNode(operation), trace == ReadTrace.Unproven);
             }
         }
 
@@ -74,7 +74,7 @@ namespace UnnecessaryGuardGuard.Typing
             if (_carriers.Classify(collection) == CarrierKind.ObjectLike && _carriers.Classify(variable) != CarrierKind.ObjectLike)
             {
                 // The loop variable's type is an explicit conversion of every untyped element.
-                Report(context.ReportDiagnostic, loop.Expression);
+                Report(context.ReportDiagnostic, loop.Expression, unproven: false);
             }
         }
 
@@ -116,7 +116,32 @@ namespace UnnecessaryGuardGuard.Typing
         /// (the trace rule of spec 2.2: throws, logs, or counts or stores a reason that the code then logs, prints or throws on)
         /// gives the value its type on the spot and says what happens when it does not fit. A failing side that is unknown, or traceless, reports.
         /// </summary>
-        private bool IsCheckedReadWithTracedFailure(IOperation read, Compilation compilation, ISymbol containing)
+        private enum ReadTrace
+        {
+            /// <summary>The failing side throws, logs or reports: no diagnostic.</summary>
+            Traced,
+
+            /// <summary>The failing side calls a helper that throws on some paths only: not proven, an Info.</summary>
+            Unproven,
+
+            /// <summary>Nothing on the failing side, or no failing side: an Error.</summary>
+            None,
+        }
+
+        private ReadTrace CheckedReadTrace(IOperation read, Compilation compilation, ISymbol containing)
+        {
+            var (traced, failing) = CheckedReadWithFailingSide(read, compilation, containing);
+            if (traced)
+            {
+                return ReadTrace.Traced;
+            }
+
+            return failing is not null && SiteColumnRules.Nodes(failing).Any(node => SiteColumnRules.ThrowsOnSomePathsHelper(compilation, node) is not null)
+                ? ReadTrace.Unproven
+                : ReadTrace.None;
+        }
+
+        private (bool Traced, IOperation? Failing) CheckedReadWithFailingSide(IOperation read, Compilation compilation, ISymbol containing)
         {
             if (read is IConversionOperation { IsTryCast: true })
             {
@@ -128,7 +153,7 @@ namespace UnnecessaryGuardGuard.Typing
                     && name.StartsWith("Try", StringComparison.Ordinal)
                     && _carriers.Classify(Unwrap(tried.Instance)?.Type) == CarrierKind.Document))
             {
-                return false;
+                return (false, null);
             }
 
             IConditionalOperation? conditional = null;
@@ -143,7 +168,7 @@ namespace UnnecessaryGuardGuard.Typing
 
             if (conditional is null)
             {
-                return false;
+                return (false, null);
             }
 
             var side = ValidityTests.FailingSide(conditional.Condition);
@@ -162,7 +187,7 @@ namespace UnnecessaryGuardGuard.Typing
             };
             if (failing is null)
             {
-                return false;
+                return (false, null);
             }
 
             var returnType = GuardWalker.EffectiveReturnType((containing as IMethodSymbol)?.ReturnType);
@@ -173,7 +198,7 @@ namespace UnnecessaryGuardGuard.Typing
                 ? GuardKind.Reject
                 : GuardKind.Skip;
             var trace = SiteColumnRules.TraceOf(compilation, failingKind, SiteColumnRules.Branch(failing), returnType, branchIsValue: conditional.Syntax is not StatementSyntax);
-            return directOnly ? IsDirectTrace(trace, failing) : TraceRule.IsTrace(trace);
+            return (directOnly ? IsDirectTrace(trace, failing) : TraceRule.IsTrace(trace), failing);
         }
 
         /// <summary>
@@ -241,7 +266,7 @@ namespace UnnecessaryGuardGuard.Typing
         /// An <c>as</c> read whose null side is the right operand of a <c>??</c>: that operand is the failing side, and it is traced
         /// when it throws, logs or reports.
         /// </summary>
-        private static bool IsTryCastWithTracedNullSide(IOperation read, Compilation compilation, ISymbol containing)
+        private static (bool Traced, IOperation? Failing) IsTryCastWithTracedNullSide(IOperation read, Compilation compilation, ISymbol containing)
         {
             var child = read;
             while (child.Parent is IParenthesizedOperation parenthesized)
@@ -251,12 +276,12 @@ namespace UnnecessaryGuardGuard.Typing
 
             if (child.Parent is not ICoalesceOperation coalesce || !ReferenceEquals(coalesce.Value, child))
             {
-                return false;
+                return (false, null);
             }
 
             var returnType = GuardWalker.EffectiveReturnType((containing as IMethodSymbol)?.ReturnType);
             var trace = SiteColumnRules.TraceOf(compilation, GuardKind.Skip, SiteColumnRules.Branch(coalesce.WhenNull), returnType, branchIsValue: true);
-            return IsDirectTrace(trace, coalesce.WhenNull);
+            return (IsDirectTrace(trace, coalesce.WhenNull), coalesce.WhenNull);
         }
 
         private static bool ExitsFlow(IOperation? branch) =>
@@ -382,9 +407,18 @@ namespace UnnecessaryGuardGuard.Typing
             }
         }
 
-        private void Report(Action<Diagnostic> report, SyntaxNode node)
+        private void Report(Action<Diagnostic> report, SyntaxNode node, bool unproven)
         {
             var message = "This reads an untyped value without checking it. Check it where it is read, with a pattern or a Try* method, and on a mismatch throw or log it. Or move the read into a boundary. Only if neither is possible, explain it with '// UGG override: UGG4002' and Why:.";
+            if (unproven)
+            {
+                var properties = System.Collections.Immutable.ImmutableDictionary<string, string?>.Empty.Add(DiagnosticProperties.UnprovenMaybe, "true");
+                _state.Sink.Report(
+                    Diagnostic.Create(UggDescriptors.For(DiagnosticIds.UntypedRead, DiagnosticSeverity.Info), node.GetLocation(), properties, "UGG can't tell whether the failing side of this check throws: a helper it calls throws on some paths only. [draft text] Consider checking the value where it is read, with a pattern or a Try* method, and on a mismatch throw or log it."),
+                    report);
+                return;
+            }
+
             _state.Sink.Report(Diagnostic.Create(UggDescriptors.UntypedRead, node.GetLocation(), message), report);
         }
     }

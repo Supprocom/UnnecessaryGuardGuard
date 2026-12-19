@@ -185,6 +185,11 @@ namespace UnnecessaryGuardGuard.Guards
                 return "[silent narrowing] UGG can't tell whether this " + noun + " leaves a record, because " + because + "." + Ending + id + "' with " + lines + ".";
             }
 
+            if (unproven is { Kind: UnprovenKind.Throw } thrown)
+            {
+                return "[silent narrowing] UGG can't tell whether this " + noun + " throws: " + CalleeName(thrown.Callee) + " throws on some paths only. [draft text]" + Ending + id + "' with " + lines + ".";
+            }
+
             return "[silent narrowing] Nothing records this " + noun + ", but UGG can't show that anything is lost: it may be " + method + "'s own answer, as this shape often is." + Ending + id + "' with " + lines + ".";
         }
 
