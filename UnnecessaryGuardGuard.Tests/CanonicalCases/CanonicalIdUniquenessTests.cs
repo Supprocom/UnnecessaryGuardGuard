@@ -10,11 +10,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
     /// <summary>A canonical case ID names one case, and a recorded miss names a MUST-FIRE case that exists (a duplicate ID passed silently once).</summary>
     public sealed partial class CanonicalIdUniquenessTests
     {
-        [GeneratedRegex("DisplayName = \"(CC-\\d+)\"\\)\\]\\s*public\\s+Task\\s+\\w+\\(\\)\\s*=>\\s*CanonicalCaseHarness\\.VerifyAsync\\(\\s*\"CC-\\d+\",\\s*CanonicalCaseHarness\\.Verdict\\.(\\w+)", RegexOptions.CultureInvariant)]
+        [GeneratedRegex("DisplayName = \"(?<id>CC-\\d+)\"\\)\\]\\s*public\\s+Task\\s+\\w+\\(\\)\\s*=>\\s*CanonicalCaseHarness\\.VerifyAsync\\(\\s*\"CC-\\d+\",\\s*CanonicalCaseHarness\\.Verdict\\.(?<verdict>\\w+)", RegexOptions.CultureInvariant, 2000)]
         private static partial Regex CasePattern();
 
         internal static IReadOnlyList<(string Id, string Verdict)> CasesIn(IEnumerable<string> sources) =>
-            sources.SelectMany(source => CasePattern().Matches(source).Select(match => (match.Groups[1].Value, match.Groups[2].Value))).ToList();
+            sources.SelectMany(source => CasePattern().Matches(source).Select(match => (match.Groups["id"].Value, match.Groups["verdict"].Value))).ToList();
 
         internal static IReadOnlyList<string> Problems(IReadOnlyList<(string Id, string Verdict)> cases, IEnumerable<string> recordedMisses)
         {
@@ -61,12 +61,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             Assert.Empty(Problems(cases, recorded));
         }
 
+        private static readonly string[] StaleIds = { "CC-3", "CC-2", "CC-9" };
+
         [Fact]
         public void ADuplicateIdAndAStaleRecordedMissAreReported()
         {
             var cases = new List<(string, string)> { ("CC-1", "MustFire"), ("CC-1", "MustNotFire"), ("CC-2", "MustNotFire"), ("CC-3", "MustFire") };
 
-            var problems = Problems(cases, new[] { "CC-3", "CC-2", "CC-9" });
+            var problems = Problems(cases, StaleIds);
 
             Assert.Equal(3, problems.Count);
             Assert.Contains(problems, p => p.StartsWith("CC-1 occurs 2", StringComparison.Ordinal));
