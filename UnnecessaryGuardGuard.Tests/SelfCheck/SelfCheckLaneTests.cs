@@ -54,6 +54,39 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
             }
         }
 
+        /// <summary>
+        /// No cut is silent: on UGG's own source every place a dial was hit (`ugg report --sites` dial rows) names the dial, the limit in force
+        /// and its ugg_limit_* setting, and the listing runs (exit 0): a depth cut is an Info row, not a failure.
+        /// </summary>
+        [Fact]
+        public async Task EveryCutOnItsOwnSourceIsListedWithItsCapAndSettingAsync()
+        {
+            UnnecessaryGuardGuard.Tests.Targets.MsBuildRegistration.EnsureRegistered();
+            var target = Path.Combine(Path.GetTempPath(), "ugg-self-cuts-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                CopySource(RepositoryRoot(), target);
+                using var output = new StringWriter(CultureInfo.InvariantCulture);
+                using var error = new StringWriter(CultureInfo.InvariantCulture);
+
+                var exit = await SitesReport.RunAsync(Path.Combine(target, SolutionFile), previousPath: null, output, error, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+                Assert.True(exit == 0, "ugg report --sites did not run: " + error);
+                var rows = output.ToString().Split('\n').Where(line => line.StartsWith("site\t", StringComparison.Ordinal) && line.Split('\t').Length > 5 && string.Equals(line.Split('\t')[4], "dial", StringComparison.Ordinal)).ToList();
+                TestContext.Current.TestOutputHelper?.WriteLine("Dial rows on UGG's own source: " + rows.Count.ToString(CultureInfo.InvariantCulture));
+                foreach (var row in rows)
+                {
+                    var status = row.Split('\t')[8];
+                    Assert.Contains("the limit in force is ", status, StringComparison.Ordinal);
+                    Assert.Contains("(ugg_limit_", status, StringComparison.Ordinal);
+                }
+            }
+            finally
+            {
+                TryDelete(target);
+            }
+        }
+
         internal static string RepositoryRoot()
         {
             var directory = new DirectoryInfo(AppContext.BaseDirectory);

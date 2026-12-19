@@ -479,7 +479,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 if (--steps < 0)
                 {
                     Converged = false;
-                    Budgets.CountNonConvergence();
+                    Budgets.CountNonConvergence(_graph.OriginalOperation.Syntax);
                     return;
                 }
 

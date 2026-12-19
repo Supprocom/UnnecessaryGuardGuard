@@ -1,3 +1,5 @@
+using System.Linq;
+using System.Globalization;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -76,8 +78,26 @@ namespace UnnecessaryGuardGuard.Cli
         /// <summary>Extracts <c>limits: ...</c> (every resolved limit with its value and source) from a UGG0001 summary message, or null when it has none.</summary>
         public static string? LimitsFromMessage(string message) =>
             message.IndexOf("limits: ", StringComparison.Ordinal) is var start and >= 0
-                ? message.Substring(start).TrimEnd('.')
+                ? message.Substring(start, UnfinishedStart(message, start) - start).TrimEnd('.')
                 : null;
+
+        private const string UnfinishedMarker = " UGG couldn't finish ";
+
+        private static int UnfinishedStart(string message, int from) =>
+            message.IndexOf(UnfinishedMarker, from, StringComparison.Ordinal) is var at and >= 0 ? at : message.Length;
+
+        /// <summary>The number of methods a UGG0001 summary says UGG couldn't finish (a dial stopped them), or 0.</summary>
+        public static int UnfinishedFromMessage(string message)
+        {
+            var at = message.IndexOf(UnfinishedMarker, StringComparison.Ordinal);
+            if (at < 0)
+            {
+                return 0;
+            }
+
+            var digits = new string(message.Substring(at + UnfinishedMarker.Length).TakeWhile(char.IsDigit).ToArray());
+            return int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var count) ? count : 0;
+        }
 
         private static int LimitsStart(string message, int from) =>
             message.IndexOf("; limits: ", from, StringComparison.Ordinal) is var limits and >= 0 ? limits : message.Length;

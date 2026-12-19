@@ -24,7 +24,8 @@ namespace UnnecessaryGuardGuard.Overrides
         {
             var counts = ReportNarrowings(context, state);
             ReportOverrideProblems(context, state);
-            ReportSummary(context, state, counts);
+            var (unfinished, dialHits) = ReportDialHits(state);
+            ReportSummary(context, state, counts, unfinished, dialHits);
         }
 
         private static NarrowingCounts ReportNarrowings(CompilationAnalysisContext context, UggCompilationState state)
@@ -155,7 +156,77 @@ namespace UnnecessaryGuardGuard.Overrides
             return parts.Count == 0 ? "none" : string.Join(", ", parts);
         }
 
-        private static void ReportSummary(CompilationAnalysisContext context, UggCompilationState state, NarrowingCounts counts)
+        /// <summary>The line every report that reads a summary prints when a dial stopped the analysis of a method: the findings are incomplete.</summary>
+        internal static string CouldNotFinish(int methods) =>
+            string.Format(CultureInfo.InvariantCulture, "UGG couldn't finish {0} method(s); the findings are incomplete. [draft text]", methods);
+
+        // Lists every place a dial was hit to the site observer (ugg report --sites), in source order, and returns how many distinct members it
+        // left unfinished.
+        private static (int Unfinished, string Dials) ReportDialHits(UggCompilationState state)
+        {
+            // A depth cut leaves what lies below it unproven, not dropped; its row names the cap and its setting, so it is listed and counted but not "unfinished" (Overwatch ruling, 19 Dec).
+            var members = new HashSet<string>(StringComparer.Ordinal);
+            var rows = new List<(DialHit Hit, string Member)>();
+            foreach (var hit in state.Dials.Sites)
+            {
+                var model = state.GetSemanticModel(hit.Tree);
+                var symbol = model.GetDeclaredSymbol(hit.Tree.GetRoot().FindNode(hit.Span)) ?? model.GetEnclosingSymbol(hit.Span.Start);
+                var member = symbol is null ? hit.Tree.FilePath : ((symbol as IMethodSymbol)?.AssociatedSymbol ?? symbol).ToDisplayString();
+                if (hit.Kind != DialKind.CrossMethodDepth)
+                {
+                    members.Add(member);
+                }
+
+                rows.Add((hit, member));
+            }
+
+            if (state.SiteObserver is { } observer)
+            {
+                foreach (var (hit, member) in rows
+                    .OrderBy(row => row.Hit.Tree.FilePath, StringComparer.Ordinal)
+                    .ThenBy(row => row.Hit.Span.Start)
+                    .ThenBy(row => row.Hit.Kind))
+                {
+                    var properties = System.Collections.Immutable.ImmutableDictionary<string, string?>.Empty.Add(DiagnosticProperties.SiteMember, member);
+                    var diagnostic = Diagnostic.Create(UggDescriptors.Summary, hit.Location, additionalLocations: null, properties: properties, "dial hit");
+                    observer(new NarrowingSite(
+                        diagnostic,
+                        string.Format(CultureInfo.InvariantCulture, "dial hit: {0}; the limit in force is {1} ({2})", hit.DialName, hit.Limit, hit.LimitKey),
+                        "dial:" + hit.DialName,
+                        hit));
+                }
+            }
+
+            return (members.Count, DescribeDialHits(rows));
+        }
+
+        // One unit everywhere: the members the listing names, per dial. The summary, the listing and "couldn't finish n method(s)" count the same hit set.
+        private static string DescribeDialHits(List<(DialHit Hit, string Member)> rows)
+        {
+            var parts = new List<string>();
+            foreach (var (kind, label) in DialLabels)
+            {
+                var count = rows.Where(row => row.Hit.Kind == kind).Select(row => row.Member).Distinct(StringComparer.Ordinal).Count();
+                if (count > 0)
+                {
+                    parts.Add(label + " " + count.ToString(CultureInfo.InvariantCulture));
+                }
+            }
+
+            return parts.Count == 0 ? string.Empty : "dial hits: " + string.Join(", ", parts);
+        }
+
+        private static readonly (DialKind Kind, string Label)[] DialLabels =
+        {
+            (DialKind.ClassOneSteps, "class-1 steps"),
+            (DialKind.PathCap, "path cap"),
+            (DialKind.CrossMethodBudget, "cross-method"),
+            (DialKind.CrossMethodDepth, "cross-method depth"),
+            (DialKind.RefinementDepth, "refinement depth"),
+            (DialKind.NonConvergence, "non-convergence"),
+        };
+
+        private static void ReportSummary(CompilationAnalysisContext context, UggCompilationState state, NarrowingCounts counts, int unfinished, string dialHits)
         {
             var overrides = state.Sink.OverrideCounts
                 .OrderBy(pair => pair.Key, StringComparer.Ordinal)
@@ -163,7 +234,6 @@ namespace UnnecessaryGuardGuard.Overrides
                 .ToList();
             var boundaries = state.Boundaries.Keys.OrderBy(name => name, StringComparer.Ordinal).ToList();
             var notAnalyzed = state.Compilation.SyntaxTrees.Count(tree => !state.IsAnalyzed(tree));
-            var dialHits = state.Dials.Describe(state.Facts.ExhaustedRequests);
             var message = string.Format(
                 CultureInfo.InvariantCulture,
                 "UnnecessaryGuardGuard: silent narrowings reported: {0}; narrowings that leave a record: {1}; assertions: {2}; overrides: {3}; boundaries: {4}{5}; generated files not analyzed: {6}{7}.",
@@ -175,6 +245,11 @@ namespace UnnecessaryGuardGuard.Overrides
                 boundaries.Count == 0 ? string.Empty : " (" + string.Join(", ", boundaries) + ")",
                 notAnalyzed,
                 (dialHits.Length == 0 ? string.Empty : "; " + dialHits) + "; " + state.DescribeLimits());
+            if (unfinished > 0)
+            {
+                message += " " + CouldNotFinish(unfinished);
+            }
+
             if (state.Build.ReferencesTestFramework)
             {
                 message += " " + NotSkippedAsTestProject;

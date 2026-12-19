@@ -273,7 +273,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             ImmutableArray<ISwitchExpressionArmOperation> all = expression.Arms;
             if (all.Length > MostArms)
             {
-                UnnecessaryGuardGuard.Analysis.Budgets.CountPathCapHit();
+                UnnecessaryGuardGuard.Analysis.Budgets.CountPathCapHit(expression.Syntax);
                 return null;
             }
 
@@ -348,7 +348,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
                 if (arms.Count > MostArms)
                 {
-                    UnnecessaryGuardGuard.Analysis.Budgets.CountPathCapHit();
+                    UnnecessaryGuardGuard.Analysis.Budgets.CountPathCapHit(first.Syntax);
                 }
 
                 return arms.Count == 0 || arms.Count > MostArms ? null : new ArmSet(string.Empty, arms);

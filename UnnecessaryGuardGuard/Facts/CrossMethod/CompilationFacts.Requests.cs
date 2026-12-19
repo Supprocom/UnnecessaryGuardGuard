@@ -40,9 +40,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly CacheSlot<SyntaxNode, MethodFacts?> _methodSlot = new(KindMethodFacts, static r => r.Methods, EqualityComparer<SyntaxNode>.Default, cyclicIsCut: false);
         private readonly CacheSlot<IMethodSymbol, ConstructorExit> _exitSlot = new(KindExit, static r => r.Exits, SymbolEqualityComparer.Default, cyclicIsCut: false);
         private int _exhaustedRequests;
+        private int _depthRequests;
 
         /// <summary>How many requests (questions to the facts) ended with a budget cut-off. For tests and measurement.</summary>
         internal int ExhaustedRequests => Volatile.Read(ref _exhaustedRequests);
+
+        /// <summary>How many top-level requests had a computation cut at the cross-method depth.</summary>
+        internal int DepthRequests => Volatile.Read(ref _depthRequests);
 
         private Request? CurrentRequest
         {
@@ -122,11 +126,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private TopFactEntry ComputeTopFact(ISymbol key)
         {
             DialHits? outerDials = DialHits.Current;
-            var requestDials = new DialHits();
+            var requestDials = new DialHits(outerDials);
             using DialHits.Scope dialScope = requestDials.Enter();
             DialCuts cuts = DialCuts.None;
             var closure = new HashSet<(int, object)>();
-            ValueFact result = RunRequest(request =>
+            ValueFact result = RunRequest(key, request =>
             {
                 ValueFact computed = FactIn(request, key);
                 cuts = request.Cuts;
@@ -145,10 +149,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private TopPureEntry ComputeTopPure(ISymbol key)
         {
             DialHits? outerDials = DialHits.Current;
-            var requestDials = new DialHits();
+            var requestDials = new DialHits(outerDials);
             using DialHits.Scope dialScope = requestDials.Enter();
             DialCuts cuts = DialCuts.None;
-            bool result = RunRequest(request =>
+            bool result = RunRequest(key, request =>
             {
                 bool computed = PureIn(request, key);
                 cuts = request.Cuts;
@@ -158,7 +162,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return new TopPureEntry(result, cuts);
         }
 
-        private T RunRequest<T>(Func<Request, T> body)
+        private T RunRequest<T>(ISymbol key, Func<Request, T> body)
         {
             Dictionary<CompilationFacts, Request?> map = _threadRequests ??= new Dictionary<CompilationFacts, Request?>();
             bool hadSaved = map.TryGetValue(this, out Request? saved);
@@ -172,8 +176,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             finally
             {
                 RestoreRequest(map, hadSaved, saved);
+                if (request.DepthHit)
+                {
+                    DialHits.Note(DialKind.CrossMethodDepth, (key is IParameterSymbol depthParameter ? depthParameter.ContainingSymbol : key).DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax());
+                    Interlocked.Increment(ref _depthRequests);
+                }
+
                 if (request.BudgetHit)
                 {
+                    DialHits.Note(DialKind.CrossMethodBudget, (key is IParameterSymbol parameter ? parameter.ContainingSymbol : key).DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax());
                     Interlocked.Increment(ref _exhaustedRequests);
                 }
             }
@@ -472,6 +483,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             public bool BudgetHit { get; private set; }
 
+            /// <summary>True when a computation of this request was cut at the cross-method depth.</summary>
+            public bool DepthHit { get; private set; }
+
             public int MinOuterCycleDepth { get; set; } = int.MaxValue;
 
             public int MinReadOrder { get; set; } = int.MaxValue;
@@ -535,6 +549,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 if (Depth >= _maxDepth)
                 {
                     Cutoffs++;
+                    DepthHit = true;
                     return false;
                 }
 

@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using Microsoft.CodeAnalysis;
 using System.Globalization;
 using System.Threading;
 
@@ -14,10 +17,29 @@ namespace UnnecessaryGuardGuard.Analysis
         [ThreadStatic]
         private static DialHits? _current;
 
+        private readonly DialHits _root;
+        private readonly ConcurrentDictionary<DialHit, byte> _sites = new();
         private int _classOne;
         private int _pathCap;
         private int _refinementDepth;
         private int _nonConvergence;
+
+        public DialHits() => _root = this;
+
+        /// <summary>A counter for one request or area inside the compilation of <paramref name="parent"/>: its hit sites go to the compilation's list.</summary>
+        public DialHits(DialHits? parent) => _root = parent?._root ?? this;
+
+        /// <summary>Every place a dial was hit in the compilation, each once.</summary>
+        public IEnumerable<DialHit> Sites => _root._sites.Keys;
+
+        /// <summary>Records that <paramref name="dial"/> was hit at <paramref name="at"/>, with the limit in force, for the compilation being analyzed on this thread.</summary>
+        public static void Note(DialKind dial, SyntaxNode? at)
+        {
+            if (_current is { } current && at is not null)
+            {
+                _ = current._root._sites.TryAdd(DialHit.Of(dial, at.SyntaxTree, at.Span, AnalysisLimits.Current), value: 0);
+            }
+        }
 
         /// <summary>The instance of the compilation this thread is analyzing, or null.</summary>
         public static DialHits? Current => _current;
