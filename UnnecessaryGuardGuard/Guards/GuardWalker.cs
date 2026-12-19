@@ -387,7 +387,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var applied = ApplyOwnMeaningGuardRules(TraceRule.Apply(columns, kind, shape, testsInput), kind, operation, firesWhenConditionFalse);
-            var unprovenMaybe = applied.Reported && !IsCheckedLoss(kind, operation, firesWhenConditionFalse);
+            var unprovenMaybe = applied.Reported && (columns.TraceUnproven is not null || !IsCheckedLoss(kind, operation, firesWhenConditionFalse));
             var site = new GuardSite(
                 node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false,
                 applied with { CapReached = capReached && applied.Reported, UnprovenMaybe = unprovenMaybe }, helper);

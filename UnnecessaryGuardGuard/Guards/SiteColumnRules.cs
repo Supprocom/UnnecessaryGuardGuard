@@ -46,7 +46,31 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var (trace, unproven) = EvaluateTrace(compilation, GuardKind.Replace, Branch(whenNull), returnType, branchIsValue: true, whenNull);
+            if (unproven is null && !TraceRule.IsTrace(trace) && EnclosingThrowsOnSomePathsHelper(compilation, coalesce) is { } helper)
+            {
+                unproven = new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.ThrowsOnSomePaths, helper, UnprovenKind.Throw);
+            }
+
             return new SiteColumns("known", trace, ClassifyCoalesceValue(compilation, whenNull, depth: 0), UnprovenMaybe: unproven is not null, TraceUnproven: unproven, Phrase: ReplacementPhrase(whenNull));
+        }
+
+        // The call the value is passed to, when it is to a helper that throws on some paths only.
+        private static IMethodSymbol? EnclosingThrowsOnSomePathsHelper(Compilation compilation, IOperation operation)
+        {
+            for (var current = operation.Parent; current is not null; current = current.Parent)
+            {
+                if (current is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    return null;
+                }
+
+                if (ThrowsOnSomePathsHelper(compilation, current) is { } helper)
+                {
+                    return helper;
+                }
+            }
+
+            return null;
         }
 
         private static bool IsInsideLoudStatement(Compilation compilation, IOperation operation)

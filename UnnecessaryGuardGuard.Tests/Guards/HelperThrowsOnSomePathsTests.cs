@@ -91,5 +91,33 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Equal(DiagnosticSeverity.Info, guard.Severity);
             Assert.Contains("throws on some paths only", guard.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
+
+        [Fact]
+        public async Task AFallbackPassedToAHelperThatThrowsOnSomePathsIsInfoAsync()
+        {
+            var found = await GuardsAsync(
+                "using System;\n"
+                + "public static class C\n{\n"
+                + "    static void Register(string name, string value) { if (value.Length > 99) { throw new InvalidOperationException(name); } }\n"
+                + "    public static void M(string? a)\n    {\n"
+                + "        Register(\"a\", a ?? \"absent\");\n    }\n}\n").ConfigureAwait(true);
+
+            var guard = Assert.Single(found);
+            Assert.Equal(DiagnosticSeverity.Info, guard.Severity);
+        }
+
+        [Fact]
+        public async Task AFallbackPassedToAHelperThatNeverThrowsStaysAWarningAsync()
+        {
+            var found = await GuardsAsync(
+                "using System;\n"
+                + "public static class C\n{\n"
+                + "    static void Register(string name, string value) { _ = name; _ = value; }\n"
+                + "    public static void M(string? a)\n    {\n"
+                + "        Register(\"a\", a ?? \"absent\");\n    }\n}\n").ConfigureAwait(true);
+
+            var guard = Assert.Single(found);
+            Assert.Equal(DiagnosticSeverity.Warning, guard.Severity);
+        }
     }
 }
