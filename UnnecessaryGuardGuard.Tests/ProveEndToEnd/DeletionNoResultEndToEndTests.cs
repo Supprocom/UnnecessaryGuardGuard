@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -139,7 +141,7 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
         }
 
         [Fact]
-        public async Task AProofRunThatWritesNoResultSaysWhatTheDeletionTestSays()
+        public async Task AProofRunWithNothingSwitchedOffThatWritesNoResultSaysWhatTheDeletionTestSays()
         {
             using var solution = new TinySolution(Frameworks.XunitV3OnMicrosoftTestingPlatform);
             solution.DeleteGlobalJson();
@@ -158,6 +160,35 @@ namespace UnnecessaryGuardGuard.Tests.ProveEndToEnd
                 output.ToString().Split('\n'),
                 StringComparer.Ordinal);
             Assert.DoesNotContain("add a TRX reporter", output.ToString(), StringComparison.Ordinal);
+            Assert.Equal(1, code);
+        }
+
+        private sealed class SkipRunsWithASwitchOffRunner : IDotnetRunner
+        {
+            private readonly ProcessDotnetRunner _inner;
+
+            public SkipRunsWithASwitchOffRunner(TextWriter log) => _inner = new ProcessDotnetRunner(log);
+
+            public Task<int> RunAsync(string workingDirectory, IReadOnlyList<string> arguments, CancellationToken cancellationToken) =>
+                string.Equals(arguments[0], "test", StringComparison.Ordinal) && arguments.Any(a => a.Contains("UGG_SWITCH_OFF=", StringComparison.Ordinal))
+                    ? Task.FromResult(0)
+                    : _inner.RunAsync(workingDirectory, arguments, cancellationToken);
+        }
+
+        [Fact]
+        public async Task AProofRunWithAGuardSwitchedOffThatWritesNoResultDoesNotSayNothingWasSwitchedOff()
+        {
+            using var solution = new TinySolution(Frameworks.XunitV3OnMicrosoftTestingPlatform);
+            using var log = new StringWriter();
+            var cancellation = TestContext.Current.CancellationToken;
+            await new ProcessDotnetRunner(log).RunAsync(solution.Root, new[] { "restore", solution.SolutionPath }, cancellation).ConfigureAwait(true);
+            using var output = new StringWriter();
+
+            var code = await ProveCommand.RunAsync(solution.SolutionPath, new ProveOptions(), output, new SkipRunsWithASwitchOffRunner(log), null, cancellation).ConfigureAwait(true);
+
+            var text = output.ToString();
+            Assert.Contains("add a TRX reporter to run proofs in project Tests", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("its run with nothing switched off wrote no result", text, StringComparison.Ordinal);
             Assert.Equal(1, code);
         }
     }

@@ -403,7 +403,8 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
                 if (rows is null)
                 {
-                    failures.Add(NoResultMessage.For(project.Name));
+                    // The approved text says the run had nothing switched off: true only for the with-guard run, not for the without-guard one.
+                    failures.Add(switchOff is null ? NoResultMessage.For(project.Name) : "add a TRX reporter to run proofs in project " + project.Name);
                     ok = false;
                     continue;
                 }
