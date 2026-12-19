@@ -13,6 +13,12 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public static System.Threading.Tasks.Task M() { return System.Threading.Tasks.Task.Delay(-1); }")]
         [InlineData("public static bool M(System.Threading.Tasks.Task t) { return t.Wait(-1); }")]
         [InlineData("public static bool M(System.Threading.WaitHandle h) { return h.WaitOne(0); }")]
+        [InlineData("public static bool M(System.Threading.SemaphoreSlim s) { return s.Wait(0); }")]
+        [InlineData("public static bool M(System.Threading.SemaphoreSlim s) { return s.Wait(-1); }")]
+        [InlineData("public static bool M(object o) { return System.Threading.Monitor.TryEnter(o, 0); }")]
+        [InlineData("public static bool M(System.Diagnostics.Process p) { return p.WaitForExit(0); }")]
+        [InlineData("public static bool M(System.Diagnostics.Process p) { return p.WaitForExit(-1); }")]
+        [InlineData("public static bool M(System.Threading.Thread t) { return t.Join(-1); }")]
         public async Task DocumentedTimeoutValuesAreNotFindingsAsync(string member)
         {
             var source = "public static class C\n{\n    " + member + "\n}\n";
@@ -24,7 +30,11 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [Theory]
         [InlineData("s.CancelAfter(0);")]
         [InlineData("s.CancelAfter(-1);")]
-        public async Task UndocumentedCancelAfterValuesAreFindingsAsync(string call)
+        [InlineData("System.Threading.Tasks.Task.Delay(0);")]
+        [InlineData("System.Threading.Tasks.Task.Run(() => 1).Wait(0);")]
+        [InlineData("System.Threading.Thread.CurrentThread.Join(0);")]
+        [InlineData("System.Threading.SpinWait.SpinUntil(() => true, -1);")]
+        public async Task UndocumentedTimeoutValuesAreFindingsAsync(string call)
         {
             var source = "public static class C\n{\n    public static void M(System.Threading.CancellationTokenSource s) { " + call + " }\n}\n";
             var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);

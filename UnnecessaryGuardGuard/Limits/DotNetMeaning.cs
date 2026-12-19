@@ -159,34 +159,23 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static bool IsDotNetParameterDefiningLiteral(IParameterSymbol dotNetParameter, long literalValue) =>
             ConstantReads.IntegerOfDefault(dotNetParameter) == literalValue
-            || (literalValue == 0L && IsDocumentedZeroTimeout(dotNetParameter))
-            || (literalValue == Minus1Sentinel
-                && dotNetParameter.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64
-                && (LimitNames.HasWordPart(dotNetParameter.Name, "timeout")
-                    || IsTaskDelayParameter(dotNetParameter)
-                    || dotNetParameter.Name is "dueTime" or "period"));
-
-        // Task.Delay(int millisecondsDelay): "The number of milliseconds to wait before completing the returned task, or -1 to wait indefinitely."
-        // (https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.delay, read 19 Dec 2026). CancelAfter(int millisecondsDelay) has
-        // no such sentence, so its -1 is not defined by .NET.
-        private static bool IsTaskDelayParameter(IParameterSymbol parameter) =>
-            string.Equals(parameter.Name, "millisecondsDelay", StringComparison.Ordinal)
-            && parameter.ContainingSymbol is IMethodSymbol { Name: "Delay", ContainingType: { } owner }
-            && string.Equals(LimitNames.QualifiedName(owner), "System.Threading.Tasks.Task", StringComparison.Ordinal);
-
-        // .NET documents a timeout of 0 as "do not wait, only test": WaitHandle.WaitOne(0), Task.Delay(0), Thread.Sleep(0), Monitor.TryEnter(o, 0), SemaphoreSlim.Wait(0).
-        private static bool IsDocumentedZeroTimeout(IParameterSymbol parameter) =>
-            parameter.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64
-            && parameter.ContainingSymbol is IMethodSymbol { Name: "WaitOne" or "Wait" or "WaitAny" or "WaitAll" or "TryEnter" or "Join" or "Sleep" or "Delay" or "WaitForExit" or "TryTake" }
-            && (LimitNames.HasWordPart(parameter.Name, "timeout") || parameter.Name is "millisecondsDelay");
+            || DocumentedTimeouts.Defines(dotNetParameter, literalValue);
 
         private static bool DefinesPropertyLiteral(IPropertySymbol property, long literalValue, Compilation compilation) =>
             literalValue == Minus1Sentinel
             && property.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64
             && EnumerateSelfAndBaseProperties(property)
-                .Any(candidate => IsDotNetSymbol(candidate, compilation)
-                    && (candidate.Name is "MaxDegreeOfParallelism" or "BoundedCapacity" or "MaxMessagesPerTask"
-                        || LimitNames.HasWordPart(candidate.Name, "timeout")));
+                .Any(candidate => IsDotNetSymbol(candidate, compilation) && IsDocumentedUnlimitedProperty(candidate));
+
+        // The properties whose -1 the documentation defines as "no limit" (Microsoft Learn, read 19 Dec 2026), found by the full name of the declaring type:
+        //   ParallelOptions.MaxDegreeOfParallelism: "If it is -1, there is no limit on the number of concurrently running operations"
+        //   DataflowBlockOptions.BoundedCapacity and MaxMessagesPerTask: "The default is -1, which indicates an unlimited number of messages."
+        private static bool IsDocumentedUnlimitedProperty(IPropertySymbol property) =>
+            property.ContainingType is { } owner
+            && ((string.Equals(LimitNames.QualifiedName(owner), "System.Threading.Tasks.ParallelOptions", StringComparison.Ordinal)
+                    && string.Equals(property.Name, "MaxDegreeOfParallelism", StringComparison.Ordinal))
+                || (string.Equals(LimitNames.QualifiedName(owner), "System.Threading.Tasks.Dataflow.DataflowBlockOptions", StringComparison.Ordinal)
+                    && property.Name is "BoundedCapacity" or "MaxMessagesPerTask"));
 
         private static bool DefinesReturnLiteral(IMethodSymbol method, long literalValue, Compilation compilation) =>
             literalValue == Minus1Sentinel
