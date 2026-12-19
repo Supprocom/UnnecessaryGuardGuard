@@ -136,7 +136,7 @@ namespace UnnecessaryGuardGuard.Typing
                 return ReadTrace.Traced;
             }
 
-            return failing is not null && SiteColumnRules.Nodes(failing).Any(node => SiteColumnRules.ThrowsOnSomePathsHelper(compilation, node) is not null)
+            return failing is not null && SiteColumnRules.Nodes(failing).Any(node => SiteColumnRules.ThrowsOnSomePathsHelper(compilation, node)?.Counted() is not null)
                 ? ReadTrace.Unproven
                 : ReadTrace.None;
         }

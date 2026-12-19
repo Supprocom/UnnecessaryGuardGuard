@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 
@@ -14,11 +15,27 @@ namespace UnnecessaryGuardGuard.Tests.Guards
     /// </summary>
     public sealed class HelperThrowsOnSomePathsTests
     {
-        private static async Task<Diagnostic[]> GuardsAsync(string source)
+        private static async Task<Diagnostic[]> GuardsAsync(string source, string? config = null)
         {
-            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
+            var all = await AnalyzerHarness.RunAsync(new HarnessOptions { AnalyzerConfig = config }, new UggAnalyzer(), source).ConfigureAwait(true);
             return all.Where(d => d.Id.StartsWith("UGG31", StringComparison.Ordinal)).ToArray();
         }
+
+        private static async Task<string> SummaryAsync(string source, string? config)
+        {
+            var all = await AnalyzerHarness.RunAsync(new HarnessOptions { AnalyzerConfig = config }, new UggAnalyzer(), source).ConfigureAwait(true);
+            return all.Single(d => string.Equals(d.Id, DiagnosticIds.Summary, StringComparison.Ordinal)).GetMessage(CultureInfo.InvariantCulture);
+        }
+
+        // A fallback passed through a three-deep chain of helpers, none of which throws.
+        private const string ThreeDeep =
+            "using System;\n"
+            + "public static class C\n{\n"
+            + "    static void Leaf(string value) { _ = value.Length; }\n"
+            + "    static void Middle(string value) => Leaf(value);\n"
+            + "    static void Outer(string value) => Middle(value);\n"
+            + "    public static void M(string? a)\n    {\n"
+            + "        Outer(a ?? \"none\");\n    }\n}\n";
 
         private const string Shape =
             "using System;\n"
@@ -89,7 +106,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
             var guard = Assert.Single(found);
             Assert.Equal(DiagnosticSeverity.Info, guard.Severity);
-            Assert.Contains("throws on some paths only", guard.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            Assert.Contains("ugg_limit_helper_body_depth", guard.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
 
         [Fact]
@@ -118,6 +135,60 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
             var guard = Assert.Single(found);
             Assert.Equal(DiagnosticSeverity.Warning, guard.Severity);
+        }
+
+        [Fact]
+        public async Task AChainDeeperThanTheHelperBodyDepthIsAnInfoWithTheCapWordingAndADialHitAsync()
+        {
+            var found = await GuardsAsync(ThreeDeep).ConfigureAwait(true);
+
+            var guard = Assert.Single(found);
+            Assert.Equal(DiagnosticSeverity.Info, guard.Severity);
+            var text = guard.GetMessage(CultureInfo.InvariantCulture);
+            Assert.Contains("UGG stopped reading helpers at depth 2 (ugg_limit_helper_body_depth) before it could tell whether C.Outer throws", text, StringComparison.Ordinal);
+            Assert.Contains("helper body depth", await SummaryAsync(ThreeDeep, null).ConfigureAwait(true), StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task AChainWithinTheRaisedHelperBodyDepthThatNeverThrowsIsAWarningAndNoDialHitAsync()
+        {
+            const string Config = "ugg_limit_helper_body_depth = 4";
+            var found = await GuardsAsync(ThreeDeep, Config).ConfigureAwait(true);
+
+            var guard = Assert.Single(found);
+            Assert.Equal(DiagnosticSeverity.Warning, guard.Severity);
+            Assert.DoesNotContain("helper body depth", await SummaryAsync(ThreeDeep, Config).ConfigureAwait(true), StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task TheDialHitIsCountedOncePerDistinctSiteNotPerReadAsync()
+        {
+            const string Chain =
+                "    static void Leaf(string value) { _ = value.Length; }\n"
+                + "    static void Middle(string value) => Leaf(value);\n"
+                + "    static void Outer(string value) => Middle(value);\n";
+            var one = "using System;\npublic static class C\n{\n" + Chain
+                + "    public static void M(string? a) { Outer(a ?? \"none\"); }\n}\n";
+            var two = "using System;\npublic static class C\n{\n" + Chain
+                + "    public static void M(string? a) { Outer(a ?? \"none\"); }\n"
+                + "    public static void N(string? a) { Outer(a ?? \"other\"); }\n}\n";
+
+            Assert.Contains("helper body depth 1", await SummaryAsync(one, null).ConfigureAwait(true), StringComparison.Ordinal);
+            Assert.Contains("helper body depth 2", await SummaryAsync(two, null).ConfigureAwait(true), StringComparison.Ordinal);
+            Assert.Equal(await SummaryAsync(two, null).ConfigureAwait(true), await SummaryAsync(two, null).ConfigureAwait(true));
+        }
+
+        [Fact]
+        public async Task TheDepthCutIsADialRowWithItsCapAndSettingAndIsNotUnfinishedAsync()
+        {
+            var narrowings = new System.Collections.Concurrent.ConcurrentQueue<NarrowingSite>();
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(narrowings.Enqueue), ThreeDeep).ConfigureAwait(true);
+
+            var row = Assert.Single(narrowings, site => site.Dial is { Kind: DialKind.HelperBodyDepth });
+            Assert.Equal("dial hit: helper body depth; the limit in force is 2 (ugg_limit_helper_body_depth)", row.Status);
+            var summary = all.Single(d => string.Equals(d.Id, DiagnosticIds.Summary, StringComparison.Ordinal)).GetMessage(CultureInfo.InvariantCulture);
+            Assert.Contains("helper body depth 1", summary, StringComparison.Ordinal);
+            Assert.DoesNotContain("couldn't finish", summary, StringComparison.Ordinal);
         }
     }
 }
