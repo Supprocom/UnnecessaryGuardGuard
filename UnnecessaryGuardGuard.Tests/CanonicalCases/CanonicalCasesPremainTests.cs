@@ -116,6 +116,63 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        private const string Source1375 =
+            """"
+            using System;
+            using System.Collections.Generic;
+
+            namespace CanonicalCase_1375
+            {
+                internal static class Name1
+                {
+            // BEGIN_CITED
+                    internal static bool Name2(IEnumerable<string> value1)
+                    {
+                        foreach (var value2 in value1)
+                        {
+                            if (value2.StartsWith("key:", StringComparison.Ordinal))   // <- MUST-NOT-FIRE here
+                            {
+                                return true;
+                            }
+                        }
+
+                        return false;
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source1376 =
+            """"
+            using System;
+            using System.Collections.Generic;
+
+            namespace CanonicalCase_1376
+            {
+                internal static class Name1
+                {
+            // BEGIN_CITED
+                    internal static List<string> Name2(IEnumerable<string> value1)
+                    {
+                        var value2 = new List<string>();
+                        foreach (var value3 in value1)
+                        {
+                            if (!value3.StartsWith("key:", StringComparison.Ordinal))   // <- MUST-NOT-FIRE here
+                            {
+                                continue;
+                            }
+
+                            value2.Add(value3.Substring(4));
+                        }
+
+                        return value2;
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
         [Fact(DisplayName = "CC-1370")]
         public Task CC1370Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -155,5 +212,21 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoLimit,
                 Source1374);
+
+        [Fact(DisplayName = "CC-1375")]
+        public Task CC1375Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1375",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
+                Source1375);
+
+        [Fact(DisplayName = "CC-1376")]
+        public Task CC1376Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1376",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
+                Source1376);
     }
 }
