@@ -40,9 +40,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly CacheSlot<SyntaxNode, MethodFacts?> _methodSlot = new(KindMethodFacts, static r => r.Methods, EqualityComparer<SyntaxNode>.Default, cyclicIsCut: false);
         private readonly CacheSlot<IMethodSymbol, ConstructorExit> _exitSlot = new(KindExit, static r => r.Exits, SymbolEqualityComparer.Default, cyclicIsCut: false);
         private int _exhaustedRequests;
+        private int _depthRequests;
 
         /// <summary>How many requests (questions to the facts) ended with a budget cut-off. For tests and measurement.</summary>
         internal int ExhaustedRequests => Volatile.Read(ref _exhaustedRequests);
+
+        /// <summary>How many top-level requests had a computation cut at the cross-method depth.</summary>
+        internal int DepthRequests => Volatile.Read(ref _depthRequests);
 
         private Request? CurrentRequest
         {
@@ -172,6 +176,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             finally
             {
                 RestoreRequest(map, hadSaved, saved);
+                if (request.DepthHit)
+                {
+                    DialHits.Note(DialKind.CrossMethodDepth, (key is IParameterSymbol depthParameter ? depthParameter.ContainingSymbol : key).DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax());
+                    Interlocked.Increment(ref _depthRequests);
+                }
+
                 if (request.BudgetHit)
                 {
                     DialHits.Note(DialKind.CrossMethodBudget, (key is IParameterSymbol parameter ? parameter.ContainingSymbol : key).DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax());
@@ -473,6 +483,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             public bool BudgetHit { get; private set; }
 
+            /// <summary>True when a computation of this request was cut at the cross-method depth.</summary>
+            public bool DepthHit { get; private set; }
+
             public int MinOuterCycleDepth { get; set; } = int.MaxValue;
 
             public int MinReadOrder { get; set; } = int.MaxValue;
@@ -536,6 +549,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 if (Depth >= _maxDepth)
                 {
                     Cutoffs++;
+                    DepthHit = true;
                     return false;
                 }
 

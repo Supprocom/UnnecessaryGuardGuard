@@ -203,7 +203,7 @@ namespace UnnecessaryGuardGuard.Overrides
                 .ToList();
             var boundaries = state.Boundaries.Keys.OrderBy(name => name, StringComparer.Ordinal).ToList();
             var notAnalyzed = state.Compilation.SyntaxTrees.Count(tree => !state.IsAnalyzed(tree));
-            var dialHits = state.Dials.Describe(state.Facts.ExhaustedRequests);
+            var dialHits = state.Dials.Describe(state.Facts.ExhaustedRequests, state.Facts.DepthRequests);
             var message = string.Format(
                 CultureInfo.InvariantCulture,
                 "UnnecessaryGuardGuard: silent narrowings reported: {0}; narrowings that leave a record: {1}; assertions: {2}; overrides: {3}; boundaries: {4}{5}; generated files not analyzed: {6}{7}.",

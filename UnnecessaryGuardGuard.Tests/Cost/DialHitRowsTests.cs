@@ -27,9 +27,36 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             }
             """;
 
-        private static async Task<(string[] Rows, string Summary)> RunAsync(AnalysisLimits limits)
+        private const string ChainSource = """
+            using System;
+            class C
+            {
+                static int Step3() => 5;
+                static int Step2() => Step3();
+                static int Step1() => Step2();
+                static void Callee(int x) { if (x < 0) throw new ArgumentException("x"); }
+                static void Caller() { Callee(Step1()); }
+            }
+            """;
+
+        // The same methods, in the opposite order of declaration.
+        private const string ChainSourceReversed = """
+            using System;
+            class C
+            {
+                static void Caller() { Callee(Step1()); }
+                static void Callee(int x) { if (x < 0) throw new ArgumentException("x"); }
+                static int Step1() => Step2();
+                static int Step2() => Step3();
+                static int Step3() => 5;
+            }
+            """;
+
+        private static Task<(string[] Rows, string Summary)> RunAsync(AnalysisLimits limits) => RunAsync(limits, Source);
+
+        private static async Task<(string[] Rows, string Summary)> RunAsync(AnalysisLimits limits, string source)
         {
-            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, Source);
+            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, source);
             var seen = new ConcurrentQueue<NarrowingSite>();
             var analyzer = new UggAnalyzer(seen.Enqueue, limits);
             var diagnostics = await AnalyzerHarness.RunOnAsync(compilation, HarnessOptions.Default, analyzer).ConfigureAwait(true);
@@ -54,6 +81,41 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             Assert.Equal(1, SarifReader.UnfinishedFromMessage(summary));
             Assert.Equal("dial hits: cross-method 1", SarifReader.DialHitsFromMessage(summary)?.Split("; limits")[0]);
             Assert.DoesNotContain("couldn't", SarifReader.LimitsFromMessage(summary), StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task ACrossMethodDepthHitIsListedToo()
+        {
+            var (rows, summary) = await RunAsync(AnalysisLimits.Defaults with { CrossMethodDepth = 1 }, ChainSource).ConfigureAwait(true);
+
+            Assert.Equal(
+                new[]
+                {
+                    "site\tlisted\tFile0.cs:6:5\t-\tdial\tcross-method depth\tC.Step1()\t00ea6215e0e9dff4#0\tdial hit: cross-method depth; the limit in force is 1 (ugg_limit_cross_method_depth)\t\tn/a\tnone\tnone\tdial:cross-method depth",
+                    "site\tlisted\tFile0.cs:7:5\t-\tdial\tcross-method depth\tC.Callee(int)\t00ea6215e0e9dff4#0\tdial hit: cross-method depth; the limit in force is 1 (ugg_limit_cross_method_depth)\t\tn/a\tnone\tnone\tdial:cross-method depth",
+                },
+                rows);
+            Assert.Contains("; dial hits: cross-method depth 2; limits: ", summary, StringComparison.Ordinal);
+            Assert.EndsWith(" UGG couldn't finish 2 method(s); the findings are incomplete. [draft text]", summary, StringComparison.Ordinal);
+        }
+
+        // A row without its position: the member, the dial and the limit in force say what was hit; the line moves with the order of the methods.
+        private static string[] WithoutPosition(string[] rows) =>
+            rows.Select(row => string.Join("\t", row.Split('\t').Skip(4).Where((_, index) => index != 3))).OrderBy(row => row, StringComparer.Ordinal).ToArray();
+
+        [Fact]
+        public async Task TheHitsAreTheSameWhenTheSameSourceIsAnalyzedAgainAndWhenItsMethodsComeInAnotherOrder()
+        {
+            var limits = AnalysisLimits.Defaults with { CrossMethodDepth = 1, CrossMethodSteps = 3 };
+            var (first, firstSummary) = await RunAsync(limits, ChainSource).ConfigureAwait(true);
+            var (again, againSummary) = await RunAsync(limits, ChainSource).ConfigureAwait(true);
+            var (reversed, reversedSummary) = await RunAsync(limits, ChainSourceReversed).ConfigureAwait(true);
+
+            Assert.NotEmpty(first);
+            Assert.Equal(first, again);
+            Assert.Equal(firstSummary, againSummary);
+            Assert.Equal(WithoutPosition(first), WithoutPosition(reversed));
+            Assert.Equal(firstSummary, reversedSummary);
         }
 
         [Fact]

@@ -78,12 +78,13 @@ namespace UnnecessaryGuardGuard.Analysis
         /// The text of the hits, <c>dial hits: class-1 steps N, path cap N, cross-method N, refinement depth N, non-convergence N</c>, without the
         /// dials that were not hit; empty when none was.
         /// </summary>
-        public string Describe(int crossMethod)
+        public string Describe(int crossMethod, int crossMethodDepth = 0)
         {
             var parts = new System.Collections.Generic.List<string>();
             Add(parts, "class-1 steps", ClassOne);
             Add(parts, "path cap", PathCap);
             Add(parts, "cross-method", crossMethod);
+            Add(parts, "cross-method depth", crossMethodDepth);
             Add(parts, "refinement depth", RefinementDepth);
             Add(parts, "non-convergence", NonConvergence);
             return parts.Count == 0 ? string.Empty : "dial hits: " + string.Join(", ", parts);

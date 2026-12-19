@@ -6,6 +6,7 @@ namespace UnnecessaryGuardGuard.Analysis
         ClassOneSteps,
         PathCap,
         CrossMethodBudget,
+        CrossMethodDepth,
         RefinementDepth,
         NonConvergence,
     }
