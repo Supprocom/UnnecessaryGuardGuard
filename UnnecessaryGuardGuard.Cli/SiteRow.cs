@@ -31,6 +31,7 @@ namespace UnnecessaryGuardGuard.Cli
         private const int RuleFieldCount = 14;
         private const int ColumnsFieldCount = 13;
         private const int EarlierFieldCount = 10;
+        private static readonly int[] KnownFieldCounts = { FieldCount, RuleFieldCount, ColumnsFieldCount, EarlierFieldCount };
 
         /// <summary>What identifies a site from one run to the next: not its line, which moves when code above it changes.</summary>
         public string Identity => string.Join("|", Path, Member, Kind, Form, Hash, Ordinal.ToString(CultureInfo.InvariantCulture));
@@ -58,7 +59,7 @@ namespace UnnecessaryGuardGuard.Cli
         public static SiteRow? Parse(string line)
         {
             var fields = line.Split('\t');
-            if ((fields.Length != FieldCount && fields.Length != RuleFieldCount && fields.Length != ColumnsFieldCount && fields.Length != EarlierFieldCount) || !string.Equals(fields[0], Prefix, StringComparison.Ordinal) || string.Equals(fields[1], "removed", StringComparison.Ordinal))
+            if (!Array.Exists(KnownFieldCounts, count => count == fields.Length) || !string.Equals(fields[0], Prefix, StringComparison.Ordinal) || string.Equals(fields[1], "removed", StringComparison.Ordinal))
             {
                 return null;
             }
