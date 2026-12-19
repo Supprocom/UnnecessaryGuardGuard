@@ -518,7 +518,8 @@ namespace UnnecessaryGuardGuard.Guards
             if (node is not IInvocationOperation call
                 || GuardWalker.IsThrowHelper(call.TargetMethod)
                 || GuardWalker.IsDoesNotReturn(call.TargetMethod)
-                || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp))
+                || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp)
+                || helperOp is null)
             {
                 return null;
             }
@@ -529,13 +530,13 @@ namespace UnnecessaryGuardGuard.Guards
                 return call.TargetMethod;
             }
 
-            if (EndPointUnreachable(compilation, helperOp!))
+            if (EndPointUnreachable(compilation, helperOp))
             {
                 return null;
             }
 
-            return !Nodes(helperOp!).OfType<IReturnOperation>().Any(ret => ret.Kind == OperationKind.Return)
-                && Nodes(helperOp!).Any(inner => !ReferenceEquals(inner, helperOp) && (inner is IThrowOperation || ThrowsOnSomePathsHelper(compilation, inner, depth + 1) is not null || IsThrowing(compilation, inner, depth + 1)))
+            return !Nodes(helperOp).OfType<IReturnOperation>().Any(ret => ret.Kind == OperationKind.Return)
+                && Nodes(helperOp).Any(inner => !ReferenceEquals(inner, helperOp) && (inner is IThrowOperation || ThrowsOnSomePathsHelper(compilation, inner, depth + 1) is not null || IsThrowing(compilation, inner, depth + 1)))
                     ? call.TargetMethod
                     : null;
         }
