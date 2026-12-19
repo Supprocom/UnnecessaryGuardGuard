@@ -84,6 +84,10 @@ namespace UnnecessaryGuardGuard.Cli
 
             var exitCode = await RunBuildAsync(full, targetsFile, logFile, cancellationToken).ConfigureAwait(false);
             var sarifFiles = Directory.GetFiles(work, "*.sarif");
+            if (await RefuseOnEmptySarifAsync(sarifFiles, exitCode, logFile, error, cancellationToken).ConfigureAwait(false) is { } refused)
+            {
+                return refused;
+            }
             var buildFindings = await ReadSarifFindingsAsync(sarifFiles, cancellationToken).ConfigureAwait(false);
             WorkspaceAnalysisResult? workspaceResult;
             string? workspaceProblem;
@@ -116,6 +120,34 @@ namespace UnnecessaryGuardGuard.Cli
             var otherErrors = await WriteReportOutputAsync(output, buildFindings, workspaceResult, workspaceProblem, logFile, exitCode, cancellationToken).ConfigureAwait(false);
             Directory.Delete(work, recursive: true);
             return otherErrors > 0 ? CommandLine.Findings : CommandLine.Success;
+        }
+
+        /// <summary>
+        /// The refusal when the build left a SARIF file empty, before any SARIF is read. A build that failed (a non-zero exit code) is refused as
+        /// a failed build: its exit code, the empty file and its log. A build that succeeded and still left an empty file (the compile stopped
+        /// while it wrote it) is refused as an empty SARIF file. Returns the findings exit code, or null when no file is empty. A failed build
+        /// whose SARIF files are all complete is not refused: UGG errors fail the build by design, and the report says when it is incomplete.
+        /// </summary>
+        internal static async Task<int?> RefuseOnEmptySarifAsync(IEnumerable<string> sarifFiles, int exitCode, string logFile, TextWriter error, CancellationToken cancellationToken)
+        {
+            foreach (var file in sarifFiles.OrderBy(f => f, StringComparer.Ordinal))
+            {
+                var text = await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false);
+                if (text.Trim().Length == 0)
+                {
+                    await error.WriteLineAsync(string.Format(
+                        CultureInfo.InvariantCulture,
+                        exitCode != 0
+                            ? "ugg report: the build failed (exit code {1}) and left the SARIF file {0} empty, so no findings were read. Its log is {2}"
+                            : "ugg report: the SARIF file {0} is empty although the build (exit code {1}) did not fail: the compile stopped before it finished writing it, so the findings are incomplete. Its log is {2}",
+                        file,
+                        exitCode,
+                        logFile)).ConfigureAwait(false);
+                    return CommandLine.Findings;
+                }
+            }
+
+            return null;
         }
 
         /// <summary>Reads every UGG and UGGO finding from the SARIF files a report build wrote.</summary>
