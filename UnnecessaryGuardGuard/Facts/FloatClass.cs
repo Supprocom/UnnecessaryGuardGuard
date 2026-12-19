@@ -17,6 +17,9 @@ namespace UnnecessaryGuardGuard.Facts
         internal const int PositiveInfinityBit = 32;
         internal const int AllBits = 63;
 
+        /// <summary>Each class bit, in ascending order.</summary>
+        internal static readonly int[] EachBit = { NaNBit, NegativeInfinityBit, NegativeBit, ZeroBit, PositiveBit, PositiveInfinityBit };
+
         private FloatClass(int bits) => Bits = bits & AllBits;
 
         /// <summary>The members as a bit mask.</summary>

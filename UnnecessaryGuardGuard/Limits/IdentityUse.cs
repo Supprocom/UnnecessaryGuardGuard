@@ -12,8 +12,9 @@ namespace UnnecessaryGuardGuard.Limits
 {
     /// <summary>
     /// A named constant (or enum member) that is only an identity value: compared with <c>==</c> or <c>!=</c>, matched by a
-    /// constant pattern or a case label, or stored as a tag (a plain assignment, an initializer of a variable, an argument of an
-    /// <c>Interlocked</c> or <c>Volatile</c> call). It is never an operand, an ordering comparison, an index, a size, a bound or a
+    /// constant pattern or a case label, stored as a tag (a plain assignment, an initializer of a variable, an argument of an
+    /// <c>Interlocked</c> or <c>Volatile</c> call), returned or selected by a ternary or a switch arm, or composed or tested with
+    /// <c>|</c>, <c>&amp;</c> or <c>^</c>. It is never an arithmetic operand, an ordering comparison, an index, a size, a bound or a
     /// count, so it limits nothing. A bare literal written as an identity value is not covered: it has no name to look up.
     /// </summary>
     internal sealed class IdentityUse
@@ -48,7 +49,8 @@ namespace UnnecessaryGuardGuard.Limits
 
         private bool ComputeVerdict(IFieldSymbol field)
         {
-            if (!SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, _compilation.Assembly))
+            // A constant of this assembly, or a member of an enum (even a .NET or Roslyn one): its uses are the uses in this compilation.
+            if (!SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, _compilation.Assembly) && field.ContainingType?.TypeKind != TypeKind.Enum)
             {
                 return false;
             }
@@ -249,6 +251,40 @@ namespace UnnecessaryGuardGuard.Limits
             string.Equals(name.Identifier.ValueText, local.Name, StringComparison.Ordinal)
             && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, local);
 
+        // The whole chain of | and ^ (through parentheses) has only constants as operands: Neg | Zero | Pos, and not K | (x << 32) | y.
+        private static bool IsConstantsOnlyJoin(BinaryExpressionSyntax binary, SemanticModel model)
+        {
+            SyntaxNode top = binary;
+            while (top.Parent is ParenthesizedExpressionSyntax || (top.Parent is BinaryExpressionSyntax parent && (parent.IsKind(SyntaxKind.BitwiseOrExpression) || parent.IsKind(SyntaxKind.ExclusiveOrExpression))))
+            {
+                top = top.Parent;
+            }
+
+            return AllConstant((ExpressionSyntax)top, model);
+        }
+
+        private static bool AllConstant(ExpressionSyntax expression, SemanticModel model) =>
+            expression switch
+            {
+                ParenthesizedExpressionSyntax parenthesized => AllConstant(parenthesized.Expression, model),
+                BinaryExpressionSyntax joined when joined.IsKind(SyntaxKind.BitwiseOrExpression) || joined.IsKind(SyntaxKind.ExclusiveOrExpression) =>
+                    AllConstant(joined.Left, model) && AllConstant(joined.Right, model),
+                _ => model.GetConstantValue(expression).HasValue,
+            };
+
+        // (flags & mask) != 0, (flags & mask) == mask: the mask is tested, not used as a quantity.
+        private static bool IsMaskTest(BinaryExpressionSyntax mask)
+        {
+            SyntaxNode node = mask;
+            while (node.Parent is ParenthesizedExpressionSyntax)
+            {
+                node = node.Parent;
+            }
+
+            return node.Parent is BinaryExpressionSyntax test && (test.IsKind(SyntaxKind.EqualsExpression) || test.IsKind(SyntaxKind.NotEqualsExpression))
+                || node.Parent is IsPatternExpressionSyntax;
+        }
+
         private static bool IsIdentityUse(IdentifierNameSyntax name, SemanticModel model)
         {
             SyntaxNode node = name;
@@ -269,8 +305,22 @@ namespace UnnecessaryGuardGuard.Limits
             switch (node.Parent)
             {
                 case BinaryExpressionSyntax binary:
-                    return (binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression))
-                        && !IsQuantity(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left, model);
+                    // Flag constants joined with | or ^ (every operand a constant), or tested with & against a result, are tags: the constants in them are only operands.
+                    return binary.IsKind(SyntaxKind.BitwiseOrExpression) || binary.IsKind(SyntaxKind.ExclusiveOrExpression)
+                        ? IsConstantsOnlyJoin(binary, model)
+                        : binary.IsKind(SyntaxKind.BitwiseAndExpression)
+                            ? IsMaskTest(binary)
+                            : (binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression))
+                                && !IsQuantity(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left, model);
+                case ReturnStatementSyntax:
+                case ArrowExpressionClauseSyntax:
+                    // A tag returned is a tag passed on.
+                    return true;
+                case ConditionalExpressionSyntax conditional:
+                    // A tag selected by a ternary; the tested condition is another matter.
+                    return !ReferenceEquals(conditional.Condition, node);
+                case SwitchExpressionArmSyntax arm:
+                    return ReferenceEquals(arm.Expression, node);
                 case ConstantPatternSyntax pattern:
                     return !IsQuantityPattern(pattern, model);
                 case CaseSwitchLabelSyntax label:
