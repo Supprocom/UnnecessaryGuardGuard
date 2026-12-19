@@ -57,7 +57,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (_assumeDepth >= _refinementDepth)
             {
                 RefinementDepthHit = true;
-                Analysis.Budgets.CountRefinementDepth();
+                Analysis.Budgets.CountRefinementDepth(condition.Syntax);
                 return state;
             }
 

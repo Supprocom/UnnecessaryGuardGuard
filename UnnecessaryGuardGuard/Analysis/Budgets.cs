@@ -8,15 +8,31 @@ namespace UnnecessaryGuardGuard.Analysis
     internal static class Budgets
     {
         /// <summary>Counts a guard whose Class 1 proof ran out of steps, for the compilation being analyzed on this thread.</summary>
-        public static void CountClassOneExhausted() => DialHits.Current?.AddClassOne();
+        public static void CountClassOneExhausted(Microsoft.CodeAnalysis.SyntaxNode? at = null)
+        {
+            DialHits.Current?.AddClassOne();
+            DialHits.Note(DialKind.ClassOneSteps, at);
+        }
 
         /// <summary>Counts a discriminator with more arms than the path cap, for the compilation being analyzed on this thread.</summary>
-        public static void CountPathCapHit() => DialHits.Current?.AddPathCap();
+        public static void CountPathCapHit(Microsoft.CodeAnalysis.SyntaxNode? at = null)
+        {
+            DialHits.Current?.AddPathCap();
+            DialHits.Note(DialKind.PathCap, at);
+        }
 
         /// <summary>Counts a refinement that stopped at the refinement depth, for the compilation being analyzed on this thread.</summary>
-        public static void CountRefinementDepth() => DialHits.Current?.AddRefinementDepth();
+        public static void CountRefinementDepth(Microsoft.CodeAnalysis.SyntaxNode? at = null)
+        {
+            DialHits.Current?.AddRefinementDepth();
+            DialHits.Note(DialKind.RefinementDepth, at);
+        }
 
         /// <summary>Counts a method whose fact solver ran out of steps (its facts are dropped), for the compilation being analyzed on this thread.</summary>
-        public static void CountNonConvergence() => DialHits.Current?.AddNonConvergence();
+        public static void CountNonConvergence(Microsoft.CodeAnalysis.SyntaxNode? at = null)
+        {
+            DialHits.Current?.AddNonConvergence();
+            DialHits.Note(DialKind.NonConvergence, at);
+        }
     }
 }

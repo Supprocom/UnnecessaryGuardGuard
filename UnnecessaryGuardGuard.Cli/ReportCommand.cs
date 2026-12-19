@@ -331,6 +331,13 @@ namespace UnnecessaryGuardGuard.Cli
                 await output.WriteLineAsync(incomplete).ConfigureAwait(false);
             }
 
+            var unfinished = await WriteIncompleteLinesAsync(output, crashes, combined).ConfigureAwait(false);
+            return incomplete is null && crashes.Count == 0 && unfinished == 0 ? 0 : 1;
+        }
+
+        // The lines that say the findings are incomplete because UGG crashed or a dial stopped it; returns how many methods a dial stopped.
+        private static async Task<int> WriteIncompleteLinesAsync(TextWriter output, List<ReportFinding> crashes, List<ReportFinding> combined)
+        {
             foreach (var crash in crashes)
             {
                 await output.WriteLineAsync("UGG analyzer crash in " + crash.Project + ": " + CrashSummary(crash.Message)).ConfigureAwait(false);
@@ -344,7 +351,13 @@ namespace UnnecessaryGuardGuard.Cli
                     crashes.Count)).ConfigureAwait(false);
             }
 
-            return incomplete is null && crashes.Count == 0 ? 0 : 1;
+            var unfinished = combined.Sum(finding => SarifReader.UnfinishedFromMessage(finding.Message));
+            if (unfinished > 0)
+            {
+                await output.WriteLineAsync(UnnecessaryGuardGuard.Overrides.Finish.CouldNotFinish(unfinished)).ConfigureAwait(false);
+            }
+
+            return unfinished;
         }
 
         private static (IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> Counts, IReadOnlyDictionary<string, string> DialHits, IReadOnlyDictionary<string, string> Limits) TallyFindings(

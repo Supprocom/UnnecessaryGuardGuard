@@ -122,11 +122,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private TopFactEntry ComputeTopFact(ISymbol key)
         {
             DialHits? outerDials = DialHits.Current;
-            var requestDials = new DialHits();
+            var requestDials = new DialHits(outerDials);
             using DialHits.Scope dialScope = requestDials.Enter();
             DialCuts cuts = DialCuts.None;
             var closure = new HashSet<(int, object)>();
-            ValueFact result = RunRequest(request =>
+            ValueFact result = RunRequest(key, request =>
             {
                 ValueFact computed = FactIn(request, key);
                 cuts = request.Cuts;
@@ -145,10 +145,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private TopPureEntry ComputeTopPure(ISymbol key)
         {
             DialHits? outerDials = DialHits.Current;
-            var requestDials = new DialHits();
+            var requestDials = new DialHits(outerDials);
             using DialHits.Scope dialScope = requestDials.Enter();
             DialCuts cuts = DialCuts.None;
-            bool result = RunRequest(request =>
+            bool result = RunRequest(key, request =>
             {
                 bool computed = PureIn(request, key);
                 cuts = request.Cuts;
@@ -158,7 +158,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return new TopPureEntry(result, cuts);
         }
 
-        private T RunRequest<T>(Func<Request, T> body)
+        private T RunRequest<T>(ISymbol key, Func<Request, T> body)
         {
             Dictionary<CompilationFacts, Request?> map = _threadRequests ??= new Dictionary<CompilationFacts, Request?>();
             bool hadSaved = map.TryGetValue(this, out Request? saved);
@@ -174,6 +174,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 RestoreRequest(map, hadSaved, saved);
                 if (request.BudgetHit)
                 {
+                    DialHits.Note(DialKind.CrossMethodBudget, (key is IParameterSymbol parameter ? parameter.ContainingSymbol : key).DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax());
                     Interlocked.Increment(ref _exhaustedRequests);
                 }
             }

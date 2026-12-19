@@ -21,28 +21,15 @@ namespace UnnecessaryGuardGuard.Cli
             foreach (var site in narrowings)
             {
                 var diagnostic = site.Diagnostic;
-                var rule = site.Rule ?? Property(diagnostic, DiagnosticProperties.SiteRule);
-                var span = diagnostic.Location.GetLineSpan();
-                var relPath = Relative(root, span.Path);
-                coveredSpans.Add((relPath, diagnostic.Location.SourceSpan.Start));
-                var kind = Property(diagnostic, DiagnosticProperties.SiteKind);
-                rows.Add(new SiteRow(
-                    relPath,
-                    span.StartLinePosition.Line + 1,
-                    span.StartLinePosition.Character + 1,
-                    IsNotAGuard(rule) ? "-" : diagnostic.Id,
-                    kind,
-                    string.Equals(kind, "drop", StringComparison.Ordinal) ? "drop" : "guard",
-                    Property(diagnostic, DiagnosticProperties.SiteMember),
-                    Property(diagnostic, DiagnosticProperties.SiteConditionHash),
-                    0,
-                    site.Status,
-                    Property(diagnostic, DiagnosticProperties.SiteCode),
-                    Property(diagnostic, DiagnosticProperties.SiteFailing),
-                    Property(diagnostic, DiagnosticProperties.SiteTrace),
-                    Property(diagnostic, DiagnosticProperties.SiteValue),
-                    rule,
-                    Property(diagnostic, DiagnosticProperties.SiteRoot)));
+                if (site.Dial is { } dial)
+                {
+                    rows.Add(DialRow(site, dial, root));
+                    continue;
+                }
+
+                var row = NarrowingRow(site, root);
+                coveredSpans.Add((row.Path, diagnostic.Location.SourceSpan.Start));
+                rows.Add(row);
             }
 
             foreach (var site in counted)
@@ -74,6 +61,53 @@ namespace UnnecessaryGuardGuard.Cli
             }
 
             return Numbered(rows);
+        }
+
+        private static SiteRow NarrowingRow(NarrowingSite site, string root)
+        {
+            var diagnostic = site.Diagnostic;
+            var rule = site.Rule ?? Property(diagnostic, DiagnosticProperties.SiteRule);
+            var span = diagnostic.Location.GetLineSpan();
+            var kind = Property(diagnostic, DiagnosticProperties.SiteKind);
+            return new SiteRow(
+                Relative(root, span.Path),
+                span.StartLinePosition.Line + 1,
+                span.StartLinePosition.Character + 1,
+                IsNotAGuard(rule) ? "-" : diagnostic.Id,
+                kind,
+                string.Equals(kind, "drop", StringComparison.Ordinal) ? "drop" : "guard",
+                Property(diagnostic, DiagnosticProperties.SiteMember),
+                Property(diagnostic, DiagnosticProperties.SiteConditionHash),
+                0,
+                site.Status,
+                Property(diagnostic, DiagnosticProperties.SiteCode),
+                Property(diagnostic, DiagnosticProperties.SiteFailing),
+                Property(diagnostic, DiagnosticProperties.SiteTrace),
+                Property(diagnostic, DiagnosticProperties.SiteValue),
+                rule,
+                Property(diagnostic, DiagnosticProperties.SiteRoot));
+        }
+
+        // A place where a dial was hit: not a guard, so no ID; the status says which limit was in force.
+        private static SiteRow DialRow(NarrowingSite site, DialHit dial, string root)
+        {
+            var span = site.Diagnostic.Location.GetLineSpan();
+            return new SiteRow(
+                Relative(root, span.Path),
+                span.StartLinePosition.Line + 1,
+                span.StartLinePosition.Character + 1,
+                "-",
+                "dial",
+                dial.DialName,
+                Property(site.Diagnostic, DiagnosticProperties.SiteMember),
+                StableHash.OfCondition(dial.DialName + "|" + dial.LimitKey),
+                0,
+                site.Status,
+                string.Empty,
+                "n/a",
+                "none",
+                "none",
+                site.Rule ?? string.Empty);
         }
 
         // An assertion or a dispatching arm is listed but is no guard, so it has no ID.

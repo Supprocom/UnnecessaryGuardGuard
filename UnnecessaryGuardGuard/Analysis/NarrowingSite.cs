@@ -10,5 +10,6 @@ namespace UnnecessaryGuardGuard.Analysis
     /// <param name="Diagnostic">The narrowing diagnostic as UGG made it, with its site properties.</param>
     /// <param name="Status">What became of it, in words.</param>
     /// <param name="Rule">The rule that decided it, when it is not the one in the diagnostic's properties.</param>
-    internal sealed record NarrowingSite(Diagnostic Diagnostic, string Status, string? Rule = null);
+    /// <param name="Dial">Set for a row that is not a narrowing: a place where a dial was hit and the analysis stopped (spec 14). The diagnostic then only carries the location and the member.</param>
+    internal sealed record NarrowingSite(Diagnostic Diagnostic, string Status, string? Rule = null, DialHit? Dial = null);
 }

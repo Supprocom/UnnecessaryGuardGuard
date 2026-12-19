@@ -591,7 +591,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
             catch (ProofBudgetException)
             {
-                Budgets.CountClassOneExhausted();
+                Budgets.CountClassOneExhausted(guard.Operation.Syntax);
                 return false;
             }
         }

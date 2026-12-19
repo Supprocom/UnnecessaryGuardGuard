@@ -43,7 +43,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
             catch (ProofBudgetException)
             {
-                UnnecessaryGuardGuard.Analysis.Budgets.CountClassOneExhausted();
+                UnnecessaryGuardGuard.Analysis.Budgets.CountClassOneExhausted(scope.Site.Operation.Syntax);
                 return ImmutableArray<ClassOneFinding>.Empty;
             }
 

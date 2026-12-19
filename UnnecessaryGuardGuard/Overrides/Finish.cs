@@ -24,7 +24,8 @@ namespace UnnecessaryGuardGuard.Overrides
         {
             var counts = ReportNarrowings(context, state);
             ReportOverrideProblems(context, state);
-            ReportSummary(context, state, counts);
+            var unfinished = ReportDialHits(state);
+            ReportSummary(context, state, counts, unfinished);
         }
 
         private static NarrowingCounts ReportNarrowings(CompilationAnalysisContext context, UggCompilationState state)
@@ -155,7 +156,46 @@ namespace UnnecessaryGuardGuard.Overrides
             return parts.Count == 0 ? "none" : string.Join(", ", parts);
         }
 
-        private static void ReportSummary(CompilationAnalysisContext context, UggCompilationState state, NarrowingCounts counts)
+        /// <summary>The line every report that reads a summary prints when a dial stopped the analysis of a method: the findings are incomplete.</summary>
+        internal static string CouldNotFinish(int methods) =>
+            string.Format(CultureInfo.InvariantCulture, "UGG couldn't finish {0} method(s); the findings are incomplete. [draft text]", methods);
+
+        // Lists every place a dial was hit to the site observer (ugg report --sites), in source order, and returns how many distinct members it
+        // left unfinished.
+        private static int ReportDialHits(UggCompilationState state)
+        {
+            var members = new HashSet<string>(StringComparer.Ordinal);
+            var rows = new List<(DialHit Hit, string Member)>();
+            foreach (var hit in state.Dials.Sites)
+            {
+                var model = state.GetSemanticModel(hit.Tree);
+                var symbol = model.GetDeclaredSymbol(hit.Tree.GetRoot().FindNode(hit.Span)) ?? model.GetEnclosingSymbol(hit.Span.Start);
+                var member = ((symbol as IMethodSymbol)?.AssociatedSymbol ?? symbol)?.ToDisplayString() ?? string.Empty;
+                members.Add(member);
+                rows.Add((hit, member));
+            }
+
+            if (state.SiteObserver is { } observer)
+            {
+                foreach (var (hit, member) in rows
+                    .OrderBy(row => row.Hit.Tree.FilePath, StringComparer.Ordinal)
+                    .ThenBy(row => row.Hit.Span.Start)
+                    .ThenBy(row => row.Hit.Kind))
+                {
+                    var properties = System.Collections.Immutable.ImmutableDictionary<string, string?>.Empty.Add(DiagnosticProperties.SiteMember, member);
+                    var diagnostic = Diagnostic.Create(UggDescriptors.Summary, hit.Location, additionalLocations: null, properties: properties, "dial hit");
+                    observer(new NarrowingSite(
+                        diagnostic,
+                        string.Format(CultureInfo.InvariantCulture, "dial hit: {0}; the limit in force is {1} ({2})", hit.DialName, hit.Limit, hit.LimitKey),
+                        "dial:" + hit.DialName,
+                        hit));
+                }
+            }
+
+            return members.Count;
+        }
+
+        private static void ReportSummary(CompilationAnalysisContext context, UggCompilationState state, NarrowingCounts counts, int unfinished)
         {
             var overrides = state.Sink.OverrideCounts
                 .OrderBy(pair => pair.Key, StringComparer.Ordinal)
@@ -175,6 +215,11 @@ namespace UnnecessaryGuardGuard.Overrides
                 boundaries.Count == 0 ? string.Empty : " (" + string.Join(", ", boundaries) + ")",
                 notAnalyzed,
                 (dialHits.Length == 0 ? string.Empty : "; " + dialHits) + "; " + state.DescribeLimits());
+            if (unfinished > 0)
+            {
+                message += " " + CouldNotFinish(unfinished);
+            }
+
             if (state.Build.ReferencesTestFramework)
             {
                 message += " " + NotSkippedAsTestProject;
