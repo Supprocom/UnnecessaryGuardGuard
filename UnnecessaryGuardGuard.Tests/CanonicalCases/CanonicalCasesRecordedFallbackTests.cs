@@ -105,6 +105,30 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        private const string Source1384 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1384
+            {
+                internal static class Shapes
+                {
+            // BEGIN_CITED
+                    internal static int Run(int? p, bool v)
+                    {
+                        if (p is null && v)
+                        {
+                            Console.WriteLine("no value; using 0");
+                        }
+
+                        var n = p ?? 0;   // <- MUST-FIRE here
+                        return n;
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
         [Fact(DisplayName = "CC-1380")]
         public Task CC1380Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -136,5 +160,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source1383);
+
+        [Fact(DisplayName = "CC-1384")]
+        public Task CC1384Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1384",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source1384);
     }
 }
