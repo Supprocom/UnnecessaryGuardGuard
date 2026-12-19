@@ -173,6 +173,123 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        private const string Source1390 =
+            """"
+            using System.Collections.Generic;
+
+            namespace CanonicalCase_1390
+            {
+                internal static class Name1
+                {
+            // BEGIN_CITED
+                    internal static List<int> Name2(IEnumerable<string> value1)
+                    {
+                        var value2 = new List<int>();
+                        foreach (var value3 in value1)
+                        {
+                            if (!int.TryParse(value3, out var value4))   // <- MUST-FIRE here
+                            {
+                                continue;
+                            }
+
+                            value2.Add(value4);
+                        }
+
+                        return value2;
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source1391 =
+            """"
+            namespace CanonicalCase_1391
+            {
+                internal sealed class Name1
+                {
+                    internal bool Name2;
+                    internal int Name3;
+                }
+
+                internal static class Name4
+                {
+            // BEGIN_CITED
+                    internal static Name1[] Name5(Name1[] value1)
+                    {
+                        var value2 = new Name1[value1.Length * 2];
+                        var value3 = 0;
+                        foreach (var value4 in value1)
+                        {
+                            if (value4.Name2)   // <- MUST-FIRE here
+                            {
+                                continue;
+                            }
+
+                            value2[value3++] = value4;
+                        }
+
+                        return value2;
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source1392 =
+            """"
+            using System.Collections.Generic;
+
+            namespace CanonicalCase_1392
+            {
+                internal sealed class Name1
+                {
+                    internal bool Name2;
+                }
+
+                internal static class Name3
+                {
+                    private static void Name4(Name1 value1) { _ = value1; }
+
+            // BEGIN_CITED
+                    internal static void Name5(IEnumerable<Name1> value1)
+                    {
+                        foreach (var value2 in value1)
+                        {
+                            if (value2.Name2)   // <- MUST-FIRE here
+                            {
+                                return;
+                            }
+
+                            Name4(value2);
+                        }
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source1393 =
+            """"
+            namespace CanonicalCase_1393
+            {
+                internal static class Name1
+                {
+                    internal static int Name2(int value1, int value2, int value3) => value1 + value2 + value3;
+                }
+
+                internal static class Name3
+                {
+            // BEGIN_CITED
+                    internal static int Name4(int value1)
+                    {
+                        return Name1.Name2(value1, 0, 10);   // <- MUST-NOT-FIRE here
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
         [Fact(DisplayName = "CC-1370")]
         public Task CC1370Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -228,5 +345,37 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoDropAtAnySeverity,
                 Source1376);
+
+        [Fact(DisplayName = "CC-1390")]
+        public Task CC1390Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1390",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
+                Source1390);
+
+        [Fact(DisplayName = "CC-1391")]
+        public Task CC1391Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1391",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
+                Source1391);
+
+        [Fact(DisplayName = "CC-1392")]
+        public Task CC1392Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1392",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
+                Source1392);
+
+        [Fact(DisplayName = "CC-1393")]
+        public Task CC1393Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1393",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoFindingAtAnySeverity,
+                Source1393);
     }
 }
