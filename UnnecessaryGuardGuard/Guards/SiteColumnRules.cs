@@ -842,7 +842,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var conditions = call.TargetMethod.GetAttributes()
                 .Where(attribute => string.Equals(attribute.AttributeClass?.ToDisplayString(), "System.Diagnostics.ConditionalAttribute", StringComparison.Ordinal))
-                .Select(attribute => attribute.ConstructorArguments.FirstOrDefault().Value as string)
+                .Select(attribute => attribute.ConstructorArguments is { Length: > 0 } arguments ? arguments[0].Value as string : null)
                 .ToList();
             return conditions.Count > 0 && !conditions.Any(symbol => symbol is not null && IsDefinedAt(call.Syntax, symbol));
         }

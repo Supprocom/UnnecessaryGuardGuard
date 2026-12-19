@@ -52,6 +52,7 @@ namespace UnnecessaryGuardGuard.Guards
             states[graph.Blocks[0].Ordinal] = new HashSet<(Null, bool)> { (Null.Maybe, false) };
             work.Enqueue(graph.Blocks[0].Ordinal);
             var seenUse = false;
+            var nullAtCoalesce = false;
             // Bounded by the graph: a (block, null state, recorded) triple is queued only when it is new, and there are at most six of them per block.
             while (work.Count > 0)
             {
@@ -61,8 +62,9 @@ namespace UnnecessaryGuardGuard.Guards
                     var current = state;
                     foreach (var operation in block.Operations.Concat(block.BranchValue is { } branch ? new[] { branch } : System.Array.Empty<IOperation>()))
                     {
-                        var (afterNull, afterRecorded, atUse, fails) = Step(compilation, operation, variable, result, leftSyntax, current);
+                        var (afterNull, afterRecorded, atUse, fails, atCoalesce) = Step(compilation, operation, variable, result, leftSyntax, current);
                         seenUse |= atUse;
+                        nullAtCoalesce |= atCoalesce;
                         if (fails)
                         {
                             return false;
@@ -88,7 +90,8 @@ namespace UnnecessaryGuardGuard.Guards
                 }
             }
 
-            return seenUse;
+            // Only a coalesce whose default can be taken is judged: where every null path already ended before it, the fallback is dead code.
+            return seenUse && nullAtCoalesce;
         }
 
         private static ControlFlowGraph? GraphOf(IOperation root) =>
@@ -144,7 +147,7 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         // One operation of a block: the state after it, whether it uses the value of the coalesce, and whether that use is unrecorded.
-        private static (Null Null, bool Recorded, bool AtUse, bool Fails) Step(
+        private static (Null Null, bool Recorded, bool AtUse, bool Fails, bool AtCoalesce) Step(
             Compilation compilation,
             IOperation operation,
             ISymbol variable,
@@ -155,6 +158,7 @@ namespace UnnecessaryGuardGuard.Guards
             var nullState = state.Null;
             var recorded = state.Recorded;
             var atUse = false;
+            var atCoalesce = operation.DescendantsAndSelf().Any(node => node.Syntax == leftSyntax) && nullState != Null.NotNull;
             if (result is null)
             {
                 // Used where it is produced: the operation that evaluates the left operand is the use.
@@ -163,7 +167,7 @@ namespace UnnecessaryGuardGuard.Guards
                     atUse = true;
                     if (nullState != Null.NotNull && !recorded)
                     {
-                        return (nullState, recorded, true, true);
+                        return (nullState, recorded, true, true, atCoalesce);
                     }
                 }
             }
@@ -172,7 +176,7 @@ namespace UnnecessaryGuardGuard.Guards
                 atUse = true;
                 if (nullState != Null.NotNull && !recorded)
                 {
-                    return (nullState, recorded, true, true);
+                    return (nullState, recorded, true, true, atCoalesce);
                 }
             }
 
@@ -192,7 +196,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
             }
 
-            return (nullState, recorded, atUse, false);
+            return (nullState, recorded, atUse, false, atCoalesce);
         }
 
         private static bool IsRead(ILocalReferenceOperation reference) =>
