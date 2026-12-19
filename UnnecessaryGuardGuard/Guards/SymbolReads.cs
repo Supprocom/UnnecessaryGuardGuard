@@ -294,7 +294,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             if (SiteColumnRules.IsThrowing(compilation, call)
-                || SiteColumnRules.IsLogging(call)
+                || SiteColumnRules.IsLogging(compilation, call, depth)
                 || SiteColumnRules.IsDiagnosticReport(compilation, call))
             {
                 return LoudSinkOutcome.ProvenLoud;
@@ -414,7 +414,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var nodes = SiteColumnRules.Nodes(branch).ToList();
             if (nodes.Any(node => SiteColumnRules.IsThrowing(compilation, node))
-                || nodes.OfType<IInvocationOperation>().Any(call => SiteColumnRules.IsLogging(call) || SiteColumnRules.IsDiagnosticReport(compilation, call)))
+                || nodes.OfType<IInvocationOperation>().Any(call => SiteColumnRules.IsLogging(compilation, call, 0) || SiteColumnRules.IsDiagnosticReport(compilation, call)))
             {
                 return LoudSinkOutcome.ProvenLoud;
             }

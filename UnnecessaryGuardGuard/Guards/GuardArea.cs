@@ -129,6 +129,7 @@ namespace UnnecessaryGuardGuard.Guards
             properties[DiagnosticProperties.SiteCode] = DivertingCode(site.Node, divertsWhenFalse: false);
             properties[DiagnosticProperties.SiteFailing] = site.Columns.Failing;
             properties[DiagnosticProperties.SiteTrace] = site.Columns.Trace;
+            properties[DiagnosticProperties.SiteChain] = site.Columns.Chain;
             properties[DiagnosticProperties.SiteValue] = site.Columns.Value;
             properties[DiagnosticProperties.SiteRule] = site.Columns.Rule;
             properties[DiagnosticProperties.SiteFlow] = site.Columns.TraceVia;
@@ -172,6 +173,13 @@ namespace UnnecessaryGuardGuard.Guards
         {
             // [draft text] The ending names the one line an override needs.
             const string Ending = " Consider whether it throws, logs, or counts or stores the reason and prints, logs or throws on that. If it really can't, consider '// UGG override: ";
+            if (unproven is { Kind: UnprovenKind.Call } call)
+            {
+                var goesTo = "the failure goes to " + CalleeName(call.Callee) + ", which "
+                    + (call.Reason == UnprovenReason.SomePaths ? "logs only on some paths [draft text]" : "UGG can't see into [draft text]");
+                return "[silent narrowing] UGG can't tell whether this " + noun + " leaves a record, because " + goesTo + "." + Ending + id + "' with Why:.";
+            }
+
             if (unproven is { Kind: UnprovenKind.Count } count)
             {
                 var because = count.Reason == UnprovenReason.HopCap
@@ -234,6 +242,7 @@ namespace UnnecessaryGuardGuard.Guards
             properties[DiagnosticProperties.SiteCode] = DivertingCode(guard.Node, guard.FiresWhenConditionFalse);
             properties[DiagnosticProperties.SiteFailing] = guard.Columns.Failing;
             properties[DiagnosticProperties.SiteTrace] = guard.Columns.Trace;
+            properties[DiagnosticProperties.SiteChain] = guard.Columns.Chain;
             properties[DiagnosticProperties.SiteValue] = guard.Columns.Value;
             properties[DiagnosticProperties.SiteRule] = guard.Columns.Rule;
             if (guard.Columns.Root is not null)
@@ -283,6 +292,7 @@ namespace UnnecessaryGuardGuard.Guards
             properties[DiagnosticProperties.SiteCode] = DivertingCode(drop.Node, divertsWhenFalse: false);
             properties[DiagnosticProperties.SiteFailing] = drop.Columns.Failing;
             properties[DiagnosticProperties.SiteTrace] = drop.Columns.Trace;
+            properties[DiagnosticProperties.SiteChain] = drop.Columns.Chain;
             properties[DiagnosticProperties.SiteValue] = drop.Columns.Value;
             properties[DiagnosticProperties.SiteRule] = drop.Columns.Rule;
             if (drop.Columns.UnprovenMaybe)

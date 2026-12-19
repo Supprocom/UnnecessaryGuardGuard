@@ -16,12 +16,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         private static async Task<string> TraceAsync(string levelType, string level)
         {
             var source = "using System;\n"
-                + "namespace Microsoft.Extensions.Logging { public enum LogLevel { Trace = 0, Debug = 1, Information = 2, Warning = 3, Error = 4, Critical = 5, None = 6 } }\n"
+                + "namespace Microsoft.Extensions.Logging { public enum LogLevel { Trace = 0, Debug = 1, Information = 2, Warning = 3, Error = 4, Critical = 5, None = 6 }\n"
+                + "    public sealed class Logger { public void Log(" + levelType + " level, string message) { } } }\n"
                 + "namespace Mine { public enum LogLevel { Critical = 0, Error = 1, Information = 2 } }\n"
                 + "namespace App\n{\n"
-                + "    public sealed class Logger { public void Log(" + levelType + " level, string message) { } }\n"
                 + "    public sealed class C\n    {\n"
-                + "        private readonly Logger _logger = new Logger();\n"
+                + "        private readonly Microsoft.Extensions.Logging.Logger _logger = new Microsoft.Extensions.Logging.Logger();\n"
                 + "        public int M(object? o) { if (o == null) { _logger.Log(" + level + ", \"none\"); return 0; } return 1; }\n"
                 + "    }\n}\n";
             var narrowings = new System.Collections.Concurrent.ConcurrentQueue<NarrowingSite>();

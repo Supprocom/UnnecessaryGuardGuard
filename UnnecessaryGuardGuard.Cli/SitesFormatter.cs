@@ -18,7 +18,7 @@ namespace UnnecessaryGuardGuard.Cli
             var lines = new List<string>
             {
                 string.Format(CultureInfo.InvariantCulture, "Narrowing sites (spec 2.2, 5), reported, overridden, traced, assertions or counted: {0}", ordered.Count),
-                "site\tmark\tlocation\tid\tkind\tform\tmember\tidentity\tstatus\tcode\tfailing\ttrace\tvalue\trule",
+                "site\tmark\tlocation\tid\tkind\tform\tmember\tidentity\tstatus\tcode\tfailing\ttrace\tvalue\trule\tchain",
             };
             if (previous is null)
             {

@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
 
@@ -24,14 +27,17 @@ namespace UnnecessaryGuardGuard.Guards
         public static SiteColumns Of(Compilation compilation, string failing, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, IOperation? value)
         {
             var (trace, unproven) = EvaluateTrace(compilation, kind, branch, returnType, branchIsValue: false, value);
-            return new SiteColumns(failing, trace, ValueOf(kind, value), UnprovenMaybe: unproven is not null, TraceUnproven: unproven, Phrase: kind is GuardKind.Replace or GuardKind.Reject ? ReplacementPhrase(value) : null);
+            return new SiteColumns(failing, trace, ValueOf(kind, value), UnprovenMaybe: unproven is not null, TraceUnproven: unproven, Phrase: kind is GuardKind.Replace or GuardKind.Reject ? ReplacementPhrase(value) : null, Chain: ChainFor(compilation, trace, kind, branch, returnType, branchIsValue: false));
         }
+
+        private static string ChainFor(Compilation compilation, string trace, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue) =>
+            string.Equals(trace, "logs", StringComparison.Ordinal) ? ChainOf(compilation, kind, branch, returnType, branchIsValue) : string.Empty;
 
         /// <summary>The columns of an expression arm whose value is <paramref name="value"/>.</summary>
         public static SiteColumns OfExpression(Compilation compilation, string failing, GuardKind kind, IOperation value, ITypeSymbol? returnType)
         {
             var (trace, unproven) = EvaluateTrace(compilation, kind, Branch(value), returnType, branchIsValue: true, value);
-            return new SiteColumns(failing, trace, ValueOf(kind, value), UnprovenMaybe: unproven is not null, TraceUnproven: unproven, Phrase: kind is GuardKind.Replace or GuardKind.Reject ? ReplacementPhrase(value) : null);
+            return new SiteColumns(failing, trace, ValueOf(kind, value), UnprovenMaybe: unproven is not null, TraceUnproven: unproven, Phrase: kind is GuardKind.Replace or GuardKind.Reject ? ReplacementPhrase(value) : null, Chain: ChainFor(compilation, trace, kind, Branch(value), returnType, branchIsValue: true));
         }
 
         /// <summary>The columns of a null-coalescing expression whose fallback is <paramref name="whenNull"/>.</summary>
@@ -112,7 +118,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return false;
                 }
 
-                if (current is IThrowOperation || (current is IInvocationOperation call && (IsLogging(call) || IsDiagnosticReport(compilation, call) || IsThrowing(compilation, call))))
+                if (current is IThrowOperation || (current is IInvocationOperation call && (IsLogging(compilation, call, 0) || IsDiagnosticReport(compilation, call) || IsThrowing(compilation, call))))
                 {
                     return true;
                 }
@@ -339,7 +345,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return ("throws", null);
             }
 
-            if (calls.Any(IsLogging))
+            if (calls.Any(call => IsLogging(compilation, call, 0)))
             {
                 return ("logs", null);
             }
@@ -377,7 +383,7 @@ namespace UnnecessaryGuardGuard.Guards
                 : reasonOutcome.Level == LoudLevel.Unproven ? reasonOutcome with { Kind = UnprovenKind.Reason }
                 : resultReasonOutcome.Level == LoudLevel.Unproven ? resultReasonOutcome with { Kind = UnprovenKind.Reason }
                 : someHelper is { } read ? new LoudSinkOutcome(LoudLevel.Unproven, read.CapStopped ? UnprovenReason.HelperDepthCap : UnprovenReason.ThrowsOnSomePaths, read.Helper, UnprovenKind.Throw)
-                : null;
+                : calls.Select(call => UnprovenLoggingOutcome(compilation, call)).FirstOrDefault(outcome => outcome is not null);
             return ("none", unproven);
         }
 
@@ -913,18 +919,191 @@ namespace UnnecessaryGuardGuard.Guards
             return best;
         }
 
-        // Whole words only (Math.Log, Catalog and Dialog are not logging); a call below Information level, or conditional, is not.
-        internal static bool IsLogging(IInvocationOperation call)
+        // A call is logging by what it does. A known logging API: Microsoft.Extensions.Logging, System.Console (also through Console.Out
+        // and Console.Error), a [LoggerMessage] method. A callee whose source UGG has counts only when it reaches such a call on every
+        // path from its entry (its control flow graph); on some paths only, the call is an unproven trace. Followed to the cross-method
+        // depth. A call below Information level, or [Conditional], is not.
+        internal static bool IsLogging(Compilation compilation, IInvocationOperation call, int depth) =>
+            FollowCall(compilation, call, depth).Level == CallSink.Every;
+
+        /// <summary>How far <paramref name="call"/> reaches a logging sink, and the chain to it.</summary>
+        internal static CallSinkResult FollowCall(Compilation compilation, IInvocationOperation call, int depth)
         {
             var method = call.TargetMethod;
-            var words = WordsOf(method.Name);
-            var owner = WordsOf(method.ContainingType?.Name ?? string.Empty);
-            var named = words.Concat(owner).Any(word => LoggingWords.Contains(word))
-                || string.Join(" ", words).Contains("Write Line", StringComparison.Ordinal)
-                || string.Equals(method.ContainingType?.ToDisplayString(), "System.Console", StringComparison.Ordinal)
-                || HasAttribute(method, "Microsoft.Extensions.Logging.LoggerMessageAttribute");
-            return named && !IsMath(method.ContainingType) && !IsCompiledOut(call) && !IsBelowInformation(call);
+            if (IsCompiledOut(call))
+            {
+                return CallSinkResult.None;
+            }
+
+            if (IsKnownLoggingApi(call))
+            {
+                return IsBelowInformation(call) ? CallSinkResult.None : new CallSinkResult(CallSink.Every, PlaceOf(call.Syntax.GetLocation()), 0);
+            }
+
+            if (!CanInspectHelperBody(compilation, method, out var helperOp) || helperOp is not { } inspected)
+            {
+                return CallSinkResult.None;
+            }
+
+            if (depth >= Analysis.AnalysisLimits.Current.CrossMethodDepth)
+            {
+                _incompleteFollow = true;
+                return CallSinkResult.None;
+            }
+
+            return FollowInspected(compilation, method, inspected, depth);
         }
+
+        // What a callee reaches does not depend on who calls it, so it is worked out once. A result that was cut short (the depth cap, or a
+        // call back into a callee being followed) is not kept: it would depend on where the walk started.
+        private static CallSinkResult FollowInspected(Compilation compilation, IMethodSymbol method, IOperation helperOp, int depth)
+        {
+            var key = method.OriginalDefinition;
+            var memo = FollowMemo.GetValue(compilation, _ => new ConcurrentDictionary<IMethodSymbol, CallSinkResult>(SymbolEqualityComparer.Default));
+            if (memo.TryGetValue(key, out var cached))
+            {
+                // A kept result is the same as a fresh walk only where the depth leaves room for the levels it went down.
+                if (depth + cached.Height > Analysis.AnalysisLimits.Current.CrossMethodDepth)
+                {
+                    _incompleteFollow = true;
+                    return CallSinkResult.None;
+                }
+
+                return cached;
+            }
+
+            if (!FollowsInProgress.Add(key))
+            {
+                _incompleteFollow = true;
+                return CallSinkResult.None;
+            }
+
+            var outerIncomplete = _incompleteFollow;
+            _incompleteFollow = false;
+            CallSinkResult result;
+            try
+            {
+                result = FollowBody(compilation, method, helperOp, depth);
+            }
+            finally
+            {
+                FollowsInProgress.Remove(key);
+            }
+
+            if (!_incompleteFollow)
+            {
+                memo[key] = result;
+            }
+
+            _incompleteFollow |= outerIncomplete;
+            return result;
+        }
+
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, CallSinkResult>> FollowMemo = new();
+
+        [ThreadStatic]
+        private static HashSet<IMethodSymbol>? _followsInProgress;
+
+        [ThreadStatic]
+        private static bool _incompleteFollow;
+
+        private static HashSet<IMethodSymbol> FollowsInProgress => _followsInProgress ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+
+        private static CallSinkResult FollowBody(Compilation compilation, IMethodSymbol method, IOperation helperOp, int depth)
+        {
+            var graph = GraphOf(helperOp);
+            var calls = graph is null
+                ? Nodes(helperOp).OfType<IInvocationOperation>().Select(inner => (Block: (BasicBlock?)null, Inner: inner))
+                : graph.Blocks.SelectMany(block => block.Operations.Concat(block.BranchValue is { } value ? new[] { value } : Array.Empty<IOperation>())
+                    .SelectMany(operation => operation.DescendantsAndSelf()).OfType<IInvocationOperation>().Select(inner => (Block: (BasicBlock?)block, Inner: inner)));
+            var sinkBlocks = new HashSet<BasicBlock>();
+            var chain = string.Empty;
+            var any = false;
+            var deepest = 0;
+            foreach (var (block, inner) in calls)
+            {
+                var found = FollowCall(compilation, inner, depth + 1);
+                deepest = Math.Max(deepest, found.Height);
+                if (found.Level == CallSink.None)
+                {
+                    continue;
+                }
+
+                any = true;
+                chain = chain.Length == 0 ? found.Chain : chain;
+                if (found.Level == CallSink.Every && block is not null)
+                {
+                    sinkBlocks.Add(block);
+                }
+            }
+
+            if (!any)
+            {
+                return new CallSinkResult(CallSink.None, string.Empty, deepest + 1);
+            }
+
+            var named = PlaceOf(method.Locations.FirstOrDefault(location => location.IsInSource)) + " > " + chain;
+            return graph is not null && sinkBlocks.Count > 0 && !ExitAvoidingBlocks(graph, sinkBlocks)
+                ? new CallSinkResult(CallSink.Every, named, deepest + 1)
+                : new CallSinkResult(CallSink.Some, named, deepest + 1);
+        }
+
+        private static ControlFlowGraph? GraphOf(IOperation body) =>
+            body switch
+            {
+                IMethodBodyOperation method => ControlFlowGraph.Create(method),
+                IBlockOperation block => ControlFlowGraph.Create(block),
+                _ => null,
+            };
+
+        // True when the exit can be reached from the entry without passing through one of the blocks (a throw ends a path).
+        private static bool ExitAvoidingBlocks(ControlFlowGraph graph, HashSet<BasicBlock> blocked)
+        {
+            var seen = new HashSet<BasicBlock>();
+            var pending = new Stack<BasicBlock>();
+            pending.Push(graph.Blocks[0]);
+            while (pending.Count > 0)
+            {
+                var block = pending.Pop();
+                if (blocked.Contains(block) || !seen.Add(block))
+                {
+                    continue;
+                }
+
+                if (block.Kind == BasicBlockKind.Exit)
+                {
+                    return true;
+                }
+
+                foreach (var next in new[] { block.FallThroughSuccessor?.Destination, block.ConditionalSuccessor?.Destination })
+                {
+                    if (next is not null)
+                    {
+                        pending.Push(next);
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static string PlaceOf(Location? location)
+        {
+            if (location is null)
+            {
+                return string.Empty;
+            }
+
+            var span = location.GetLineSpan();
+            return span.Path + ":" + (span.StartLinePosition.Line + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>The chain of the first call in the branch that reaches a sink on every path, for the listing.</summary>
+        private static string ChainOf(Compilation compilation, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue) =>
+            TraceNodes(compilation, kind, branch, returnType, branchIsValue)
+                .OfType<IInvocationOperation>()
+                .Select(call => FollowCall(compilation, call, 0))
+                .FirstOrDefault(found => found.Level == CallSink.Every).Chain ?? string.Empty;
 
         /// <summary>
         /// True when the method is <c>[Conditional]</c> on symbols none of which is defined where the call stands (the tree's own symbols, as the
@@ -974,6 +1153,55 @@ namespace UnnecessaryGuardGuard.Guards
             return defined;
         }
 
+        /// <summary>
+        /// A call that might be a trace UGG can't prove: it reaches a sink on some paths only, or it looks like logging by its name (the
+        /// words Log, Trace, Warn and the like) and goes into a method UGG can't follow (no source, or virtual, abstract or interface).
+        /// </summary>
+        internal static LoudSinkOutcome? UnprovenLoggingOutcome(Compilation compilation, IInvocationOperation call)
+        {
+            var method = call.TargetMethod;
+            var followed = FollowCall(compilation, call, 0);
+            if (followed.Level == CallSink.Some)
+            {
+                return new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.SomePaths, method, UnprovenKind.Call);
+            }
+
+            if (followed.Level == CallSink.Every
+                || IsKnownLoggingApi(call)
+                || IsCompiledOut(call)
+                || CanInspectHelperBody(compilation, method, out _))
+            {
+                return null;
+            }
+
+            var words = WordsOf(method.Name).Concat(WordsOf(method.ContainingType?.Name ?? string.Empty));
+            return words.Any(word => LoggingWords.Contains(word)) && !IsMath(method.ContainingType)
+                ? new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, method, UnprovenKind.Call)
+                : null;
+        }
+
+        private static bool IsKnownLoggingApi(IInvocationOperation call)
+        {
+            var method = call.TargetMethod;
+            return IsLoggingNamespace(method.ContainingType)
+                || IsConsole(method.ContainingType)
+                || IsDiagnosticsTrace(method.ContainingType)
+                || (ValidityTests.StripConversions(call.Instance) is IPropertyReferenceOperation { Property.ContainingType: { } owner }
+                    && IsConsole(owner))
+                || HasAttribute(method, "Microsoft.Extensions.Logging.LoggerMessageAttribute");
+        }
+
+        // System.Diagnostics.Trace and Debug write to the trace listeners; whether the call is compiled at all is IsCompiledOut's question.
+        private static bool IsDiagnosticsTrace(INamedTypeSymbol? type) =>
+            string.Equals(type?.ToDisplayString(), "System.Diagnostics.Trace", StringComparison.Ordinal)
+            || string.Equals(type?.ToDisplayString(), "System.Diagnostics.Debug", StringComparison.Ordinal);
+
+        private static bool IsConsole(INamedTypeSymbol? type) =>
+            string.Equals(type?.ToDisplayString(), "System.Console", StringComparison.Ordinal);
+
+        private static bool IsLoggingNamespace(INamedTypeSymbol? type) =>
+            string.Equals(type?.ContainingNamespace?.ToDisplayString(), "Microsoft.Extensions.Logging", StringComparison.Ordinal);
+
         // Math.Log and the numbers' own Log are logarithms.
         private static bool IsMath(INamedTypeSymbol? owner) =>
             owner is not null
@@ -1003,9 +1231,10 @@ namespace UnnecessaryGuardGuard.Guards
             && value is int level
             && named.GetMembers("Information").OfType<IFieldSymbol>().Select(field => field.ConstantValue).OfType<int>().Any(information => level < information);
 
+
         // LogTrace, LogDebug, Log(LogLevel.Trace, ...) and a [LoggerMessage] method whose level is Trace or Debug.
         private static bool IsBelowInformation(IInvocationOperation call) =>
-            call.TargetMethod.Name is "LogTrace" or "LogDebug"
+            (IsLoggingNamespace(call.TargetMethod.ContainingType) && call.TargetMethod.Name is "LogTrace" or "LogDebug")
             || call.Arguments.Any(argument => IsLevelBelowInformation(argument.Value.Type, argument.Value.ConstantValue.Value))
             || call.TargetMethod.GetAttributes()
                 .Where(attribute => string.Equals(attribute.AttributeClass?.ToDisplayString(), "Microsoft.Extensions.Logging.LoggerMessageAttribute", StringComparison.Ordinal))

@@ -24,14 +24,15 @@ namespace UnnecessaryGuardGuard.Cli
     /// <param name="Value">constant, default, empty, computed or none: the value put in place of the tested one.</param>
     /// <param name="Rule">The trace or traceless rule that matched (<c>trace:logs</c>, <c>traceless:constant</c>, <c>own-meaning:not-an-input</c>, <c>assertion</c>, ...).</param>
     /// <param name="Root">For a replace by <c>??</c>: the root of the left operand, kind:name@declaration (kind: parameter, local, field, property, call or other); empty for any other site.</param>
-    internal sealed record SiteRow(string Path, int Line, int Column, string Id, string Kind, string Form, string Member, string Hash, int Ordinal, string Status, string Code, string Failing, string Trace, string Value, string Rule = "", string Root = "")
+    /// <param name="Chain">For a site traced by a call: <c>callee file:line &gt; logging call file:line</c>, one hop per callee; empty otherwise.</param>
+    internal sealed record SiteRow(string Path, int Line, int Column, string Id, string Kind, string Form, string Member, string Hash, int Ordinal, string Status, string Code, string Failing, string Trace, string Value, string Rule = "", string Root = "", string Chain = "")
     {
         private const string Prefix = "site";
         /// <summary>The columns of a site line in order, as <see cref="Format"/> writes them: the one definition the parser reads its field counts and positions from.</summary>
-        internal static readonly string[] Header = { "site", "mark", "location", "id", "kind", "form", "member", "identity", "status", "code", "failing", "trace", "value", "rule", "root" };
+        internal static readonly string[] Header = { "site", "mark", "location", "id", "kind", "form", "member", "identity", "status", "code", "failing", "trace", "value", "rule", "root", "chain" };
 
-        // The listings of earlier versions end at one of these columns: the first columns, then failing/trace/value, then rule, then root.
-        private static readonly int[] KnownFieldCounts = { Header.Length, FieldsThrough("rule"), FieldsThrough("value"), FieldsThrough("code") };
+        // The listings of earlier versions end at one of these columns: the first columns, then failing/trace/value, then rule, then root, then chain.
+        private static readonly int[] KnownFieldCounts = { Header.Length, FieldsThrough("root"), FieldsThrough("rule"), FieldsThrough("value"), FieldsThrough("code") };
 
         private static int FieldsThrough(string column) => Array.IndexOf(Header, column) + 1;
 
@@ -55,7 +56,8 @@ namespace UnnecessaryGuardGuard.Cli
             Trace,
             Value,
             Rule,
-            Clean(Root));
+            Clean(Root),
+            Clean(Chain));
 
         /// <summary>A site line of an earlier listing, or null for any other line (the listing's other text, a removed site).</summary>
         public static SiteRow? Parse(string line)
@@ -77,7 +79,7 @@ namespace UnnecessaryGuardGuard.Cli
             }
 
             var path = string.Join(":", location, 0, location.Length - 2);
-            return new SiteRow(path, lineNumber, column, fields[3], fields[4], fields[5], fields[6], identityName, ordinal, fields[8], fields[9], FieldOrEmpty(fields, Array.IndexOf(Header, "failing")), FieldOrEmpty(fields, Array.IndexOf(Header, "trace")), FieldOrEmpty(fields, Array.IndexOf(Header, "value")), FieldOrEmpty(fields, Array.IndexOf(Header, "rule")), FieldOrEmpty(fields, Array.IndexOf(Header, "root")));
+            return new SiteRow(path, lineNumber, column, fields[3], fields[4], fields[5], fields[6], identityName, ordinal, fields[8], fields[9], FieldOrEmpty(fields, Array.IndexOf(Header, "failing")), FieldOrEmpty(fields, Array.IndexOf(Header, "trace")), FieldOrEmpty(fields, Array.IndexOf(Header, "value")), FieldOrEmpty(fields, Array.IndexOf(Header, "rule")), FieldOrEmpty(fields, Array.IndexOf(Header, "root")), FieldOrEmpty(fields, Array.IndexOf(Header, "chain")));
         }
 
         // A listing from before the columns existed has none of them.

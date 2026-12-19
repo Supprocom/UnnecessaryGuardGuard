@@ -29,8 +29,8 @@ namespace UnnecessaryGuardGuard.Tests.Cost
 
         private static readonly string[] DepthRows = new[]
             {
-                "site\tlisted\tFile0.cs:6:5\t-\tdial\tcross-method depth\tC.Step1()\t00ea6215e0e9dff4#0\tdial hit: cross-method depth; the limit in force is 1 (ugg_limit_cross_method_depth)\t\tn/a\tnone\tnone\tdial:cross-method depth\t",
-                "site\tlisted\tFile0.cs:7:5\t-\tdial\tcross-method depth\tC.Callee(int)\t00ea6215e0e9dff4#0\tdial hit: cross-method depth; the limit in force is 1 (ugg_limit_cross_method_depth)\t\tn/a\tnone\tnone\tdial:cross-method depth\t",
+                "site\tlisted\tFile0.cs:6:5\t-\tdial\tcross-method depth\tC.Step1()\t00ea6215e0e9dff4#0\tdial hit: cross-method depth; the limit in force is 1 (ugg_limit_cross_method_depth)\t\tn/a\tnone\tnone\tdial:cross-method depth\t\t",
+                "site\tlisted\tFile0.cs:7:5\t-\tdial\tcross-method depth\tC.Callee(int)\t00ea6215e0e9dff4#0\tdial hit: cross-method depth; the limit in force is 1 (ugg_limit_cross_method_depth)\t\tn/a\tnone\tnone\tdial:cross-method depth\t\t",
             };
 
         private const string ChainSource = """
@@ -80,7 +80,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             var (rows, summary) = await RunAsync(AnalysisLimits.Defaults with { CrossMethodSteps = 1 }).ConfigureAwait(true);
 
             Assert.Equal(
-                "site\tlisted\tFile0.cs:4:5\t-\tdial\tcross-method budget\tC.Callee(int)\t67313b5b59c0675c#0\tdial hit: cross-method budget; the limit in force is 1 (ugg_limit_cross_method_steps)\t\tn/a\tnone\tnone\tdial:cross-method budget\t",
+                "site\tlisted\tFile0.cs:4:5\t-\tdial\tcross-method budget\tC.Callee(int)\t67313b5b59c0675c#0\tdial hit: cross-method budget; the limit in force is 1 (ugg_limit_cross_method_steps)\t\tn/a\tnone\tnone\tdial:cross-method budget\t\t",
                 Assert.Single(rows));
             Assert.EndsWith(" UGG couldn't finish 1 method(s); the findings are incomplete. [draft text]", summary, StringComparison.Ordinal);
             Assert.Equal("UGG couldn't finish 1 method(s); the findings are incomplete. [draft text]", UnnecessaryGuardGuard.Overrides.Finish.CouldNotFinish(1));

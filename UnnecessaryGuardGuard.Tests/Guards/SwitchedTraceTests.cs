@@ -12,7 +12,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
     public sealed class SwitchedTraceTests
     {
         private const string Helpers =
-            "public sealed class Logger { public void LogWarning(string m) { } }\n"
+            "public sealed class Logger { public void LogWarning(string m) { Console.Error.WriteLine(m); } }\n"
             + "private readonly Logger _log = new Logger();\n"
             + "private readonly Options _options = new Options();\n"
             + "private bool _flag;\n"

@@ -85,7 +85,8 @@ namespace UnnecessaryGuardGuard.Cli
                 Property(diagnostic, DiagnosticProperties.SiteTrace),
                 Property(diagnostic, DiagnosticProperties.SiteValue),
                 rule,
-                Property(diagnostic, DiagnosticProperties.SiteRoot));
+                Property(diagnostic, DiagnosticProperties.SiteRoot),
+                RelativeChain(root, Property(diagnostic, DiagnosticProperties.SiteChain)));
         }
 
         // A place where a dial was hit: not a guard, so no ID; the status says which limit was in force.
@@ -135,6 +136,18 @@ namespace UnnecessaryGuardGuard.Cli
             var rule = site.Rule ?? Property(site.Diagnostic, DiagnosticProperties.SiteRule);
             var flow = Property(site.Diagnostic, DiagnosticProperties.SiteFlow);
             return flow.Length > 0 ? rule + " | " + flow : rule;
+        }
+
+        // The chain's places are "path:line", one per hop, joined by " > "; the paths become relative to the solution's folder like the site's own.
+        private static readonly string[] ChainSeparator = { " > " };
+
+        private static string RelativeChain(string root, string chain) =>
+            string.Join(" > ", chain.Split(ChainSeparator, StringSplitOptions.RemoveEmptyEntries).Select(place => RelativePlace(root, place)));
+
+        private static string RelativePlace(string root, string place)
+        {
+            var colon = place.LastIndexOf(':');
+            return colon > 0 ? string.Concat(Relative(root, place.Substring(0, colon)), place.AsSpan(colon)) : place;
         }
 
         private static string MemberOf(ISymbol? symbol) =>

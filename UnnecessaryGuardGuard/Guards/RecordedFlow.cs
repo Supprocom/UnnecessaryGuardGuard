@@ -243,7 +243,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return Unnamed("an argument of " + argument.Parent.Syntax.ToString().Split('(')[0] + " with no parameter (dynamic, params or arglist)", argument.Syntax);
                 }
 
-                if (SiteColumnRules.IsLogging(call))
+                if (SiteColumnRules.IsLogging(_compilation, call, depth))
                 {
                     return Loud("print or log", call.Syntax);
                 }
