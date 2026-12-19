@@ -123,7 +123,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            if (string.Equals(method.Name, "Clamp", StringComparison.Ordinal))
+            if (ClampCalls.IsClamp(method))
             {
                 return true;
             }

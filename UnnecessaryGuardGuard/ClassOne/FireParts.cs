@@ -300,7 +300,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             IMethodSymbol method = invocation.TargetMethod;
             ImmutableArray<IArgumentOperation> arguments = invocation.Arguments;
             SyntaxNode syntax = invocation.Syntax;
-            if (!method.IsStatic || method.ContainingType is not { } owner || !IsClampOwner(owner))
+            if (!method.IsStatic || method.ContainingType is not { } owner || !Guards.ClampCalls.IsClampOwner(owner))
             {
                 return;
             }
@@ -327,11 +327,5 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             parts.Add(RelationPart(variable.Value, isMin ? BinaryOperatorKind.GreaterThan : BinaryOperatorKind.LessThan, constant.Value, syntax));
         }
-
-        private static bool IsClampOwner(INamedTypeSymbol owner) =>
-            IsType(owner, "System.Math")
-            || IsType(owner, "System.MathF")
-            || ValidityTests.IsNumeric(owner)
-            || ValidityTests.IsNumberInterface(owner);
     }
 }

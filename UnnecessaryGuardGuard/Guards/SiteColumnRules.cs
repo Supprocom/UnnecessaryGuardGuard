@@ -199,7 +199,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var method = invocation.TargetMethod;
             var arguments = invocation.Arguments;
-            if (string.Equals(method.Name, "Clamp", StringComparison.Ordinal) && arguments is [_, var clampLow, var clampHigh])
+            if (ClampCalls.IsClamp(method) && arguments is [_, var clampLow, var clampHigh])
             {
                 return clampLow.Value.Syntax.ToString() + " to " + clampHigh.Value.Syntax.ToString();
             }
@@ -275,7 +275,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         /// <summary>The value column of a clamp call: the bounds it puts in place are constants unless a <c>Clamp</c> takes computed ones.</summary>
         public static string ClampValue(IInvocationOperation invocation) =>
-            string.Equals(invocation.TargetMethod.Name, "Clamp", StringComparison.Ordinal)
+            ClampCalls.IsClamp(invocation.TargetMethod)
             && !invocation.Arguments.Where(argument => argument.Parameter is { Name: "min" or "max" }).All(argument => argument.Value.ConstantValue.HasValue)
                 ? "computed"
                 : "constant";

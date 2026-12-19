@@ -190,7 +190,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static bool IsQuietCall(IMethodSymbol method)
         {
-            if (string.Equals(method.Name, "Clamp", System.StringComparison.Ordinal))
+            if (Guards.ClampCalls.IsClamp(method))
             {
                 return false;
             }
