@@ -170,7 +170,7 @@ namespace UnnecessaryGuardGuard.Overrides
             {
                 var model = state.GetSemanticModel(hit.Tree);
                 var symbol = model.GetDeclaredSymbol(hit.Tree.GetRoot().FindNode(hit.Span)) ?? model.GetEnclosingSymbol(hit.Span.Start);
-                var member = ((symbol as IMethodSymbol)?.AssociatedSymbol ?? symbol)!.ToDisplayString();
+                var member = symbol is null ? hit.Tree.FilePath : ((symbol as IMethodSymbol)?.AssociatedSymbol ?? symbol).ToDisplayString();
                 members.Add(member);
                 rows.Add((hit, member));
             }
