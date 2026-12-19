@@ -720,6 +720,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     KindPure => key is ISymbol p ? Pure.ContainsKey(p) : throw WrongKey(kind),
                     KindMethodFacts => key is SyntaxNode n ? Methods.ContainsKey(n) : throw WrongKey(kind),
                     KindExit => key is IMethodSymbol m ? Exits.ContainsKey(m) : throw WrongKey(kind),
+                    KindShared => false,
                     _ => throw WrongKey(kind),
                 };
         }
