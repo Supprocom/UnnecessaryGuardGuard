@@ -524,11 +524,14 @@ namespace UnnecessaryGuardGuard.Guards
                 return true;
             }
 
-            if (depth >= Analysis.AnalysisLimits.Current.HelperBodyDepth || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp) || helperOp is null)
+            if (depth >= Analysis.AnalysisLimits.Current.HelperBodyDepth || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperBody))
             {
                 return false;
             }
 
+            // UGG override: UGG4003
+            // Why: CanInspectHelperBody ends `bodyOperation = compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax); return bodyOperation is not null;`, and the condition above returns when it gave false, so helperOp is not null here.
+            var helperOp = helperBody!;
             return EndPointUnreachable(compilation, helperOp)
                 && Nodes(helperOp).Any(inner => !ReferenceEquals(inner, helperOp) && IsThrowing(compilation, inner, depth + 1));
         }
@@ -542,11 +545,14 @@ namespace UnnecessaryGuardGuard.Guards
             if (node is not IInvocationOperation call
                 || GuardWalker.IsThrowHelper(call.TargetMethod)
                 || GuardWalker.IsDoesNotReturn(call.TargetMethod)
-                || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp)
-                || helperOp is null)
+                || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperBody))
             {
                 return null;
             }
+
+            // UGG override: UGG4003
+            // Why: CanInspectHelperBody ends `bodyOperation = compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax); return bodyOperation is not null;`, and the condition above returns when it gave false, so helperOp is not null here.
+            var helperOp = helperBody!;
 
             // The search is as deep as the helper-body limit: a helper chain longer than that is not read to its end, so it is not proven.
             if (depth >= Analysis.AnalysisLimits.Current.HelperBodyDepth)
@@ -663,11 +669,14 @@ namespace UnnecessaryGuardGuard.Guards
                 return !IsHiddenDiagnosticReport(compilation, call, outerDescriptor);
             }
 
-            if (depth >= Analysis.AnalysisLimits.Current.HelperBodyDepth || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp) || helperOp is null)
+            if (depth >= Analysis.AnalysisLimits.Current.HelperBodyDepth || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperBody))
             {
                 return false;
             }
 
+            // UGG override: UGG4003
+            // Why: CanInspectHelperBody ends `bodyOperation = compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax); return bodyOperation is not null;`, and the condition above returns when it gave false, so helperOp is not null here.
+            var helperOp = helperBody!;
             var forwarded = outerDescriptor ?? FindDescriptorArgument(call);
             return Nodes(helperOp).OfType<IInvocationOperation>().Any(inner => IsDiagnosticReport(compilation, inner, depth + 1, forwarded));
         }
