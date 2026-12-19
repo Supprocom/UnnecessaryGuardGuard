@@ -66,7 +66,7 @@ namespace UnnecessaryGuardGuard.Cli
         private static SiteRow NarrowingRow(NarrowingSite site, string root)
         {
             var diagnostic = site.Diagnostic;
-            var rule = site.Rule ?? Property(diagnostic, DiagnosticProperties.SiteRule);
+            var rule = RuleOf(site);
             var span = diagnostic.Location.GetLineSpan();
             var kind = Property(diagnostic, DiagnosticProperties.SiteKind);
             return new SiteRow(
