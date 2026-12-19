@@ -290,6 +290,62 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        private const string Source1394 =
+            """"
+            using System;
+            using System.Threading;
+
+            namespace CanonicalCase_1394
+            {
+                internal static class Name1
+                {
+            // BEGIN_CITED
+                    internal static void Name2(CancellationTokenSource value1)
+                    {
+                        value1.CancelAfter(TimeSpan.Zero);   // <- MUST-FIRE here
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source1395 =
+            """"
+            using System;
+            using System.Threading.Tasks;
+
+            namespace CanonicalCase_1395
+            {
+                internal static class Name1
+                {
+            // BEGIN_CITED
+                    internal static bool Name2(Task value1)
+                    {
+                        return value1.Wait(TimeSpan.Zero);   // <- MUST-FIRE here
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source1396 =
+            """"
+            using System.Collections.Concurrent;
+
+            namespace CanonicalCase_1396
+            {
+                internal static class Name1
+                {
+            // BEGIN_CITED
+                    internal static bool Name2(BlockingCollection<int> value1, out int value2)
+                    {
+                        return value1.TryTake(out value2, 0);   // <- MUST-FIRE here
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
         [Fact(DisplayName = "CC-1370")]
         public Task CC1370Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -377,5 +433,29 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoFindingAtAnySeverity,
                 Source1393);
+
+        [Fact(DisplayName = "CC-1394")]
+        public Task CC1394Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1394",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1394);
+
+        [Fact(DisplayName = "CC-1395")]
+        public Task CC1395Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1395",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1395);
+
+        [Fact(DisplayName = "CC-1396")]
+        public Task CC1396Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1396",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightLimitError,
+                Source1396);
     }
 }
