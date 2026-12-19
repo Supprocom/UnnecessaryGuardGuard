@@ -173,7 +173,7 @@ namespace UnnecessaryGuardGuard.Limits
                 CasePatternSwitchLabelSyntax { Parent.Parent: SwitchStatementSyntax statement } => IsQuantity(statement.Expression, model),
                 SwitchExpressionArmSyntax { Parent: SwitchExpressionSyntax switchExpression } => IsQuantity(switchExpression.GoverningExpression, model),
                 SubpatternSyntax { NameColon.Name: { } member } => model.GetSymbolInfo(member).Symbol is IPropertySymbol property
-                    && PropertyFact(property, property.ContainingType) is not null,
+                    && PropertyFact(property, property.ContainingType, model.Compilation) is not null,
                 _ => false,
             };
         }
@@ -191,7 +191,7 @@ namespace UnnecessaryGuardGuard.Limits
             switch (operation)
             {
                 case IPropertyReferenceOperation property:
-                    return PropertyFact(property.Property, property.Instance?.Type);
+                    return PropertyFact(property.Property, property.Instance?.Type, model.Compilation);
                 case IInvocationOperation { TargetMethod: { Name: "Count" or "LongCount", ContainingType: { } owner } }
                     when LimitNames.QualifiedName(owner) is "System.Linq.Enumerable" or "System.Linq.Queryable":
                     return "linq-count";
@@ -212,7 +212,7 @@ namespace UnnecessaryGuardGuard.Limits
             kind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide
                 or BinaryOperatorKind.Remainder or BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift;
 
-        internal static string? PropertyFact(IPropertySymbol property, ITypeSymbol? instanceType)
+        internal static string? PropertyFact(IPropertySymbol property, ITypeSymbol? instanceType, Compilation compilation)
         {
             var owner = property.ContainingType;
             if (property.Name is "Length" or "LongLength")
@@ -227,22 +227,26 @@ namespace UnnecessaryGuardGuard.Limits
                     return "string-length";
                 }
 
-                return LimitNames.QualifiedName(owner) is "System.Span" or "System.ReadOnlySpan" or "System.Memory" or "System.ReadOnlyMemory"
-                    && string.Equals(property.Name, "Length", StringComparison.Ordinal)
+                return string.Equals(property.Name, "Length", StringComparison.Ordinal)
+                    && IsMetadataType(owner, compilation, "System.Span`1", "System.ReadOnlySpan`1", "System.Memory`1", "System.ReadOnlyMemory`1")
                         ? "span-length"
                         : null;
             }
 
-            return string.Equals(property.Name, "Count", StringComparison.Ordinal) && ImplementsCollectionCount(property, instanceType ?? owner) ? "collection-count" : null;
+            return string.Equals(property.Name, "Count", StringComparison.Ordinal) && ImplementsCollectionCount(property, instanceType ?? owner, compilation) ? "collection-count" : null;
         }
 
         // The property is the Count of ICollection, ICollection<T> or IReadOnlyCollection<T>, or implements it on the instance's type.
-        private static bool ImplementsCollectionCount(IPropertySymbol property, ITypeSymbol type)
+        /// <summary>True when the type is, by symbol identity, one of the named metadata types of the compilation (a generic one by its definition).</summary>
+        internal static bool IsMetadataType(ITypeSymbol type, Compilation compilation, params string[] metadataNames) =>
+            metadataNames.Any(name => compilation.GetTypeByMetadataName(name) is { } known && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, known));
+
+        private static bool ImplementsCollectionCount(IPropertySymbol property, ITypeSymbol type, Compilation compilation)
         {
             var candidates = type.TypeKind == TypeKind.Interface ? type.AllInterfaces.Add((INamedTypeSymbol)type) : type.AllInterfaces;
             foreach (var contract in candidates)
             {
-                if (LimitNames.QualifiedName(contract) is not ("System.Collections.ICollection" or "System.Collections.Generic.ICollection" or "System.Collections.Generic.IReadOnlyCollection"))
+                if (!IsMetadataType(contract, compilation, "System.Collections.ICollection", "System.Collections.Generic.ICollection`1", "System.Collections.Generic.IReadOnlyCollection`1"))
                 {
                     continue;
                 }

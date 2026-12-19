@@ -166,7 +166,7 @@ namespace UnnecessaryGuardGuard.Limits
             switch (operand)
             {
                 case IPropertyReferenceOperation property:
-                    return IdentityUse.PropertyFact(property.Property, property.Instance?.Type) is not null
+                    return IdentityUse.PropertyFact(property.Property, property.Instance?.Type, compilation) is not null
                         || ConfigurationTypes.IsMemberOf(property.Property, ConfigurationTypes.Of(compilation))
                         || (property.Property.IsStatic && PropertyExpressionHasNamedSource(property.Property, compilation, modelProvider, ref visitedSymbols, dotNetNamedClears: true));
                 case IInvocationOperation { TargetMethod: { Name: "Count" or "LongCount", ContainingType: { } owner } }:

@@ -1217,10 +1217,14 @@ namespace UnnecessaryGuardGuard.Limits
         private static bool IsQuantity(IOperation value, IOperation guardOperation)
         {
             var operation = ValidityTests.StripConversions(value);
+            if (operation?.SemanticModel?.Compilation is not { } compilation)
+            {
+                return false;
+            }
+
+            bool IsTimeSpan(ITypeSymbol? type) => type is not null && IdentityUse.IsMetadataType(type, compilation, "System.TimeSpan");
             switch (operation)
             {
-                case null:
-                    return false;
                 case IIncrementOrDecrementOperation increment:
                     return IsQuantity(increment.Target, guardOperation);
                 case ICompoundAssignmentOperation compound:
@@ -1228,30 +1232,25 @@ namespace UnnecessaryGuardGuard.Limits
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide } arithmetic:
                     return IsQuantity(arithmetic.LeftOperand, guardOperation) || IsQuantity(arithmetic.RightOperand, guardOperation);
                 case IPropertyReferenceOperation property:
-                    return IdentityUse.PropertyFact(property.Property, property.Instance?.Type) is not null
-                        || IsStopwatchElapsed(property.Property)
-                        || string.Equals(LimitNames.QualifiedName(property.Type), "System.TimeSpan", StringComparison.Ordinal);
+                    return IdentityUse.PropertyFact(property.Property, property.Instance?.Type, compilation) is not null
+                        || IsStopwatchElapsed(property.Property, compilation)
+                        || IsTimeSpan(property.Type);
                 case IInvocationOperation { TargetMethod: { Name: "Count" or "LongCount", ContainingType: { } countOwner } }
-                    when LimitNames.QualifiedName(countOwner) is "System.Linq.Enumerable" or "System.Linq.Queryable":
+                    when IdentityUse.IsMetadataType(countOwner, compilation, "System.Linq.Enumerable", "System.Linq.Queryable"):
                     return true;
                 case ISizeOfOperation:
                     return true;
                 case ILocalReferenceOperation local:
-                    return string.Equals(LimitNames.QualifiedName(local.Type), "System.TimeSpan", StringComparison.Ordinal) || IsLoopCounter(local.Local, guardOperation);
+                    return IsTimeSpan(local.Type) || IsLoopCounter(local.Local, guardOperation);
                 default:
-                    return string.Equals(LimitNames.QualifiedName(operation.Type), "System.TimeSpan", StringComparison.Ordinal);
+                    return IsTimeSpan(operation.Type);
             }
         }
 
-        // A zero count or timeout is a chosen limit (Take(0), a retry count of 0, a timeout of 0); a zero where indexes start (Skip(0), SetLength(0), a range, Parallel.For) is not.
-        private static bool ZeroMakesAChoice(string position) =>
-            position is "Take" or "TakeLast" or "Chunk" or "retry count" or "retry loop" or "CancelAfter" or "WaitForExit" or "Task.Delay" or "Task.Delay in WhenAny" or "timeout"
-            || position.StartsWith("new ", StringComparison.Ordinal);
-
         // Stopwatch.ElapsedMilliseconds and its siblings, by the owner type.
-        private static bool IsStopwatchElapsed(IPropertySymbol property) =>
+        private static bool IsStopwatchElapsed(IPropertySymbol property, Compilation compilation) =>
             property.Name.StartsWith("Elapsed", StringComparison.Ordinal)
-            && string.Equals(LimitNames.QualifiedName(property.ContainingType), "System.Diagnostics.Stopwatch", StringComparison.Ordinal);
+            && IdentityUse.IsMetadataType(property.ContainingType, compilation, "System.Diagnostics.Stopwatch");
 
         /// <summary>
         /// A literal zero compared with <paramref name="value"/>. A zero in an ordering is a bound where indexes start and is exempt; in an
