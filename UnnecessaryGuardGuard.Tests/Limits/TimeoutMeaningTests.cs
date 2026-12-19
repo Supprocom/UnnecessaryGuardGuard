@@ -17,6 +17,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public static bool M(System.Threading.SemaphoreSlim s) { return s.Wait(-1); }")]
         [InlineData("public static bool M(object o) { return System.Threading.Monitor.TryEnter(o, 0); }")]
         [InlineData("public static bool M(System.Diagnostics.Process p) { return p.WaitForExit(0); }")]
+        [InlineData("public static bool M(object o) { return System.Threading.Monitor.Wait(o, 0); }")]
+        [InlineData("public static bool M(object o) { return System.Threading.Monitor.Wait(o, -1); }")]
         [InlineData("public static bool M(System.Diagnostics.Process p) { return p.WaitForExit(-1); }")]
         [InlineData("public static bool M(System.Threading.Thread t) { return t.Join(-1); }")]
         public async Task DocumentedTimeoutValuesAreNotFindingsAsync(string member)

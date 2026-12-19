@@ -38,6 +38,10 @@ namespace UnnecessaryGuardGuard.Limits
             // https://learn.microsoft.com/en-us/dotnet/api/system.threading.monitor.tryenter
             //   "If the millisecondsTimeout parameter equals Infinite, this method is equivalent to Enter(Object). If millisecondsTimeout equals 0, this method is equivalent to TryEnter(Object)."
             new("System.Threading.Monitor", "TryEnter", "millisecondsTimeout", MinusOne: true, Zero: true),
+            // https://learn.microsoft.com/en-us/dotnet/api/system.threading.monitor.wait
+            //   "If Infinite is specified for the millisecondsTimeout parameter, this method blocks indefinitely unless the holder of the lock calls Pulse or PulseAll.
+            //    If millisecondsTimeout equals 0, the thread that calls Wait releases the lock and then immediately enters the ready queue in order to regain the lock."
+            new("System.Threading.Monitor", "Wait", "millisecondsTimeout", MinusOne: true, Zero: true),
             // https://learn.microsoft.com/en-us/dotnet/api/system.threading.manualreseteventslim.wait
             //   "The number of milliseconds to wait, or Infinite (-1) to wait indefinitely."   (no sentence for 0)
             new("System.Threading.ManualResetEventSlim", "Wait", "millisecondsTimeout", MinusOne: true, Zero: false),
