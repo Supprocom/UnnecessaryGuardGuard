@@ -30,10 +30,6 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         public string Unknown() =>
             "Unknown (the test runs timed out, so the branch is neither defended nor undefended): " + RelativePath + ":" + Line.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + KindName + " " + Trace;
 
-        /// <summary>The line <c>ugg prove</c> prints for a branch whose test runs wrote no result.</summary>
-        public string NotRun() =>
-            "Not run (no test result, so the branch is neither defended nor undefended) [draft text]: " + RelativePath + ":" + Line.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + KindName + " " + Trace;
-
         /// <summary>The line <c>ugg prove</c> prints for a branch no test turns red.</summary>
         public string Undefended() =>
             "No test fails without this branch: " + RelativePath + ":" + Line.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + KindName + " " + Trace;

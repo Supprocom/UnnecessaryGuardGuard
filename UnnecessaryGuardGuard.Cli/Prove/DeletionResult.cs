@@ -13,15 +13,15 @@ namespace UnnecessaryGuardGuard.Cli.Prove
     /// <param name="Breakdown">Lines for the progress output: undefended, unknown and fallbacks by kind and project.</param>
     /// <param name="Unknown">Branches whose runs timed out and no test went red: neither defended nor undefended.</param>
     /// <param name="UnknownBranches">One <c>Unknown</c> line per such branch.</param>
+    /// <param name="RunNotes">Lines about the runs themselves, each on its own line: not counts of branches.</param>
     /// <param name="NotRun">Branches whose test runs wrote no result: neither defended nor undefended.</param>
-    /// <param name="NotRunBranches">One <c>Not run</c> line per such branch.</param>
     /// <param name="CacheNotes">One line per deletion cache that had malformed lines: how many, where the first is, and that those sites are tested again.</param>
-    internal sealed record DeletionResult(int Tested, int Defended, int CacheHits, int Timeouts, ImmutableArray<string> Undefended, int Fallbacks = 0, ImmutableArray<string> Breakdown = default, int Unknown = 0, ImmutableArray<string> UnknownBranches = default, ImmutableArray<string> CacheNotes = default, int NotRun = 0, ImmutableArray<string> NotRunBranches = default)
+    internal sealed record DeletionResult(int Tested, int Defended, int CacheHits, int Timeouts, ImmutableArray<string> Undefended, int Fallbacks = 0, ImmutableArray<string> Breakdown = default, int Unknown = 0, ImmutableArray<string> UnknownBranches = default, ImmutableArray<string> CacheNotes = default, int NotRun = 0, ImmutableArray<string> RunNotes = default)
     {
         public static DeletionResult None { get; } = new(0, 0, 0, 0, ImmutableArray<string>.Empty);
 
         public string Summary() => string.Create(
             CultureInfo.InvariantCulture,
-            $"ugg prove: deletion test: {Tested} traced branch(es): {Defended} defended ({CacheHits} by cached tests), {Undefended.Length} undefended, {Timeouts} with a run that timed out, {Unknown} unknown (timed out, no test went red), {NotRun} not run (no test result) [draft text].");
+            $"ugg prove: deletion test: {Tested} traced branch(es): {Defended} defended ({CacheHits} by cached tests), {Undefended.Length} undefended, {Unknown} unknown (timed out, no test went red), {NotRun} not run (no test result); {Timeouts} had a run that timed out.");
     }
 }

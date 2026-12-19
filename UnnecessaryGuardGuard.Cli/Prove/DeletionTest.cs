@@ -82,6 +82,8 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             public Dictionary<DeletionCandidate, DeletionOutcome> Outcomes { get; } = new();
 
             public List<string> Copies { get; } = new();
+
+            public List<string> RunNotes { get; } = new();
         }
 
         private static string Count(int number) => number.ToString(CultureInfo.InvariantCulture);
@@ -119,6 +121,10 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
             var runner = new DeletionRunner(dotnet, copy, solutionDirectory, options.Configuration, state.Platforms, state.Baselines, state.TestIndex, options.Limits);
             await runner.MeasureBaselinesAsync(switched.SelectMany(c => c.TestProjects).Distinct(), failures, cancellationToken).ConfigureAwait(false);
+            if (runner.BaselineRechecked)
+            {
+                state.RunNotes.Add(NoResultMessage.BaselineRechecked);
+            }
             foreach (var candidate in switched.Where(c => !unsupported.Contains(c.Number)))
             {
                 await EvaluateAsync(runner, candidate, state, cancellationToken).ConfigureAwait(false);
@@ -212,18 +218,13 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 lines.Add("ugg prove: unknown (timed out): " + Count(unknown));
             }
 
-            if (notRunBranches.Count > 0)
-            {
-                lines.Add("ugg prove: not run (no test result) [draft text]: " + Count(notRunBranches.Count));
-            }
-
             var fallbacks = outcomes.Values.Count(o => o.Fallback);
             lines.Add("ugg prove: " + Count(fallbacks) + " branch(es) fell back to whole test projects (a hit no test is known for).");
             return new DeletionResult(
                 outcomes.Count,
                 outcomes.Values.Count(o => o.Defended),
                 outcomes.Values.Count(o => o.CacheHit),
-                outcomes.Values.Count(o => o.TimedOut),
+                outcomes.Values.Count(o => o.TimedOut || o.Rechecked),
                 undefended.Select(c => c.Site.Undefended()).ToImmutableArray(),
                 fallbacks,
                 lines.ToImmutable(),
@@ -235,7 +236,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                     .Select(cache => string.Create(CultureInfo.InvariantCulture, $"deletion cache {cache.SourcePath}: {cache.Malformed.Count} malformed line(s), first at line {cache.Malformed[0]}; those sites are tested again"))
                     .ToImmutableArray(),
                 notRunBranches.Count,
-                notRunBranches.Select(c => c.Site.NotRun()).ToImmutableArray());
+                state.RunNotes.ToImmutableArray());
         }
 
         /// <summary>The traced branches, numbered from 1. The one place that picks them is <see cref="TracedSites"/>.</summary>
