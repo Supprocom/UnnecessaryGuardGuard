@@ -11,5 +11,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         /// <summary>The call is to a helper that throws on some paths only, so it may return.</summary>
         ThrowsOnSomePaths,
+
+        /// <summary>The helper-body depth stopped the read of the helpers a call reaches before UGG could tell whether they throw.</summary>
+        HelperDepthCap,
     }
 }

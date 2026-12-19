@@ -247,3 +247,5 @@ CC-1391
 CC-1392
 # Overwatch via coordinator, 19 Dec: CC-0292 keeps its MUST-FIRE verdict. value3 goes to Name6 (never reads it) and to value3.ToHashSet(...), whose result is returned; a drop on one path proves nothing while another path ends where the follower can't see past (Overwatch: "an end the follower can't see past leaves the drop unproven, so the row is Info"). Twin rule, owner 18 Dec 12:30:38Z.
 CC-0292
+# Helper-body depth: a fallback through a three-deep never-throwing helper chain is an Info at the default depth 2 (fix/helper-depth-cap).
+CC-1330

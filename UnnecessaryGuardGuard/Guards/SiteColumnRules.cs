@@ -76,16 +76,16 @@ namespace UnnecessaryGuardGuard.Guards
                 }
             }
 
-            if (unproven is null && !TraceRule.IsTrace(trace) && EnclosingThrowsOnSomePathsHelper(compilation, coalesce) is { } helper)
+            if (unproven is null && !TraceRule.IsTrace(trace) && EnclosingThrowsOnSomePathsHelper(compilation, coalesce)?.Counted() is { } helper)
             {
-                unproven = new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.ThrowsOnSomePaths, helper, UnprovenKind.Throw);
+                unproven = new LoudSinkOutcome(LoudLevel.Unproven, helper.CapStopped ? UnprovenReason.HelperDepthCap : UnprovenReason.ThrowsOnSomePaths, helper.Helper, UnprovenKind.Throw);
             }
 
             return new SiteColumns("known", trace, ClassifyCoalesceValue(compilation, whenNull, depth: 0), UnprovenMaybe: unproven is not null, TraceUnproven: unproven, Phrase: ReplacementPhrase(whenNull), TraceVia: via);
         }
 
         // The call the value is passed to, when it is to a helper that throws on some paths only.
-        private static IMethodSymbol? EnclosingThrowsOnSomePathsHelper(Compilation compilation, IOperation operation)
+        private static HelperRead? EnclosingThrowsOnSomePathsHelper(Compilation compilation, IOperation operation)
         {
             for (var current = operation.Parent; current is not null; current = current.Parent)
             {
@@ -371,12 +371,12 @@ namespace UnnecessaryGuardGuard.Guards
                 return ("result-reason", null);
             }
 
-            var someHelper = nodes.Select(node => ThrowsOnSomePathsHelper(compilation, node)).FirstOrDefault(helper => helper is not null);
+            var someHelper = nodes.Select(node => ThrowsOnSomePathsHelper(compilation, node)).FirstOrDefault(helper => helper is not null)?.Counted();
             LoudSinkOutcome? unproven =
                 countOutcome.Level == LoudLevel.Unproven ? countOutcome with { Kind = UnprovenKind.Count }
                 : reasonOutcome.Level == LoudLevel.Unproven ? reasonOutcome with { Kind = UnprovenKind.Reason }
                 : resultReasonOutcome.Level == LoudLevel.Unproven ? resultReasonOutcome with { Kind = UnprovenKind.Reason }
-                : someHelper is not null ? new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.ThrowsOnSomePaths, someHelper, UnprovenKind.Throw)
+                : someHelper is { } read ? new LoudSinkOutcome(LoudLevel.Unproven, read.CapStopped ? UnprovenReason.HelperDepthCap : UnprovenReason.ThrowsOnSomePaths, read.Helper, UnprovenKind.Throw)
                 : null;
             return ("none", unproven);
         }
@@ -574,7 +574,13 @@ namespace UnnecessaryGuardGuard.Guards
         /// </summary>
         // UGG override: UGG7002
         // Why: the entry call is depth 0: depth counts calls from the entry, where counting starts.
-        internal static IMethodSymbol? ThrowsOnSomePathsHelper(Compilation compilation, IOperation node, int depth = 0)
+        internal static HelperRead? ThrowsOnSomePathsHelper(Compilation compilation, IOperation node, int depth = 0)
+        {
+            var read = ReadHelperChain(compilation, node, depth);
+            return read is { } found ? found with { Site = node.Syntax } : null;
+        }
+
+        private static HelperRead? ReadHelperChain(Compilation compilation, IOperation node, int depth)
         {
             if (node is not IInvocationOperation call
                 || GuardWalker.IsThrowHelper(call.TargetMethod)
@@ -591,18 +597,35 @@ namespace UnnecessaryGuardGuard.Guards
             // The search is as deep as the helper-body limit: a helper chain longer than that is not read to its end, so it is not proven.
             if (depth >= Analysis.AnalysisLimits.Current.HelperBodyDepth)
             {
-                return call.TargetMethod;
+                return new HelperRead(call.TargetMethod, CapStopped: true);
             }
 
-            if (EndPointUnreachable(compilation, helperOp))
+            if (EndPointUnreachable(compilation, helperOp)
+                || Nodes(helperOp).OfType<IReturnOperation>().Any(ret => ret.Kind == OperationKind.Return))
             {
                 return null;
             }
 
-            return !Nodes(helperOp).OfType<IReturnOperation>().Any(ret => ret.Kind == OperationKind.Return)
-                && Nodes(helperOp).Any(inner => !ReferenceEquals(inner, helperOp) && (inner is IThrowOperation || ThrowsOnSomePathsHelper(compilation, inner, depth + 1) is not null || IsThrowing(compilation, inner, depth + 1)))
-                    ? call.TargetMethod
-                    : null;
+            var capStopped = false;
+            foreach (var inner in Nodes(helperOp).Where(inner => !ReferenceEquals(inner, helperOp)))
+            {
+                if (inner is IThrowOperation || IsThrowing(compilation, inner, depth + 1))
+                {
+                    return new HelperRead(call.TargetMethod, CapStopped: false);
+                }
+
+                if (ThrowsOnSomePathsHelper(compilation, inner, depth + 1) is { } deeper)
+                {
+                    if (!deeper.CapStopped)
+                    {
+                        return new HelperRead(call.TargetMethod, CapStopped: false);
+                    }
+
+                    capStopped = true;
+                }
+            }
+
+            return capStopped ? new HelperRead(call.TargetMethod, CapStopped: true) : null;
         }
 
         // A helper throws only when no path reaches its end and no return statement leaves it. A conditional throw

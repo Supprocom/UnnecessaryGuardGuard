@@ -17,6 +17,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static void AnalyzeBlocks(OperationBlockAnalysisContext context, UggCompilationState state)
         {
             var owner = context.OwningSymbol;
+            using var dials = state.Dials.Enter();
             foreach (var block in context.OperationBlocks)
             {
                 if (!state.IsAnalyzed(block.Syntax.SyntaxTree) || block.SemanticModel is not { } model)
@@ -177,6 +178,12 @@ namespace UnnecessaryGuardGuard.Guards
                     ? "the count passes through more than " + AnalysisLimits.Current.CrossMethodDepth.ToString(System.Globalization.CultureInfo.InvariantCulture) + " calls"
                     : "the count is passed to " + CalleeName(count.Callee) + ", which UGG can't see into";
                 return "[silent narrowing] UGG can't tell whether this " + noun + " leaves a record, because " + because + "." + Ending + id + "' with Why:.";
+            }
+
+            if (unproven is { Kind: UnprovenKind.Throw, Reason: UnprovenReason.HelperDepthCap } capped)
+            {
+                return "[silent narrowing] UGG stopped reading helpers at depth " + AnalysisLimits.Current.HelperBodyDepth.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + " (ugg_limit_helper_body_depth) before it could tell whether " + CalleeName(capped.Callee) + " throws; consider raising that limit, or recording the fallback. [draft text]" + Ending + id + "' with Why:.";
             }
 
             if (unproven is { Kind: UnprovenKind.Throw } thrown)
