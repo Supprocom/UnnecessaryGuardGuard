@@ -951,12 +951,24 @@ namespace UnnecessaryGuardGuard.Guards
                 return CallSinkResult.None;
             }
 
-            // What a callee reaches does not depend on who calls it, so it is worked out once. A result that was cut short (the depth cap, or a
-            // call back into a callee being followed) is not kept: it would depend on where the walk started.
+            return FollowInspected(compilation, method, helperOp!, depth);
+        }
+
+        // What a callee reaches does not depend on who calls it, so it is worked out once. A result that was cut short (the depth cap, or a
+        // call back into a callee being followed) is not kept: it would depend on where the walk started.
+        private static CallSinkResult FollowInspected(Compilation compilation, IMethodSymbol method, IOperation helperOp, int depth)
+        {
             var key = method.OriginalDefinition;
             var memo = FollowMemo.GetValue(compilation, _ => new ConcurrentDictionary<IMethodSymbol, CallSinkResult>(SymbolEqualityComparer.Default));
             if (memo.TryGetValue(key, out var cached))
             {
+                // A kept result is the same as a fresh walk only where the depth leaves room for the levels it went down.
+                if (depth + cached.Height > Analysis.AnalysisLimits.Current.CrossMethodDepth)
+                {
+                    _incompleteFollow = true;
+                    return CallSinkResult.None;
+                }
+
                 return cached;
             }
 
@@ -971,7 +983,7 @@ namespace UnnecessaryGuardGuard.Guards
             CallSinkResult result;
             try
             {
-                result = FollowBody(compilation, method, helperOp!, depth);
+                result = FollowBody(compilation, method, helperOp, depth);
             }
             finally
             {
@@ -1007,9 +1019,11 @@ namespace UnnecessaryGuardGuard.Guards
             var sinkBlocks = new HashSet<BasicBlock>();
             var chain = string.Empty;
             var any = false;
+            var deepest = 0;
             foreach (var (block, inner) in calls)
             {
                 var found = FollowCall(compilation, inner, depth + 1);
+                deepest = Math.Max(deepest, found.Height);
                 if (found.Level == CallSink.None)
                 {
                     continue;
@@ -1025,13 +1039,13 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (!any)
             {
-                return CallSinkResult.None;
+                return new CallSinkResult(CallSink.None, string.Empty, deepest + 1);
             }
 
             var named = PlaceOf(method.Locations.FirstOrDefault(location => location.IsInSource)) + " > " + chain;
             return graph is not null && sinkBlocks.Count > 0 && !ExitAvoidingBlocks(graph, sinkBlocks)
-                ? new CallSinkResult(CallSink.Every, named)
-                : new CallSinkResult(CallSink.Some, named);
+                ? new CallSinkResult(CallSink.Every, named, deepest + 1)
+                : new CallSinkResult(CallSink.Some, named, deepest + 1);
         }
 
         private static ControlFlowGraph? GraphOf(IOperation body) =>

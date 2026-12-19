@@ -156,6 +156,20 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.InRange(line, LineOf("public void M("), LineOf("public void N(") - 1);
         }
 
+        [Fact]
+        public async Task TheOrderTheCallsAreFollowedInDoesNotChangeWhatEachOneReachesAsync()
+        {
+            // The same two calls as above, the near one first: its walk keeps what it found below H5, and the walk from H1 then reaches H5 at
+            // depth 4, where the cap of 8 leaves no room for the four levels below it. The answer for H1 must be the same.
+            var members = Chain(9) + Member("H5();").Replace("void M(", "void N(", System.StringComparison.Ordinal) + Member("H1();");
+            var diagnostics = await GuardDiagnosticsAsync(members).ConfigureAwait(true);
+            var reported = Assert.Single(diagnostics);
+            Assert.Equal("UGG3105", reported.Id);
+            var lines = Wrap(members).Split('\n');
+            int LineOf(string text) => System.Array.FindIndex(lines, line => line.Contains(text, System.StringComparison.Ordinal));
+            Assert.Equal(LineOf("public void M("), reported.Location.GetLineSpan().StartLinePosition.Line);
+        }
+
         private static PortableExecutableReference LibraryReference(string source)
         {
             var compilation = AnalyzerHarness.Compile(new HarnessOptions { AssemblyName = "LoggingLibrary" }, source);
