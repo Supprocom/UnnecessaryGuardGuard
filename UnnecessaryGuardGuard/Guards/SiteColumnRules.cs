@@ -840,11 +840,23 @@ namespace UnnecessaryGuardGuard.Guards
         /// </summary>
         internal static bool IsCompiledOut(IInvocationOperation call)
         {
-            var conditions = call.TargetMethod.GetAttributes()
-                .Where(attribute => string.Equals(attribute.AttributeClass?.ToDisplayString(), "System.Diagnostics.ConditionalAttribute", StringComparison.Ordinal))
-                .Select(attribute => attribute.ConstructorArguments is { Length: > 0 } arguments ? arguments[0].Value as string : null)
-                .ToList();
-            return conditions.Count > 0 && !conditions.Any(symbol => symbol is not null && IsDefinedAt(call.Syntax, symbol));
+            var conditional = false;
+            var defined = false;
+            foreach (var attribute in call.TargetMethod.GetAttributes())
+            {
+                if (!string.Equals(attribute.AttributeClass?.ToDisplayString(), "System.Diagnostics.ConditionalAttribute", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                conditional = true;
+                if (attribute.ConstructorArguments is [{ Value: string symbol }, ..] && IsDefinedAt(call.Syntax, symbol))
+                {
+                    defined = true;
+                }
+            }
+
+            return conditional && !defined;
         }
 
         private static bool IsDefinedAt(SyntaxNode node, string symbol)
