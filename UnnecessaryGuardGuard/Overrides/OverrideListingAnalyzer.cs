@@ -19,7 +19,7 @@ namespace UnnecessaryGuardGuard
     {
         private const string NoReason = "(no reason line)";
 
-        private static readonly string[] ReasonKeys = { "Why:", "Guard:", "Drop:" };
+        private static readonly string[] ReasonKeys = { "Why:" };
 
         /// <inheritdoc />
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ListingDescriptors.Supported;

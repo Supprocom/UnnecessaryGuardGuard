@@ -3,9 +3,6 @@ namespace UnnecessaryGuardGuard.Analysis
     /// <summary>Keys of <see cref="Microsoft.CodeAnalysis.Diagnostic.Properties"/> that areas set for other areas.</summary>
     internal static class DiagnosticProperties
     {
-        /// <summary>Semicolon-separated line keys an override of this diagnostic needs, e.g. <c>Guard:;From:;Not fixed there:;Proof:;Trace:</c>. Absent means <c>Why:</c>.</summary>
-        public const string RequiredLines = "UggRequiredLines";
-
         /// <summary>For the narrowing IDs: the containing member, part of the site's identity in <c>ugg report --sites</c>.</summary>
         public const string SiteMember = "UggSiteMember";
 
