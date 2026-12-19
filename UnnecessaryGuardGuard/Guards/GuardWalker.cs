@@ -694,10 +694,11 @@ namespace UnnecessaryGuardGuard.Guards
 
         private void AddWrite(ILocalSymbol local, IOperation operation, IOperation value)
         {
-            if (!_writes!.TryGetValue(local, out var list))
+            var writes = _writes ?? throw new System.Diagnostics.UnreachableException("AddWrite runs only inside WritesOf, after it created _writes.");
+            if (!writes.TryGetValue(local, out var list))
             {
                 list = new System.Collections.Generic.List<(IOperation, IOperation)>();
-                _writes[local] = list;
+                writes[local] = list;
             }
 
             list.Add((operation, value));
@@ -1279,7 +1280,8 @@ namespace UnnecessaryGuardGuard.Guards
                 || conditional.WhenFalse is not null
                 || ReadsParameterOrDestroyedField(conditional.Condition)
                 || !ConditionReadsFieldCollectionCount(conditional.Condition, out var collectionField)
-                || !BypassedRegionMutatesFieldWithInput(conditional, collectionField!))
+                || collectionField is null
+                || !BypassedRegionMutatesFieldWithInput(conditional, collectionField))
             {
                 return;
             }
@@ -1301,8 +1303,10 @@ namespace UnnecessaryGuardGuard.Guards
         {
             fieldSymbol = condition.DescendantsAndSelf()
                 .OfType<IPropertyReferenceOperation>()
-                .Where(prop => prop.Property.Name is "Count" or "Length" or "LongLength" && prop.Instance is IFieldReferenceOperation)
-                .Select(prop => ((IFieldReferenceOperation)prop.Instance!).Field)
+                .Where(prop => prop.Property.Name is "Count" or "Length" or "LongLength")
+                .Select(prop => prop.Instance as IFieldReferenceOperation)
+                .OfType<IFieldReferenceOperation>()
+                .Select(instance => instance.Field)
                 .FirstOrDefault();
             return fieldSymbol is not null;
         }
@@ -2697,11 +2701,13 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsExactIdempotentRelaxationContinue(IOperation operation, bool firesWhenConditionFalse) =>
             IsIdempotentRelaxationShape(operation, firesWhenConditionFalse, out var conditional)
-            && !HasAdditionalBypassedStatements(RegionOf(conditional!));
+            && conditional is not null
+            && !HasAdditionalBypassedStatements(RegionOf(conditional));
 
         private static bool IsPartialIdempotentRelaxationContinue(IOperation operation, bool firesWhenConditionFalse) =>
             IsIdempotentRelaxationShape(operation, firesWhenConditionFalse, out var conditional)
-            && HasAdditionalBypassedStatements(RegionOf(conditional!));
+            && conditional is not null
+            && HasAdditionalBypassedStatements(RegionOf(conditional));
 
         // UGG override: UGG7001
         // Why: "additional" means a bypassed statement beyond the first, so the question is "more than one"; the count is of this region, and no symbol or API gives it.
@@ -3633,7 +3639,8 @@ namespace UnnecessaryGuardGuard.Guards
 
                     return depth < AnalysisLimits.Current.ThrowHelperDepth
                         && TryGetCompilationMethodBody(method, out var helperBody)
-                        && !ContainsNormalReturn(helperBody!)
+                        && helperBody is not null
+                        && !ContainsNormalReturn(helperBody)
                         && AlwaysThrows(helperBody, depth + 1, out exceptionType);
                 default:
                     return false;

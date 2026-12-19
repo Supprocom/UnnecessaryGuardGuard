@@ -710,14 +710,18 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         || Exits.Keys.Any(k => closure.Contains((KindExit, k)))
                     : closure.Any(item => ContainsLocal(item.Item1, item.Item2));
 
+            private static System.Diagnostics.UnreachableException WrongKey(int kind) =>
+                new("A closure entry of kind " + kind.ToString(System.Globalization.CultureInfo.InvariantCulture) + " has a key that is not the key of its cache.");
+
             private bool ContainsLocal(int kind, object key) =>
                 kind switch
                 {
-                    KindFact => key is ISymbol s && Facts.ContainsKey(s),
-                    KindPure => key is ISymbol p && Pure.ContainsKey(p),
-                    KindMethodFacts => key is SyntaxNode n && Methods.ContainsKey(n),
-                    KindExit => key is IMethodSymbol m && Exits.ContainsKey(m),
-                    _ => false,
+                    KindFact => key is ISymbol s ? Facts.ContainsKey(s) : throw WrongKey(kind),
+                    KindPure => key is ISymbol p ? Pure.ContainsKey(p) : throw WrongKey(kind),
+                    KindMethodFacts => key is SyntaxNode n ? Methods.ContainsKey(n) : throw WrongKey(kind),
+                    KindExit => key is IMethodSymbol m ? Exits.ContainsKey(m) : throw WrongKey(kind),
+                    KindShared => false,
+                    _ => throw WrongKey(kind),
                 };
         }
 

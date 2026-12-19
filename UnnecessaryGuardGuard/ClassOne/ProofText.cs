@@ -132,19 +132,19 @@ namespace UnnecessaryGuardGuard.ClassOne
             if ((!valueIsGreater && !valueIsLess)
                 || value.Type is not { } type
                 || !SymbolEqualityComparer.Default.Equals(type, constant.Type)
-                || constant.ConstantValue.Value is not { } literal
+                || !TryIntegerLiteral(constant, out var literal)
                 || TypeBounds(type.SpecialType) is not var (name, minimum, maximum))
             {
                 return null;
             }
 
             string article = name is "int" or "sbyte" ? "an" : "a";
-            if (valueIsGreater && IsValue(literal, maximum))
+            if (valueIsGreater && literal == maximum)
             {
                 return Normalize(value.Syntax) + " is " + article + " " + name + ", and " + name + ".MaxValue is the largest " + name;
             }
 
-            if (valueIsLess && IsValue(literal, minimum))
+            if (valueIsLess && literal == minimum)
             {
                 return Normalize(value.Syntax) + " is " + article + " " + name + ", and " + name + ".MinValue is the smallest " + name;
             }
@@ -162,20 +162,44 @@ namespace UnnecessaryGuardGuard.ClassOne
             return operation;
         }
 
-        private static bool IsValue(object literal, System.Numerics.BigInteger expected) =>
-            literal switch
+        /// <summary>The value of an integer constant. The compiler gives it as an untyped object, and this is where it is read; any other constant is not an integer.</summary>
+        [GuardBoundary]
+        private static bool TryIntegerLiteral(IOperation constant, out System.Numerics.BigInteger value)
+        {
+            switch (constant.ConstantValue.Value)
             {
-                sbyte v => v == expected,
-                byte v => v == expected,
-                short v => v == expected,
-                ushort v => v == expected,
-                int v => v == expected,
-                uint v => v == expected,
-                long v => v == expected,
-                ulong v => v == expected,
-                char v => v == expected,
-                _ => false,
-            };
+                case sbyte v:
+                    value = v;
+                    return true;
+                case byte v:
+                    value = v;
+                    return true;
+                case short v:
+                    value = v;
+                    return true;
+                case ushort v:
+                    value = v;
+                    return true;
+                case int v:
+                    value = v;
+                    return true;
+                case uint v:
+                    value = v;
+                    return true;
+                case long v:
+                    value = v;
+                    return true;
+                case ulong v:
+                    value = v;
+                    return true;
+                case char v:
+                    value = v;
+                    return true;
+                default:
+                    value = System.Numerics.BigInteger.Zero;
+                    return false;
+            }
+        }
 
         private static (string Name, System.Numerics.BigInteger Minimum, System.Numerics.BigInteger Maximum)? TypeBounds(SpecialType type) =>
             type switch

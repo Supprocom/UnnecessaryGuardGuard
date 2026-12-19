@@ -55,7 +55,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             foreach (var project in testProjects.Where(p => !_baselines.ContainsKey(p.Name)))
             {
                 var traceFile = Path.Combine(_copy, ".ugg-trace", project.Name + ".txt");
-                Directory.CreateDirectory(Path.GetDirectoryName(traceFile)!);
+                Directory.CreateDirectory(Path.GetDirectoryName(traceFile) ?? throw new InvalidOperationException("The trace file lies in a folder of the copy: " + traceFile));
                 var watch = Stopwatch.StartNew();
                 var run = await RunAsync(project, null, null, null, null, traceFile, cancellationToken).ConfigureAwait(false);
                 watch.Stop();
@@ -117,7 +117,7 @@ namespace UnnecessaryGuardGuard.Cli.Prove
                 ran += result.Tests;
                 if (result.Verdict.Red)
                 {
-                    var red = result.Verdict.FailedTests.Select(t => RedOf(project.Name, t.ClassName, t.MethodName)).Where(t => t is not null).Select(t => t!).ToImmutableArray();
+                    var red = result.Verdict.FailedTests.Select(t => RedOf(project.Name, t.ClassName, t.MethodName)).OfType<RedTest>().ToImmutableArray();
                     return new DeletionOutcome(true, false, red, result.TimedOut, whole ? -1 : ran, whole ? "whole project" : "traced", fallback);
                 }
             }

@@ -498,13 +498,13 @@ namespace UnnecessaryGuardGuard.Guards
                 return true;
             }
 
-            if (depth >= Analysis.AnalysisLimits.Current.HelperBodyDepth || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp))
+            if (depth >= Analysis.AnalysisLimits.Current.HelperBodyDepth || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp) || helperOp is null)
             {
                 return false;
             }
 
-            return !Nodes(helperOp!).OfType<IReturnOperation>().Any(ret => ret.Kind == OperationKind.Return)
-                && Nodes(helperOp!).Any(inner => !ReferenceEquals(inner, helperOp) && IsThrowing(compilation, inner, depth + 1));
+            return !Nodes(helperOp).OfType<IReturnOperation>().Any(ret => ret.Kind == OperationKind.Return)
+                && Nodes(helperOp).Any(inner => !ReferenceEquals(inner, helperOp) && IsThrowing(compilation, inner, depth + 1));
         }
 
         internal static bool CanInspectHelperBody(Compilation compilation, IMethodSymbol method, out IOperation? bodyOperation)
@@ -575,13 +575,13 @@ namespace UnnecessaryGuardGuard.Guards
                 return !IsHiddenDiagnosticReport(compilation, call, outerDescriptor);
             }
 
-            if (depth >= Analysis.AnalysisLimits.Current.HelperBodyDepth || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp))
+            if (depth >= Analysis.AnalysisLimits.Current.HelperBodyDepth || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperOp) || helperOp is null)
             {
                 return false;
             }
 
             var forwarded = outerDescriptor ?? FindDescriptorArgument(call);
-            return Nodes(helperOp!).OfType<IInvocationOperation>().Any(inner => IsDiagnosticReport(compilation, inner, depth + 1, forwarded));
+            return Nodes(helperOp).OfType<IInvocationOperation>().Any(inner => IsDiagnosticReport(compilation, inner, depth + 1, forwarded));
         }
 
         private static IOperation? FindDescriptorArgument(IInvocationOperation call) =>

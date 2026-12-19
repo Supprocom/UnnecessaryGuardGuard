@@ -331,7 +331,7 @@ namespace UnnecessaryGuardGuard.Limits
                     .OfType<IPropertySymbol>()
                     .GroupBy(property => property, SymbolEqualityComparer.Default)
                     .Where(group => group.Skip(1).Any())
-                    .Select(group => (IPropertySymbol)group.Key!),
+                    .Select(group => group.Key as IPropertySymbol ?? throw new System.Diagnostics.UnreachableException("The groups are of properties.")),
                 SymbolEqualityComparer.Default);
 
         private void ReportRefusalLiteralBound(LiteralBoundSite site)
