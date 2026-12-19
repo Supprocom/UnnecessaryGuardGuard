@@ -90,8 +90,20 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             $"Soundness lane: seed {seed}, {tally.Programs} programs, reports checked {string.Join(", ", tally.CheckedByCode.Select(pair => pair.Key + "=" + pair.Value))} (round 0), later rounds: {string.Join(", ", tally.CheckedLaterRounds.Select(pair => pair.Key + "=" + pair.Value))}, {tally.Executions} paired executions, {tally.Failures.Count} failures, {tally.Elapsed.TotalSeconds:F1} s.\nPrograms by shape: {string.Join(", ", tally.ProgramsByShape.Select(pair => pair.Key + "=" + pair.Value))}\nReports by shape: {string.Join(", ", tally.ReportsByShape.Select(pair => pair.Key + "=" + pair.Value))}\n{FactSourceTally.Format(tally)}");
 
         /// <summary>What is wrong with a finished run, or null when it passes.</summary>
-        internal static string? Verdict(LaneTally tally, int asked) =>
-            tally.Failures.Count == 0 ? null : tally.Failures.Count.ToString(CultureInfo.InvariantCulture) + " failure(s).";
+        internal static string? Verdict(LaneTally tally, int asked)
+        {
+            if (tally.Programs < asked)
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"The lane checked {tally.Programs} programs of the {asked} asked.");
+            }
+
+            if (tally.Executions == 0)
+            {
+                return "The lane made 0 paired executions: nothing was checked.";
+            }
+
+            return tally.Failures.Count == 0 ? null : tally.Failures.Count.ToString(CultureInfo.InvariantCulture) + " failure(s).";
+        }
 
         [Fact]
         public void TheComparisonSeesARemovedPartThatIsNeeded()
