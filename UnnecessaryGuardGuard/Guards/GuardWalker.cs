@@ -694,11 +694,12 @@ namespace UnnecessaryGuardGuard.Guards
 
         private void AddWrite(ILocalSymbol local, IOperation operation, IOperation value)
         {
-            var writes = _writes ?? throw new System.Diagnostics.UnreachableException("AddWrite runs only inside WritesOf, after it created _writes.");
-            if (!writes.TryGetValue(local, out var list))
+            // UGG override: UGG4003
+            // Why: AddWrite is called only by CollectWrites, which WritesOf calls after it has set `_writes = new(...)`; nothing else reaches it.
+            if (!_writes!.TryGetValue(local, out var list))
             {
                 list = new System.Collections.Generic.List<(IOperation, IOperation)>();
-                writes[local] = list;
+                _writes[local] = list;
             }
 
             list.Add((operation, value));
@@ -1275,13 +1276,14 @@ namespace UnnecessaryGuardGuard.Guards
 
         private void TryRecordCollectionCapReturnSkip(IConditionalOperation conditional, IfStatementSyntax ifStatement, TextSpan span, ExitInfo firing, bool firesWhenConditionFalse)
         {
+            // UGG override: UGG4003
+            // Why: ConditionReadsFieldCollectionCount sets collectionField exactly when it returns true (`return fieldSymbol is not null;`), and the `||` chain stops before the `!` when it returned false.
             if (firing.Kind != GuardKind.Replace
                 || firesWhenConditionFalse
                 || conditional.WhenFalse is not null
                 || ReadsParameterOrDestroyedField(conditional.Condition)
                 || !ConditionReadsFieldCollectionCount(conditional.Condition, out var collectionField)
-                || collectionField is null
-                || !BypassedRegionMutatesFieldWithInput(conditional, collectionField))
+                || !BypassedRegionMutatesFieldWithInput(conditional, collectionField!))
             {
                 return;
             }
@@ -2699,15 +2701,17 @@ namespace UnnecessaryGuardGuard.Guards
             _ => null,
         };
 
+        // UGG override: UGG4003
+        // Why: IsIdempotentRelaxationShape sets matchedConditional exactly when it returns true (`if (holds) { matchedConditional = conditional; } return holds;`), and the `&&` reaches the `!` only after a true.
         private static bool IsExactIdempotentRelaxationContinue(IOperation operation, bool firesWhenConditionFalse) =>
             IsIdempotentRelaxationShape(operation, firesWhenConditionFalse, out var conditional)
-            && conditional is not null
-            && !HasAdditionalBypassedStatements(RegionOf(conditional));
+            && !HasAdditionalBypassedStatements(RegionOf(conditional!));
 
+        // UGG override: UGG4003
+        // Why: IsIdempotentRelaxationShape sets matchedConditional exactly when it returns true (`if (holds) { matchedConditional = conditional; } return holds;`), and the `&&` reaches the `!` only after a true.
         private static bool IsPartialIdempotentRelaxationContinue(IOperation operation, bool firesWhenConditionFalse) =>
             IsIdempotentRelaxationShape(operation, firesWhenConditionFalse, out var conditional)
-            && conditional is not null
-            && HasAdditionalBypassedStatements(RegionOf(conditional));
+            && HasAdditionalBypassedStatements(RegionOf(conditional!));
 
         // UGG override: UGG7001
         // Why: "additional" means a bypassed statement beyond the first, so the question is "more than one"; the count is of this region, and no symbol or API gives it.
@@ -3637,10 +3641,11 @@ namespace UnnecessaryGuardGuard.Guards
                         return true;
                     }
 
+                    // UGG override: UGG4003
+                    // Why: TryGetCompilationMethodBody sets body only on its path to `return true;` (`body = op switch { ..., _ => op }` after `if (op is null) return false;`), and the `&&` reaches the `!` only after a true.
                     return depth < AnalysisLimits.Current.ThrowHelperDepth
                         && TryGetCompilationMethodBody(method, out var helperBody)
-                        && helperBody is not null
-                        && !ContainsNormalReturn(helperBody)
+                        && !ContainsNormalReturn(helperBody!)
                         && AlwaysThrows(helperBody, depth + 1, out exceptionType);
                 default:
                     return false;

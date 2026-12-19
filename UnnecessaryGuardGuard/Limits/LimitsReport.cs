@@ -329,9 +329,9 @@ namespace UnnecessaryGuardGuard.Limits
                     .Where(site => Resolved(site.PendingFields))
                     .Select(site => LimitOf(site.From))
                     .OfType<IPropertySymbol>()
-                    .GroupBy(property => property, SymbolEqualityComparer.Default)
+                    .GroupBy<IPropertySymbol, IPropertySymbol>(property => property, SymbolEqualityComparer.Default)
                     .Where(group => group.Skip(1).Any())
-                    .Select(group => group.Key as IPropertySymbol ?? throw new System.Diagnostics.UnreachableException("The groups are of properties.")),
+                    .Select(group => group.Key),
                 SymbolEqualityComparer.Default);
 
         private void ReportRefusalLiteralBound(LiteralBoundSite site)

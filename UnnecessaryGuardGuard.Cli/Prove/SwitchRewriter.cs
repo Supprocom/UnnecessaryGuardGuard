@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
@@ -37,13 +36,11 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             return new RewriteResult(text, list.Where(s => !rewriter._applied.Contains(s.Number)).Select(s => s.Number).ToImmutableArray());
         }
 
-        /// <summary>What the base rewriter returns for a node it was given: the same kind of node.</summary>
-        private static T Visited<T>(SyntaxNode? visited) where T : SyntaxNode =>
-            visited as T ?? throw new InvalidOperationException("The base rewriter returns a " + typeof(T).Name + " for a " + typeof(T).Name + ".");
-
         public override SyntaxNode? VisitIfStatement(IfStatementSyntax node)
         {
-            var visited = Visited<IfStatementSyntax>(base.VisitIfStatement(node));
+            // UGG override: UGG4003
+            // Why: base is Roslyn's generated CSharpSyntaxRewriter, which returns the node it updated (node.Update(...)) of the same kind, and never null for the non-null node it is given.
+            var visited = (IfStatementSyntax)base.VisitIfStatement(node)!;
             if (!TryGet(node, out var spec))
             {
                 return visited;
@@ -55,7 +52,9 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
         public override SyntaxNode? VisitConditionalExpression(ConditionalExpressionSyntax node)
         {
-            var visited = Visited<ConditionalExpressionSyntax>(base.VisitConditionalExpression(node));
+            // UGG override: UGG4003
+            // Why: base is Roslyn's generated CSharpSyntaxRewriter, which returns the node it updated (node.Update(...)) of the same kind, and never null for the non-null node it is given.
+            var visited = (ConditionalExpressionSyntax)base.VisitConditionalExpression(node)!;
             if (!TryGet(node, out var spec))
             {
                 return visited;
@@ -83,7 +82,9 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
         public override SyntaxNode? VisitBinaryExpression(BinaryExpressionSyntax node)
         {
-            var visited = Visited<BinaryExpressionSyntax>(base.VisitBinaryExpression(node));
+            // UGG override: UGG4003
+            // Why: base is Roslyn's generated CSharpSyntaxRewriter, which returns the node it updated (node.Update(...)) of the same kind, and never null for the non-null node it is given.
+            var visited = (BinaryExpressionSyntax)base.VisitBinaryExpression(node)!;
             if (!TryGet(node, out var spec) || !visited.IsKind(SyntaxKind.CoalesceExpression) || visited.Right is not ThrowExpressionSyntax thrown)
             {
                 return visited;
@@ -98,13 +99,17 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
         public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
         {
-            var visited = Visited<InvocationExpressionSyntax>(base.VisitInvocationExpression(node));
+            // UGG override: UGG4003
+            // Why: base is Roslyn's generated CSharpSyntaxRewriter, which returns the node it updated (node.Update(...)) of the same kind, and never null for the non-null node it is given.
+            var visited = (InvocationExpressionSyntax)base.VisitInvocationExpression(node)!;
             return TryGet(node, out var spec) && spec.Kind == GuardKind.Clamp ? ClampReplacement(node, visited, spec) : visited;
         }
 
         public override SyntaxNode? VisitExpressionStatement(ExpressionStatementSyntax node)
         {
-            var visited = Visited<ExpressionStatementSyntax>(base.VisitExpressionStatement(node));
+            // UGG override: UGG4003
+            // Why: base is Roslyn's generated CSharpSyntaxRewriter, which returns the node it updated (node.Update(...)) of the same kind, and never null for the non-null node it is given.
+            var visited = (ExpressionStatementSyntax)base.VisitExpressionStatement(node)!;
             if (!TryGet(node.Expression, out var spec) || spec.Kind == GuardKind.Clamp || node.Expression is not InvocationExpressionSyntax)
             {
                 return visited;
@@ -125,7 +130,9 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
         public override SyntaxNode? VisitCatchClause(CatchClauseSyntax node)
         {
-            var visited = Visited<CatchClauseSyntax>(base.VisitCatchClause(node));
+            // UGG override: UGG4003
+            // Why: base is Roslyn's generated CSharpSyntaxRewriter, which returns the node it updated (node.Update(...)) of the same kind, and never null for the non-null node it is given.
+            var visited = (CatchClauseSyntax)base.VisitCatchClause(node)!;
             if (!TryGet(node, out var spec))
             {
                 return visited;
@@ -150,7 +157,9 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
         public override SyntaxNode? VisitSwitchStatement(SwitchStatementSyntax node)
         {
-            var visited = Visited<SwitchStatementSyntax>(base.VisitSwitchStatement(node));
+            // UGG override: UGG4003
+            // Why: base is Roslyn's generated CSharpSyntaxRewriter, which returns the node it updated (node.Update(...)) of the same kind, and never null for the non-null node it is given.
+            var visited = (SwitchStatementSyntax)base.VisitSwitchStatement(node)!;
             var changed = false;
             var sections = new List<SwitchSectionSyntax>(visited.Sections.Count + 1);
             for (var i = 0; i < node.Sections.Count; i++)
@@ -178,7 +187,9 @@ namespace UnnecessaryGuardGuard.Cli.Prove
 
         public override SyntaxNode? VisitSwitchExpression(SwitchExpressionSyntax node)
         {
-            var visited = Visited<SwitchExpressionSyntax>(base.VisitSwitchExpression(node));
+            // UGG override: UGG4003
+            // Why: base is Roslyn's generated CSharpSyntaxRewriter, which returns the node it updated (node.Update(...)) of the same kind, and never null for the non-null node it is given.
+            var visited = (SwitchExpressionSyntax)base.VisitSwitchExpression(node)!;
             var changed = false;
             var arms = new List<SwitchExpressionArmSyntax>(visited.Arms.Count + 1);
             for (var i = 0; i < node.Arms.Count; i++)
