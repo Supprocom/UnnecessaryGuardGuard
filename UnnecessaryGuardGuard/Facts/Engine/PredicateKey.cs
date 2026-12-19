@@ -61,8 +61,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 int hash = SymbolEqualityComparer.Default.GetHashCode(Method);
                 for (int i = 0; i < _keys.Length; i++)
                 {
-                    hash = (hash * 31) + (_keys[i]?.GetHashCode() ?? 0);
-                    hash = (hash * 31) + (_constants[i]?.GetHashCode() ?? 0);
+                    hash = (hash * 31) + System.Collections.Generic.EqualityComparer<TrackedValue?>.Default.GetHashCode(_keys[i]);
+                    hash = (hash * 31) + System.Collections.Generic.EqualityComparer<object?>.Default.GetHashCode(_constants[i]);
                 }
 
                 return hash;

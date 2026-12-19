@@ -316,7 +316,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     }
                 }
                 """;
-            Assert.Empty(await LimitFindingsAsync(mustNotFire).ConfigureAwait(true));
+            // `offset = 0` is a chosen default and fires (owner, 15 Dec 12:02:10Z: write the source, make it configurable, or override it); `-1` is .NET's and `= default` names no number.
+            Assert.Single(await LimitFindingsAsync(mustNotFire).ConfigureAwait(true));
         }
 
         [Fact]

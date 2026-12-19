@@ -4969,6 +4969,87 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        private const string Source1285 =
+            """"
+            using System;
+            using System.Collections.Generic;
+
+            namespace CanonicalCase_1285
+            {
+                internal interface IProbe { }
+                internal sealed class WeightedProbe : IProbe { public int Rows; }
+                internal sealed record Feasibility(int Rows)
+                {
+                    internal static Feasibility? From(IProbe probe)
+                    {
+                        if (probe is not WeightedProbe weighted)
+                            return null;
+                        return new Feasibility(weighted.Rows);
+                    }
+
+                    internal IReadOnlyList<string> ValidateErrors() => Rows > 0 ? Array.Empty<string>() : new[] { "no rows" };
+                }
+
+                internal sealed record Measured(int Cohort, Feasibility? Feasibility = null);
+
+                internal static class Checker
+                {
+                    private static bool Report(string message) { Console.Error.WriteLine(message); return true; }
+
+                    public static void Check(IProbe probe, string note)
+                    {
+                        var measured = new Measured(3, Feasibility.From(probe));
+            // BEGIN_CITED
+                        foreach (var error in measured.Feasibility?.ValidateErrors() ?? [])   // <- MUST-NOT-FIRE here
+                            _ = Report(error + note);
+            // END_CITED
+                    }
+                }
+            }
+            """";
+
+        private const string Source1352 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1352
+            {
+                internal static class Holder
+                {
+            // BEGIN_CITED
+                    public static int Count(int[]? values)
+                    {
+                        var copy = values;
+                        return (copy ?? []).Length;   // <- MUST-FIRE here
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source1353 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1353
+            {
+                internal static class Holder
+                {
+                    private static int[]? Load() => null;
+
+            // BEGIN_CITED
+                    public static int Count(int[]? values, bool reload)
+                    {
+                        var copy = values;
+                        if (reload)
+                            copy = Load();
+                        return (copy ?? []).Length;   // <- MUST-NOT-FIRE here
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
         [Fact(DisplayName = "CC-1240")]
         public Task CC1240Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -5350,5 +5431,29 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.InfoOnlyClass7,
                 Source1299);
+
+        [Fact(DisplayName = "CC-1285")]
+        public Task CC1285Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1285",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source1285);
+
+        [Fact(DisplayName = "CC-1352")]
+        public Task CC1352Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1352",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.SilentReplaceOrUnnecessaryGuard,
+                Source1352);
+
+        [Fact(DisplayName = "CC-1353")]
+        public Task CC1353Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1353",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source1353);
     }
 }

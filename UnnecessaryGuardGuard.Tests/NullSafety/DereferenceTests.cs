@@ -91,7 +91,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
                         return value.Length;
                     }
 
-                    static int Number(int? number) => {|UGG3103:number ?? 0|};
+                    static int Number(int? number) => {|UGG3103:number ?? {|UGG7001:0|}|};
                 }
                 """).ConfigureAwait(true);
         }

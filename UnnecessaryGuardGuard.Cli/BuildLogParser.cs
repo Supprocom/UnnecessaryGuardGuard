@@ -76,6 +76,8 @@ namespace UnnecessaryGuardGuard.Cli
                     && string.Equals(tokens[2], "CoreCompile", StringComparison.Ordinal)
                     && long.TryParse(tokens[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var milliseconds))
                 {
+                    // UGG override: UGG7001
+                    // Why: no total yet is zero milliseconds: a sum starts at zero.
                     total = (total ?? 0) + milliseconds;
                 }
             }

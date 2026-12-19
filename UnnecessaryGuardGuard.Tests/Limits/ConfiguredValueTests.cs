@@ -92,10 +92,10 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             """);
 
         [Fact]
-        public Task NarrowingOfAValueThatIsNotFromALimitPropertyIsNotFlaggedAsync() => VerifyAsync(Reach + """
+        public Task NarrowingOfAValueThatIsNotFromALimitPropertyIsNotFlaggedAndAnUnprovenZeroIsAnInfoAsync() => VerifyAsync(Reach + """
             public int Other(Settings o) => o.Other == 0 ? 3 : o.Other;
 
-            public int Local(int x) => x == 0 ? 3 : x;
+            public int Local(int x) => x == {|UGG7001:0|} ? 3 : x;
             """);
 
         [Fact]

@@ -237,3 +237,11 @@ CC-1206
 CC-1207
 CC-1210
 CC-1227
+# Left-source split, 19 Dec: CC-0438 keeps MUST-FIRE (Error or Warning on the six sites); until the rule is specific enough it is a recorded miss.
+# Owner, 18 Dec 12:30:38Z: "The other keeps its verdict: its Error or Warning must fire once the rule is specific enough, and until then it is a recorded miss."
+# Overwatch, 19 Dec (its 22:07Z split, in its words): "a property, field or call result is Info, even when the property hangs off a parameter, because UGG doesn't follow the property's producer".
+# Reason: the six sites (value1.Name1, Name2, Name3, Name5, Name6 and value2.Name4, each ?? a hardcoded default) are confirmed narrowings; UGG gives Info because it can't yet follow the property's producer (the 0.2.0 maybe row on following a record or auto-property set from a constructor parameter, release-0.2.0-ideas.md).
+CC-0438
+# Zero of a ?? fallback (fix/zero-by-position). Owner, 18 Dec 12:30:38Z: a MUST-FIRE keeps its verdict until the rule is settled; until then it is a recorded miss.
+# Overwatch 19 Dec: `optionalTimeout ?? 0` MUST-FIRE; the shared quantity function gives Info (a parameter is never proven non-quantity).
+CC-1316

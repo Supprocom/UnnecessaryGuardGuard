@@ -102,7 +102,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             var builder = new StringBuilder("refuse:helper:");
             builder.Append(method.OriginalDefinition.ToDisplayString());
-            foreach (IArgumentOperation argument in invocation.Arguments.OrderBy(a => a.Parameter?.Ordinal ?? 0))
+            foreach (IArgumentOperation argument in ArgumentOrder.ByParameter(invocation.Arguments))
             {
                 string param = argument.Parameter?.Name ?? string.Empty;
                 builder.Append('|').Append(param).Append('=');
@@ -203,7 +203,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             var builder = new StringBuilder("refuse:ctor:");
             builder.Append(ctor.OriginalDefinition.ToDisplayString());
-            foreach (IArgumentOperation argument in creation.Arguments.OrderBy(a => a.Parameter?.Ordinal ?? 0))
+            foreach (IArgumentOperation argument in ArgumentOrder.ByParameter(creation.Arguments))
             {
                 builder.Append('|').Append(argument.Parameter?.Name).Append('=');
                 if (!AppendActionExpression(builder, argument.Value, reads))

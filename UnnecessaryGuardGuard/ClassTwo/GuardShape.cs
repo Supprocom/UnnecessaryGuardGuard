@@ -159,7 +159,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 }
 
                 text.Append("helper:").Append(call.TargetMethod.OriginalDefinition.ToDisplayString());
-                foreach (IArgumentOperation argument in call.Arguments.OrderBy(a => a.Parameter?.Ordinal ?? 0))
+                foreach (IArgumentOperation argument in ArgumentOrder.ByParameter(call.Arguments))
                 {
                     string param = argument.Parameter?.Name ?? string.Empty;
                     text.Append('|').Append(param).Append('=');
@@ -191,7 +191,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             text.Append("thrownew:").Append(ctor.OriginalDefinition.ToDisplayString());
-            foreach (IArgumentOperation argument in creation.Arguments.OrderBy(a => a.Parameter?.Ordinal ?? 0))
+            foreach (IArgumentOperation argument in ArgumentOrder.ByParameter(creation.Arguments))
             {
                 string param = argument.Parameter?.Name ?? string.Empty;
                 text.Append('|').Append(param).Append('=');

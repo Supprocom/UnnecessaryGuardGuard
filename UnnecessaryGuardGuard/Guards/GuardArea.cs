@@ -236,6 +236,11 @@ namespace UnnecessaryGuardGuard.Guards
             properties[DiagnosticProperties.SiteTrace] = guard.Columns.Trace;
             properties[DiagnosticProperties.SiteValue] = guard.Columns.Value;
             properties[DiagnosticProperties.SiteRule] = guard.Columns.Rule;
+            if (guard.Columns.Root is not null)
+            {
+                properties[DiagnosticProperties.SiteRoot] = guard.Columns.Root;
+            }
+
             if (guard.Columns.CapReached)
             {
                 properties[DiagnosticProperties.SiteCapReached] = "true";

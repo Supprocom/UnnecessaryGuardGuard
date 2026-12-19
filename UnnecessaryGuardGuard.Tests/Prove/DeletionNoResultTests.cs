@@ -92,13 +92,13 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         }
 
         [Fact]
-        public void NotRunBranchesAreCountedSeparatelyAndExitWithCode1()
+        public void NotRunBranchesAreCountedInTheSummaryAndExitWithCode1()
         {
-            var line = "Not run (no test result, so the branch is neither defended nor undefended) [draft text]: Lib/Gate.cs:7 reject returns-failure";
-            var result = new DeletionResult(2, 1, 0, 0, ImmutableArray<string>.Empty, NotRun: 1, NotRunBranches: ImmutableArray.Create(line));
+            var result = new DeletionResult(2, 1, 0, 0, ImmutableArray<string>.Empty, NotRun: 1);
 
-            Assert.Contains("1 defended", result.Summary(), StringComparison.Ordinal);
-            Assert.Contains("1 not run (no test result) [draft text]", result.Summary(), StringComparison.Ordinal);
+            Assert.Equal(
+                "ugg prove: deletion test: 2 traced branch(es): 1 defended (0 by cached tests), 0 undefended, 0 unknown (timed out, no test went red), 1 not run (no test result); 0 had a run that timed out.",
+                result.Summary());
             Assert.Equal(1, ProveCommand.ExitCode(0, result));
             Assert.Equal(0, ProveCommand.ExitCode(0, new DeletionResult(2, 2, 0, 0, ImmutableArray<string>.Empty)));
         }

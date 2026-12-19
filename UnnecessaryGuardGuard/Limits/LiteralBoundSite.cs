@@ -20,6 +20,7 @@ namespace UnnecessaryGuardGuard.Limits
     /// <param name="Origin">The underlying literal or constant operation for message formatting.</param>
     /// <param name="ComparedParameter">When compared directly with an unwritten parameter, that parameter's original definition.</param>
     /// <param name="LiteralValue">When the literal has an integer value, that value.</param>
+    /// <param name="IsUnprovenChoice">True for a literal zero in an equality whose value is neither proven a quantity nor proven a non-quantity: reported as an Info.</param>
     /// <param name="IsEquality">True when the literal is a switch label or the operand of <c>==</c> or <c>!=</c> (an equality, not an ordering).</param>
     internal sealed record LiteralBoundSite(
         Location At,
@@ -35,5 +36,6 @@ namespace UnnecessaryGuardGuard.Limits
         IOperation? Origin = null,
         IParameterSymbol? ComparedParameter = null,
         long? LiteralValue = null,
-        bool IsEquality = false);
+        bool IsEquality = false,
+        bool IsUnprovenChoice = false);
 }
