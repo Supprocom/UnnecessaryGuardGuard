@@ -614,6 +614,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             public RecordedSymbolFacts(ISymbolFacts inner) => _inner = inner;
 
+            public System.Action<ClassOne.ProofReason>? ProofObserver => _inner.ProofObserver;
+
             public DialCuts Cuts => (DialCuts)System.Threading.Volatile.Read(ref _cuts);
 
             /// <summary>The symbols the engine asked the outside facts about.</summary>

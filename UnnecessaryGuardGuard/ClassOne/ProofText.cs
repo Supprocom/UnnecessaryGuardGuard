@@ -55,11 +55,6 @@ namespace UnnecessaryGuardGuard.ClassOne
         }
 
         /// <summary>
-        /// Seen by a test that checks the reasons the messages give: each reason as it is built. Null in a build of the analyzer.
-        /// </summary>
-        internal static System.Action<ProofReason>? Observer { get; set; }
-
-        /// <summary>
         /// What makes the parts impossible: the fact of each operand the part compares or tests ("c.G is -1", "grown.Length is
         /// in [2, 3]"). The tracked values the part reads are named only for a part its operands' facts do not decide by
         /// themselves (a proof that needs a relation between two values).
@@ -102,7 +97,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     }
                 }
 
-                Observer?.Invoke(new ProofReason(part, state, facts, decidedByOperands, named));
+                facts.Context.SymbolFacts.ProofObserver?.Invoke(new ProofReason(part, state, facts, decidedByOperands, named));
             }
 
             return clauses.Count == 0

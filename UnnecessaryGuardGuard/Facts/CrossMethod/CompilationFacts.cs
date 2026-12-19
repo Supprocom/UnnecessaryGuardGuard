@@ -63,7 +63,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             _bodies = core._bodies;
             _index = core._index;
             _mode = mode;
+            ProofObserver = core.ProofObserver;
         }
+
+        /// <summary>Told of every reason a message builds in this compilation's analysis (a test of the reasons); null in a build.</summary>
+        public System.Action<ClassOne.ProofReason>? ProofObserver { get; set; }
 
         /// <summary>The same facts under another mode (what the proof may take as fact about the routes).</summary>
         public CompilationFacts ForMode(RouteMode mode) => mode == _mode ? this : new CompilationFacts(this, mode);

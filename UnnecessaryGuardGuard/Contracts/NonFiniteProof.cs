@@ -117,6 +117,8 @@ namespace UnnecessaryGuardGuard.Contracts
             private readonly IMethodSymbol _method;
             private readonly IParameterSymbol _assumed;
 
+            public System.Action<ClassOne.ProofReason>? ProofObserver => _inner.ProofObserver;
+
             public AssumedParameter(ISymbolFacts inner, IMethodSymbol method, IParameterSymbol assumed)
             {
                 _inner = inner;

@@ -25,7 +25,8 @@ namespace UnnecessaryGuardGuard.Analysis
             int? refinementDepth = null,
             Action<NarrowingSite>? siteObserver = null,
             RouteMode proofMode = RouteMode.Strict,
-            AnalysisLimits? testLimits = null)
+            AnalysisLimits? testLimits = null,
+            Action<ClassOne.ProofReason>? proofObserver = null)
         {
             ProofMode = proofMode;
             SiteObserver = siteObserver;
@@ -43,7 +44,7 @@ namespace UnnecessaryGuardGuard.Analysis
             };
             Policy = new SeverityPolicy(compilation, options.AnalyzerConfigOptionsProvider, build);
             Sink = new UggDiagnosticSink(overrides, Policy);
-            Facts = new CompilationFacts(compilation, build.IsPackable, GlobalLimits);
+            Facts = new CompilationFacts(compilation, build.IsPackable, GlobalLimits) { ProofObserver = proofObserver };
             HasBoundaryAttribute = Analysis.Boundaries.ExistsIn(compilation);
             HasContractAttributes = Contract.ExistsIn(compilation);
         }

@@ -11,6 +11,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     /// </summary>
     internal interface ISymbolFacts
     {
+        /// <summary>Told of every reason a message builds, when a test reads the reasons of this analysis; null otherwise. It belongs to one compilation's analysis, never to the process.</summary>
+        System.Action<ClassOne.ProofReason>? ProofObserver { get; }
+
         /// <summary>The fact known about a parameter, a readonly field or a method's return value.</summary>
         ValueFact FactOf(ISymbol symbol);
 

@@ -216,6 +216,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             private readonly bool _isStatic;
             private readonly System.Func<IFieldSymbol, ValueFact?> _seed;
 
+            public System.Action<ClassOne.ProofReason>? ProofObserver => _inner.ProofObserver;
+
             public SeededFacts(CompilationFacts inner, INamedTypeSymbol type, bool isStatic, System.Func<IFieldSymbol, ValueFact?> seed)
             {
                 _inner = inner;
