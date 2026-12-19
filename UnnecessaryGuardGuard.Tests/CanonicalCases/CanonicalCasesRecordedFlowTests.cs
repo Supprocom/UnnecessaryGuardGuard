@@ -1,0 +1,240 @@
+using System.Threading.Tasks;
+using Xunit;
+
+namespace UnnecessaryGuardGuard.Tests.CanonicalCases
+{
+    [Trait("Lane", "Canonical")]
+    public sealed class CanonicalCasesRecordedFlowTests
+    {
+        // CC-1338: a ?? whose left operand is also passed on: printed on every path.
+        private const string Source1338 =
+            """"
+            using System;
+            using System.Collections.Generic;
+
+            namespace CanonicalCase_1338
+            {
+                internal sealed class Limits { public int? Limit { get; set; } }
+                internal interface IRecorder { void Record(int? value); }
+                internal sealed class Name1
+                {
+                    private readonly List<int?> _kept = new List<int?>();
+            // BEGIN_CITED
+                    private int Name2(Limits? execution, IRecorder recorder)
+                    {
+                    Console.WriteLine(execution?.Limit);
+                    return execution?.Limit ?? 4096;   // <- MUST-NOT-FIRE here
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1338")]
+        public Task CC1338Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1338",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
+                Source1338);
+
+        // CC-1339: a ?? whose left operand is also passed on: stored and never read.
+        private const string Source1339 =
+            """"
+            using System;
+            using System.Collections.Generic;
+
+            namespace CanonicalCase_1339
+            {
+                internal sealed class Limits { public int? Limit { get; set; } }
+                internal interface IRecorder { void Record(int? value); }
+                internal sealed class Name1
+                {
+                    private readonly List<int?> _kept = new List<int?>();
+            // BEGIN_CITED
+                    private int Name2(Limits? execution, IRecorder recorder)
+                    {
+                    _kept.Add(execution?.Limit);
+                    return execution?.Limit ?? 4096;   // <- MUST-FIRE here
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1339")]
+        public Task CC1339Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1339",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.SilentReplace,
+                Source1339);
+
+        // CC-1340: a ?? whose left operand is also passed on: passed to a recorder UGG can't follow.
+        private const string Source1340 =
+            """"
+            using System;
+            using System.Collections.Generic;
+
+            namespace CanonicalCase_1340
+            {
+                internal sealed class Limits { public int? Limit { get; set; } }
+                internal interface IRecorder { void Record(int? value); }
+                internal sealed class Name1
+                {
+                    private readonly List<int?> _kept = new List<int?>();
+            // BEGIN_CITED
+                    private int Name2(Limits? execution, IRecorder recorder)
+                    {
+                    recorder.Record(execution?.Limit);
+                    return execution?.Limit ?? 4096;   // <- MUST-FIRE here
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1340")]
+        public Task CC1340Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1340",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
+                Source1340);
+
+        // CC-1341: a ?? whose left operand is also passed on: printed on one path, passed to a recorder UGG can't follow on another.
+        private const string Source1341 =
+            """"
+            using System;
+            using System.Collections.Generic;
+
+            namespace CanonicalCase_1341
+            {
+                internal sealed class Limits { public int? Limit { get; set; } }
+                internal interface IRecorder { void Record(int? value); }
+                internal sealed class Name1
+                {
+                    private readonly List<int?> _kept = new List<int?>();
+            // BEGIN_CITED
+                    private int Name2(Limits? execution, IRecorder recorder)
+                    {
+                    Console.WriteLine(execution?.Limit);
+                    recorder.Record(execution?.Limit);
+                    return execution?.Limit ?? 4096;   // <- MUST-FIRE here
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1341")]
+        public Task CC1341Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1341",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
+                Source1341);
+
+        // CC-1335: a fallback that is only printed under a condition fixed false in code never reaches the print.
+        private const string Source1335 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1335
+            {
+                internal sealed class Name1
+                {
+            // BEGIN_CITED
+                    private void Name2(string? value1)
+                    {
+                        var value2 = value1 ?? "none";   // <- MUST-FIRE here
+                        if (false)
+                        {
+                            Console.WriteLine(value2);
+                        }
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1335")]
+        public Task CC1335Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1335",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.SilentReplace,
+                Source1335);
+
+        // CC-1336: a fallback printed under the code base's own configuration switch is on record.
+        private const string Source1336 =
+            """"
+            using System;
+
+            namespace UnnecessaryGuardGuard { public sealed class ConfigurationAttribute : Attribute { } }
+
+            namespace CanonicalCase_1336
+            {
+                [UnnecessaryGuardGuard.Configuration]
+                internal sealed class Name3 { public bool LogDefaults { get; set; } }
+
+                internal sealed class Name1
+                {
+                    private readonly Name3 _name4 = new Name3();
+
+            // BEGIN_CITED
+                    private void Name2(string? value1)
+                    {
+                        var value2 = value1 ?? "none";   // <- MUST-NOT-FIRE here
+                        if (_name4.LogDefaults)
+                        {
+                            Console.WriteLine(value2);
+                        }
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1336")]
+        public Task CC1336Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1336",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
+                Source1336);
+
+        // CC-1337: a const true is fixed in code, not a switch: the fallback printed behind it keeps the Warning.
+        private const string Source1337 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1337
+            {
+                internal sealed class Name1
+                {
+                    private const bool Name3 = true;
+
+            // BEGIN_CITED
+                    private void Name2(string? value1)
+                    {
+                        var value2 = value1 ?? "none";   // <- MUST-FIRE here
+                        if (Name3)
+                        {
+                            Console.WriteLine(value2);
+                        }
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1337")]
+        public Task CC1337Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1337",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.SilentReplace,
+                Source1337);
+    }
+}

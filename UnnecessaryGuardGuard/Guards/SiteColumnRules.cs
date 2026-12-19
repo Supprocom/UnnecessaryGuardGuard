@@ -49,12 +49,39 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var (trace, unproven) = EvaluateTrace(compilation, GuardKind.Replace, Branch(whenNull), returnType, branchIsValue: true, whenNull);
+            string? via = null;
+            if (!TraceRule.IsTrace(trace))
+            {
+                // The value is on record when it reaches a print, a log, a throw or a reported diagnostic on every path it takes; when the
+                // left operand is also passed on, the same holds for each passing on. A path UGG can't follow leaves an Info.
+                var flow = RecordedFlow.Of(compilation, coalesce);
+                var passedOn = flow.End == FlowEnd.Loud ? null : RecordedFlow.PassedOn(compilation, coalesce);
+                var loudVia = flow.End == FlowEnd.Loud ? flow.Via : passedOn is { End: FlowEnd.Loud } loudPassOn ? "passed on, " + loudPassOn.Via : null;
+                if (loudVia is not null)
+                {
+                    trace = "reason";
+                    unproven = null;
+                    via = "flow=traced: " + loudVia;
+                }
+                else if (passedOn is { End: FlowEnd.Unfollowable, ThroughCall: true } || (passedOn?.End != FlowEnd.Silent && flow is { End: FlowEnd.Unfollowable, ThroughCall: true }))
+                {
+                    unproven = new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, Kind: UnprovenKind.Reason);
+                    via = passedOn?.End == FlowEnd.Unfollowable ? "flow=passed-on-unfollowable: " + passedOn.Value.Via : "flow=call-unfollowable: " + flow.Via;
+                }
+                else
+                {
+                    via = passedOn?.End == FlowEnd.Silent ? "flow=passed-on-dropped: a passing on of the left operand ends without a sink"
+                        : flow.End == FlowEnd.Silent ? "flow=dropped: the value ends without a sink"
+                        : "flow=exposed-unchanged: " + (flow.Via ?? "the value leaves through an unknown consumer") + "; the verdict is the one without the follower";
+                }
+            }
+
             if (unproven is null && !TraceRule.IsTrace(trace) && EnclosingThrowsOnSomePathsHelper(compilation, coalesce) is { } helper)
             {
                 unproven = new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.ThrowsOnSomePaths, helper, UnprovenKind.Throw);
             }
 
-            return new SiteColumns("known", trace, ClassifyCoalesceValue(compilation, whenNull, depth: 0), UnprovenMaybe: unproven is not null, TraceUnproven: unproven, Phrase: ReplacementPhrase(whenNull));
+            return new SiteColumns("known", trace, ClassifyCoalesceValue(compilation, whenNull, depth: 0), UnprovenMaybe: unproven is not null, TraceUnproven: unproven, Phrase: ReplacementPhrase(whenNull), TraceVia: via);
         }
 
         // The call the value is passed to, when it is to a helper that throws on some paths only.
@@ -403,7 +430,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         // The value of a condition that does not depend on anything run: Roslyn's constant, or ! && || folded over constant leaves.
         // Null when something non-constant decides it.
-        private static bool? ConstantTruth(IOperation operation)
+        internal static bool? ConstantTruth(IOperation operation)
         {
             if (operation.ConstantValue is { HasValue: true, Value: bool constant })
             {
@@ -437,7 +464,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         // A condition the code base's configuration holds: every non-constant leaf it reads (through !, &&, ||, comparisons,
         // parentheses and conversions) is a member of a configuration type. A condition that is constant as a whole is not.
-        private static bool IsConfigurationSwitch(Compilation compilation, IOperation condition) =>
+        internal static bool IsConfigurationSwitch(Compilation compilation, IOperation condition) =>
             ConstantTruth(condition) is null && ReadsOnlyConfiguration(compilation, condition);
 
         private static bool ReadsOnlyConfiguration(Compilation compilation, IOperation operation)
@@ -606,6 +633,49 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return arrow?.Expression is ThrowExpressionSyntax;
+        }
+
+        /// <summary>Why <see cref="CanInspectHelperBody"/> refuses a method, in words; null when it doesn't.</summary>
+        internal static string? WhyNotInspectable(Compilation compilation, IMethodSymbol method)
+        {
+            var definition = method.OriginalDefinition;
+            if (definition.IsAbstract)
+            {
+                return "abstract";
+            }
+
+            if (definition.IsVirtual)
+            {
+                return "virtual";
+            }
+
+            if (definition.IsOverride && !definition.IsSealed)
+            {
+                return "override" + (definition.ContainingType?.IsSealed == true ? " in a sealed type" : " that is not sealed");
+            }
+
+            if (definition.ContainingType?.TypeKind == TypeKind.Interface)
+            {
+                return "interface member";
+            }
+
+            if (!SymbolEqualityComparer.Default.Equals(definition.ContainingAssembly, compilation.Assembly))
+            {
+                return "declared in another assembly (" + definition.ContainingAssembly?.Name + ")";
+            }
+
+            if (definition.DeclaringSyntaxReferences.IsEmpty)
+            {
+                return "no declaring syntax (implicit)";
+            }
+
+            var syntax = definition.DeclaringSyntaxReferences[0].GetSyntax();
+            if (!compilation.ContainsSyntaxTree(syntax.SyntaxTree))
+            {
+                return "declaring syntax tree is not in this compilation";
+            }
+
+            return compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax) is null ? "no operation for its declaration (" + Microsoft.CodeAnalysis.CSharp.CSharpExtensions.Kind(syntax) + ")" : null;
         }
 
         internal static bool CanInspectHelperBody(Compilation compilation, IMethodSymbol method, out IOperation? bodyOperation)

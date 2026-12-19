@@ -13,8 +13,9 @@ namespace UnnecessaryGuardGuard.Guards
     /// <param name="UnprovenMaybe">True when reporting rests on an unchecked assumption (Owner's Bar: Info worded consider).</param>
     /// <param name="TraceUnproven">When the trace could not be proven: why, the callee and whether a count or a reason went there; null when the trace was proven or has none to prove.</param>
     /// <param name="Root">For a replace by <c>??</c>, the root of the left operand (kind:name@declaration); null for any other site.</param>
+    /// <param name="TraceVia">For a replace by <c>??</c>: how its value was followed (traced to a sink, dropped, unfollowable, exposed) and where it ended; null for any other site.</param>
     /// <param name="Phrase">For a replace, the words naming what takes the tested value's place; for a clamp, the range as written; null when the site has none.</param>
-    internal sealed record SiteColumns(string Failing, string Trace, string Value, string Rule = "", bool Reported = false, bool CapReached = false, bool UnprovenMaybe = false, LoudSinkOutcome? TraceUnproven = null, string? Phrase = null, string? Root = null)
+    internal sealed record SiteColumns(string Failing, string Trace, string Value, string Rule = "", bool Reported = false, bool CapReached = false, bool UnprovenMaybe = false, LoudSinkOutcome? TraceUnproven = null, string? Phrase = null, string? Root = null, string? TraceVia = null)
     {
         /// <summary>The failing column of a site that has no condition to read (a clamp).</summary>
         public const string NotApplicable = "n/a";

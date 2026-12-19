@@ -129,6 +129,14 @@ namespace UnnecessaryGuardGuard.Cli
             return numbered;
         }
 
+        // The rule that matched and, for a replace by ??, how its value was followed.
+        private static string RuleOf(NarrowingSite site)
+        {
+            var rule = site.Rule ?? Property(site.Diagnostic, DiagnosticProperties.SiteRule);
+            var flow = Property(site.Diagnostic, DiagnosticProperties.SiteFlow);
+            return flow.Length > 0 ? rule + " | " + flow : rule;
+        }
+
         private static string MemberOf(ISymbol? symbol) =>
             symbol is null ? string.Empty : ((symbol as IMethodSymbol)?.AssociatedSymbol ?? symbol).ToDisplayString();
 
