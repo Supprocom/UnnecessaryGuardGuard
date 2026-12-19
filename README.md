@@ -22,7 +22,7 @@ Add the analyzer to each project:
 </ItemGroup>
 ```
 
-Install the `ugg` command, used for reports and proofs:
+Install the `ugg` command, used for reports:
 
 ```bash
 dotnet tool install --global Supprocom.UnnecessaryGuardGuard.Tool --version 0.1.0
@@ -88,7 +88,7 @@ private static decimal TakerFee(decimal? rate) => rate ?? 0m;
 A missing rate becomes no fee, and nothing records it. UGG reports:
 
 ```
-UGG3103 Warning line 10: [silent narrowing] When this check fails, the constant 0m takes the tested value's place and nothing records it. Make the failure visible: throw; or log it; or count it or store the reason, and print, log or throw on that. Only if this branch really can't do any of these, explain it with '// UGG override: UGG3103' and Guard:, From:, Not fixed there:, Proof: and Trace:.
+UGG3103 Warning line 10: [silent narrowing] When this check fails, the constant 0m takes the tested value's place and nothing records it. Make the failure visible: throw; or log it; or count it or store the reason, and print, log or throw on that. Only if this branch really can't do any of these, explain it with '// UGG override: UGG3103' and Why:.
 ```
 
 The fix makes the case visible:
