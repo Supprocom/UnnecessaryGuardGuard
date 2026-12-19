@@ -42,6 +42,12 @@ namespace UnnecessaryGuardGuard.Guards
                 return new SiteColumns("known", "throws", ClassifyCoalesceValue(compilation, whenNull, depth: 0), Phrase: ReplacementPhrase(whenNull));
             }
 
+            // The default is recorded where it is taken: every path on which the variable may be null logs, or throws, before the value is used.
+            if (RecordedNullPath.Holds(compilation, coalesce))
+            {
+                return new SiteColumns("known", "logs", ClassifyCoalesceValue(compilation, whenNull, depth: 0), Phrase: ReplacementPhrase(whenNull));
+            }
+
             var (trace, unproven) = EvaluateTrace(compilation, GuardKind.Replace, Branch(whenNull), returnType, branchIsValue: true, whenNull);
             if (unproven is null && !TraceRule.IsTrace(trace) && EnclosingThrowsOnSomePathsHelper(compilation, coalesce) is { } helper)
             {

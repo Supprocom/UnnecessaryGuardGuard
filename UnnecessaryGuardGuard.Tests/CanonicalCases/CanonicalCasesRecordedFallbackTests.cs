@@ -129,6 +129,79 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        private const string Source1385 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1385
+            {
+                internal static class Holder
+                {
+            // BEGIN_CITED
+                    public static int Timeout(int? value1)
+                    {
+                        var value2 = value1 ?? 0;   // <- MUST-NOT-FIRE here
+                        if (value1 is null)
+                        {
+                            Console.WriteLine("no value; using the default");
+                        }
+
+                        return value2;
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source1386 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1386
+            {
+                internal static class Holder
+                {
+            // BEGIN_CITED
+                    public static int Timeout(int? value1)
+                    {
+                        var value2 = value1 ?? 0;   // <- MUST-FIRE here
+                        var value3 = value2 + 1;
+                        if (value1 is null)
+                        {
+                            Console.WriteLine("no value; using the default");
+                        }
+
+                        return value3;
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source1387 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1387
+            {
+                internal static class Holder
+                {
+            // BEGIN_CITED
+                    public static int Timeout(int? value1)
+                    {
+                        var value2 = value1 ?? 0;   // <- MUST-NOT-FIRE here
+                        if (value1 is null)
+                        {
+                            throw new InvalidOperationException("no value");
+                        }
+
+                        return value2;
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
         [Fact(DisplayName = "CC-1380")]
         public Task CC1380Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -168,5 +241,29 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source1384);
+
+        [Fact(DisplayName = "CC-1385")]
+        public Task CC1385Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1385",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source1385);
+
+        [Fact(DisplayName = "CC-1386")]
+        public Task CC1386Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1386",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.SilentReplaceOrUnnecessaryGuard,
+                Source1386);
+
+        [Fact(DisplayName = "CC-1387")]
+        public Task CC1387Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1387",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source1387);
     }
 }
