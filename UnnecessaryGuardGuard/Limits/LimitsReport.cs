@@ -73,6 +73,32 @@ namespace UnnecessaryGuardGuard.Limits
             ReportParameterDefaults();
             ReportLiteralWrites();
             ReportRefusals();
+            ReportUnprovenRefusalLiterals();
+        }
+
+        private readonly List<(Location At, string Message)> _unprovenRefusalLiterals = new();
+        private readonly List<Location> _unprovenRefusalInfos = new();
+
+        private void ReportUnprovenRefusalLiterals()
+        {
+            foreach (var (at, message) in _unprovenRefusalLiterals.OrderBy(entry => Order(entry.At)))
+            {
+                if (!_unprovenRefusalInfos.Any(info => SameStatement(at, info)))
+                {
+                    EmitInfo(DiagnosticIds.LiteralBound, at, message);
+                }
+            }
+        }
+
+        private static bool SameStatement(Location literal, Location other)
+        {
+            if (literal.SourceTree is not { } tree || !ReferenceEquals(tree, other.SourceTree))
+            {
+                return false;
+            }
+
+            var statement = tree.GetRoot().FindNode(literal.SourceSpan).AncestorsAndSelf().OfType<StatementSyntax>().FirstOrDefault();
+            return statement is not null && statement.Span.Contains(other.SourceSpan);
         }
 
         private static string DisplayOf(IPropertySymbol property) => property.ToDisplayString();
@@ -315,11 +341,9 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if (IsUnproven(limitProperty))
                 {
-                    // The repeated-refusal finding stands for this literal on a proven limit; on an unproven one it still names the literal, as an Info.
-                    EmitInfo(
-                        DiagnosticIds.LiteralBound,
-                        site.At,
-                        string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}, and {2} may be a limit property; {3}", site.Position, phrase, DisplayOf(limitProperty), UnprovenNote(limitProperty)));
+                    // The repeated-refusal finding stands for this literal on a proven limit; on an unproven one the literal still gets an Info,
+                    // unless a UGG7005 Info already names its statement (ReportUnprovenRefusalLiterals).
+                    _unprovenRefusalLiterals.Add((site.At, string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}, and {2} may be a limit property; {3}", site.Position, phrase, DisplayOf(limitProperty), UnprovenNote(limitProperty))));
                 }
 
                 return;
@@ -515,6 +539,7 @@ namespace UnnecessaryGuardGuard.Limits
                 {
                     if (IsUnproven(property))
                     {
+                        _unprovenRefusalInfos.Add(site.At);
                         EmitInfo(
                             DiagnosticIds.LimitRefusedAtSeveralSites,
                             site.At,
