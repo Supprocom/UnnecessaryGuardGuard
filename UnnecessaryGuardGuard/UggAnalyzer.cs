@@ -26,6 +26,7 @@ namespace UnnecessaryGuardGuard
         private readonly Action<Analysis.NarrowingSite>? _siteObserver;
         private readonly RouteMode _proofMode;
         private readonly Analysis.AnalysisLimits? _testLimits;
+        private readonly Action<ClassOne.ProofReason>? _proofObserver;
 
         /// <summary>The analyzer as the compiler loads it.</summary>
         public UggAnalyzer()
@@ -55,6 +56,9 @@ namespace UnnecessaryGuardGuard
             _testLimits = testLimits;
         }
 
+        /// <summary>An analyzer that tells <paramref name="proofObserver"/> of every reason its messages build, in its own compilations only (tests of the reasons).</summary>
+        internal UggAnalyzer(Action<ClassOne.ProofReason> proofObserver) => _proofObserver = proofObserver;
+
         /// <summary>An analyzer that also tells <paramref name="siteObserver"/> of every narrowing and what became of it (<c>ugg report --sites</c>).</summary>
         internal UggAnalyzer(Action<Analysis.NarrowingSite> siteObserver) => _siteObserver = siteObserver;
 
@@ -66,7 +70,7 @@ namespace UnnecessaryGuardGuard
         {
             context.EnableConcurrentExecution();
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
-            context.RegisterCompilationStartAction(start => Start(start, _crossMethodSteps, _refinementDepth, _siteObserver, _proofMode, _testLimits));
+            context.RegisterCompilationStartAction(start => Start(start, _crossMethodSteps, _refinementDepth, _siteObserver, _proofMode, _testLimits, _proofObserver));
         }
 
         /// <summary>Areas in registration order. Each spec area adds one entry; Finish runs after all of them.</summary>
@@ -88,7 +92,8 @@ namespace UnnecessaryGuardGuard
             int? refinementDepth,
             Action<Analysis.NarrowingSite>? siteObserver,
             RouteMode proofMode,
-            Analysis.AnalysisLimits? testLimits)
+            Analysis.AnalysisLimits? testLimits,
+            Action<ClassOne.ProofReason>? proofObserver)
         {
             var provider = context.Options.AnalyzerConfigOptionsProvider;
             var build = BuildProperties.Read(provider);
@@ -113,7 +118,7 @@ namespace UnnecessaryGuardGuard
             }
 
             var overrides = new OverrideIndex(context.Compilation.SyntaxTrees.Where(tree => BuildProperties.IsCompileItem(provider, tree)));
-            var state = new UggCompilationState(context.Compilation, context.Options, build, overrides, crossMethodSteps, refinementDepth, siteObserver, proofMode, testLimits);
+            var state = new UggCompilationState(context.Compilation, context.Options, build, overrides, crossMethodSteps, refinementDepth, siteObserver, proofMode, testLimits, proofObserver);
             var areas = CreateAreas();
             var scoped = new LimitScopedContext(context.Compilation, context.Options, state, context.CancellationToken) { Real = context };
 

@@ -160,19 +160,11 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             var generator = new ProgramGenerator(new SoundnessRandom(20260101));
             var reasons = new System.Collections.Concurrent.ConcurrentQueue<ProofReason>();
             int produced = 0;
-            ProofText.Observer = reasons.Enqueue;
-            try
+            while (produced < programs)
             {
-                while (produced < programs)
-                {
-                    var batch = Enumerable.Range(0, 20).Select(_ => generator.Next()).ToList();
-                    produced += batch.Count;
-                    await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, ProgramRenderer.RenderBatch(batch, new List<PartSpan>())).ConfigureAwait(true);
-                }
-            }
-            finally
-            {
-                ProofText.Observer = null;
+                var batch = Enumerable.Range(0, 20).Select(_ => generator.Next()).ToList();
+                produced += batch.Count;
+                await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(reasons.Enqueue), ProgramRenderer.RenderBatch(batch, new List<PartSpan>())).ConfigureAwait(true);
             }
 
             return reasons.ToList();

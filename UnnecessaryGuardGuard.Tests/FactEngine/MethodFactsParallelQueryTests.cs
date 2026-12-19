@@ -113,6 +113,8 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
 
         private sealed class ConcurrentStubSymbolFacts : ISymbolFacts
         {
+            public System.Action<UnnecessaryGuardGuard.ClassOne.ProofReason>? ProofObserver => null;
+
             public ValueFact FactOf(ISymbol symbol) => ValueFact.Top;
 
             public DialCuts CutsOfFact(ISymbol symbol) => DialCuts.CrossMethodBudget;

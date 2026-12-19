@@ -7,6 +7,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     /// <summary>No outside knowledge: every symbol is Top.</summary>
     internal sealed class NoSymbolFacts : ISymbolFacts
     {
+        public System.Action<ClassOne.ProofReason>? ProofObserver => null;
+
         private NoSymbolFacts()
         {
         }

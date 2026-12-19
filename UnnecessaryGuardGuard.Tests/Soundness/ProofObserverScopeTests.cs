@@ -26,17 +26,15 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         public async Task AnObserverSetForOneRunDoesNotSeeTheReasonsOfAnotherCompilationAsync()
         {
             var mine = new ConcurrentQueue<ProofReason>();
-            ProofText.Observer = mine.Enqueue;
-            try
-            {
-                await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, OtherCompilation).ConfigureAwait(true);
-            }
-            finally
-            {
-                ProofText.Observer = null;
-            }
+            var analyzerOfTheProbe = new UggAnalyzer(mine.Enqueue);
+
+            await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, OtherCompilation).ConfigureAwait(true);
 
             Assert.Empty(mine);
+
+            await AnalyzerHarness.RunAsync(HarnessOptions.Default, analyzerOfTheProbe, OtherCompilation).ConfigureAwait(true);
+
+            Assert.NotEmpty(mine);
         }
     }
 }
