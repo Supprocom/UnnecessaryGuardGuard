@@ -71,10 +71,8 @@ namespace UnnecessaryGuardGuard.Cli
                 }
 
                 var tokens = line.Split(Space, StringSplitOptions.RemoveEmptyEntries);
-                if (tokens.Length >= 3
-                    && string.Equals(tokens[1], "ms", StringComparison.Ordinal)
-                    && string.Equals(tokens[2], "CoreCompile", StringComparison.Ordinal)
-                    && long.TryParse(tokens[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var milliseconds))
+                if (tokens is [var millisecondsText, "ms", "CoreCompile", ..]
+                    && long.TryParse(millisecondsText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var milliseconds))
                 {
                     // UGG override: UGG7001
                     // Why: no total yet is zero milliseconds: a sum starts at zero.
@@ -95,19 +93,19 @@ namespace UnnecessaryGuardGuard.Cli
         private static (string Name, double Seconds)? AssemblyLine(string line)
         {
             var tokens = line.Split(Space, 3, StringSplitOptions.RemoveEmptyEntries);
-            if (tokens.Length != 3)
+            if (tokens is not [var secondsText, _, var description])
             {
                 return null;
             }
 
-            var marker = tokens[2].IndexOf(VersionMarker, StringComparison.Ordinal);
-            var seconds = ParseSeconds(tokens[0]);
+            var marker = description.IndexOf(VersionMarker, StringComparison.Ordinal);
+            var seconds = ParseSeconds(secondsText);
             if (marker < 0 || seconds is null)
             {
                 return null;
             }
 
-            return (tokens[2].Substring(0, marker), seconds.Value);
+            return (description.Substring(0, marker), seconds.Value);
         }
 
         private static double? ParseSeconds(string token) =>

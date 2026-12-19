@@ -22,29 +22,22 @@ namespace UnnecessaryGuardGuard.Cli
         /// <summary>Reads the arguments. Null when they are not exactly a known command and one path.</summary>
         public static ParsedCommand? Parse(string[] args)
         {
-            if (args.Length >= 3 && string.Equals(args[0], "report", StringComparison.Ordinal) && string.Equals(args[2], "--sites", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(args[1]))
+            if (args is ["report", var sitesPath, "--sites"] && !string.IsNullOrWhiteSpace(sitesPath))
             {
-                if (args.Length == 3)
-                {
-                    return new ParsedCommand(CommandKind.Report, args[1], Sites: true);
-                }
-
-                return args.Length == 5 && string.Equals(args[3], "--diff", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(args[4])
-                    ? new ParsedCommand(CommandKind.Report, args[1], Sites: true, DiffPath: args[4])
-                    : null;
+                return new ParsedCommand(CommandKind.Report, sitesPath, Sites: true);
             }
 
-            if (args.Length == 3 && string.Equals(args[0], "report", StringComparison.Ordinal) && string.Equals(args[2], "--inject", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(args[1]))
+            if (args is ["report", var diffedPath, "--sites", "--diff", var earlierListing] && !string.IsNullOrWhiteSpace(diffedPath) && !string.IsNullOrWhiteSpace(earlierListing))
             {
-                return new ParsedCommand(CommandKind.Report, args[1], Inject: true);
+                return new ParsedCommand(CommandKind.Report, diffedPath, Sites: true, DiffPath: earlierListing);
             }
 
-            if (args.Length != 2 || string.IsNullOrWhiteSpace(args[1]))
+            if (args is ["report", var injectPath, "--inject"] && !string.IsNullOrWhiteSpace(injectPath))
             {
-                return null;
+                return new ParsedCommand(CommandKind.Report, injectPath, Inject: true);
             }
 
-            return string.Equals(args[0], "report", StringComparison.Ordinal) ? new ParsedCommand(CommandKind.Report, args[1]) : null;
+            return args is ["report", var reportPath] && !string.IsNullOrWhiteSpace(reportPath) ? new ParsedCommand(CommandKind.Report, reportPath) : null;
         }
 
         /// <summary>Runs the command named by the arguments and returns the exit code.</summary>
