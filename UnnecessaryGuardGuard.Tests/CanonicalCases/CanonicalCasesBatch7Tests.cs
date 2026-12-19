@@ -424,8 +424,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             private static void ShiftRightJam128(ulong hi, ulong lo, int d, out ulong rhi, out ulong rlo)
             {
                 if (d <= 0) { rhi = hi; rlo = lo; return; }
-                if (d >= 128) { rhi = 0UL; rlo = (hi | lo) != 0UL ? 1UL : 0UL; return; }   // <- MUST-NOT-FIRE here
-                if (d >= 64)
+                if (d >= 128) { rhi = 0UL; rlo = (hi | lo) != 0UL ? 1UL : 0UL; return; }   // <- MUST-FIRE here
+                if (d >= 64)   // <- MUST-FIRE here
                 {
                     int k = d - 64;
                     ulong lost = lo | (hi & ((1UL << k) - 1UL));
@@ -1868,12 +1868,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Source0310,
                 referencingProjectSource: RefSource0310);
 
+        // Verdict flipped from MustNotFire to MustFire on 19 Dec 2026 (Claude Overwatch's ruling, fix/fixed-shape-by-position): a bound that equals
+        // the bit width of the shifted integer is a bound like any other. Owner, 15 Dec 12:02:10Z: "Developers has to either write the source,
+        // make it configurable, or override it." Both `d >= 128` and `d >= 64` fire; the MUST-NOT-FIRE twin with the bounds written from
+        // sizeof is CC-1307.
         [Fact(DisplayName = "CC-0311")]
         public Task CC0311Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0311",
-                CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source0311);
 
         [Fact(DisplayName = "CC-0312")]

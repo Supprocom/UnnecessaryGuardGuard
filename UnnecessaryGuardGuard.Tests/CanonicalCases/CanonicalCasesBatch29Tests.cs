@@ -172,6 +172,38 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        private const string Source1307 =
+            """"
+            using System;
+            namespace CanonicalCase_1307
+            {
+                internal static class Holder
+                {
+                    private const int WordBits = sizeof(ulong) * 8;
+
+                    internal static void ShiftRightJam128(ulong hi, ulong lo, int d, out ulong rhi, out ulong rlo)
+                    {
+                        if (d <= 0) { rhi = hi; rlo = lo; return; }
+                        // BEGIN_CITED
+                        if (d >= 2 * WordBits) { rhi = 0UL; rlo = (hi | lo) != 0UL ? 1UL : 0UL; return; }   // <- MUST-NOT-FIRE here
+                        if (d >= sizeof(ulong) * 8)   // <- MUST-NOT-FIRE here
+                        {
+                            int k = d - 64;
+                            ulong lost = lo | (hi & ((1UL << k) - 1UL));
+                            rhi = 0UL;
+                            rlo = (hi >> k) | (lost != 0UL ? 1UL : 0UL);
+                            return;
+                        }
+                        // END_CITED
+
+                        ulong lost2 = lo & ((1UL << d) - 1UL);
+                        rhi = hi >> d;
+                        rlo = (lo >> d) | (hi << (64 - d)) | (lost2 != 0UL ? 1UL : 0UL);
+                    }
+                }
+            }
+            """";
+
         [Fact(DisplayName = "CC-1300")]
         public Task CC1300Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -227,5 +259,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoLimit,
                 Source1306);
+
+        [Fact(DisplayName = "CC-1307")]
+        public Task CC1307Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1307",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source1307);
     }
 }
