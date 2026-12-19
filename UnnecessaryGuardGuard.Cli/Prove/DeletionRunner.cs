@@ -173,6 +173,8 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             if (plan.Tests.IsEmpty)
             {
                 var whole = await RunAsync(project, null, null, switchOff, baseline, null, cancellationToken).ConfigureAwait(false);
+                // UGG override: UGG7001
+                // Why: no baseline has no rows: none is zero rows.
                 return new PlanRun(DeletionVerdict.Judge(whole, baseline), whole.TimedOut, baseline?.RowCount ?? 0, whole.RecheckedAfterTimeout);
             }
 

@@ -507,6 +507,8 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
+        // UGG override: UGG7002
+        // Why: the entry call is depth 0: depth counts calls from the entry, where counting starts.
         internal static bool IsThrowing(Compilation compilation, IOperation node, int depth = 0)
         {
             if (node is IThrowOperation)
@@ -540,6 +542,8 @@ namespace UnnecessaryGuardGuard.Guards
         /// The helper a call reaches whose body throws on some paths only: it has a throw, no return statement, and its end point can
         /// be reached, so the call may return. Null for a call to a helper that always throws, to one that never does, or to one UGG can't read.
         /// </summary>
+        // UGG override: UGG7002
+        // Why: the entry call is depth 0: depth counts calls from the entry, where counting starts.
         internal static IMethodSymbol? ThrowsOnSomePathsHelper(Compilation compilation, IOperation node, int depth = 0)
         {
             if (node is not IInvocationOperation call
@@ -662,6 +666,8 @@ namespace UnnecessaryGuardGuard.Guards
             return SymbolReads.EvaluateLoudSink(compilation, symbol, WritingStatement(call));
         }
 
+        // UGG override: UGG7002
+        // Why: the entry call is depth 0: depth counts calls from the entry, where counting starts.
         internal static bool IsDiagnosticReport(Compilation compilation, IInvocationOperation call, int depth = 0, IOperation? outerDescriptor = null)
         {
             if (string.Equals(call.TargetMethod.Name, "ReportDiagnostic", StringComparison.Ordinal))

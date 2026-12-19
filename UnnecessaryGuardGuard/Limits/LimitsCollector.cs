@@ -1008,7 +1008,7 @@ namespace UnnecessaryGuardGuard.Limits
                 {
                     _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "?? fallback", literal.PendingFields, from, origin, coalesce.Syntax.GetLocation()));
                 }
-                else if (flow.Classify(coalesce.WhenNull).IsLiteral)
+                else if (flow.Classify(coalesce.WhenNull).IsLiteral && !IsNamedZero(origin))
                 {
                     // A fallback whose every operand clears (a .NET-named value such as double.NaN) is not a literal bound (owner, 15 Dec 13:47:45Z)
                     _store.LiteralBounds.Add(new LiteralBoundSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "?? fallback", literal.PendingFields, Provenance.Unknown, GuardLocation: null, WrittenProperty: null, Origin: origin));
@@ -1081,7 +1081,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 var literal = flow.Classify(literalArm);
                 var value = flow.Classify(valueArm);
-                if (!literal.IsLiteral || literal.Origin is not { } origin || !value.IsFromProperty || !IsNumberLike(literalArm))
+                if (!literal.IsLiteral || literal.Origin is not { } origin || !value.IsFromProperty || !IsNumberLike(literalArm) || IsNamedZero(origin))
                 {
                     continue;
                 }
@@ -1277,6 +1277,10 @@ namespace UnnecessaryGuardGuard.Limits
         // (flags & mask) != 0, (x >> i) & 1 != 0: a bit test, not a choice.
         private static bool IsBitTest(IOperation value) =>
             ValidityTests.StripConversions(value) is IBinaryOperation { OperatorKind: BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr or BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift };
+
+        // A zero written as a named constant or enum member names a kind or a state: it is not a bare literal.
+        private static bool IsNamedZero(IOperation origin) =>
+            Literals.IsZero(origin) && ValidityTests.StripConversions(origin) is IFieldReferenceOperation;
 
         // A property of a configuration type is a limit, and a limit is a quantity.
         private bool IsConfiguredLimit(IOperation value) =>
@@ -1817,6 +1821,7 @@ namespace UnnecessaryGuardGuard.Limits
                 || context.SemanticModel.GetOperation(syntax.Default.Value, context.CancellationToken) is not { } defaultOp
                 || ConstantReads.IsNull(defaultOp)
                 || ValidityTests.StripConversions(defaultOp) is IDefaultValueOperation
+                || IsNamedZero(defaultOp)
                 || !IsLiteralInitializer(defaultOp, dotNetNamedClears: !ConfigurationTypes.IsMemberOf(parameter.ContainingSymbol, ConfigurationTypes.Of(_state.Compilation))))
             {
                 return;

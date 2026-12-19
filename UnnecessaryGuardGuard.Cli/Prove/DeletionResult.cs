@@ -16,6 +16,8 @@ namespace UnnecessaryGuardGuard.Cli.Prove
     /// <param name="RunNotes">Lines about the runs themselves, each on its own line: not counts of branches.</param>
     /// <param name="NotRun">Branches whose test runs wrote no result: neither defended nor undefended.</param>
     /// <param name="CacheNotes">One line per deletion cache that had malformed lines: how many, where the first is, and that those sites are tested again.</param>
+    // UGG override: UGG7002
+    // Why: a result with no fallbacks, no unknowns and no not-run branches counts none: none is zero.
     internal sealed record DeletionResult(int Tested, int Defended, int CacheHits, int Timeouts, ImmutableArray<string> Undefended, int Fallbacks = 0, ImmutableArray<string> Breakdown = default, int Unknown = 0, ImmutableArray<string> UnknownBranches = default, ImmutableArray<string> CacheNotes = default, int NotRun = 0, ImmutableArray<string> RunNotes = default)
     {
         public static DeletionResult None { get; } = new(0, 0, 0, 0, ImmutableArray<string>.Empty);

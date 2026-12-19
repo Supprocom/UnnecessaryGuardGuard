@@ -643,6 +643,8 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
+        // UGG override: UGG7002
+        // Why: the entry call is depth 0: depth counts calls from the entry, where counting starts.
         private bool ReadsParameterOrDestroyedField(IOperation operation, int depth = 0)
         {
             if (depth >= AnalysisLimits.Current.InputDepth)

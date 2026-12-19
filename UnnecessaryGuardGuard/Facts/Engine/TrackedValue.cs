@@ -123,8 +123,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 int hash = (int)Kind;
                 hash = (hash * 31) + (Symbol is null ? 0 : SymbolEqualityComparer.Default.GetHashCode(Symbol));
                 hash = (hash * 31) + Capture.GetHashCode();
-                hash = (hash * 31) + (Array?.GetHashCode() ?? 0);
-                return (hash * 31) + (Index?.GetHashCode() ?? 0);
+                hash = (hash * 31) + System.Collections.Generic.EqualityComparer<TrackedValue?>.Default.GetHashCode(Array);
+                return (hash * 31) + System.Collections.Generic.EqualityComparer<TrackedValue?>.Default.GetHashCode(Index);
             }
         }
 

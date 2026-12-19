@@ -56,6 +56,12 @@ namespace UnnecessaryGuardGuard.Limits
             var definition = symbol.OriginalDefinition;
             foreach (var reference in symbol.DeclaringSyntaxReferences)
             {
+                // A pattern variable, an out variable, a foreach variable or a parameter gets its value from somewhere else: not proven.
+                if (reference.GetSyntax() is not VariableDeclaratorSyntax)
+                {
+                    return false;
+                }
+
                 // A declaration that sets the value from something that is not a constant makes it a computed value.
                 if (reference.GetSyntax() is VariableDeclaratorSyntax { Initializer: { } initializer }
                     && !_modelOf(reference.SyntaxTree).GetConstantValue(initializer.Value).HasValue)

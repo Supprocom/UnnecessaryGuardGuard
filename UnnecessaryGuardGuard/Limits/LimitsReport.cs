@@ -60,6 +60,7 @@ namespace UnnecessaryGuardGuard.Limits
                 }
                 else if (string.Equals(site.How, "?? fallback", StringComparison.Ordinal)
                     && site.Origin is { } fallbackOrigin
+                    && !(Literals.IsZero(fallbackOrigin) && ValidityTests.StripConversions(fallbackOrigin) is IFieldReferenceOperation)
                     && !Literals.ContainsNamedSource(fallbackOrigin, _state.Compilation))
                 {
                     var phrase = Literals.NounPhrase(fallbackOrigin, site.Text, _store.LiteralFields);
@@ -463,6 +464,7 @@ namespace UnnecessaryGuardGuard.Limits
                     var defaultOp = _state.GetSemanticModel(value.SyntaxTree).GetOperation(value);
                     if (defaultOp is null
                         || ValidityTests.StripConversions(defaultOp) is IDefaultValueOperation
+                        || (Literals.IsZero(defaultOp) && ValidityTests.StripConversions(defaultOp) is IFieldReferenceOperation)
                         || Literals.ContainsNamedSource(defaultOp, _state.Compilation, _state.GetSemanticModel, dotNetNamedClears: !ConfigurationTypes.IsMemberOf(site.Parameter.ContainingSymbol, ConfigurationTypes.Of(_state.Compilation)))
                         || (Literals.IntegerValue(defaultOp) is { } defVal && _dotNetParameters.Contains((site.Parameter.OriginalDefinition, defVal))))
                     {
