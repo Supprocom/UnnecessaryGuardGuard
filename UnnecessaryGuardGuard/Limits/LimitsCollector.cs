@@ -293,7 +293,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 foreach (var (left, right, isEquality) in ComparisonsWithOperator(part))
                 {
-                    RecordComparisonPartBound(left, right, isEquality, "comparison", guardLocation, containingType, memberBlocks, flow, exemptShiftWidth: false);
+                    RecordComparisonPartBound(left, right, isEquality, "comparison", guardLocation, containingType, memberBlocks, flow);
                 }
             }
         }
@@ -306,8 +306,7 @@ namespace UnnecessaryGuardGuard.Limits
             Location? guardLocation,
             INamedTypeSymbol? containingType,
             ImmutableArray<IOperation> memberBlocks,
-            ValueFlow flow,
-            bool exemptShiftWidth = true)
+            ValueFlow flow)
         {
             if (TrySplit((left, right), flow, out var value, out var valueProvenance, out var bound)
                 && bound is { IsLiteral: true, Origin: { } origin })
@@ -315,7 +314,7 @@ namespace UnnecessaryGuardGuard.Limits
                 var boundOperand = ReferenceEquals(value, left) ? right : left;
                 var allowedKind = isEquality
                     ? IsBareIntegerLiteralOrigin(origin)
-                    : IsRefusalBoundType(value, boundOperand, isEquality: false) && (!exemptShiftWidth || !FixedShape.IsShiftBitWidthBound(value, origin, memberBlocks));
+                    : IsRefusalBoundType(value, boundOperand, isEquality: false);
                 if (!allowedKind
                     || Literals.IsZero(origin)
                     || MatchesDeclaredInRangeContract(value, origin)
@@ -715,7 +714,7 @@ namespace UnnecessaryGuardGuard.Limits
             var provenance = flow.Classify(candidate.Value);
             if (!provenance.Parameters.IsEmpty)
             {
-                _store.ParameterBounds.Add(new ParameterBoundSite(provenance, candidate.Position, candidate.FixedSizes, candidate.Value.Syntax.GetLocation(), candidate.IsNameAssumption));
+                _store.ParameterBounds.Add(new ParameterBoundSite(provenance, candidate.Position, candidate.Value.Syntax.GetLocation(), candidate.IsNameAssumption));
             }
 
             if (provenance.DefaultOf is { } parameter)
@@ -729,7 +728,6 @@ namespace UnnecessaryGuardGuard.Limits
                 var isNumber = IsNumberLike(candidate.Value) || ValidityTests.StripConversions(candidate.Value) is { } inner && IsNumberLike(inner);
                 if (!isNumber
                     || Literals.IsZero(origin)
-                    || (Literals.IntegerValue(origin) is { } size && candidate.FixedSizes.Contains(size))
                     || DotNetMeaning.IsDirectDotNetBound(candidate.Value, origin, _state.Compilation))
                 {
                     return;
@@ -1340,7 +1338,7 @@ namespace UnnecessaryGuardGuard.Limits
 
                     var boundOp = ReferenceEquals(value, left) ? right : left;
                     var isDirectLimit = quantity
-                        || (!isEquality && IsRefusalBoundType(value, boundOp, isEquality: false) && !FixedShape.IsShiftBitWidthBound(value, origin, memberBlocks))
+                        || (!isEquality && IsRefusalBoundType(value, boundOp, isEquality: false))
                         || (isEquality && IsBareIntegerLiteralOrigin(origin));
                     if (isDirectLimit)
                     {
@@ -1410,7 +1408,6 @@ namespace UnnecessaryGuardGuard.Limits
                         && bound.Origin is { } boundSite
                         && !Literals.IsZero(boundSite)
                         && IsNumericOrTimeSpan(boundSite.Type)
-                        && (isEquality || !FixedShape.IsShiftBitWidthBound(value, boundSite, memberBlocks))
                         && !MatchesDeclaredInRangeContract(value, boundSite)
                         && !DotNetMeaning.IsDefinedComparison(value, boundSite, flow, memberBlocks, _state.Compilation, out comparedParam, out comparedLit);
                     if (reportsDirectBound && bound.Origin is { } directOrigin)
@@ -1521,7 +1518,7 @@ namespace UnnecessaryGuardGuard.Limits
         {
             if (!bound.Parameters.IsEmpty)
             {
-                _store.ParameterBounds.Add(new ParameterBoundSite(bound, "refusal", ImmutableArray<long>.Empty, boundOperation.Syntax.GetLocation()));
+                _store.ParameterBounds.Add(new ParameterBoundSite(bound, "refusal", boundOperation.Syntax.GetLocation()));
             }
 
             if (bound.DefaultOf is { } parameter)
@@ -1532,7 +1529,6 @@ namespace UnnecessaryGuardGuard.Limits
             else if (bound.IsLiteral && bound.Origin is { } origin)
             {
                 if (Literals.IsZero(origin)
-                    || (!isEquality && FixedShape.IsShiftBitWidthBound(valueOperation, origin, memberBlocks))
                     || MatchesDeclaredInRangeContract(valueOperation, origin)
                     || DotNetMeaning.IsDefinedComparison(valueOperation, origin, flow, memberBlocks, _state.Compilation, out var comparedParameter, out var comparedLiteral))
                 {

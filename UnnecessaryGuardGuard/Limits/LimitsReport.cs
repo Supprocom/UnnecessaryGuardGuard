@@ -374,7 +374,7 @@ namespace UnnecessaryGuardGuard.Limits
                     if (!Resolved(literal.PendingFields)
                         || Literals.IsZero(literal.Origin)
                         || Literals.ContainsNamedSource(literal.Origin, _state.Compilation, _state.GetSemanticModel)
-                        || (Literals.IntegerValue(literal.Origin) is { } size && (site.FixedSizes.Contains(size) || IsDotNetDefinedForParameters(site.Value.Parameters, size))))
+                        || (Literals.IntegerValue(literal.Origin) is { } size && IsDotNetDefinedForParameters(site.Value.Parameters, size)))
                     {
                         continue;
                     }
