@@ -118,7 +118,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return false;
                 }
 
-                if (current is IThrowOperation || (current is IInvocationOperation call && (IsLogging(compilation, call) || IsDiagnosticReport(compilation, call) || IsThrowing(compilation, call))))
+                if (current is IThrowOperation || (current is IInvocationOperation call && (IsLogging(compilation, call, 0) || IsDiagnosticReport(compilation, call) || IsThrowing(compilation, call))))
                 {
                     return true;
                 }
@@ -345,7 +345,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return ("throws", null);
             }
 
-            if (calls.Any(call => IsLogging(compilation, call)))
+            if (calls.Any(call => IsLogging(compilation, call, 0)))
             {
                 return ("logs", null);
             }
@@ -923,11 +923,11 @@ namespace UnnecessaryGuardGuard.Guards
         // and Console.Error), a [LoggerMessage] method. A callee whose source UGG has counts only when it reaches such a call on every
         // path from its entry (its control flow graph); on some paths only, the call is an unproven trace. Followed to the cross-method
         // depth. A call below Information level, or [Conditional], is not.
-        internal static bool IsLogging(Compilation compilation, IInvocationOperation call) =>
-            FollowCall(compilation, call).Level == CallSink.Every;
+        internal static bool IsLogging(Compilation compilation, IInvocationOperation call, int depth) =>
+            FollowCall(compilation, call, depth).Level == CallSink.Every;
 
         /// <summary>How far <paramref name="call"/> reaches a logging sink, and the chain to it.</summary>
-        internal static CallSinkResult FollowCall(Compilation compilation, IInvocationOperation call, int depth = 0)
+        internal static CallSinkResult FollowCall(Compilation compilation, IInvocationOperation call, int depth)
         {
             var method = call.TargetMethod;
             if (IsCompiledOut(call))
@@ -937,10 +937,10 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (IsKnownLoggingApi(call))
             {
-                return IsBelowInformation(call) ? CallSinkResult.None : new CallSinkResult(CallSink.Every, PlaceOf(call.Syntax.GetLocation()));
+                return IsBelowInformation(call) ? CallSinkResult.None : new CallSinkResult(CallSink.Every, PlaceOf(call.Syntax.GetLocation()), 0);
             }
 
-            if (!CanInspectHelperBody(compilation, method, out var helperOp))
+            if (!CanInspectHelperBody(compilation, method, out var helperOp) || helperOp is not { } inspected)
             {
                 return CallSinkResult.None;
             }
@@ -951,7 +951,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return CallSinkResult.None;
             }
 
-            return FollowInspected(compilation, method, helperOp!, depth);
+            return FollowInspected(compilation, method, inspected, depth);
         }
 
         // What a callee reaches does not depend on who calls it, so it is worked out once. A result that was cut short (the depth cap, or a
@@ -1102,7 +1102,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static string ChainOf(Compilation compilation, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue) =>
             TraceNodes(compilation, kind, branch, returnType, branchIsValue)
                 .OfType<IInvocationOperation>()
-                .Select(call => FollowCall(compilation, call))
+                .Select(call => FollowCall(compilation, call, 0))
                 .FirstOrDefault(found => found.Level == CallSink.Every).Chain ?? string.Empty;
 
         /// <summary>
@@ -1160,7 +1160,7 @@ namespace UnnecessaryGuardGuard.Guards
         internal static LoudSinkOutcome? UnprovenLoggingOutcome(Compilation compilation, IInvocationOperation call)
         {
             var method = call.TargetMethod;
-            var followed = FollowCall(compilation, call);
+            var followed = FollowCall(compilation, call, 0);
             if (followed.Level == CallSink.Some)
             {
                 return new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.SomePaths, method, UnprovenKind.Call);
