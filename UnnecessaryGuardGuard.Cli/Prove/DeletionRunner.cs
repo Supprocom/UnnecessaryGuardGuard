@@ -55,7 +55,9 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             foreach (var project in testProjects.Where(p => !_baselines.ContainsKey(p.Name)))
             {
                 var traceFile = Path.Combine(_copy, ".ugg-trace", project.Name + ".txt");
-                Directory.CreateDirectory(Path.GetDirectoryName(traceFile) ?? throw new InvalidOperationException("The trace file lies in a folder of the copy: " + traceFile));
+                // UGG override: UGG4003
+                // Why: traceFile is Path.Combine(_copy, ".ugg-trace", name + ".txt"), a path with a directory part; Path.GetDirectoryName returns null only for a root or an empty path.
+                Directory.CreateDirectory(Path.GetDirectoryName(traceFile)!);
                 var watch = Stopwatch.StartNew();
                 var run = await RunAsync(project, null, null, null, null, traceFile, cancellationToken).ConfigureAwait(false);
                 watch.Stop();
