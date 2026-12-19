@@ -63,15 +63,12 @@ namespace UnnecessaryGuardGuard.Limits
                     && !(Literals.IsZero(fallbackOrigin) && ValidityTests.StripConversions(fallbackOrigin) is IFieldReferenceOperation)
                     && !Literals.ContainsNamedSource(fallbackOrigin, _state.Compilation))
                 {
-                    var zeroFallback = Literals.IsZero(fallbackOrigin) && LimitsCollector.CoalesceOf(fallbackOrigin) is { } coalesce
-                        ? LimitsCollector.ZeroFallback(coalesce)
-                        : (Exempt: false, Unproven: false);
-                    if (zeroFallback.Exempt)
+                    if (site.ZeroExempt)
                     {
                         continue;
                     }
 
-                    if (zeroFallback.Unproven)
+                    if (site.ZeroUnproven)
                     {
                         EmitInfo(
                             DiagnosticIds.LiteralBound,

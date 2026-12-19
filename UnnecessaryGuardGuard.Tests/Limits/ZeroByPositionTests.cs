@@ -94,7 +94,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 """).ConfigureAwait(true);
 
             Assert.Contains("0", parameter.Findings, StringComparer.Ordinal);
-            Assert.Empty(fallback.Findings);
+            Assert.Contains("0", fallback.Findings, StringComparer.Ordinal);
         }
 
         [Fact]
@@ -121,6 +121,65 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             Assert.Empty(count.Infos);
             Assert.Empty(computed.Findings);
             Assert.Contains("0", computed.Infos, StringComparer.Ordinal);
+        }
+
+        [Fact]
+        public async Task ParameterRootedFallbackIsAFindingAndStoredNullableMembersAreInfosAsync()
+        {
+            var parameter = await RunAsync("""
+                public static class C
+                {
+                    public static int Run(int? optionalTimeout) => optionalTimeout ?? 0;
+                }
+                """).ConfigureAwait(true);
+            var copy = await RunAsync("""
+                public static class C
+                {
+                    public static int Run(int? optionalTimeout)
+                    {
+                        var copy = optionalTimeout;
+                        return copy ?? 0;
+                    }
+                }
+                """).ConfigureAwait(true);
+            var property = await RunAsync("""
+                public sealed class Row
+                {
+                    public int? Offset { get; set; }
+                }
+
+                public static class C
+                {
+                    private static readonly Row Current = new Row();
+
+                    public static int Run() => Current.Offset ?? 0;
+                }
+                """).ConfigureAwait(true);
+            var children = await RunAsync("""
+                using System.Collections.Generic;
+
+                public static class C
+                {
+                    public static int Run(List<int>? children) => children?.Count ?? 0;
+                }
+                """).ConfigureAwait(true);
+
+            Assert.Contains("0", parameter.Findings, StringComparer.Ordinal);
+            Assert.Contains("0", copy.Findings, StringComparer.Ordinal);
+            Assert.Empty(property.Findings);
+            Assert.Contains("0", property.Infos, StringComparer.Ordinal);
+            Assert.Empty(children.Findings);
+            Assert.Empty(children.Infos);
+        }
+
+        [Theory]
+        [InlineData("System.Console.WriteLine(\"timeout {0}\", optionalTimeout ?? 0);")]
+        [InlineData("throw new System.InvalidOperationException(\"timeout \" + (optionalTimeout ?? 0));")]
+        public async Task AParameterFallbackThatClass3FindsRecordedIsNoWarningAsync(string statement)
+        {
+            var result = await RunAsync("public static class C { public static void Run(int? optionalTimeout) { " + statement + " } }").ConfigureAwait(true);
+
+            Assert.Empty(result.Findings);
         }
 
         [Fact]
