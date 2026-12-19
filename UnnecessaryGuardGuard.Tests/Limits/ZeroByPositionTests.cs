@@ -215,7 +215,13 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 {
                     private static int _mode;
 
-                    public static int Run() => _mode == 0 ? 5 : _mode;
+                    public static void Run()
+                    {
+                        if (_mode == 0)
+                        {
+                            _mode = 5;
+                        }
+                    }
 
                     public static void Start() { _mode = 1; }
                 }
