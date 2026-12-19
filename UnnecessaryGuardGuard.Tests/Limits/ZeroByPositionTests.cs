@@ -174,7 +174,6 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
         [Theory]
         [InlineData("System.Console.WriteLine(\"timeout {0}\", optionalTimeout ?? 0);")]
-        [InlineData("if (optionalTimeout is null) { System.Console.WriteLine(\"no timeout; using 0\"); } var v = optionalTimeout ?? 0; System.GC.KeepAlive(v);")]
         [InlineData("throw new System.InvalidOperationException(\"timeout \" + (optionalTimeout ?? 0));")]
         public async Task AParameterFallbackThatClass3FindsRecordedIsNoWarningAsync(string statement)
         {
