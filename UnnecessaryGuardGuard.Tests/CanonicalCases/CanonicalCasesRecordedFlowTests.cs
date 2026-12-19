@@ -102,7 +102,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.InfoOnlyClass3,
                 Source1340);
 
-        // CC-1341: a ?? whose left operand is also passed on: printed on one path, passed to a recorder UGG can't follow on another.
+        // CC-1341: a ?? whose left operand is also passed on: printed before the ?? on every path where the operand may be null, then passed to a recorder UGG can't follow: the default is on record (the rule of CC-1380..1389).
         private const string Source1341 =
             """"
             using System;
@@ -110,17 +110,17 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             namespace CanonicalCase_1341
             {
-                internal sealed class Limits { public int? Limit { get; set; } }
-                internal interface IRecorder { void Record(int? value); }
+                internal sealed class Limits { public string? Limit { get; set; } }
+                internal interface IRecorder { void Record(string? value); }
                 internal sealed class Name1
                 {
-                    private readonly List<int?> _kept = new List<int?>();
+                    private readonly List<string?> _kept = new List<string?>();
             // BEGIN_CITED
-                    private int Name2(Limits? execution, IRecorder recorder)
+                    private string Name2(Limits? execution, IRecorder recorder)
                     {
                     Console.WriteLine(execution?.Limit);
                     recorder.Record(execution?.Limit);
-                    return execution?.Limit ?? 4096;   // <- MUST-FIRE here
+                    return execution?.Limit ?? "none";   // <- MUST-NOT-FIRE here
                     }
             // END_CITED
                 }
@@ -131,8 +131,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1341Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1341",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
                 Source1341);
 
         // CC-1335: a fallback that is only printed under a condition fixed false in code never reaches the print.

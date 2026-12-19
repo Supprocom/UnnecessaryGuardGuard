@@ -260,6 +260,12 @@ namespace UnnecessaryGuardGuard.Guards
                     return Value(call, depth + 1);
                 }
 
+                // A call removed from this build (Debug.WriteLine without DEBUG) never runs: the value is dropped there, a proven drop.
+                if (SiteColumnRules.IsCompiledOut(call))
+                {
+                    return new Flow(FlowEnd.Silent);
+                }
+
                 if (SiteColumnRules.CanInspectHelperBody(_compilation, method, out _))
                 {
                     return Through(Symbol(parameter.OriginalDefinition, call.Syntax, depth + 1), method.Name + "(" + parameter.Name + ")");

@@ -37,7 +37,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("const false", "if (Off) Console.WriteLine(v);", DiagnosticSeverity.Warning, "flow=dropped")]
         [InlineData("else of a const false", "if (Off) { Use(); } else { Console.WriteLine(v); }", DiagnosticSeverity.Warning, "flow=dropped")]
         [InlineData("another condition", "if (_flag) Console.WriteLine(v);", DiagnosticSeverity.Info, "reached only under a condition [if (_flag)]")]
-        [InlineData("not implied by the null", "if (p is not null) Console.WriteLine(v);", DiagnosticSeverity.Info, "reached only under a condition [if (p is not null)]")]
+        // Where the value is used only when p is not null, the default is never used: no finding (the rule of CC-1380..1389: no null path reaches a use).
+        [InlineData("used only when p is not null", "if (p is not null) Console.WriteLine(v);", null, "")]
         [InlineData("a loop", "foreach (var k in new[] { 1 }) { Console.WriteLine(v); }", DiagnosticSeverity.Info, "reached only under a condition [ForEachStatement]")]
         public async Task ACondtionIsJudgedByWhatDecidesItAsync(string condition, string body, DiagnosticSeverity? expected, string expectedText)
         {

@@ -26,12 +26,13 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("public int M(Exec? execution) { Console.WriteLine(execution?.Limit); return execution?.Limit ?? 4096; }", null)]
         [InlineData("public int M(Exec? execution) { _kept.Add(execution?.Limit); return execution?.Limit ?? 4096; }", DiagnosticSeverity.Warning)]
         [InlineData("public int M(Exec? execution, IRecorder recorder) { recorder.Record(execution?.Limit); return execution?.Limit ?? 4096; }", DiagnosticSeverity.Info)]
-        [InlineData("public int M(Exec? execution, IRecorder recorder) { Console.WriteLine(execution?.Limit); recorder.Record(execution?.Limit); return execution?.Limit ?? 4096; }", DiagnosticSeverity.Info)]
+        // Printed before the coalesce on every path where it may be null: the default is on record (the rule of CC-1380..1389), whatever else is done with the operand.
+        [InlineData("public int M(Exec? execution, IRecorder recorder) { Console.WriteLine(execution?.Limit); recorder.Record(execution?.Limit); return execution?.Limit ?? 4096; }", null)]
         [InlineData("public int M(Exec? execution) { return execution?.Limit ?? 4096; }", DiagnosticSeverity.Warning)]
         [InlineData("public int M(Exec? execution) { var first = execution?.Limit ?? 4096; var second = execution?.Limit ?? 4096; return first + second; }", DiagnosticSeverity.Warning)]
         [InlineData("public int M(Exec? execution) { Record(execution?.Limit); return execution?.Limit ?? 4096; }", DiagnosticSeverity.Info)]
         [InlineData("public int M(Exec? execution) { RecordAlways(execution?.Limit); return execution?.Limit ?? 4096; }", null)]
-        [InlineData("public int M(Exec? execution) { Console.WriteLine(execution?.Limit); _kept.Add(execution?.Limit); return execution?.Limit ?? 4096; }", DiagnosticSeverity.Warning)]
+        [InlineData("public int M(Exec? execution) { Console.WriteLine(execution?.Limit); _kept.Add(execution?.Limit); return execution?.Limit ?? 4096; }", null)]
         public async Task ACoalesceWhoseLeftOperandIsPassedOnIsJudgedByWhereItGoesAsync(string member, DiagnosticSeverity? expected)
         {
             var diagnostics = await GuardDiagnosticsAsync(Types + member).ConfigureAwait(true);
