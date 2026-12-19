@@ -164,6 +164,7 @@ namespace UnnecessaryGuardGuard.Overrides
         // left unfinished.
         private static (int Unfinished, string Dials) ReportDialHits(UggCompilationState state)
         {
+            // A depth cut leaves what lies below it unproven, not dropped; its row names the cap and its setting, so it is listed and counted but not "unfinished" (Overwatch ruling, 19 Dec).
             var members = new HashSet<string>(StringComparer.Ordinal);
             var rows = new List<(DialHit Hit, string Member)>();
             foreach (var hit in state.Dials.Sites)
@@ -171,7 +172,11 @@ namespace UnnecessaryGuardGuard.Overrides
                 var model = state.GetSemanticModel(hit.Tree);
                 var symbol = model.GetDeclaredSymbol(hit.Tree.GetRoot().FindNode(hit.Span)) ?? model.GetEnclosingSymbol(hit.Span.Start);
                 var member = symbol is null ? hit.Tree.FilePath : ((symbol as IMethodSymbol)?.AssociatedSymbol ?? symbol).ToDisplayString();
-                members.Add(member);
+                if (hit.Kind != DialKind.CrossMethodDepth)
+                {
+                    members.Add(member);
+                }
+
                 rows.Add((hit, member));
             }
 
