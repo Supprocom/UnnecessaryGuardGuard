@@ -46,35 +46,6 @@ UGG3103	UnnecessaryGuardGuard/NullSafety/WriteRules.cs	isAsync = member?.IsAsync
 UGG3103	UnnecessaryGuardGuard/Overrides/Finish.cs	.OrderBy(d => d.Location.SourceTree?.FilePath ?? string.Empty, StringComparer.Ordinal)
 UGG3103	UnnecessaryGuardGuard/Overrides/Finish.cs	var kind = diagnostic.Properties.TryGetValue(DiagnosticProperties.SiteKind, out var name) ? name ?? string.Empty : string.Empty;
 UGG3103	UnnecessaryGuardGuard/Overrides/OverrideListingAnalyzer.cs	return block.Lines
-UGG4002	UnnecessaryGuardGuard.Cli/Prove/TrxParser.cs	private static bool IsNamed(XElement element, string localName) => string.Equals(element.Name.LocalName, localName, StringComparison.Ordinal);
-UGG4002	UnnecessaryGuardGuard/ClassOne/GuardActions.cs	else if (stripped.ConstantValue.Value is null)
-UGG4002	UnnecessaryGuardGuard/ClassOne/GuardActions.cs	if (stripped.ConstantValue.Value is string str)
-UGG4002	UnnecessaryGuardGuard/ClassOne/ProofText.cs	literal switch
-UGG4002	UnnecessaryGuardGuard/ClassOne/ProofText.cs	|| constant.ConstantValue.Value is not { } literal
-UGG4002	UnnecessaryGuardGuard/Facts/CrossMethod/CompilationFacts.Requests.cs	KindExit => key is IMethodSymbol m && Exits.ContainsKey(m),
-UGG4002	UnnecessaryGuardGuard/Facts/CrossMethod/CompilationFacts.Requests.cs	KindFact => key is ISymbol s && Facts.ContainsKey(s),
-UGG4002	UnnecessaryGuardGuard/Facts/CrossMethod/CompilationFacts.Requests.cs	KindMethodFacts => key is SyntaxNode n && Methods.ContainsKey(n),
-UGG4002	UnnecessaryGuardGuard/Facts/CrossMethod/CompilationFacts.Requests.cs	KindPure => key is ISymbol p && Pure.ContainsKey(p),
-UGG4003	UnnecessaryGuardGuard.Cli/Prove/DeletionRunner.cs	Directory.CreateDirectory(Path.GetDirectoryName(traceFile)!);
-UGG4003	UnnecessaryGuardGuard.Cli/Prove/DeletionRunner.cs	var red = result.Verdict.FailedTests.Select(t => RedOf(project.Name, t.ClassName, t.MethodName)).Where(t => t is not null).Select(t => t!).ToImmutableArray();
-UGG4003	UnnecessaryGuardGuard.Cli/Prove/SwitchRewriter.cs	var visited = (BinaryExpressionSyntax)base.VisitBinaryExpression(node)!;
-UGG4003	UnnecessaryGuardGuard.Cli/Prove/SwitchRewriter.cs	var visited = (CatchClauseSyntax)base.VisitCatchClause(node)!;
-UGG4003	UnnecessaryGuardGuard.Cli/Prove/SwitchRewriter.cs	var visited = (ConditionalExpressionSyntax)base.VisitConditionalExpression(node)!;
-UGG4003	UnnecessaryGuardGuard.Cli/Prove/SwitchRewriter.cs	var visited = (ExpressionStatementSyntax)base.VisitExpressionStatement(node)!;
-UGG4003	UnnecessaryGuardGuard.Cli/Prove/SwitchRewriter.cs	var visited = (IfStatementSyntax)base.VisitIfStatement(node)!;
-UGG4003	UnnecessaryGuardGuard.Cli/Prove/SwitchRewriter.cs	var visited = (InvocationExpressionSyntax)base.VisitInvocationExpression(node)!;
-UGG4003	UnnecessaryGuardGuard.Cli/Prove/SwitchRewriter.cs	var visited = (SwitchExpressionSyntax)base.VisitSwitchExpression(node)!;
-UGG4003	UnnecessaryGuardGuard.Cli/Prove/SwitchRewriter.cs	var visited = (SwitchStatementSyntax)base.VisitSwitchStatement(node)!;
-UGG4003	UnnecessaryGuardGuard/Guards/GuardWalker.cs	&& !ContainsNormalReturn(helperBody!)
-UGG4003	UnnecessaryGuardGuard/Guards/GuardWalker.cs	&& !HasAdditionalBypassedStatements(RegionOf(conditional!));
-UGG4003	UnnecessaryGuardGuard/Guards/GuardWalker.cs	&& HasAdditionalBypassedStatements(RegionOf(conditional!));
-UGG4003	UnnecessaryGuardGuard/Guards/GuardWalker.cs	.Select(prop => ((IFieldReferenceOperation)prop.Instance!).Field)
-UGG4003	UnnecessaryGuardGuard/Guards/GuardWalker.cs	if (!_writes!.TryGetValue(local, out var list))
-UGG4003	UnnecessaryGuardGuard/Guards/GuardWalker.cs	|| !BypassedRegionMutatesFieldWithInput(conditional, collectionField!))
-UGG4003	UnnecessaryGuardGuard/Guards/SiteColumnRules.cs	&& Nodes(helperOp!).Any(inner => !ReferenceEquals(inner, helperOp) && IsThrowing(compilation, inner, depth + 1));
-UGG4003	UnnecessaryGuardGuard/Guards/SiteColumnRules.cs	return !Nodes(helperOp!).OfType<IReturnOperation>().Any(ret => ret.Kind == OperationKind.Return)
-UGG4003	UnnecessaryGuardGuard/Guards/SiteColumnRules.cs	return Nodes(helperOp!).OfType<IInvocationOperation>().Any(inner => IsDiagnosticReport(compilation, inner, depth + 1, forwarded));
-UGG4003	UnnecessaryGuardGuard/Limits/LimitsReport.cs	.Select(group => (IPropertySymbol)group.Key!),
 UGG7001	UnnecessaryGuardGuard.Cli/BuildLogParser.cs	if (tokens.Length != 3)
 UGG7001	UnnecessaryGuardGuard.Cli/BuildLogParser.cs	if (tokens.Length >= 3
 UGG7001	UnnecessaryGuardGuard.Cli/CommandLine.cs	if (args.Length != 2 || string.IsNullOrWhiteSpace(args[1]))

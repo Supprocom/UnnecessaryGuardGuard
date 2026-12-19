@@ -710,17 +710,17 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         || Exits.Keys.Any(k => closure.Contains((KindExit, k)))
                     : closure.Any(item => ContainsLocal(item.Item1, item.Item2));
 
-            private static System.Diagnostics.UnreachableException WrongKey(int kind, object key) =>
-                new("A closure entry of kind " + kind.ToString(System.Globalization.CultureInfo.InvariantCulture) + " has the key " + key.GetType().Name + ", which is not the key of its cache.");
+            private static System.Diagnostics.UnreachableException WrongKey(int kind) =>
+                new("A closure entry of kind " + kind.ToString(System.Globalization.CultureInfo.InvariantCulture) + " has a key that is not the key of its cache.");
 
             private bool ContainsLocal(int kind, object key) =>
                 kind switch
                 {
-                    KindFact => key is ISymbol s ? Facts.ContainsKey(s) : throw WrongKey(kind, key),
-                    KindPure => key is ISymbol p ? Pure.ContainsKey(p) : throw WrongKey(kind, key),
-                    KindMethodFacts => key is SyntaxNode n ? Methods.ContainsKey(n) : throw WrongKey(kind, key),
-                    KindExit => key is IMethodSymbol m ? Exits.ContainsKey(m) : throw WrongKey(kind, key),
-                    _ => throw WrongKey(kind, key),
+                    KindFact => key is ISymbol s ? Facts.ContainsKey(s) : throw WrongKey(kind),
+                    KindPure => key is ISymbol p ? Pure.ContainsKey(p) : throw WrongKey(kind),
+                    KindMethodFacts => key is SyntaxNode n ? Methods.ContainsKey(n) : throw WrongKey(kind),
+                    KindExit => key is IMethodSymbol m ? Exits.ContainsKey(m) : throw WrongKey(kind),
+                    _ => throw WrongKey(kind),
                 };
         }
 
