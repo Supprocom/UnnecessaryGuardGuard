@@ -172,6 +172,17 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             Assert.Empty(children.Infos);
         }
 
+        [Theory]
+        [InlineData("System.Console.WriteLine(\"timeout {0}\", optionalTimeout ?? 0);")]
+        [InlineData("System.Diagnostics.Trace.WriteLine(optionalTimeout ?? 0);")]
+        [InlineData("throw new System.InvalidOperationException(\"timeout \" + (optionalTimeout ?? 0));")]
+        public async Task AParameterFallbackThatClass3FindsRecordedIsNoWarningAsync(string statement)
+        {
+            var result = await RunAsync("public static class C { public static void Run(int? optionalTimeout) { " + statement + " } }").ConfigureAwait(true);
+
+            Assert.Empty(result.Findings);
+        }
+
         [Fact]
         public async Task AChosenZeroIsAWarningAtTheDefaultSeverityAsync()
         {

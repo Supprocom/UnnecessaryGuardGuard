@@ -1312,7 +1312,10 @@ namespace UnnecessaryGuardGuard.Limits
 
             if (coalesce.SemanticModel is { } model && new GuardWalker(model, owner, false).WithBody(root).CoalesceLeftRootIsParameter(coalesce))
             {
-                return (false, false);
+                // Unless Class 3 finds this fallback recorded (a trace that throws, logs, counts or gives a reason): then it is no silent default.
+                return TraceRule.IsTrace(SiteColumnRules.OfCoalesce(model.Compilation, coalesce, ValidityTests.StripConversions(coalesce.WhenNull)!, (owner as IMethodSymbol)?.ReturnType).Trace)
+                    ? (true, false)
+                    : (false, false);
             }
 
             var inner = value is IConditionalAccessOperation conditional ? ValidityTests.StripConversions(conditional.WhenNotNull) : value;
