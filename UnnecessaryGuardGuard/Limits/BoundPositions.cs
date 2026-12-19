@@ -63,7 +63,7 @@ namespace UnnecessaryGuardGuard.Limits
                     OfLoop(loop, flow, found);
                     break;
                 case IRangeOperation { RightOperand: { } end } when !IsFromEnd(end):
-                    found.Add(new BoundCandidate(end, "range end", ImmutableArray<long>.Empty, null));
+                    found.Add(new BoundCandidate(end, "range end", null));
                     break;
                 case ISimpleAssignmentOperation assignment:
                     OfAssignment(assignment, found);
@@ -87,11 +87,11 @@ namespace UnnecessaryGuardGuard.Limits
         private static IOperation? ArgumentNamed(IInvocationOperation invocation, string parameter) =>
             invocation.Arguments.FirstOrDefault(argument => string.Equals(argument.Parameter?.Name, parameter, StringComparison.Ordinal))?.Value;
 
-        private static void Add(List<BoundCandidate> found, IOperation? value, string position, ImmutableArray<long> sizes, bool isNameAssumption = false)
+        private static void Add(List<BoundCandidate> found, IOperation? value, string position, bool isNameAssumption = false)
         {
             if (value is not null && !found.Any(candidate => ReferenceEquals(candidate.Value, value)))
             {
-                found.Add(new BoundCandidate(value, position, sizes, null, isNameAssumption));
+                found.Add(new BoundCandidate(value, position, null, isNameAssumption));
             }
         }
 
@@ -107,17 +107,16 @@ namespace UnnecessaryGuardGuard.Limits
             var owner = LimitNames.QualifiedName(method.ContainingType);
             var name = method.Name;
             var walked = invocation.Instance ?? invocation.Arguments.FirstOrDefault()?.Value;
-            var sizes = FixedShape.SizesOf(walked, flow);
 
             if (LinqOwners.Contains(owner, StringComparer.Ordinal))
             {
                 if (name is "Take" or "TakeLast" or "Skip" or "SkipLast")
                 {
-                    Add(found, ArgumentNamed(invocation, "count"), name, sizes);
+                    Add(found, ArgumentNamed(invocation, "count"), name);
                 }
                 else if (string.Equals(name, "Chunk", StringComparison.Ordinal))
                 {
-                    Add(found, ArgumentNamed(invocation, "size"), name, sizes);
+                    Add(found, ArgumentNamed(invocation, "size"), name);
                 }
                 else if (IndexedPredicates.Contains(name, StringComparer.Ordinal))
                 {
@@ -125,19 +124,19 @@ namespace UnnecessaryGuardGuard.Limits
                 }
                 else if (string.Equals(name, "Range", StringComparison.Ordinal) && !IsDirectParallelOrForeachRange(invocation))
                 {
-                    Add(found, ArgumentNamed(invocation, "count"), "Enumerable.Range", ImmutableArray<long>.Empty);
+                    Add(found, ArgumentNamed(invocation, "count"), "Enumerable.Range");
                 }
             }
             else if (string.Equals(owner, "System.Collections.Generic.List", StringComparison.Ordinal) && name is "GetRange" or "RemoveRange")
             {
-                Add(found, ArgumentNamed(invocation, "count"), name, sizes);
+                Add(found, ArgumentNamed(invocation, "count"), name);
             }
             else if (string.Equals(owner, "System.Runtime.InteropServices.CollectionsMarshal", StringComparison.Ordinal) && string.Equals(name, "SetCount", StringComparison.Ordinal))
             {
-                Add(found, ArgumentNamed(invocation, "count"), name, ImmutableArray<long>.Empty);
+                Add(found, ArgumentNamed(invocation, "count"), name);
             }
 
-            OfTruncation(invocation, owner, sizes, found);
+            OfTruncation(invocation, owner, found);
             OfTimeLimit(invocation, owner, root, found);
             OfParallelAndRange(invocation, owner, found);
         }
@@ -166,11 +165,11 @@ namespace UnnecessaryGuardGuard.Limits
                     var right = ValidityTests.StripConversions(comparison.RightOperand);
                     if (left is IParameterReferenceOperation l && SymbolEqualityComparer.Default.Equals(l.Parameter, index))
                     {
-                        Add(found, comparison.RightOperand, "indexed " + invocation.TargetMethod.Name, ImmutableArray<long>.Empty);
+                        Add(found, comparison.RightOperand, "indexed " + invocation.TargetMethod.Name);
                     }
                     else if (right is IParameterReferenceOperation r && SymbolEqualityComparer.Default.Equals(r.Parameter, index))
                     {
-                        Add(found, comparison.LeftOperand, "indexed " + invocation.TargetMethod.Name, ImmutableArray<long>.Empty);
+                        Add(found, comparison.LeftOperand, "indexed " + invocation.TargetMethod.Name);
                     }
                 }
             }
@@ -180,7 +179,7 @@ namespace UnnecessaryGuardGuard.Limits
             binary.OperatorKind is BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan
                 or BinaryOperatorKind.GreaterThanOrEqual or BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals;
 
-        private static void OfTruncation(IInvocationOperation invocation, string owner, ImmutableArray<long> sizes, List<BoundCandidate> found)
+        private static void OfTruncation(IInvocationOperation invocation, string owner, List<BoundCandidate> found)
         {
             var method = invocation.TargetMethod;
             foreach (var (ruleOwner, ruleMethod, parameter) in Truncations)
@@ -202,35 +201,34 @@ namespace UnnecessaryGuardGuard.Limits
                 var isBclTruncation = ruleOwner is not null
                     || IsSystemOwner(owner)
                     || walkedType is IArrayTypeSymbol or { SpecialType: SpecialType.System_String };
-                Add(found, ArgumentNamed(invocation, parameter), method.Name, sizes, isNameAssumption: !isBclTruncation);
+                Add(found, ArgumentNamed(invocation, parameter), method.Name, isNameAssumption: !isBclTruncation);
             }
 
             if (string.Equals(method.Name, "SetLength", StringComparison.Ordinal) && LimitNames.IsOrDerivesFrom(method.ContainingType, "System.IO.Stream"))
             {
-                Add(found, ArgumentNamed(invocation, "value"), "SetLength", ImmutableArray<long>.Empty);
+                Add(found, ArgumentNamed(invocation, "value"), "SetLength");
             }
         }
 
         private static void OfTimeLimit(IInvocationOperation invocation, string owner, IOperation root, List<BoundCandidate> found)
         {
             var method = invocation.TargetMethod;
-            var none = ImmutableArray<long>.Empty;
             if (string.Equals(owner, "System.Threading.CancellationTokenSource", StringComparison.Ordinal) && string.Equals(method.Name, "CancelAfter", StringComparison.Ordinal))
             {
-                Add(found, invocation.Arguments.FirstOrDefault()?.Value, "CancelAfter", none);
+                Add(found, invocation.Arguments.FirstOrDefault()?.Value, "CancelAfter");
             }
             else if (string.Equals(owner, "System.Diagnostics.Process", StringComparison.Ordinal) && string.Equals(method.Name, "WaitForExit", StringComparison.Ordinal) && invocation.Arguments is [var waitArgument])
             {
-                Add(found, waitArgument.Value, "WaitForExit", none);
+                Add(found, waitArgument.Value, "WaitForExit");
             }
             else if (string.Equals(owner, "System.Threading.Tasks.Task", StringComparison.Ordinal) && string.Equals(method.Name, "Delay", StringComparison.Ordinal))
             {
                 var delayPosition = IsOperandOfWhenAny(invocation, root) ? "Task.Delay in WhenAny" : "Task.Delay";
-                Add(found, invocation.Arguments.FirstOrDefault()?.Value, delayPosition, none);
+                Add(found, invocation.Arguments.FirstOrDefault()?.Value, delayPosition);
             }
             else if (method.ContainingNamespace?.ToDisplayString().StartsWith("Polly", StringComparison.Ordinal) == true && RetryMethods.Contains(method.Name, StringComparer.Ordinal))
             {
-                Add(found, ArgumentNamed(invocation, "retryCount"), "retry count", none);
+                Add(found, ArgumentNamed(invocation, "retryCount"), "retry count");
             }
 
             foreach (var argument in invocation.Arguments)
@@ -238,7 +236,7 @@ namespace UnnecessaryGuardGuard.Limits
                 if (argument.Parameter is { } parameter && LimitNames.HasWordPart(parameter.Name, "timeout"))
                 {
                     var isProvenTimeout = IsSystemOwner(owner) || IsTimeSpanType(parameter.Type);
-                    Add(found, argument.Value, "timeout", none, isNameAssumption: !isProvenTimeout);
+                    Add(found, argument.Value, "timeout", isNameAssumption: !isProvenTimeout);
                 }
             }
         }
@@ -275,14 +273,14 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if (string.Equals(method.Name, "For", StringComparison.Ordinal))
                 {
-                    Add(found, ArgumentNamed(invocation, "toExclusive"), "Parallel.For", ImmutableArray<long>.Empty);
+                    Add(found, ArgumentNamed(invocation, "toExclusive"), "Parallel.For");
                 }
                 else if (string.Equals(method.Name, "ForEach", StringComparison.Ordinal)
                     && invocation.Arguments.Length > 0
                     && ValidityTests.StripConversions(invocation.Arguments[0].Value) is IInvocationOperation range
                     && IsEnumerableRange(range))
                 {
-                    Add(found, ArgumentNamed(range, "count"), "Parallel.ForEach over Range", ImmutableArray<long>.Empty);
+                    Add(found, ArgumentNamed(range, "count"), "Parallel.ForEach over Range");
                 }
             }
         }
@@ -298,11 +296,11 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 var parameter = string.Equals(type, "System.ArraySegment", StringComparison.Ordinal) ? "count" : "length";
                 var value = creation.Arguments.FirstOrDefault(argument => string.Equals(argument.Parameter?.Name, parameter, StringComparison.Ordinal))?.Value;
-                Add(found, value, "new " + creation.Type?.Name, ImmutableArray<long>.Empty);
+                Add(found, value, "new " + creation.Type?.Name);
             }
             else if (string.Equals(type, "System.Threading.CancellationTokenSource", StringComparison.Ordinal) && creation.Arguments is [var millisecondsArgument])
             {
-                Add(found, millisecondsArgument.Value, "new CancellationTokenSource", ImmutableArray<long>.Empty);
+                Add(found, millisecondsArgument.Value, "new CancellationTokenSource");
             }
 
             foreach (var argument in creation.Arguments)
@@ -310,12 +308,12 @@ namespace UnnecessaryGuardGuard.Limits
                 if (argument.Parameter is { } parameter && LimitNames.HasWordPart(parameter.Name, "timeout"))
                 {
                     var isProvenTimeout = IsSystemOwner(type) || IsTimeSpanType(parameter.Type);
-                    Add(found, argument.Value, "timeout", ImmutableArray<long>.Empty, isNameAssumption: !isProvenTimeout);
+                    Add(found, argument.Value, "timeout", isNameAssumption: !isProvenTimeout);
                 }
                 else if (IsSystemOwner(type)
                     && argument.Parameter is { Type.SpecialType: SpecialType.System_Int32, Name: "capacity" or "initialCapacity" or "bufferSize" })
                 {
-                    Add(found, argument.Value, "new " + creation.Type?.Name, ImmutableArray<long>.Empty);
+                    Add(found, argument.Value, "new " + creation.Type?.Name);
                 }
             }
         }
@@ -326,7 +324,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if (!dimension.IsImplicit && !Literals.IsZero(dimension))
                 {
-                    Add(found, dimension, "array size", ImmutableArray<long>.Empty);
+                    Add(found, dimension, "array size");
                 }
             }
         }
@@ -344,7 +342,7 @@ namespace UnnecessaryGuardGuard.Limits
                     ?? stackAlloc.SemanticModel?.GetOperation(sizeSyntax);
                 if (sizeOp is not null && !Literals.IsZero(sizeOp))
                 {
-                    Add(found, sizeOp, "stackalloc size", ImmutableArray<long>.Empty);
+                    Add(found, sizeOp, "stackalloc size");
                 }
             }
         }
@@ -378,13 +376,13 @@ namespace UnnecessaryGuardGuard.Limits
             if (string.Equals(property.Name, "Length", StringComparison.Ordinal)
                 && string.Equals(LimitNames.QualifiedName(property.ContainingType), "System.Text.StringBuilder", StringComparison.Ordinal))
             {
-                Add(found, assignment.Value, "StringBuilder.Length", ImmutableArray<long>.Empty);
+                Add(found, assignment.Value, "StringBuilder.Length");
             }
             else if (LimitNames.HasWordPart(property.Name, "timeout") && !found.Any(candidate => ReferenceEquals(candidate.Value, assignment.Value)))
             {
                 var ownerName = LimitNames.QualifiedName(property.ContainingType);
                 var isProvenTimeout = IsSystemOwner(ownerName) || IsTimeSpanType(property.Type);
-                found.Add(new BoundCandidate(assignment.Value, "timeout", ImmutableArray<long>.Empty, property.OriginalDefinition, IsNameAssumption: !isProvenTimeout));
+                found.Add(new BoundCandidate(assignment.Value, "timeout", property.OriginalDefinition, IsNameAssumption: !isProvenTimeout));
             }
         }
 
@@ -394,7 +392,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if (ValidityTests.StripConversions(forEach.Collection) is IInvocationOperation range && IsEnumerableRange(range))
                 {
-                    Add(found, ArgumentNamed(range, "count"), "foreach over Range", ImmutableArray<long>.Empty);
+                    Add(found, ArgumentNamed(range, "count"), "foreach over Range");
                 }
 
                 return;
@@ -415,7 +413,6 @@ namespace UnnecessaryGuardGuard.Limits
             var memberCounters = MemberCountersOf(loop);
             CollectLoopModulusBounds(loop, counters, found);
             var retry = loop.Body.DescendantsAndSelf().OfType<ITryOperation>().Any(tryOperation => !tryOperation.Catches.IsEmpty);
-            var usage = BodyUsage(loop, counters, flow);
             foreach (var part in LogicalParts(condition))
             {
                 if (part is not IBinaryOperation comparison || !IsComparison(comparison))
@@ -433,16 +430,16 @@ namespace UnnecessaryGuardGuard.Limits
 
                     if (retry)
                     {
-                        Add(found, bound, "retry loop", ImmutableArray<long>.Empty);
+                        Add(found, bound, "retry loop");
                     }
                     else
                     {
-                        Add(found, bound, "loop", usage.FixedSizes);
+                        Add(found, bound, "loop");
                     }
                 }
                 else if (TryQuantityLoopBound(comparison, out var qtyBound) && !Literals.IsZero(qtyBound))
                 {
-                    Add(found, qtyBound, "loop", ImmutableArray<long>.Empty);
+                    Add(found, qtyBound, "loop");
                 }
             }
         }
@@ -587,48 +584,6 @@ namespace UnnecessaryGuardGuard.Limits
             return false;
         }
 
-        private static (bool UsesCounter, ImmutableArray<long> FixedSizes) BodyUsage(ILoopOperation loop, HashSet<ILocalSymbol> counters, ValueFlow flow)
-        {
-            var uses = false;
-            var sizes = ImmutableArray.CreateBuilder<long>();
-            bool IsCounter(IOperation operation) => ValidityTests.StripConversions(operation) is ILocalReferenceOperation local && counters.Contains(local.Local);
-            bool ReadsCounter(IOperation operation) => operation.DescendantsAndSelf().Any(IsCounter);
-
-            foreach (var operation in loop.Body.DescendantsAndSelf())
-            {
-                switch (operation)
-                {
-                    case IArrayElementReferenceOperation element when element.Indices.Any(ReadsCounter):
-                        uses = true;
-                        sizes.AddRange(FixedShape.SizesOf(element.ArrayReference, flow));
-                        break;
-                    case IPropertyReferenceOperation { Property.IsIndexer: true } indexer when indexer.Arguments.Any(argument => ReadsCounter(argument.Value)):
-                        uses = true;
-                        sizes.AddRange(FixedShape.SizesOf(indexer.Instance, flow));
-                        break;
-                    case IInvocationOperation call when IsAddition(call.TargetMethod.Name):
-                        uses = true;
-                        break;
-                    case IInlineArrayAccessOperation inlineArray when ReadsCounter(inlineArray.Argument):
-                        uses = true;
-                        sizes.AddRange(FixedShape.SizesOf(inlineArray.Instance, flow));
-                        break;
-                    case IRangeOperation rangeOp when (rangeOp.LeftOperand is not null && ReadsCounter(rangeOp.LeftOperand))
-                        || (rangeOp.RightOperand is not null && ReadsCounter(rangeOp.RightOperand)):
-                        uses = true;
-                        break;
-                    case IReturnOperation { Kind: OperationKind.YieldReturn }:
-                        uses = true;
-                        break;
-                    default:
-                        break;
-                }
-            }
-
-            sizes.AddRange(FixedShape.ShiftedWidths(loop.Body, IsCounter));
-            return (uses, sizes.ToImmutable());
-        }
-
         private static bool IsAddition(string name) =>
             name is "Add" or "AddRange" or "AddFirst" or "AddLast" or "Enqueue" or "Push" or "Append" or "AppendLine" or "Insert" or "TryAdd" or "TryEnqueue"
             || name.StartsWith("Write", StringComparison.Ordinal);
@@ -671,7 +626,7 @@ namespace UnnecessaryGuardGuard.Limits
                     .Any(local => counters.Contains(local.Local));
                 if (readsCounter && !IsOnlyAnOperand(remainder))
                 {
-                    Add(found, remainder.RightOperand, "loop modulus", ImmutableArray<long>.Empty);
+                    Add(found, remainder.RightOperand, "loop modulus");
                 }
             }
         }
