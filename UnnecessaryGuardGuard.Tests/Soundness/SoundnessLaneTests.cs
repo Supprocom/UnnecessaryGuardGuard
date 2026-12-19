@@ -39,27 +39,10 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             int programs = ReadNumber("UGG_SOUNDNESS_PROGRAMS", DefaultPrograms);
             ulong seed = SeedFrom(Environment.GetEnvironmentVariable("UGG_SOUNDNESS_SEED"), HeadCommit());
             TestContext.Current.SendDiagnosticMessage(string.Create(CultureInfo.InvariantCulture, $"Soundness lane: seed {seed}, {programs} programs (UGG_SOUNDNESS_PROGRAMS; the gate default is {DefaultPrograms}, the full lane is 6000)."));
-            var generator = new ProgramGenerator(new SoundnessRandom(seed));
-            var inputRandom = new SoundnessRandom(seed ^ 0xA5A5A5A5UL);
-            var tally = new LaneTally();
-            var watch = Stopwatch.StartNew();
-            while (tally.Programs < programs)
-            {
-                var batch = Enumerable.Range(0, BatchSize).Select(_ => generator.Next()).ToList();
-                tally.Programs += batch.Count;
-                foreach (ProgramSpec program in batch)
-                {
-                    tally.ProgramsByShape[program.Shape] = tally.ProgramsByShape.GetValueOrDefault(program.Shape) + 1;
-                }
-
-                await CheckBatchAsync(batch, inputRandom, tally).ConfigureAwait(true);
-            }
-
-            watch.Stop();
-            string summary = string.Create(
-                CultureInfo.InvariantCulture,
-                $"Soundness lane: seed {seed}, {tally.Programs} programs, reports checked {string.Join(", ", tally.CheckedByCode.Select(pair => pair.Key + "=" + pair.Value))} (round 0), later rounds: {string.Join(", ", tally.CheckedLaterRounds.Select(pair => pair.Key + "=" + pair.Value))}, {tally.Executions} paired executions, {tally.Failures.Count} failures, {watch.Elapsed.TotalSeconds:F1} s.\nPrograms by shape: {string.Join(", ", tally.ProgramsByShape.Select(pair => pair.Key + "=" + pair.Value))}\nReports by shape: {string.Join(", ", tally.ReportsByShape.Select(pair => pair.Key + "=" + pair.Value))}\n{FactSourceTally.Format(tally)}");
+            var tally = await RunLaneAsync(programs, seed, CheckBatchAsync).ConfigureAwait(true);
+            string summary = Summary(seed, tally);
             TestContext.Current.SendDiagnosticMessage(summary);
+            TestContext.Current.TestOutputHelper?.WriteLine(summary);
             string? summaryFile = Environment.GetEnvironmentVariable("UGG_SOUNDNESS_SUMMARY_FILE");
             if (!string.IsNullOrEmpty(summaryFile))
             {
@@ -74,8 +57,41 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 await System.IO.File.WriteAllLinesAsync(reportsFile, tally.Reports, TestContext.Current.CancellationToken).ConfigureAwait(true);
             }
 
-            Assert.True(tally.Failures.Count == 0, summary + "\n\n" + string.Join("\n\n----\n\n", tally.Failures.Take(3)));
+            string? problem = Verdict(tally, programs);
+            Assert.True(problem is null, problem + "\n\n" + summary + "\n\n" + string.Join("\n\n----\n\n", tally.Failures.Take(3)));
         }
+
+        /// <summary>Generates and checks <paramref name="programs"/> programs in batches with <paramref name="checkBatch"/>.</summary>
+        internal static async Task<LaneTally> RunLaneAsync(int programs, ulong seed, Func<List<ProgramSpec>, SoundnessRandom, LaneTally, Task> checkBatch)
+        {
+            var generator = new ProgramGenerator(new SoundnessRandom(seed));
+            var inputRandom = new SoundnessRandom(seed ^ 0xA5A5A5A5UL);
+            var tally = new LaneTally();
+            var watch = Stopwatch.StartNew();
+            while (tally.Programs < programs)
+            {
+                var batch = Enumerable.Range(0, BatchSize).Select(_ => generator.Next()).ToList();
+                tally.Programs += batch.Count;
+                foreach (ProgramSpec program in batch)
+                {
+                    tally.ProgramsByShape[program.Shape] = tally.ProgramsByShape.GetValueOrDefault(program.Shape) + 1;
+                }
+
+                await checkBatch(batch, inputRandom, tally).ConfigureAwait(true);
+            }
+
+            watch.Stop();
+            tally.Elapsed = watch.Elapsed;
+            return tally;
+        }
+
+        internal static string Summary(ulong seed, LaneTally tally) => string.Create(
+            CultureInfo.InvariantCulture,
+            $"Soundness lane: seed {seed}, {tally.Programs} programs, reports checked {string.Join(", ", tally.CheckedByCode.Select(pair => pair.Key + "=" + pair.Value))} (round 0), later rounds: {string.Join(", ", tally.CheckedLaterRounds.Select(pair => pair.Key + "=" + pair.Value))}, {tally.Executions} paired executions, {tally.Failures.Count} failures, {tally.Elapsed.TotalSeconds:F1} s.\nPrograms by shape: {string.Join(", ", tally.ProgramsByShape.Select(pair => pair.Key + "=" + pair.Value))}\nReports by shape: {string.Join(", ", tally.ReportsByShape.Select(pair => pair.Key + "=" + pair.Value))}\n{FactSourceTally.Format(tally)}");
+
+        /// <summary>What is wrong with a finished run, or null when it passes.</summary>
+        internal static string? Verdict(LaneTally tally, int asked) =>
+            tally.Failures.Count == 0 ? null : tally.Failures.Count.ToString(CultureInfo.InvariantCulture) + " failure(s).";
 
         [Fact]
         public void TheComparisonSeesARemovedPartThatIsNeeded()
