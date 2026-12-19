@@ -185,6 +185,20 @@ namespace UnnecessaryGuardGuard.Limits
             && EnumerateSelfAndBaseMethods(method)
                 .Any(candidate => IsDotNetSymbol(candidate, compilation) && IsMinusOneReturnMethod(candidate));
 
+        // The -1 each of these methods returns, and the sentence of its documentation that defines it (Microsoft Learn, read 19 Dec 2026):
+        //   Stream.ReadByte   https://learn.microsoft.com/en-us/dotnet/api/system.io.stream.readbyte
+        //                     "The unsigned byte cast to an Int32, or -1 if at the end of the stream."
+        //   TextReader.Peek   https://learn.microsoft.com/en-us/dotnet/api/system.io.textreader.peek
+        //                     "An integer representing the next character to be read, or -1 if no more characters are available or the reader does not support seeking."
+        //   TextReader.Read() https://learn.microsoft.com/en-us/dotnet/api/system.io.textreader.read
+        //                     "The next character from the text reader, or -1 if no more characters are available."
+        //   Array.FindIndex   https://learn.microsoft.com/en-us/dotnet/api/system.array.findindex
+        //   Array.FindLastIndex https://learn.microsoft.com/en-us/dotnet/api/system.array.findlastindex
+        //                     "The zero-based index of the first (last) occurrence of an element that matches the conditions defined by match, if found; otherwise, -1."
+        // Not yet cited (no documentation line read): IndexOf, LastIndexOf, Task.WaitAny, the -1 of MaxDegreeOfParallelism, BoundedCapacity, MaxMessagesPerTask,
+        // the timeout parameters, and MemoryPool<T>.Rent.
+        // CancelAfter has no entry: its documentation (https://learn.microsoft.com/en-us/dotnet/api/system.threading.cancellationtokensource.cancelafter)
+        // says only that a delay below -1 throws ArgumentOutOfRangeException; no sentence gives 0 a meaning.
         private static bool IsMinusOneReturnMethod(IMethodSymbol method) =>
             method.Name is "ReadByte" or "Peek" or "FindIndex" or "FindLastIndex"
             || (string.Equals(method.Name, "Read", StringComparison.Ordinal) && method.Parameters.Length == 0)
