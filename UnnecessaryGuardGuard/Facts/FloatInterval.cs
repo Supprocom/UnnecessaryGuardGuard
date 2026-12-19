@@ -268,11 +268,9 @@ namespace UnnecessaryGuardGuard.Facts
             return error == 0 && !double.IsInfinity(sum);
         }
 
-        private static bool ExactProduct(double a, double b, double product)
+        internal static bool ExactProduct(double a, double b, double product)
         {
-            // UGG override: UGG7001
-            // Why: Dekker splitting multiplies by 2^27 + 1 and squares halves: operands under 1e150 keep those products finite (the square root of double.MaxValue is about 1.3e154), and a product above 1e-290 keeps the error terms out of the denormals (below about 2.2e-308).
-            if (!IsSafeForSplit(a) || !IsSafeForSplit(b) || double.IsInfinity(product) || (product != 0 && Math.Abs(product) < 1e-290))
+            if (!IsSafeForSplit(a) || !IsSafeForSplit(b) || double.IsInfinity(product) || (product != 0 && Math.Abs(product) < SmallestExactProduct))
             {
                 return false;
             }
@@ -294,9 +292,60 @@ namespace UnnecessaryGuardGuard.Facts
             return product == a && ExactProduct(quotient, b, product);
         }
 
-        // UGG override: UGG7001
-        // Why: operands under 1e150 keep the split products finite: the square root of double.MaxValue is about 1.3e154, so 1e150 leaves room for the 2^27 + 1 factor.
-        private static bool IsSafeForSplit(double value) => !double.IsNaN(value) && !double.IsInfinity(value) && Math.Abs(value) < 1e150;
+        /// <summary>
+        /// The largest operand whose Dekker split keeps every product finite: the factor 2^27 + 1 times the operand, and the squares and cross
+        /// products of its two halves, as the product of two such operands needs them. It is found from double.MaxValue (the square root is the
+        /// first guess), not chosen.
+        /// </summary>
+        internal static double LargestSplitOperand { get; } = FindLargestSplitOperand();
+
+        /// <summary>
+        /// The smallest product whose error terms stay out of the denormals: the least term of the exact product of two doubles weighs the product
+        /// times the square of the unit in the last place, and it must not be smaller than the smallest normal double.
+        /// </summary>
+        internal static double SmallestExactProduct { get; } = SmallestNormal() / (UnitInLastPlace() * UnitInLastPlace());
+
+        private static bool IsSafeForSplit(double value) => !double.IsNaN(value) && !double.IsInfinity(value) && Math.Abs(value) <= LargestSplitOperand;
+
+        private static double FindLargestSplitOperand()
+        {
+            var candidate = Math.Sqrt(double.MaxValue);
+            while (!SplitProductsAreFinite(candidate))
+            {
+                candidate = Step(candidate, up: false);
+            }
+
+            return candidate;
+        }
+
+        private static bool SplitProductsAreFinite(double value)
+        {
+            var scaled = SplitFactor * value;
+            if (double.IsInfinity(scaled))
+            {
+                return false;
+            }
+
+            Split(value, out var high, out var low);
+            return IsFinite(high * high) && IsFinite(high * low) && IsFinite(low * low) && IsFinite(value * value);
+        }
+
+        private static bool IsFinite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
+
+        // The gap above 1: the smallest power of two that still changes 1 when added to it.
+        private static double UnitInLastPlace()
+        {
+            var gap = 1.0;
+            while (1.0 + (gap / 2.0) != 1.0)
+            {
+                gap /= 2.0;
+            }
+
+            return gap;
+        }
+
+        // The smallest normal double is the smallest subnormal times 2^52, that is, divided by the unit in the last place.
+        private static double SmallestNormal() => double.Epsilon / UnitInLastPlace();
 
         private static void Split(double value, out double high, out double low)
         {
