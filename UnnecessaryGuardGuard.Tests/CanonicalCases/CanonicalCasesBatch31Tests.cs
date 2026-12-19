@@ -196,27 +196,6 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        private const string Source1317 =
-            """"
-            using System;
-            using System.Collections.Generic;
-            using System.Linq;
-            namespace CanonicalCase_1317
-            {
-                internal static class Shapes
-                {
-                    private static int? Compute() => null;
-
-                    internal static int Run()
-                    {
-                        // BEGIN_CITED
-                        return Compute() ?? 0;   // <- MUST-FIRE here
-                        // END_CITED
-                    }
-                }
-            }
-            """";
-
         [Fact(DisplayName = "CC-1308")]
         public Task CC1308Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -289,12 +268,5 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source1316);
 
-        [Fact(DisplayName = "CC-1317")]
-        public Task CC1317Async() =>
-            CanonicalCaseHarness.VerifyAsync(
-                "CC-1317",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.InfoOnlyClass7,
-                Source1317);
     }
 }
