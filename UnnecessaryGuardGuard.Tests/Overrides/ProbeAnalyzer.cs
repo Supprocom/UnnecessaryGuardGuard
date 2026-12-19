@@ -45,15 +45,14 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         public static ProbeAnalyzer OnIfConditions(params string[] ids) => new(ids, false, null);
 
         /// <summary>
-        /// Reports each key of <paramref name="requiredLinesById"/> at every <c>if</c> condition, with the properties a
-        /// guard has: its required lines, member <c>C.M</c>, kind and condition hash.
+        /// Reports each of <paramref name="ids"/> at every <c>if</c> condition, with the properties a guard has: member
+        /// <c>C.M</c>, kind and condition hash.
         /// </summary>
-        public static ProbeAnalyzer OnGuards(IReadOnlyDictionary<string, string> requiredLinesById) =>
+        public static ProbeAnalyzer OnGuards(params string[] ids) =>
             new(
-                requiredLinesById.Keys.ToArray(),
+                ids,
                 false,
                 (statement, id) => ImmutableDictionary<string, string?>.Empty
-                    .Add(DiagnosticProperties.RequiredLines, requiredLinesById[id])
                     .Add(DiagnosticProperties.SiteMember, "C.M")
                     .Add(DiagnosticProperties.SiteKind, string.Equals(id, DiagnosticIds.DropWithoutOverride, StringComparison.Ordinal) ? "drop" : "refuse")
                     .Add(DiagnosticProperties.SiteConditionHash, StableHash.OfCondition(statement.Condition.ToString())));

@@ -12,11 +12,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
     {
         private const string OverrideBlock =
             "        // UGG override: UGG3103\n"
-            + "        // Guard: refuses null.\n"
-            + "        // From: callers.\n"
-            + "        // Not fixed there: unknown callers.\n"
-            + "        // Proof: Tests.Proves\n"
-            + "        // Trace: none.\n";
+            + "        // Why: refuses null.\n";
 
         private const string CommonFile =
             "namespace Gen\n{\n    public sealed class Row\n    {\n        public bool IsPadding { get; set; }\n\n        public int Value { get; set; }\n    }\n}\n";

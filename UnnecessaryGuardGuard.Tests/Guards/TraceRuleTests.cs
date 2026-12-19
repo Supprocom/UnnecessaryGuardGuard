@@ -147,7 +147,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             var member =
                 "public " + returnType + " M(object? o)\n{\n"
                 + "    // UGG override: " + id + "\n"
-                + "    // Guard: g\n    // From: f\n    // Not fixed there: n\n    // Proof: T.M\n    // Trace: t\n"
+                + "    // Why: g\n"
                 + "    " + statement + "\n    return default!;\n}\n";
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Helpers + member)).ConfigureAwait(true);
             Assert.Contains(diagnostics, d => string.Equals(d.Id, "UGG3004", StringComparison.Ordinal));
@@ -159,7 +159,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         {
             const string member =
                 "public void M()\n{\n    var pending = new List<int>();\n"
-                + "    // UGG override: UGG3105\n    // Guard: g\n    // From: f\n    // Not fixed there: n\n    // Proof: T.M\n    // Trace: t\n"
+                + "    // UGG override: UGG3105\n    // Why: g\n"
                 + "    if (pending.Count == 0) return;\n    Use();\n}\n";
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(member)).ConfigureAwait(true);
             Assert.Contains(diagnostics, d => string.Equals(d.Id, "UGG3004", StringComparison.Ordinal));
@@ -171,10 +171,10 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         {
             const string member =
                 "public int M(object? o)\n{\n"
-                + "    // UGG override: UGG3103\n    // Guard: g\n    // From: f\n    // Not fixed there: n\n    // Proof: T.M\n    // Trace: t\n"
+                + "    // UGG override: UGG3103\n    // Why: g\n"
                 + "    if (o == null) return 0;\n    return 1;\n}\n"
                 + "public bool N(object? o)\n{\n"
-                + "    // UGG override: UGG3102\n    // Guard: g\n    // From: f\n    // Not fixed there: n\n    // Proof: T.N\n"
+                + "    // UGG override: UGG3102\n    // Why: g\n"
                 + "    if (o == null) return false;\n    return true;\n}\n";
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(member)).ConfigureAwait(true);
             Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, "UGG3004", StringComparison.Ordinal));

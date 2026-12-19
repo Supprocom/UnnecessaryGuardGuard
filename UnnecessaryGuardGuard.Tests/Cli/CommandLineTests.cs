@@ -12,7 +12,6 @@ namespace UnnecessaryGuardGuard.Tests.Cli
         private static readonly string[] ExpectedSitesCalls = { "sites My.slnx ", "sites My.slnx old.txt" };
         [Theory]
         [InlineData("report", "Report")]
-        [InlineData("prove", "Prove")]
         public void KnownCommandWithOnePathParses(string name, string expected)
         {
             var parsed = CommandLine.Parse(A(name, "My.slnx"));
@@ -74,40 +73,15 @@ namespace UnnecessaryGuardGuard.Tests.Cli
         [InlineData("report", "My.slnx", "--sites", "--diff")]
         [InlineData("report", "My.slnx", "--sites", "--other", "x")]
         [InlineData("report", "My.slnx", "--sites", "--diff", " ")]
-        [InlineData("prove", "My.slnx", "--sites")]
         public void SitesAreOnlyForReportWithAnOptionalEarlierListing(params string[] arguments) => Assert.Null(CommandLine.Parse(arguments));
 
         [Fact]
         public void BaselineIsNoLongerACommand() => Assert.Null(CommandLine.Parse(A("baseline", "App.csproj")));
 
-        [Fact]
-        public async Task ProveIsDispatchedWithItsPathAsync()
-        {
-            var services = new FakeServices { ProveCode = 1 };
-            using var output = new StringWriter();
-            using var error = new StringWriter();
-            var code = await CommandLine.RunAsync(A("prove", "My.slnx"), output, error, services, CancellationToken.None).ConfigureAwait(true);
-            Assert.Equal(1, code);
-            Assert.Equal("prove My.slnx ", Assert.Single(services.Calls));
-        }
-
-        [Fact]
-        public async Task ProveWithDeleteGlobPassesTheGlobOnAsync()
-        {
-            var services = new FakeServices();
-            using var output = new StringWriter();
-            using var error = new StringWriter();
-            var code = await CommandLine.RunAsync(A("prove", "My.slnx", "--delete", "Core.*"), output, error, services, CancellationToken.None).ConfigureAwait(true);
-            Assert.Equal(0, code);
-            Assert.Equal("prove My.slnx Core.*", Assert.Single(services.Calls));
-        }
-
         [Theory]
         [InlineData("report", "My.slnx", "--delete", "x")]
-        [InlineData("prove", "My.slnx", "--delete")]
-        [InlineData("prove", "My.slnx", "--other", "x")]
-        [InlineData("prove", "My.slnx", "--delete", " ")]
-        public void DeleteIsOnlyForProveWithAGlob(params string[] arguments) => Assert.Null(CommandLine.Parse(arguments));
+        [InlineData("report", "My.slnx", "--delete")]
+        public void DeleteIsNotAnOption(params string[] arguments) => Assert.Null(CommandLine.Parse(arguments));
 
         private static string[] A(params string[] arguments) => arguments;
 
@@ -116,8 +90,6 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             public List<string> Calls { get; } = new();
 
             public int ReportCode { get; init; }
-
-            public int ProveCode { get; init; }
 
             public Task<int> ReportAsync(string path, bool inject, TextWriter output, TextWriter error, CancellationToken cancellationToken)
             {
@@ -129,12 +101,6 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             {
                 Calls.Add("sites " + path + " " + diffPath);
                 return Task.FromResult(ReportCode);
-            }
-
-            public Task<int> ProveAsync(string path, string? deleteGlob, IReadOnlyDictionary<string, string>? settings, TextWriter output, TextWriter error, CancellationToken cancellationToken)
-            {
-                Calls.Add("prove " + path + " " + deleteGlob);
-                return Task.FromResult(ProveCode);
             }
         }
     }

@@ -13,10 +13,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         private const string OverrideAbove = """
                     // UGG override: UGG1002
                     // Why: this build keeps both checks on purpose.
-                    // Guard: refuses a large value.
-                    // From: callers outside the library.
-                    // Not fixed there: they are not ours.
-                    // Proof: Tests.M
+                    // Why: refuses a large value.
             """;
 
         [Fact]

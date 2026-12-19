@@ -201,25 +201,18 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
             Assert.Single(diagnostics);
             var replace = diagnostics[0];
-            Assert.Equal("Guard:;From:;Not fixed there:;Proof:;Trace:", replace.Properties[DiagnosticProperties.RequiredLines]);
             Assert.Equal("C.M(int)", replace.Properties[DiagnosticProperties.SiteMember]);
             Assert.Equal(StableHash.OfCondition("i < 0"), replace.Properties[DiagnosticProperties.SiteConditionHash]);
             Assert.Equal(
-                "[silent narrowing] Nothing records this check, but UGG can't show that anything is lost: it may be M's own answer, as this shape often is. Consider whether it throws, logs, or counts or stores the reason and prints, logs or throws on that. If it really can't, consider '// UGG override: UGG3103' with Guard:, From:, Not fixed there:, Proof: and Trace:.",
+                "[silent narrowing] Nothing records this check, but UGG can't show that anything is lost: it may be M's own answer, as this shape often is. Consider whether it throws, logs, or counts or stores the reason and prints, logs or throws on that. If it really can't, consider '// UGG override: UGG3103' with Why:.",
                 replace.GetMessage(CultureInfo.InvariantCulture));
         }
 
         [Fact]
-        public void KindNamesAndTraceNeedsMatchTheSpec()
+        public void KindNamesMatchTheSpec()
         {
             Assert.Equal("refuse", GuardKinds.Name(GuardKind.Refuse));
             Assert.Equal("swallow", GuardKinds.Name(GuardKind.Swallow));
-            Assert.False(GuardKinds.NeedsTrace(GuardKind.Refuse));
-            Assert.False(GuardKinds.NeedsTrace(GuardKind.Reject));
-            Assert.True(GuardKinds.NeedsTrace(GuardKind.Replace));
-            Assert.True(GuardKinds.NeedsTrace(GuardKind.Clamp));
-            Assert.True(GuardKinds.NeedsTrace(GuardKind.Skip));
-            Assert.True(GuardKinds.NeedsTrace(GuardKind.Swallow));
         }
     }
 }

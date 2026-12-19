@@ -39,7 +39,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         private const string OverrideOf7001 = "        // UGG override: UGG7001\n        // Why: row\n";
 
-        private const string OverrideOf3104 = "        // UGG override: UGG3104\n        // Why: row\n        // Guard: row\n        // From: row\n        // Not fixed there: row\n        // Proof: row\n        // Trace: row\n";
+        private const string OverrideOf3104 = "        // UGG override: UGG3104\n        // Why: row\n";
 
         [Fact]
         public async Task RowClampWithAnOverriddenLimitsErrorKeepsItsUgg3104Async()

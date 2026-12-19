@@ -241,11 +241,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                         foreach (var item in items)
                         {
                             // UGG override: UGG3105
-                            // Guard: skips negative values.
-                            // From: caller array.
-                            // Not fixed there: test fixture.
-                            // Proof: NumbersTests.SkipsNegative
-                            // Trace: none.
+                            // Why: skips negative values.
                             if (item < 0)
                             {
                                 continue;
