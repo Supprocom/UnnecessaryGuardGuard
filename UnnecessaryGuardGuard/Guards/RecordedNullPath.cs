@@ -52,14 +52,9 @@ namespace UnnecessaryGuardGuard.Guards
             states[graph.Blocks[0].Ordinal] = new HashSet<(Null, bool)> { (Null.Maybe, false) };
             work.Enqueue(graph.Blocks[0].Ordinal);
             var seenUse = false;
-            var steps = 0;
+            // Bounded by the graph: a (block, null state, recorded) triple is queued only when it is new, and there are at most six of them per block.
             while (work.Count > 0)
             {
-                if (++steps > 20000)
-                {
-                    return false;
-                }
-
                 var block = graph.Blocks[work.Dequeue()];
                 foreach (var state in states[block.Ordinal].ToList())
                 {

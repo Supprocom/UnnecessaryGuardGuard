@@ -6,7 +6,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
     /// <summary>
     /// A log or throw that runs on EVERY path where a <c>??</c> takes its default, before the value is used, is a trace (Overwatch ruling, 19 Dec):
     /// no Warning there, for Class 3 (UGG3103) and Class 7 (UGG7001) alike. A log that only some of those paths pass, or one on a non-null path,
-    /// does not clear it. One pair per class, each on an int? PARAMETER: logged on every null path (MUST-NOT), and two null paths with a log on only one (MUST-FIRE). Class 3 uses neutral names; Class 7 uses the name of CC-1316 (optionalTimeout), which is what makes its 0 a limit.
+    /// does not clear it. One pair per class, each on an int? PARAMETER: logged on every null path (MUST-NOT), and two null paths with a log on only one (MUST-FIRE). The Trace and Debug cases (CC-1388, CC-1389, CC-1430, CC-1431) define TRACE in the source, as a default build does: Trace.WriteLine is compiled in and Debug.WriteLine is not. Class 3 uses neutral names; Class 7 uses the name of CC-1316 (optionalTimeout), which is what makes its 0 a limit.
     /// </summary>
     [Trait("Lane", "Canonical")]
     public sealed class CanonicalCasesRecordedFallbackTests
@@ -202,6 +202,96 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        private const string Source1388 =
+            """"
+            #define TRACE
+            using System;
+            using System.Diagnostics;
+
+            namespace CanonicalCase_1388
+            {
+                internal static class Holder
+                {
+            // BEGIN_CITED
+                    public static int Timeout(int? value1)
+                    {
+                        if (value1 is null)
+                        {
+                            Trace.WriteLine("no value; using the default");
+                        }
+
+                        return value1 ?? 0;   // <- MUST-NOT-FIRE here
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source1389 =
+            """"
+            #define TRACE
+            using System;
+            using System.Diagnostics;
+
+            namespace CanonicalCase_1389
+            {
+                internal static class Holder
+                {
+            // BEGIN_CITED
+                    public static int Timeout(int? value1)
+                    {
+                        if (value1 is null)
+                        {
+                            Debug.WriteLine("no value; using the default");
+                        }
+
+                        return value1 ?? 0;   // <- MUST-FIRE here
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source1430 =
+            """"
+            #define TRACE
+            using System;
+            using System.Diagnostics;
+
+            namespace CanonicalCase_1430
+            {
+                internal static class Holder
+                {
+            // BEGIN_CITED
+                    public static void Report(int? value1)
+                    {
+                        Trace.WriteLine(value1 ?? 0);   // <- MUST-NOT-FIRE here
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        private const string Source1431 =
+            """"
+            #define TRACE
+            using System;
+            using System.Diagnostics;
+
+            namespace CanonicalCase_1431
+            {
+                internal static class Holder
+                {
+            // BEGIN_CITED
+                    public static void Report(int? value1)
+                    {
+                        Debug.WriteLine(value1 ?? 0);   // <- MUST-FIRE here
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
         [Fact(DisplayName = "CC-1380")]
         public Task CC1380Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -265,5 +355,37 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoErrorOrWarning,
                 Source1387);
+
+        [Fact(DisplayName = "CC-1388")]
+        public Task CC1388Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1388",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source1388);
+
+        [Fact(DisplayName = "CC-1389")]
+        public Task CC1389Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1389",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.SilentReplaceOrUnnecessaryGuard,
+                Source1389);
+
+        [Fact(DisplayName = "CC-1430")]
+        public Task CC1430Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1430",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source1430);
+
+        [Fact(DisplayName = "CC-1431")]
+        public Task CC1431Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1431",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.SilentReplaceOrUnnecessaryGuard,
+                Source1431);
     }
 }
