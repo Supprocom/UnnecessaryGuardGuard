@@ -162,8 +162,8 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                     void M(int x)
                     {
                         // UGG override: UGG3102
-                        // Guard: g
-                        // Proof: P.T
+                        // Note: g
+                        // Where: P.T
                         // Why: a reason
                         if (x > 0) { }
                     }

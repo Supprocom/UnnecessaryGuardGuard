@@ -20,7 +20,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
         }
 
         [Theory]
-        [InlineData("prove", "My.slnx", "--inject")]
+        [InlineData("build", "My.slnx", "--inject")]
         [InlineData("report", "My.slnx", "--other")]
         [InlineData("report", " ", "--inject")]
         public void InjectIsOnlyForReport(params string[] arguments) => Assert.Null(CommandLine.Parse(arguments));
