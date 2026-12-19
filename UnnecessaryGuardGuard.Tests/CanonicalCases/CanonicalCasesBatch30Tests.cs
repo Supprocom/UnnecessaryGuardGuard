@@ -50,12 +50,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        private const string Source1380 =
+        private const string Source1400 =
             """"
             using System;
             using System.Collections.Generic;
             using System.Linq;
-            namespace CanonicalCase_1380
+            namespace CanonicalCase_1400
             {
                 internal static class Shapes
                 {
@@ -75,12 +75,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        private const string Source1381 =
+        private const string Source1401 =
             """"
             using System;
             using System.Collections.Generic;
             using System.Linq;
-            namespace CanonicalCase_1381
+            namespace CanonicalCase_1401
             {
                 internal static class Shapes
                 {
@@ -99,12 +99,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        private const string Source1382 =
+        private const string Source1402 =
             """"
             using System;
             using System.Collections.Generic;
             using System.Linq;
-            namespace CanonicalCase_1382
+            namespace CanonicalCase_1402
             {
                 internal static class Shapes
                 {
@@ -117,12 +117,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        private const string Source1383 =
+        private const string Source1403 =
             """"
             using System;
             using System.Collections.Generic;
             using System.Linq;
-            namespace CanonicalCase_1383
+            namespace CanonicalCase_1403
             {
                 internal static class Shapes
                 {
@@ -152,36 +152,36 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source1351);
 
-        [Fact(DisplayName = "CC-1380")]
-        public Task CC1380Async() =>
+        [Fact(DisplayName = "CC-1400")]
+        public Task CC1400Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-1380",
+                "CC-1400",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
-                Source1380);
+                Source1400);
 
-        [Fact(DisplayName = "CC-1381")]
-        public Task CC1381Async() =>
+        [Fact(DisplayName = "CC-1401")]
+        public Task CC1401Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-1381",
+                "CC-1401",
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoErrorOrWarning,
-                Source1381);
+                Source1401);
 
-        [Fact(DisplayName = "CC-1382")]
-        public Task CC1382Async() =>
+        [Fact(DisplayName = "CC-1402")]
+        public Task CC1402Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-1382",
+                "CC-1402",
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoErrorOrWarning,
-                Source1382);
+                Source1402);
 
-        [Fact(DisplayName = "CC-1383")]
-        public Task CC1383Async() =>
+        [Fact(DisplayName = "CC-1403")]
+        public Task CC1403Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-1383",
+                "CC-1403",
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoErrorOrWarning,
-                Source1383);
+                Source1403);
     }
 }
