@@ -351,19 +351,6 @@ namespace UnnecessaryGuardGuard.Limits
                 _ => model.GetConstantValue(expression).HasValue,
             };
 
-        // (flags & mask) != 0, (flags & mask) == mask: the mask is tested, not used as a quantity.
-        private static bool IsMaskTest(BinaryExpressionSyntax mask)
-        {
-            SyntaxNode node = mask;
-            while (node.Parent is ParenthesizedExpressionSyntax)
-            {
-                node = node.Parent;
-            }
-
-            return node.Parent is BinaryExpressionSyntax test && (test.IsKind(SyntaxKind.EqualsExpression) || test.IsKind(SyntaxKind.NotEqualsExpression))
-                || node.Parent is IsPatternExpressionSyntax;
-        }
-
         private static bool IsIdentityUse(IdentifierNameSyntax name, SemanticModel model)
         {
             SyntaxNode node = name;
@@ -384,13 +371,11 @@ namespace UnnecessaryGuardGuard.Limits
             switch (node.Parent)
             {
                 case BinaryExpressionSyntax binary:
-                    // Flag constants joined with | or ^ (every operand a constant), or tested with & against a result, are tags: the constants in them are only operands.
+                    // Flag constants joined with | or ^ (every operand a constant), or are tags: the constants in them are only operands.
                     return binary.IsKind(SyntaxKind.BitwiseOrExpression) || binary.IsKind(SyntaxKind.ExclusiveOrExpression)
                         ? IsConstantsOnlyJoin(binary, model)
-                        : binary.IsKind(SyntaxKind.BitwiseAndExpression)
-                            ? IsMaskTest(binary)
-                            : (binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression))
-                                && !IsQuantity(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left, model);
+                        : (binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression))
+                            && !IsQuantity(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left, model);
                 case ReturnStatementSyntax:
                 case ArrowExpressionClauseSyntax:
                     // A tag returned is a tag passed on.
