@@ -125,8 +125,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         }
 
         /// <summary>
-        /// Judges one case. A MUST-FIRE case listed in <paramref name="recordedMisses"/> whose finding is absent passes and is recorded; a
-        /// MUST-NOT-FIRE case listed there (a breach Overwatch has pinned until the rule that clears it lands) passes while it still breaches;
+        /// Judges one case. A MUST-FIRE case listed in <paramref name="recordedMisses"/> whose finding is absent passes and is recorded;
         /// a listed case that passes fails (the list must not go stale); any other failure of a listed case still fails.
         /// </summary>
         internal static void Conclude(
@@ -151,10 +150,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
 
             if (listed
-                && ((verdict == Verdict.MustFire
-                    && !string.Equals(failureReason, DualMarkedBreach, StringComparison.Ordinal)
-                    && !(mustNotFireLines.Count > 0 && HasOn(diagnostics, mustNotFireLines, AtLeastWarning)))
-                    || verdict == Verdict.MustNotFire))
+                && verdict == Verdict.MustFire
+                && !string.Equals(failureReason, DualMarkedBreach, StringComparison.Ordinal)
+                && !(mustNotFireLines.Count > 0 && HasOn(diagnostics, mustNotFireLines, AtLeastWarning)))
             {
                 ExpectedMisses.Enqueue(caseId);
                 Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"RECORDED_MISS {caseId} ({expectation}): {failureReason}"));
