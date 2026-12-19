@@ -110,82 +110,108 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             Assert.Empty(result.Findings);
         }
 
+        private const string QuantitySource = """
+            using System.Collections.Generic;
+
+            public static class C
+            {
+                public static int Run(List<int> items)
+                {
+                    if (items.Count == 0)
+                    {
+                        return 1;
+                    }
+
+                    return 2;
+                }
+            }
+            """;
+
+        private const string TagSource = """
+            public static class C
+            {
+                private static int _state;
+
+                public static int Run()
+                {
+                    if (_state == 0)
+                    {
+                        return 1;
+                    }
+
+                    return 2;
+                }
+
+                public static void Start() { _state = 1; }
+            }
+            """;
+
+        private const string UnprovenSource = """
+            public static class C
+            {
+                public static int Run(int selector)
+                {
+                    if (selector == 0)
+                    {
+                        return 1;
+                    }
+
+                    return 2;
+                }
+            }
+            """;
+
+        private const string UserCountSource = """
+            public sealed class Box
+            {
+                public int Count { get; set; }
+            }
+
+            public static class C
+            {
+                public static int Run(Box box)
+                {
+                    if (box.Count == 0)
+                    {
+                        return 1;
+                    }
+
+                    return 2;
+                }
+            }
+            """;
+
         [Fact]
-        public async Task ZeroInAnEqualityDependsOnWhatTheValueIsProvenToBeAsync()
+        public async Task ZeroInAnEqualityOnAProvenQuantityIsNotAFindingAsync()
         {
-            var quantity = await RunAsync("""
-                using System.Collections.Generic;
-
-                public static class C
-                {
-                    public static int Run(List<int> items)
-                    {
-                        if (items.Count == 0)
-                        {
-                            return 1;
-                        }
-
-                        return 2;
-                    }
-                }
-                """).ConfigureAwait(true);
-            var notQuantity = await RunAsync("""
-                public static class C
-                {
-                    private static int _state;
-
-                    public static int Run()
-                    {
-                        if (_state == 0)
-                        {
-                            return 1;
-                        }
-
-                        return 2;
-                    }
-
-                    public static void Start() { _state = 1; }
-                }
-                """).ConfigureAwait(true);
-            var unproven = await RunAsync("""
-                public static class C
-                {
-                    public static int Run(int selector)
-                    {
-                        if (selector == 0)
-                        {
-                            return 1;
-                        }
-
-                        return 2;
-                    }
-                }
-                """).ConfigureAwait(true);
-            var userCount = await RunAsync("""
-                public sealed class Box
-                {
-                    public int Count { get; set; }
-                }
-
-                public static class C
-                {
-                    public static int Run(Box box)
-                    {
-                        if (box.Count == 0)
-                        {
-                            return 1;
-                        }
-
-                        return 2;
-                    }
-                }
-                """).ConfigureAwait(true);
+            var quantity = await RunAsync(QuantitySource).ConfigureAwait(true);
 
             Assert.Empty(quantity.Findings);
             Assert.Empty(quantity.Infos);
-            Assert.Contains("0", notQuantity.Findings, StringComparer.Ordinal);
+        }
+
+        [Fact]
+        public async Task ZeroInAnEqualityOnAProvenTagIsAFindingAsync()
+        {
+            var tag = await RunAsync(TagSource).ConfigureAwait(true);
+
+            Assert.Contains("0", tag.Findings, StringComparer.Ordinal);
+        }
+
+        [Fact]
+        public async Task ZeroInAnEqualityOnAnUnprovenValueIsAnInfoAsync()
+        {
+            var unproven = await RunAsync(UnprovenSource).ConfigureAwait(true);
+
             Assert.Empty(unproven.Findings);
             Assert.Contains("0", unproven.Infos, StringComparer.Ordinal);
+        }
+
+        [Fact]
+        public async Task ACountPropertyThatIsNotACollectionsIsNoLongerAQuantityAsync()
+        {
+            var userCount = await RunAsync(UserCountSource).ConfigureAwait(true);
+
             Assert.Empty(userCount.Findings);
             Assert.Contains("0", userCount.Infos, StringComparer.Ordinal);
         }
