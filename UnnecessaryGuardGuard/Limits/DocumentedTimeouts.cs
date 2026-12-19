@@ -56,6 +56,8 @@ namespace UnnecessaryGuardGuard.Limits
             new("System.Collections.Concurrent.BlockingCollection<T>", "TryTake", "millisecondsTimeout", MinusOne: true, Zero: false),
             // https://learn.microsoft.com/en-us/dotnet/api/system.threading.timer.-ctor and .../timer.change
             //   dueTime: "Specify InfiniteTimeSpan to prevent the timer from starting. Specify Zero to start the timer immediately."; period: "Specify InfiniteTimeSpan to disable periodic signaling."
+            // Process.WaitForExit(TimeSpan timeout): https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.process.waitforexit has no sentence for 0 or -1
+            // on that overload ("The amount of time to wait for the associated process to exit."; remarks: "See WaitForExit(Int32) remarks."), so it is not in the table and its 0 is a finding.
             // https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.delay
             //   "The number of milliseconds to wait before completing the returned task, or -1 to wait indefinitely."   (no sentence for 0)
             new("System.Threading.Tasks.Task", "Delay", "millisecondsDelay", MinusOne: true, Zero: false),
@@ -103,10 +105,9 @@ namespace UnnecessaryGuardGuard.Limits
         /// <summary>True when the documentation of the .NET method that owns <paramref name="parameter"/> defines <paramref name="value"/> (0 or -1) for it.</summary>
         public static bool Defines(IParameterSymbol parameter, long value)
         {
-            // A TimeSpan parameter takes the value 0 (TimeSpan.Zero, FromX(0)); its -1 depends on the unit of the factory, so a TimeSpan -1 is never matched here.
+            // A TimeSpan parameter is asked with its value in milliseconds (computed by the caller from the constants: Literals.TimeSpanMilliseconds), 0 or -1.
             var isTimeSpan = string.Equals(LimitNames.QualifiedName(parameter.Type), "System.TimeSpan", StringComparison.Ordinal);
             if (!(parameter.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64 || isTimeSpan)
-                || (isTimeSpan && value != 0)
                 || parameter.ContainingSymbol is not IMethodSymbol { ContainingType: { } owner } method)
             {
                 return false;
