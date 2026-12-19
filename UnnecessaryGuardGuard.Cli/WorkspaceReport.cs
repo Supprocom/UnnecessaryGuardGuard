@@ -398,8 +398,12 @@ namespace UnnecessaryGuardGuard.Cli
             args.AddRange(PropertyArgs);
             using var text = new StringWriter(CultureInfo.InvariantCulture);
             var exitCode = await ProcessRunner.RunAsync("dotnet", args, text, cancellationToken).ConfigureAwait(false);
-            return exitCode == 0 ? ProjectPropertyParser.ParseAll(text.ToString()) : ImmutableDictionary<string, string>.Empty;
+            return PropertiesOfQuery(projectPath, exitCode, text.ToString());
         }
+
+        /// <summary>The properties a <c>dotnet msbuild -getProperty</c> query printed.</summary>
+        internal static ImmutableDictionary<string, string> PropertiesOfQuery(string projectPath, int exitCode, string text) =>
+            exitCode == 0 ? ProjectPropertyParser.ParseAll(text) : ImmutableDictionary<string, string>.Empty;
 
         private static Compilation WithWorkspaceReferences(
             Compilation compilation,
