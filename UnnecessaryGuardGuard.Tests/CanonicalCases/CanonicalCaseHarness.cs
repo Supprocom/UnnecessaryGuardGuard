@@ -53,6 +53,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             RightUntypedReadError,
             RightLimitError,
             InfoOnlyClass3,
+            InfoOnlyClass7,
             OtherFindingClass12NotClass3,
             OtherFindingClass7NotClass3,
             LimitNamedConstantMessage,
@@ -286,6 +287,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Expectation.RightUntypedReadError => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG4002") && d.Severity == DiagnosticSeverity.Error) ? null : "Expected UGG4002 Error on target line.",
                 Expectation.RightLimitError => HasLimit(diagnostics, fireRegion) ? null : "Expected Class 7 limit (>= Warning) on target line.",
                 Expectation.InfoOnlyClass3 => EvaluateInfoOnlyClass3(diagnostics, exactFireLines, includeIfBody),
+                Expectation.InfoOnlyClass7 => EvaluateInfoOnlyClass7(diagnostics, exactFireLines, includeIfBody),
                 Expectation.OtherFindingClass12NotClass3 => EvaluateOtherFinding(diagnostics, exactFireLines, d => IsClass1Or2(d) && AtLeastWarning(d), "Class 1/2", includeIfBody),
                 Expectation.OtherFindingClass7NotClass3 => EvaluateOtherFinding(diagnostics, exactFireLines, d => IsClass(d, "UGG7") && AtLeastWarning(d), "Class 7", includeIfBody),
                 Expectation.LimitNamedConstantMessage => EvaluateNamedConstantLimit(diagnostics, fireRegion),
@@ -326,6 +328,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             return hasInfo && !hasWarnOrErr
                 ? null
                 : string.Create(CultureInfo.InvariantCulture, $"Expected Class 3 Info (got={hasInfo}) and no Class 3 Warning/Error (got={hasWarnOrErr}) on target line.");
+        }
+
+        private static string? EvaluateInfoOnlyClass7(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines, bool includeIfBody)
+        {
+            bool hasInfo = HasOn(diagnostics, lines, d => IsClass(d, "UGG7") && d.Severity == DiagnosticSeverity.Info, includeIfBody);
+            bool hasWarnOrErr = HasOn(diagnostics, lines, d => (IsClass(d, "UGG7") || IsClass(d, "UGG3")) && AtLeastWarning(d), includeIfBody);
+            return hasInfo && !hasWarnOrErr
+                ? null
+                : string.Create(CultureInfo.InvariantCulture, $"Expected Class 7 Info (got={hasInfo}) and no Class 7 or Class 3 Warning/Error (got={hasWarnOrErr}) on target line.");
         }
 
         private static string? EvaluateOtherFinding(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines, Func<Diagnostic, bool> wanted, string wantedLabel, bool includeIfBody)

@@ -697,11 +697,11 @@ namespace UnnecessaryGuardGuard.Limits
                 _store.LiteralDefaults.Add(new LiteralDefaultSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), literal.PendingFields));
             }
 
-            if (ConfigurationTypes.LoadedType(invocation) is { } loaded)
+            if (ConfigurationTypes.LoadedType(invocation, out var deserializer) is { } loaded)
             {
                 _store.Loaders.Add(loaded is ITypeParameterSymbol { ContainingSymbol: IMethodSymbol } parameter
-                    ? new LoaderCall(null, parameter)
-                    : new LoaderCall(loaded, null));
+                    ? new LoaderCall(null, parameter, deserializer)
+                    : new LoaderCall(loaded, null, deserializer));
             }
 
             if (invocation.TargetMethod.IsGenericMethod)

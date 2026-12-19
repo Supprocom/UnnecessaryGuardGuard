@@ -34,6 +34,7 @@ namespace UnnecessaryGuardGuard.Limits
             _store = store;
             var configurationTypes = ConfigurationTypes.Resolve(state.Compilation, store.Loaders, store.GenericCalls);
             state.ConfigurationTypes = configurationTypes;
+            state.ProvenConfigurationTypes = ConfigurationTypes.Resolve(state.Compilation, store.Loaders, store.GenericCalls, provenOnly: true);
             _resolver = new LimitResolver(state, store, configurationTypes);
             _identityUse = new IdentityUse(state.Compilation, state.GetSemanticModel);
         }
@@ -72,6 +73,32 @@ namespace UnnecessaryGuardGuard.Limits
             ReportParameterDefaults();
             ReportLiteralWrites();
             ReportRefusals();
+            ReportUnprovenRefusalLiterals();
+        }
+
+        private readonly List<(Location At, string Message)> _unprovenRefusalLiterals = new();
+        private readonly List<Location> _unprovenRefusalInfos = new();
+
+        private void ReportUnprovenRefusalLiterals()
+        {
+            foreach (var (at, message) in _unprovenRefusalLiterals.OrderBy(entry => Order(entry.At)))
+            {
+                if (!_unprovenRefusalInfos.Any(info => SameStatement(at, info)))
+                {
+                    EmitInfo(DiagnosticIds.LiteralBound, at, message);
+                }
+            }
+        }
+
+        private static bool SameStatement(Location literal, Location other)
+        {
+            if (literal.SourceTree is not { } tree || !ReferenceEquals(tree, other.SourceTree))
+            {
+                return false;
+            }
+
+            var statement = tree.GetRoot().FindNode(literal.SourceSpan).AncestorsAndSelf().OfType<StatementSyntax>().FirstOrDefault();
+            return statement is not null && statement.Span.Contains(other.SourceSpan);
         }
 
         private static string DisplayOf(IPropertySymbol property) => property.ToDisplayString();
@@ -119,7 +146,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private void EmitInfo(string id, Location location, string message)
+        private void EmitInfo(string id, Location location, string message, Location? replaces = null)
         {
             var key = (location.SourceTree, location.SourceSpan.Start, id);
             if (!_covered.TryGetValue(key, out var covered))
@@ -130,7 +157,22 @@ namespace UnnecessaryGuardGuard.Limits
                     _context.ReportDiagnostic);
                 _covered[key] = covered;
             }
+
+            if (!covered && replaces is not null)
+            {
+                _state.SubsumeGuard(replaces);
+            }
         }
+
+        // A configuration type that only a deserializer loads: UGG can't tell settings from a stored record, so what rests on it is an Info.
+        private bool IsUnproven(ISymbol member) =>
+            ConfigurationTypes.IsUnprovenMember(member, _state.ConfigurationTypes, _state.ProvenConfigurationTypes);
+
+        private static string UnprovenNote(ISymbol member) =>
+            string.Format(
+                CultureInfo.InvariantCulture,
+                "{0} is only loaded by a deserializer, so UGG can't tell whether it is configuration or a stored record; consider marking it with [UnnecessaryGuardGuard.Configuration] if it is configuration. [draft text]",
+                member.ContainingType?.Name);
 
         // B6: a parameter compared with a literal is a recursion depth when it is passed on as p ± c along a cycle of calls (a method that
         // calls itself, or A calls B and B calls A). The literal then is a bound like any other.
@@ -234,11 +276,7 @@ namespace UnnecessaryGuardGuard.Limits
                 }
                 else if (site.WrittenProperty is { } written && _limitProperties.Contains(written))
                 {
-                    var capitalPhrase = Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields, capitalize: true);
-                    Emit(
-                        UggDescriptors.LiteralWrittenIntoLimit,
-                        site.At,
-                        string.Format(CultureInfo.InvariantCulture, "{0} is written into the limit property {1}. Set a limit from configuration; the property's default initializer is the one place for a default.", capitalPhrase, DisplayOf(written)));
+                    ReportWrittenIntoLimit(site.At, site.Origin, site.Text, written);
                 }
                 else if (LimitOf(site.NarrowedFrom) is { } property)
                 {
@@ -298,12 +336,19 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void ReportRefusalLiteralBound(LiteralBoundSite site)
         {
+            var phrase = Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields);
             if (LimitOf(site.NarrowedFrom) is { } limitProperty && _repeatedRefusalProperties.Contains(limitProperty))
             {
+                if (IsUnproven(limitProperty))
+                {
+                    // The repeated-refusal finding stands for this literal on a proven limit; on an unproven one the literal still gets an Info,
+                    // unless a UGG7005 Info already names its statement (ReportUnprovenRefusalLiterals).
+                    _unprovenRefusalLiterals.Add((site.At, string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}, and {2} may be a limit property; {3}", site.Position, phrase, DisplayOf(limitProperty), UnprovenNote(limitProperty))));
+                }
+
                 return;
             }
 
-            var phrase = Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields);
             Emit(
                 UggDescriptors.LiteralBound,
                 site.At,
@@ -363,6 +408,23 @@ namespace UnnecessaryGuardGuard.Limits
                 var siblings = SiblingList(group.Select(site => (site.At, site.Text)));
                 foreach (var site in group.OrderBy(site => Order(site.At)))
                 {
+                    if (IsUnproven(site.Property))
+                    {
+                        EmitInfo(
+                            DiagnosticIds.ConfiguredValueNarrowed,
+                            site.At,
+                            string.Format(
+                                CultureInfo.InvariantCulture,
+                                "A value from {0}, which may be a limit property, is narrowed or replaced by {1} ({2}). Every narrowing of {0}: {3}. {4}",
+                                DisplayOf(site.Property),
+                                Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields),
+                                site.How,
+                                siblings,
+                                UnprovenNote(site.Property)),
+                            site.Guard);
+                        continue;
+                    }
+
                     Emit(
                         UggDescriptors.ConfiguredValueNarrowed,
                         site.At,
@@ -396,7 +458,14 @@ namespace UnnecessaryGuardGuard.Limits
                         continue;
                     }
 
-                    if (site.IsNameAssumption)
+                    if (!site.IsNameAssumption && IsUnproven(site.Parameter.ContainingSymbol))
+                    {
+                        EmitInfo(
+                            DiagnosticIds.LiteralParameterDefaultBound,
+                            value.GetLocation(),
+                            string.Format(CultureInfo.InvariantCulture, "The default value of '{0}' may be used as a {1} bound; {2}", site.Parameter.Name, site.Position, UnprovenNote(site.Parameter.ContainingSymbol)));
+                    }
+                    else if (site.IsNameAssumption)
                     {
                         EmitInfo(
                             DiagnosticIds.LiteralParameterDefaultBound,
@@ -414,15 +483,29 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        private void ReportWrittenIntoLimit(Location at, IOperation? origin, string text, IPropertySymbol property)
+        {
+            var capitalPhrase = Literals.NounPhrase(origin, text, _store.LiteralFields, capitalize: true);
+            if (IsUnproven(property))
+            {
+                EmitInfo(
+                    DiagnosticIds.LiteralWrittenIntoLimit,
+                    at,
+                    string.Format(CultureInfo.InvariantCulture, "{0} is written into {1}, which may be a limit property; {2}", capitalPhrase, DisplayOf(property), UnprovenNote(property)));
+                return;
+            }
+
+            Emit(
+                UggDescriptors.LiteralWrittenIntoLimit,
+                at,
+                string.Format(CultureInfo.InvariantCulture, "{0} is written into the limit property {1}. Set a limit from configuration; the property's default initializer is the one place for a default.", capitalPhrase, DisplayOf(property)));
+        }
+
         private void ReportLiteralWrites()
         {
             foreach (var site in _store.LiteralWrites.Where(site => Resolved(site.PendingFields) && _limitProperties.Contains(site.Property)).OrderBy(site => Order(site.At)))
             {
-                var capitalPhrase = Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields, capitalize: true);
-                Emit(
-                    UggDescriptors.LiteralWrittenIntoLimit,
-                    site.At,
-                    string.Format(CultureInfo.InvariantCulture, "{0} is written into the limit property {1}. Set a limit from configuration; the property's default initializer is the one place for a default.", capitalPhrase, DisplayOf(site.Property)));
+                ReportWrittenIntoLimit(site.At, site.Origin, site.Text, site.Property);
             }
 
             foreach (var site in _store.LiteralDefaults.Where(site => Resolved(site.PendingFields)).OrderBy(site => Order(site.At)))
@@ -454,6 +537,22 @@ namespace UnnecessaryGuardGuard.Limits
                 var siblings = SiblingList(members.Select(site => (site.At, site.Literals)));
                 foreach (var site in members.OrderBy(site => Order(site.At)))
                 {
+                    if (IsUnproven(property))
+                    {
+                        _unprovenRefusalInfos.Add(site.At);
+                        EmitInfo(
+                            DiagnosticIds.LimitRefusedAtSeveralSites,
+                            site.At,
+                            string.Format(
+                                CultureInfo.InvariantCulture,
+                                "{0}, which may be a limit property, is refused against literals at {1} sites: {2}. {3}",
+                                DisplayOf(property),
+                                members.Count,
+                                siblings,
+                                UnprovenNote(property)));
+                        continue;
+                    }
+
                     Emit(
                         UggDescriptors.LimitRefusedAtSeveralSites,
                         site.At,
