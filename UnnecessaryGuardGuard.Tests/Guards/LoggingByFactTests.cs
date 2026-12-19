@@ -117,6 +117,45 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.EndsWith(":" + LineOf("Console.Error.WriteLine(m)").ToString(System.Globalization.CultureInfo.InvariantCulture), hops[2], System.StringComparison.Ordinal);
         }
 
+        private static string Chain(int hops)
+        {
+            var text = new System.Text.StringBuilder();
+            for (var i = 1; i < hops; i++)
+            {
+                text.Append(System.Globalization.CultureInfo.InvariantCulture, $"private static void H{i}() {{ H{i + 1}(); }}\n");
+            }
+
+            text.Append(System.Globalization.CultureInfo.InvariantCulture, $"private static void H{hops}() {{ Console.Error.WriteLine(\"w\"); }}\n");
+            return text.ToString();
+        }
+
+        [Fact]
+        public async Task TheCalleeDepthIsTheConfiguredCrossMethodDepthAsync()
+        {
+            var source = Wrap(Chain(3) + Member("H1();"));
+
+            var atDefault = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
+            Assert.Empty(atDefault.Where(d => DiagnosticIds.IsNarrowing(d.Id)));
+
+            var cut = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(UnnecessaryGuardGuard.Analysis.AnalysisLimits.Defaults with { CrossMethodDepth = 1 }), source).ConfigureAwait(true);
+            Assert.Equal("UGG3105", Assert.Single(cut.Where(d => DiagnosticIds.IsNarrowing(d.Id))).Id);
+        }
+
+        [Fact]
+        public async Task AChainCutShortAtOneCallIsNotKeptAndSoDoesNotChangeAnotherCallThatReachesTheSinkAsync()
+        {
+            // H1 reaches the console write only at depth 9, past the default cap of 8: not a trace. H5 reaches it at depth 5: a trace. The
+            // walk from H1 comes first and passes through H5; what it left behind must not turn the call to H5 into a miss.
+            var members = Chain(9) + Member("H1();") + Member("H5();").Replace("void M(", "void N(", System.StringComparison.Ordinal);
+            var diagnostics = await GuardDiagnosticsAsync(members).ConfigureAwait(true);
+            var reported = Assert.Single(diagnostics);
+            Assert.Equal("UGG3105", reported.Id);
+            var lines = Wrap(members).Split('\n');
+            int LineOf(string text) => System.Array.FindIndex(lines, line => line.Contains(text, System.StringComparison.Ordinal));
+            var line = reported.Location.GetLineSpan().StartLinePosition.Line;
+            Assert.InRange(line, LineOf("public void M("), LineOf("public void N(") - 1);
+        }
+
         private static PortableExecutableReference LibraryReference(string source)
         {
             var compilation = AnalyzerHarness.Compile(new HarnessOptions { AssemblyName = "LoggingLibrary" }, source);
