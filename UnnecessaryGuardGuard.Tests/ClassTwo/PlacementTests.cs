@@ -161,7 +161,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 switch (k)
                 {
-                    case 0:
+                    case {|UGG7001:0|}:
                         {|UGG2002:if (x < 0)|} throw new InvalidOperationException();
                         break;
                     default:

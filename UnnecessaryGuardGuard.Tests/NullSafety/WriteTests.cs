@@ -151,7 +151,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
 
                     static string? ReturnNullable(string? text) => text;
 
-                    static int Number(int? number) => {|UGG3103:number ?? 0|};
+                    static int Number(int? number) => {|UGG3103:number ?? {|UGG7001:0|}|};
 
                     static T Same<T>(T value) => value;
 
