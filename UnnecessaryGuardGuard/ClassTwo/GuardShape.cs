@@ -159,9 +159,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 }
 
                 text.Append("helper:").Append(call.TargetMethod.OriginalDefinition.ToDisplayString());
-                // UGG override: UGG7001
-                // Why: an argument that has no parameter sorts with the first one: zero is where parameter ordinals start.
-                foreach (IArgumentOperation argument in call.Arguments.OrderBy(a => a.Parameter?.Ordinal ?? 0))
+                foreach (IArgumentOperation argument in ArgumentOrder.ByParameter(call.Arguments))
                 {
                     string param = argument.Parameter?.Name ?? string.Empty;
                     text.Append('|').Append(param).Append('=');
@@ -193,9 +191,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             text.Append("thrownew:").Append(ctor.OriginalDefinition.ToDisplayString());
-            // UGG override: UGG7001
-            // Why: an argument that has no parameter sorts with the first one: zero is where parameter ordinals start.
-            foreach (IArgumentOperation argument in creation.Arguments.OrderBy(a => a.Parameter?.Ordinal ?? 0))
+            foreach (IArgumentOperation argument in ArgumentOrder.ByParameter(creation.Arguments))
             {
                 string param = argument.Parameter?.Name ?? string.Empty;
                 text.Append('|').Append(param).Append('=');

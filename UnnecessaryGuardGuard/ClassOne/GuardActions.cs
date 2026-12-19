@@ -102,9 +102,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             var builder = new StringBuilder("refuse:helper:");
             builder.Append(method.OriginalDefinition.ToDisplayString());
-            // UGG override: UGG7001
-            // Why: an argument that has no parameter sorts with the first one: zero is where parameter ordinals start.
-            foreach (IArgumentOperation argument in invocation.Arguments.OrderBy(a => a.Parameter?.Ordinal ?? 0))
+            foreach (IArgumentOperation argument in ArgumentOrder.ByParameter(invocation.Arguments))
             {
                 string param = argument.Parameter?.Name ?? string.Empty;
                 builder.Append('|').Append(param).Append('=');
@@ -205,9 +203,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             var builder = new StringBuilder("refuse:ctor:");
             builder.Append(ctor.OriginalDefinition.ToDisplayString());
-            // UGG override: UGG7001
-            // Why: an argument that has no parameter sorts with the first one: zero is where parameter ordinals start.
-            foreach (IArgumentOperation argument in creation.Arguments.OrderBy(a => a.Parameter?.Ordinal ?? 0))
+            foreach (IArgumentOperation argument in ArgumentOrder.ByParameter(creation.Arguments))
             {
                 builder.Append('|').Append(argument.Parameter?.Name).Append('=');
                 if (!AppendActionExpression(builder, argument.Value, reads))
