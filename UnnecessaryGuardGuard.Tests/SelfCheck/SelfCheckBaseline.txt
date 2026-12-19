@@ -1,4 +1,3 @@
-UGG3103	UnnecessaryGuardGuard.Cli/Prove/ProveCommand.cs	foreach (var (relativePath, text) in extraFiles ?? Array.Empty<(string, string)>())
 UGG3103	UnnecessaryGuardGuard/ClassOne/ProofResult.cs	Coverer = coverer ?? string.Empty;
 UGG3103	UnnecessaryGuardGuard/ClassOne/ProofText.cs	private static string Number(long? value) => value?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
 UGG7001	UnnecessaryGuardGuard.Cli/BuildLogParser.cs	if (tokens.Length != 3)
@@ -6,18 +5,11 @@ UGG7001	UnnecessaryGuardGuard.Cli/BuildLogParser.cs	if (tokens.Length >= 3
 UGG7001	UnnecessaryGuardGuard.Cli/CommandLine.cs	if (args.Length != 2 || string.IsNullOrWhiteSpace(args[1]))
 UGG7001	UnnecessaryGuardGuard.Cli/CommandLine.cs	if (args.Length == 3 && string.Equals(args[0], "report", StringComparison.Ordinal) && string.Equals(args[2], "--inject", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(args[1]))
 UGG7001	UnnecessaryGuardGuard.Cli/CommandLine.cs	if (args.Length == 3)
-UGG7001	UnnecessaryGuardGuard.Cli/CommandLine.cs	if (args.Length >= 2 && string.Equals(args[0], "prove", StringComparison.Ordinal))
 UGG7001	UnnecessaryGuardGuard.Cli/CommandLine.cs	if (args.Length >= 3 && string.Equals(args[0], "report", StringComparison.Ordinal) && string.Equals(args[2], "--sites", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(args[1]))
 UGG7001	UnnecessaryGuardGuard.Cli/CommandLine.cs	return args.Length == 5 && string.Equals(args[3], "--diff", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(args[4])
-UGG7001	UnnecessaryGuardGuard.Cli/Prove/DeletionCache.cs	if (parts.Length == 4)
-UGG7001	UnnecessaryGuardGuard.Cli/Prove/DeletionRunner.cs	for (var attempt = 0; attempt < 2; attempt++)
-UGG7001	UnnecessaryGuardGuard.Cli/Prove/SwitchRewriter.cs	if (section.Labels.Count == 1)
-UGG7001	UnnecessaryGuardGuard.Cli/Prove/TestResolver.cs	return new TestResolution(name, matches.Count == 1 ? matches[0] : null);
 UGG7001	UnnecessaryGuardGuard.Cli/ReportFormatter.cs	percent > TargetPercent ? " - over the target" : string.Empty));
 UGG7001	UnnecessaryGuardGuard.Cli/SiteRow.cs	if (location.Length < 3 || identity.Length != 2
 UGG7001	UnnecessaryGuardGuard.Cli/SiteRow.cs	if (location.Length < 3 || identity.Length != 2
 UGG7001	UnnecessaryGuardGuard.Cli/WorkspaceReport.cs	if (projects.Length == 1)
 UGG7001	UnnecessaryGuardGuard.Cli/WorkspaceReport.cs	if (solutions.Length == 1)
 UGG7001	UnnecessaryGuardGuard.Cli/WorkspaceReport.cs	var multiTargeted = perFileCount.TryGetValue(projectFile, out var tfmCount) && tfmCount > 1;
-UGG7002	UnnecessaryGuardGuard.Cli/Prove/SwitchSpec.cs	int InputEnd = -1);
-UGG7002	UnnecessaryGuardGuard.Cli/Prove/SwitchSpec.cs	int InputStart = -1,
