@@ -320,9 +320,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     return false;
                 }
 
-                // UGG override: UGG3002
-                // Drop: a guard whose action reads a symbol that is written elsewhere in the method is not merged.
-                // Trace: at the new place the action could read a different value; the guards stay and are reported as they are today, and UGG says less, never more.
                 if (written.Contains(symbol))
                 {
                     return false;

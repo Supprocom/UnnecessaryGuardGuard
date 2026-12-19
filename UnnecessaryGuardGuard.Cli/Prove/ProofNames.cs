@@ -16,9 +16,6 @@ namespace UnnecessaryGuardGuard.Cli.Prove
         {
             foreach (var line in lines)
             {
-                // UGG override: UGG3002
-                // Drop: the lines after the first Proof: line are left unread.
-                // Trace: the question is only whether a Proof: line exists, so a later line cannot change a true answer; nothing needs to show it.
                 if (line.StartsWith(LineKey, StringComparison.Ordinal))
                 {
                     return true;
@@ -35,9 +32,6 @@ namespace UnnecessaryGuardGuard.Cli.Prove
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var line in lines)
             {
-                // UGG override: UGG3002
-                // Drop: every line that does not begin with Proof: is passed over.
-                // Trace: spec 5 reads only the start of each line and ignores the rest, and the other keys (Guard:, From:, Trace:) hold prose, not test names; nothing needs to show it.
                 if (!line.StartsWith(LineKey, StringComparison.Ordinal))
                 {
                     continue;

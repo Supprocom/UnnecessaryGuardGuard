@@ -357,9 +357,8 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (string.Equals(name, "IsDefined", StringComparison.Ordinal) && string.Equals(owner.ToDisplayString(), "System.Enum", StringComparison.Ordinal))
             {
-                // UGG override: UGG7001
-                // Why: Enum.IsDefined<TEnum>(TEnum value) has exactly one parameter: that is the overload being matched.
-                return method.IsGenericMethod && method.Parameters.Length == 1;
+                // The overload being matched is Enum.IsDefined<TEnum>(TEnum value): its one parameter has the method's own type parameter as its type.
+                return method.IsGenericMethod && method.Parameters is [{ Type: ITypeParameterSymbol }];
             }
 
             if (FloatClassMethods.Contains(name))

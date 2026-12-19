@@ -399,11 +399,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             private TypeReach ResolveTypeArgument(IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments)
             {
-                // UGG override: UGG7001
-                // Why: Activator.CreateInstance<T> and its like have exactly one type argument: that is the shape being matched.
-                if (target.TypeArguments.Length == 1)
+                if (target.TypeArguments is [var onlyTypeArgument])
                 {
-                    return target.TypeArguments[0] is ITypeParameterSymbol ? TypeReach.Unknown : ReachOf(target.TypeArguments[0]);
+                    return onlyTypeArgument is ITypeParameterSymbol ? TypeReach.Unknown : ReachOf(onlyTypeArgument);
                 }
 
                 IArgumentOperation? typeArgument = arguments.FirstOrDefault(argument =>

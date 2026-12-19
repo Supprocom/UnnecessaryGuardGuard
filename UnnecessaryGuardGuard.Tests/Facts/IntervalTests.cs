@@ -86,6 +86,16 @@ namespace UnnecessaryGuardGuard.Tests.Facts
         }
 
         [Fact]
+        public void MinusOneTimesLongMinValueIsTopInEitherOrderAndItsNeighboursAreExact()
+        {
+            // -1 * long.MinValue is 2^63, which does not fit in a long (and the check product / b would itself overflow): the one product the guard is for.
+            Assert.Equal(Interval.Top, Interval.Point(-1).Multiply(Interval.Point(long.MinValue)));
+            Assert.Equal(Interval.Top, Interval.Point(long.MinValue).Multiply(Interval.Point(-1)));
+            Assert.Equal(Interval.Point(long.MaxValue), Interval.Point(-1).Multiply(Interval.Point(long.MinValue + 1)));
+            Assert.Equal(Interval.Point(long.MinValue), Interval.Point(1).Multiply(Interval.Point(long.MinValue)));
+        }
+
+        [Fact]
         public void MultiplyHandlesSignsAndUnboundedEnds()
         {
             Assert.Equal(Interval.Range(-10, 15), Interval.Range(-2, 3).Multiply(Interval.Range(4, 5)));

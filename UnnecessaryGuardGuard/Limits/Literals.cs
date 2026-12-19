@@ -184,7 +184,6 @@ namespace UnnecessaryGuardGuard.Limits
         private static bool IsDirectNamedSource(IOperation node) =>
             node is ISizeOfOperation
             || IsTypeExtremeField(node)
-            || IsTimeoutInfiniteField(node)
             || IsArrayMaxLengthProperty(node)
             || IsSimdVectorCountProperty(node)
             || (node is IInvocationOperation invocation && IsSizeOfCall(invocation.TargetMethod));
@@ -200,13 +199,6 @@ namespace UnnecessaryGuardGuard.Limits
             && owner.Locations.All(location => location.IsInMetadata)
             && (string.Equals(LimitNames.QualifiedName(owner), "System", StringComparison.Ordinal)
                 || LimitNames.QualifiedName(owner).StartsWith("System.", StringComparison.Ordinal));
-
-        private static bool IsTimeoutInfiniteField(IOperation node) =>
-            ValidityTests.StripConversions(node) is IFieldReferenceOperation
-            {
-                Field: { IsStatic: true, Name: "Infinite" or "InfiniteTimeSpan" } field,
-            }
-            && string.Equals(LimitNames.QualifiedName(field.ContainingType), "System.Threading.Timeout", StringComparison.Ordinal);
 
         private static bool IsArrayMaxLengthProperty(IOperation node) =>
             ValidityTests.StripConversions(node) is IPropertyReferenceOperation

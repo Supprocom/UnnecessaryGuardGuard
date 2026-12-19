@@ -123,7 +123,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            if (string.Equals(method.Name, "Clamp", StringComparison.Ordinal))
+            if (ClampCalls.IsClamp(method))
             {
                 return true;
             }
@@ -1010,7 +1010,8 @@ namespace UnnecessaryGuardGuard.Guards
             var divertsWhenFalse = !IsDropExit(thenExit);
             var dropExit = divertsWhenFalse ? elseExit : thenExit;
             var dropBranch = divertsWhenFalse ? conditional.WhenFalse : conditional.WhenTrue;
-            if (dropExit is null || dropBranch is null || IsSearchResultBreak(conditional, divertsWhenFalse, loops))
+            if (dropExit is null || dropBranch is null || IsSearchResultBreak(conditional, divertsWhenFalse, loops)
+                || IsExistenceAnswer(conditional, dropBranch) || IsFilterOfTheAnswer(conditional, dropBranch))
             {
                 return;
             }
@@ -3564,6 +3565,81 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return block.Operations.RemoveAt(block.Operations.Length - 1);
+        }
+
+        // A loop that asks whether some element passes a test: the match returns a constant at once and the statement after the loop returns the other
+        // constant. Nothing is dropped; the early return is the answer itself (owner, 15 Dec about 16:08Z: a skip on the method's own defining test is no finding).
+        private static bool IsExistenceAnswer(IConditionalOperation conditional, IOperation dropBranch)
+        {
+            var matched = ReturnedConstant(dropBranch);
+            if (!matched.HasValue
+                || EnclosingLoop(conditional) is not { } loop
+                || loop.Syntax.Parent is not BlockSyntax block
+                || loop.SemanticModel is not { } model)
+            {
+                return false;
+            }
+
+            var seenLoop = false;
+            foreach (var statement in block.Statements)
+            {
+                if (seenLoop)
+                {
+                    return statement is ReturnStatementSyntax { Expression: { } expression }
+                        && model.GetConstantValue(expression) is { HasValue: true } other
+                        && !object.Equals(other.Value, matched.Value);
+                }
+
+                seenLoop = ReferenceEquals(statement, loop.Syntax);
+            }
+
+            return false;
+        }
+
+        private static Optional<object?> ReturnedConstant(IOperation branch) =>
+            branch.DescendantsAndSelf().OfType<IReturnOperation>().Select(returned => returned.ReturnedValue).OfType<IOperation>().Select(value => value.ConstantValue).FirstOrDefault(constant => constant.HasValue);
+
+        // A loop that builds the method's answer from the elements that pass a test: `if (!passes) continue;` then an Add to a collection that the method returns.
+        // The test selects what the answer is made of; the elements it passes over are not the method's input (owner, 15 Dec about 16:08Z and 14:29:29Z).
+        private static bool IsFilterOfTheAnswer(IConditionalOperation conditional, IOperation dropBranch)
+        {
+            if (LastBranchOperation(dropBranch) is not { BranchKind: BranchKind.Continue } || EnclosingLoop(conditional) is not { } loop)
+            {
+                return false;
+            }
+
+            IOperation top = conditional;
+            while (top.Parent is { } up)
+            {
+                top = up;
+            }
+
+            var built = loop.Body.DescendantsAndSelf().OfType<IInvocationOperation>()
+                .Where(call => call.TargetMethod.Name is "Add" or "AddRange" or "Append" or "Enqueue" or "Push")
+                .Select(call => call.Instance is ILocalReferenceOperation reference ? reference.Local : null)
+                .Where(local => local is not null && !local.DeclaringSyntaxReferences.Any(reference => loop.Syntax.Span.Contains(reference.Span)))
+                .ToList();
+            return built.Any(local => top.DescendantsAndSelf().OfType<IReturnOperation>()
+                .Any(returned => returned.ReturnedValue is { } value
+                    && value.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(read => SymbolEqualityComparer.Default.Equals(read.Local, local))));
+        }
+
+        private static ILoopOperation? EnclosingLoop(IOperation operation)
+        {
+            for (var current = operation.Parent; current is not null; current = current.Parent)
+            {
+                if (current is ILoopOperation loop)
+                {
+                    return loop;
+                }
+
+                if (current is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    return null;
+                }
+            }
+
+            return null;
         }
 
         private static bool IsSearchResultBreak(IConditionalOperation conditional, bool divertsWhenFalse, ImmutableArray<LoopContext> loops)

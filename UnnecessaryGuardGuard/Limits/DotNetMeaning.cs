@@ -159,25 +159,23 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static bool IsDotNetParameterDefiningLiteral(IParameterSymbol dotNetParameter, long literalValue) =>
             ConstantReads.IntegerOfDefault(dotNetParameter) == literalValue
-            || (literalValue == 0L && IsDocumentedZeroTimeout(dotNetParameter))
-            || (literalValue == Minus1Sentinel
-                && dotNetParameter.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64
-                && (LimitNames.HasWordPart(dotNetParameter.Name, "timeout")
-                    || dotNetParameter.Name is "millisecondsDelay" or "dueTime" or "period"));
-
-        // .NET documents a timeout of 0 as "do not wait, only test": WaitHandle.WaitOne(0), Task.Delay(0), Thread.Sleep(0), Monitor.TryEnter(o, 0), SemaphoreSlim.Wait(0).
-        private static bool IsDocumentedZeroTimeout(IParameterSymbol parameter) =>
-            parameter.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64
-            && parameter.ContainingSymbol is IMethodSymbol { Name: "WaitOne" or "Wait" or "WaitAny" or "WaitAll" or "TryEnter" or "Join" or "Sleep" or "Delay" or "WaitForExit" or "TryTake" }
-            && (LimitNames.HasWordPart(parameter.Name, "timeout") || parameter.Name is "millisecondsDelay");
+            || DocumentedTimeouts.Defines(dotNetParameter, literalValue);
 
         private static bool DefinesPropertyLiteral(IPropertySymbol property, long literalValue, Compilation compilation) =>
             literalValue == Minus1Sentinel
             && property.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64
             && EnumerateSelfAndBaseProperties(property)
-                .Any(candidate => IsDotNetSymbol(candidate, compilation)
-                    && (candidate.Name is "MaxDegreeOfParallelism" or "BoundedCapacity" or "MaxMessagesPerTask"
-                        || LimitNames.HasWordPart(candidate.Name, "timeout")));
+                .Any(candidate => IsDotNetSymbol(candidate, compilation) && IsDocumentedUnlimitedProperty(candidate));
+
+        // The properties whose -1 the documentation defines as "no limit" (Microsoft Learn, read 19 Dec 2026), found by the full name of the declaring type:
+        //   ParallelOptions.MaxDegreeOfParallelism: "If it is -1, there is no limit on the number of concurrently running operations"
+        //   DataflowBlockOptions.BoundedCapacity and MaxMessagesPerTask: "The default is -1, which indicates an unlimited number of messages."
+        private static bool IsDocumentedUnlimitedProperty(IPropertySymbol property) =>
+            property.ContainingType is { } owner
+            && ((string.Equals(LimitNames.QualifiedName(owner), "System.Threading.Tasks.ParallelOptions", StringComparison.Ordinal)
+                    && string.Equals(property.Name, "MaxDegreeOfParallelism", StringComparison.Ordinal))
+                || (string.Equals(LimitNames.QualifiedName(owner), "System.Threading.Tasks.Dataflow.DataflowBlockOptions", StringComparison.Ordinal)
+                    && property.Name is "BoundedCapacity" or "MaxMessagesPerTask"));
 
         private static bool DefinesReturnLiteral(IMethodSymbol method, long literalValue, Compilation compilation) =>
             literalValue == Minus1Sentinel
@@ -185,6 +183,41 @@ namespace UnnecessaryGuardGuard.Limits
             && EnumerateSelfAndBaseMethods(method)
                 .Any(candidate => IsDotNetSymbol(candidate, compilation) && IsMinusOneReturnMethod(candidate));
 
+        // The -1 each of these methods returns, and the sentence of its documentation that defines it (Microsoft Learn, read 19 Dec 2026):
+        //   Stream.ReadByte   https://learn.microsoft.com/en-us/dotnet/api/system.io.stream.readbyte
+        //                     "The unsigned byte cast to an Int32, or -1 if at the end of the stream."
+        //   TextReader.Peek   https://learn.microsoft.com/en-us/dotnet/api/system.io.textreader.peek
+        //                     "An integer representing the next character to be read, or -1 if no more characters are available or the reader does not support seeking."
+        //   TextReader.Read() https://learn.microsoft.com/en-us/dotnet/api/system.io.textreader.read
+        //                     "The next character from the text reader, or -1 if no more characters are available."
+        //   Array.FindIndex   https://learn.microsoft.com/en-us/dotnet/api/system.array.findindex
+        //   Array.FindLastIndex https://learn.microsoft.com/en-us/dotnet/api/system.array.findlastindex
+        //                     "The zero-based index of the first (last) occurrence of an element that matches the conditions defined by match, if found; otherwise, -1."
+        //   String.IndexOf / LastIndexOf  https://learn.microsoft.com/en-us/dotnet/api/system.string.indexof (and .lastindexof)
+        //                     "The method returns -1 if the character or string is not found in this instance."
+        //   Array.IndexOf     https://learn.microsoft.com/en-us/dotnet/api/system.array.indexof
+        //                     "The zero-based index of the first occurrence of value within the range of elements in array that extends from startIndex to the last element, if found; otherwise, -1."
+        //   Task.WaitAny      https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.waitany
+        //                     "The index of the completed task in the tasks array argument, or -1 if the timeout occurred."
+        // Not cited, because the sentence was not read: the IndexOf and LastIndexOf of the other System types (List<T>, Span, ...), FindIndex of List<T>.
+        // The -1 of a timeout parameter (Task.Wait, WaitHandle.WaitOne, Task.WaitAny, SemaphoreSlim.Wait, ...) is matched by the word "timeout" in the parameter's name:
+        //   Task.Wait         https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.wait
+        //                     "The number of milliseconds to wait, or Infinite (-1) to wait indefinitely."
+        //   WaitHandle.WaitOne https://learn.microsoft.com/en-us/dotnet/api/system.threading.waithandle.waitone
+        //                     "The number of milliseconds to wait, or Infinite (-1) to wait indefinitely." and, for 0: "If millisecondsTimeout is zero, the method does not block. It tests the state of the wait handle and returns immediately."
+        //   Timeout.Infinite  https://learn.microsoft.com/en-us/dotnet/api/system.threading.timeout.infinite
+        //                     "A constant used to specify an infinite waiting period, for threading methods that accept an Int32 parameter." and "The value of this field is -1 (0xFFFFFFFF)."
+        //   Task.Delay        https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.delay
+        //                     "The number of milliseconds to wait before completing the returned task, or -1 to wait indefinitely."
+        // Properties whose -1 is "no limit":
+        //   ParallelOptions.MaxDegreeOfParallelism  https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.paralleloptions.maxdegreeofparallelism
+        //                     "If it is -1, there is no limit on the number of concurrently running operations"
+        //   DataflowBlockOptions.BoundedCapacity and MaxMessagesPerTask  https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.dataflow.dataflowblockoptions.boundedcapacity
+        //                     "The default is -1, which indicates an unlimited number of messages."
+        //   MemoryPool<T>.Rent(int minBufferSize = -1)  https://learn.microsoft.com/en-us/dotnet/api/system.buffers.memorypool-1.rent
+        //                     "A value of -1 returns a memory pool set to the default size for the pool."
+        // No entry, because the documentation has no sentence that gives the value a meaning: CancelAfter (its documentation says only that a delay below -1 throws), so
+        // CancelAfter(-1) and CancelAfter(0) are findings.
         private static bool IsMinusOneReturnMethod(IMethodSymbol method) =>
             method.Name is "ReadByte" or "Peek" or "FindIndex" or "FindLastIndex"
             || (string.Equals(method.Name, "Read", StringComparison.Ordinal) && method.Parameters.Length == 0)

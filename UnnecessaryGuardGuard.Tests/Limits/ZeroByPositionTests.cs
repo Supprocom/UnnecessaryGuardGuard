@@ -60,7 +60,14 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 public static class C
                 {
                     public static bool Poll(ManualResetEvent handle) => handle.WaitOne(0);
+                }
+                """).ConfigureAwait(true);
+            // The Task.Delay page has no sentence that gives 0 a meaning (read 19 Dec 2026), so its 0 is a finding.
+            var delay = await RunAsync("""
+                using System.Threading.Tasks;
 
+                public static class C
+                {
                     public static Task Yield() => Task.Delay(0);
                 }
                 """).ConfigureAwait(true);
@@ -75,6 +82,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             Assert.Empty(documented.Findings);
             Assert.Contains("0", other.Findings, StringComparer.Ordinal);
+            Assert.Contains("0", delay.Findings, StringComparer.Ordinal);
         }
 
         [Fact]

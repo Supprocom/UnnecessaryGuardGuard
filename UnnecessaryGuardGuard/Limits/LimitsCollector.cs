@@ -1143,7 +1143,7 @@ namespace UnnecessaryGuardGuard.Limits
                 case IInvocationOperation invocation:
                     var arguments = invocation.Arguments.Select(argument => argument.Value).ToList();
                     operandType = invocation.TargetMethod.Parameters.Length > 0 ? invocation.TargetMethod.Parameters[0].Type : null;
-                    if (string.Equals(invocation.TargetMethod.Name, "Clamp", StringComparison.Ordinal) && arguments is [var clampValue, var clampLow, var clampHigh])
+                    if (Guards.ClampCalls.IsClamp(invocation.TargetMethod) && arguments is [var clampValue, var clampLow, var clampHigh])
                     {
                         value = clampValue;
                         bounds.Add(clampLow);

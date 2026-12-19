@@ -49,5 +49,14 @@ namespace UnnecessaryGuardGuard.Tests.Prove
         {
             Assert.Equal(expected, ProveCommand.MatchesGlob(name, glob));
         }
+
+        [Fact]
+        public void AGlobWithManyStarsAgainstALongNameIsAnsweredWithoutATimeLimit()
+        {
+            var name = new string('a', 60000);
+
+            Assert.False(ProveCommand.MatchesGlob(name, "*a*a*a*a*a*a*a*a*b"));
+            Assert.True(ProveCommand.MatchesGlob(name, "*a*a*a*a*a*a*a*a*a"));
+        }
     }
 }

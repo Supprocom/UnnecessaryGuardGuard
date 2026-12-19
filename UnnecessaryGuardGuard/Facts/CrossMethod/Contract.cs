@@ -105,15 +105,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>The element type of an array, span or list of numbers; null for any other type.</summary>
         public static ITypeSymbol? ElementTypeOf(ITypeSymbol? type)
         {
-            // UGG override: UGG7001
-            // Why: a one-dimensional array and a sequence type with one type argument are what "a sequence of T" means: rank 1 and one type argument.
             switch (type)
             {
-                case IArrayTypeSymbol { Rank: 1 } array:
+                case IArrayTypeSymbol { IsSZArray: true } array:
                     return array.ElementType;
-                case INamedTypeSymbol { TypeArguments.Length: 1 } named when SequenceTypes.Contains(named.Name, StringComparer.Ordinal) && FactTypes.IsInSystemNamespace(named):
+                case INamedTypeSymbol { TypeArguments: [_] } named when SequenceTypes.Contains(named.Name, StringComparer.Ordinal) && FactTypes.IsInSystemNamespace(named):
                     return named.TypeArguments[0];
-                case INamedTypeSymbol { Name: "ImmutableArray", TypeArguments.Length: 1 } immutable:
+                case INamedTypeSymbol { Name: "ImmutableArray", TypeArguments: [_] } immutable:
                     return immutable.TypeArguments[0];
                 default:
                     return null;

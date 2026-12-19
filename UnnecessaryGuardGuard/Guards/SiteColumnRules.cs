@@ -12,9 +12,6 @@ namespace UnnecessaryGuardGuard.Guards
     /// <summary>Reads the trace and value columns of a site off its diverting branch (spec 2.2).</summary>
     internal static class SiteColumnRules
     {
-        // Microsoft.Extensions.Logging.LogLevel.Information; matched by name, so the enum is not referenced.
-        private const int LogLevelInformation = 2;
-
         private static readonly char[] Space = { ' ' };
 
         private static readonly string[] ValidityWords = { "valid" };
@@ -202,7 +199,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var method = invocation.TargetMethod;
             var arguments = invocation.Arguments;
-            if (string.Equals(method.Name, "Clamp", StringComparison.Ordinal) && arguments is [_, var clampLow, var clampHigh])
+            if (ClampCalls.IsClamp(method) && arguments is [_, var clampLow, var clampHigh])
             {
                 return clampLow.Value.Syntax.ToString() + " to " + clampHigh.Value.Syntax.ToString();
             }
@@ -278,7 +275,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         /// <summary>The value column of a clamp call: the bounds it puts in place are constants unless a <c>Clamp</c> takes computed ones.</summary>
         public static string ClampValue(IInvocationOperation invocation) =>
-            string.Equals(invocation.TargetMethod.Name, "Clamp", StringComparison.Ordinal)
+            ClampCalls.IsClamp(invocation.TargetMethod)
             && !invocation.Arguments.Where(argument => argument.Parameter is { Name: "min" or "max" }).All(argument => argument.Value.ConstantValue.HasValue)
                 ? "computed"
                 : "constant";
@@ -850,20 +847,23 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool HasAttribute(ISymbol symbol, string fullName) =>
             symbol.GetAttributes().Any(attribute => string.Equals(attribute.AttributeClass?.ToDisplayString(), fullName, StringComparison.Ordinal));
 
-        // UGG override: UGG7001
-        // Why: LogLevel.Information is 2 in Microsoft.Extensions.Logging, whose enum is matched by name and not referenced here.
+        // The level is below Information when its enum is Microsoft.Extensions.Logging.LogLevel, found by its full name, and its value is below the value
+        // that enum gives to its own Information member. A user enum that is also called LogLevel is not that enum.
         [GuardBoundary]
-        private static bool IsLevelBelowInformation(string? typeName, object? value) =>
-            string.Equals(typeName, "LogLevel", StringComparison.Ordinal) && value is int level && level < LogLevelInformation;
+        private static bool IsLevelBelowInformation(ITypeSymbol? type, object? value) =>
+            type is INamedTypeSymbol { TypeKind: TypeKind.Enum } named
+            && string.Equals(Limits.LimitNames.QualifiedName(named), "Microsoft.Extensions.Logging.LogLevel", StringComparison.Ordinal)
+            && value is int level
+            && named.GetMembers("Information").OfType<IFieldSymbol>().Select(field => field.ConstantValue).OfType<int>().Any(information => level < information);
 
         // LogTrace, LogDebug, Log(LogLevel.Trace, ...) and a [LoggerMessage] method whose level is Trace or Debug.
         private static bool IsBelowInformation(IInvocationOperation call) =>
             call.TargetMethod.Name is "LogTrace" or "LogDebug"
-            || call.Arguments.Any(argument => IsLevelBelowInformation(argument.Value.Type?.Name, argument.Value.ConstantValue.Value))
+            || call.Arguments.Any(argument => IsLevelBelowInformation(argument.Value.Type, argument.Value.ConstantValue.Value))
             || call.TargetMethod.GetAttributes()
                 .Where(attribute => string.Equals(attribute.AttributeClass?.ToDisplayString(), "Microsoft.Extensions.Logging.LoggerMessageAttribute", StringComparison.Ordinal))
                 .SelectMany(attribute => attribute.ConstructorArguments.Concat(attribute.NamedArguments.Select(named => named.Value)))
-                .Any(argument => IsLevelBelowInformation(argument.Type?.Name, argument.Value));
+                .Any(argument => IsLevelBelowInformation(argument.Type, argument.Value));
 
         private static bool IsEmptyValue(IOperation? value) =>
             value is ICollectionExpressionOperation { Elements.IsEmpty: true }

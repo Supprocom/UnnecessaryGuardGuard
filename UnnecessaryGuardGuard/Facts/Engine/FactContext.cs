@@ -318,17 +318,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return TrackedValue.ForElement(array, index, element.Type);
         }
 
-        // UGG override: UGG7001
-        // Why: Span<T> and ReadOnlySpan<T> have exactly one type parameter: their arity is 1.
         internal static bool IsSpanType(ITypeSymbol? type) =>
-            type is INamedTypeSymbol { Arity: 1, Name: "Span" or "ReadOnlySpan" } named
+            type is INamedTypeSymbol { IsRefLikeType: true, Name: "Span" or "ReadOnlySpan" } named
             && FactTypes.IsInSystemNamespace(named);
 
-        // UGG override: UGG7001
-        // Why: a span indexer takes exactly one index.
         internal static bool IsSpanIndexer(IPropertyReferenceOperation reference) =>
             reference.Property.IsIndexer
-            && reference.Arguments.Length == 1
+            && reference.Arguments is [_]
             && reference.Instance is not null
             && IsSpanType(reference.Property.ContainingType);
 

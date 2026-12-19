@@ -190,9 +190,7 @@ namespace UnnecessaryGuardGuard.Limits
                     continue;
                 }
 
-                // UGG override: UGG7001
-                // Why: Remove has exactly one parameter in the shape this rule describes: a fixed shape.
-                if (string.Equals(ruleMethod, "Remove", StringComparison.Ordinal) && method.Parameters.Length != 1)
+                if (string.Equals(ruleMethod, "Remove", StringComparison.Ordinal) && method.Parameters is not [_])
                 {
                     continue;
                 }
