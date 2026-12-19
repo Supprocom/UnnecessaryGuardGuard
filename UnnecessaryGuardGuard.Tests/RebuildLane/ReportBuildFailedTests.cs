@@ -4,7 +4,6 @@ using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Cli;
-using UnnecessaryGuardGuard.Cli.Prove;
 using UnnecessaryGuardGuard.Tests.Targets;
 using Xunit;
 

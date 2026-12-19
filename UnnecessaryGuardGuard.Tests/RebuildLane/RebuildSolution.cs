@@ -5,7 +5,6 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using UnnecessaryGuardGuard.Cli.Prove;
 
 namespace UnnecessaryGuardGuard.Tests.RebuildLane
 {
@@ -56,13 +55,13 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
 
         private static readonly string[] RestoreArguments = { "restore", "Rebuild.slnx" };
 
-        private readonly ProcessDotnetRunner _runner;
+        private readonly DotnetProcess _runner;
         private readonly StringWriter _log = new(CultureInfo.InvariantCulture);
 
         public RebuildSolution(bool withUgg)
         {
             Root = Directory.CreateTempSubdirectory("ugg-rebuild-").FullName;
-            _runner = new ProcessDotnetRunner(_log);
+            _runner = new DotnetProcess(_log);
             WithUgg = withUgg;
             Write("Rebuild.slnx", Slnx);
             Write("Lib/Lib.csproj", Project(null));

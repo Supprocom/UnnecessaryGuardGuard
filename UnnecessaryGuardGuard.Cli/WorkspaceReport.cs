@@ -352,7 +352,7 @@ namespace UnnecessaryGuardGuard.Cli
         // The targets file passes the package ids in a real build; without it, they come from the project file.
         [GuardBoundary]
         private static string PackageIdsOf(Project project) =>
-            project.FilePath is { } path && File.Exists(path) ? string.Join(';', Prove.ProjectPackages.Parse(File.ReadAllText(path)).PackageIds) : string.Empty;
+            project.FilePath is { } path && File.Exists(path) ? string.Join(';', PackageReferenceIds.Parse(File.ReadAllText(path))) : string.Empty;
 
         private static void CopyProperty(ImmutableDictionary<string, string> source, string msbuildName, string configKey, ImmutableDictionary<string, string>.Builder target)
         {
