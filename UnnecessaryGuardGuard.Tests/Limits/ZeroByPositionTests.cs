@@ -131,6 +131,18 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
+        public async Task AChosenZeroIsAWarningAtTheDefaultSeverityAsync()
+        {
+            var parameter = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), "public static class C { public static int Run(int retries = 0) => retries; }").ConfigureAwait(true);
+            var take = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), "using System.Collections.Generic; using System.Linq; public static class C { public static IEnumerable<int> Run(IEnumerable<int> seq) => seq.Take(0); }").ConfigureAwait(true);
+            var fallback = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), "public static class C { public static int Run(int? optionalTimeout) => optionalTimeout ?? 0; }").ConfigureAwait(true);
+
+            Assert.Equal(DiagnosticSeverity.Warning, parameter.Single(d => string.Equals(d.Id, "UGG7002", StringComparison.Ordinal)).Severity);
+            Assert.Equal(DiagnosticSeverity.Warning, take.Single(d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal)).Severity);
+            Assert.Equal(DiagnosticSeverity.Warning, fallback.Single(d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal)).Severity);
+        }
+
+        [Fact]
         public async Task AFloorWrittenOutIsStillNotAClass7FindingAsync()
         {
             var result = await RunAsync("""
