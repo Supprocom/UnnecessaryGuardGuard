@@ -719,6 +719,12 @@ namespace UnnecessaryGuardGuard.Limits
                 _store.ParameterBounds.Add(new ParameterBoundSite(provenance, candidate.Position, candidate.Value.Syntax.GetLocation(), candidate.IsNameAssumption));
             }
 
+            if (ZeroTimeSpanBound(candidate) is { } zeroTimeSpan)
+            {
+                AddZeroTimeSpanSite(candidate, zeroTimeSpan);
+                return;
+            }
+
             if (provenance.DefaultOf is { } parameter)
             {
                 _store.ParameterDefaults.Add(new ParameterDefaultSite(parameter, candidate.Position, candidate.IsNameAssumption));
@@ -764,6 +770,31 @@ namespace UnnecessaryGuardGuard.Limits
                 }
             }
         }
+
+        // TimeSpan.Zero and default(TimeSpan) as a time limit where zero makes a choice and no documentation gives it a meaning: a limit of the caller's own.
+        // (They are .NET-named values, so they never reach the literal branch of Bound.)
+        private IOperation? ZeroTimeSpanBound(BoundCandidate candidate)
+        {
+            var stripped = ValidityTests.StripConversions(candidate.Value);
+            return stripped is not null
+                && Literals.IsZeroTimeSpanValue(stripped)
+                && ZeroMakesAChoice(candidate.Position)
+                && !DotNetMeaning.IsDirectDotNetBound(candidate.Value, stripped, _state.Compilation)
+                    ? stripped
+                    : null;
+        }
+
+        private void AddZeroTimeSpanSite(BoundCandidate candidate, IOperation origin) =>
+            _store.LiteralBounds.Add(new LiteralBoundSite(
+                origin.Syntax.GetLocation(),
+                Literals.TextOf(origin),
+                candidate.Position,
+                ImmutableArray<IFieldSymbol>.Empty,
+                Provenance.Unknown,
+                GuardLocation: null,
+                candidate.WrittenProperty,
+                candidate.IsNameAssumption,
+                Origin: origin));
 
         private void SteppedClampWindow(IInvocationOperation invocation, ValueFlow flow)
         {

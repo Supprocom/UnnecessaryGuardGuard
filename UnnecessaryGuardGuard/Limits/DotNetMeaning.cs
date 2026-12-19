@@ -66,7 +66,13 @@ namespace UnnecessaryGuardGuard.Limits
 
         public static bool IsDirectDotNetBound(IOperation candidateValue, IOperation literalOrigin, Compilation compilation)
         {
-            if (Literals.IntegerValue(literalOrigin) is not { } literalValue)
+            long? integer = Literals.IntegerValue(literalOrigin);
+            if (integer is null && string.Equals(LimitNames.QualifiedName(literalOrigin.Type), "System.TimeSpan", StringComparison.Ordinal) && Literals.IsZero(literalOrigin))
+            {
+                integer = 0;
+            }
+
+            if (integer is not { } literalValue)
             {
                 return false;
             }

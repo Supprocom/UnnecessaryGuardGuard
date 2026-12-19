@@ -29,11 +29,16 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("_ = Task.Delay(TimeSpan.Zero);")]
         [InlineData("_ = t.Wait(TimeSpan.Zero);")]
         [InlineData("_ = th.Join(TimeSpan.Zero);")]
+        [InlineData("_ = new System.Collections.Concurrent.BlockingCollection<int>().TryTake(out _, TimeSpan.Zero);")]
+        [InlineData("_ = h.WaitOne(TimeSpan.FromMilliseconds(250));")]
         public async Task AnUndocumentedTimeSpanLimitIsAFindingAsync(string statement) =>
             Assert.NotEmpty(await FindingsAsync(statement).ConfigureAwait(true));
 
         [Theory]
         [InlineData("_ = h.WaitOne(TimeSpan.Zero);")]
+        [InlineData("_ = h.WaitOne(TimeSpan.FromSeconds(0));")]
+        [InlineData("_ = th.Join(Timeout.InfiniteTimeSpan);")]
+        [InlineData("_ = new Timer(_ => { }, null, TimeSpan.Zero, Timeout.InfiniteTimeSpan);")]
         [InlineData("_ = h.WaitOne(Timeout.InfiniteTimeSpan);")]
         [InlineData("_ = sem.Wait(TimeSpan.Zero);")]
         [InlineData("_ = Monitor.TryEnter(o, TimeSpan.Zero);")]

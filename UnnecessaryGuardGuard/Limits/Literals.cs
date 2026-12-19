@@ -48,6 +48,16 @@ namespace UnnecessaryGuardGuard.Limits
                 || string.Equals(LimitNames.QualifiedName(type), TimeSpanName, StringComparison.Ordinal);
         }
 
+        /// <summary>True for <c>TimeSpan.Zero</c> and <c>default(TimeSpan)</c>.</summary>
+        public static bool IsZeroTimeSpanValue(IOperation operation) =>
+            operation switch
+            {
+                IFieldReferenceOperation { Field: { IsStatic: true, IsReadOnly: true, Name: "Zero" } field } =>
+                    string.Equals(LimitNames.QualifiedName(field.ContainingType), TimeSpanName, StringComparison.Ordinal),
+                IDefaultValueOperation { Type: { } type } => string.Equals(LimitNames.QualifiedName(type), TimeSpanName, StringComparison.Ordinal),
+                _ => false,
+            };
+
         /// <summary>True when the operation is a compile-time constant or default that equals zero.</summary>
         public static bool IsZero(IOperation operation)
         {
