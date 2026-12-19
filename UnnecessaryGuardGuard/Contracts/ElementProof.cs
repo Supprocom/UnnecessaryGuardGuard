@@ -76,10 +76,8 @@ namespace UnnecessaryGuardGuard.Contracts
             return _contract.ElementProven(_element, fact);
         }
 
-        // UGG override: UGG7001
-        // Why: an array of rank 1 is a vector, the only array whose elements one initializer lists; higher ranks are other shapes.
         private bool CreationProven(IArrayCreationOperation creation) =>
-            creation.Type is IArrayTypeSymbol { Rank: 1 }
+            creation.Type is IArrayTypeSymbol { IsSZArray: true }
             && (creation.Initializer is null ? _contract.ElementProven(_element, Contract.ZeroOf(_element)) : InitializerProven(creation.Initializer.ElementValues));
 
         private bool InitializerProven(System.Collections.Immutable.ImmutableArray<IOperation>? values)

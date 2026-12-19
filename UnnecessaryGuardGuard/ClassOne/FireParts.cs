@@ -213,9 +213,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static bool AddRangeHelper(IMethodSymbol method, ImmutableArray<IArgumentOperation> arguments, SyntaxNode syntax, ImmutableArray<FirePart>.Builder parts)
         {
             IOperation value = arguments[0].Value;
-            // UGG override: UGG7001
-            // Why: the next line reads arguments[1]: it exists only when the call has two arguments.
-            bool hasOther = arguments.Length >= 2 && !arguments[1].IsImplicit && !arguments[1].Value.IsImplicit;
+            bool hasOther = arguments is [_, { IsImplicit: false, Value.IsImplicit: false }, ..];
             IOperation? other = hasOther ? arguments[1].Value : null;
             switch (method.Name)
             {
@@ -307,20 +305,15 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return;
             }
 
-            // UGG override: UGG7001
-            // Why: Math.Clamp takes exactly three arguments: a fixed shape of the call.
-            if (IsName(method, "Clamp") && arguments.Length == 3)
+            if (IsName(method, "Clamp") && arguments is [{ Value: var clamped }, { Value: var floor }, { Value: var ceiling }])
             {
-                IOperation value = arguments[0].Value;
-                parts.Add(RelationPart(value, BinaryOperatorKind.LessThan, arguments[1].Value, syntax));
-                parts.Add(RelationPart(value, BinaryOperatorKind.GreaterThan, arguments[2].Value, syntax));
+                parts.Add(RelationPart(clamped, BinaryOperatorKind.LessThan, floor, syntax));
+                parts.Add(RelationPart(clamped, BinaryOperatorKind.GreaterThan, ceiling, syntax));
                 return;
             }
 
             bool isMin = IsName(method, "Min");
-            // UGG override: UGG7001
-            // Why: Math.Min and Math.Max take exactly two arguments: a fixed shape of the call.
-            if (!(isMin || IsName(method, "Max")) || arguments.Length != 2)
+            if (!(isMin || IsName(method, "Max")) || arguments is not [_, _])
             {
                 return;
             }
