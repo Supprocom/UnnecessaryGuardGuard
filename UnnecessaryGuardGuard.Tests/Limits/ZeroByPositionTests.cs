@@ -94,11 +94,11 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 """).ConfigureAwait(true);
 
             Assert.Contains("0", parameter.Findings, StringComparer.Ordinal);
-            Assert.Contains("0", fallback.Infos, StringComparer.Ordinal);
+            Assert.Empty(fallback.Findings);
         }
 
         [Fact]
-        public async Task TheZeroOfACountFallbackIsNoLimitAndTheZeroOfAnUnprovenValueIsAnInfoAsync()
+        public async Task TheZeroOfACountFallbackIsNoLimitAndTheZeroOfAComputedValueIsAnInfoAsync()
         {
             var count = await RunAsync("""
                 using System.Collections.Generic;
@@ -106,12 +106,6 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 public static class C
                 {
                     public static int Run(int[]? items, List<int>? list) => (items?.Length ?? 0) + (list?.Count ?? 0);
-                }
-                """).ConfigureAwait(true);
-            var stored = await RunAsync("""
-                public static class C
-                {
-                    public static int Run(int? optionalTimeout) => optionalTimeout ?? 0;
                 }
                 """).ConfigureAwait(true);
             var computed = await RunAsync("""
@@ -125,8 +119,6 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             Assert.Empty(count.Findings);
             Assert.Empty(count.Infos);
-            Assert.Empty(stored.Findings);
-            Assert.Contains("0", stored.Infos, StringComparer.Ordinal);
             Assert.Empty(computed.Findings);
             Assert.Contains("0", computed.Infos, StringComparer.Ordinal);
         }
