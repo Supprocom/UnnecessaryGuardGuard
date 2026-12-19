@@ -1008,10 +1008,10 @@ namespace UnnecessaryGuardGuard.Limits
                 {
                     _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "?? fallback", literal.PendingFields, from, origin, coalesce.Syntax.GetLocation()));
                 }
-                else if (flow.Classify(coalesce.WhenNull).IsLiteral && !IsNamedZero(origin))
+                else if (flow.Classify(coalesce.WhenNull).IsLiteral && !IsNamedZero(origin) && ZeroFallbackOf(coalesce, origin) is var (zeroExempt, zeroUnproven) && !zeroExempt)
                 {
                     // A fallback whose every operand clears (a .NET-named value such as double.NaN) is not a literal bound (owner, 15 Dec 13:47:45Z)
-                    _store.LiteralBounds.Add(new LiteralBoundSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "?? fallback", literal.PendingFields, Provenance.Unknown, GuardLocation: null, WrittenProperty: null, Origin: origin));
+                    _store.LiteralBounds.Add(new LiteralBoundSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "?? fallback", literal.PendingFields, Provenance.Unknown, GuardLocation: null, WrittenProperty: null, Origin: origin, IsUnprovenChoice: zeroUnproven));
                 }
             }
             else if (TryNonZeroNumericCollectionFallback(coalesce.WhenNull, flow, out var collectionOrigin, out var pendingFields))
@@ -1214,7 +1214,7 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         // A value is a quantity when it is a Count, Length or LongLength, an index or loop counter, an elapsed time or a TimeSpan (20.2, B5).
-        private static bool IsQuantity(IOperation value, IOperation guardOperation)
+        internal static bool IsQuantity(IOperation value, IOperation guardOperation)
         {
             var operation = ValidityTests.StripConversions(value);
             if (operation?.SemanticModel?.Compilation is not { } compilation)
@@ -1281,6 +1281,42 @@ namespace UnnecessaryGuardGuard.Limits
         // (flags & mask) != 0, (x >> i) & 1 != 0: a bit test, not a choice.
         private static bool IsBitTest(IOperation value) =>
             ValidityTests.StripConversions(value) is IBinaryOperation { OperatorKind: BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr or BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift };
+
+        /// <summary>
+        /// The zero of <c>value ?? 0</c>. When the value is a proven quantity (<c>items?.Length ?? 0</c>, <c>list?.Count ?? 0</c>) the zero is the count
+        /// of nothing and is no limit. When it is a stored value that is not a quantity (a parameter, a field or a property) it is a chosen default, a
+        /// finding. When it is computed (a call, a local) neither is proven: an Info.
+        /// </summary>
+        internal static (bool Exempt, bool Unproven) ZeroFallback(ICoalesceOperation coalesce)
+        {
+            var value = ValidityTests.StripConversions(coalesce.Value);
+            var inner = value is IConditionalAccessOperation access ? ValidityTests.StripConversions(access.WhenNotNull) : value;
+            if (inner is null)
+            {
+                return (false, true);
+            }
+
+            if (IsQuantity(inner, coalesce))
+            {
+                return (true, false);
+            }
+
+            return inner is IParameterReferenceOperation or IFieldReferenceOperation or IPropertyReferenceOperation ? (false, false) : (false, true);
+        }
+
+        private static (bool Exempt, bool Unproven) ZeroFallbackOf(ICoalesceOperation coalesce, IOperation origin) =>
+            Literals.IsZero(origin) ? ZeroFallback(coalesce) : (false, false);
+
+        internal static ICoalesceOperation? CoalesceOf(IOperation fallback)
+        {
+            var parent = fallback.Parent;
+            while (parent is IParenthesizedOperation or IConversionOperation)
+            {
+                parent = parent.Parent;
+            }
+
+            return parent as ICoalesceOperation;
+        }
 
         // A zero written as a named constant or enum member names a kind or a state: it is not a bare literal.
         private static bool IsNamedZero(IOperation origin) =>

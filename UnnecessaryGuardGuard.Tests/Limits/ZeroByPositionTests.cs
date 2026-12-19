@@ -98,6 +98,39 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
+        public async Task TheZeroOfACountFallbackIsNoLimitAndTheZeroOfAStoredValueIsAFindingAsync()
+        {
+            var count = await RunAsync("""
+                using System.Collections.Generic;
+
+                public static class C
+                {
+                    public static int Run(int[]? items, List<int>? list) => (items?.Length ?? 0) + (list?.Count ?? 0);
+                }
+                """).ConfigureAwait(true);
+            var stored = await RunAsync("""
+                public static class C
+                {
+                    public static int Run(int? optionalTimeout) => optionalTimeout ?? 0;
+                }
+                """).ConfigureAwait(true);
+            var computed = await RunAsync("""
+                public static class C
+                {
+                    private static int? Compute() => null;
+
+                    public static int Run() => Compute() ?? 0;
+                }
+                """).ConfigureAwait(true);
+
+            Assert.Empty(count.Findings);
+            Assert.Empty(count.Infos);
+            Assert.Contains("0", stored.Findings, StringComparer.Ordinal);
+            Assert.Empty(computed.Findings);
+            Assert.Contains("0", computed.Infos, StringComparer.Ordinal);
+        }
+
+        [Fact]
         public async Task AFloorWrittenOutIsStillNotAClass7FindingAsync()
         {
             var result = await RunAsync("""

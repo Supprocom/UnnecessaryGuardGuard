@@ -63,6 +63,23 @@ namespace UnnecessaryGuardGuard.Limits
                     && !(Literals.IsZero(fallbackOrigin) && ValidityTests.StripConversions(fallbackOrigin) is IFieldReferenceOperation)
                     && !Literals.ContainsNamedSource(fallbackOrigin, _state.Compilation))
                 {
+                    var zeroFallback = Literals.IsZero(fallbackOrigin) && LimitsCollector.CoalesceOf(fallbackOrigin) is { } coalesce
+                        ? LimitsCollector.ZeroFallback(coalesce)
+                        : (Exempt: false, Unproven: false);
+                    if (zeroFallback.Exempt)
+                    {
+                        continue;
+                    }
+
+                    if (zeroFallback.Unproven)
+                    {
+                        EmitInfo(
+                            DiagnosticIds.LiteralBound,
+                            site.At,
+                            string.Format(CultureInfo.InvariantCulture, "This ?? fallback is {0}; consider whether it is a chosen default or a limit (configuration).", Literals.NounPhrase(fallbackOrigin, site.Text, _store.LiteralFields)));
+                        continue;
+                    }
+
                     var phrase = Literals.NounPhrase(fallbackOrigin, site.Text, _store.LiteralFields);
                     Emit(
                         UggDescriptors.LiteralBound,
@@ -278,7 +295,9 @@ namespace UnnecessaryGuardGuard.Limits
                     EmitInfo(
                         DiagnosticIds.LiteralBound,
                         site.At,
-                        string.Format(CultureInfo.InvariantCulture, "This comparison is with {0}; consider whether it identifies a kind or a state (name it) or is a limit (configuration).", Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields)));
+                        string.Equals(site.Position, "?? fallback", StringComparison.Ordinal)
+                            ? string.Format(CultureInfo.InvariantCulture, "This ?? fallback is {0}; consider whether it is a chosen default or a limit (configuration).", Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields))
+                            : string.Format(CultureInfo.InvariantCulture, "This comparison is with {0}; consider whether it identifies a kind or a state (name it) or is a limit (configuration).", Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields)));
                     continue;
                 }
 
