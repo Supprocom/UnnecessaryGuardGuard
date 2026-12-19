@@ -53,7 +53,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 }
                 """;
             var hits = await LimitFindingsAsync(mustFire).ConfigureAwait(true);
-            Assert.Equal(2, hits.Length);
+            Assert.Single(hits);   // the `limit / Divisor` loop bound has a literal-valued constant beside a non-literal term: an Info now (Overwatch 19 Dec)
 
             const string zeroAndBitWidth = """
                 using System.Collections.Generic;

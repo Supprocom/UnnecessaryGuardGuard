@@ -12,9 +12,9 @@ namespace UnnecessaryGuardGuard.Tests.Limits
     {
         [Theory]
         [InlineData("var r = seq.Take({|UGG7001:512 * 1024|});")]
+        [InlineData("var r = seq.Take({|UGG7001:Kb|});")]
         [InlineData("var r = seq.Take({|UGG7001:1 << 20|});")]
         [InlineData("var r = seq.Take((int){|UGG7001:Sizes.Big|});")]
-        [InlineData("var r = seq.Take({|UGG7001:Kb|});")]
         [InlineData("var r = seq.Take({|UGG7001:Cap|});")]
         [InlineData("cts.CancelAfter({|UGG7001:TimeSpan.FromSeconds(120)|});")]
         [InlineData("cts.CancelAfter({|UGG7001:new TimeSpan(0, 2, 0)|});")]
@@ -31,10 +31,49 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             """ + Method(statement));
 
         [Theory]
+        [InlineData("var r = seq.Take(seq.Count() / {|UGG7001:2|});")]
+        [InlineData("var r = seq.Take(seq.Count() - {|UGG7001:5|});")]
+        [InlineData("var r = seq.Take(seq.Count() / {|UGG7001:7|});")]
+        public Task ACoefficientOrOffsetOfANonLiteralBoundIsAFindingAsync(string statement) => VerifyAsync("""
+            private static readonly int Cores = Environment.ProcessorCount;
+
+            """ + Method(statement));
+
+        // Overwatch 19 Dec: a literal inside a bound stays a Warning, whatever the other operand is; a bound written only from named operands has no use-site finding, and
+        // the finding is the definition of each literal-valued constant that is a factor of it.
+        [Theory]
+        [InlineData("var r = seq.Take(int.MaxValue / {|UGG7001:2|});")]
+        [InlineData("var r = seq.Take(int.MaxValue - {|UGG7001:1|});")]
+        [InlineData("long w = seq.Count(); long? r = w >= 0 && w <= long.MaxValue / {|UGG7001:1024|} ? w * 1024 : null;")]
+        public Task ALiteralInsideABoundStaysAFindingAsync(string statement) => VerifyAsync("""
+            private static readonly int Cores = Environment.ProcessorCount;
+
+            """ + Method(statement));
+
+        // Overwatch 19 Dec: a composite bound that contains a literal-valued constant is an Info at the use, naming the constant; the definition has no row.
+        [Fact]
+        public Task AQuotientOfAMaxAndAConstantIsAnInfoAtTheUseAsync() => VerifyAsync("""
+            private const int Bytes = 12;
+
+            """ + Method("var r = seq.Take(int.MaxValue / {|UGG7001:Bytes|});"));
+
+        [Fact]
+        public Task AStackallocSizeOfTwoConstantsIsAnInfoAtTheUseAsync() => VerifyAsync("""
+            private const int Faces = 6;
+            private const int Bytes = 12;
+
+            """ + Method("Span<byte> r = stackalloc byte[{|UGG7001:Faces * Bytes|}]; var n = r.Length;"));
+
+        [Fact]
+        public Task AConstantUsedOnlyForIdentityHasNoFindingAsync() => VerifyAsync("""
+            private const int Kind = 3;
+
+            """ + Method("var r = seq.Where(x => x == Kind).ToList();"));
+
+        [Theory]
         [InlineData("var k = 16; k++; var r = seq.Take(k);")]
         [InlineData("var k = 16; var r = seq.Take(Cores + k);")]
         [InlineData("var r = seq.Take(Cores);")]
-        [InlineData("var r = seq.Take(seq.Count() / 2);")]
         [InlineData("var r = bytes.AsSpan(0, bytes.Length / 2);")]
         [InlineData("var r = seq.First();")]
         public Task NonLiteralValuesAreNotFlaggedAsync(string statement) => VerifyAsync("""
@@ -284,7 +323,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             public void CheckNamedSources(List<int> items, TimeSpan elapsed)
             {
-                if (items.Count > int.MaxValue - 1)
+                if (items.Count > int.MaxValue - {|UGG7001:1|})
                 {
                     throw new InvalidDataException("overflow");
                 }

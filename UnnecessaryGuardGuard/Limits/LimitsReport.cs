@@ -270,6 +270,94 @@ namespace UnnecessaryGuardGuard.Limits
                 SymbolEqualityComparer.Default.GetHashCode(value.Parameter) * 2 + (value.Stepped ? 1 : 0);
         }
 
+        // The bounds that are an Info only: a zero compared with a value not proven a quantity or a non-quantity, and a coefficient or offset of a non-literal value.
+        private bool ReportInfoOnlyBound(LiteralBoundSite site)
+        {
+            if (site.IsUnprovenChoice)
+            {
+                // [draft text, for the owner round] a zero compared by equality with a value not proven a quantity or a non-quantity.
+                EmitInfo(
+                    DiagnosticIds.LiteralBound,
+                    site.At,
+                    string.Equals(site.Position, "?? fallback", StringComparison.Ordinal)
+                        ? string.Format(CultureInfo.InvariantCulture, "This ?? fallback is {0}; consider whether it is a chosen default or a limit (configuration).", Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields))
+                        : string.Format(CultureInfo.InvariantCulture, "This comparison is with {0}; consider whether it identifies a kind or a state (name it) or is a limit (configuration).", Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields)));
+                return true;
+            }
+
+            if (!string.Equals(site.Position, "clamp", StringComparison.Ordinal) && NamedConstantExpression(site.Origin) is { Count: > 0 } names)
+            {
+                // [draft text, for the owner round] a bound written only from constants and .NET values: the composite shape, an Info that names the constants.
+                EmitInfo(
+                    DiagnosticIds.LiteralBound,
+                    site.At,
+                    string.Format(CultureInfo.InvariantCulture, "This {0} bound combines the constants {1}; consider writing it from its source, configuration, or an override.", site.Position, string.Join(" and ", names.Select(name => name.Name))));
+                return true;
+            }
+
+            if (!string.Equals(site.Position, "clamp", StringComparison.Ordinal) && CoefficientOtherOperand(site.Origin) is { } other)
+            {
+                // [draft text, for the owner round] a literal together with a non-literal term in a bound: it has twins that are limits and twins that are not.
+                EmitInfo(
+                    DiagnosticIds.LiteralBound,
+                    site.At,
+                    string.Format(CultureInfo.InvariantCulture, "This bound combines {0} with {1}; consider writing it from its source, configuration, or an override.", Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields), other.Syntax));
+                return true;
+            }
+
+            return false;
+        }
+
+        // The other operand when the literal is a direct operand of +, -, * or / (n / 2, n - 1, 2 * WordBits, long.MaxValue / 1024).
+        private static IOperation? CoefficientOtherOperand(IOperation? origin)
+        {
+            if (origin is null)
+            {
+                return null;
+            }
+
+            var operand = origin;
+            var parent = origin.Parent;
+            while (parent is IParenthesizedOperation or IConversionOperation)
+            {
+                operand = parent;
+                parent = parent.Parent;
+            }
+
+            return parent is IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide } binary
+                ? (ReferenceEquals(binary.LeftOperand, operand) ? binary.RightOperand : binary.LeftOperand)
+                : null;
+        }
+
+        // The constants declared in this compilation of a bound that is an expression of only constants and .NET values, or null.
+        private static List<IFieldSymbol>? NamedConstantExpression(IOperation? origin)
+        {
+            var fields = new List<IFieldSymbol>();
+            return origin is not null && ValidityTests.StripConversions(origin) is IBinaryOperation && CollectNamedLeaves(origin, fields)
+                ? fields.Where(field => !field.DeclaringSyntaxReferences.IsEmpty).ToList()
+                : null;
+        }
+
+        private static bool CollectNamedLeaves(IOperation operation, List<IFieldSymbol> fields)
+        {
+            switch (ValidityTests.StripConversions(operation))
+            {
+                case IParenthesizedOperation parenthesized:
+                    return CollectNamedLeaves(parenthesized.Operand, fields);
+                case IBinaryOperation binary:
+                    return CollectNamedLeaves(binary.LeftOperand, fields) && CollectNamedLeaves(binary.RightOperand, fields);
+                case IFieldReferenceOperation { Field: var field } when field.IsConst || (field.IsStatic && field.IsReadOnly):
+                    if (field.IsConst)
+                    {
+                        fields.Add(field.OriginalDefinition);
+                    }
+
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         private void LiteralBounds(List<(IPropertySymbol Property, Location At, string Text, string How, Location? Guard, IOperation? Origin)> narrowings)
         {
             foreach (var site in _store.LiteralBounds
@@ -286,15 +374,8 @@ namespace UnnecessaryGuardGuard.Limits
                     continue;
                 }
 
-                if (site.IsUnprovenChoice)
+                if (ReportInfoOnlyBound(site))
                 {
-                    // [draft text, for the owner round] a zero compared by equality with a value not proven a quantity or a non-quantity.
-                    EmitInfo(
-                        DiagnosticIds.LiteralBound,
-                        site.At,
-                        string.Equals(site.Position, "?? fallback", StringComparison.Ordinal)
-                            ? string.Format(CultureInfo.InvariantCulture, "This ?? fallback is {0}; consider whether it is a chosen default or a limit (configuration).", Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields))
-                            : string.Format(CultureInfo.InvariantCulture, "This comparison is with {0}; consider whether it identifies a kind or a state (name it) or is a limit (configuration).", Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields)));
                     continue;
                 }
 

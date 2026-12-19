@@ -916,8 +916,7 @@ namespace UnnecessaryGuardGuard.Limits
                     return TryExtractMultiplyBound(binary, flow, out literal);
                 case BinaryOperatorKind.Divide:
                     var divisor = flow.Classify(binary.RightOperand);
-                    if (divisor is { IsLiteral: true, Origin: { } divOrigin }
-                        && (IsNamedConstSymbolOrigin(divOrigin) || Literals.IntegerValue(divOrigin) is not (0 or 1 or 2 or -1 or -2)))
+                    if (divisor is { IsLiteral: true } && IsDirectOperand(divisor.Origin, binary))
                     {
                         literal = divisor;
                         return true;
@@ -926,18 +925,51 @@ namespace UnnecessaryGuardGuard.Limits
                     return false;
                 case BinaryOperatorKind.Subtract:
                     var minuend = flow.Classify(binary.LeftOperand);
-                    if (minuend is { IsLiteral: true, Origin: { } subOrigin } && Literals.IntegerValue(subOrigin) is not (0 or 1 or -1))
+                    if (minuend is { IsLiteral: true } && IsDirectOperand(minuend.Origin, binary))
                     {
                         literal = minuend;
                         return true;
                     }
 
+                    var subtrahend = flow.Classify(binary.RightOperand);
+                    if (subtrahend is { IsLiteral: true } && IsDirectOperand(subtrahend.Origin, binary))
+                    {
+                        literal = subtrahend;
+                        return true;
+                    }
+
                     return false;
                 case BinaryOperatorKind.Add:
-                    return TryExtractAffineAddBound(binary, flow, out literal);
+                    if (TryExtractAffineAddBound(binary, flow, out literal))
+                    {
+                        return true;
+                    }
+
+                    var addend = flow.Classify(binary.LeftOperand) is { IsLiteral: true } leftAddend ? leftAddend : flow.Classify(binary.RightOperand);
+                    if (addend is { IsLiteral: true } && IsDirectOperand(addend.Origin, binary))
+                    {
+                        literal = addend;
+                        return true;
+                    }
+
+                    return false;
                 default:
                     return false;
             }
+        }
+
+        // The literal is written as the operand itself (through parentheses and conversions), not reached through a "?? 0" or a local.
+        private static bool IsDirectOperand(IOperation? origin, IBinaryOperation binary)
+        {
+            var current = origin?.Parent;
+            var operand = origin;
+            while (current is IParenthesizedOperation or IConversionOperation)
+            {
+                operand = current;
+                current = current.Parent;
+            }
+
+            return ReferenceEquals(current, binary) && operand is not null;
         }
 
         private static bool TryExtractMultiplyBound(IBinaryOperation binary, ValueFlow flow, out Provenance literal)
@@ -946,8 +978,8 @@ namespace UnnecessaryGuardGuard.Limits
             var right = flow.Classify(binary.RightOperand);
             var candidate = left.IsLiteral ? left : (right.IsLiteral ? right : Provenance.Unknown);
             if (candidate is { IsLiteral: true, Origin: { } mulOrigin }
-                && !IsBitsPerByteSizeOfMultiply(binary, mulOrigin)
-                && (IsNamedConstSymbolOrigin(mulOrigin) || Literals.IntegerValue(mulOrigin) is not (0 or 1 or 2 or -1 or -2)))
+                && IsDirectOperand(mulOrigin, binary)
+                && !IsBitsPerByteSizeOfMultiply(binary, mulOrigin))
             {
                 literal = candidate;
                 return true;
@@ -977,8 +1009,7 @@ namespace UnnecessaryGuardGuard.Limits
             foreach (var (term, offsetSide) in new[] { (binary.LeftOperand, binary.RightOperand), (binary.RightOperand, binary.LeftOperand) })
             {
                 var offset = flow.Classify(offsetSide);
-                if (offset is { IsLiteral: true, Origin: { } addOrigin }
-                    && Literals.IntegerValue(addOrigin) is not (0 or 1 or -1)
+                if (offset is { IsLiteral: true }
                     && ValidityTests.StripConversions(term) is IBinaryOperation { OperatorKind: BinaryOperatorKind.Multiply } mul
                     && (flow.Classify(mul.LeftOperand).IsLiteral || flow.Classify(mul.RightOperand).IsLiteral))
                 {

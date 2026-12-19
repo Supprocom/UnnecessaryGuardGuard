@@ -249,3 +249,13 @@ CC-1392
 CC-0292
 # Helper-body depth: a fallback through a three-deep never-throwing helper chain is an Info at the default depth 2 (fix/helper-depth-cap).
 CC-1330
+# Literal together with a non-literal term in a bound (fix/class7-composite-info). Overwatch 19 Dec, by the owner's twin rule (18 Dec 12:18:24Z): the finding is an Info; the MUST-FIRE verdict (Error or Warning) is kept.
+# Owner, 18 Dec 12:30:38Z: a MUST-FIRE keeps its verdict until the rule is settled; until then it is a recorded miss.
+CC-1350
+CC-1351
+CC-0073
+CC-0032
+CC-1400
+CC-0082
+CC-0183
+CC-0224
