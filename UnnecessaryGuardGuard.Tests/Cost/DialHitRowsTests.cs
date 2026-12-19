@@ -27,6 +27,12 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             }
             """;
 
+        private static readonly string[] DepthRows = new[]
+            {
+                "site\tlisted\tFile0.cs:6:5\t-\tdial\tcross-method depth\tC.Step1()\t00ea6215e0e9dff4#0\tdial hit: cross-method depth; the limit in force is 1 (ugg_limit_cross_method_depth)\t\tn/a\tnone\tnone\tdial:cross-method depth",
+                "site\tlisted\tFile0.cs:7:5\t-\tdial\tcross-method depth\tC.Callee(int)\t00ea6215e0e9dff4#0\tdial hit: cross-method depth; the limit in force is 1 (ugg_limit_cross_method_depth)\t\tn/a\tnone\tnone\tdial:cross-method depth",
+            };
+
         private const string ChainSource = """
             using System;
             class C
@@ -88,13 +94,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
         {
             var (rows, summary) = await RunAsync(AnalysisLimits.Defaults with { CrossMethodDepth = 1 }, ChainSource).ConfigureAwait(true);
 
-            Assert.Equal(
-                new[]
-                {
-                    "site\tlisted\tFile0.cs:6:5\t-\tdial\tcross-method depth\tC.Step1()\t00ea6215e0e9dff4#0\tdial hit: cross-method depth; the limit in force is 1 (ugg_limit_cross_method_depth)\t\tn/a\tnone\tnone\tdial:cross-method depth",
-                    "site\tlisted\tFile0.cs:7:5\t-\tdial\tcross-method depth\tC.Callee(int)\t00ea6215e0e9dff4#0\tdial hit: cross-method depth; the limit in force is 1 (ugg_limit_cross_method_depth)\t\tn/a\tnone\tnone\tdial:cross-method depth",
-                },
-                rows);
+            Assert.Equal(DepthRows, rows);
             Assert.Contains("; dial hits: cross-method depth 2; limits: ", summary, StringComparison.Ordinal);
             Assert.EndsWith(" UGG couldn't finish 2 method(s); the findings are incomplete. [draft text]", summary, StringComparison.Ordinal);
         }
