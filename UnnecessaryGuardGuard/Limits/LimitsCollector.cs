@@ -1269,13 +1269,26 @@ namespace UnnecessaryGuardGuard.Limits
                 return (false, false);
             }
 
-            if (!isEquality || !IsBareIntegerLiteralOrigin(origin) || IsQuantity(value, guardOperation)
-                || IsBitTest(value) || IsConfiguredLimit(value) || IsUsedInArithmetic(value, guardOperation))
+            if (!isEquality || !IsBareIntegerLiteralOrigin(origin))
             {
                 return (true, false);
             }
 
-            return IsProvenNonQuantity(value) ? (false, false) : (false, true);
+            return ClassifyZeroValue(value, guardOperation, _state.Compilation);
+        }
+
+        /// <summary>
+        /// The one classifier of a value that a literal zero is compared with or stands in for (<c>value == 0</c>, <c>value ?? 0</c>): exempt when the
+        /// value is a proven quantity, a finding when it is proven not one, an Info when neither is proven.
+        /// </summary>
+        internal static (bool Exempt, bool Unproven) ClassifyZeroValue(IOperation value, IOperation guardOperation, Compilation compilation)
+        {
+            if (IsQuantity(value, guardOperation) || IsBitTest(value) || IsConfiguredLimit(value, compilation) || IsUsedInArithmetic(value, guardOperation))
+            {
+                return (true, false);
+            }
+
+            return IsProvenNonQuantity(value, compilation) ? (false, false) : (false, true);
         }
 
         // (flags & mask) != 0, (x >> i) & 1 != 0: a bit test, not a choice.
@@ -1283,25 +1296,18 @@ namespace UnnecessaryGuardGuard.Limits
             ValidityTests.StripConversions(value) is IBinaryOperation { OperatorKind: BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr or BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift };
 
         /// <summary>
-        /// The zero of <c>value ?? 0</c>. When the value is a proven quantity (<c>items?.Length ?? 0</c>, <c>list?.Count ?? 0</c>) the zero is the count
-        /// of nothing and is no limit. When it is a stored value that is not a quantity (a parameter, a field or a property) it is a chosen default, a
-        /// finding. When it is computed (a call, a local) neither is proven: an Info.
+        /// The zero of <c>value ?? 0</c>, decided by the same classifier as an equality with zero (<see cref="ClassifyZeroValue"/>).
         /// </summary>
         internal static (bool Exempt, bool Unproven) ZeroFallback(ICoalesceOperation coalesce)
         {
             var value = ValidityTests.StripConversions(coalesce.Value);
             var inner = value is IConditionalAccessOperation access ? ValidityTests.StripConversions(access.WhenNotNull) : value;
-            if (inner is null)
+            if (inner is null || inner.SemanticModel?.Compilation is not { } compilation)
             {
                 return (false, true);
             }
 
-            if (IsQuantity(inner, coalesce))
-            {
-                return (true, false);
-            }
-
-            return inner is IParameterReferenceOperation or IFieldReferenceOperation or IPropertyReferenceOperation ? (false, false) : (false, true);
+            return ClassifyZeroValue(inner, coalesce, compilation);
         }
 
         private static (bool Exempt, bool Unproven) ZeroFallbackOf(ICoalesceOperation coalesce, IOperation origin) =>
@@ -1323,9 +1329,9 @@ namespace UnnecessaryGuardGuard.Limits
             Literals.IsZero(origin) && ValidityTests.StripConversions(origin) is IFieldReferenceOperation;
 
         // A property of a configuration type is a limit, and a limit is a quantity.
-        private bool IsConfiguredLimit(IOperation value) =>
+        private static bool IsConfiguredLimit(IOperation value, Compilation compilation) =>
             ValidityTests.StripConversions(value) is IPropertyReferenceOperation property
-            && ConfigurationTypes.IsMemberOf(property.Property, ConfigurationTypes.Of(_state.Compilation));
+            && ConfigurationTypes.IsMemberOf(property.Property, ConfigurationTypes.Of(compilation));
 
         // A parameter or local that is added to, subtracted from, scaled or stepped in its method is a quantity: n == 0 as the base case of Down(n - 1).
         private static bool IsUsedInArithmetic(IOperation value, IOperation guardOperation)
@@ -1368,12 +1374,12 @@ namespace UnnecessaryGuardGuard.Limits
             return exempt;
         }
 
-        private bool IsProvenNonQuantity(IOperation value) =>
+        private static bool IsProvenNonQuantity(IOperation value, Compilation compilation) =>
             ValidityTests.StripConversions(value) switch
             {
                 { Type.TypeKind: TypeKind.Enum } => true,
-                IFieldReferenceOperation field => IdentityUse.For(_state.Compilation).IsOnlyComparedWithConstants(field.Field),
-                ILocalReferenceOperation local => IdentityUse.For(_state.Compilation).IsOnlyComparedWithConstants(local.Local),
+                IFieldReferenceOperation field => IdentityUse.For(compilation).IsOnlyComparedWithConstants(field.Field),
+                ILocalReferenceOperation local => IdentityUse.For(compilation).IsOnlyComparedWithConstants(local.Local),
                 _ => false,
             };
 
