@@ -61,6 +61,7 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
         [Fact]
         public async Task EveryCutOnItsOwnSourceIsListedWithItsCapAndSettingAsync()
         {
+            UnnecessaryGuardGuard.Tests.Targets.MsBuildRegistration.EnsureRegistered();
             var target = Path.Combine(Path.GetTempPath(), "ugg-self-cuts-" + Guid.NewGuid().ToString("N"));
             try
             {
