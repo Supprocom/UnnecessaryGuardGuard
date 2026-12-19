@@ -538,9 +538,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return null;
                 }
 
-                // UGG override: UGG3002
-                // Drop: a constant argument gets no key; its value is kept in the constants list instead
-                // Trace: PredicateKey compares the constants list of both keys, so nothing is lost
                 if (argument.Value.ConstantValue.HasValue)
                 {
                     keys.Add(null);

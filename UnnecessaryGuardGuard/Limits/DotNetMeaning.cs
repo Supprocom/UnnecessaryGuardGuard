@@ -163,7 +163,16 @@ namespace UnnecessaryGuardGuard.Limits
             || (literalValue == Minus1Sentinel
                 && dotNetParameter.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64
                 && (LimitNames.HasWordPart(dotNetParameter.Name, "timeout")
-                    || dotNetParameter.Name is "millisecondsDelay" or "dueTime" or "period"));
+                    || IsTaskDelayParameter(dotNetParameter)
+                    || dotNetParameter.Name is "dueTime" or "period"));
+
+        // Task.Delay(int millisecondsDelay): "The number of milliseconds to wait before completing the returned task, or -1 to wait indefinitely."
+        // (https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.delay, read 19 Dec 2026). CancelAfter(int millisecondsDelay) has
+        // no such sentence, so its -1 is not defined by .NET.
+        private static bool IsTaskDelayParameter(IParameterSymbol parameter) =>
+            string.Equals(parameter.Name, "millisecondsDelay", StringComparison.Ordinal)
+            && parameter.ContainingSymbol is IMethodSymbol { Name: "Delay", ContainingType: { } owner }
+            && string.Equals(LimitNames.QualifiedName(owner), "System.Threading.Tasks.Task", StringComparison.Ordinal);
 
         // .NET documents a timeout of 0 as "do not wait, only test": WaitHandle.WaitOne(0), Task.Delay(0), Thread.Sleep(0), Monitor.TryEnter(o, 0), SemaphoreSlim.Wait(0).
         private static bool IsDocumentedZeroTimeout(IParameterSymbol parameter) =>
@@ -195,10 +204,31 @@ namespace UnnecessaryGuardGuard.Limits
         //   Array.FindIndex   https://learn.microsoft.com/en-us/dotnet/api/system.array.findindex
         //   Array.FindLastIndex https://learn.microsoft.com/en-us/dotnet/api/system.array.findlastindex
         //                     "The zero-based index of the first (last) occurrence of an element that matches the conditions defined by match, if found; otherwise, -1."
-        // Not yet cited (no documentation line read): IndexOf, LastIndexOf, Task.WaitAny, the -1 of MaxDegreeOfParallelism, BoundedCapacity, MaxMessagesPerTask,
-        // the timeout parameters, and MemoryPool<T>.Rent.
-        // CancelAfter has no entry: its documentation (https://learn.microsoft.com/en-us/dotnet/api/system.threading.cancellationtokensource.cancelafter)
-        // says only that a delay below -1 throws ArgumentOutOfRangeException; no sentence gives 0 a meaning.
+        //   String.IndexOf / LastIndexOf  https://learn.microsoft.com/en-us/dotnet/api/system.string.indexof (and .lastindexof)
+        //                     "The method returns -1 if the character or string is not found in this instance."
+        //   Array.IndexOf     https://learn.microsoft.com/en-us/dotnet/api/system.array.indexof
+        //                     "The zero-based index of the first occurrence of value within the range of elements in array that extends from startIndex to the last element, if found; otherwise, -1."
+        //   Task.WaitAny      https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.waitany
+        //                     "The index of the completed task in the tasks array argument, or -1 if the timeout occurred."
+        // Not cited, because the sentence was not read: the IndexOf and LastIndexOf of the other System types (List<T>, Span, ...), FindIndex of List<T>.
+        // The -1 of a timeout parameter (Task.Wait, WaitHandle.WaitOne, Task.WaitAny, SemaphoreSlim.Wait, ...) is matched by the word "timeout" in the parameter's name:
+        //   Task.Wait         https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.wait
+        //                     "The number of milliseconds to wait, or Infinite (-1) to wait indefinitely."
+        //   WaitHandle.WaitOne https://learn.microsoft.com/en-us/dotnet/api/system.threading.waithandle.waitone
+        //                     "The number of milliseconds to wait, or Infinite (-1) to wait indefinitely." and, for 0: "If millisecondsTimeout is zero, the method does not block. It tests the state of the wait handle and returns immediately."
+        //   Timeout.Infinite  https://learn.microsoft.com/en-us/dotnet/api/system.threading.timeout.infinite
+        //                     "A constant used to specify an infinite waiting period, for threading methods that accept an Int32 parameter." and "The value of this field is -1 (0xFFFFFFFF)."
+        //   Task.Delay        https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.delay
+        //                     "The number of milliseconds to wait before completing the returned task, or -1 to wait indefinitely."
+        // Properties whose -1 is "no limit":
+        //   ParallelOptions.MaxDegreeOfParallelism  https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.paralleloptions.maxdegreeofparallelism
+        //                     "If it is -1, there is no limit on the number of concurrently running operations"
+        //   DataflowBlockOptions.BoundedCapacity and MaxMessagesPerTask  https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.dataflow.dataflowblockoptions.boundedcapacity
+        //                     "The default is -1, which indicates an unlimited number of messages."
+        //   MemoryPool<T>.Rent(int minBufferSize = -1)  https://learn.microsoft.com/en-us/dotnet/api/system.buffers.memorypool-1.rent
+        //                     "A value of -1 returns a memory pool set to the default size for the pool."
+        // No entry, because the documentation has no sentence that gives the value a meaning: CancelAfter (its documentation says only that a delay below -1 throws), so
+        // CancelAfter(-1) and CancelAfter(0) are findings.
         private static bool IsMinusOneReturnMethod(IMethodSymbol method) =>
             method.Name is "ReadByte" or "Peek" or "FindIndex" or "FindLastIndex"
             || (string.Equals(method.Name, "Read", StringComparison.Ordinal) && method.Parameters.Length == 0)

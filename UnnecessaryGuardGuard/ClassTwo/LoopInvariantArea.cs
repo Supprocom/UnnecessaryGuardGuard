@@ -518,9 +518,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     or OperationKind.LocalFunction or OperationKind.Throw or OperationKind.Return or OperationKind.Branch
                     || node is ILoopOperation
                     || node is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr };
-                // UGG override: UGG3002
-                // Drop: a guard with a branching or short-circuiting node around it is not offered for hoisting.
-                // Trace: the guard may not run on every iteration, so hoisting it would change when it fires; it stays and is reported as it is today, and UGG says less, never more.
                 if (canBypass && !node.Syntax.Span.Contains(guard.Operation.Syntax.Span))
                 {
                     return false;

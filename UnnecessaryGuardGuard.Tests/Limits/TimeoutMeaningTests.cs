@@ -1,0 +1,35 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using UnnecessaryGuardGuard.Tests.Harness;
+using Xunit;
+
+namespace UnnecessaryGuardGuard.Tests.Limits
+{
+    /// <summary>A timeout value is exempt where the documentation of the API defines it (Task.Delay and Task.Wait take -1, WaitOne takes 0 and -1). CancelAfter has no such sentence, so its 0 and -1 are findings.</summary>
+    public sealed class TimeoutMeaningTests
+    {
+        [Theory]
+        [InlineData("public static System.Threading.Tasks.Task M() { return System.Threading.Tasks.Task.Delay(-1); }")]
+        [InlineData("public static bool M(System.Threading.Tasks.Task t) { return t.Wait(-1); }")]
+        [InlineData("public static bool M(System.Threading.WaitHandle h) { return h.WaitOne(0); }")]
+        public async Task DocumentedTimeoutValuesAreNotFindingsAsync(string member)
+        {
+            var source = "public static class C\n{\n    " + member + "\n}\n";
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
+            var found = all.Where(d => d.Id.StartsWith("UGG7", StringComparison.Ordinal)).Select(d => d.Id + ":" + d.Severity).ToArray();
+            Assert.True(found.Length == 0, member + " => " + string.Join(",", found));
+        }
+
+        [Theory]
+        [InlineData("s.CancelAfter(0);")]
+        [InlineData("s.CancelAfter(-1);")]
+        public async Task UndocumentedCancelAfterValuesAreFindingsAsync(string call)
+        {
+            var source = "public static class C\n{\n    public static void M(System.Threading.CancellationTokenSource s) { " + call + " }\n}\n";
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
+
+            Assert.Contains(all, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal));
+        }
+    }
+}
