@@ -131,6 +131,27 @@ namespace UnnecessaryGuardGuard.Cli
             return findings;
         }
 
+        /// <summary>
+        /// The build step of <c>ugg report</c> for a command that reads the workspace afterwards (<c>--sites</c>): the same <c>dotnet build</c> (so a
+        /// project is restored and its source generators are built before the workspace opens). Returns its exit code; what a failed build leaves
+        /// unresolved is judged afterwards by <see cref="UnresolvedReferences"/>.
+        /// </summary>
+        internal static async Task<int> BuildOnlyAsync(string fullPath, CancellationToken cancellationToken)
+        {
+            var work = Path.Combine(Path.GetTempPath(), "ugg-build-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(work);
+            try
+            {
+                var targetsFile = Path.Combine(work, "ugg-report.targets");
+                await File.WriteAllTextAsync(targetsFile, ReportTargets(work), cancellationToken).ConfigureAwait(false);
+                return await RunBuildAsync(fullPath, targetsFile, Path.Combine(work, "build.log"), cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                Directory.Delete(work, recursive: true);
+            }
+        }
+
         private static async Task<int> RunBuildAsync(string fullPath, string targetsFile, string logFile, CancellationToken cancellationToken)
         {
             var priorSkip = Environment.GetEnvironmentVariable(WorkspaceReport.ChildExecSkipVariable);

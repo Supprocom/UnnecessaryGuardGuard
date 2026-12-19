@@ -22,8 +22,8 @@ namespace UnnecessaryGuardGuard.Cli
     /// </summary>
     internal static class SitesReport
     {
-        /// <summary>Runs the listing and returns the exit code: 0 when it ran, 1 when a project has no compilation or its references do not resolve (the listing is still written), 2 for a bad path or a project the workspace could not load as the compiler builds it.</summary>
-        public static async Task<int> RunAsync(string path, string? previousPath, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        /// <summary>Runs the listing (after the build step unless <paramref name="build"/> is false) and returns the exit code: 0 when it ran, 1 when a project has no compilation or its references do not resolve (the listing is still written), 2 for a bad path or a project the workspace could not load as the compiler builds it.</summary>
+        public static async Task<int> RunAsync(string path, string? previousPath, TextWriter output, TextWriter error, CancellationToken cancellationToken, bool build = true)
         {
             var full = Path.GetFullPath(path);
             if (!File.Exists(full))
@@ -44,6 +44,12 @@ namespace UnnecessaryGuardGuard.Cli
 
                 var lines = await File.ReadAllLinesAsync(previousFull, cancellationToken).ConfigureAwait(false);
                 previous = lines.Select(SiteRow.Parse).OfType<SiteRow>().ToList();
+            }
+
+            if (build)
+            {
+                // The build `ugg report` runs: restores, and builds the source generators the workspace loads as analyzers.
+                _ = await ReportCommand.BuildOnlyAsync(full, cancellationToken).ConfigureAwait(false);
             }
 
             if (!MSBuildLocator.IsRegistered)
