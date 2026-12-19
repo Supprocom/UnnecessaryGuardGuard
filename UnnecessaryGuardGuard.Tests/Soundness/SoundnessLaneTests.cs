@@ -43,12 +43,16 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             string summary = Summary(seed, tally);
             TestContext.Current.SendDiagnosticMessage(summary);
             TestContext.Current.TestOutputHelper?.WriteLine(summary);
+            // The summary is always written: to UGG_SOUNDNESS_SUMMARY_FILE, or to TestResults/soundness-summary.txt of the repository, so a passing gate can quote what it checked.
             string? summaryFile = Environment.GetEnvironmentVariable("UGG_SOUNDNESS_SUMMARY_FILE");
-            if (!string.IsNullOrEmpty(summaryFile))
+            if (string.IsNullOrEmpty(summaryFile))
             {
-                await System.IO.File.WriteAllTextAsync(summaryFile, summary + "\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
-                await System.IO.File.WriteAllTextAsync(summaryFile + ".failures", string.Join("\n\n----\n\n", tally.Failures), TestContext.Current.CancellationToken).ConfigureAwait(true);
+                summaryFile = System.IO.Path.Combine(SelfCheck.SelfCheckLaneTests.RepositoryRoot(), "TestResults", "soundness-summary.txt");
+                System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(summaryFile) ?? ".");
             }
+
+            await System.IO.File.WriteAllTextAsync(summaryFile, summary + "\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
+            await System.IO.File.WriteAllTextAsync(summaryFile + ".failures", string.Join("\n\n----\n\n", tally.Failures), TestContext.Current.CancellationToken).ConfigureAwait(true);
 
             string? reportsFile = Environment.GetEnvironmentVariable("UGG_SOUNDNESS_REPORTS_FILE");
             if (!string.IsNullOrEmpty(reportsFile))
