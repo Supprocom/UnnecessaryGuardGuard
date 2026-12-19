@@ -2785,6 +2785,13 @@ namespace UnnecessaryGuardGuard.Guards
         // The source of the left operand of "??": through any "?." receivers down to the root. A parameter is a value the caller hands in, so
         // a default taking its place is a loss by rule. Anything else (a property, field, call result, element, local) has a source UGG
         // does not follow, so the site stays Info.
+        // The walker of a method body that was not walked: enough for the data-flow questions about "??" (CoalesceLeftRoot).
+        internal GuardWalker WithBody(IOperation body)
+        {
+            _body = body;
+            return this;
+        }
+
         internal bool CoalesceLeftRootIsParameter(ICoalesceOperation coalesce) => string.Equals(CoalesceLeftRoot(coalesce).Kind, "parameter", StringComparison.Ordinal);
 
         // The root of the left operand: its kind (parameter, local, field, property, call or other) and a description kind:name@declaration.

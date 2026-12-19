@@ -218,7 +218,7 @@ namespace UnnecessaryGuardGuard.Limits
                     VisitSwitchStatement(switchStatement, memberBlocks, flow, owner);
                     break;
                 case ICoalesceOperation coalesce:
-                    CoalesceFallback(coalesce, flow);
+                    CoalesceFallback(coalesce, flow, root, owner);
                     break;
                 case IConditionalOperation { Syntax: ConditionalExpressionSyntax } conditional:
                     ConditionalFallback(conditional, flow);
@@ -999,16 +999,17 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private void CoalesceFallback(ICoalesceOperation coalesce, ValueFlow flow)
+        private void CoalesceFallback(ICoalesceOperation coalesce, ValueFlow flow, IOperation root, ISymbol owner)
         {
             var from = flow.Classify(coalesce.Value);
             if (flow.ClassifyKeepingDotNetNamedValues(coalesce.WhenNull) is { IsLiteral: true, Origin: { } origin } literal && IsNumberLike(coalesce.WhenNull))
             {
+                var (zeroExempt, zeroUnproven) = Literals.IsZero(origin) ? ZeroFallbackKind(coalesce, root, owner) : (false, false);
                 if (from.IsFromProperty)
                 {
-                    _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "?? fallback", literal.PendingFields, from, origin, coalesce.Syntax.GetLocation()));
+                    _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "?? fallback", literal.PendingFields, from, origin, coalesce.Syntax.GetLocation(), zeroExempt, zeroUnproven));
                 }
-                else if (flow.Classify(coalesce.WhenNull).IsLiteral && !IsNamedZero(origin) && ZeroFallbackOf(coalesce, origin) is var (zeroExempt, zeroUnproven) && !zeroExempt)
+                else if (flow.Classify(coalesce.WhenNull).IsLiteral && !IsNamedZero(origin) && !zeroExempt)
                 {
                     // A fallback whose every operand clears (a .NET-named value such as double.NaN) is not a literal bound (owner, 15 Dec 13:47:45Z)
                     _store.LiteralBounds.Add(new LiteralBoundSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "?? fallback", literal.PendingFields, Provenance.Unknown, GuardLocation: null, WrittenProperty: null, Origin: origin, IsUnprovenChoice: zeroUnproven));
@@ -1296,32 +1297,26 @@ namespace UnnecessaryGuardGuard.Limits
             ValidityTests.StripConversions(value) is IBinaryOperation { OperatorKind: BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr or BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift };
 
         /// <summary>
-        /// The zero of <c>value ?? 0</c>, decided by the same classifier as an equality with zero (<see cref="ClassifyZeroValue"/>).
+        /// The zero of <c>value ?? 0</c>. A conditional access on a missing object whose member is a proven quantity by symbol
+        /// (<c>items?.Length ?? 0</c>, <c>children?.Count ?? 0</c>) is the count of nothing: no limit. A parameter's own nullable value, or a copy of it
+        /// by data flow (the parameter-root logic of UGG3103), is a parameter default of 0 written at the use: a finding. Any other value goes through
+        /// the classifier of an equality with zero (<see cref="ClassifyZeroValue"/>): a nullable field or property is an Info.
         /// </summary>
-        internal static (bool Exempt, bool Unproven) ZeroFallback(ICoalesceOperation coalesce)
+        private (bool Exempt, bool Unproven) ZeroFallbackKind(ICoalesceOperation coalesce, IOperation root, ISymbol owner)
         {
             var value = ValidityTests.StripConversions(coalesce.Value);
-            var inner = value is IConditionalAccessOperation access ? ValidityTests.StripConversions(access.WhenNotNull) : value;
-            if (inner is null || inner.SemanticModel?.Compilation is not { } compilation)
+            if (value is IConditionalAccessOperation access && ValidityTests.StripConversions(access.WhenNotNull) is { } member && IsQuantity(member, coalesce))
             {
-                return (false, true);
+                return (true, false);
             }
 
-            return ClassifyZeroValue(inner, coalesce, compilation);
-        }
-
-        private static (bool Exempt, bool Unproven) ZeroFallbackOf(ICoalesceOperation coalesce, IOperation origin) =>
-            Literals.IsZero(origin) ? ZeroFallback(coalesce) : (false, false);
-
-        internal static ICoalesceOperation? CoalesceOf(IOperation fallback)
-        {
-            var parent = fallback.Parent;
-            while (parent is IParenthesizedOperation or IConversionOperation)
+            if (coalesce.SemanticModel is { } model && new GuardWalker(model, owner, false).WithBody(root).CoalesceLeftRootIsParameter(coalesce))
             {
-                parent = parent.Parent;
+                return (false, false);
             }
 
-            return parent as ICoalesceOperation;
+            var inner = value is IConditionalAccessOperation conditional ? ValidityTests.StripConversions(conditional.WhenNotNull) : value;
+            return inner is null ? (false, true) : ClassifyZeroValue(inner, coalesce, _state.Compilation);
         }
 
         // A zero written as a named constant or enum member names a kind or a state: it is not a bare literal.
