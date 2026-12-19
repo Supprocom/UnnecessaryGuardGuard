@@ -20,20 +20,24 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
 
         private const string GeneratorProject = "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>netstandard2.0</TargetFramework>\n    <LangVersion>latest</LangVersion>\n    <IsPackable>false</IsPackable>\n  </PropertyGroup>\n  <ItemGroup>\n    <PackageReference Include=\"Microsoft.CodeAnalysis.CSharp\" Version=\"4.14.0\" PrivateAssets=\"all\" />\n  </ItemGroup>\n</Project>\n";
 
-        private const string GeneratorSource = "using Microsoft.CodeAnalysis;\n[Generator]\npublic sealed class ThingGenerator : IIncrementalGenerator\n{\n    public void Initialize(IncrementalGeneratorInitializationContext context)\n        => context.RegisterPostInitializationOutput(output => output.AddSource(\"Thing.g.cs\", \"namespace Gen { public static class Thing { public static int Max => 10; } }\"));\n}\n";
+        private const string GeneratorSource = "using Microsoft.CodeAnalysis;\n[Generator]\npublic sealed class ThingGenerator : IIncrementalGenerator\n{\n    public void Initialize(IncrementalGeneratorInitializationContext context)\n        => context.RegisterPostInitializationOutput(output => output.AddSource(\"Thing.g.cs\", \"namespace Gen { public sealed class Thing { public static int Max => 10; } }\"));\n}\n";
 
         private const string AppProject = "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n    <Nullable>enable</Nullable>\n    <IsPackable>false</IsPackable>\n  </PropertyGroup>\n  <ItemGroup>\n    <ProjectReference Include=\"../Gen/Gen.csproj\" OutputItemType=\"Analyzer\" ReferenceOutputAssembly=\"false\" />\n  </ItemGroup>\n</Project>\n";
 
-        private const string AppSource = "namespace N\n{\n    public static class G\n    {\n        public static int Zero(int x)\n        {\n            if (x < 0)\n            {\n                return 0;\n            }\n\n            return Gen.Thing.Max + x;\n        }\n    }\n}\n";
+        private const string AppSource = "namespace N\n{\n    public static class G\n    {\n        public static int Zero(int x)\n        {\n            Gen.Thing? generated = null;\n            if (x < 0)\n            {\n                return 0;\n            }\n\n            return generated is null ? Gen.Thing.Max + x : 0;\n        }\n    }\n}\n";
 
         [Fact]
-        public async Task AGeneratedTypeResolvesAfterTheBuildStepAsync()
+        public async Task AGeneratedTypeResolvesOnlyAfterTheBuildStepAsync()
         {
+            var withoutBuild = await RunGeneratorFixtureAsync(build: false).ConfigureAwait(true);
+            Assert.Equal(1, withoutBuild.Exit);
+            Assert.Contains("ugg report --sites: App: 1 unresolved reference error(s): CS0246 ", withoutBuild.Error, StringComparison.Ordinal);
+            Assert.EndsWith("UGG analysed a project whose references don't resolve; the findings are wrong. Restore and build it first. [draft text]\n", withoutBuild.Error.Replace("\r", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+
             var withBuild = await RunGeneratorFixtureAsync(build: true).ConfigureAwait(true);
             Assert.True(withBuild.Exit == 0, "with the build step: exit " + withBuild.Exit + ", stderr: " + withBuild.Error);
             Assert.Equal(string.Empty, withBuild.Error);
-            Assert.Contains("site\tlisted\tApp/App.cs:7:13\tUGG3103\t", withBuild.Output, StringComparison.Ordinal);
-
+            Assert.Contains("site\tlisted\tApp/App.cs:8:13\tUGG3103\t", withBuild.Output, StringComparison.Ordinal);
         }
 
         private static async Task<(int Exit, string Output, string Error)> RunGeneratorFixtureAsync(bool build)
