@@ -23,7 +23,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
-        public async Task LoopBoundWithoutIndexingAndCompositeDivideLoopBoundReportUgg7001WhileZeroAndBitWidthDoNotAsync()
+        public async Task LoopBoundWithoutIndexingCompositeDivideLoopBoundAndBitWidthReportUgg7001WhileZeroDoesNotAsync()
         {
             const string mustFire = """
                 using System;
@@ -55,7 +55,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             var hits = await LimitFindingsAsync(mustFire).ConfigureAwait(true);
             Assert.Equal(2, hits.Length);
 
-            const string mustNotFire = """
+            const string zeroAndBitWidth = """
                 using System.Collections.Generic;
 
                 public static class BitScan
@@ -80,7 +80,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     }
                 }
                 """;
-            Assert.Empty(await LimitFindingsAsync(mustNotFire).ConfigureAwait(true));
+            Assert.Single(await LimitFindingsAsync(zeroAndBitWidth).ConfigureAwait(true));
         }
 
         [Fact]
@@ -190,7 +190,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
-        public async Task OrderingComparisonsInSkipRelationalSwitchAndLinqWhereReportUgg7001WhileShiftWidthDoesNotAsync()
+        public async Task OrderingComparisonsInSkipRelationalSwitchLinqWhereAndShiftWidthReportUgg7001Async()
         {
             const string mustFire = """
                 using System.Collections.Generic;
@@ -243,7 +243,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     }
                 }
                 """;
-            Assert.Empty(await LimitFindingsAsync(shiftWidth).ConfigureAwait(true));
+            Assert.Equal(2, (await LimitFindingsAsync(shiftWidth).ConfigureAwait(true)).Length);
         }
 
         [Fact]

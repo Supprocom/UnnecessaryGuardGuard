@@ -43,15 +43,15 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             """ + Method(statement));
 
         [Fact]
-        public Task ArrayCreatedWithTheBoundsSizeIsTheDatasOwnSizeAsync() => VerifyAsync(Method("""
+        public Task ArrayCreatedWithTheBoundsSizeIsStillALimitAsync() => VerifyAsync(Method("""
             var v = new double[{|UGG7001:3|}];
-            for (var i = 0; i < 3; i++)
+            for (var i = 0; i < {|UGG7001:3|}; i++)
             {
                 v[i] = 1.5;
             }
 
             var w = new int[] { 1, 2, 3 };
-            var r = w.Take(3);
+            var r = w.Take({|UGG7001:3|});
             """));
 
         [Fact]
@@ -60,25 +60,25 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             """));
 
         [Fact]
-        public Task FixedSizeTypesAreNotLimitsAsync() => VerifyAsync(Method("""
+        public Task FixedSizeTypeBoundsAreLimitsUnlessWrittenAsTheirSourceAsync() => VerifyAsync(Method("""
             Vector3 v = default;
             var sum = 0f;
-            for (var i = 0; i < 3; i++)
+            for (var i = 0; i < {|UGG7001:3|}; i++)
             {
                 sum += v[i];
             }
 
             Four four = default;
-            for (var j = 0; j < 4; j++)
+            for (var j = 0; j < {|UGG7001:4|}; j++)
             {
                 four[j] = j;
             }
             """));
 
         [Fact]
-        public Task BitWidthOfTheWalkedIntegerIsNotALimitAsync() => VerifyAsync(Method("""
+        public Task BitWidthOfTheWalkedIntegerIsALimitUnlessWrittenAsItsSourceAsync() => VerifyAsync(Method("""
             var x = 5;
-            for (var i = 0; i < 32; i++)
+            for (var i = 0; i < {|UGG7001:32|}; i++)
             {
                 if (((x >> i) & 1) != 0)
                 {
@@ -87,7 +87,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             }
 
             long y = 5;
-            for (var j = 0; j < 64; j++)
+            for (var j = 0; j < {|UGG7001:64|}; j++)
             {
                 if (((y >> j) & 1) != 0)
                 {
