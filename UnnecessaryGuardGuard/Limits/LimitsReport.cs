@@ -460,6 +460,7 @@ namespace UnnecessaryGuardGuard.Limits
                 {
                     var defaultOp = _state.GetSemanticModel(value.SyntaxTree).GetOperation(value);
                     if (defaultOp is null
+                        || ValidityTests.StripConversions(defaultOp) is IDefaultValueOperation
                         || Literals.ContainsNamedSource(defaultOp, _state.Compilation, _state.GetSemanticModel, dotNetNamedClears: !ConfigurationTypes.IsMemberOf(site.Parameter.ContainingSymbol, ConfigurationTypes.Of(_state.Compilation)))
                         || (Literals.IntegerValue(defaultOp) is { } defVal && _dotNetParameters.Contains((site.Parameter.OriginalDefinition, defVal))))
                     {

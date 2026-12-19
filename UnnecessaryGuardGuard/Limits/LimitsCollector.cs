@@ -1265,12 +1265,65 @@ namespace UnnecessaryGuardGuard.Limits
                 return (false, false);
             }
 
-            if (!isEquality || !IsBareIntegerLiteralOrigin(origin) || IsQuantity(value, guardOperation))
+            if (!isEquality || !IsBareIntegerLiteralOrigin(origin) || IsQuantity(value, guardOperation)
+                || IsBitTest(value) || IsComparedZeroOfReplacement(value, guardOperation) || IsUsedInArithmetic(value, guardOperation))
             {
                 return (true, false);
             }
 
             return IsProvenNonQuantity(value) ? (false, false) : (false, true);
+        }
+
+        // (flags & mask) != 0, (x >> i) & 1 != 0: a bit test, not a choice.
+        private static bool IsBitTest(IOperation value) =>
+            ValidityTests.StripConversions(value) is IBinaryOperation { OperatorKind: BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr or BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift };
+
+        // x == 0 ? K : x: the compared zero of a replacement (E3).
+        private static bool IsComparedZeroOfReplacement(IOperation value, IOperation guardOperation)
+        {
+            var parent = guardOperation.Parent;
+            while (parent is IParenthesizedOperation)
+            {
+                parent = parent.Parent;
+            }
+
+            return parent is IConditionalOperation conditional
+                && ((conditional.WhenTrue is { } whenTrue && SyntaxFactory.AreEquivalent(ValidityTests.StripConversions(whenTrue)?.Syntax, value.Syntax, topLevel: false))
+                    || (conditional.WhenFalse is { } whenFalse && SyntaxFactory.AreEquivalent(ValidityTests.StripConversions(whenFalse)?.Syntax, value.Syntax, topLevel: false)));
+        }
+
+        // A parameter or local that is added to, subtracted from, scaled or stepped in its method is a quantity: n == 0 as the base case of Down(n - 1).
+        private static bool IsUsedInArithmetic(IOperation value, IOperation guardOperation)
+        {
+            ISymbol? symbol = ValidityTests.StripConversions(value) switch
+            {
+                IParameterReferenceOperation parameter => parameter.Parameter,
+                ILocalReferenceOperation local => local.Local,
+                _ => null,
+            };
+            if (symbol is null)
+            {
+                return false;
+            }
+
+            var root = guardOperation;
+            while (root.Parent is not null)
+            {
+                root = root.Parent;
+            }
+
+            bool IsSymbol(IOperation? operation) =>
+                ValidityTests.StripConversions(operation) is { } stripped
+                && (stripped is IParameterReferenceOperation { Parameter: var p } && SymbolEqualityComparer.Default.Equals(p, symbol)
+                    || stripped is ILocalReferenceOperation { Local: var l } && SymbolEqualityComparer.Default.Equals(l, symbol));
+            return root.DescendantsAndSelf().Any(node => node switch
+            {
+                IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide } arithmetic =>
+                    IsSymbol(arithmetic.LeftOperand) || IsSymbol(arithmetic.RightOperand),
+                IIncrementOrDecrementOperation step => IsSymbol(step.Target),
+                ICompoundAssignmentOperation compound => IsSymbol(compound.Target),
+                _ => false,
+            });
         }
 
         private bool ZeroExemptOrNote(IOperation value, IOperation origin, bool isEquality, IOperation guardOperation, ref bool unproven)
@@ -1772,6 +1825,7 @@ namespace UnnecessaryGuardGuard.Limits
                 || !IsNumericOrTimeSpan(UnwrapNullableType(parameter.Type))
                 || context.SemanticModel.GetOperation(syntax.Default.Value, context.CancellationToken) is not { } defaultOp
                 || ConstantReads.IsNull(defaultOp)
+                || ValidityTests.StripConversions(defaultOp) is IDefaultValueOperation
                 || !IsLiteralInitializer(defaultOp, dotNetNamedClears: !ConfigurationTypes.IsMemberOf(parameter.ContainingSymbol, ConfigurationTypes.Of(_state.Compilation))))
             {
                 return;
