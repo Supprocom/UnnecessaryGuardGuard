@@ -110,11 +110,7 @@ namespace UnnecessaryGuardGuard.Guards
             var value = ValidityTests.StripConversions(raw) ?? raw;
 
             // UGG override: UGG3103
-            // Guard: answers "no reason carried" for any other value shape.
-            // From: the replacement values of a guard site.
-            // Not fixed there: every value shape not listed is a value without a reason.
-            // Proof: ResultReasonTests.ABoolSentinelCarriesNoReasonAsync
-            // Trace: none: the default keeps the site reported (the safe side).
+            // Why: answers "no reason carried" for any other value shape; every value shape not listed is a value without a reason.
             return value switch
             {
                 ITupleOperation tuple => TupleReasonOutcome(compilation, raw, tuple),
@@ -216,11 +212,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             // UGG override: UGG3103
-            // Guard: answers "not stored" for a use of the parameter that is not an assignment, an initializer or a pass-on argument.
-            // From: the uses of a parameter in its method.
-            // Not fixed there: any other use (a read of a property, a concatenation) stores nothing.
-            // Proof: ResultReasonTests.AParameterUsedOnlyForItsLengthStoresNoReasonAsync
-            // Trace: none: the default keeps the site reported (the safe side).
+            // Why: answers "not stored" for a use of the parameter that is not an assignment, an initializer or a pass-on argument; any other use (a read of a property, a concatenation) stores nothing.
             return current.Parent switch
             {
                 ISimpleAssignmentOperation { Target: IMemberReferenceOperation { Member: IFieldSymbol or IPropertySymbol } target } assignment when assignment.Value == current => new[] { target.Member },
@@ -333,11 +325,7 @@ namespace UnnecessaryGuardGuard.Guards
             var model = compilation.GetSemanticModel(consumed.SyntaxTree);
 
             // UGG override: UGG3103
-            // Guard: reads no element of a call that is used in any way other than deconstructed, read through a member or kept in a local.
-            // From: the calls of a tuple-returning method.
-            // Not fixed there: passing the tuple on (an argument, a return) leaves no element this rule can follow to a reader.
-            // Proof: ResultReasonTests.ATupleHandedToAnotherCallIsNotFollowedAsync
-            // Trace: none: the default keeps the site reported (the safe side).
+            // Why: reads no element of a call that is used in any way other than deconstructed, read through a member or kept in a local; passing the tuple on (an argument, a return) leaves no element this rule can follow to a reader.
             switch (consumed.Parent)
             {
                 case AssignmentExpressionSyntax assignment when assignment.Right == consumed && model.GetOperation(assignment) is IDeconstructionAssignmentOperation deconstruction:
@@ -370,11 +358,7 @@ namespace UnnecessaryGuardGuard.Guards
             var symbol = SymbolOfTarget(targets[index]);
 
             // UGG override: UGG3103
-            // Guard: a discarded element, or a target that is no variable, has nothing that can be read.
-            // From: the targets of a deconstruction.
-            // Not fixed there: a discard has no variable to read.
-            // Proof: ResultReasonTests.ADiscardedTupleElementIsNotReadAsync
-            // Trace: none: the exit keeps the site reported (the safe side).
+            // Why: a discarded element, or a target that is no variable, has nothing that can be read; a discard has no variable to read.
             if (symbol is null)
             {
                 return Array.Empty<ElementRead>();

@@ -191,8 +191,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 for (var b = 1; b < count; b++)
                 {
                     // UGG override: UGG3002
-                    // Drop: the blocks that no path from the entry reaches are not given dominators
-                    // Trace: an unreachable block has no code that runs, so no finding can come from it; their dominator sets stay as initialised
+                    // Why: the blocks that no path from the entry reaches are not given dominators; an unreachable block has no code that runs, so no finding can come from it; their dominator sets stay as initialised
                     if (!_reachable[b])
                     {
                         continue;

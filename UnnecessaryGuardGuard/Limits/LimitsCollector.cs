@@ -1088,8 +1088,7 @@ namespace UnnecessaryGuardGuard.Limits
                 }
 
                 // UGG override: UGG3002
-                // Drop: the arms of a conditional that are not a zero fallback of a property are not reported as narrowings
-                // Trace: a zero fallback is the only conditional arm shape E3 turns into a narrowing site; the other arms are replacements reported at their own literal
+                // Why: the arms of a conditional that are not a zero fallback of a property are not reported as narrowings; a zero fallback is the only conditional arm shape E3 turns into a narrowing site; the other arms are replacements reported at their own literal
                 if (ComparesWithZero(comparison, valueArm))
                 {
                     _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "zero fallback", literal.PendingFields, value, origin));
@@ -1176,8 +1175,7 @@ namespace UnnecessaryGuardGuard.Limits
             foreach (var bound in bounds)
             {
                 // UGG override: UGG3002
-                // Drop: a clamp side that is the extreme of the clamp's own operand type (E4) is not recorded as a limit.
-                // Trace: no value of that type lies beyond its own extreme, so the side narrows nothing the type can hold; Class 1 reports a clamp that cannot change the value.
+                // Why: a clamp side that is the extreme of the clamp's own operand type (E4) is not recorded as a limit; no value of that type lies beyond its own extreme, so the side narrows nothing the type can hold; Class 1 reports a clamp that cannot change the value.
                 if (Literals.IsOwnExtreme(bound, operandType))
                 {
                     continue;

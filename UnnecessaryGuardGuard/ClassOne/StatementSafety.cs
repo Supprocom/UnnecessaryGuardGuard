@@ -63,8 +63,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 if (node is IAssignmentOperation or IIncrementOrDecrementOperation or IVariableDeclaratorOperation or IVariableDeclarationOperation or IVariableDeclarationGroupOperation or IExpressionStatementOperation)
                 {
                     // UGG override: UGG3002
-                    // Drop: a write that carries no fact stops the scan of the statement
-                    // Trace: the statement is then not safe, so the part that follows it is proven without its facts: UGG says less, never more
+                    // Why: a write that carries no fact stops the scan of the statement; the statement is then not safe, so the part that follows it is proven without its facts: UGG says less, never more
                     if (!CarriableWrite(node, context, writes))
                     {
                         return false;
@@ -74,8 +73,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
 
                 // UGG override: UGG3002
-                // Drop: an impure node stops the scan of the statement
-                // Trace: the statement is then not safe, so the part that follows it is proven without its facts: UGG says less, never more
+                // Why: an impure node stops the scan of the statement; the statement is then not safe, so the part that follows it is proven without its facts: UGG says less, never more
                 if (!IsPureNode(node) || (CanThrow(node) && !RanBefore(node, ran, written)))
                 {
                     return false;
