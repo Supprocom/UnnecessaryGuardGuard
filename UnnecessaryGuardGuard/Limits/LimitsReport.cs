@@ -58,7 +58,6 @@ namespace UnnecessaryGuardGuard.Limits
                 }
                 else if (string.Equals(site.How, "?? fallback", StringComparison.Ordinal)
                     && site.Origin is { } fallbackOrigin
-                    && !Literals.IsZero(fallbackOrigin)
                     && !Literals.ContainsNamedSource(fallbackOrigin, _state.Compilation))
                 {
                     var phrase = Literals.NounPhrase(fallbackOrigin, site.Text, _store.LiteralFields);
@@ -270,6 +269,16 @@ namespace UnnecessaryGuardGuard.Limits
                     continue;
                 }
 
+                if (site.IsUnprovenChoice)
+                {
+                    // [draft text, for the owner round] a zero compared by equality with a value not proven a quantity or a non-quantity.
+                    EmitInfo(
+                        DiagnosticIds.LiteralBound,
+                        site.At,
+                        string.Format(CultureInfo.InvariantCulture, "This comparison is with {0}; consider whether it identifies a kind or a state (name it) or is a limit (configuration).", Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields)));
+                    continue;
+                }
+
                 if (site.IsRefusal)
                 {
                     ReportRefusalLiteralBound(site);
@@ -451,7 +460,6 @@ namespace UnnecessaryGuardGuard.Limits
                 {
                     var defaultOp = _state.GetSemanticModel(value.SyntaxTree).GetOperation(value);
                     if (defaultOp is null
-                        || Literals.IsZero(defaultOp)
                         || Literals.ContainsNamedSource(defaultOp, _state.Compilation, _state.GetSemanticModel, dotNetNamedClears: !ConfigurationTypes.IsMemberOf(site.Parameter.ContainingSymbol, ConfigurationTypes.Of(_state.Compilation)))
                         || (Literals.IntegerValue(defaultOp) is { } defVal && _dotNetParameters.Contains((site.Parameter.OriginalDefinition, defVal))))
                     {

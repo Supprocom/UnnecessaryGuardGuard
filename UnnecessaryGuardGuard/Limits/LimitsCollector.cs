@@ -315,8 +315,9 @@ namespace UnnecessaryGuardGuard.Limits
                 var allowedKind = isEquality
                     ? IsBareIntegerLiteralOrigin(origin)
                     : IsRefusalBoundType(value, boundOperand, isEquality: false);
+                var (zeroExempt, zeroUnproven) = ZeroBound(value, origin, isEquality, left.Parent ?? left);
                 if (!allowedKind
-                    || Literals.IsZero(origin)
+                    || zeroExempt
                     || MatchesDeclaredInRangeContract(value, origin)
                     || DotNetMeaning.IsDefinedComparison(value, origin, flow, memberBlocks, _state.Compilation, out var comparedParameter, out var comparedLiteral))
                 {
@@ -337,7 +338,8 @@ namespace UnnecessaryGuardGuard.Limits
                     Origin: origin,
                     ComparedParameter: comparedParameter,
                     LiteralValue: comparedLiteral,
-                    IsEquality: isEquality));
+                    IsEquality: isEquality,
+                    IsUnprovenChoice: zeroUnproven));
                 return;
             }
 
@@ -727,7 +729,7 @@ namespace UnnecessaryGuardGuard.Limits
                 // A range's end is converted to Index, so the number is looked for under the conversion too.
                 var isNumber = IsNumberLike(candidate.Value) || ValidityTests.StripConversions(candidate.Value) is { } inner && IsNumberLike(inner);
                 if (!isNumber
-                    || Literals.IsZero(origin)
+                    || (Literals.IsZero(origin) && !ZeroMakesAChoice(candidate.Position))
                     || DotNetMeaning.IsDirectDotNetBound(candidate.Value, origin, _state.Compilation))
                 {
                     return;
@@ -1006,7 +1008,7 @@ namespace UnnecessaryGuardGuard.Limits
                 {
                     _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "?? fallback", literal.PendingFields, from, origin, coalesce.Syntax.GetLocation()));
                 }
-                else if (!Literals.IsZero(origin) && flow.Classify(coalesce.WhenNull).IsLiteral)
+                else if (flow.Classify(coalesce.WhenNull).IsLiteral)
                 {
                     // A fallback whose every operand clears (a .NET-named value such as double.NaN) is not a literal bound (owner, 15 Dec 13:47:45Z)
                     _store.LiteralBounds.Add(new LiteralBoundSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "?? fallback", literal.PendingFields, Provenance.Unknown, GuardLocation: null, WrittenProperty: null, Origin: origin));
@@ -1079,7 +1081,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 var literal = flow.Classify(literalArm);
                 var value = flow.Classify(valueArm);
-                if (!literal.IsLiteral || literal.Origin is not { } origin || !value.IsFromProperty || !IsNumberLike(literalArm) || Literals.IsZero(origin))
+                if (!literal.IsLiteral || literal.Origin is not { } origin || !value.IsFromProperty || !IsNumberLike(literalArm))
                 {
                     continue;
                 }
@@ -1226,14 +1228,66 @@ namespace UnnecessaryGuardGuard.Limits
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide } arithmetic:
                     return IsQuantity(arithmetic.LeftOperand, guardOperation) || IsQuantity(arithmetic.RightOperand, guardOperation);
                 case IPropertyReferenceOperation property:
-                    return property.Property.Name is "Count" or "Length" or "LongLength" || property.Property.Name.StartsWith("Elapsed", StringComparison.Ordinal)
+                    return IdentityUse.PropertyFact(property.Property, property.Instance?.Type) is not null
+                        || IsStopwatchElapsed(property.Property)
                         || string.Equals(LimitNames.QualifiedName(property.Type), "System.TimeSpan", StringComparison.Ordinal);
+                case IInvocationOperation { TargetMethod: { Name: "Count" or "LongCount", ContainingType: { } countOwner } }
+                    when LimitNames.QualifiedName(countOwner) is "System.Linq.Enumerable" or "System.Linq.Queryable":
+                    return true;
+                case ISizeOfOperation:
+                    return true;
                 case ILocalReferenceOperation local:
                     return string.Equals(LimitNames.QualifiedName(local.Type), "System.TimeSpan", StringComparison.Ordinal) || IsLoopCounter(local.Local, guardOperation);
                 default:
                     return string.Equals(LimitNames.QualifiedName(operation.Type), "System.TimeSpan", StringComparison.Ordinal);
             }
         }
+
+        // A zero count or timeout is a chosen limit (Take(0), a retry count of 0, a timeout of 0); a zero where indexes start (Skip(0), SetLength(0), a range, Parallel.For) is not.
+        private static bool ZeroMakesAChoice(string position) =>
+            position is "Take" or "TakeLast" or "Chunk" or "retry count" or "retry loop" or "CancelAfter" or "WaitForExit" or "Task.Delay" or "Task.Delay in WhenAny" or "timeout"
+            || position.StartsWith("new ", StringComparison.Ordinal);
+
+        // Stopwatch.ElapsedMilliseconds and its siblings, by the owner type.
+        private static bool IsStopwatchElapsed(IPropertySymbol property) =>
+            property.Name.StartsWith("Elapsed", StringComparison.Ordinal)
+            && string.Equals(LimitNames.QualifiedName(property.ContainingType), "System.Diagnostics.Stopwatch", StringComparison.Ordinal);
+
+        /// <summary>
+        /// A literal zero compared with <paramref name="value"/>. A zero in an ordering is a bound where indexes start and is exempt; in an
+        /// equality it is exempt when the value is proven a quantity, a finding when it is proven not one (an enum, or a field or local
+        /// only ever compared with constants), and otherwise an Info (not proven either way).
+        /// </summary>
+        private (bool Exempt, bool Unproven) ZeroBound(IOperation value, IOperation origin, bool isEquality, IOperation guardOperation)
+        {
+            if (!Literals.IsZero(origin))
+            {
+                return (false, false);
+            }
+
+            if (!isEquality || !IsBareIntegerLiteralOrigin(origin) || IsQuantity(value, guardOperation))
+            {
+                return (true, false);
+            }
+
+            return IsProvenNonQuantity(value) ? (false, false) : (false, true);
+        }
+
+        private bool ZeroExemptOrNote(IOperation value, IOperation origin, bool isEquality, IOperation guardOperation, ref bool unproven)
+        {
+            var (exempt, zeroUnproven) = ZeroBound(value, origin, isEquality, guardOperation);
+            unproven = zeroUnproven;
+            return exempt;
+        }
+
+        private bool IsProvenNonQuantity(IOperation value) =>
+            ValidityTests.StripConversions(value) switch
+            {
+                { Type.TypeKind: TypeKind.Enum } => true,
+                IFieldReferenceOperation field => IdentityUse.For(_state.Compilation).IsOnlyComparedWithConstants(field.Field),
+                ILocalReferenceOperation local => IdentityUse.For(_state.Compilation).IsOnlyComparedWithConstants(local.Local),
+                _ => false,
+            };
 
         private static bool IsLoopCounter(ILocalSymbol local, IOperation guardOperation)
         {
@@ -1331,7 +1385,8 @@ namespace UnnecessaryGuardGuard.Limits
                 var quantity = IsQuantity(value, guard.Operation);
                 if (bound is { IsLiteral: true, Origin: { } origin })
                 {
-                    if (Literals.IsZero(origin))
+                    var (zeroExempt, zeroUnproven) = ZeroBound(value, origin, isEquality, guard.Operation);
+                    if (zeroExempt)
                     {
                         return;
                     }
@@ -1356,7 +1411,8 @@ namespace UnnecessaryGuardGuard.Limits
                                 ContainingType: containingType,
                                 Origin: origin,
                                 ComparedParameter: comparedParam,
-                                LiteralValue: comparedLit));
+                                LiteralValue: comparedLit,
+                                IsUnprovenChoice: zeroUnproven));
                         }
 
                         return;
@@ -1403,10 +1459,11 @@ namespace UnnecessaryGuardGuard.Limits
                     var isOrderingOrBareIdentity = !isEquality || (bound.Origin is { } eqSite && IsBareIntegerLiteralOrigin(eqSite));
                     IParameterSymbol? comparedParam = null;
                     long? comparedLit = null;
+                    var zeroUnprovenBound = false;
                     var reportsDirectBound = (isIfClamp || isQuantityBound || isOrderingOrBareIdentity)
                         && bound.IsLiteral
                         && bound.Origin is { } boundSite
-                        && !Literals.IsZero(boundSite)
+                        && !ZeroExemptOrNote(value, boundSite, isEquality, guard.Operation, ref zeroUnprovenBound)
                         && IsNumericOrTimeSpan(boundSite.Type)
                         && !MatchesDeclaredInRangeContract(value, boundSite)
                         && !DotNetMeaning.IsDefinedComparison(value, boundSite, flow, memberBlocks, _state.Compilation, out comparedParam, out comparedLit);
@@ -1422,7 +1479,8 @@ namespace UnnecessaryGuardGuard.Limits
                             WrittenProperty: null,
                             Origin: directOrigin,
                             ComparedParameter: comparedParam,
-                            LiteralValue: comparedLit));
+                            LiteralValue: comparedLit,
+                            IsUnprovenChoice: zeroUnprovenBound));
                     }
 
                     if (!valueProvenance.IsFromProperty)
@@ -1714,7 +1772,6 @@ namespace UnnecessaryGuardGuard.Limits
                 || !IsNumericOrTimeSpan(UnwrapNullableType(parameter.Type))
                 || context.SemanticModel.GetOperation(syntax.Default.Value, context.CancellationToken) is not { } defaultOp
                 || ConstantReads.IsNull(defaultOp)
-                || Literals.IsZero(defaultOp)
                 || !IsLiteralInitializer(defaultOp, dotNetNamedClears: !ConfigurationTypes.IsMemberOf(parameter.ContainingSymbol, ConfigurationTypes.Of(_state.Compilation))))
             {
                 return;

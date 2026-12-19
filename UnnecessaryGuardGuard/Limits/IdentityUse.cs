@@ -47,6 +47,65 @@ namespace UnnecessaryGuardGuard.Limits
             return _verdicts.GetOrAdd(definition, ComputeVerdict);
         }
 
+        /// <summary>
+        /// True when every use of the field or local in the compilation is a comparison with a constant (== or !=, a constant pattern, a
+        /// case label) or an assignment of a constant: a tag that is never counted, ordered or computed with, so it is not a quantity.
+        /// </summary>
+        public bool IsOnlyComparedWithConstants(ISymbol symbol)
+        {
+            var definition = symbol.OriginalDefinition;
+            var uses = 0;
+            foreach (var tree in symbol is ILocalSymbol ? symbol.Locations.Select(location => location.SourceTree).OfType<SyntaxTree>() : _compilation.SyntaxTrees)
+            {
+                SemanticModel? model = null;
+                foreach (var name in tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>())
+                {
+                    if (!string.Equals(name.Identifier.ValueText, symbol.Name, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    model ??= _modelOf(tree);
+                    if (!SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, definition))
+                    {
+                        continue;
+                    }
+
+                    uses++;
+                    if (!IsConstantComparisonOrAssignment(name, model))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return uses > 0;
+        }
+
+        private static bool IsConstantComparisonOrAssignment(IdentifierNameSyntax name, SemanticModel model)
+        {
+            SyntaxNode node = name;
+            if (node.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, node))
+            {
+                node = access;
+            }
+
+            while (node.Parent is ParenthesizedExpressionSyntax or CastExpressionSyntax)
+            {
+                node = node.Parent;
+            }
+
+            return node.Parent switch
+            {
+                BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression) =>
+                    model.GetConstantValue(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left).HasValue,
+                ConstantPatternSyntax or CaseSwitchLabelSyntax => true,
+                AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) =>
+                    ReferenceEquals(assignment.Left, node) && model.GetConstantValue(assignment.Right).HasValue,
+                _ => false,
+            };
+        }
+
         private bool ComputeVerdict(IFieldSymbol field)
         {
             // A constant of this assembly, or a member of an enum (even a .NET or Roslyn one): its uses are the uses in this compilation.

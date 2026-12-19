@@ -159,10 +159,17 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static bool IsDotNetParameterDefiningLiteral(IParameterSymbol dotNetParameter, long literalValue) =>
             ConstantReads.IntegerOfDefault(dotNetParameter) == literalValue
+            || (literalValue == 0L && IsDocumentedZeroTimeout(dotNetParameter))
             || (literalValue == Minus1Sentinel
                 && dotNetParameter.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64
                 && (LimitNames.HasWordPart(dotNetParameter.Name, "timeout")
                     || dotNetParameter.Name is "millisecondsDelay" or "dueTime" or "period"));
+
+        // .NET documents a timeout of 0 as "do not wait, only test": WaitHandle.WaitOne(0), Task.Delay(0), Thread.Sleep(0), Monitor.TryEnter(o, 0), SemaphoreSlim.Wait(0).
+        private static bool IsDocumentedZeroTimeout(IParameterSymbol parameter) =>
+            parameter.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64
+            && parameter.ContainingSymbol is IMethodSymbol { Name: "WaitOne" or "Wait" or "WaitAny" or "WaitAll" or "TryEnter" or "Join" or "Sleep" or "Delay" or "WaitForExit" or "TryTake" }
+            && (LimitNames.HasWordPart(parameter.Name, "timeout") || parameter.Name is "millisecondsDelay");
 
         private static bool DefinesPropertyLiteral(IPropertySymbol property, long literalValue, Compilation compilation) =>
             literalValue == Minus1Sentinel
