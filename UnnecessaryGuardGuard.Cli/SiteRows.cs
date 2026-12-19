@@ -107,7 +107,7 @@ namespace UnnecessaryGuardGuard.Cli
                 "n/a",
                 "none",
                 "none",
-                site.Rule ?? string.Empty);
+                "dial:" + dial.DialName);
         }
 
         // An assertion or a dispatching arm is listed but is no guard, so it has no ID.
