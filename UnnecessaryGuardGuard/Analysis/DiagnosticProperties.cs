@@ -30,6 +30,9 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>For the narrowing IDs: the name of the trace or traceless rule that matched (for example <c>trace:logs</c>, <c>traceless:constant</c>).</summary>
         public const string SiteRule = "UggSiteRule";
 
+        /// <summary>For a replace by <c>??</c>: the root of the left operand as the guard walker read it (kind:name@declaration, kind one of parameter, local, field, property, call or other).</summary>
+        public const string SiteRoot = "UggSiteRoot";
+
         /// <summary>For a skip: "true" when the input test stopped at its depth cap and counted a local as an input.</summary>
         public const string SiteCapReached = "UggSiteCapReached";
 

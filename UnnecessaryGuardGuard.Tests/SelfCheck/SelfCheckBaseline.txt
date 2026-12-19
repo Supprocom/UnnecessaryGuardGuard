@@ -1,51 +1,6 @@
-UGG3103	UnnecessaryGuardGuard.Cli/BuildLogParser.cs	total = (total ?? 0) + milliseconds;
-UGG3103	UnnecessaryGuardGuard.Cli/Prove/DeletionRunner.cs	return new PlanRun(DeletionVerdict.Judge(whole, baseline), whole.TimedOut, baseline?.RowCount ?? 0);
-UGG3103	UnnecessaryGuardGuard.Cli/Prove/ProjectReferences.cs	var dependency = reference.Compilation.AssemblyName ?? string.Empty;
 UGG3103	UnnecessaryGuardGuard.Cli/Prove/ProveCommand.cs	foreach (var (relativePath, text) in extraFiles ?? Array.Empty<(string, string)>())
-UGG3103	UnnecessaryGuardGuard.Cli/Prove/TrxParser.cs	methods[id] = (((string?)method.Attribute("className")) ?? string.Empty, ((string?)method.Attribute("name")) ?? string.Empty);
-UGG3103	UnnecessaryGuardGuard.Cli/Prove/TrxParser.cs	methods[id] = (((string?)method.Attribute("className")) ?? string.Empty, ((string?)method.Attribute("name")) ?? string.Empty);
-UGG3103	UnnecessaryGuardGuard.Cli/Prove/TrxParser.cs	rows.Add(new TrxRow(method.ClassName, method.Name, ((string?)result.Attribute("outcome")) ?? string.Empty));
-UGG3103	UnnecessaryGuardGuard.Cli/SiteRows.cs	diagnostic.Properties.TryGetValue(key, out var value) ? value ?? string.Empty : string.Empty;
-UGG3103	UnnecessaryGuardGuard.Cli/SitesReport.cs	var root = Path.GetDirectoryName(path) ?? string.Empty;
-UGG3103	UnnecessaryGuardGuard.Cli/WorkspaceReport.cs	.OrderBy(p => p.FilePath ?? string.Empty, StringComparer.Ordinal)
-UGG3103	UnnecessaryGuardGuard.Cli/WorkspaceReport.cs	markerPath = Path.Combine(Path.GetDirectoryName(projectFile) ?? string.Empty, MarkerFileName);
-UGG3103	UnnecessaryGuardGuard.Cli/WorkspaceReport.cs	tfm = readTfm ?? string.Empty;
-UGG3103	UnnecessaryGuardGuard/Analysis/SeverityPolicy.cs	DiagnosticSeverity maybeSeverity = Configured(
-UGG3103	UnnecessaryGuardGuard/ClassOne/GuardActions.cs	"branch:" + branched.BranchKind + ":" + (branched.Target?.Name ?? string.Empty),
-UGG3103	UnnecessaryGuardGuard/ClassOne/GuardActions.cs	foreach (IArgumentOperation argument in creation.Arguments.OrderBy(a => a.Parameter?.Ordinal ?? 0))
-UGG3103	UnnecessaryGuardGuard/ClassOne/GuardActions.cs	foreach (IArgumentOperation argument in invocation.Arguments.OrderBy(a => a.Parameter?.Ordinal ?? 0))
-UGG3103	UnnecessaryGuardGuard/ClassOne/GuardActions.cs	string param = argument.Parameter?.Name ?? string.Empty;
 UGG3103	UnnecessaryGuardGuard/ClassOne/ProofResult.cs	Coverer = coverer ?? string.Empty;
 UGG3103	UnnecessaryGuardGuard/ClassOne/ProofText.cs	private static string Number(long? value) => value?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
-UGG3103	UnnecessaryGuardGuard/ClassTwo/GuardShape.cs	? Tag(text, "ret:default:") && Tag(text, stripped.Type?.ToDisplayString() ?? string.Empty)
-UGG3103	UnnecessaryGuardGuard/ClassTwo/GuardShape.cs	foreach (IArgumentOperation argument in call.Arguments.OrderBy(a => a.Parameter?.Ordinal ?? 0))
-UGG3103	UnnecessaryGuardGuard/ClassTwo/GuardShape.cs	foreach (IArgumentOperation argument in creation.Arguments.OrderBy(a => a.Parameter?.Ordinal ?? 0))
-UGG3103	UnnecessaryGuardGuard/ClassTwo/GuardShape.cs	string param = argument.Parameter?.Name ?? string.Empty;
-UGG3103	UnnecessaryGuardGuard/ClassTwo/GuardShape.cs	string param = argument.Parameter?.Name ?? string.Empty;
-UGG3103	UnnecessaryGuardGuard/ClassTwo/SameGuardAcrossCalls.cs	IMethodBodyBaseOperation method => (method.BlockBody ?? method.ExpressionBody)?.Operations ?? default,
-UGG3103	UnnecessaryGuardGuard/Facts/CrossMethod/CompilationFacts.Requests.cs	dials?.NonConvergence ?? 0);
-UGG3103	UnnecessaryGuardGuard/Facts/CrossMethod/CompilationFacts.Requests.cs	dials?.RefinementDepth ?? 0,
-UGG3103	UnnecessaryGuardGuard/Facts/CrossMethod/CompilationFacts.Requests.cs	int nonConvHits = (dials?.NonConvergence ?? 0) - frame.NonConvergenceBefore;
-UGG3103	UnnecessaryGuardGuard/Facts/CrossMethod/CompilationFacts.Requests.cs	int refHits = (dials?.RefinementDepth ?? 0) - frame.RefinementBefore;
-UGG3103	UnnecessaryGuardGuard/Facts/Engine/PredicateKey.cs	hash = (hash * 31) + (_constants[i]?.GetHashCode() ?? 0);
-UGG3103	UnnecessaryGuardGuard/Facts/Engine/PredicateKey.cs	hash = (hash * 31) + (_keys[i]?.GetHashCode() ?? 0);
-UGG3103	UnnecessaryGuardGuard/Facts/Engine/TrackedValue.cs	TrackedKind.Local or TrackedKind.Parameter or TrackedKind.Field => Symbol?.Name ?? "?",
-UGG3103	UnnecessaryGuardGuard/Facts/Engine/TrackedValue.cs	hash = (hash * 31) + (Array?.GetHashCode() ?? 0);
-UGG3103	UnnecessaryGuardGuard/Facts/Engine/TrackedValue.cs	return (hash * 31) + (Index?.GetHashCode() ?? 0);
-UGG3103	UnnecessaryGuardGuard/Guards/GuardFinder.cs	return (method.BlockBody ?? method.ExpressionBody)?.Operations ?? ImmutableArray<IOperation>.Empty;
-UGG3103	UnnecessaryGuardGuard/Guards/GuardWalker.cs	BypassedRegion(conditional, SkipExitOf(conditional.WhenTrue) ?? SkipExitOf(conditional.WhenFalse) ?? SkipExit.Return);
-UGG3103	UnnecessaryGuardGuard/Guards/GuardWalker.cs	var owner = method.ContainingType?.Name ?? string.Empty;
-UGG3103	UnnecessaryGuardGuard/Guards/SiteColumnRules.cs	&& (creation.Initializer?.Initializers.IsEmpty ?? true)
-UGG3103	UnnecessaryGuardGuard/Guards/SiteColumnRules.cs	var owner = WordsOf(method.ContainingType?.Name ?? string.Empty);
-UGG3103	UnnecessaryGuardGuard/Guards/SymbolReads.cs	decls = definition.ContainingSymbol?.DeclaringSyntaxReferences ?? ImmutableArray<SyntaxReference>.Empty;
-UGG3103	UnnecessaryGuardGuard/Guards/SymbolReads.cs	var ns = owner.ContainingNamespace?.ToDisplayString() ?? string.Empty;
-UGG3103	UnnecessaryGuardGuard/Limits/Literals.cs	valueText = ConstantReads.DisplayOfOperationConstant(stripped) ?? string.Empty;
-UGG3103	UnnecessaryGuardGuard/Limits/Literals.cs	valueText = ConstantReads.DisplayOfSymbolConstant(constField) ?? ConstantReads.DisplayOfOperationConstant(stripped) ?? string.Empty;
-UGG3103	UnnecessaryGuardGuard/Limits/Literals.cs	valueText = ConstantReads.DisplayOfSymbolConstant(local) ?? ConstantReads.DisplayOfOperationConstant(stripped) ?? string.Empty;
-UGG3103	UnnecessaryGuardGuard/NullSafety/WriteRules.cs	isAsync = member?.IsAsync ?? false;
-UGG3103	UnnecessaryGuardGuard/Overrides/Finish.cs	.OrderBy(d => d.Location.SourceTree?.FilePath ?? string.Empty, StringComparer.Ordinal)
-UGG3103	UnnecessaryGuardGuard/Overrides/Finish.cs	var kind = diagnostic.Properties.TryGetValue(DiagnosticProperties.SiteKind, out var name) ? name ?? string.Empty : string.Empty;
-UGG3103	UnnecessaryGuardGuard/Overrides/OverrideListingAnalyzer.cs	return block.Lines
 UGG7001	UnnecessaryGuardGuard.Cli/BuildLogParser.cs	if (tokens.Length != 3)
 UGG7001	UnnecessaryGuardGuard.Cli/BuildLogParser.cs	if (tokens.Length >= 3
 UGG7001	UnnecessaryGuardGuard.Cli/CommandLine.cs	if (args.Length != 2 || string.IsNullOrWhiteSpace(args[1]))
@@ -59,9 +14,6 @@ UGG7001	UnnecessaryGuardGuard.Cli/Prove/DeletionRunner.cs	for (var attempt = 0; 
 UGG7001	UnnecessaryGuardGuard.Cli/Prove/SwitchRewriter.cs	if (section.Labels.Count == 1)
 UGG7001	UnnecessaryGuardGuard.Cli/Prove/TestResolver.cs	return new TestResolution(name, matches.Count == 1 ? matches[0] : null);
 UGG7001	UnnecessaryGuardGuard.Cli/ReportFormatter.cs	percent > TargetPercent ? " - over the target" : string.Empty));
-UGG7001	UnnecessaryGuardGuard.Cli/SiteRow.cs	if ((fields.Length != FieldCount && fields.Length != ColumnsFieldCount && fields.Length != EarlierFieldCount) || !string.Equals(fields[0], Prefix, StringComparison.Ordinal) || string.Equals(fields[1], "removed", StringComparison.Ordinal))
-UGG7001	UnnecessaryGuardGuard.Cli/SiteRow.cs	if ((fields.Length != FieldCount && fields.Length != ColumnsFieldCount && fields.Length != EarlierFieldCount) || !string.Equals(fields[0], Prefix, StringComparison.Ordinal) || string.Equals(fields[1], "removed", StringComparison.Ordinal))
-UGG7001	UnnecessaryGuardGuard.Cli/SiteRow.cs	if ((fields.Length != FieldCount && fields.Length != ColumnsFieldCount && fields.Length != EarlierFieldCount) || !string.Equals(fields[0], Prefix, StringComparison.Ordinal) || string.Equals(fields[1], "removed", StringComparison.Ordinal))
 UGG7001	UnnecessaryGuardGuard.Cli/SiteRow.cs	if (location.Length < 3 || identity.Length != 2
 UGG7001	UnnecessaryGuardGuard.Cli/SiteRow.cs	if (location.Length < 3 || identity.Length != 2
 UGG7001	UnnecessaryGuardGuard.Cli/WorkspaceReport.cs	if (projects.Length == 1)

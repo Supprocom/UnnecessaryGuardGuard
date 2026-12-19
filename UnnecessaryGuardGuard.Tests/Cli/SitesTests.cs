@@ -101,6 +101,37 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             Assert.Null(SiteRow.Parse("Narrowing sites (spec 2.2, 5), reported, overridden, traced, assertions or counted: 3"));
         }
 
+        [Fact]
+        public void TheWriterWritesEveryColumnOfTheHeaderAndTheParserReadsEachEarlierListing()
+        {
+            var row = new SiteRow("src/A.cs", 12, 5, "UGG3103", "replace", "guard", "C.M(int)", "abc123", 0, "reported as error", "x ?? 0", "known", "none", "constant", "traceless:constant", "parameter:x@src/A.cs:12");
+            var fields = row.Format("listed").Split('\t');
+            Assert.Equal(SiteRow.Header.Length, fields.Length);
+            var byName = SiteRow.Header.Zip(fields, (name, field) => (name, field)).ToDictionary(pair => pair.name, pair => pair.field, StringComparer.Ordinal);
+            var distinct = new SiteRow("PATH.cs", 1, 2, "ID", "KIND", "FORM", "MEMBER", "HASH", 3, "STATUS", "CODE", "FAILING", "TRACE", "VALUE", "RULE", "ROOT").Format("MARK").Split('\t');
+            var expected = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["site"] = "site", ["mark"] = "MARK", ["location"] = "PATH.cs:1:2", ["id"] = "ID", ["kind"] = "KIND", ["form"] = "FORM", ["member"] = "MEMBER",
+                ["identity"] = "HASH#3", ["status"] = "STATUS", ["code"] = "CODE", ["failing"] = "FAILING", ["trace"] = "TRACE", ["value"] = "VALUE", ["rule"] = "RULE", ["root"] = "ROOT",
+            };
+            for (var index = 0; index < SiteRow.Header.Length; index++)
+            {
+                Assert.Equal(expected[SiteRow.Header[index]], distinct[index]);
+            }
+
+            Assert.Equal(SiteRow.Header.Length, byName.Count);
+            var parsed = SiteRow.Parse(string.Join("\t", distinct))!;
+            Assert.Equal(("FAILING", "TRACE", "VALUE", "RULE", "ROOT"), (parsed.Failing, parsed.Trace, parsed.Value, parsed.Rule, parsed.Root));
+            Assert.Equal(row, SiteRow.Parse(string.Join("\t", fields)));
+            foreach (var last in new[] { "rule", "value", "code" })
+            {
+                var through = Array.IndexOf(SiteRow.Header, last) + 1;
+                Assert.NotNull(SiteRow.Parse(string.Join("\t", fields.Take(through))));
+            }
+
+            Assert.Null(SiteRow.Parse(string.Join("\t", fields.Take(Array.IndexOf(SiteRow.Header, "code")))));
+        }
+
         private static async Task<IReadOnlyList<SiteRow>> RowsAsync(string source)
         {
             var narrowings = new ConcurrentQueue<NarrowingSite>();
