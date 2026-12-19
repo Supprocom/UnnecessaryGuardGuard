@@ -13,7 +13,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
 {
     /// <summary>
     /// A dial that stops the analysis of a method is never silent: <c>ugg report --sites</c> lists the place with the dial and the limit in
-    /// force, and the UGG0001 summary says UGG couldn't finish n method(s). A limit below its shipped default is a load-time error, so the
+    /// force, and the UGG0001 summary says UGG couldn't finish n method(s) (a depth cut is listed and counted but does not say it). A limit below its shipped default is a load-time error, so the
     /// tests use the analyzer's test-limits seam (values are not checked against the defaults).
     /// </summary>
     public sealed class DialHitRowsTests
@@ -29,8 +29,8 @@ namespace UnnecessaryGuardGuard.Tests.Cost
 
         private static readonly string[] DepthRows = new[]
             {
-                "site\tlisted\tFile0.cs:6:5\t-\tdial\tcross-method depth\tC.Step1()\t00ea6215e0e9dff4#0\tdial hit: cross-method depth; the limit in force is 1 (ugg_limit_cross_method_depth)\t\tn/a\tnone\tnone\tdial:cross-method depth",
-                "site\tlisted\tFile0.cs:7:5\t-\tdial\tcross-method depth\tC.Callee(int)\t00ea6215e0e9dff4#0\tdial hit: cross-method depth; the limit in force is 1 (ugg_limit_cross_method_depth)\t\tn/a\tnone\tnone\tdial:cross-method depth",
+                "site\tlisted\tFile0.cs:6:5\t-\tdial\tcross-method depth\tC.Step1()\t00ea6215e0e9dff4#0\tdial hit: cross-method depth; the limit in force is 1 (ugg_limit_cross_method_depth)\t\tn/a\tnone\tnone\tdial:cross-method depth\t",
+                "site\tlisted\tFile0.cs:7:5\t-\tdial\tcross-method depth\tC.Callee(int)\t00ea6215e0e9dff4#0\tdial hit: cross-method depth; the limit in force is 1 (ugg_limit_cross_method_depth)\t\tn/a\tnone\tnone\tdial:cross-method depth\t",
             };
 
         private const string ChainSource = """
@@ -80,7 +80,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             var (rows, summary) = await RunAsync(AnalysisLimits.Defaults with { CrossMethodSteps = 1 }).ConfigureAwait(true);
 
             Assert.Equal(
-                "site\tlisted\tFile0.cs:4:5\t-\tdial\tcross-method budget\tC.Callee(int)\t67313b5b59c0675c#0\tdial hit: cross-method budget; the limit in force is 1 (ugg_limit_cross_method_steps)\t\tn/a\tnone\tnone\tdial:cross-method budget",
+                "site\tlisted\tFile0.cs:4:5\t-\tdial\tcross-method budget\tC.Callee(int)\t67313b5b59c0675c#0\tdial hit: cross-method budget; the limit in force is 1 (ugg_limit_cross_method_steps)\t\tn/a\tnone\tnone\tdial:cross-method budget\t",
                 Assert.Single(rows));
             Assert.EndsWith(" UGG couldn't finish 1 method(s); the findings are incomplete. [draft text]", summary, StringComparison.Ordinal);
             Assert.Equal("UGG couldn't finish 1 method(s); the findings are incomplete. [draft text]", UnnecessaryGuardGuard.Overrides.Finish.CouldNotFinish(1));
@@ -96,7 +96,8 @@ namespace UnnecessaryGuardGuard.Tests.Cost
 
             Assert.Equal(DepthRows, rows);
             Assert.Contains("; dial hits: cross-method depth 2; limits: ", summary, StringComparison.Ordinal);
-            Assert.EndsWith(" UGG couldn't finish 2 method(s); the findings are incomplete. [draft text]", summary, StringComparison.Ordinal);
+            // The Info of a depth cut: the row names the cap and its setting; the summary counts it; it does not stop `ugg report` (the guards below it are unproven, not dropped).
+            Assert.DoesNotContain("couldn't finish", summary, StringComparison.Ordinal);
         }
 
         // A row without its position: the member, the dial and the limit in force say what was hit; the line moves with the order of the methods.
@@ -131,7 +132,15 @@ namespace UnnecessaryGuardGuard.Tests.Cost
                 var members = rows.Select(row => row.Split('\t')[6]).Distinct(StringComparer.Ordinal).Count();
 
                 Assert.Contains("; " + expectedHits, summary, StringComparison.Ordinal);
-                Assert.EndsWith(" UGG couldn't finish " + members.ToString(CultureInfo.InvariantCulture) + " method(s); the findings are incomplete. [draft text]", summary, StringComparison.Ordinal);
+                if (string.Equals(source, ChainSource, StringComparison.Ordinal))
+                {
+                    Assert.DoesNotContain("couldn't finish", summary, StringComparison.Ordinal);
+                }
+                else
+                {
+                    Assert.EndsWith(" UGG couldn't finish " + members.ToString(CultureInfo.InvariantCulture) + " method(s); the findings are incomplete. [draft text]", summary, StringComparison.Ordinal);
+                }
+
                 var counted = int.Parse(expectedHits.Split(' ')[^3].TrimEnd(';'), CultureInfo.InvariantCulture);
                 Assert.Equal(members, counted);
             }
