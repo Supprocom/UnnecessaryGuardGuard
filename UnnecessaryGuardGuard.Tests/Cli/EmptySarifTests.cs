@@ -39,6 +39,32 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             }
         }
 
+        [Theory]
+        [InlineData(1, "the build failed (exit code 1) and left the SARIF file")]
+        [InlineData(0, "is empty although the build (exit code 0) did not fail")]
+        public async Task AFailedBuildIsRefusedAsAFailedBuildAndASuccessfulOneAsAnEmptyFileAsync(int exitCode, string expected)
+        {
+            var directory = Directory.CreateTempSubdirectory("ugg-empty-sarif-");
+            try
+            {
+                var empty = Path.Combine(directory.FullName, "B@net10.0.sarif");
+                await File.WriteAllTextAsync(empty, string.Empty, TestContext.Current.CancellationToken).ConfigureAwait(true);
+                using var error = new StringWriter(CultureInfo.InvariantCulture);
+
+                var refused = await ReportCommand.RefuseOnEmptySarifAsync(new[] { empty }, exitCode, "/work/build.log", error, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+                Assert.Equal(CommandLine.Findings, refused);
+                var text = error.ToString();
+                Assert.Contains(expected, text, StringComparison.Ordinal);
+                Assert.Contains(empty, text, StringComparison.Ordinal);
+                Assert.Contains("/work/build.log", text, StringComparison.Ordinal);
+            }
+            finally
+            {
+                directory.Delete(recursive: true);
+            }
+        }
+
         [Fact]
         public async Task FilesWithContentAreNotRefusedAsync()
         {

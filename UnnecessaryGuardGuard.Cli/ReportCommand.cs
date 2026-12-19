@@ -123,8 +123,10 @@ namespace UnnecessaryGuardGuard.Cli
         }
 
         /// <summary>
-        /// The refusal for a SARIF file the build left empty (the compile died while it wrote it): says which file, the build's exit code and
-        /// its log, and returns the findings exit code. Null when no file is empty.
+        /// The refusal when the build left a SARIF file empty, before any SARIF is read. A build that failed (a non-zero exit code) is refused as
+        /// a failed build: its exit code, the empty file and its log. A build that succeeded and still left an empty file (the compile stopped
+        /// while it wrote it) is refused as an empty SARIF file. Returns the findings exit code, or null when no file is empty. A failed build
+        /// whose SARIF files are all complete is not refused: UGG errors fail the build by design, and the report says when it is incomplete.
         /// </summary>
         internal static async Task<int?> RefuseOnEmptySarifAsync(IEnumerable<string> sarifFiles, int exitCode, string logFile, TextWriter error, CancellationToken cancellationToken)
         {
@@ -135,7 +137,9 @@ namespace UnnecessaryGuardGuard.Cli
                 {
                     await error.WriteLineAsync(string.Format(
                         CultureInfo.InvariantCulture,
-                        "ugg report: the SARIF file {0} is empty: the build (exit code {1}) stopped before it finished writing it, so the findings are incomplete. Its log is {2}",
+                        exitCode != 0
+                            ? "ugg report: the build failed (exit code {1}) and left the SARIF file {0} empty, so no findings were read. Its log is {2}"
+                            : "ugg report: the SARIF file {0} is empty although the build (exit code {1}) did not fail: the compile stopped before it finished writing it, so the findings are incomplete. Its log is {2}",
                         file,
                         exitCode,
                         logFile)).ConfigureAwait(false);
