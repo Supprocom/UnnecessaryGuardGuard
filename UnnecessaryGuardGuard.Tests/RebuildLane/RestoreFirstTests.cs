@@ -3,7 +3,6 @@ using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Cli;
-using UnnecessaryGuardGuard.Cli.Prove;
 using UnnecessaryGuardGuard.Tests.Targets;
 using Xunit;
 
@@ -25,6 +24,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
         [Fact]
         public async Task AFailedRestoreStopsTheListingWithTheMessageAndExitCodeOneAsync()
         {
+            MsBuildRegistration.EnsureRegistered();
             var cancellation = TestContext.Current.CancellationToken;
             var root = Directory.CreateTempSubdirectory("ugg-restore-fail-").FullName;
             try

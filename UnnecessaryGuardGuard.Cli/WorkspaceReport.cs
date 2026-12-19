@@ -401,9 +401,22 @@ namespace UnnecessaryGuardGuard.Cli
             return PropertiesOfQuery(projectPath, exitCode, text.ToString());
         }
 
-        /// <summary>The properties a <c>dotnet msbuild -getProperty</c> query printed.</summary>
-        internal static ImmutableDictionary<string, string> PropertiesOfQuery(string projectPath, int exitCode, string text) =>
-            exitCode == 0 ? ProjectPropertyParser.ParseAll(text) : ImmutableDictionary<string, string>.Empty;
+        /// <summary>The properties a <c>dotnet msbuild -getProperty</c> query printed; a failed query is not an empty answer.</summary>
+        internal static ImmutableDictionary<string, string> PropertiesOfQuery(string projectPath, int exitCode, string text)
+        {
+            if (exitCode == 0)
+            {
+                return ProjectPropertyParser.ParseAll(text);
+            }
+
+            var failures = new List<string>
+            {
+                "The MSBuild property query of " + projectPath + " failed (exit code " + exitCode.ToString(CultureInfo.InvariantCulture) + ", properties "
+                    + string.Join(", ", PropertyArgs.Select(arg => arg.Substring("-getProperty:".Length))) + "); the listing is incomplete. [draft text]",
+            };
+            failures.AddRange(text.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => line.Contains("error", StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.Ordinal));
+            throw new WorkspaceIncompleteException(failures);
+        }
 
         private static Compilation WithWorkspaceReferences(
             Compilation compilation,

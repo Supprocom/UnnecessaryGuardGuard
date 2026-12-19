@@ -28,6 +28,15 @@ namespace UnnecessaryGuardGuard.Cli
             Failures = failures;
         }
 
+        /// <summary>Writes one line per failure.</summary>
+        public async System.Threading.Tasks.Task WriteToAsync(System.IO.TextWriter error)
+        {
+            foreach (var failure in Failures)
+            {
+                await error.WriteLineAsync(failure).ConfigureAwait(false);
+            }
+        }
+
         /// <summary>One line per failure.</summary>
         public IReadOnlyList<string> Failures { get; }
     }
