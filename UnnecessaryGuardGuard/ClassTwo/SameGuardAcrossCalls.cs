@@ -36,13 +36,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 }
             }
 
-            // UGG override: UGG7001
-            // Why: two guards are the least that can repeat: the meaning of "same guard again".
-            if (candidates.Count < 2)
-            {
-                return;
-            }
-
             var index = state.Facts.GetCallIndex();
             var valid = new HashSet<GuardSite>(candidates.Where(c => state.Facts.HasNoUnknownCallers(c.Callee)).Select(c => c.Guard));
             var groups = GroupByCaller(candidates, valid, index);
