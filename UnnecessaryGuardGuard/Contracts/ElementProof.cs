@@ -126,7 +126,8 @@ namespace UnnecessaryGuardGuard.Contracts
             {
                 case IReturnOperation:
                     return true;
-                case IPropertyReferenceOperation { Property.IsIndexer: false, Property.Name: "Length" or "Count" }:
+                case IPropertyReferenceOperation { Property.IsIndexer: false } measure
+                    when WellKnown.IsMeasure(measure.Property, measure.Instance?.Type, WellKnown.CompilationOf(measure)):
                     return true;
                 case IArrayElementReferenceOperation access when ReferenceEquals(Strip(access.ArrayReference), use):
                     return ElementAccessAllowed(access);

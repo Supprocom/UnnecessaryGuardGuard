@@ -573,7 +573,9 @@ namespace UnnecessaryGuardGuard.Limits
             };
 
         private static bool IsCollectionSizeRead(IOperation? operation) =>
-            operation is IPropertyReferenceOperation { Property.Name: "Count" or "Length" or "LongLength" };
+            operation is IPropertyReferenceOperation property
+            && property.SemanticModel?.Compilation is { } compilation
+            && IdentityUse.PropertyFact(property.Property, property.Instance?.Type, compilation) is not null;
 
         private static IEnumerable<IOperation> LogicalParts(IOperation condition)
         {
@@ -631,10 +633,6 @@ namespace UnnecessaryGuardGuard.Limits
             bound = comparison;
             return false;
         }
-
-        private static bool IsAddition(string name) =>
-            name is "Add" or "AddRange" or "AddFirst" or "AddLast" or "Enqueue" or "Push" or "Append" or "AppendLine" or "Insert" or "TryAdd" or "TryEnqueue"
-            || name.StartsWith("Write", StringComparison.Ordinal);
 
         // A remainder that feeds floating-point arithmetic is an operand of that arithmetic: it cannot be an index, a size or a bound.
         private static bool IsOnlyAnOperand(IOperation remainder)
