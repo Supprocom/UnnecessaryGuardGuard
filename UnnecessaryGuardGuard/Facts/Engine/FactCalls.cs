@@ -53,6 +53,29 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return IsMathType(type);
         }
 
+        /// <summary>
+        /// The bit width of the argument when the call is System.Numerics.BitOperations.Log2 of an unsigned 32 or 64 bit value (the API
+        /// resolved from the compilation's references, not by name), else null.
+        /// </summary>
+        public static int? Log2Width(IInvocationOperation invocation)
+        {
+            IMethodSymbol method = invocation.TargetMethod;
+            if (invocation.SemanticModel?.Compilation.GetTypeByMetadataName("System.Numerics.BitOperations") is not { } bitOperations
+                || !SymbolEqualityComparer.Default.Equals(method.ContainingType, bitOperations)
+                || method.Parameters.Length != 1)
+            {
+                return null;
+            }
+
+            int? width = method.Parameters[0].Type.SpecialType switch
+            {
+                SpecialType.System_UInt32 => 32,
+                SpecialType.System_UInt64 => 64,
+                _ => null,
+            };
+            return width is not null && bitOperations.GetMembers(method.Name).Contains(method.OriginalDefinition, SymbolEqualityComparer.Default) ? width : null;
+        }
+
         /// <summary>Ordinal equality of two names.</summary>
         public static bool NameIs(string actual, string expected) => string.Equals(actual, expected, System.StringComparison.Ordinal);
 

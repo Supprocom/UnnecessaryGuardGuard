@@ -43,6 +43,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     or IInterpolatedStringOperation or ITypeOfOperation => NotNullOf(operation.Type),
                 IArrayCreationOperation array => EvaluateArrayCreation(state, array),
                 IConditionalOperation conditional => EvaluateConditional(state, conditional),
+                ISwitchExpressionOperation switchExpression => EvaluateSwitchExpression(state, switchExpression),
                 ISimpleAssignmentOperation assignment => ValueOfTarget(state, assignment.Target, operation.Type),
                 ICompoundAssignmentOperation compound => ValueOfTarget(state, compound.Target, operation.Type),
                 IIncrementOrDecrementOperation { IsPostfix: false } increment => ValueOfTarget(state, increment.Target, operation.Type),
@@ -198,6 +199,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (FactCalls.IsMathType(method.ContainingType))
             {
                 return EvaluateMath(state, invocation);
+            }
+
+            if (FactCalls.Log2Width(invocation) is { } log2Width)
+            {
+                // System.Numerics.BitOperations.Log2: the index of the highest set bit, 0 for 0 (documented), so 0 to width - 1.
+                return FactTypes.TopOfExpression(invocation.Type).WithRange(Interval.Range(0, log2Width - 1));
             }
 
             ValueFact result = FactTypes.TopOfExpression(invocation.Type).Meet(_context.SymbolFacts.FactOf(method));
@@ -374,6 +381,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return result.WithLength(Evaluate(state, onlySize).Range.Meet(LengthRange));
+        }
+
+        // The join of the values of the arms, each read in the state before the switch (a weaker state than the arm's own, so the answer is
+        // never narrower than the truth); a switch no arm matches throws, so no other value comes out.
+        private ValueFact EvaluateSwitchExpression(FactState state, ISwitchExpressionOperation switchExpression)
+        {
+            ValueFact? joined = null;
+            foreach (ISwitchExpressionArmOperation arm in switchExpression.Arms)
+            {
+                ValueFact value = Evaluate(state, arm.Value);
+                joined = joined is null ? value : joined.Join(value);
+            }
+
+            return joined ?? FactTypes.TopOfExpression(switchExpression.Type);
         }
 
         private ValueFact EvaluateConditional(FactState state, IConditionalOperation conditional)
