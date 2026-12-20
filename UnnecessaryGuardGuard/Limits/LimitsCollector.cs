@@ -1654,6 +1654,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        // Both values come from IOperation.ConstantValue, an untyped object; this is where they are read and compared.
         [GuardBoundary]
         private static bool SameNumericConstant(IOperation? first, IOperation? second) =>
             first is { ConstantValue.HasValue: true }
@@ -1805,6 +1806,7 @@ namespace UnnecessaryGuardGuard.Limits
                 || (contract.Maximum is { } max && boundValue.Equals(max));
         }
 
+        // The value comes from IOperation.ConstantValue, an untyped object; this is where its numeric type is read.
         [GuardBoundary]
         private static bool TryToDouble(object? value, out double result)
         {

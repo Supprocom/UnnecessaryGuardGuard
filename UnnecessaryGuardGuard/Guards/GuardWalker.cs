@@ -266,6 +266,7 @@ namespace UnnecessaryGuardGuard.Guards
             };
         }
 
+        // Both values come from IOperation.ConstantValue or IFieldSymbol.ConstantValue, untyped objects; this is where they are read and compared.
         [GuardBoundary]
         private static bool SameValue(object? first, object? second)
         {
@@ -284,6 +285,7 @@ namespace UnnecessaryGuardGuard.Guards
                     .Equals(Convert.ToDouble(second, System.Globalization.CultureInfo.InvariantCulture));
         }
 
+        // The value comes from IOperation.ConstantValue or IFieldSymbol.ConstantValue, an untyped object, and this is where its numeric type is read.
         [GuardBoundary]
         private static bool IsNumberValue(object? value) =>
             value is sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal;
@@ -2539,6 +2541,7 @@ namespace UnnecessaryGuardGuard.Guards
             return members.Count > 0 && members.All(member => HasEnumMemberConstant(constants, member));
         }
 
+        // The constants come from IOperation.ConstantValue and the member's from IFieldSymbol.ConstantValue, untyped objects, and SameValue reads them.
         [GuardBoundary]
         private static bool HasEnumMemberConstant(System.Collections.Generic.List<object?> constants, IFieldSymbol member) =>
             constants.Any(constant => SameValue(constant, member.ConstantValue));

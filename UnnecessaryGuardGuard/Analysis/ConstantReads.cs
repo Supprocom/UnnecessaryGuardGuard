@@ -10,23 +10,23 @@ namespace UnnecessaryGuardGuard.Analysis
     /// </summary>
     internal static class ConstantReads
     {
-        /// <summary>True for a compile-time constant that is not <c>null</c>.</summary>
+        /// <summary>True for a compile-time constant that is not <c>null</c>. The compiler gives the value as an untyped object (IOperation.ConstantValue), and this is where it is read.</summary>
         [GuardBoundary]
         public static bool IsNonNull(IOperation operation) => operation.ConstantValue.HasValue && operation.ConstantValue.Value is not null;
 
-        /// <summary>True for a compile-time constant that is <c>null</c>.</summary>
+        /// <summary>True for a compile-time constant that is <c>null</c>. The compiler gives the value as an untyped object (IOperation.ConstantValue), and this is where it is read.</summary>
         [GuardBoundary]
         public static bool IsNull(IOperation operation) => operation.ConstantValue.HasValue && operation.ConstantValue.Value is null;
 
-        /// <summary>True for the constant <c>false</c>.</summary>
+        /// <summary>True for the constant <c>false</c>. The compiler gives the value as an untyped object (IOperation.ConstantValue), and this is where it is read.</summary>
         [GuardBoundary]
         public static bool IsFalse(IOperation operation) => operation.ConstantValue.HasValue && operation.ConstantValue.Value is false;
 
-        /// <summary>True for the constant <c>true</c>.</summary>
+        /// <summary>True for the constant <c>true</c>. The compiler gives the value as an untyped object (IOperation.ConstantValue), and this is where it is read.</summary>
         [GuardBoundary]
         public static bool IsTrue(IOperation operation) => operation.ConstantValue.HasValue && operation.ConstantValue.Value is true;
 
-        /// <summary>True for a numeric constant that equals zero.</summary>
+        /// <summary>True for a numeric constant that equals zero. The compiler gives the value as an untyped object (IOperation.ConstantValue), and this is where it is read.</summary>
         [GuardBoundary]
         public static bool IsZero(IOperation operation)
         {
@@ -45,22 +45,22 @@ namespace UnnecessaryGuardGuard.Analysis
             };
         }
 
-        /// <summary>The integer value of a constant, when it is one.</summary>
+        /// <summary>The integer value of a constant, when it is one. The compiler gives the value as an untyped object (IOperation.ConstantValue), and this is where it is read.</summary>
         [GuardBoundary]
         public static long? IntegerOf(IOperation operation) =>
             operation.ConstantValue.HasValue ? IntegerOfValue(operation.ConstantValue.Value) : null;
 
-        /// <summary>The integer value of an explicit parameter default, when it has one.</summary>
+        /// <summary>The integer value of an explicit parameter default, when it has one. The compiler gives the default as an untyped object (IParameterSymbol.ExplicitDefaultValue), and IntegerOfValue reads it.</summary>
         [GuardBoundary]
         public static long? IntegerOfDefault(IParameterSymbol parameter) =>
             parameter.HasExplicitDefaultValue ? IntegerOfValue(parameter.ExplicitDefaultValue) : null;
 
-        /// <summary>Invariant display text of an operation's compile-time constant value, or null when it has none.</summary>
+        /// <summary>Invariant display text of an operation's compile-time constant value, or null when it has none. The compiler gives the value as an untyped object (IOperation.ConstantValue), and this is where it is read.</summary>
         [GuardBoundary]
         public static string? DisplayOfOperationConstant(IOperation operation) =>
             operation.ConstantValue.HasValue ? FormatValue(operation.ConstantValue.Value) : null;
 
-        /// <summary>Invariant display text of a <c>const</c> field or local symbol's value, or null when it has none.</summary>
+        /// <summary>Invariant display text of a <c>const</c> field or local symbol's value, or null when it has none. The compiler gives the value as an untyped object (IFieldSymbol.ConstantValue, ILocalSymbol.ConstantValue), and FormatValue reads it.</summary>
         [GuardBoundary]
         public static string? DisplayOfSymbolConstant(ISymbol symbol) =>
             symbol switch
@@ -70,6 +70,7 @@ namespace UnnecessaryGuardGuard.Analysis
                 _ => null,
             };
 
+        // The value is the untyped object the compiler gives for a constant or a parameter default, and this is where its integer type is read.
         [GuardBoundary]
         private static long? IntegerOfValue(object? value) =>
             value switch
@@ -79,6 +80,7 @@ namespace UnnecessaryGuardGuard.Analysis
                 _ => null,
             };
 
+        // The value is the untyped object the compiler gives for a constant, and this is where its type is read to format it.
         [GuardBoundary]
         private static string? FormatValue(object? value) =>
             value switch
@@ -97,6 +99,7 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>
         /// The value of an attribute argument that the compiler has typed as <typeparamref name="T"/> (a string, a type); null when the argument is
         /// absent, null or in error.
+        /// An attribute argument's TypedConstant.Value is an untyped object, and this is where it is read.
         /// </summary>
         [GuardBoundary]
         public static T? TypedClassOf<T>(TypedConstant constant)
@@ -110,7 +113,7 @@ namespace UnnecessaryGuardGuard.Analysis
                     _ => throw new UnreachableException("The compiler checked the attribute argument against its parameter type, so only that type can arrive."),
                 };
 
-        /// <summary>As <see cref="TypedClassOf{T}"/>, for a value type (an <c>int</c>, an enum's underlying value).</summary>
+        /// <summary>As <see cref="TypedClassOf{T}"/>, for a value type (an <c>int</c>, an enum's underlying value). An attribute argument's TypedConstant.Value is an untyped object, and this is where it is read.</summary>
         [GuardBoundary]
         public static T? TypedStructOf<T>(TypedConstant constant)
             where T : struct =>
@@ -133,23 +136,19 @@ namespace UnnecessaryGuardGuard.Analysis
                 _ => throw new UnreachableException(why),
             };
 
-        /// <summary>The boolean value of an attribute argument, when it is one.</summary>
+        /// <summary>The boolean value of an attribute argument, when it is one. An attribute argument's TypedConstant.Value is an untyped object, and this is where it is read.</summary>
         [GuardBoundary]
         public static bool? BoolOf(TypedConstant constant) => constant.Value is bool value ? value : null;
 
-        /// <summary>The integer value of an attribute argument, when it is an <c>int</c>.</summary>
-        [GuardBoundary]
-        public static int? IntOf(TypedConstant constant) => constant.Value is int value ? value : null;
-
-        /// <summary>The string value of an attribute argument, when it is one.</summary>
+        /// <summary>The string value of an attribute argument, when it is one. An attribute argument's TypedConstant.Value is an untyped object, and this is where it is read.</summary>
         [GuardBoundary]
         public static string? StringOf(TypedConstant constant) => constant.Value as string;
 
-        /// <summary>The value of a numeric attribute argument as a double, or null when it is none.</summary>
+        /// <summary>The value of a numeric attribute argument as a double, or null when it is none. An attribute argument's TypedConstant.Value is an untyped object, and DoubleOfValue reads it.</summary>
         [GuardBoundary]
         public static double? DoubleOf(TypedConstant constant) => DoubleOfValue(constant.Value);
 
-        /// <summary>A numeric constant value as a double, or null when it is none.</summary>
+        /// <summary>A numeric constant value as a double, or null when it is none. The value is the untyped object the compiler gives for a constant or an attribute argument, and this is where it is read.</summary>
         [GuardBoundary]
         public static double? DoubleOfValue(object? value)
         {
@@ -166,6 +165,7 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>
         /// Exact comparison of two numeric constant values (-1, 0, or 1), preserving full 64-bit signed/unsigned and 96-bit decimal precision;
         /// null when either value is non-numeric or <c>NaN</c>.
+        /// Both values are the untyped objects the compiler gives for constants (IOperation.ConstantValue), and this is where they are read.
         /// </summary>
         [GuardBoundary]
         public static int? CompareNumbers(object? first, object? second)
@@ -188,6 +188,7 @@ namespace UnnecessaryGuardGuard.Analysis
             return null;
         }
 
+        // The value is an untyped constant object from the compiler, and this is where its type is read.
         [GuardBoundary]
         private static bool TryDecimal(object? value, out decimal result)
         {
@@ -205,6 +206,7 @@ namespace UnnecessaryGuardGuard.Analysis
             }
         }
 
+        // The value is an untyped constant object from the compiler, and this is where its type is read.
         [GuardBoundary]
         private static bool TryDouble(object? value, out double result)
         {

@@ -126,6 +126,7 @@ namespace UnnecessaryGuardGuard.Guards
             return isEquality && (isNullTest || isEmptyTest) ? side : FailSide.Unknown;
         }
 
+        // The value comes from IOperation.ConstantValue, an untyped object, and this is where it is read (by its text).
         [GuardBoundary]
         private static bool IsZero(IOperation? operation) =>
             operation is { ConstantValue.HasValue: true } && string.Equals(operation.ConstantValue.Value?.ToString(), "0", StringComparison.Ordinal);
