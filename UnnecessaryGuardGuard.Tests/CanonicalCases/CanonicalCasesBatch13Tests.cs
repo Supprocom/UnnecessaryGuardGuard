@@ -5455,7 +5455,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0555",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source0555);
 
         // Overwatch 20 Dec: removing the single guard sends m=0/m=1 to -Pi (MathBlocks 2b123eac MathBlockDoubleTrigonometric.cs:848-852), so it is not unnecessary.
@@ -5464,7 +5464,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0556",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source0556);
 
         [Fact(DisplayName = "CC-0557")]

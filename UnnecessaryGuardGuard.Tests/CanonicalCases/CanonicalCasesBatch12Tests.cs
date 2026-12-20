@@ -2256,7 +2256,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    public static float Name2(float value9, float value10) { return default!; }
+                    public static long Name2(long value9, long value10) => Math.Min(value9, value10);
                 }
                 public static unsafe partial class Name5
                 {
