@@ -120,7 +120,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
         }
 
         [Fact]
-        public async Task TheSummaryCountsTheDistinctMembersTheRowsList()
+        public async Task TheSummaryCountsTheRowsTheListingHas()
         {
             foreach (var (limits, source, expectedHits) in new[]
             {
