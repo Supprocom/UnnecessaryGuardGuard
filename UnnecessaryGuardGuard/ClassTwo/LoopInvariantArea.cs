@@ -424,52 +424,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     return GuardRunsUnconditionallyFirstInStatement(guard, statement, LazyBodyState);
                 }
 
-                // UGG override: UGG3002
-                // Why: a guard that an earlier statement can bypass (exit, branch or throw) is not offered for hoisting; the guard stays and is reported as it is today; hoisting it would make it run when the loop would have left first, so UGG says less, never more.
-                if (!StatementSafety.IsStraightLine(statement)
-                    || StatementHasObservablePreGuardEffect(statement, loop, symbolFacts)
-                    || statement.DescendantsAndSelf().Any(node => NodeCanThrow(node, LazyBodyState)))
-                {
-                    return false;
-                }
-            }
-
-            return false;
-        }
-
-        private static bool StatementHasObservablePreGuardEffect(IOperation statement, ILoopOperation loop, ISymbolFacts? symbolFacts)
-        {
-            foreach (IOperation node in statement.DescendantsAndSelf())
-            {
-                switch (node)
-                {
-                    case IInvocationOperation invocation when !PureCalls.IsAllowed(invocation, symbolFacts):
-                    case IObjectCreationOperation or IArrayCreationOperation or IDynamicInvocationOperation or IDynamicObjectCreationOperation:
-                        return true;
-                    case IAssignmentOperation assignment:
-                        if (SymbolOf(assignment.Target) is not ILocalSymbol writtenLocal || !LoopDeclares(loop, writtenLocal))
-                        {
-                            return true;
-                        }
-
-                        break;
-                    case IIncrementOrDecrementOperation increment:
-                        if (SymbolOf(increment.Target) is not ILocalSymbol incrementedLocal || !LoopDeclares(loop, incrementedLocal))
-                        {
-                            return true;
-                        }
-
-                        break;
-                    case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
-                        if (SymbolOf(argument.Value) is not ILocalSymbol outLocal || !LoopDeclares(loop, outLocal))
-                        {
-                            return true;
-                        }
-
-                        break;
-                    default:
-                        break;
-                }
             }
 
             return false;
