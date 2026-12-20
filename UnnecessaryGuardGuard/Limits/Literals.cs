@@ -446,9 +446,16 @@ namespace UnnecessaryGuardGuard.Limits
         /// <summary>True for a list pattern that states an element count (<see cref="CountOfListPattern"/>).</summary>
         public static bool IsCountListPattern(IOperation? operation) => CountOfListPattern(operation) is not null;
 
-        /// <summary>True for <c>x.GetValueOrDefault()</c> on a nullable value: judged as <c>x ?? 0</c>.</summary>
+        /// <summary>
+        /// True for <c>x.GetValueOrDefault()</c> on a nullable value: judged as <c>x ?? 0</c>. The method is identified by its symbol, not by a name: the one
+        /// instance method of <c>System.Nullable&lt;T&gt;</c> (found by its special type) that takes nothing and returns T, which is the type's own parameter.
+        /// The other members of the type are the properties, <c>Equals</c>, <c>GetHashCode</c>, <c>ToString</c> and the one-parameter overload.
+        /// </summary>
         public static bool IsParameterlessGetValueOrDefault(IOperation? operation) =>
-            operation is IInvocationOperation { Arguments.Length: 0, Instance: not null, TargetMethod: { Name: "GetValueOrDefault", ContainingType.OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } };
+            operation is IInvocationOperation { Instance: not null, TargetMethod.OriginalDefinition: { MethodKind: MethodKind.Ordinary, IsStatic: false, Parameters.Length: 0 } method }
+            && method.ContainingType.SpecialType == SpecialType.System_Nullable_T
+            && method.ReturnType is ITypeParameterSymbol returned
+            && SymbolEqualityComparer.Default.Equals(returned, method.ContainingType.TypeParameters[0]);
 
         /// <summary>The source text of the expression, for messages.</summary>
         public static string TextOf(IOperation operation) => operation.Syntax.ToString();
