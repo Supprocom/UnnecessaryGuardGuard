@@ -13,7 +13,7 @@ namespace UnnecessaryGuardGuard.Cli
         /// <summary>The separator between the project name and the target framework in the report's file names.</summary>
         public const char FrameworkSeparator = '@';
 
-        /// <summary>Every UGG or UGGO result in one SARIF document, with its rule ID, level, file, 1-based line and message.</summary>
+        /// <summary>Every UGG or UGGO result in one SARIF document, with its rule ID, level, file, 1-based line and message. The SARIF file is the compiler's ErrorLog output of the report build, read from disk by ReportCommand.ReadSarifFindingsAsync; its JSON is untyped, and this is where it is read.</summary>
         [GuardBoundary]
         public static IReadOnlyList<ReportFinding> ReadFindings(string sarifJson, string project)
         {
@@ -121,6 +121,7 @@ namespace UnnecessaryGuardGuard.Cli
                 : name;
         }
 
+        // One result object of that SARIF file: its properties are read here from untyped JSON.
         [GuardBoundary]
         private static ReportFinding? ReadOne(JsonElement result, string project)
         {
@@ -152,6 +153,7 @@ namespace UnnecessaryGuardGuard.Cli
             return new ReportFinding(project, id, level, file, line, message);
         }
 
+        // The location of one result in that SARIF file: its properties are read here from untyped JSON.
         [GuardBoundary]
         private static (string File, int Line) ReadLocation(JsonElement result)
         {

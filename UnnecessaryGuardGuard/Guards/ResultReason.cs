@@ -84,6 +84,7 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         // The constant of a string-typed operation as a typed value: the one place an untyped constant is read.
+        // The compiler gives the value as an untyped object (IOperation.ConstantValue).
         [GuardBoundary]
         private static string? StringConstantOf(IOperation operation)
         {

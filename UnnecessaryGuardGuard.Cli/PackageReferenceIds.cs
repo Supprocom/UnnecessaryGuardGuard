@@ -9,6 +9,7 @@ namespace UnnecessaryGuardGuard.Cli
     /// <summary>The package ids a project file names.</summary>
     internal static class PackageReferenceIds
     {
+        // The project file is read from disk by WorkspaceReport.PackageIdsOf; its XML is untyped, and this is where the PackageReference elements are read.
         [GuardBoundary]
         public static ImmutableArray<string> Parse(string projectXml) =>
             XDocument.Parse(projectXml).Descendants()
