@@ -248,10 +248,8 @@ namespace UnnecessaryGuardGuard.Facts
             return BitsSingle(bits);
         }
 
-        [GuardBoundary]
         private static int SingleBits(float value) => BitConverter.ToInt32(BitConverter.GetBytes(value), 0);
 
-        [GuardBoundary]
         private static float BitsSingle(int bits) => BitConverter.ToSingle(BitConverter.GetBytes(bits), 0);
 
         // Error-free transformations: the operation was exact when its rounding error is zero.

@@ -332,7 +332,7 @@ namespace UnnecessaryGuardGuard.Typing
         {
             if (_symbols.IsByteRead(invocation.TargetMethod))
             {
-                return true;
+                return !_symbols.IsRereadOfOwnBytes(invocation);
             }
 
             var instance = Unwrap(invocation.Instance);

@@ -49,6 +49,29 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private bool IsReached(ISymbol key) =>
             key is IParameterSymbol or IFieldSymbol or IPropertySymbol && Routes.IsReached(key, _mode);
 
+        // The symbols a request asked a fact about, and the fields it asked about as shared: the members of its closure that hold them.
+        private static IEnumerable<ISymbol> FactSymbolsOf(IEnumerable<ClosureKey> closure)
+        {
+            foreach (ClosureKey entry in closure)
+            {
+                if (entry.Kind == KindFact && entry.Symbol is { } symbol)
+                {
+                    yield return symbol;
+                }
+            }
+        }
+
+        private static IEnumerable<IFieldSymbol> SharedFieldsOf(IEnumerable<ClosureKey> closure)
+        {
+            foreach (ClosureKey entry in closure)
+            {
+                if (entry.Kind == KindShared && entry.Field is { } field)
+                {
+                    yield return field;
+                }
+            }
+        }
+
         /// <summary>
         /// The routes whose target cannot be resolved that a proof rested on: the unresolved routes that reach a symbol the engine asked about,
         /// directly or through the facts that answer needed. A proof that assumed such a route a miss is named by these.
@@ -61,9 +84,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 if (_topFacts.TryGetValue(symbol.OriginalDefinition, out System.Lazy<TopFactEntry>? lazy))
                 {
-                    HashSet<(int, object)> closure = lazy.Value.Closure;
-                    asked.UnionWith(closure.Where(entry => entry.Item1 == KindFact).Select(entry => ConstantReads.OnlyOf<ISymbol>(entry.Item2, "a fact key of the request is the symbol the fact is about")));
-                    askedFields.UnionWith(closure.Where(entry => entry.Item1 == KindShared).Select(entry => ConstantReads.OnlyOf<IFieldSymbol>(entry.Item2, "a shared-field key of the request is the field symbol")));
+                    HashSet<ClosureKey> closure = lazy.Value.Closure;
+                    asked.UnionWith(FactSymbolsOf(closure));
+                    askedFields.UnionWith(SharedFieldsOf(closure));
                 }
             }
 
@@ -130,7 +153,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 if (closedFacts._topFacts.TryGetValue(symbol.OriginalDefinition, out System.Lazy<TopFactEntry>? lazy))
                 {
-                    asked.UnionWith(lazy.Value.Closure.Where(entry => entry.Item1 == KindFact).Select(entry => ConstantReads.OnlyOf<ISymbol>(entry.Item2, "a fact key of the request is the symbol the fact is about")));
+                    asked.UnionWith(FactSymbolsOf(lazy.Value.Closure));
                 }
             }
 

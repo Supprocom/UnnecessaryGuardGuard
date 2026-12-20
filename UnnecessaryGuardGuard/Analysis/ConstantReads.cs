@@ -126,16 +126,6 @@ namespace UnnecessaryGuardGuard.Analysis
                     _ => throw new UnreachableException("The compiler checked the attribute argument against its parameter type, so only that type can arrive."),
                 };
 
-        /// <summary>A key that the caller knows is a <typeparamref name="T"/>; <paramref name="why"/> says why only that can arrive.</summary>
-        [GuardBoundary]
-        public static T OnlyOf<T>(object key, string why)
-            where T : class =>
-            key switch
-            {
-                T typed => typed,
-                _ => throw new UnreachableException(why),
-            };
-
         /// <summary>The boolean value of an attribute argument, when it is one. An attribute argument's TypedConstant.Value is an untyped object, and this is where it is read.</summary>
         [GuardBoundary]
         public static bool? BoolOf(TypedConstant constant) => constant.Value is bool value ? value : null;

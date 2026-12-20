@@ -2,7 +2,9 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
 using System.Linq;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Typing
 {
@@ -132,6 +134,46 @@ namespace UnnecessaryGuardGuard.Typing
 
             return Same(owner, _marshal) && string.Equals(name, "PtrToStructure", StringComparison.Ordinal);
         }
+
+        /// <summary>
+        /// True for a <c>BitConverter.To*</c> read whose bytes are made on the spot from a typed value of the same width by <c>BitConverter.GetBytes</c>,
+        /// read from the start: <c>BitConverter.ToInt32(BitConverter.GetBytes(aFloat), 0)</c>. The bytes are no outside input (UGG4002 flags a read
+        /// of bytes that came from outside), and every bit pattern of that width is a value of the type read, so there is nothing to check.
+        /// </summary>
+        public bool IsRereadOfOwnBytes(IInvocationOperation read)
+        {
+            if (read.TargetMethod.ContainingType is not { } reader
+                || !Same(reader.OriginalDefinition, _bitConverter)
+                || Guards.ValidityTests.StripConversions(read.Arguments.FirstOrDefault()?.Value) is not IInvocationOperation { TargetMethod: { Name: "GetBytes", ContainingType: { } maker } } source
+                || !Same(maker.OriginalDefinition, _bitConverter)
+                || !read.Arguments.Skip(1).All(argument => ConstantReads.IsZero(argument.Value))
+                || source.Arguments is not [{ Parameter: { } written }])
+            {
+                return false;
+            }
+
+            var width = WidthOf(written.Type);
+            return width is not null && width == WidthOf(read.TargetMethod.ReturnType);
+        }
+
+        private enum Width
+        {
+            Byte,
+            Short,
+            Int,
+            Long,
+        }
+
+        // The size classes of the types BitConverter.GetBytes takes and the To* methods return; any other type has none.
+        private static Width? WidthOf(ITypeSymbol? type) =>
+            type?.SpecialType switch
+            {
+                SpecialType.System_Boolean => Width.Byte,
+                SpecialType.System_Char or SpecialType.System_Int16 or SpecialType.System_UInt16 => Width.Short,
+                SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Single => Width.Int,
+                SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Double => Width.Long,
+                _ => null,
+            };
 
         /// <summary>True for a Span or ReadOnlySpan constructor that takes a pointer (<c>new Span&lt;T&gt;(void*, n)</c>).</summary>
         public bool IsSpanFromPointer(IMethodSymbol? constructor)

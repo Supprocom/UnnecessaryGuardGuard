@@ -30,15 +30,28 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private const int KindExit = 3;
         private const int KindShared = 4;
 
+        /// <summary>
+        /// What a request visited: the kind of cache and the key it was asked about, held in the member that has the key's type (a symbol,
+        /// a syntax node, or a field), so that a reader of the closure gets the type back without a cast.
+        /// </summary>
+        private readonly record struct ClosureKey(int Kind, ISymbol? Symbol, SyntaxNode? Node, IFieldSymbol? Field)
+        {
+            public static ClosureKey OfSymbol(int kind, ISymbol symbol) => new(kind, symbol, null, null);
+
+            public static ClosureKey OfNode(int kind, SyntaxNode node) => new(kind, null, node, null);
+
+            public static ClosureKey OfField(IFieldSymbol field) => new(KindShared, null, null, field);
+        }
+
         [ThreadStatic]
         private static Dictionary<CompilationFacts, Request?>? _threadRequests;
 
         private readonly ConcurrentDictionary<ISymbol, Lazy<TopFactEntry>> _topFacts = new(SymbolEqualityComparer.Default);
         private readonly ConcurrentDictionary<ISymbol, Lazy<TopPureEntry>> _topPure = new(SymbolEqualityComparer.Default);
-        private readonly CacheSlot<ISymbol, ValueFact> _factSlot = new(KindFact, static r => r.Facts, SymbolEqualityComparer.Default, cyclicIsCut: true);
-        private readonly CacheSlot<ISymbol, bool> _pureSlot = new(KindPure, static r => r.Pure, SymbolEqualityComparer.Default, cyclicIsCut: false);
-        private readonly CacheSlot<SyntaxNode, MethodFacts?> _methodSlot = new(KindMethodFacts, static r => r.Methods, EqualityComparer<SyntaxNode>.Default, cyclicIsCut: false);
-        private readonly CacheSlot<IMethodSymbol, ConstructorExit> _exitSlot = new(KindExit, static r => r.Exits, SymbolEqualityComparer.Default, cyclicIsCut: false);
+        private readonly CacheSlot<ISymbol, ValueFact> _factSlot = new(KindFact, static r => r.Facts, SymbolEqualityComparer.Default, cyclicIsCut: true, static k => ClosureKey.OfSymbol(KindFact, k));
+        private readonly CacheSlot<ISymbol, bool> _pureSlot = new(KindPure, static r => r.Pure, SymbolEqualityComparer.Default, cyclicIsCut: false, static k => ClosureKey.OfSymbol(KindPure, k));
+        private readonly CacheSlot<SyntaxNode, MethodFacts?> _methodSlot = new(KindMethodFacts, static r => r.Methods, EqualityComparer<SyntaxNode>.Default, cyclicIsCut: false, static k => ClosureKey.OfNode(KindMethodFacts, k));
+        private readonly CacheSlot<IMethodSymbol, ConstructorExit> _exitSlot = new(KindExit, static r => r.Exits, SymbolEqualityComparer.Default, cyclicIsCut: false, static k => ClosureKey.OfSymbol(KindExit, k));
         private int _exhaustedRequests;
         private int _depthRequests;
 
@@ -58,7 +71,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
         }
 
-        private void RecordSharedField(IFieldSymbol field) => CurrentRequest?.Visited.Add((KindShared, field));
+        private void RecordSharedField(IFieldSymbol field) => CurrentRequest?.Visited.Add(ClosureKey.OfField(field));
 
         /// <inheritdoc />
         public ValueFact FactOf(ISymbol symbol)
@@ -129,7 +142,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             var requestDials = new DialHits(outerDials);
             using DialHits.Scope dialScope = requestDials.Enter();
             DialCuts cuts = DialCuts.None;
-            var closure = new HashSet<(int, object)>();
+            var closure = new HashSet<ClosureKey>();
             ValueFact result = RunRequest(key, request =>
             {
                 ValueFact computed = FactIn(request, key);
@@ -312,7 +325,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return seen.Value;
             }
 
-            var id = (slot.Kind, (object)key);
+            var id = slot.MakeKey(key);
             if (slot.Shared.TryGetValue(key, out Shared<T>? cached) && request.CanReuse(cached))
             {
                 request.Reuse(cached);
@@ -350,7 +363,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return result;
         }
 
-        private sealed record TopFactEntry(ValueFact Fact, DialCuts Cuts, HashSet<(int, object)> Closure);
+        private sealed record TopFactEntry(ValueFact Fact, DialCuts Cuts, HashSet<ClosureKey> Closure);
 
         private sealed record TopPureEntry(bool IsPure, DialCuts Cuts);
 
@@ -361,8 +374,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 int kind,
                 Func<Request, Dictionary<TKey, Entry<T>>> selectLocal,
                 IEqualityComparer<TKey> comparer,
-                bool cyclicIsCut)
+                bool cyclicIsCut,
+                Func<TKey, ClosureKey> makeKey)
             {
+                MakeKey = makeKey;
                 Kind = kind;
                 SelectLocal = selectLocal;
                 CyclicIsCut = cyclicIsCut;
@@ -371,6 +386,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             public int Kind { get; }
+
+            /// <summary>The closure key of a key of this slot: the slot's kind with the key in the member that holds its type.</summary>
+            public Func<TKey, ClosureKey> MakeKey { get; }
 
             public Func<Request, Dictionary<TKey, Entry<T>>> SelectLocal { get; }
 
@@ -404,19 +422,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             where TKey : notnull
         {
             private readonly Func<Request, Dictionary<TKey, Entry<T>>> _selectLocal;
-            private readonly (int, object) _id;
+            private readonly ClosureKey _id;
             private readonly TKey _key;
             private readonly T _value;
             private readonly bool _tainted;
             private readonly DialCuts _cuts;
-            private readonly HashSet<(int, object)> _closure;
+            private readonly HashSet<ClosureKey> _closure;
             private readonly int _height;
             private readonly int _startDepth;
             private readonly int _depthCuts;
 
             public TypedLocalWrite(
                 Func<Request, Dictionary<TKey, Entry<T>>> selectLocal,
-                (int, object) id,
+                ClosureKey id,
                 TKey key,
                 Entry<T> entry)
             {
@@ -452,8 +470,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             DialCuts OuterCuts,
             long OuterPeak,
             int OuterDeepest,
-            HashSet<(int, object)> OuterVisited,
-            HashSet<(int, object)> Visited,
+            HashSet<ClosureKey> OuterVisited,
+            HashSet<ClosureKey> Visited,
             int StartDepth,
             int OuterMinCycleDepth,
             int OuterMinReadOrder,
@@ -500,15 +518,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             public int MinReadOrder { get; set; } = int.MaxValue;
 
-            public HashSet<(int, object)> Active { get; } = new();
+            public HashSet<ClosureKey> Active { get; } = new();
 
-            public Dictionary<(int, object), int> ActiveDepth { get; } = new();
+            public Dictionary<ClosureKey, int> ActiveDepth { get; } = new();
 
-            public HashSet<(int, object)> Cyclic { get; } = new();
+            public HashSet<ClosureKey> Cyclic { get; } = new();
 
-            public HashSet<(int, object)> Tainted { get; } = new();
+            public HashSet<ClosureKey> Tainted { get; } = new();
 
-            public HashSet<(int, object)> Visited { get; set; } = new();
+            public HashSet<ClosureKey> Visited { get; set; } = new();
 
             public List<LocalWrite> Writes { get; } = new();
 
@@ -524,7 +542,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             public void RecordLocal<TKey, T>(
                 Func<Request, Dictionary<TKey, Entry<T>>> selectLocal,
-                (int, object) id,
+                ClosureKey id,
                 TKey key,
                 Entry<T> entry)
                 where TKey : notnull
@@ -564,7 +582,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             /// <summary>Starts a computation unless a cut-off (depth, budget, cycle) stops it first.</summary>
-            public bool TryBegin((int, object) id, bool cyclicIsCut, out Frame frame)
+            public bool TryBegin(ClosureKey id, bool cyclicIsCut, out Frame frame)
             {
                 frame = default;
                 if (Depth >= _maxDepth)
@@ -587,7 +605,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
 
                 ActiveDepth[id] = Depth;
-                var visited = new HashSet<(int, object)> { id };
+                var visited = new HashSet<ClosureKey> { id };
                 DialHits? dials = DialHits.Current;
                 // UGG override: UGG7001
                 // Why: no dials instance means no dial was reached: none is zero hits.
@@ -618,13 +636,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            public void LeaveActive((int, object) id)
+            public void LeaveActive(ClosureKey id)
             {
                 Active.Remove(id);
                 ActiveDepth.Remove(id);
             }
 
-            private void RecordCycleHit((int, object) id, bool cyclicIsCut)
+            private void RecordCycleHit(ClosureKey id, bool cyclicIsCut)
             {
                 if (cyclicIsCut)
                 {
@@ -641,7 +659,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             /// <summary>Ends a computation, records its intra-request entry, and publishes it to the appropriate shared cache.</summary>
-            public void FinishFrame<TKey, T>(Frame frame, CacheSlot<TKey, T> slot, (int, object) id, TKey key, T result)
+            public void FinishFrame<TKey, T>(Frame frame, CacheSlot<TKey, T> slot, ClosureKey id, TKey key, T result)
                 where TKey : notnull
             {
                 Depth--;
@@ -755,32 +773,32 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
             }
 
-            private bool HasLocalIn(HashSet<(int, object)> closure) =>
+            private bool HasLocalIn(HashSet<ClosureKey> closure) =>
                 Facts.Count + Pure.Count + Methods.Count + Exits.Count <= closure.Count
-                    ? Facts.Keys.Any(k => closure.Contains((KindFact, k)))
-                        || Pure.Keys.Any(k => closure.Contains((KindPure, k)))
-                        || Methods.Keys.Any(k => closure.Contains((KindMethodFacts, k)))
-                        || Exits.Keys.Any(k => closure.Contains((KindExit, k)))
-                    : closure.Any(item => ContainsLocal(item.Item1, item.Item2));
+                    ? Facts.Keys.Any(k => closure.Contains(ClosureKey.OfSymbol(KindFact, k)))
+                        || Pure.Keys.Any(k => closure.Contains(ClosureKey.OfSymbol(KindPure, k)))
+                        || Methods.Keys.Any(k => closure.Contains(ClosureKey.OfNode(KindMethodFacts, k)))
+                        || Exits.Keys.Any(k => closure.Contains(ClosureKey.OfSymbol(KindExit, k)))
+                    : closure.Any(ContainsLocal);
 
             // UGG override: UGG4002
-            // Why: a closure entry is (kind, key) and is made only by CacheSlot<TKey, T>, whose kind constant and key type go together (KindFact and KindPure with ISymbol, KindMethodFacts with SyntaxNode, KindExit with IMethodSymbol); KindShared and any other kind are not local caches, so the answer for them is false.
-            private bool ContainsLocal(int kind, object key) =>
-                kind switch
+            // Why: a closure entry is a ClosureKey made only by CacheSlot<TKey, T> (KindFact and KindPure with a symbol, KindMethodFacts with a node, KindExit with a method symbol); KindShared and any other kind are not local caches, so the answer for them is false.
+            private bool ContainsLocal(ClosureKey entry) =>
+                entry.Kind switch
                 {
-                    KindFact => key is ISymbol s && Facts.ContainsKey(s),
-                    KindPure => key is ISymbol p && Pure.ContainsKey(p),
-                    KindMethodFacts => key is SyntaxNode n && Methods.ContainsKey(n),
-                    KindExit => key is IMethodSymbol m && Exits.ContainsKey(m),
+                    KindFact => entry.Symbol is { } s && Facts.ContainsKey(s),
+                    KindPure => entry.Symbol is { } p && Pure.ContainsKey(p),
+                    KindMethodFacts => entry.Node is { } n && Methods.ContainsKey(n),
+                    KindExit => entry.Symbol is IMethodSymbol m && Exits.ContainsKey(m),
                     _ => false,
                 };
         }
 
         /// <summary>An answer inside one request; <c>Tainted</c> when a cut-off shaped it.</summary>
-        private sealed record Entry<T>(T Value, bool Tainted, DialCuts Cuts, HashSet<(int, object)> Closure, int Order, int Height, int StartDepth, int DepthCuts);
+        private sealed record Entry<T>(T Value, bool Tainted, DialCuts Cuts, HashSet<ClosureKey> Closure, int Order, int Height, int StartDepth, int DepthCuts);
 
         /// <summary>An answer no cut-off shaped, with what computing it used.</summary>
-        private sealed record Shared<T>(T Value, long Cost, int Height, long Peak, HashSet<(int, object)> Closure, int RefinementHits, int NonConvergenceHits);
+        private sealed record Shared<T>(T Value, long Cost, int Height, long Peak, HashSet<ClosureKey> Closure, int RefinementHits, int NonConvergenceHits);
 
         /// <summary>A context-free answer at a fixed starting depth, with every intra-request entry and dial hit it produced.</summary>
         private sealed record SharedAtDepth<T>(
@@ -790,7 +808,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             long Cost,
             int Height,
             long Peak,
-            HashSet<(int, object)> Closure,
+            HashSet<ClosureKey> Closure,
             ImmutableArray<LocalWrite> Writes,
             int RefinementHits,
             int NonConvergenceHits,

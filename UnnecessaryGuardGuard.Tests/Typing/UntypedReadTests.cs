@@ -223,6 +223,39 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         }
 
         [Fact]
+        public async Task BytesMadeOnTheSpotFromATypedValueOfTheSameWidthAreNotFlagged()
+        {
+            // No outside input: BitConverter.GetBytes(x) is exactly the bytes of x, and every bit pattern of that width is a value of the type read.
+            await CheckAsync("""
+                class OwnBits
+                {
+                    static int FloatBits(float value) => BitConverter.ToInt32(BitConverter.GetBytes(value), 0);
+                    static float BitsFloat(int bits) => BitConverter.ToSingle(BitConverter.GetBytes(bits), 0);
+                    static long DoubleBits(double value) => BitConverter.ToInt64(BitConverter.GetBytes(value));
+                    static ushort CharBits(char value) => BitConverter.ToUInt16(BitConverter.GetBytes(value), 0);
+                    static bool Flag(bool value) => BitConverter.ToBoolean(BitConverter.GetBytes(value), 0);
+                }
+                """).ConfigureAwait(true);
+        }
+
+        [Fact]
+        public async Task BytesNotMadeFromATypedValueOfTheSameWidthAreFlagged()
+        {
+            await CheckAsync("""
+                class NotOwnBits
+                {
+                    static byte[] Stored(float value) => BitConverter.GetBytes(value);
+                    static int FromLocal(float value) { var bytes = BitConverter.GetBytes(value); return {|UGG4002:BitConverter.ToInt32(bytes, 0)|}; }
+                    static int FromParameter(byte[] bytes) => {|UGG4002:BitConverter.ToInt32(bytes, 0)|};
+                    static long WiderThanWritten(float value) => {|UGG4002:BitConverter.ToInt64(BitConverter.GetBytes(value), 0)|};
+                    static int NarrowerThanWritten(double value) => {|UGG4002:BitConverter.ToInt32(BitConverter.GetBytes(value), 0)|};
+                    static int FromAnOffset(float value, int offset) => {|UGG4002:BitConverter.ToInt32(BitConverter.GetBytes(value), offset)|};
+                    static int FromOffsetOne(double value) => {|UGG4002:BitConverter.ToInt32(BitConverter.GetBytes(value), 1)|};
+                }
+                """).ConfigureAwait(true);
+        }
+
+        [Fact]
         public async Task ReadsInsideABoundaryAreNotFlagged()
         {
             await CheckAsync("""
