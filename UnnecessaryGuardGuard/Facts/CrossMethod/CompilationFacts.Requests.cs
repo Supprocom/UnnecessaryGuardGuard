@@ -306,7 +306,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             where TKey : notnull
         {
             Dictionary<TKey, Entry<T>> local = slot.SelectLocal(request);
-            if (local.TryGetValue(key, out Entry<T>? seen) && request.CanSee(seen))
+            if (local.TryGetValue(key, out Entry<T>? seen))
             {
                 request.Seen(seen);
                 return seen.Value;
@@ -539,13 +539,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 Writes.Add(new TypedLocalWrite<TKey, T>(selectLocal, id, key, entry));
             }
 
-            /// <summary>
-            /// True when an answer already computed in this request can stand for a walk of the key from here: one that was cut at the depth is
-            /// asked for again no higher up than where it was cut (a walk from a higher place is cut at least as much). One that was not cut
-            /// always can; if it no longer fits under the cap from here, <see cref="Seen{T}"/> says the walk from here would be cut.
-            /// </summary>
-            public bool CanSee<T>(Entry<T> seen) => seen.DepthCuts == 0 || Depth >= seen.StartDepth;
-
             /// <summary>Notes a use of an answer already computed in this request.</summary>
             public void Seen<T>(Entry<T> seen)
             {
@@ -558,7 +551,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 DepthCuts += seen.DepthCuts;
                 if (seen.DepthCuts == 0 && Depth + seen.Height > _maxDepth)
                 {
-                    // Computed higher up, where it fitted; from here its walk would reach the cap.
+                    // Computed higher up, where it fitted; from here its walk would reach the cap. (An answer that was cut already made this request's
+                    // walk reach the cap, so one asked for again lower down adds nothing.)
                     Cutoffs++;
                     DepthHit = true;
                     DepthCuts++;
