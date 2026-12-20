@@ -1579,6 +1579,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        // Why (owner 18:59Z rule, via Overwatch 20 Dec: no branching paths, no narrowing): line 27 only adds a projection of the element to the returned total, and the branch at line 41 handles the pair itself; neither is a narrowing (not the 14 Dec 22:53:19Z ruling, which was about literal bounds in checks that throw).
         private const string Source0017 =
             """"
             using System.Collections.Generic;
@@ -1607,7 +1608,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 BigInteger value7 = 0;
                 for (var value8 = 0; value8 < Name10; value8++)
                 {
-                    if ((value5 & (1 << value8)) != 0)   // <- MUST-FIRE here
+                    if ((value5 & (1 << value8)) != 0)   // <- MUST-NOT-FIRE here
                         value7 = checked(value7 + value6[value8]);
                 }
                 return value7;
@@ -1621,7 +1622,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     if (value5 == value2)
                     {
-                        value4 = checked(value4 * value1[value5] * (value1[value5] - 1));   // <- MUST-FIRE here
+                        value4 = checked(value4 * value1[value5] * (value1[value5] - 1));   // <- MUST-NOT-FIRE here
                         value5++;
                         continue;
                     }
@@ -5602,8 +5603,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0017Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0017",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.Class3Narrowing,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
                 Source0017);
 
         [Fact(DisplayName = "CC-0018")]
