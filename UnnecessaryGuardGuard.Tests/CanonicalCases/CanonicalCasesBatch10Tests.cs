@@ -627,7 +627,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static class Holder
                 {
-                    private static float Name2(long a, int b) => 0f;
+                    private static float Name2(long a, int b)
+                    {
+                        var r = 1f;
+                        for (var i = 1; i <= b; i++)
+                            r = r * ((float)(a - b + i) / i);
+                        return r;
+                    }
             // BEGIN_CITED
             internal static float Name1(long value1, int value2)
             {
@@ -1199,9 +1205,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // END_CITED
                     var value8 = value3.Length;
                     var value9 = 16;
-                    for (var outer = 0; outer < value8; outer++)
+                    for (var outer = 0; outer < value8; outer += value9)
                     {
-                        for (var idx = 1; idx < value8; idx++)
+                        var chunkEnd = value8 - outer < value9 ? value8 : outer + value9;
+                        for (var idx = outer + 1; idx < chunkEnd; idx++)
                         {
                             var value5 = idx;
                             var value7 = value3[idx];
