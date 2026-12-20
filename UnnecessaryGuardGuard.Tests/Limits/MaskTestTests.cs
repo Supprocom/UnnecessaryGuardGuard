@@ -6,7 +6,7 @@ using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.Limits
 {
-    /// <summary>A mask tested with & (against zero, itself or a pattern) is not a limit finding. The arm that once said so (IsMaskTest) was removed: with it forced off, every one of these stayed green.</summary>
+    /// <summary>A mask tested with & (against zero, itself or a pattern) is not a limit finding. The arm that once said so (IsMaskTest) was removed: with it forced off, every one of these stayed green. What keeps them findings-free now is LimitsCollector.IsBitTest (with it forced false, 2 of the 9 go red). The rule is the owner's of 15 Dec 14:34:45Z (decisions.md, 2026-12-18T23:14Z): composing or testing flag consts with | and & is identity over a set, the consts are only operands.</summary>
     public sealed class MaskTestTests
     {
         [Theory]

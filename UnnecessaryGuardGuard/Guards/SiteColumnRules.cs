@@ -863,6 +863,7 @@ namespace UnnecessaryGuardGuard.Guards
             return value is { ConstantValue.HasValue: true } && IsZeroSeverity(value.ConstantValue.Value);
         }
 
+        // The value of a severity argument comes from IOperation.ConstantValue, an untyped object, and this is where it is read.
         [GuardBoundary]
         private static bool IsZeroSeverity(object? value) =>
             value is int number && number == 0;
@@ -1218,6 +1219,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         // The level is below Information when its enum is Microsoft.Extensions.Logging.LogLevel, found by its full name, and its value is below the value
         // that enum gives to its own Information member. A user enum that is also called LogLevel is not that enum.
+        // The value comes from IOperation.ConstantValue or an attribute argument's TypedConstant.Value, both untyped objects, and this is where it is read.
         [GuardBoundary]
         private static bool IsLevelBelowInformation(ITypeSymbol? type, object? value) =>
             type is INamedTypeSymbol { TypeKind: TypeKind.Enum } named
