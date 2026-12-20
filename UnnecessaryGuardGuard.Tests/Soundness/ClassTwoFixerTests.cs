@@ -46,6 +46,17 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             Assert.Equal(20260101UL, SoundnessLaneTests.SeedFrom(null, null));
         }
 
+        private static readonly ulong[] WithCommitSeed = { 42UL, 2885332523UL, 1951452023UL };
+
+        private static readonly ulong[] RegressionOnly = { 2885332523UL, 1951452023UL };
+
+        [Fact]
+        public void TheLaneAlwaysRunsTheRegressionSeedsAfterTheCommitSeedWithoutRepeatingOne()
+        {
+            Assert.Equal(WithCommitSeed, SoundnessLaneTests.SeedsToRun(42UL));
+            Assert.Equal(RegressionOnly, SoundnessLaneTests.SeedsToRun(2885332523UL));
+        }
+
         [Fact]
         public void TheErrorTextGivesTheTypeAndTheMember()
         {
