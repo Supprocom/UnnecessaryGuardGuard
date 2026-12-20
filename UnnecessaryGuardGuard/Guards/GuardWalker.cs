@@ -673,9 +673,10 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
-        // UGG override: UGG7002
-        // Why: the source of the 0 is where counting starts: the entry call is depth 0 and depth counts the calls from the entry.
-        private bool ReadsParameterOrDestroyedField(IOperation operation, int depth = 0)
+        // The entry: a read that starts at the operation itself, before any local was followed.
+        private bool ReadsParameterOrDestroyedField(IOperation operation) => ReadsParameterOrDestroyedFieldAt(operation, 0);
+
+        private bool ReadsParameterOrDestroyedFieldAt(IOperation operation, int depth)
         {
             if (depth >= AnalysisLimits.Current.InputDepth)
             {
@@ -699,7 +700,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             try
             {
-                return WritesOf(local).Any(write => ReadsParameterOrDestroyedField(write.Value, depth + 1));
+                return WritesOf(local).Any(write => ReadsParameterOrDestroyedFieldAt(write.Value, depth + 1));
             }
             finally
             {

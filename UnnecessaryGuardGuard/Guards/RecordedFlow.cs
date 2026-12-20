@@ -20,19 +20,26 @@ namespace UnnecessaryGuardGuard.Guards
     internal static class RecordedFlow
     {
         /// <summary>Follows the value of <paramref name="coalesce"/> from where it is produced to where it ends.</summary>
-        public static Flow Of(Compilation compilation, ICoalesceOperation coalesce) => new Walk(compilation, LeftOf(coalesce), ConstantFold.Folded.OfConstant(coalesce.WhenNull.Type, coalesce.WhenNull.ConstantValue)).Value(coalesce, depth: 0);
+        public static Flow Of(Compilation compilation, ICoalesceOperation coalesce) => Of(compilation, coalesce, coalesce.Value, ConstantFold.Folded.OfConstant(coalesce.WhenNull.Type, coalesce.WhenNull.ConstantValue));
 
-        private static SyntaxNode LeftOf(ICoalesceOperation coalesce) => (ValidityTests.StripConversions(coalesce.Value) ?? coalesce.Value).Syntax;
+        /// <summary>The same for <c>x.GetValueOrDefault()</c> (<paramref name="node"/> is the call, <paramref name="value"/> is x): it is <c>x ?? 0</c>, whose fallback is <paramref name="fallback"/>.</summary>
+        public static Flow Of(Compilation compilation, IOperation node, IOperation value, ConstantFold.Folded fallback) => new Walk(compilation, LeftOf(value), fallback).Value(node, depth: 0);
+
+        private static SyntaxNode LeftOf(IOperation value) => (ValidityTests.StripConversions(value) ?? value).Syntax;
 
         /// <summary>
         /// The left operand of a coalesce read again and carried, as it is, into a call or creation argument (or thrown): each such passing on
         /// is followed. Null when the operand is not passed on. Silent when one passing on is a proven drop, Loud when every one reaches a
         /// sink, otherwise unfollowable.
         /// </summary>
-        public static Flow? PassedOn(Compilation compilation, ICoalesceOperation coalesce)
+        public static Flow? PassedOn(Compilation compilation, ICoalesceOperation coalesce) =>
+            PassedOn(compilation, coalesce, coalesce.Value, ConstantFold.Folded.OfConstant(coalesce.WhenNull.Type, coalesce.WhenNull.ConstantValue));
+
+        /// <summary>The same for <c>x.GetValueOrDefault()</c>: x read again and carried on, as it is.</summary>
+        public static Flow? PassedOn(Compilation compilation, IOperation node, IOperation value, ConstantFold.Folded fallback)
         {
-            var left = ValidityTests.StripConversions(coalesce.Value) ?? coalesce.Value;
-            IOperation root = coalesce;
+            var left = ValidityTests.StripConversions(value) ?? value;
+            IOperation root = node;
             while (root.Parent is { } up)
             {
                 root = up;
@@ -41,7 +48,7 @@ namespace UnnecessaryGuardGuard.Guards
             var flows = new List<Flow>();
             foreach (var other in root.DescendantsAndSelf())
             {
-                if (ReferenceEquals(other, left) || other.Kind != left.Kind || !other.Syntax.IsEquivalentTo(left.Syntax, topLevel: false) || IsInside(other, coalesce))
+                if (ReferenceEquals(other, left) || other.Kind != left.Kind || !other.Syntax.IsEquivalentTo(left.Syntax, topLevel: false) || IsInside(other, node))
                 {
                     continue;
                 }
@@ -54,7 +61,7 @@ namespace UnnecessaryGuardGuard.Guards
 
                 if (top.Parent is IArgumentOperation or IThrowOperation)
                 {
-                    flows.Add(new Walk(compilation, LeftOf(coalesce), ConstantFold.Folded.OfConstant(coalesce.WhenNull.Type, coalesce.WhenNull.ConstantValue)).Value(other, depth: 0));
+                    flows.Add(new Walk(compilation, LeftOf(value), fallback).Value(other, depth: 0));
                 }
             }
 

@@ -175,6 +175,49 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        // CC-1508: a GetValueOrDefault() on a nullable parameter that is logged on every null path is the traced x ?? 0 of CC-1380: silent, as its twin is
+        private const string Source1508 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1508
+            {
+                internal static class Holder
+                {
+            // BEGIN_CITED
+                    public static int Timeout(int? value1)
+                    {
+                        if (value1 is null)
+                        {
+                            Console.WriteLine("no value; using the default");
+                        }
+
+                        return value1.GetValueOrDefault();   // <- MUST-NOT-FIRE here
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        // CC-1509: a recursion depth that starts at 0 as a parameter default is a default the caller gets without choosing it (Overwatch, 20 Dec): UGG7002, whatever the parameter means
+        private const string Source1509 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1509
+            {
+                internal static class Holder
+                {
+            // BEGIN_CITED
+                    public static int Walk(int[] value1, int depth = 0)   // <- MUST-FIRE here
+                    {
+                        return depth < value1.Length ? Walk(value1, depth + 1) : depth;
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
         [Fact(DisplayName = "CC-1500")]
         public Task CC1500Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -238,5 +281,21 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoFindingAtAnySeverity,
                 Source1507);
+
+        [Fact(DisplayName = "CC-1508")]
+        public Task CC1508Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1508",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source1508);
+
+        [Fact(DisplayName = "CC-1509")]
+        public Task CC1509Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1509",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source1509);
     }
 }

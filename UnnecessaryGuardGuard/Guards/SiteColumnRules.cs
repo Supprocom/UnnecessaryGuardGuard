@@ -33,15 +33,22 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         /// <summary>The columns of a null-coalescing expression whose fallback is <paramref name="whenNull"/>.</summary>
-        public static SiteColumns OfCoalesce(Compilation compilation, ICoalesceOperation coalesce, IOperation whenNull, ITypeSymbol? returnType)
+        public static SiteColumns OfCoalesce(Compilation compilation, ICoalesceOperation coalesce, IOperation whenNull, ITypeSymbol? returnType) =>
+            OfNullableFallback(compilation, coalesce, coalesce.Value, whenNull, ConstantFold.Folded.OfConstant(coalesce.WhenNull.Type, coalesce.WhenNull.ConstantValue), returnType);
+
+        /// <summary>
+        /// The columns of a fallback for a missing value: <c>x ?? d</c> (<paramref name="node"/> is the coalesce, <paramref name="value"/> is x), or
+        /// <c>x.GetValueOrDefault()</c> (<paramref name="node"/> is the call and <paramref name="whenNull"/> too: it is <c>x ?? 0</c>).
+        /// </summary>
+        public static SiteColumns OfNullableFallback(Compilation compilation, IOperation node, IOperation value, IOperation whenNull, ConstantFold.Folded fallback, ITypeSymbol? returnType)
         {
-            if (IsInsideLoudStatement(compilation, coalesce))
+            if (IsInsideLoudStatement(compilation, node))
             {
                 return new SiteColumns("known", "throws", ClassifyCoalesceValue(compilation, whenNull, depth: 0), Phrase: ReplacementPhrase(whenNull));
             }
 
             // The default is recorded where it is taken: every path on which the variable may be null logs, or throws, before the value is used.
-            if (RecordedNullPath.Holds(compilation, coalesce))
+            if (RecordedNullPath.Holds(compilation, node, value))
             {
                 return new SiteColumns("known", "logs", ClassifyCoalesceValue(compilation, whenNull, depth: 0), Phrase: ReplacementPhrase(whenNull));
             }
@@ -52,8 +59,8 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 // The value is on record when it reaches a print, a log, a throw or a reported diagnostic on every path it takes; when the
                 // left operand is also passed on, the same holds for each passing on. A path UGG can't follow leaves an Info.
-                var flow = RecordedFlow.Of(compilation, coalesce);
-                var passedOn = flow.End == FlowEnd.Loud ? null : RecordedFlow.PassedOn(compilation, coalesce);
+                var flow = RecordedFlow.Of(compilation, node, value, fallback);
+                var passedOn = flow.End == FlowEnd.Loud ? null : RecordedFlow.PassedOn(compilation, node, value, fallback);
                 var loudVia = flow.End == FlowEnd.Loud ? flow.Via : passedOn is { End: FlowEnd.Loud } loudPassOn ? "passed on, " + loudPassOn.Via : null;
                 if (loudVia is not null)
                 {
@@ -74,7 +81,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
             }
 
-            if (unproven is null && !TraceRule.IsTrace(trace) && EnclosingThrowsOnSomePathsHelper(compilation, coalesce)is { } helper)
+            if (unproven is null && !TraceRule.IsTrace(trace) && EnclosingThrowsOnSomePathsHelper(compilation, node)is { } helper)
             {
                 unproven = new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.ThrowsOnSomePaths, helper.Helper, UnprovenKind.Throw);
             }

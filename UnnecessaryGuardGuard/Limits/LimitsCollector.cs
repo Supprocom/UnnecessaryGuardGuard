@@ -1388,7 +1388,7 @@ namespace UnnecessaryGuardGuard.Limits
         private (bool Exempt, bool Unproven) ZeroFallbackKind(ICoalesceOperation coalesce, IOperation root, ISymbol owner) =>
             ZeroFallbackKind(coalesce.Value, coalesce, root, owner, coalesce);
 
-        // The same judgement for x.GetValueOrDefault() (valueOperand is x, node the call, no coalesce): the trace test of Class 3 is made on a coalesce, so a parameter's own value is a finding there.
+        // The same judgement for x.GetValueOrDefault() (valueOperand is x, node the call, no coalesce): the same trace test as the coalesce.
         private (bool Exempt, bool Unproven) ZeroFallbackKind(IOperation valueOperand, IOperation node, IOperation root, ISymbol owner, ICoalesceOperation? coalesce)
         {
             var value = ValidityTests.StripConversions(valueOperand);
@@ -1400,10 +1400,10 @@ namespace UnnecessaryGuardGuard.Limits
             if (node.SemanticModel is { } model && new GuardWalker(model, owner, false).WithBody(root).OperandRootIsParameter(valueOperand))
             {
                 // Unless Class 3 finds this fallback recorded (a trace that throws, logs, counts or gives a reason): then it is no silent default.
-                return coalesce is not null
-                    && TraceRule.IsTrace(SiteColumnRules.OfCoalesce(model.Compilation, coalesce, ValidityTests.StripConversions(coalesce.WhenNull) ?? coalesce.WhenNull, (owner as IMethodSymbol)?.ReturnType).Trace)
-                    ? (true, false)
-                    : (false, false);
+                var columns = coalesce is not null
+                    ? SiteColumnRules.OfCoalesce(model.Compilation, coalesce, ValidityTests.StripConversions(coalesce.WhenNull) ?? coalesce.WhenNull, (owner as IMethodSymbol)?.ReturnType)
+                    : SiteColumnRules.OfNullableFallback(model.Compilation, node, valueOperand, node, ConstantFold.Folded.OfConstant(node.Type, new Optional<object?>(0)), (owner as IMethodSymbol)?.ReturnType);
+                return TraceRule.IsTrace(columns.Trace) ? (true, false) : (false, false);
             }
 
             var inner = value is IConditionalAccessOperation conditional ? ValidityTests.StripConversions(conditional.WhenNotNull) : value;
