@@ -2784,7 +2784,10 @@ namespace UnnecessaryGuardGuard.Guards
 
         private bool IsCheckedLoss(GuardKind kind, IOperation operation, bool firesWhenConditionFalse) =>
             (kind == GuardKind.Skip && IsFilteredOwnConstantsSkip(operation, firesWhenConditionFalse))
-            || (kind == GuardKind.Replace && IsHardcodedDefaultCoalesce(operation) && operation is ICoalesceOperation coalesce && CoalesceLeftRootIsParameter(coalesce));
+            || (kind == GuardKind.Replace && IsHardcodedDefaultCoalesce(operation) && operation is ICoalesceOperation coalesce && CoalesceLeftRootIsParameter(coalesce))
+            || (kind == GuardKind.Swallow && operation is ICatchClauseOperation clause && ProvenLoss.HandlerOnlyLeaves(clause))
+            || (kind == GuardKind.Clamp && operation is IInvocationOperation clampCall && ProvenLoss.IsDataClampAgainstLiteral(clampCall))
+            || (kind == GuardKind.Skip && operation is IConditionalOperation zeroSkip && ProvenLoss.ZeroSizeCallSkipsWork(zeroSkip, firesWhenConditionFalse));
 
         // The source of the left operand of "??": through any "?." receivers down to the root. A parameter is a value the caller hands in, so
         // a default taking its place is a loss by rule. Anything else (a property, field, call result, element, local) has a source UGG
