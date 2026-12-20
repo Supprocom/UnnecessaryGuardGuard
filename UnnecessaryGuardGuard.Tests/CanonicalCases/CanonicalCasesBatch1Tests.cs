@@ -694,6 +694,19 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static implicit operator bool(GenItem g) => false;
                     public double[][] Name1 { get; set; } = Array.Empty<double[]>();
                 }
+                internal static class ParameterSpace
+                {
+                    internal static int Total(GenItem entry, int perValue) => entry.Name1.Length * perValue;
+                    internal static double[] Pick(GenItem entry, int index) => entry.Name1[index % entry.Name1.Length];
+                    internal static void Require(GenItem entry, double[] tuple)
+                    {
+                        var known = false;
+                        foreach (var candidate in entry.Name1)
+                            known |= candidate.AsSpan().SequenceEqual(tuple);
+                        if (!known)
+                            throw new FormatException("…");
+                    }
+                }
                 internal unsafe class SharedContext
                 {
                     protected static readonly List<int> _loopSink = new();
@@ -849,6 +862,19 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static implicit operator bool(GenItem g) => false;
                     public double[][] Name1 { get; set; } = Array.Empty<double[]>();
                 }
+                internal static class ParameterSpace
+                {
+                    internal static int Total(GenItem entry, int perValue) => entry.Name1.Length * perValue;
+                    internal static double[] Pick(GenItem entry, int index) => entry.Name1[index % entry.Name1.Length];
+                    internal static void Require(GenItem entry, double[] tuple)
+                    {
+                        var known = false;
+                        foreach (var candidate in entry.Name1)
+                            known |= candidate.AsSpan().SequenceEqual(tuple);
+                        if (!known)
+                            throw new FormatException("…");
+                    }
+                }
                 internal unsafe class SharedContext
                 {
                     protected static readonly List<int> _loopSink = new();
@@ -913,7 +939,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     private static readonly List<object> value1 = new();
                     private static int Name2, Name3, Name4, Name5;
-                    private static object Name1(string a, int[] b, string c, double[][] value2, string? value3 = null) => a;
+                    private static object Name1(string a, int[] b, string c, double[][] value2, string? value3 = null)
+                    {
+                        var chosen = new List<double[]>();
+                        for (var index = 0; index < value2.Length * b.Length; index++)
+                            chosen.Add(value2[index % value2.Length]);
+                        return a + chosen.Count;
+                    }
                     internal static void Run()
                     {
             // BEGIN_CITED
@@ -951,7 +983,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     private static readonly List<object> value1 = new();
                     private static int Name2, Name3, Name4, Name5;
-                    private static object Name1(string a, int[] b, string c, bool d, Name6 e, double[][] f) => a;
+                    private static object Name1(string a, int[] b, string c, bool d, Name6 e, double[][] f)
+                    {
+                        var chosen = new List<double[]>();
+                        for (var index = 0; index < f.Length * b.Length; index++)
+                            chosen.Add(f[index % f.Length]);
+                        return a + chosen.Count;
+                    }
                     internal static void Run()
                     {
             // BEGIN_CITED

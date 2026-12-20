@@ -6,7 +6,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
     [Trait("Lane", "Canonical")]
     public sealed class CanonicalCasesRecordedFlowTests
     {
-        // CC-1338: a ?? whose left operand is also passed on: printed on every path.
+        // CC-1338: a ?? whose left operand is also passed on: printed on every path. No Class 3 (the replaced operand is printed), but the 4096 is a hardcoded default the print never shows is used: Class 7 fires (Overwatch ruling, 20 Dec, after 20:55Z).
         private const string Source1338 =
             """"
             using System;
@@ -23,7 +23,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private int Name2(Limits? execution, IRecorder recorder)
                     {
                     Console.WriteLine(execution?.Limit);
-                    return execution?.Limit ?? 4096;   // <- MUST-NOT-FIRE here
+                    return execution?.Limit ?? 4096;   // <- MUST-FIRE here
                     }
             // END_CITED
                 }
@@ -34,8 +34,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1338Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1338",
-                CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoClass3,
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.OtherFindingClass7NotClass3,
                 Source1338);
 
         // CC-1339: a ?? whose left operand is also passed on: stored and never read.
@@ -236,5 +236,34 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.SilentReplace,
                 Source1337);
+
+        // CC-1508: a coefficient table read by a computed index as an operand of a product is not a domain of choices (owner, 15 Dec 12:50:50Z, operand only).
+        private const string Source1508 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1508
+            {
+                internal static class Shapes
+                {
+                    private static readonly double[] Coefficients = [0.25, 0.5, 0.75];
+
+                    internal static double Run(int index, double x)
+                    {
+            // BEGIN_CITED
+                        return Coefficients[index % Coefficients.Length] * x;   // <- MUST-NOT-FIRE here
+            // END_CITED
+                    }
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1508")]
+        public Task CC1508Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1508",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source1508);
     }
 }
