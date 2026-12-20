@@ -364,11 +364,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 && method.IsStatic
                 && string.Equals(method.Name, "Equals", System.StringComparison.Ordinal))
             {
-                // UGG override: UGG7001
-                // Why: string.Equals(a, b) takes two arguments and string.Equals(a, b, comparison) takes three.
-                return invocation.Arguments.Length == 2
-                    || (invocation.Arguments.Length == 3
-                        && invocation.Arguments[2].Value.ConstantValue is { HasValue: true, Value: int cmp }
+                return invocation.Arguments is [_, _]
+                    || (invocation.Arguments is [_, _, { Value.ConstantValue: { HasValue: true, Value: int cmp } }]
                         && cmp is >= 0 and <= (int)StringComparison.OrdinalIgnoreCase);
             }
 
