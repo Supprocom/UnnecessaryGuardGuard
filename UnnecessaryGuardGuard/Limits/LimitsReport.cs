@@ -26,6 +26,7 @@ namespace UnnecessaryGuardGuard.Limits
         private HashSet<IPropertySymbol> _limitProperties = new(SymbolEqualityComparer.Default);
         private HashSet<IPropertySymbol> _repeatedRefusalProperties = new(SymbolEqualityComparer.Default);
         private readonly IdentityUse _identityUse;
+        private readonly BoundUse _boundUse;
         private HashSet<(IParameterSymbol Parameter, long Value)> _dotNetParameters = new(DotNetMeaning.ParameterValueComparer.Instance);
         private readonly LimitResolver _resolver;
 
@@ -39,6 +40,7 @@ namespace UnnecessaryGuardGuard.Limits
             state.ProvenConfigurationTypes = ConfigurationTypes.Resolve(state.Compilation, store.Loaders, store.GenericCalls, provenOnly: true);
             _resolver = new LimitResolver(state, store, configurationTypes);
             _identityUse = new IdentityUse(state.Compilation, state.GetSemanticModel);
+            _boundUse = new BoundUse(state.Compilation, state.GetSemanticModel, state.Facts.MaxDepth);
         }
 
         public void Run()
@@ -372,15 +374,21 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        // A static table of numeric literals is a set of tuning values: reported once, at its declaration.
+        // A static table of numeric literals, and a literal const some use of which bounds or decides something, are reported once, at the declaration.
         private void DeclaredConstants()
         {
             foreach (var site in _store.DeclaredConstants.OrderBy(site => Order(site.At)))
             {
+                if (site.Symbol is IFieldSymbol { IsConst: true } constant && !_boundUse.IsBound(constant))
+                {
+                    continue;
+                }
+
+                var what = site.Symbol is IFieldSymbol { IsConst: true } ? "constant" : "table";
                 Emit(
                     UggDescriptors.LiteralBound,
                     site.At,
-                    string.Format(CultureInfo.InvariantCulture, "This table {0} ({1}) is made of literals. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", site.Symbol.Name, site.Text));
+                    string.Format(CultureInfo.InvariantCulture, "This {0} {1} ({2}) is made of literals that bound or decide something. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", what, site.Symbol.Name, site.Text));
             }
         }
 

@@ -1988,6 +1988,17 @@ namespace UnnecessaryGuardGuard.Limits
 
             foreach (var variable in declaration.Declaration.Variables)
             {
+                if (variable.Initializer is { } constInitializer
+                    && context.SemanticModel.GetDeclaredSymbol(variable, context.CancellationToken) is IFieldSymbol { IsConst: true } constant
+                    && Literals.IsQuantityType(constant.Type)
+                    && context.SemanticModel.GetOperation(constInitializer.Value, context.CancellationToken) is { } constOperation
+                    && !Literals.IsZero(constOperation)
+                    && IsLiteralInitializer(constOperation))
+                {
+                    var constText = ConstantReads.DisplayOfOperationConstant(constOperation) ?? constInitializer.Value.ToString();
+                    _store.DeclaredConstants.Add(new DeclaredConstantSite(constant.OriginalDefinition, variable.Identifier.GetLocation(), constText, constOperation));
+                }
+
                 if (variable.Initializer is { } tableInitializer
                     && context.SemanticModel.GetDeclaredSymbol(variable, context.CancellationToken) is IFieldSymbol { IsStatic: true, IsReadOnly: true, IsConst: false } table)
                 {
