@@ -114,9 +114,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 case IArrayTypeSymbol { IsSZArray: true } array:
                     return array.ElementType;
-                case INamedTypeSymbol { TypeArguments: [_] } named when WellKnown.IsCoreType(named, SequenceTypes):
+                case INamedTypeSymbol { TypeArguments: [_] } named when WellKnown.IsLibraryType(named, SequenceTypes):
                     return named.TypeArguments[0];
-                case INamedTypeSymbol { TypeArguments: [_] } immutable when WellKnown.IsReferencedType(immutable, "System.Collections.Immutable.ImmutableArray`1"):
+                case INamedTypeSymbol { TypeArguments: [_] } immutable when WellKnown.IsLibraryType(immutable, "System.Collections.Immutable.ImmutableArray`1"):
                     return immutable.TypeArguments[0];
                 default:
                     return null;
