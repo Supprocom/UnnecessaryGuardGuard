@@ -2,8 +2,10 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
+using Microsoft.CodeAnalysis.Text;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Facts.Engine;
@@ -57,26 +59,29 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             Dictionary<IOperation, GuardSite> statementGuards = StatementGuardsOf(guards);
-            var engines = new Dictionary<IOperation, MethodFacts?>();
-            var assumedEngines = new Dictionary<IOperation, MethodFacts?>();
-            var closedEngines = new Dictionary<IOperation, MethodFacts?>();
+            var engines = new Dictionary<EngineKey, MethodFacts?>();
+            var assumedEngines = new Dictionary<EngineKey, MethodFacts?>();
+            var closedEngines = new Dictionary<EngineKey, MethodFacts?>();
 
-            // Once a guard of a member body has a finding, no later guard of that body gets one. The user may delete what
-            // the finding names, and a later proof may rest on the facts that guard established, or be the very check
-            // that covers it: so the later guards are judged again after the fix.
-            var reported = new HashSet<IOperation>();
+            // A finding does not block the later guards of the body. The user may delete what the finding names, and a later
+            // proof may rest on the facts that guard established, or be the very check that covers it. So each later guard is
+            // judged as if every guard reported before it, in the same function, were already deleted: the facts of its
+            // function are made with those checks taken out. It is reported only if it is still unnecessary then.
+            var removed = new Dictionary<IOperation, List<TextSpan>>();
             foreach (GuardSite guard in guards)
             {
                 IOperation function = EnclosingFunction(guard.Operation) ?? top;
-                if (reported.Contains(function) || !CanAnalyzeGuard(guard, out ImmutableArray<FirePart> parts))
+                if (!CanAnalyzeGuard(guard, out ImmutableArray<FirePart> parts))
                 {
                     continue;
                 }
 
-                if (!engines.TryGetValue(function, out MethodFacts? facts))
+                removed.TryGetValue(function, out List<TextSpan>? removedSpans);
+                var key = new EngineKey(function, removedSpans?.Count ?? 0);
+                if (!engines.TryGetValue(key, out MethodFacts? facts))
                 {
-                    facts = CreateFacts(function, context.OwningSymbol, state, state.ProofMode);
-                    engines[function] = facts;
+                    facts = CreateFacts(function, context.OwningSymbol, state, state.ProofMode, removedSpans);
+                    engines[key] = facts;
                 }
 
                 if (facts is null)
@@ -90,16 +95,16 @@ namespace UnnecessaryGuardGuard.ClassOne
                 if (findings.IsEmpty && state.ProofMode == RouteMode.Strict)
                 {
                     bool reportedInfo = state.Facts.Routes.HasUnresolved
-                        && ReportPotentiallyNecessary(context, state, guard, parts, function, assumedEngines, statementGuards);
+                        && ReportPotentiallyNecessary(context, state, guard, parts, key, removedSpans, assumedEngines, statementGuards);
                     if (!reportedInfo && state.Facts.HasClosedEntryCandidate(facts.Queried))
                     {
-                        ReportEntriesClosedInfo(context, state, guard, parts, function, closedEngines, statementGuards);
+                        ReportEntriesClosedInfo(context, state, guard, parts, key, removedSpans, closedEngines, statementGuards);
                     }
                 }
 
                 if (reportedCount > 0)
                 {
-                    reported.Add(function);
+                    NoteRemoved(removed, function, guard);
                     if (reportedCount == parts.Length)
                     {
                         state.MarkClassOneGuard(guard.Location);
@@ -152,14 +157,15 @@ namespace UnnecessaryGuardGuard.ClassOne
             UggCompilationState state,
             GuardSite guard,
             ImmutableArray<FirePart> parts,
-            IOperation function,
-            Dictionary<IOperation, MethodFacts?> assumedEngines,
+            EngineKey key,
+            IReadOnlyList<TextSpan>? removedSpans,
+            Dictionary<EngineKey, MethodFacts?> assumedEngines,
             IReadOnlyDictionary<IOperation, GuardSite> statementGuards)
         {
-            if (!assumedEngines.TryGetValue(function, out MethodFacts? assumedFacts))
+            if (!assumedEngines.TryGetValue(key, out MethodFacts? assumedFacts))
             {
-                assumedFacts = CreateFacts(function, context.OwningSymbol, state, RouteMode.AssumeUnresolvedMiss);
-                assumedEngines[function] = assumedFacts;
+                assumedFacts = CreateFacts(key.Function, context.OwningSymbol, state, RouteMode.AssumeUnresolvedMiss, removedSpans);
+                assumedEngines[key] = assumedFacts;
             }
 
             if (assumedFacts is null)
@@ -195,14 +201,15 @@ namespace UnnecessaryGuardGuard.ClassOne
             UggCompilationState state,
             GuardSite guard,
             ImmutableArray<FirePart> parts,
-            IOperation function,
-            Dictionary<IOperation, MethodFacts?> closedEngines,
+            EngineKey key,
+            IReadOnlyList<TextSpan>? removedSpans,
+            Dictionary<EngineKey, MethodFacts?> closedEngines,
             IReadOnlyDictionary<IOperation, GuardSite> statementGuards)
         {
-            if (!closedEngines.TryGetValue(function, out MethodFacts? closedFacts))
+            if (!closedEngines.TryGetValue(key, out MethodFacts? closedFacts))
             {
-                closedFacts = CreateFacts(function, context.OwningSymbol, state, RouteMode.AssumeEntriesClosed);
-                closedEngines[function] = closedFacts;
+                closedFacts = CreateFacts(key.Function, context.OwningSymbol, state, RouteMode.AssumeEntriesClosed, removedSpans);
+                closedEngines[key] = closedFacts;
             }
 
             if (closedFacts is null)
@@ -244,7 +251,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             IReadOnlyDictionary<IOperation, GuardSite> statementGuards)
         {
             FactState? start = facts.FactsBefore(guard.Operation);
-            if (start is null || start.IsBottom)
+            if (start is null)
             {
                 return ImmutableArray<ClassOneFinding>.Empty;
             }
@@ -288,7 +295,25 @@ namespace UnnecessaryGuardGuard.ClassOne
             return null;
         }
 
-        private static MethodFacts? CreateFacts(IOperation function, ISymbol owner, UggCompilationState state, RouteMode mode)
+        // The condition of a guard, whose branch the facts leave out when the guard is taken as deleted: the condition of an if, the
+        // whole expression of a coalesce, a conditional or a call.
+        private static TextSpan RemovedConditionSpan(GuardSite guard) =>
+            guard.Node is IfStatementSyntax ifStatement ? ifStatement.Condition.Span : guard.Node.Span;
+
+        private static void NoteRemoved(Dictionary<IOperation, List<TextSpan>> removed, IOperation function, GuardSite guard)
+        {
+            if (!removed.TryGetValue(function, out List<TextSpan>? spans))
+            {
+                spans = new List<TextSpan>();
+                removed[function] = spans;
+            }
+
+            spans.Add(RemovedConditionSpan(guard));
+        }
+
+        private readonly record struct EngineKey(IOperation Function, int Removed);
+
+        private static MethodFacts? CreateFacts(IOperation function, ISymbol owner, UggCompilationState state, RouteMode mode, IReadOnlyList<TextSpan>? removedConditions)
         {
             IMethodSymbol? symbol = function switch
             {
@@ -301,9 +326,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
+            TextSpan[]? removedCopy = removedConditions?.ToArray();
+            bool anyRemoved = removedCopy is { Length: > 0 };
             MethodFacts? facts = mode == RouteMode.Strict
-                ? state.GetOrCreateStrictMethodFacts(symbol, function)
-                : MethodFacts.Create(symbol, function, state.Build.IsPackable, state.FactsFor(mode));
+                ? anyRemoved ? state.CreateStrictMethodFactsWithout(symbol, function, removedCopy!) : state.GetOrCreateStrictMethodFacts(symbol, function)
+                : MethodFacts.Create(symbol, function, state.Build.IsPackable, state.FactsFor(mode), stepLimit: null, removedCopy);
             return facts is { Converged: true } ? facts : null;
         }
 

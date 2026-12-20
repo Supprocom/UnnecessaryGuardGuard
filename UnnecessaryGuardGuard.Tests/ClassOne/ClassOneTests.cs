@@ -191,7 +191,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             {
                 if (x > {|UGG7001:10|}) throw new ArgumentException();
                 if ({|UGG1001:x > 10|}) throw new ArgumentException();
-                if (x > {|UGG7001:10|}) throw new ArgumentException();
+                if ({|UGG1001:x > 10|}) throw new ArgumentException();
             }
             """);
 
@@ -523,7 +523,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
                 public bool SafeCheck(int divisor, string? text)
                 {
-                    if (divisor == 0 || 10 / divisor >= -100)
+                    if (divisor == 0 || 10 / divisor >= 5)
                         return false;
                     if (text is null || text.Length >= 0)
                         return false;
@@ -531,6 +531,24 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 }
                 """)).ConfigureAwait(true);
             Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003");
+        }
+
+        // G5 (ruling 68b0e5ef7): 10 / divisor is in [-10, 10] for every non-zero int, so the first guard always returns and the
+        // second can't be reached. Its parts are reported as never reached.
+        [Fact]
+        public async Task AGuardAfterAGuardThatAlwaysReturnsIsNeverReachedAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+                public bool SafeCheck(int divisor, string? text)
+                {
+                    if (divisor == 0 || 10 / divisor >= -100)
+                        return false;
+                    if (text is null || text.Length >= 0)
+                        return false;
+                    return true;
+                }
+                """)).ConfigureAwait(true);
+            Assert.Equal(2, diagnostics.Count(d => d.Id is "UGG1001" && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("never reached", System.StringComparison.Ordinal)));
         }
     }
 }

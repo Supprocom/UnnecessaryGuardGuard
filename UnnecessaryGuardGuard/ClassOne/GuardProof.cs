@@ -145,7 +145,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return new ClassOneFinding(
                         DiagnosticIds.NeverFires,
                         part,
-                        ProofText.TypeLimitReason(part) is { } typeLimit
+                        start.IsBottom
+                            ? "'" + part.Text + "' is never reached: the facts before it leave no way to get here. Delete this check."
+                            : ProofText.TypeLimitReason(part) is { } typeLimit
                             ? "'" + part.Text + "' is never true here: " + typeLimit + "."
                             : "'" + part.Text + "' is never true here: " + ProofText.Describe(start, context.Facts, new[] { part }) + ". Delete this check.");
                 case ProofStatus.Needed:

@@ -165,6 +165,17 @@ namespace UnnecessaryGuardGuard.Analysis
                     System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)).Value;
 
         /// <summary>
+        /// The <see cref="RouteMode.Strict"/> flow facts of <paramref name="functionRoot"/> with the checks whose conditions lie in
+        /// <paramref name="removedConditions"/> taken out (see <see cref="MethodFacts.Create(IMethodSymbol, IOperation, bool, ISymbolFacts, int?, IReadOnlyList{Microsoft.CodeAnalysis.Text.TextSpan}?)"/>).
+        /// </summary>
+        public MethodFacts? CreateStrictMethodFactsWithout(IMethodSymbol symbol, IOperation functionRoot, IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> removedConditions)
+        {
+            using var limitScope = AnalysisLimits.Enter(LimitsFor(functionRoot.Syntax.SyntaxTree));
+            using var dialScope = Dials.Enter();
+            return MethodFacts.Create(symbol, functionRoot, Build.IsPackable, Facts, stepLimit: null, removedConditions);
+        }
+
+        /// <summary>
         /// The facts that come from outside a method (callers, constructors, returns, pure predicates, throw helpers);
         /// pass it to <c>MethodFacts.Create</c> and <c>GuardFinder.Find</c>.
         /// </summary>
