@@ -525,7 +525,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 {
                     if (divisor == 0 || 10 / divisor >= 5)
                         return false;
-                    if (text is null || text.Length >= 0)
+                    if (text is null || text.Length >= 3)
                         return false;
                     return true;
                 }
@@ -533,10 +533,25 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003");
         }
 
-        // G5 (ruling 68b0e5ef7): 10 / divisor is in [-10, 10] for every non-zero int, so the first guard always returns and the
-        // second can't be reached. Its parts are reported as never reached.
+        // G5 (ruling 68b0e5ef7): a guard after one that always returns is never reached. 10 / divisor is in [-10, 10] for every non-zero int, so
+        // the first guard of the original input always returns; with the exit-equivalence proof (G1) its parts are also covered by the code below
+        // (the second guard always returns false too), and the second guard is then judged with the first one removed.
         [Fact]
         public async Task AGuardAfterAGuardThatAlwaysReturnsIsNeverReachedAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+                public int M(int[] items)
+                {
+                    if (items.Length >= 0) return 1;
+                    if (items.Length < 0) return 2;
+                    return 3;
+                }
+                """)).ConfigureAwait(true);
+            Assert.Contains(diagnostics, d => d.Id is "UGG1001" && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("never reached", System.StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task AFirstGuardThatAlwaysReturnsFalseBeforeASecondThatDoesTooIsCoveredByTheCodeBelowAsync()
         {
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
                 public bool SafeCheck(int divisor, string? text)
@@ -548,7 +563,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                     return true;
                 }
                 """)).ConfigureAwait(true);
-            Assert.Equal(2, diagnostics.Count(d => d.Id is "UGG1001" && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("never reached", System.StringComparison.Ordinal)));
+            Assert.Contains(diagnostics, d => d.Id is "UGG1002");
         }
     }
 }
