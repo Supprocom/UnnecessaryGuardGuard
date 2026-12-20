@@ -1009,8 +1009,7 @@ namespace UnnecessaryGuardGuard.Limits
             operation.DescendantsAndSelf().Any(node =>
                 node is ISizeOfOperation
                 || (node is IInvocationOperation call
-                    && call.TargetMethod.IsStatic
-                    && string.Equals(call.TargetMethod.Name, "SizeOf", StringComparison.Ordinal)));
+                    && Literals.IsSizeOfCall(call.TargetMethod, call.SemanticModel?.Compilation)));
 
         private static bool TryExtractAffineAddBound(IBinaryOperation binary, ValueFlow flow, out Provenance literal)
         {

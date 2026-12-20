@@ -254,7 +254,7 @@ namespace UnnecessaryGuardGuard.Limits
             || IsTypeExtremeField(node)
             || IsArrayMaxLengthProperty(node)
             || IsSimdVectorCountProperty(node)
-            || (node is IInvocationOperation invocation && IsSizeOfCall(invocation.TargetMethod));
+            || (node is IInvocationOperation invocation && IsSizeOfCall(invocation.TargetMethod, invocation.SemanticModel?.Compilation));
 
         /// <summary>
         /// True for a constant or static readonly field that a <c>System</c> type declares, written by name (<c>SHA256.HashSizeInBytes</c>,
@@ -286,12 +286,10 @@ namespace UnnecessaryGuardGuard.Limits
                 or "System.Runtime.Intrinsics.Vector256"
                 or "System.Runtime.Intrinsics.Vector512";
 
-        private static bool IsSizeOfCall(IMethodSymbol method) =>
+        internal static bool IsSizeOfCall(IMethodSymbol method, Compilation? compilation) =>
             method.IsStatic
             && string.Equals(method.Name, "SizeOf", StringComparison.Ordinal)
-            && LimitNames.QualifiedName(method.ContainingType) is
-                "System.Runtime.CompilerServices.Unsafe"
-                or "System.Runtime.InteropServices.Marshal";
+            && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsType(method.ContainingType, compilation, "System.Runtime.CompilerServices.Unsafe", "System.Runtime.InteropServices.Marshal");
 
         private static bool FieldInitializerHasNamedSource(
             IFieldSymbol constField,
