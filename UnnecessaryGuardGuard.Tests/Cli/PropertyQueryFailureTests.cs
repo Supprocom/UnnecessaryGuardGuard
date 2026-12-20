@@ -15,7 +15,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
 
             Assert.Contains("/src/App.csproj", problem.Failures[0], StringComparison.Ordinal);
             Assert.Contains("IsTestProject", problem.Failures[0], StringComparison.Ordinal);
-            Assert.EndsWith("the listing is incomplete. [draft text]", problem.Failures[0], StringComparison.Ordinal);
+            Assert.EndsWith("the listing is incomplete.", problem.Failures[0], StringComparison.Ordinal);
             Assert.Contains("error MSB1009", problem.Failures[1], StringComparison.Ordinal);
         }
 

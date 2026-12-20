@@ -187,7 +187,7 @@ namespace UnnecessaryGuardGuard.Limits
         private static string UnprovenNote(ISymbol member) =>
             string.Format(
                 CultureInfo.InvariantCulture,
-                "{0} is only loaded by a deserializer, so UGG can't tell whether it is configuration or a stored record; consider marking it with [UnnecessaryGuardGuard.Configuration] if it is configuration. [draft text]",
+                "{0} is only loaded by a deserializer, so UGG can't tell whether it is configuration or a stored record; consider marking it with [UnnecessaryGuardGuard.Configuration] if it is configuration.",
                 member.ContainingType?.Name);
 
         // B6: a parameter compared with a literal is a recursion depth when it is passed on as p ± c along a cycle of calls (a method that

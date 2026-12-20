@@ -414,7 +414,7 @@ namespace UnnecessaryGuardGuard.Typing
             {
                 var properties = System.Collections.Immutable.ImmutableDictionary<string, string?>.Empty.Add(DiagnosticProperties.UnprovenMaybe, "true");
                 _state.Sink.Report(
-                    Diagnostic.Create(UggDescriptors.For(DiagnosticIds.UntypedRead, DiagnosticSeverity.Info), node.GetLocation(), properties, "UGG can't tell whether the failing side of this check throws: a helper it calls throws on some paths only. [draft text] Consider checking the value where it is read, with a pattern or a Try* method, and on a mismatch throw or log it."),
+                    Diagnostic.Create(UggDescriptors.For(DiagnosticIds.UntypedRead, DiagnosticSeverity.Info), node.GetLocation(), properties, "UGG can't tell whether the failing side of this check throws: a helper it calls throws on some paths only. Consider checking the value where it is read, with a pattern or a Try* method, and on a mismatch throw or log it."),
                     report);
                 return;
             }

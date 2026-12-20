@@ -414,7 +414,7 @@ namespace UnnecessaryGuardGuard.Cli
             var failures = new List<string>
             {
                 "The MSBuild property query of " + projectPath + " failed (exit code " + exitCode.ToString(CultureInfo.InvariantCulture) + ", properties "
-                    + string.Join(", ", PropertyArgs.Select(arg => arg.Substring("-getProperty:".Length))) + "); the listing is incomplete. [draft text]",
+                    + string.Join(", ", PropertyArgs.Select(arg => arg.Substring("-getProperty:".Length))) + "); the listing is incomplete.",
             };
             failures.AddRange(text.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => line.Contains("error", StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.Ordinal));
             throw new WorkspaceIncompleteException(failures);

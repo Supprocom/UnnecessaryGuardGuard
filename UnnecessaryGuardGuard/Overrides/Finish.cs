@@ -158,7 +158,7 @@ namespace UnnecessaryGuardGuard.Overrides
 
         /// <summary>The line every report that reads a summary prints when a dial stopped the analysis of a method: the findings are incomplete.</summary>
         internal static string CouldNotFinish(int methods) =>
-            string.Format(CultureInfo.InvariantCulture, "UGG couldn't finish {0} method(s); the findings are incomplete. [draft text]", methods);
+            string.Format(CultureInfo.InvariantCulture, "UGG couldn't finish {0} method(s); the findings are incomplete.", methods);
 
         // Lists every place a dial was hit to the site observer (ugg report --sites), in source order, and returns how many distinct members it
         // left unfinished.

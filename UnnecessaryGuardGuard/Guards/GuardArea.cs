@@ -171,12 +171,12 @@ namespace UnnecessaryGuardGuard.Guards
         // and it was a count, (b) otherwise. Form (c) has no source of its own yet.
         internal static string InfoText(string noun, string id, string method, LoudSinkOutcome? unproven)
         {
-            // [draft text] The ending names the one line an override needs.
+            // The ending names the one line an override needs.
             const string Ending = " Consider whether it throws, logs, or counts or stores the reason and prints, logs or throws on that. If it really can't, consider '// UGG override: ";
             if (unproven is { Kind: UnprovenKind.Call } call)
             {
                 var goesTo = "the failure goes to " + CalleeName(call.Callee) + ", which "
-                    + (call.Reason == UnprovenReason.SomePaths ? "logs only on some paths [draft text]" : "UGG can't see into [draft text]");
+                    + (call.Reason == UnprovenReason.SomePaths ? "logs only on some paths" : "UGG can't see into");
                 return "[silent narrowing] UGG can't tell whether this " + noun + " leaves a record, because " + goesTo + "." + Ending + id + "' with Why:.";
             }
 
@@ -191,12 +191,12 @@ namespace UnnecessaryGuardGuard.Guards
             if (unproven is { Kind: UnprovenKind.Throw, Reason: UnprovenReason.HelperDepthCap } capped)
             {
                 return "[silent narrowing] UGG stopped reading helpers at depth " + AnalysisLimits.Current.HelperBodyDepth.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                    + " (ugg_limit_helper_body_depth) before it could tell whether " + CalleeName(capped.Callee) + " throws; consider raising that limit, or recording the fallback. [draft text]" + Ending + id + "' with Why:.";
+                    + " (ugg_limit_helper_body_depth) before it could tell whether " + CalleeName(capped.Callee) + " throws; consider raising that limit, or recording the fallback." + Ending + id + "' with Why:.";
             }
 
             if (unproven is { Kind: UnprovenKind.Throw } thrown)
             {
-                return "[silent narrowing] UGG can't tell whether this " + noun + " throws: " + CalleeName(thrown.Callee) + " throws on some paths only. [draft text]" + Ending + id + "' with Why:.";
+                return "[silent narrowing] UGG can't tell whether this " + noun + " throws: " + CalleeName(thrown.Callee) + " throws on some paths only." + Ending + id + "' with Why:.";
             }
 
             return "[silent narrowing] Nothing records this " + noun + ", but UGG can't show that anything is lost: it may be " + method + "'s own answer, as this shape often is." + Ending + id + "' with Why:.";
@@ -208,7 +208,7 @@ namespace UnnecessaryGuardGuard.Guards
         // The Warning text of each narrowing; null when the site has no words for what it replaces or clamps (today's text stands).
         internal static string? WarningText(GuardKind kind, bool switchForm, string? phrase, string id)
         {
-            // [draft text] The ending names the one line an override needs.
+            // The ending names the one line an override needs.
             string Override(string until) => " Only if " + until + ", explain it with '// UGG override: " + id + "' and Why:.";
             switch (kind)
             {

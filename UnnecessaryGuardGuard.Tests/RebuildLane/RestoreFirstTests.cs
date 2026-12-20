@@ -38,7 +38,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 var exit = await SitesReport.RunAsync(Path.Combine(root, "F.csproj"), previousPath: null, output, error, cancellation).ConfigureAwait(true);
 
                 Assert.Equal(1, exit);
-                Assert.Contains("The restore failed; the listing is incomplete. [draft text]", error.ToString(), StringComparison.Ordinal);
+                Assert.Contains("The restore failed; the listing is incomplete.", error.ToString(), StringComparison.Ordinal);
                 Assert.DoesNotContain("site\tlisted\t", output.ToString(), StringComparison.Ordinal);
             }
             finally
