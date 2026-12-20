@@ -1571,22 +1571,29 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         private const string Source0272 =
             """"
+            using System.Runtime.InteropServices;
             namespace CanonicalCase_0272
             {
-                internal delegate bool TryFn(out int res, int arg);
+                internal static class Native
+                {
+                    [DllImport("native")]
+                    internal static extern int GetDevice(out int device, int ordinal);
+                    [DllImport("native")]
+                    internal static extern int GetAttribute(out int value, int attribute, int device);
+                }
                 internal static class Holder
                 {
-                    private static void Name1(bool ok, string msg) { }
-                    public static void RunA(TryFn value1)
+                    private static void Name1(int result, string msg) { }
+                    public static void RunA()
                     {
             // BEGIN_CITED
-                    Name1(value1(out var value2, 0), "…");   // <- MUST-FIRE here
+                    Name1(Native.GetDevice(out var value2, 0), "…");   // <- MUST-FIRE here
             // END_CITED
                     }
-                    public static void RunB(TryFn value1)
+                    public static void RunB(int value3)
                     {
             // BEGIN_CITED
-            Name1(value1(out var value2, 0), "…");
+                    Name1(Native.GetAttribute(out var value4, 75, value3), "…");   // <- MUST-FIRE here
             // END_CITED
                     }
                 }

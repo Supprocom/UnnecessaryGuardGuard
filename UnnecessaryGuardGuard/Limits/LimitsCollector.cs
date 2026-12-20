@@ -1334,7 +1334,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         // A zero count or timeout is a chosen limit (Take(0), a retry count of 0, a timeout of 0); a zero where indexes start (Skip(0), SetLength(0), a range, Parallel.For) is not.
         private static bool ZeroMakesAChoice(string position) =>
-            position is "Take" or "TakeLast" or "Chunk" or "retry count" or "retry loop" or "CancelAfter" or "WaitForExit" or "Task.Delay" or "Task.Delay in WhenAny" or "timeout"
+            position is "extern argument" or "Take" or "TakeLast" or "Chunk" or "retry count" or "retry loop" or "CancelAfter" or "WaitForExit" or "Task.Delay" or "Task.Delay in WhenAny" or "timeout"
             || position.StartsWith("new ", StringComparison.Ordinal)
             || position.StartsWith("Timer ", StringComparison.Ordinal);
 

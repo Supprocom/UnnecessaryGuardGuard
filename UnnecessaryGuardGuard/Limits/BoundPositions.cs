@@ -95,6 +95,12 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        // A P/Invoke (DllImport) or a LibraryImport method, identified by the full symbols of the .NET attributes.
+        private static bool IsNativeImport(IMethodSymbol method) =>
+            method.GetDllImportData() is not null
+            || method.GetAttributes().Any(attribute => attribute.AttributeClass is { } attributeClass
+                && string.Equals(LimitNames.QualifiedName(attributeClass), "System.Runtime.InteropServices.LibraryImportAttribute", StringComparison.Ordinal));
+
         private static bool IsSystemOwner(string owner) =>
             string.Equals(owner, "System", StringComparison.Ordinal) || owner.StartsWith("System.", StringComparison.Ordinal);
 
@@ -107,6 +113,17 @@ namespace UnnecessaryGuardGuard.Limits
             var owner = LimitNames.QualifiedName(method.ContainingType);
             var name = method.Name;
             var walked = invocation.Instance ?? invocation.Arguments.FirstOrDefault()?.Value;
+
+            if (IsNativeImport(method))
+            {
+                // A literal passed to a native function: its meaning (a device ordinal, an attribute id, a flag) comes from a library outside the code, so the developer writes its source, configures it, or overrides it.
+                foreach (var argument in invocation.Arguments)
+                {
+                    Add(found, argument.Value, "extern argument");
+                }
+
+                return;
+            }
 
             if (LinqOwners.Contains(owner, StringComparer.Ordinal))
             {
