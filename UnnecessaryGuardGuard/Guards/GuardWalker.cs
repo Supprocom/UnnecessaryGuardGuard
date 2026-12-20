@@ -79,7 +79,7 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         private static bool HasAttribute(ISymbol symbol, string fullName) =>
-            symbol.GetAttributes().Any(attribute => attribute.AttributeClass is { } type && string.Equals(type.ToDisplayString(), fullName, StringComparison.Ordinal));
+            UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasAttribute(symbol, fullName);
 
         internal static bool IsDoesNotReturn(IMethodSymbol method) =>
             HasAttribute(method, "System.Diagnostics.CodeAnalysis.DoesNotReturnAttribute");
@@ -1713,7 +1713,7 @@ namespace UnnecessaryGuardGuard.Guards
             var method = invocation.TargetMethod;
             var owner = method.ContainingType?.Name ?? string.Empty;
             return LoggingNames.Any(word => method.Name.Contains(word, StringComparison.OrdinalIgnoreCase) || owner.Contains(word, StringComparison.OrdinalIgnoreCase))
-                || string.Equals(method.ContainingType?.ToDisplayString(), "System.Console", StringComparison.Ordinal)
+                || UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(method.ContainingType, "System.Console")
                 || HasAttribute(method, "Microsoft.Extensions.Logging.LoggerMessageAttribute");
         }
 
@@ -2660,7 +2660,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return stripped is IInvocationOperation { TargetMethod: { Name: "Read" or "ReadAsync", ContainingType: { } owner } }
-                && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsCoreLibrary(owner);
+                && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsDeclaredInMetadata(owner);
         }
 
         private static bool IsFloatingPointType(ITypeSymbol? type) =>

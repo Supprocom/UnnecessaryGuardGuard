@@ -974,9 +974,9 @@ namespace UnnecessaryGuardGuard.Guards
                 return CallSinkResult.None;
             }
 
-            if (IsKnownLoggingApi(call))
+            if (IsKnownLoggingApi(compilation, call))
             {
-                return IsBelowInformation(call) ? CallSinkResult.None : new CallSinkResult(CallSink.Every, PlaceOf(call.Syntax.GetLocation()), 0);
+                return IsBelowInformation(compilation, call) ? CallSinkResult.None : new CallSinkResult(CallSink.Every, PlaceOf(call.Syntax.GetLocation()), 0);
             }
 
             if (!CanInspectHelperBody(compilation, method, out var helperOp) || helperOp is not { } inspected)
@@ -1206,7 +1206,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             if (followed.Level == CallSink.Every
-                || IsKnownLoggingApi(call)
+                || IsKnownLoggingApi(compilation, call)
                 || IsCompiledOut(call)
                 || CanInspectHelperBody(compilation, method, out _))
             {
@@ -1214,38 +1214,39 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var words = WordsOf(method.Name).Concat(WordsOf(method.ContainingType?.Name ?? string.Empty));
-            return words.Any(word => LoggingWords.Contains(word)) && !IsMath(method.ContainingType)
+            return words.Any(word => LoggingWords.Contains(word)) && !IsMath(compilation, method.ContainingType)
                 ? new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, method, UnprovenKind.Call)
                 : null;
         }
 
-        private static bool IsKnownLoggingApi(IInvocationOperation call)
+        // The logging APIs, each one a symbol: ILogger.Log and the LoggerExtensions methods that log (they return void; BeginScope returns the
+        // scope), System.Console (also through Console.Out and Console.Error), System.Diagnostics.Trace and Debug, a [LoggerMessage] method.
+        private static bool IsKnownLoggingApi(Compilation compilation, IInvocationOperation call)
         {
             var method = call.TargetMethod;
-            return IsLoggingNamespace(method.ContainingType)
-                || IsConsole(method.ContainingType)
-                || IsDiagnosticsTrace(method.ContainingType)
+            return IsLoggerCall(compilation, method)
+                || IsConsole(compilation, method.ContainingType)
+                || IsDiagnosticsTrace(compilation, method.ContainingType)
                 || (ValidityTests.StripConversions(call.Instance) is IPropertyReferenceOperation { Property.ContainingType: { } owner }
-                    && IsConsole(owner))
+                    && IsConsole(compilation, owner))
                 || HasAttribute(method, "Microsoft.Extensions.Logging.LoggerMessageAttribute");
         }
 
+        private static bool IsLoggerCall(Compilation compilation, IMethodSymbol method) =>
+            method.ReturnsVoid
+            && Facts.Engine.WellKnown.IsType(method.ContainingType, compilation, "Microsoft.Extensions.Logging.ILogger", "Microsoft.Extensions.Logging.LoggerExtensions");
+
         // System.Diagnostics.Trace and Debug write to the trace listeners; whether the call is compiled at all is IsCompiledOut's question.
-        private static bool IsDiagnosticsTrace(INamedTypeSymbol? type) =>
-            string.Equals(type?.ToDisplayString(), "System.Diagnostics.Trace", StringComparison.Ordinal)
-            || string.Equals(type?.ToDisplayString(), "System.Diagnostics.Debug", StringComparison.Ordinal);
+        private static bool IsDiagnosticsTrace(Compilation compilation, INamedTypeSymbol? type) =>
+            Facts.Engine.WellKnown.IsType(type, compilation, "System.Diagnostics.Trace", "System.Diagnostics.Debug");
 
-        private static bool IsConsole(INamedTypeSymbol? type) =>
-            string.Equals(type?.ToDisplayString(), "System.Console", StringComparison.Ordinal);
-
-        private static bool IsLoggingNamespace(INamedTypeSymbol? type) =>
-            string.Equals(type?.ContainingNamespace?.ToDisplayString(), "Microsoft.Extensions.Logging", StringComparison.Ordinal);
+        private static bool IsConsole(Compilation compilation, INamedTypeSymbol? type) =>
+            Facts.Engine.WellKnown.IsType(type, compilation, "System.Console");
 
         // Math.Log and the numbers' own Log are logarithms.
-        private static bool IsMath(INamedTypeSymbol? owner) =>
+        private static bool IsMath(Compilation compilation, INamedTypeSymbol? owner) =>
             owner is not null
-            && (string.Equals(owner.ToDisplayString(), "System.Math", StringComparison.Ordinal)
-                || string.Equals(owner.ToDisplayString(), "System.MathF", StringComparison.Ordinal)
+            && (Facts.Engine.WellKnown.IsType(owner, compilation, "System.Math", "System.MathF")
                 || ValidityTests.IsNumeric(owner)
                 || ValidityTests.IsNumberInterface(owner));
 
@@ -1258,28 +1259,27 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsWordStart(string name, int index) =>
             char.IsUpper(name[index]) && index > 0 && (char.IsLower(name[index - 1]) || (index + 1 < name.Length && char.IsLower(name[index + 1])));
 
-        private static bool HasAttribute(ISymbol symbol, string fullName) =>
-            symbol.GetAttributes().Any(attribute => string.Equals(attribute.AttributeClass?.ToDisplayString(), fullName, StringComparison.Ordinal));
+        private static bool HasAttribute(ISymbol symbol, string metadataName) => Facts.Engine.WellKnown.HasAttribute(symbol, metadataName);
 
         // The level is below Information when its enum is Microsoft.Extensions.Logging.LogLevel, found by its full name, and its value is below the value
         // that enum gives to its own Information member. A user enum that is also called LogLevel is not that enum.
         // The value comes from IOperation.ConstantValue or an attribute argument's TypedConstant.Value, both untyped objects, and this is where it is read.
         [GuardBoundary]
-        private static bool IsLevelBelowInformation(ITypeSymbol? type, object? value) =>
+        private static bool IsLevelBelowInformation(Compilation compilation, ITypeSymbol? type, object? value) =>
             type is INamedTypeSymbol { TypeKind: TypeKind.Enum } named
-            && string.Equals(Limits.LimitNames.QualifiedName(named), "Microsoft.Extensions.Logging.LogLevel", StringComparison.Ordinal)
+            && Facts.Engine.WellKnown.IsType(named, compilation, "Microsoft.Extensions.Logging.LogLevel")
             && value is int level
             && named.GetMembers("Information").OfType<IFieldSymbol>().Select(field => field.ConstantValue).OfType<int>().Any(information => level < information);
 
 
         // LogTrace, LogDebug, Log(LogLevel.Trace, ...) and a [LoggerMessage] method whose level is Trace or Debug.
-        private static bool IsBelowInformation(IInvocationOperation call) =>
-            (IsLoggingNamespace(call.TargetMethod.ContainingType) && call.TargetMethod.Name is "LogTrace" or "LogDebug")
-            || call.Arguments.Any(argument => IsLevelBelowInformation(argument.Value.Type, argument.Value.ConstantValue.Value))
+        private static bool IsBelowInformation(Compilation compilation, IInvocationOperation call) =>
+            (Facts.Engine.WellKnown.IsType(call.TargetMethod.ContainingType, compilation, "Microsoft.Extensions.Logging.LoggerExtensions") && call.TargetMethod.Name is "LogTrace" or "LogDebug")
+            || call.Arguments.Any(argument => IsLevelBelowInformation(compilation, argument.Value.Type, argument.Value.ConstantValue.Value))
             || call.TargetMethod.GetAttributes()
-                .Where(attribute => string.Equals(attribute.AttributeClass?.ToDisplayString(), "Microsoft.Extensions.Logging.LoggerMessageAttribute", StringComparison.Ordinal))
+                .Where(attribute => Facts.Engine.WellKnown.IsLibraryType(attribute.AttributeClass, "Microsoft.Extensions.Logging.LoggerMessageAttribute"))
                 .SelectMany(attribute => attribute.ConstructorArguments.Concat(attribute.NamedArguments.Select(named => named.Value)))
-                .Any(argument => IsLevelBelowInformation(argument.Type, argument.Value));
+                .Any(argument => IsLevelBelowInformation(compilation, argument.Type, argument.Value));
 
         private static bool IsEmptyValue(IOperation? value) =>
             value is ICollectionExpressionOperation { Elements.IsEmpty: true }
