@@ -151,7 +151,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                             ? "'" + part.Text + "' is never true here: " + typeLimit + "."
                             : "'" + part.Text + "' is never true here: " + ProofText.Describe(start, context.Facts, new[] { part }) + ". Delete this check.");
                 case ProofStatus.Needed:
-                    return ArmAnalysis.Check(context, scope, part, remaining);
+                    return ExitEquivalence.Check(context, scope, start, part, remaining) ?? ArmAnalysis.Check(context, scope, part, remaining);
                 case ProofStatus.CoveredByParts:
                 case ProofStatus.CoveredByGuard:
                     return new ClassOneFinding(DiagnosticIds.CoveredByLaterCheck, part, CoveredMessage(part, result, scope.Parts, context.Facts.Context));

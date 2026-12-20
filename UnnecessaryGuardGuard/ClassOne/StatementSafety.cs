@@ -309,6 +309,27 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
         }
 
+        /// <summary>True when the operation might raise an exception in the state: a division by zero, a checked overflow, a cast that can fail, a call outside the quiet ones.</summary>
+        public static bool MayThrowInState(IOperation node, MethodFacts facts, FactState state) =>
+            node is IArrayElementReferenceOperation element ? !IndexIsInRange(element, facts, state) : CanThrowInState(node, facts, state);
+
+        /// <summary>True when the array is known not to be null and every index is within the length the facts guarantee.</summary>
+        public static bool IndexIsInRange(IArrayElementReferenceOperation element, MethodFacts facts, FactState state)
+        {
+            ValueFact array = facts.Evaluate(state, element.ArrayReference);
+            if (array.Nullness != NullState.NotNull || array.Length.Lo is not { } minLength || minLength <= 0)
+            {
+                return false;
+            }
+
+            Interval valid = Interval.Range(0, minLength - 1);
+            return element.Indices.All(index =>
+            {
+                Interval range = facts.Evaluate(state, index).Range;
+                return !range.IsEmpty && range.Lo is { } lo && range.Hi is { } hi && valid.Contains(lo) && valid.Contains(hi);
+            });
+        }
+
         private static bool CanIntegerBinaryThrow(IBinaryOperation binary, MethodFacts facts, FactState state)
         {
             Interval a = facts.Evaluate(state, binary.LeftOperand).Range;
