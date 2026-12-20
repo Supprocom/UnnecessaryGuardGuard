@@ -2198,7 +2198,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             return value9 == 2 ? 3.0 * Name10 : -3.0 * Name10;
                         }
 
-                        if (value9 == 0)   // <- MUST-FIRE here
+                        if (value9 == 0)   // <- MUST-NOT-FIRE here
                             return 0.0;
                         if (value9 == 1)
                             return -0.0;
@@ -2320,7 +2320,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
                         if (value9 == 0)
                             return 0.0;
-                        if (value9 == 1)   // <- MUST-FIRE here
+                        if (value9 == 1)   // <- MUST-NOT-FIRE here
                             return -0.0;
                         return value9 == 2 ? Name8 : -Name8;
                     }
@@ -5449,20 +5449,22 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.InfoOnlyClass3,
                 Source0554);
 
+        // Overwatch 20 Dec: removing the single guard sends m=0/m=1 to -Pi (MathBlocks 2b123eac MathBlockDoubleTrigonometric.cs:848-852), so it is not unnecessary.
         [Fact(DisplayName = "CC-0555")]
         public Task CC0555Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0555",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.OtherFindingClass12NotClass3,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
                 Source0555);
 
+        // Overwatch 20 Dec: removing the single guard sends m=0/m=1 to -Pi (MathBlocks 2b123eac MathBlockDoubleTrigonometric.cs:848-852), so it is not unnecessary.
         [Fact(DisplayName = "CC-0556")]
         public Task CC0556Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0556",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.OtherFindingClass12NotClass3,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
                 Source0556);
 
         [Fact(DisplayName = "CC-0557")]
