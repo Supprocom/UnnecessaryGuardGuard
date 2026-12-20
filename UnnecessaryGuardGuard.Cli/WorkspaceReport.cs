@@ -350,6 +350,7 @@ namespace UnnecessaryGuardGuard.Cli
         }
 
         // The targets file passes the package ids in a real build; without it, they come from the project file.
+        // The project file is read from disk here, and its XML is read by PackageReferenceIds.Parse.
         [GuardBoundary]
         private static string PackageIdsOf(Project project) =>
             project.FilePath is { } path && File.Exists(path) ? string.Join(';', PackageReferenceIds.Parse(File.ReadAllText(path))) : string.Empty;

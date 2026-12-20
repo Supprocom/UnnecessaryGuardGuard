@@ -14,7 +14,7 @@ namespace UnnecessaryGuardGuard.Cli
             return (IsTrue(all, "IsPackable"), IsTrue(all, "IsTestProject"));
         }
 
-        /// <summary>Every string property in MSBuild's <c>Properties</c> object (or the root when a single property was requested).</summary>
+        /// <summary>Every string property in MSBuild's <c>Properties</c> object (or the root when a single property was requested). The JSON is the output of <c>dotnet msbuild -getProperty</c>, read from the process by WorkspaceReport.ReadMsBuildPropertiesAsync; it is untyped, and this is where it is read.</summary>
         [GuardBoundary]
         public static ImmutableDictionary<string, string> ParseAll(string json)
         {
