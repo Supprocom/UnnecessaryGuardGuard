@@ -23,6 +23,18 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             }
             """;
 
+        [Fact]
+        public void ADialCounterNothingHitReadsZeroSoNoCounterIsZeroHitsToo()
+        {
+            // CompilationFacts.Requests reads (DialHits.Current?.RefinementDepth ?? 0): with no counter the hits are 0, which is what a counter that was never hit reads.
+            var fresh = new DialHits();
+            Assert.Equal(0, fresh.RefinementDepth);
+            Assert.Equal(0, fresh.NonConvergence);
+            fresh.AddRefinementDepth();
+            Assert.Equal(1, fresh.RefinementDepth);
+            Assert.Equal(0, fresh.NonConvergence);
+        }
+
         private static async Task<string> SummaryAsync(int? crossMethodSteps)
         {
             var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, CalleeAndCaller);

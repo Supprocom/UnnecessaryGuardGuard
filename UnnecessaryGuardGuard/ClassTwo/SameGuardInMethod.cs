@@ -30,7 +30,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             // UGG override: UGG7001
-            // Why: two guards are the least that can repeat: the meaning of "same guard again".
+            // Why: the source of the 2 is the meaning of "same guard again": a guard repeats when at least two guards are the same; the count is of the guards of one group.
             var groups = block.Guards
                 .Where(guard => !GuardBlock.IsNested(guard) && IsStatementGuard(guard))
                 .Select(guard => (Guard: guard, Shape: GuardShape.Of(guard, Name)))
@@ -135,7 +135,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             // UGG override: UGG7001
-            // Why: two guards are the least that can repeat: the meaning of "same guard again".
+            // Why: the source of the 2 is the meaning of "same guard again": a guard repeats when at least two guards are the same; the count is of the guards of one group.
             if (stops.Count < 2 || flow.NearestCommonDominator(stops.ToList()) is not { } dominator || stops.Contains(dominator)
                 || flow.CanFinishAvoiding(dominator, stops))
             {

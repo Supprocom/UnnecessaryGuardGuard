@@ -608,7 +608,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 var visited = new HashSet<ClosureKey> { id };
                 DialHits? dials = DialHits.Current;
                 // UGG override: UGG7001
-                // Why: no dials instance means no dial was reached: none is zero hits.
+                // Why: the 0 is the neutral element of the hit counts: no DialHits instance means no dial was reached, which reads the same as a counter nothing hit (test ADialCounterNothingHitReadsZeroSoNoCounterIsZeroHitsToo), and the count only goes into a difference of two such counts.
                 frame = new Frame(
                     Steps,
                     Cutoffs,
@@ -683,10 +683,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
                 DialHits? dials = DialHits.Current;
                 // UGG override: UGG7001
-                // Why: no dials instance means no dial was reached: none is zero hits.
+                // Why: the 0 is the neutral element of the hit counts: no DialHits instance means no dial was reached, which reads the same as a counter nothing hit (test ADialCounterNothingHitReadsZeroSoNoCounterIsZeroHitsToo), and the count only goes into a difference of two such counts.
                 int refHits = (dials?.RefinementDepth ?? 0) - frame.RefinementBefore;
                 // UGG override: UGG7001
-                // Why: no dials instance means no dial was reached: none is zero hits.
+                // Why: the 0 is the neutral element of the hit counts: no DialHits instance means no dial was reached, which reads the same as a counter nothing hit (test ADialCounterNothingHitReadsZeroSoNoCounterIsZeroHitsToo), and the count only goes into a difference of two such counts.
                 int nonConvHits = (dials?.NonConvergence ?? 0) - frame.NonConvergenceBefore;
                 RecordLocal(slot.SelectLocal, id, key, new Entry<T>(result, tainted, subCuts, frame.Visited, NextOrder(), height, frame.StartDepth, depthCutsDelta));
 

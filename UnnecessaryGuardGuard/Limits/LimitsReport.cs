@@ -431,7 +431,7 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         // UGG override: UGG7001
-        // Why: "repeated" is defined as a second refusal of the same property, so the number is the meaning of the word (a count of this property's refusals, one more than the first); no .NET member, symbol or setting gives it, and it limits nothing that is analysed.
+        // Why: the source of the 2 is the meaning of "repeated": a second refusal of the same property, one more than the first; the count is of this property's refusals, no .NET member, symbol or setting gives it, and it limits nothing that is analysed.
         private HashSet<IPropertySymbol> ResolveRepeatedRefusalProperties() =>
             new(
                 _store.Refusals
@@ -638,7 +638,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 var members = group.Select(pair => pair.Site).ToList();
                 // UGG override: UGG7001
-                // Why: "repeated" is defined as at least two sites of the same limit, so the number is the meaning of the word; no .NET member, symbol or setting gives it, and it limits nothing that is analysed.
+                // Why: the source of the 2 is the meaning of "repeated": at least two sites of the same limit; the count is members.Count of this limit's sites, no .NET member, symbol or setting gives it, and it limits nothing that is analysed.
                 if (members.Count < 2 || group.Key is not IPropertySymbol property)
                 {
                     continue;

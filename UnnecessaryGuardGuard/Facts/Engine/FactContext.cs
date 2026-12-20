@@ -322,6 +322,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             type is INamedTypeSymbol { IsRefLikeType: true, Name: "Span" or "ReadOnlySpan" } named
             && FactTypes.IsInSystemNamespace(named);
 
+        // UGG override: UGG7001
+        // Why: the source of the 1 is the .NET indexer shape: the indexer of Span<T> and ReadOnlySpan<T> takes one argument, the index; the count is of the reference's arguments.
         internal static bool IsSpanIndexer(IPropertyReferenceOperation reference) =>
             reference.Property.IsIndexer
             && reference.Arguments is [_]

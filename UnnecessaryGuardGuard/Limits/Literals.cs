@@ -435,6 +435,8 @@ namespace UnnecessaryGuardGuard.Limits
                 }
             }
 
+            // UGG override: UGG7001
+            // Why: the numbers are the shapes of a list pattern, as Roslyn defines them: [_] is one element and no slice, [_, _, ..] is two or more elements and one slice, [_, ..] is one element (a zero bound) and one slice; the counts are of this pattern's elements and slices.
             return slices switch
             {
                 0 when count > 0 => (count, true),

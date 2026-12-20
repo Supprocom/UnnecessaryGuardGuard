@@ -105,6 +105,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>The element type of an array, span or list of numbers; null for any other type.</summary>
         public static ITypeSymbol? ElementTypeOf(ITypeSymbol? type)
         {
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the generic arity of the sequence types (List<T>, IEnumerable<T>, ImmutableArray<T>): one type argument, the element type; the count is TypeArguments of the type.
             switch (type)
             {
                 case IArrayTypeSymbol { IsSZArray: true } array:

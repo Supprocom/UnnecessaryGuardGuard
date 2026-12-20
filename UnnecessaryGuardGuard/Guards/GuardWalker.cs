@@ -646,7 +646,7 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         // UGG override: UGG7002
-        // Why: the entry call is depth 0: depth counts calls from the entry, where counting starts.
+        // Why: the source of the 0 is where counting starts: the entry call is depth 0 and depth counts the calls from the entry.
         private bool ReadsParameterOrDestroyedField(IOperation operation, int depth = 0)
         {
             if (depth >= AnalysisLimits.Current.InputDepth)
@@ -2720,7 +2720,7 @@ namespace UnnecessaryGuardGuard.Guards
             && HasAdditionalBypassedStatements(RegionOf(conditional!));
 
         // UGG override: UGG7001
-        // Why: "additional" means a bypassed statement beyond the first, so the question is "more than one"; the count is of this region, and no symbol or API gives it.
+        // Why: the source of the 1 is the meaning of "additional": a bypassed statement beyond the first, so the question is "more than one"; the count is of this region's statements, and no symbol or API gives it.
         private static bool HasAdditionalBypassedStatements(System.Collections.Generic.List<IOperation> region) =>
             region.Skip(1).Any();
 
@@ -3029,7 +3029,7 @@ namespace UnnecessaryGuardGuard.Guards
                 case ILocalReferenceOperation { Local: var local } when depth == 0 && _body is not null:
                     var writes = WritesOf(local);
                     // UGG override: UGG7001
-                    // Why: the list is a constant only if its name is read exactly once (the one read that is this use); a second read could see another value.
+                    // Why: the source of the 1 is the use itself: the list is a constant only if its name is read exactly once, the read that is this use; the count is of the local's reads in the body, and a second read could see another value.
                     return writes.Count > 0
                         && writes.All(write => IsOwnConstantList(write.Value, depth + 1))
                         && _body.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Count(read => SymbolEqualityComparer.Default.Equals(read.Local, local)) == 1;
@@ -3231,7 +3231,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsFieldTeardown(IConditionalOperation conditional)
         {
             // UGG override: UGG7001
-            // Why: a field teardown is a reset plus the statement it guards: two statements are the least a teardown block has.
+            // Why: the source of the 2 is the shape of a teardown: a reset plus the statement it guards, so two statements are the least such a block has; the count is Operations.Length of the block.
             if (conditional.WhenTrue is not IBlockOperation { Operations.Length: >= 2 } block)
             {
                 return false;
@@ -3566,7 +3566,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static ImmutableArray<IOperation> PreExitStatements(IOperation? branch)
         {
             // UGG override: UGG7001
-            // Why: the last statement of the block is the exit itself; there are statements before it only when the block has more than one.
+            // Why: the source of the 1 is the exit itself: the last statement of the block is the exit, so there are statements before it only when the block has more than one; the count is Operations.Length of the block.
             if (branch is not IBlockOperation block || block.Operations.Length <= 1)
             {
                 return ImmutableArray<IOperation>.Empty;

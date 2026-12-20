@@ -126,7 +126,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
         private static bool Qualifies(ISymbol value, List<(GuardSite Guard, IMethodSymbol Callee, IInvocationOperation Call)> uses, CallIndex index)
         {
             // UGG override: UGG7001
-            // Why: two callees are the least that can repeat: the meaning of "same guard across calls".
+            // Why: the source of the 2 is the meaning of "same guard across calls": a guard repeats across at least two distinct callees; the count is of the distinct callees of this guard's uses.
             if (uses.Select(use => use.Callee).Distinct(SymbolEqualityComparer.Default).Count() < 2)
             {
                 return false;

@@ -673,7 +673,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             var line = loop.Syntax.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
             var names = ReadNames(guard);
             // UGG override: UGG7001
-            // Why: the words follow the count of names: "it" for one, "them" for several, " and " for exactly two. The text is approved message text.
+            // Why: the source of the 1 and the 2 is English grammar in the approved message text: "it" for one name, "them" for several, " and " between exactly two; the count is names.Count of this loop's reads.
             var reads = names.Count == 0
                 ? "the loop never writes the values it reads"
                 : "it reads only " + string.Join(names.Count == 2 ? " and " : ", ", names) + ", and the loop never writes " + (names.Count == 1 ? "it" : "them");

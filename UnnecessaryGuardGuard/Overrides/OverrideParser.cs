@@ -89,7 +89,7 @@ namespace UnnecessaryGuardGuard.Overrides
                         break;
                     case SyntaxKind.SingleLineCommentTrivia:
                         // UGG override: UGG7001
-                        // Why: an override is the comment block directly above its statement: more than one line break after a comment is a blank line, and ends the block.
+                        // Why: the source of the 1 is the override syntax (spec): the comment block sits directly above its statement, so one line break (the end of the comment line) is allowed and a second one is a blank line that ends the block.
                         if (lines.Count > 0 && lineBreaks > 1)
                         {
                             AddBlock(tree, lines, null, builder);
@@ -103,7 +103,7 @@ namespace UnnecessaryGuardGuard.Overrides
                         if (lines.Count > 0)
                         {
                             // UGG override: UGG7001
-                            // Why: an override sits directly above its target: at most one line break (the end of the comment line) between them.
+                            // Why: the source of the 1 is the override syntax (spec): the comment block sits directly above its target, so one line break (the end of the comment line) is allowed between them and no more.
                             var directive = trivia.IsDirective && lineBreaks <= 1 ? trivia.GetStructure() : null;
                             AddBlock(tree, lines, directive is null ? null : KeyOf(directive), builder);
                             lines.Clear();
@@ -117,7 +117,7 @@ namespace UnnecessaryGuardGuard.Overrides
             if (lines.Count > 0)
             {
                 // UGG override: UGG7001
-                // Why: an override sits directly above its target: at most one line break (the end of the comment line) between them.
+                // Why: the source of the 1 is the override syntax (spec): the comment block sits directly above its target, so one line break (the end of the comment line) is allowed between them and no more.
                 AddBlock(tree, lines, lineBreaks <= 1 ? TargetOfToken(token) : null, builder);
                 lines.Clear();
             }

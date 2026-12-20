@@ -111,6 +111,15 @@ namespace UnnecessaryGuardGuard.Tests.Cli
         }
 
         [Fact]
+        public void NoTotalYetCountsAsZeroMillisecondsSoOneLineIsItsOwnValueAndSeveralAreTheirSum()
+        {
+            // 0 is the neutral element of the sum that BuildLogParser.CoreCompileMilliseconds starts from: nothing added is zero, a first line is 0 + itself.
+            var log = "Target Performance Summary:\n     1000 ms  CoreCompile  1 calls\n     2500 ms  CoreCompile  1 calls\n\nTask Performance Summary:\n";
+            Assert.Equal(3500, BuildLogParser.CoreCompileMilliseconds(log));
+            Assert.Equal(1000, BuildLogParser.CoreCompileMilliseconds("Target Performance Summary:\n     1000 ms  CoreCompile  1 calls\n\nTask Performance Summary:\n"));
+        }
+
+        [Fact]
         public void LogWithoutASummaryHasNoCoreCompileTime() => Assert.Null(BuildLogParser.CoreCompileMilliseconds(AnalyzerReport));
 
         [Fact]

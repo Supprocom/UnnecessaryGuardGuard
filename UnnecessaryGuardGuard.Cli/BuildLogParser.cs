@@ -75,7 +75,7 @@ namespace UnnecessaryGuardGuard.Cli
                     && long.TryParse(millisecondsText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var milliseconds))
                 {
                     // UGG override: UGG7001
-                    // Why: no total yet is zero milliseconds: a sum starts at zero.
+                    // Why: the 0 is the neutral element of the millisecond sum over the CoreCompile lines: no line read yet adds nothing, and a first line is 0 + itself (test NoTotalYetCountsAsZeroMillisecondsSoOneLineIsItsOwnValueAndSeveralAreTheirSum); the method still returns null when no line exists.
                     total = (total ?? 0) + milliseconds;
                 }
             }

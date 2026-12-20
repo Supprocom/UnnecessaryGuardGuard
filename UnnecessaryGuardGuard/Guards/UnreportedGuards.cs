@@ -9,7 +9,7 @@ namespace UnnecessaryGuardGuard.Guards
     /// <param name="WhereCalls">A call of <c>Enumerable.Where</c> or <c>Queryable.Where</c> (kind skip).</param>
     /// <param name="LazyInits">An <c>if (x == null) x = ...;</c>, the shape of <c>??=</c> (kind replace).</param>
     // UGG override: UGG7002
-    // Why: a result without lazy initializations counts none: none is zero.
+    // Why: the source of the 0 is the count itself: a result without lazy initializations counts none, and none is 0 of them; the field is a count in a record, not a bound.
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
     internal readonly record struct UnreportedGuards(int CoalesceDefaults, int ConditionalAccesses, int WhereCalls, int LazyInits = 0)
     {

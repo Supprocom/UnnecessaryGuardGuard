@@ -152,7 +152,7 @@ namespace UnnecessaryGuardGuard.Limits
                 }
 
                 // UGG override: UGG7001
-                // Why: a predicate or comparer lambda of the call has exactly two parameters: a fixed shape.
+                // Why: the source of the 2 is the delegate shape the call takes: a predicate or comparer lambda (Func<T, T, bool>-like, Comparison<T>) has exactly two parameters.
                 if (function is not IAnonymousFunctionOperation lambda || lambda.Symbol.Parameters.Length != 2)
                 {
                     continue;
@@ -190,6 +190,8 @@ namespace UnnecessaryGuardGuard.Limits
                     continue;
                 }
 
+                // UGG override: UGG7001
+                // Why: the source of the 1 is the .NET signature the rule matches: Remove(item) of List<T> and ICollection<T> takes exactly one parameter; the count is method.Parameters of the candidate.
                 if (string.Equals(ruleMethod, "Remove", StringComparison.Ordinal) && method.Parameters is not [_])
                 {
                     continue;
