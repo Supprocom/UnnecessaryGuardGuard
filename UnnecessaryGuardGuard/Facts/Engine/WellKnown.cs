@@ -43,8 +43,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         /// <summary>True when the attribute class on the symbol is the named library attribute type.</summary>
-        public static bool HasAttribute(ISymbol symbol, string metadataName) =>
-            symbol.GetAttributes().Any(attribute => IsLibraryType(attribute.AttributeClass, metadataName));
+        public static bool HasAttribute(ISymbol symbol, string metadataName, Compilation? compilation = null) =>
+            symbol.GetAttributes().Any(attribute => IsType(attribute.AttributeClass, compilation, metadataName));
 
         /// <summary>
         /// True when the property is the length of an array, a string, a Span, ReadOnlySpan, Memory, ReadOnlyMemory or ImmutableArray, or

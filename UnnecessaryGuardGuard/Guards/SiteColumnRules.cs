@@ -1229,7 +1229,7 @@ namespace UnnecessaryGuardGuard.Guards
                 || IsDiagnosticsTrace(compilation, method.ContainingType)
                 || (ValidityTests.StripConversions(call.Instance) is IPropertyReferenceOperation { Property.ContainingType: { } owner }
                     && IsConsole(compilation, owner))
-                || HasAttribute(method, "Microsoft.Extensions.Logging.LoggerMessageAttribute");
+                || Facts.Engine.WellKnown.HasAttribute(method, "Microsoft.Extensions.Logging.LoggerMessageAttribute", compilation);
         }
 
         private static bool IsLoggerCall(Compilation compilation, IMethodSymbol method) =>
@@ -1259,7 +1259,6 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsWordStart(string name, int index) =>
             char.IsUpper(name[index]) && index > 0 && (char.IsLower(name[index - 1]) || (index + 1 < name.Length && char.IsLower(name[index + 1])));
 
-        private static bool HasAttribute(ISymbol symbol, string metadataName) => Facts.Engine.WellKnown.HasAttribute(symbol, metadataName);
 
         // The level is below Information when its enum is Microsoft.Extensions.Logging.LogLevel, found by its full name, and its value is below the value
         // that enum gives to its own Information member. A user enum that is also called LogLevel is not that enum.
@@ -1277,7 +1276,7 @@ namespace UnnecessaryGuardGuard.Guards
             (Facts.Engine.WellKnown.IsType(call.TargetMethod.ContainingType, compilation, "Microsoft.Extensions.Logging.LoggerExtensions") && call.TargetMethod.Name is "LogTrace" or "LogDebug")
             || call.Arguments.Any(argument => IsLevelBelowInformation(compilation, argument.Value.Type, argument.Value.ConstantValue.Value))
             || call.TargetMethod.GetAttributes()
-                .Where(attribute => Facts.Engine.WellKnown.IsLibraryType(attribute.AttributeClass, "Microsoft.Extensions.Logging.LoggerMessageAttribute"))
+                .Where(attribute => Facts.Engine.WellKnown.IsType(attribute.AttributeClass, compilation, "Microsoft.Extensions.Logging.LoggerMessageAttribute"))
                 .SelectMany(attribute => attribute.ConstructorArguments.Concat(attribute.NamedArguments.Select(named => named.Value)))
                 .Any(argument => IsLevelBelowInformation(compilation, argument.Type, argument.Value));
 
