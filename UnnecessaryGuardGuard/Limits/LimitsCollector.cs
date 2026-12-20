@@ -1988,6 +1988,12 @@ namespace UnnecessaryGuardGuard.Limits
 
             foreach (var variable in declaration.Declaration.Variables)
             {
+                if (variable.Initializer is { } tableInitializer
+                    && context.SemanticModel.GetDeclaredSymbol(variable, context.CancellationToken) is IFieldSymbol { IsStatic: true, IsReadOnly: true, IsConst: false } table)
+                {
+                    RecordLiteralTable(table, variable.Identifier.GetLocation(), tableInitializer.Value, context.SemanticModel, context.CancellationToken);
+                }
+
                 if (variable.Initializer is { } initializer
                     && context.SemanticModel.GetDeclaredSymbol(variable, context.CancellationToken) is IFieldSymbol field
                     && Literals.IsStaticReadonly(field)
@@ -1997,6 +2003,40 @@ namespace UnnecessaryGuardGuard.Limits
                     var display = ConstantReads.DisplayOfOperationConstant(operation) ?? initializer.Value.ToString();
                     _store.LiteralFields.TryAdd(field.OriginalDefinition, display);
                 }
+            }
+        }
+
+        /// <summary>Records a get-only <c>static</c> auto-property initialized from a table of literals.</summary>
+        public void CollectProperty(SyntaxNodeAnalysisContext context)
+        {
+            var declaration = (PropertyDeclarationSyntax)context.Node;
+            if (declaration.Initializer is { } initializer
+                && _state.IsAnalyzed(declaration.SyntaxTree)
+                && context.SemanticModel.GetDeclaredSymbol(declaration, context.CancellationToken) is IPropertySymbol { IsStatic: true, SetMethod: null } property)
+            {
+                RecordLiteralTable(property, declaration.Identifier.GetLocation(), initializer.Value, context.SemanticModel, context.CancellationToken);
+            }
+        }
+
+        // A static readonly array (or get-only static array property) whose elements are all numeric literals is a table of tuning values: a site at its declaration.
+        private void RecordLiteralTable(ISymbol symbol, Location at, ExpressionSyntax value, SemanticModel model, System.Threading.CancellationToken token)
+        {
+            var type = symbol is IFieldSymbol field ? field.Type : ((IPropertySymbol)symbol).Type;
+            if (type is not IArrayTypeSymbol { ElementType: { } element } || !Literals.IsQuantityType(element)
+                || model.GetOperation(value, token) is not { } operation)
+            {
+                return;
+            }
+
+            var elements = ValidityTests.StripConversions(operation) switch
+            {
+                IArrayCreationOperation { Initializer: { } init } => init.ElementValues,
+                ICollectionExpressionOperation collection => collection.Elements,
+                _ => default,
+            };
+            if (!elements.IsDefaultOrEmpty && elements.All(item => IsLiteralInitializer(item)))
+            {
+                _store.DeclaredConstants.Add(new DeclaredConstantSite(symbol.OriginalDefinition, at, value.ToString(), operation));
             }
         }
 

@@ -51,6 +51,7 @@ namespace UnnecessaryGuardGuard.Limits
             RecursionDepthBounds();
             MemberDepthBounds();
             LiteralBounds(narrowings);
+            DeclaredConstants();
             LiteralsPassedThroughParameters();
             foreach (var site in _store.Narrowings.Where(site => Resolved(site.PendingFields)))
             {
@@ -368,6 +369,18 @@ namespace UnnecessaryGuardGuard.Limits
                     return true;
                 default:
                     return false;
+            }
+        }
+
+        // A static table of numeric literals is a set of tuning values: reported once, at its declaration.
+        private void DeclaredConstants()
+        {
+            foreach (var site in _store.DeclaredConstants.OrderBy(site => Order(site.At)))
+            {
+                Emit(
+                    UggDescriptors.LiteralBound,
+                    site.At,
+                    string.Format(CultureInfo.InvariantCulture, "This table {0} ({1}) is made of literals. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", site.Symbol.Name, site.Text));
             }
         }
 
