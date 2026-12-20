@@ -16,9 +16,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
     {
         private const string Namespace = "UnnecessaryGuardGuard.";
 
+        // The sequence types of the core library that hold elements of their one type argument, by metadata name.
         private static readonly string[] SequenceTypes =
         {
-            "Span", "ReadOnlySpan", "Memory", "ReadOnlyMemory", "IReadOnlyList", "IList", "List", "IEnumerable", "ICollection", "IReadOnlyCollection", "ImmutableArray",
+            "System.Span`1", "System.ReadOnlySpan`1", "System.Memory`1", "System.ReadOnlyMemory`1",
+            "System.Collections.Generic.IReadOnlyList`1", "System.Collections.Generic.IList`1", "System.Collections.Generic.List`1",
+            "System.Collections.Generic.IEnumerable`1", "System.Collections.Generic.ICollection`1", "System.Collections.Generic.IReadOnlyCollection`1",
         };
 
         private Contract(bool finite, double? minimum, double? maximum, bool notEmpty, bool propagatesNonFinite)
@@ -111,9 +114,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 case IArrayTypeSymbol { IsSZArray: true } array:
                     return array.ElementType;
-                case INamedTypeSymbol { TypeArguments: [_] } named when SequenceTypes.Contains(named.Name, StringComparer.Ordinal) && FactTypes.IsInSystemNamespace(named):
+                case INamedTypeSymbol { TypeArguments: [_] } named when WellKnown.IsCoreType(named, SequenceTypes):
                     return named.TypeArguments[0];
-                case INamedTypeSymbol { Name: "ImmutableArray", TypeArguments: [_] } immutable:
+                case INamedTypeSymbol { TypeArguments: [_] } immutable when WellKnown.IsReferencedType(immutable, "System.Collections.Immutable.ImmutableArray`1"):
                     return immutable.TypeArguments[0];
                 default:
                     return null;

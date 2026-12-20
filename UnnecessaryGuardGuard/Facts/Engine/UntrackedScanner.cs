@@ -71,7 +71,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             || method.ReturnType is IPointerTypeSymbol;
 
         private static bool IsInterlocked(IMethodSymbol method) =>
-            FactCalls.NameIs(method.ContainingType.Name, "Interlocked") && FactTypes.IsInSystemNamespace(method.ContainingType);
+            WellKnown.IsCoreType(method.ContainingType, "System.Threading.Interlocked");
 
         private static void AddWrites(IOperation function, HashSet<ISymbol> untracked)
         {

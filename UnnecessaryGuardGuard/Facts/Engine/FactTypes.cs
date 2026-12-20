@@ -164,22 +164,5 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             return isChecked ? mathematical.Meet(range) : range;
         }
-
-        /// <summary>True when the symbol is declared in a namespace that starts with System.</summary>
-        public static bool IsInSystemNamespace(ISymbol symbol)
-        {
-            INamespaceSymbol? current = symbol.ContainingNamespace;
-            while (current is { IsGlobalNamespace: false })
-            {
-                if (current.ContainingNamespace is { IsGlobalNamespace: true })
-                {
-                    return string.Equals(current.Name, "System", System.StringComparison.Ordinal);
-                }
-
-                current = current.ContainingNamespace;
-            }
-
-            return false;
-        }
     }
 }

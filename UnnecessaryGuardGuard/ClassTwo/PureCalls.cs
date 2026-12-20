@@ -39,7 +39,13 @@ namespace UnnecessaryGuardGuard.ClassTwo
         }
 
         private static bool IsBclThrowHelper(IMethodSymbol method) =>
-            GuardWalker.IsThrowHelper(method) && FactTypes.IsInSystemNamespace(method.ContainingType);
+            method.IsStatic && WellKnown.IsCoreType(method.ContainingType, ThrowHelperOwners);
+
+        // The exception types whose static methods are the framework's ThrowIf helpers, each documented to throw when its condition holds.
+        private static readonly string[] ThrowHelperOwners =
+        {
+            "System.ArgumentNullException", "System.ArgumentException", "System.ArgumentOutOfRangeException", "System.ObjectDisposedException",
+        };
 
         private static bool IsPureMathOrNumericCall(IMethodSymbol method, INamedTypeSymbol owner)
         {
@@ -54,6 +60,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
         }
 
         private static bool IsWritableSpan(ITypeSymbol type) =>
-            type is INamedTypeSymbol { Name: "Span" or "Memory" } named && FactTypes.IsInSystemNamespace(named);
+            WellKnown.IsCoreType(type, "System.Span`1", "System.Memory`1");
     }
 }

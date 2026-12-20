@@ -160,8 +160,7 @@ namespace UnnecessaryGuardGuard.Guards
             operation is IPropertyReferenceOperation { Property: { IsStatic: false, IsIndexer: false } prop }
             && prop.Name is not ("Length" or "Count" or "LongLength")
             && prop.ContainingType is { } containing
-            && !UnnecessaryGuardGuard.Facts.Engine.FactTypes.IsInSystemNamespace(containing)
-            && !(containing.ContainingNamespace?.ToDisplayString().StartsWith("Microsoft.", StringComparison.Ordinal) == true);
+            && containing.Locations.Any(static location => location.IsInSource);
 
         private static bool IsAccumulatorAssignment(IInvocationOperation invocation, IOperation variableOperand) =>
             invocation.Parent is ISimpleAssignmentOperation assignment
@@ -2369,9 +2368,9 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsUserDefinedMemberRead(IOperation operation) => operation switch
         {
             IFieldReferenceOperation { Field: { IsStatic: false, ContainingType: { } ft } } =>
-                !UnnecessaryGuardGuard.Facts.Engine.FactTypes.IsInSystemNamespace(ft),
+                ft.Locations.Any(static location => location.IsInSource),
             IPropertyReferenceOperation { Property: { IsStatic: false, IsIndexer: false, ContainingType: { } pt } prop } =>
-                prop.Name is not ("Length" or "Count" or "LongLength") && !UnnecessaryGuardGuard.Facts.Engine.FactTypes.IsInSystemNamespace(pt),
+                prop.Name is not ("Length" or "Count" or "LongLength") && pt.Locations.Any(static location => location.IsInSource),
             _ => false,
         };
 
@@ -2661,7 +2660,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return stripped is IInvocationOperation { TargetMethod: { Name: "Read" or "ReadAsync", ContainingType: { } owner } }
-                && UnnecessaryGuardGuard.Facts.Engine.FactTypes.IsInSystemNamespace(owner);
+                && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsCoreLibrary(owner);
         }
 
         private static bool IsFloatingPointType(ITypeSymbol? type) =>
