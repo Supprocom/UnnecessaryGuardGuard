@@ -781,8 +781,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         || Exits.Keys.Any(k => closure.Contains(ClosureKey.OfSymbol(KindExit, k)))
                     : closure.Any(ContainsLocal);
 
-            // UGG override: UGG4002
-            // Why: a closure entry is a ClosureKey made only by CacheSlot<TKey, T> (KindFact and KindPure with a symbol, KindMethodFacts with a node, KindExit with a method symbol); KindShared and any other kind are not local caches, so the answer for them is false.
+            // A closure entry is a ClosureKey made only by CacheSlot<TKey, T> (KindFact and KindPure with a symbol, KindMethodFacts with a node, KindExit with a method symbol); KindShared and any other kind are not local caches, so the answer for them is false.
             private bool ContainsLocal(ClosureKey entry) =>
                 entry.Kind switch
                 {
