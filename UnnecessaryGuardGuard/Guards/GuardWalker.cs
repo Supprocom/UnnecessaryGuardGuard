@@ -393,6 +393,12 @@ namespace UnnecessaryGuardGuard.Guards
                     return;
                 }
 
+                if (region is { Count: > 0 } && operation is IConditionalOperation continuing && SkipExitOf(firesWhenConditionFalse ? continuing.WhenFalse : continuing.WhenTrue) == SkipExit.Continue && BypassedOnlyFeedsResult(region))
+                {
+                    // Owner, 20 Dec (via Overwatch 18:59Z): "no branching paths, no narrowing". What the skip bypasses only puts the element, or a projection of it, into the method's result.
+                    return;
+                }
+
                 var provenInput = TestsInput(operation, allowCap: false)
                     || (region is not null && (region.Any(root => ReadsInput(root, depth: 0, allowCap: false))
                         || BranchDestroysFieldReadInRegion(operation, firesWhenConditionFalse, region)));
@@ -415,6 +421,43 @@ namespace UnnecessaryGuardGuard.Guards
                 node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false,
                 applied with { CapReached = capReached && applied.Reported, UnprovenMaybe = unprovenMaybe, Root = kind == GuardKind.Replace && operation is ICoalesceOperation rooted ? CoalesceLeftRoot(rooted).Description : null }, helper);
             (narrowingOnly ? _narrowingOnly : _guards).Add(site);
+        }
+
+        // The bypassed code only puts the loop's element, or a projection of it, into the collection the method returns: an Add-style call or a store
+        // into an element of that collection, an index step, a local computed on the way. Anything else (a write elsewhere, a report, a total) is more.
+        private bool BypassedOnlyFeedsResult(System.Collections.Generic.List<IOperation> region)
+        {
+            if (_body is null)
+            {
+                return false;
+            }
+
+            ISymbol? holder = null;
+            foreach (var statement in region)
+            {
+                foreach (var node in statement is IBlockOperation block ? block.Operations : System.Collections.Immutable.ImmutableArray.Create(statement))
+                {
+                    switch (node)
+                    {
+                        case IVariableDeclarationGroupOperation:
+                            continue;
+                        case IExpressionStatementOperation { Operation: IIncrementOrDecrementOperation { Target: ILocalReferenceOperation } }:
+                            continue;
+                        case IExpressionStatementOperation { Operation: IInvocationOperation { Instance: { } instance } call } when call.TargetMethod.Name is "Add" or "AddRange" or "Append" or "Enqueue" or "Push":
+                            holder = ReferencedSymbol(ValidityTests.StripConversions(instance) ?? instance);
+                            continue;
+                        case IExpressionStatementOperation { Operation: ISimpleAssignmentOperation { Target: IArrayElementReferenceOperation element } }:
+                            holder = ReferencedSymbol(ValidityTests.StripConversions(element.ArrayReference) ?? element.ArrayReference);
+                            continue;
+                        default:
+                            return false;
+                    }
+                }
+            }
+
+            return holder is not null
+                && _body.DescendantsAndSelf().OfType<IReturnOperation>().Any(returned => returned.ReturnedValue is { } value
+                    && value.DescendantsAndSelf().Any(read => ReferencedSymbol(read) is { } symbol && SymbolEqualityComparer.Default.Equals(symbol, holder)));
         }
 
         private SiteColumns ApplyOwnMeaningGuardRules(SiteColumns applied, GuardKind kind, IOperation operation, bool firesWhenConditionFalse)
@@ -1042,7 +1085,8 @@ namespace UnnecessaryGuardGuard.Guards
             var dropExit = divertsWhenFalse ? elseExit : thenExit;
             var dropBranch = divertsWhenFalse ? conditional.WhenFalse : conditional.WhenTrue;
             if (dropExit is null || dropBranch is null || IsSearchResultBreak(conditional, divertsWhenFalse, loops)
-                || IsExistenceAnswer(conditional, dropBranch) || IsFilterOfTheAnswer(conditional, dropBranch))
+                || IsExistenceAnswer(conditional, dropBranch) || IsFilterOfTheAnswer(conditional, dropBranch)
+                || (LastBranchOperation(dropBranch) is { BranchKind: BranchKind.Continue } && BypassedOnlyFeedsResult(RegionOf(conditional))))
             {
                 return;
             }

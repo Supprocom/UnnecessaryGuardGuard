@@ -286,15 +286,27 @@ namespace UnnecessaryGuardGuard.Guards
                     return Through(Symbol(collection, call.Syntax, depth + 1), collection.Name);
                 }
 
-                if (method.ContainingType?.SpecialType == SpecialType.System_String && method.Name is "Format" or "Concat" or "Join")
+                // A framework conversion that keeps the same elements in a new collection (ToHashSet, ToList, ToArray ...): the value goes on in
+                // the result, which is followed to where it ends.
+                if (IsSameElementsConversion(method) && ReferenceEquals(method.IsExtensionMethod ? call.Arguments.FirstOrDefault() : null, argument))
                 {
-                    // The text may hold the value or may not: it counts only when its own path is seen to end in a sink.
-                    var text = Value(call, depth + 1);
-                    return text.End == FlowEnd.Loud ? text : Stopped(method, call.Syntax);
+                    return Through(Value(call, depth + 1), method.Name + "(" + parameter.Name + ")");
                 }
 
-                return Stopped(method, call.Syntax);
+                return method.ContainingType?.SpecialType == SpecialType.System_String && method.Name is "Format" or "Concat" or "Join" ? TextCall(call, method, depth) : Stopped(method, call.Syntax);
             }
+
+            // The text may hold the value or may not: it counts only when its own path is seen to end in a sink.
+            private Flow TextCall(IInvocationOperation call, IMethodSymbol method, int depth)
+            {
+                var text = Value(call, depth + 1);
+                return text.End == FlowEnd.Loud ? text : Stopped(method, call.Syntax);
+            }
+
+            private static bool IsSameElementsConversion(IMethodSymbol method) =>
+                method.Name is "ToHashSet" or "ToList" or "ToArray" or "ToImmutableArray" or "ToImmutableList" or "ToImmutableHashSet"
+                && method.ContainingType is { Name: "Enumerable" or "ImmutableArray" or "ImmutableList" or "ImmutableHashSet" or "ImmutableHashSetExtensions" or "ImmutableArrayExtensions" or "ImmutableListExtensions", ContainingNamespace: { } ns }
+                && ns.ToDisplayString() is "System.Linq" or "System.Collections.Immutable";
 
             // A parameter that another parameter takes the expression text of ([CallerArgumentExpression]) is only tested: the message carries the text, not the value.
             private bool IsOnlyTested(IParameterSymbol parameter) =>

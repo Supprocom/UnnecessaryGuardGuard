@@ -192,10 +192,7 @@ CC-1207
 CC-1210
 CC-1227
 # Answer-rule twins whose expected verdict is a Warning (owner, 15 Dec 14:29:29Z: "Narrowing (Warning)"); UGG gives an Info today (fix/twin-verdicts).
-CC-1391
 CC-1392
-# Overwatch via coordinator, 19 Dec: CC-0292 keeps its MUST-FIRE verdict. value3 goes to Name6 (never reads it) and to value3.ToHashSet(...), whose result is returned; a drop on one path proves nothing while another path ends where the follower can't see past (Overwatch: "an end the follower can't see past leaves the drop unproven, so the row is Info"). Twin rule, owner 18 Dec 12:30:38Z.
-CC-0292
 # Literal together with a non-literal term in a bound (fix/class7-composite-info). Overwatch 19 Dec, by the owner's twin rule (18 Dec 12:18:24Z): the finding is an Info; the MUST-FIRE verdict (Error or Warning) is kept.
 # Owner, 18 Dec 12:30:38Z: a MUST-FIRE keeps its verdict until the rule is settled; until then it is a recorded miss.
 CC-1512
