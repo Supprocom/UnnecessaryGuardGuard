@@ -87,7 +87,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             const string Callee = "private static void Warn(bool x) { if (x) { Console.Error.WriteLine(\"w\"); } }\n";
             var diagnostics = await GuardDiagnosticsAsync(Callee + Member("Warn(true);")).ConfigureAwait(true);
             var message = Assert.Single(diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture);
-            Assert.Contains("UGG can't tell whether this check leaves a record, because the failure goes to C.Warn, which logs only on some paths [draft text].", message, System.StringComparison.Ordinal);
+            Assert.Contains("UGG can't tell whether this check leaves a record, because the failure goes to C.Warn, which logs only on some paths.", message, System.StringComparison.Ordinal);
             Assert.DoesNotContain("the count is passed", message, System.StringComparison.Ordinal);
         }
 

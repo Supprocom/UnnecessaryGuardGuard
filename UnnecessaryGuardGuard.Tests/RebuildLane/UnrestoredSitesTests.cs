@@ -32,7 +32,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             var withoutBuild = await RunGeneratorFixtureAsync(build: false).ConfigureAwait(true);
             Assert.Equal(1, withoutBuild.Exit);
             Assert.Contains("ugg report --sites: App: 1 compiler error(s) the build does not have: CS0103 ", withoutBuild.Error, StringComparison.Ordinal);
-            Assert.EndsWith("UGG analysed a project whose compilation has errors the build does not have; the findings are wrong. Restore and build it first. [draft text]\n", withoutBuild.Error.Replace("\r", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+            Assert.EndsWith("UGG analysed a project whose compilation has errors the build does not have; the findings are wrong. Restore and build it first.\n", withoutBuild.Error.Replace("\r", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
 
             var withBuild = await RunGeneratorFixtureAsync(build: true).ConfigureAwait(true);
             Assert.True(withBuild.Exit == 0, "with the build step: exit " + withBuild.Exit + ", stderr: " + withBuild.Error);
@@ -91,7 +91,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             var lines = error.Replace("\r", string.Empty, StringComparison.Ordinal).TrimEnd('\n').Split('\n');
             Assert.Equal(2, lines.Length);
             Assert.Equal("ugg report --sites: A: 2 compiler error(s) the build does not have: CS0246 " + Path.Combine(root, "A", "A.cs") + ":1:7, CS0103 " + Path.Combine(root, "A", "A.cs") + ":6:45", lines[0]);
-            Assert.Equal("UGG analysed a project whose compilation has errors the build does not have; the findings are wrong. Restore and build it first. [draft text]", lines[1]);
+            Assert.Equal("UGG analysed a project whose compilation has errors the build does not have; the findings are wrong. Restore and build it first.", lines[1]);
             Assert.StartsWith("Narrowing sites", output, StringComparison.Ordinal);
         }
 
