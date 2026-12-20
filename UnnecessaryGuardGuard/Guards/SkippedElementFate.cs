@@ -1,0 +1,187 @@
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace UnnecessaryGuardGuard.Guards
+{
+    /// <summary>
+    /// Exclusion (i) for the drop rules D1/D2 (Overwatch ruling 18:48Z): follow the element a <c>continue</c> skips. A branch, a sibling
+    /// statement of the loop body, another loop or another method that consumes it (emits it, adds it, writes it, hands it to a call
+    /// as a statement, yields it) means it is not dropped. A count of it (++, +=) that is then printed, logged or thrown on is a
+    /// trace; a count that is only stored is not. Otherwise it is lost.
+    /// </summary>
+    internal static class SkippedElementFate
+    {
+        public static ElementFate Of(Compilation compilation, IConditionalOperation conditional, IOperation exitingBranch, IReadOnlyList<IOperation> bypassedRegion)
+        {
+            var scope = StateWrites.ScopeOf(conditional);
+            ILoopOperation? loop = null;
+            for (var current = conditional.Parent; current is not null && !ReferenceEquals(current, scope); current = current.Parent)
+            {
+                if (current is ILoopOperation found)
+                {
+                    loop = found;
+                    break;
+                }
+            }
+
+            if (loop is null)
+            {
+                return ElementFate.Lost;
+            }
+
+            var element = ElementSymbols(loop);
+            if (ConsumesIn(compilation, exitingBranch, element))
+            {
+                return ElementFate.ConsumedByTheBranch;
+            }
+
+            var siblings = loop.Body.DescendantsAndSelf()
+                .Where(node => !StateWrites.IsInside(node, conditional.Condition)
+                    && !StateWrites.IsInside(node, exitingBranch)
+                    && !bypassedRegion.Any(root => StateWrites.IsInside(node, root)));
+            if (siblings.Any(node => IsConsumingStatement(compilation, node, element)))
+            {
+                return ElementFate.ConsumedBySibling;
+            }
+
+            if (loop is IForEachLoopOperation forEach && ConsumedByAnotherLoop(compilation, forEach))
+            {
+                return ElementFate.ConsumedByAnotherLoop;
+            }
+
+            return CountedThenTraced(compilation, exitingBranch, scope) ? ElementFate.TracedByCount : ElementFate.Lost;
+        }
+
+        // The loop's own variables, and the locals written from them.
+        private static HashSet<ISymbol> ElementSymbols(ILoopOperation loop)
+        {
+            var result = new HashSet<ISymbol>(loop.Locals, SymbolEqualityComparer.Default);
+            bool grew;
+            do
+            {
+                grew = false;
+                foreach (var node in loop.Body.DescendantsAndSelf())
+                {
+                    if (node is IVariableDeclaratorOperation { Initializer: { } initializer } declarator
+                        && !result.Contains(declarator.Symbol)
+                        && StateWrites.Referenced(initializer.Value).Any(result.Contains))
+                    {
+                        result.Add(declarator.Symbol);
+                        grew = true;
+                    }
+                }
+            }
+            while (grew);
+            return result;
+        }
+
+        private static bool ConsumesIn(Compilation compilation, IOperation root, HashSet<ISymbol> element) =>
+            root.DescendantsAndSelf().Any(node => IsConsumingStatement(compilation, node, element));
+
+        // A statement that hands the element on: an assignment or call used as a statement, or a yield return, that reads it. A write that
+        // only counts (++, +=) with no element in its value does not, and neither does a log or a throw.
+        private static bool IsConsumingStatement(Compilation compilation, IOperation node, HashSet<ISymbol> element) =>
+            node switch
+            {
+                IReturnOperation { Kind: OperationKind.YieldReturn, ReturnedValue: { } yielded } => StateWrites.Referenced(yielded).Any(element.Contains),
+                IExpressionStatementOperation { Operation: IAssignmentOperation assignment } =>
+                    StateWrites.Referenced(assignment.Value).Any(element.Contains)
+                    || (assignment.Target is not ILocalReferenceOperation && StateWrites.Referenced(assignment.Target).Any(element.Contains)),
+                IExpressionStatementOperation { Operation: IInvocationOperation call } =>
+                    ((call.Instance is not null && StateWrites.Referenced(call.Instance).Any(element.Contains))
+                        || call.Arguments.Any(argument => StateWrites.Referenced(argument.Value).Any(element.Contains)))
+                    && !SiteColumnRules.IsLogging(compilation, call, 0)
+                    && !SiteColumnRules.IsThrowing(compilation, call),
+                _ => false,
+            };
+
+        private static HashSet<ISymbol> CollectionRoots(IOperation collection) =>
+            new(StateWrites.Referenced(collection).Where(symbol => symbol is IFieldSymbol or IPropertySymbol or IParameterSymbol), SymbolEqualityComparer.Default);
+
+        private static bool ConsumedByAnotherLoop(Compilation compilation, IForEachLoopOperation own)
+        {
+            var collection = CollectionRoots(own.Collection);
+            if (collection.Count == 0)
+            {
+                return false;
+            }
+
+            var scope = StateWrites.ScopeOf(own);
+            if (scope.DescendantsAndSelf().OfType<IForEachLoopOperation>().Any(other =>
+                    !ReferenceEquals(other, own)
+                    && !StateWrites.IsInside(other, own)
+                    && !StateWrites.IsInside(own, other)
+                    && CollectionRoots(other.Collection).SetEquals(collection)
+                    && ConsumesIn(compilation, other.Body, ElementSymbols(other))))
+            {
+                return true;
+            }
+
+            var members = collection.Where(symbol => symbol is IFieldSymbol or IPropertySymbol).ToList();
+            if (members.Count == 0)
+            {
+                return false;
+            }
+
+            foreach (var tree in compilation.SyntaxTrees)
+            {
+                var model = compilation.GetSemanticModel(tree);
+                foreach (var syntax in tree.GetRoot().DescendantNodes().OfType<ForEachStatementSyntax>())
+                {
+                    if (model.GetOperation(syntax) is IForEachLoopOperation other
+                        && !(other.Syntax.SyntaxTree == scope.Syntax.SyntaxTree && scope.Syntax.Span.Contains(other.Syntax.Span))
+                        && members.All(member => StateWrites.Referenced(other.Collection).Contains(member, SymbolEqualityComparer.Default))
+                        && ConsumesIn(compilation, other.Body, ElementSymbols(other)))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        // The skip path counts (++, +=) or stores into state outside the branch, and that state is then printed, logged, thrown on or passed to one.
+        private static bool CountedThenTraced(Compilation compilation, IOperation exitingBranch, IOperation scope)
+        {
+            var counted = StateWrites.Of(exitingBranch, null)
+                .Select(write => write.Symbol)
+                .Where(symbol => !(symbol is ILocalSymbol && symbol.DeclaringSyntaxReferences.Any(reference => exitingBranch.Syntax.Span.Contains(reference.Span))))
+                .ToList();
+            if (counted.Count == 0)
+            {
+                return false;
+            }
+
+            foreach (var node in scope.DescendantsAndSelf())
+            {
+                if (StateWrites.IsInside(node, exitingBranch))
+                {
+                    continue;
+                }
+
+                var reads = node switch
+                {
+                    IConditionalOperation other when ThrowsOrTraces(compilation, other.WhenTrue) || (other.WhenFalse is not null && ThrowsOrTraces(compilation, other.WhenFalse)) => StateWrites.Referenced(other.Condition),
+                    IInvocationOperation call when SiteColumnRules.IsLogging(compilation, call, 0) || SiteColumnRules.IsDiagnosticReport(compilation, call) || SiteColumnRules.IsThrowing(compilation, call) => call.Arguments.SelectMany(argument => StateWrites.Referenced(argument.Value)),
+                    IThrowOperation thrown => StateWrites.Referenced(thrown),
+                    _ => Enumerable.Empty<ISymbol>(),
+                };
+                if (reads.Any(symbol => counted.Contains(symbol, SymbolEqualityComparer.Default)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool ThrowsOrTraces(Compilation compilation, IOperation branch) =>
+            ThrowExits.EndsInThrow(branch)
+            || !string.Equals(SiteColumnRules.TraceOf(compilation, GuardKind.Skip, ImmutableArray.Create(branch), null, branchIsValue: false), "none", System.StringComparison.Ordinal);
+    }
+}

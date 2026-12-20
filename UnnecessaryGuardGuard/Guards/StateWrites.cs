@@ -1,0 +1,255 @@
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace UnnecessaryGuardGuard.Guards
+{
+    /// <summary>The writes of a scope, and the helpers the "other code handles it" facts share.</summary>
+    internal static class StateWrites
+    {
+        // Known API symbols that change the receiver they are called on: members of the mutable collection types of the base class
+        // library, identified by the type symbol (SymbolEqualityComparer against the compilation's own type) and the member. A member of a
+        // type of the code base is read through its body instead (callee writes).
+        private static readonly string[] MutableCollectionTypes =
+        {
+            "System.Collections.Generic.List`1", "System.Collections.Generic.HashSet`1", "System.Collections.Generic.SortedSet`1",
+            "System.Collections.Generic.Dictionary`2", "System.Collections.Generic.SortedDictionary`2", "System.Collections.Generic.SortedList`2",
+            "System.Collections.Generic.Queue`1", "System.Collections.Generic.Stack`1", "System.Collections.Generic.LinkedList`1",
+            "System.Collections.Generic.ICollection`1", "System.Collections.Generic.IList`1", "System.Collections.Generic.ISet`1",
+            "System.Collections.Generic.IDictionary`2", "System.Collections.Concurrent.ConcurrentDictionary`2",
+            "System.Collections.Concurrent.ConcurrentQueue`1", "System.Collections.Concurrent.ConcurrentStack`1",
+            "System.Collections.Concurrent.ConcurrentBag`1", "System.Text.StringBuilder", "System.Collections.Generic.PriorityQueue`2",
+        };
+
+        private static readonly string[] ChangingMembers =
+        {
+            "Add", "TryAdd", "AddRange", "Insert", "InsertRange", "Enqueue", "Push", "Remove", "RemoveAt", "RemoveAll", "Clear", "Append", "UnionWith", "ExceptWith", "TryDequeue", "Dequeue", "Pop", "AddFirst", "AddLast",
+        };
+
+        private static readonly string[] AddingMembers = { "Add", "TryAdd" };
+
+        /// <summary>True when the call is a known base-library member that changes its receiver (by the type symbol, not a name pattern).</summary>
+        public static bool ChangesItsReceiver(IInvocationOperation call) => IsKnownMember(call, ChangingMembers);
+
+        /// <summary>True when the call is a known set or map member that adds and says whether it did (<c>HashSet.Add</c>, <c>TryAdd</c>).</summary>
+        public static bool AddsAndSaysSo(IInvocationOperation call) =>
+            call.TargetMethod.ReturnType.SpecialType == SpecialType.System_Boolean && IsKnownMember(call, AddingMembers);
+
+        // The API members are resolved from the compilation's own references and compared as symbols; no name of the call is compared.
+        private static bool IsKnownMember(IInvocationOperation call, string[] members)
+        {
+            if (call.SemanticModel?.Compilation is not { } compilation)
+            {
+                return false;
+            }
+
+            var target = call.TargetMethod.OriginalDefinition;
+            return MutableCollectionTypes
+                .Select(metadataName => compilation.GetTypeByMetadataName(metadataName))
+                .OfType<INamedTypeSymbol>()
+                .SelectMany(type => members.SelectMany(member => type.GetMembers(member)))
+                .Any(known => SymbolEqualityComparer.Default.Equals(known, target));
+        }
+
+        /// <summary>Every write in <paramref name="scope"/> except those inside <paramref name="excluded"/>: assignments, increments, mutating calls on a receiver, ref and out arguments.</summary>
+        public static List<StateWrite> Of(IOperation scope, IOperation? excluded)
+        {
+            var result = new List<StateWrite>();
+            foreach (var node in scope.DescendantsAndSelf())
+            {
+                if (excluded is not null && IsInside(node, excluded))
+                {
+                    continue;
+                }
+
+                switch (node)
+                {
+                    case IAssignmentOperation assignment:
+                        AddTarget(result, assignment.Target, node, content: false);
+                        break;
+                    case IIncrementOrDecrementOperation increment:
+                        AddTarget(result, increment.Target, node, content: false);
+                        break;
+                    case IInvocationOperation call:
+                        if (call.Instance is { } instance && ChangesItsReceiver(call))
+                        {
+                            AddTarget(result, instance, node, content: true);
+                        }
+
+                        foreach (var argument in call.Arguments)
+                        {
+                            if (argument.Parameter?.RefKind is RefKind.Ref or RefKind.Out)
+                            {
+                                AddTarget(result, argument.Value, node, content: false);
+                            }
+                        }
+
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>True when <paramref name="node"/> is <paramref name="ancestor"/> or lies under it.</summary>
+        public static bool IsInside(IOperation node, IOperation ancestor)
+        {
+            for (var current = node; current is not null; current = current.Parent)
+            {
+                if (ReferenceEquals(current, ancestor))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>The operation that owns <paramref name="operation"/>: the body of its method, or of the lambda or local function it sits in.</summary>
+        public static IOperation ScopeOf(IOperation operation)
+        {
+            var top = operation;
+            for (var current = operation.Parent; current is not null; current = current.Parent)
+            {
+                top = current;
+                if (current is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    break;
+                }
+            }
+
+            return top;
+        }
+
+        /// <summary>The fields, properties, locals and parameters <paramref name="root"/> reads or names.</summary>
+        public static IEnumerable<ISymbol> Referenced(IOperation root)
+        {
+            foreach (var node in root.DescendantsAndSelf())
+            {
+                switch (node)
+                {
+                    case IFieldReferenceOperation field:
+                        yield return field.Field;
+                        break;
+                    case IPropertyReferenceOperation property:
+                        yield return property.Property;
+                        break;
+                    case ILocalReferenceOperation local:
+                        yield return local.Local;
+                        break;
+                    case IParameterReferenceOperation parameter:
+                        yield return parameter.Parameter;
+                        break;
+                    default:
+                        break;
+                }
+            }
+        }
+
+        /// <summary>The root symbols (fields, properties, locals, parameters) of an access chain.</summary>
+        public static IEnumerable<ISymbol> RootsOf(IOperation? operation)
+        {
+            var stripped = Strip(operation);
+            switch (stripped)
+            {
+                case IFieldReferenceOperation field:
+                    yield return field.Field;
+                    foreach (var inner in RootsOf(field.Instance))
+                    {
+                        yield return inner;
+                    }
+
+                    break;
+                case IPropertyReferenceOperation property:
+                    yield return property.Property;
+                    foreach (var inner in RootsOf(property.Instance))
+                    {
+                        yield return inner;
+                    }
+
+                    break;
+                case ILocalReferenceOperation local:
+                    yield return local.Local;
+                    break;
+                case IParameterReferenceOperation parameter:
+                    yield return parameter.Parameter;
+                    break;
+                case IArrayElementReferenceOperation element:
+                    foreach (var inner in RootsOf(element.ArrayReference))
+                    {
+                        yield return inner;
+                    }
+
+                    break;
+                case IInvocationOperation call:
+                    foreach (var inner in RootsOf(call.Instance).Concat(call.Arguments.SelectMany(argument => RootsOf(argument.Value))))
+                    {
+                        yield return inner;
+                    }
+
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        public static IOperation? Strip(IOperation? operation)
+        {
+            while (true)
+            {
+                switch (operation)
+                {
+                    case IConversionOperation conversion:
+                        operation = conversion.Operand;
+                        break;
+                    case IParenthesizedOperation parenthesized:
+                        operation = parenthesized.Operand;
+                        break;
+                    default:
+                        return operation;
+                }
+            }
+        }
+
+        private static void AddTarget(List<StateWrite> result, IOperation target, IOperation node, bool content)
+        {
+            var stripped = Strip(target);
+            switch (stripped)
+            {
+                case IArrayElementReferenceOperation element:
+                    AddTarget(result, element.ArrayReference, node, content: true);
+                    break;
+                case IPropertyReferenceOperation { Property.IsIndexer: true, Instance: { } indexed }:
+                    AddTarget(result, indexed, node, content: true);
+                    break;
+                case IFieldReferenceOperation field:
+                    result.Add(new StateWrite(field.Field, node, content));
+                    if (field.Instance is { } owner)
+                    {
+                        AddTarget(result, owner, node, content: true);
+                    }
+
+                    break;
+                case IPropertyReferenceOperation property:
+                    result.Add(new StateWrite(property.Property, node, content));
+                    if (property.Instance is { } holder)
+                    {
+                        AddTarget(result, holder, node, content: true);
+                    }
+
+                    break;
+                case ILocalReferenceOperation local:
+                    result.Add(new StateWrite(local.Local, node, content));
+                    break;
+                case IParameterReferenceOperation parameter:
+                    result.Add(new StateWrite(parameter.Parameter, node, content));
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+}
