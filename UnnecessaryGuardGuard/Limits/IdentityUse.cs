@@ -241,7 +241,7 @@ namespace UnnecessaryGuardGuard.Limits
         internal static bool IsMetadataType(ITypeSymbol type, Compilation compilation, params string[] metadataNames) =>
             metadataNames.Any(name => compilation.GetTypeByMetadataName(name) is { } known && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, known));
 
-        private static bool ImplementsCollectionCount(IPropertySymbol property, ITypeSymbol type, Compilation compilation)
+        internal static bool ImplementsCollectionCount(IPropertySymbol property, ITypeSymbol type, Compilation compilation)
         {
             var candidates = type.TypeKind == TypeKind.Interface ? type.AllInterfaces.Add((INamedTypeSymbol)type) : type.AllInterfaces;
             foreach (var contract in candidates)
