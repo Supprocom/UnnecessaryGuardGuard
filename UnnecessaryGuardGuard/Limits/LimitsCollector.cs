@@ -172,6 +172,13 @@ namespace UnnecessaryGuardGuard.Limits
 
                     break;
                 case IListPatternOperation listPattern:
+                    if (Literals.CountOfListPattern(listPattern) is { } count)
+                    {
+                        // [_] is Length == 1 and [_, _, ..] is Length >= 2 (owner, 20 Dec): the count is judged as the comparison it equals.
+                        yield return (subject, listPattern, count.IsEquality);
+                        break;
+                    }
+
                     foreach (var inner in listPattern.Patterns.SelectMany(sub => PatternComparisons(subject, sub)))
                     {
                         yield return inner;
@@ -202,6 +209,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 case IInvocationOperation invocation:
                     VisitInvocation(invocation, root, flow, owner);
+                    GetValueOrDefaultFallback(invocation, flow, root, owner);
                     break;
                 case IObjectCreationOperation creation:
                     InlineTimeSpanCreation(creation, root, flow, owner);
@@ -317,7 +325,7 @@ namespace UnnecessaryGuardGuard.Limits
                 var boundOperand = ReferenceEquals(value, left) ? right : left;
                 var allowedKind = isEquality
                     ? IsBareIntegerLiteralOrigin(origin)
-                    : IsRefusalBoundType(value, boundOperand, isEquality: false);
+                    : (Literals.IsCountListPattern(origin) || IsRefusalBoundType(value, boundOperand, isEquality: false));
                 var (zeroExempt, zeroUnproven) = ZeroBound(value, origin, isEquality, left.Parent ?? left);
                 if (!allowedKind
                     || zeroExempt
@@ -1084,6 +1092,28 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        // x.GetValueOrDefault() is x ?? 0 (owner, 20 Dec): it gets the verdict and the exemptions of that fallback.
+        private void GetValueOrDefaultFallback(IInvocationOperation invocation, ValueFlow flow, IOperation root, ISymbol owner)
+        {
+            if (!Literals.IsParameterlessGetValueOrDefault(invocation) || invocation.Instance is not { } receiver || !IsNumberLike(invocation))
+            {
+                return;
+            }
+
+            var from = flow.Classify(receiver);
+            var (zeroExempt, zeroUnproven) = ZeroFallbackKind(receiver, invocation, root, owner, coalesce: null);
+            var at = invocation.Syntax.GetLocation();
+            var text = Literals.TextOf(invocation);
+            if (from.IsFromProperty)
+            {
+                _store.Narrowings.Add(new NarrowingSite(at, text, "?? fallback", ImmutableArray<IFieldSymbol>.Empty, from, invocation, at, zeroExempt, zeroUnproven));
+            }
+            else if (!zeroExempt)
+            {
+                _store.LiteralBounds.Add(new LiteralBoundSite(at, text, "?? fallback", ImmutableArray<IFieldSymbol>.Empty, Provenance.Unknown, GuardLocation: null, WrittenProperty: null, Origin: invocation, IsUnprovenChoice: zeroUnproven));
+            }
+        }
+
         private static bool TryNonZeroNumericCollectionFallback(
             IOperation whenNull,
             ValueFlow flow,
@@ -1357,24 +1387,29 @@ namespace UnnecessaryGuardGuard.Limits
         /// by data flow (the parameter-root logic of UGG3103), is a parameter default of 0 written at the use: a finding. Any other value goes through
         /// the classifier of an equality with zero (<see cref="ClassifyZeroValue"/>): a nullable field or property is an Info.
         /// </summary>
-        private (bool Exempt, bool Unproven) ZeroFallbackKind(ICoalesceOperation coalesce, IOperation root, ISymbol owner)
+        private (bool Exempt, bool Unproven) ZeroFallbackKind(ICoalesceOperation coalesce, IOperation root, ISymbol owner) =>
+            ZeroFallbackKind(coalesce.Value, coalesce, root, owner, coalesce);
+
+        // The same judgement for x.GetValueOrDefault() (valueOperand is x, node the call, no coalesce): the trace test of Class 3 is made on a coalesce, so a parameter's own value is a finding there.
+        private (bool Exempt, bool Unproven) ZeroFallbackKind(IOperation valueOperand, IOperation node, IOperation root, ISymbol owner, ICoalesceOperation? coalesce)
         {
-            var value = ValidityTests.StripConversions(coalesce.Value);
-            if (value is IConditionalAccessOperation access && ValidityTests.StripConversions(access.WhenNotNull) is { } member && IsQuantity(member, coalesce))
+            var value = ValidityTests.StripConversions(valueOperand);
+            if (value is IConditionalAccessOperation access && ValidityTests.StripConversions(access.WhenNotNull) is { } member && IsQuantity(member, node))
             {
                 return (true, false);
             }
 
-            if (coalesce.SemanticModel is { } model && new GuardWalker(model, owner, false).WithBody(root).CoalesceLeftRootIsParameter(coalesce))
+            if (node.SemanticModel is { } model && new GuardWalker(model, owner, false).WithBody(root).OperandRootIsParameter(valueOperand))
             {
                 // Unless Class 3 finds this fallback recorded (a trace that throws, logs, counts or gives a reason): then it is no silent default.
-                return TraceRule.IsTrace(SiteColumnRules.OfCoalesce(model.Compilation, coalesce, ValidityTests.StripConversions(coalesce.WhenNull) ?? coalesce.WhenNull, (owner as IMethodSymbol)?.ReturnType).Trace)
+                return coalesce is not null
+                    && TraceRule.IsTrace(SiteColumnRules.OfCoalesce(model.Compilation, coalesce, ValidityTests.StripConversions(coalesce.WhenNull) ?? coalesce.WhenNull, (owner as IMethodSymbol)?.ReturnType).Trace)
                     ? (true, false)
                     : (false, false);
             }
 
             var inner = value is IConditionalAccessOperation conditional ? ValidityTests.StripConversions(conditional.WhenNotNull) : value;
-            return inner is null ? (false, true) : ClassifyZeroValue(inner, coalesce, _state.Compilation);
+            return inner is null ? (false, true) : ClassifyZeroValue(inner, node, _state.Compilation);
         }
 
         // A zero written as a named constant or enum member names a kind or a state: it is not a bare literal.
@@ -1540,6 +1575,7 @@ namespace UnnecessaryGuardGuard.Limits
 
                     var boundOp = ReferenceEquals(value, left) ? right : left;
                     var isDirectLimit = quantity
+                        || Literals.IsCountListPattern(origin)
                         || (!isEquality && IsRefusalBoundType(value, boundOp, isEquality: false))
                         || (isEquality && IsBareIntegerLiteralOrigin(origin));
                     if (isDirectLimit)
@@ -1611,7 +1647,7 @@ namespace UnnecessaryGuardGuard.Limits
                         && bound.IsLiteral
                         && bound.Origin is { } boundSite
                         && !ZeroExemptOrNote(value, boundSite, isEquality, guard.Operation, ref zeroUnprovenBound)
-                        && IsNumericOrTimeSpan(boundSite.Type)
+                        && (IsNumericOrTimeSpan(boundSite.Type) || Literals.IsCountListPattern(boundSite))
                         && !MatchesDeclaredInRangeContract(value, boundSite)
                         && !DotNetMeaning.IsDefinedComparison(value, boundSite, flow, memberBlocks, _state.Compilation, out comparedParam, out comparedLit);
                     if (reportsDirectBound && bound.Origin is { } directOrigin)
@@ -1853,7 +1889,7 @@ namespace UnnecessaryGuardGuard.Limits
                 stripped = ValidityTests.StripConversions(unary.Operand);
             }
 
-            return stripped is ILiteralOperation && IsIntegerType(stripped.Type);
+            return (stripped is ILiteralOperation && IsIntegerType(stripped.Type)) || Literals.IsCountListPattern(stripped);
         }
 
         private static bool IsIntegerType(ITypeSymbol? type) =>
@@ -1911,6 +1947,14 @@ namespace UnnecessaryGuardGuard.Limits
             return declaredType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [{ SpecialType: SpecialType.System_Boolean }] };
         }
 
+        /// <summary>
+        /// True for a <c>default</c> that is not the number 0. <c>= default</c> of a number is <c>= 0</c> (owner, 20 Dec) and gets its verdict;
+        /// the <c>default</c> of any other type (a <c>TimeSpan</c> is <c>TimeSpan.Zero</c>, named) is not a number written in the code.
+        /// </summary>
+        internal static bool IsDefaultNotZeroNumber(IOperation defaultOp) =>
+            ValidityTests.StripConversions(defaultOp) is IDefaultValueOperation { Type: { } type }
+            && !(Literals.IsConstant(defaultOp) && IsNumberLike(defaultOp) && type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T);
+
         /// <summary>Records non-zero numeric or <c>TimeSpan</c> optional parameter defaults.</summary>
         public void CollectParameter(SyntaxNodeAnalysisContext context)
         {
@@ -1921,7 +1965,7 @@ namespace UnnecessaryGuardGuard.Limits
                 || !IsNumericOrTimeSpan(UnwrapNullableType(parameter.Type))
                 || context.SemanticModel.GetOperation(syntax.Default.Value, context.CancellationToken) is not { } defaultOp
                 || ConstantReads.IsNull(defaultOp)
-                || ValidityTests.StripConversions(defaultOp) is IDefaultValueOperation
+                || IsDefaultNotZeroNumber(defaultOp)
                 || IsNamedZero(defaultOp)
                 || !IsLiteralInitializer(defaultOp, dotNetNamedClears: !ConfigurationTypes.IsMemberOf(parameter.ContainingSymbol, ConfigurationTypes.Of(_state.Compilation))))
             {

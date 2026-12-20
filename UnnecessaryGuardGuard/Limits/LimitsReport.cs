@@ -295,7 +295,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return true;
             }
 
-            if (!string.Equals(site.Position, "clamp", StringComparison.Ordinal) && CoefficientOtherOperand(site.Origin) is { } other)
+            if (!string.Equals(site.Position, "clamp", StringComparison.Ordinal) && !Literals.IsParameterlessGetValueOrDefault(site.Origin) && CoefficientOtherOperand(site.Origin) is { } other)
             {
                 // [draft text, for the owner round] a literal together with a non-literal term in a bound: it has twins that are limits and twins that are not.
                 EmitInfo(
@@ -560,7 +560,7 @@ namespace UnnecessaryGuardGuard.Limits
                 {
                     var defaultOp = _state.GetSemanticModel(value.SyntaxTree).GetOperation(value);
                     if (defaultOp is null
-                        || ValidityTests.StripConversions(defaultOp) is IDefaultValueOperation
+                        || LimitsCollector.IsDefaultNotZeroNumber(defaultOp)
                         || (Literals.IsZero(defaultOp) && ValidityTests.StripConversions(defaultOp) is IFieldReferenceOperation)
                         || Literals.ContainsNamedSource(defaultOp, _state.Compilation, _state.GetSemanticModel, dotNetNamedClears: !ConfigurationTypes.IsMemberOf(site.Parameter.ContainingSymbol, ConfigurationTypes.Of(_state.Compilation)))
                         || (Literals.IntegerValue(defaultOp) is { } defVal && _dotNetParameters.Contains((site.Parameter.OriginalDefinition, defVal))))

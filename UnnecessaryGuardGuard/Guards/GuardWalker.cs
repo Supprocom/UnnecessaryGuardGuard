@@ -2799,9 +2799,14 @@ namespace UnnecessaryGuardGuard.Guards
         internal bool CoalesceLeftRootIsParameter(ICoalesceOperation coalesce) => string.Equals(CoalesceLeftRoot(coalesce).Kind, "parameter", StringComparison.Ordinal);
 
         // The root of the left operand: its kind (parameter, local, field, property, call or other) and a description kind:name@declaration.
-        internal (string Kind, string Description) CoalesceLeftRoot(ICoalesceOperation coalesce)
+        internal bool OperandRootIsParameter(IOperation operand) => string.Equals(OperandRoot(operand).Kind, "parameter", StringComparison.Ordinal);
+
+        internal (string Kind, string Description) CoalesceLeftRoot(ICoalesceOperation coalesce) => OperandRoot(coalesce.Value);
+
+        // The root of a nullable operand: the left of "??", or the receiver of GetValueOrDefault().
+        private (string Kind, string Description) OperandRoot(IOperation operand)
         {
-            var root = ValidityTests.StripConversions(coalesce.Value);
+            var root = ValidityTests.StripConversions(operand);
             while (root is not null)
             {
                 switch (root)

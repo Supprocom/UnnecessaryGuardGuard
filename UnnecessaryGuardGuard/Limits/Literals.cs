@@ -407,6 +407,49 @@ namespace UnnecessaryGuardGuard.Limits
         /// <summary>The integer value of a constant, when it is one.</summary>
         public static long? IntegerValue(IOperation operation) => ConstantReads.IntegerOf(operation);
 
+        /// <summary>
+        /// The element count a list pattern of discards states, judged as the comparison it equals: <c>[_]</c> is <c>Length == 1</c>, <c>[_, _, ..]</c> is
+        /// <c>Length &gt;= 2</c>. <c>[_, ..]</c> is <c>Length &gt; 0</c> and <c>[]</c> is <c>Length == 0</c>: a zero bound, not a count (null).
+        /// </summary>
+        public static (int Count, bool IsEquality)? CountOfListPattern(IOperation? operation)
+        {
+            if (operation is not IListPatternOperation list)
+            {
+                return null;
+            }
+
+            var count = 0;
+            var slices = 0;
+            foreach (var pattern in list.Patterns)
+            {
+                switch (pattern)
+                {
+                    case IDiscardPatternOperation:
+                        count++;
+                        break;
+                    case ISlicePatternOperation { Pattern: null }:
+                        slices++;
+                        break;
+                    default:
+                        return null;
+                }
+            }
+
+            return slices switch
+            {
+                0 when count > 0 => (count, true),
+                1 when count > 1 => (count, false),
+                _ => null,
+            };
+        }
+
+        /// <summary>True for a list pattern that states an element count (<see cref="CountOfListPattern"/>).</summary>
+        public static bool IsCountListPattern(IOperation? operation) => CountOfListPattern(operation) is not null;
+
+        /// <summary>True for <c>x.GetValueOrDefault()</c> on a nullable value: judged as <c>x ?? 0</c>.</summary>
+        public static bool IsParameterlessGetValueOrDefault(IOperation? operation) =>
+            operation is IInvocationOperation { Arguments.Length: 0, Instance: not null, TargetMethod: { Name: "GetValueOrDefault", ContainingType.OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } };
+
         /// <summary>The source text of the expression, for messages.</summary>
         public static string TextOf(IOperation operation) => operation.Syntax.ToString();
 
@@ -426,6 +469,16 @@ namespace UnnecessaryGuardGuard.Limits
                 return (capitalize ? "The constant " : "the constant ") + nameText + " (" + valueText + ")";
             }
 
+            if (CountOfListPattern(origin) is { } count)
+            {
+                return (capitalize ? "The count " : "the count ") + count.Count.ToString(CultureInfo.InvariantCulture) + " of the list pattern " + fallbackText;
+            }
+
+            if (IsParameterlessGetValueOrDefault(origin))
+            {
+                return (capitalize ? "The zero " : "the zero ") + "that GetValueOrDefault() gives";
+            }
+
             return (capitalize ? "The literal " : "the literal ") + fallbackText;
         }
 
@@ -436,7 +489,9 @@ namespace UnnecessaryGuardGuard.Limits
             IReadOnlyDictionary<IFieldSymbol, string>? literalFields = null) =>
             TryNamedConstantDisplay(origin, literalFields, out var nameText, out var valueText)
                 ? "This constant " + nameText + " (" + valueText + ")"
-                : "This literal " + fallbackText;
+                : CountOfListPattern(origin) is { } count
+                    ? "This count " + count.Count.ToString(CultureInfo.InvariantCulture) + " of the list pattern " + fallbackText
+                    : "This literal " + fallbackText;
 
         private static bool TryNamedConstantDisplay(
             IOperation? origin,

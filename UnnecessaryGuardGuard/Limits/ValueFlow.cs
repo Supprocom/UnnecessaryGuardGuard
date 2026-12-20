@@ -67,7 +67,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return Provenance.Unknown;
             }
 
-            if (Literals.IsConstant(operation))
+            if (Literals.IsConstant(operation) || Literals.IsCountListPattern(operation))
             {
                 return Provenance.Literal(operation, ImmutableArray<IFieldSymbol>.Empty);
             }
