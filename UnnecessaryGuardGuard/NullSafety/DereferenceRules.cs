@@ -84,11 +84,15 @@ namespace UnnecessaryGuardGuard.NullSafety
                 && type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
         }
 
+        // d.Invoke(): the member access names the delegate's Invoke method itself, so the dereference of d is the member access's own.
+        private static bool IsExplicitDelegateInvoke(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax invocation) =>
+            invocation.Expression is MemberAccessExpressionSyntax access
+            && context.SemanticModel.GetSymbolInfo(access.Name, context.CancellationToken).Symbol is IMethodSymbol { MethodKind: MethodKind.DelegateInvoke };
+
         private void AnalyzeInvocation(SyntaxNodeAnalysisContext context)
         {
             var invocation = (InvocationExpressionSyntax)context.Node;
             if (invocation.Expression is MemberBindingExpressionSyntax
-                || invocation.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Invoke" }
                 || CannotBeNull(invocation.Expression)
                 || !_state.IsAnalyzed(invocation.SyntaxTree))
             {
@@ -97,7 +101,8 @@ namespace UnnecessaryGuardGuard.NullSafety
 
             // Calling a delegate value: the delegate itself is dereferenced. The flow state is checked first so normal calls skip overload resolution.
             if (NullFlow.IsMaybeNullReference(context.SemanticModel, invocation.Expression, context.CancellationToken)
-                && context.SemanticModel.GetSymbolInfo(invocation, context.CancellationToken).Symbol is IMethodSymbol { MethodKind: MethodKind.DelegateInvoke })
+                && context.SemanticModel.GetSymbolInfo(invocation, context.CancellationToken).Symbol is IMethodSymbol { MethodKind: MethodKind.DelegateInvoke }
+                && !IsExplicitDelegateInvoke(context, invocation))
             {
                 Report(context, invocation.Expression);
             }
