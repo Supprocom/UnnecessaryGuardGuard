@@ -120,6 +120,31 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public Task AReasonForwardedThroughFiveCallsIsFollowedToItsReaderAsync() =>
             AssertRuleAsync(Chain + "public V A(string k) => k switch { \"a\" => new V(\"fine\"), _ => B1(\"unknown\") };\npublic void PrintV(V v) => Console.WriteLine(v.Detail);", string.Empty, "trace:result-reason");
 
+        private const string Failing =
+            "public sealed class Fail { public int Code { get; } public string Reason { get; }\n"
+            + "  {0}\n"
+            + "}\n"
+            + "public Fail Run(string k) { if (k is null) { return new Fail(1, \"no key\"); } return new Fail(0, string.Empty); }\n"
+            + "public void Use(string k) { var f = Run(k); if (f.Code != 0) { Console.Error.WriteLine(f.Reason); } }\n";
+
+        [Theory]
+        [InlineData("public Fail(int code, string reason) { Code = code; Reason = reason; }")]
+        [InlineData("public Fail(int code, string reason) { Code = code; var kept = reason; Reason = kept; }")]
+        [InlineData("public Fail(int code, string reason) { Code = code; string kept; kept = reason; Reason = kept; }")]
+        [InlineData("public Fail(int code, string reason) { Code = code; Reason = reason.Trim(); }")]
+        public async Task AReasonKeptThroughALocalACallOrAReturnIsFollowedToItsReaderAsync(string constructor)
+        {
+            var sites = await SitesAsync(Failing.Replace("{0}", constructor, System.StringComparison.Ordinal)).ConfigureAwait(true);
+            Assert.Contains(sites, site => string.Equals(site.Rule, "trace:result-reason", System.StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task AReasonHandedToACallWithNoSourceIsUnprovenNotSilentAsync()
+        {
+            var sites = await SitesAsync(Failing.Replace("{0}", "public Fail(int code, string reason) { Code = code; Console.WriteLine(reason); }", System.StringComparison.Ordinal)).ConfigureAwait(true);
+            Assert.DoesNotContain(sites, site => string.Equals(site.Rule, "trace:result-reason", System.StringComparison.Ordinal));
+        }
+
         [Fact]
         public Task ACycleOfForwardingCallsEndsAndStoresNothingAsync() =>
             AssertRuleAsync(

@@ -322,9 +322,8 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var stored = ResultReason.StoredMembersOfParameter(compilation, parameter.OriginalDefinition);
-            return stored.IsEmpty
-                ? LoudSinkOutcome.ProvenSilent
-                : FollowAll(compilation, stored, creationSyntax, state, depth);
+            var followed = stored.IsEmpty ? LoudSinkOutcome.ProvenSilent : FollowAll(compilation, stored.Members, creationSyntax, state, depth);
+            return stored.Unknown ? Max(followed, new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, Kind: UnprovenKind.Reason)) : followed;
         }
 
         private static LoudSinkOutcome EvaluateForwardedCallArgument(
@@ -340,7 +339,7 @@ namespace UnnecessaryGuardGuard.Guards
                 var stored = ResultReason.StoredMembersOfParameter(compilation, parameter.OriginalDefinition);
                 if (!stored.IsEmpty)
                 {
-                    best = Max(best, FollowAll(compilation, stored, call.Syntax, state, depth));
+                    best = Max(best, FollowAll(compilation, stored.Members, call.Syntax, state, depth));
                 }
 
                 if (SiteColumnRules.CanInspectHelperBody(compilation, call.TargetMethod, out _))

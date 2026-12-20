@@ -319,7 +319,7 @@ namespace UnnecessaryGuardGuard.Guards
                 var stored = ResultReason.StoredMembersOfParameter(_compilation, parameter.OriginalDefinition);
                 if (!stored.IsEmpty)
                 {
-                    return Through(EveryPath(stored.Select(member => Symbol(member, creation.Syntax, depth + 1)).ToList()), creation.Type?.Name + "(" + parameter.Name + ")");
+                    return Through(EveryPath(stored.Members.Select(member => Symbol(member, creation.Syntax, depth + 1)).ToList()), creation.Type?.Name + "(" + parameter.Name + ")");
                 }
 
                 return creation.Constructor is { } external ? Stopped(external, creation.Syntax) : Unnamed("a creation with no constructor", creation.Syntax);
