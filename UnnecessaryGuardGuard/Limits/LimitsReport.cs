@@ -298,15 +298,28 @@ namespace UnnecessaryGuardGuard.Limits
             if (!string.Equals(site.Position, "clamp", StringComparison.Ordinal) && !Literals.IsParameterlessGetValueOrDefault(site.Origin) && CoefficientOtherOperand(site.Origin) is { } other)
             {
                 // a literal together with a non-literal term in a bound: it has twins that are limits and twins that are not.
-                EmitInfo(
-                    DiagnosticIds.LiteralBound,
-                    site.At,
-                    string.Format(CultureInfo.InvariantCulture, "This bound combines {0} with {1}; consider writing it from its source, configuration, or an override.", Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields), other.Syntax));
+                var combined = string.Format(CultureInfo.InvariantCulture, "This bound combines {0} with {1}; consider writing it from its source, configuration, or an override.", Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields), other.Syntax);
+                if (IsFixedAtCompileTime(other))
+                {
+                    // The other term is itself a constant, so the bound is a fixed number written in two parts; it may be a limit or a derived value: an Info.
+                    EmitInfo(DiagnosticIds.LiteralBound, site.At, combined);
+                }
+                else
+                {
+                    // The other term varies at run time (a parameter, a local, a member): the literal is a coefficient or offset of a computed bound, a limit written inline.
+                    Emit(UggDescriptors.LiteralBound, site.At, combined);
+                }
+
                 return true;
             }
 
             return false;
         }
+
+        // True when the operand is a compile-time constant or reads a static readonly field (its value is fixed before the program runs).
+        private static bool IsFixedAtCompileTime(IOperation operand) =>
+            operand.ConstantValue.HasValue
+            || ValidityTests.StripConversions(operand) is IFieldReferenceOperation { Field: { IsStatic: true, IsReadOnly: true } };
 
         // The other operand when the literal is a direct operand of +, -, * or / (n / 2, n - 1, 2 * WordBits, long.MaxValue / 1024).
         private static IOperation? CoefficientOtherOperand(IOperation? origin)
