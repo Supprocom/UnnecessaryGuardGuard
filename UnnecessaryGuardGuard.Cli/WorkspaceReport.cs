@@ -70,23 +70,19 @@ namespace UnnecessaryGuardGuard.Cli
             var targetFile = ResolveTargetFile(path);
             var isProject = targetFile.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
             var injectFile = inject ? WriteInjectTargetsFile() : null;
-            var priorSkip = Environment.GetEnvironmentVariable(ChildExecSkipVariable);
             try
             {
                 var properties = CreateWorkspaceProperties(treatWarningsAsErrorsFalse: true, injectFile);
                 var openProperties = new Dictionary<string, string>(properties, StringComparer.Ordinal) { [ChildExecSkipVariable] = "0" };
-                Environment.SetEnvironmentVariable(ChildExecSkipVariable, "1");
                 using var workspace = MSBuildWorkspace.Create(openProperties);
                 var solution = isProject
                     ? (await workspace.OpenProjectAsync(targetFile, progress: null, cancellationToken).ConfigureAwait(false)).Solution
                     : await workspace.OpenSolutionAsync(targetFile, progress: null, cancellationToken).ConfigureAwait(false);
-                Environment.SetEnvironmentVariable(ChildExecSkipVariable, priorSkip);
                 await WorkspaceLoadCheck.EnsureLoadedAsync(workspace.Diagnostics, error).ConfigureAwait(false);
                 return await AnalyzeSolutionAsync(solution, targetFile, isProject, inject, properties, reachedCompilations, reachedProjects, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
-                Environment.SetEnvironmentVariable(ChildExecSkipVariable, priorSkip);
                 DeleteIfExists(injectFile);
             }
         }
