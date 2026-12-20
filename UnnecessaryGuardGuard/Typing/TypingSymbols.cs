@@ -18,6 +18,7 @@ namespace UnnecessaryGuardGuard.Typing
         private readonly INamedTypeSymbol? _memoryMarshal;
         private readonly INamedTypeSymbol? _unsafe;
         private readonly INamedTypeSymbol? _bitConverter;
+        private readonly HashSet<ISymbol> _getBytes = new(SymbolEqualityComparer.Default);
         private readonly INamedTypeSymbol? _binaryPrimitives;
         private readonly INamedTypeSymbol? _binaryReader;
         private readonly INamedTypeSymbol? _marshal;
@@ -30,6 +31,12 @@ namespace UnnecessaryGuardGuard.Typing
             _memoryMarshal = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.MemoryMarshal");
             _unsafe = compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.Unsafe");
             _bitConverter = compilation.GetTypeByMetadataName("System.BitConverter");
+            // The overloads of System.BitConverter.GetBytes, identified as symbols.
+            foreach (var member in _bitConverter?.GetMembers("GetBytes") ?? System.Collections.Immutable.ImmutableArray<ISymbol>.Empty)
+            {
+                _getBytes.Add(member);
+            }
+
             _binaryPrimitives = compilation.GetTypeByMetadataName("System.Buffers.Binary.BinaryPrimitives");
             _binaryReader = compilation.GetTypeByMetadataName("System.IO.BinaryReader");
             _marshal = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.Marshal");
@@ -144,8 +151,8 @@ namespace UnnecessaryGuardGuard.Typing
         {
             if (read.TargetMethod.ContainingType is not { } reader
                 || !Same(reader.OriginalDefinition, _bitConverter)
-                || Guards.ValidityTests.StripConversions(read.Arguments.FirstOrDefault()?.Value) is not IInvocationOperation { TargetMethod: { Name: "GetBytes", ContainingType: { } maker } } source
-                || !Same(maker.OriginalDefinition, _bitConverter)
+                || Guards.ValidityTests.StripConversions(read.Arguments.FirstOrDefault()?.Value) is not IInvocationOperation source
+                || !_getBytes.Contains(source.TargetMethod.OriginalDefinition)
                 || !read.Arguments.Skip(1).All(argument => ConstantReads.IsZero(argument.Value))
                 || source.Arguments is not [{ Parameter: { } written }])
             {
