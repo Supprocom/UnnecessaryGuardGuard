@@ -456,8 +456,36 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return holder is not null
-                && _body.DescendantsAndSelf().OfType<IReturnOperation>().Any(returned => returned.ReturnedValue is { } value
-                    && value.DescendantsAndSelf().Any(read => ReferencedSymbol(read) is { } symbol && SymbolEqualityComparer.Default.Equals(symbol, holder)));
+                && (_body.DescendantsAndSelf().OfType<IReturnOperation>().Any(returned => returned.ReturnedValue is { } value
+                    && value.DescendantsAndSelf().Any(read => ReferencedSymbol(read) is { } symbol && SymbolEqualityComparer.Default.Equals(symbol, holder)))
+                    || IsOutputOnlyParameter(holder));
+        }
+
+        // A parameter the method only fills: an out parameter it assigns, or a collection parameter it only adds to (an Add-style call or a store into an element).
+        // Any other use (a read, a Clear, a Count) means the method also works with what the collection holds, so it is not output-only.
+        private bool IsOutputOnlyParameter(ISymbol holder)
+        {
+            if (holder is not IParameterSymbol parameter || _body is null)
+            {
+                return false;
+            }
+
+            foreach (var reference in _body.DescendantsAndSelf().OfType<IParameterReferenceOperation>().Where(read => SymbolEqualityComparer.Default.Equals(read.Parameter, parameter)))
+            {
+                var fills = reference.Parent switch
+                {
+                    IInvocationOperation call => ReferenceEquals(call.Instance, reference) && call.TargetMethod.Name is "Add" or "AddRange" or "Append" or "Enqueue" or "Push",
+                    IArrayElementReferenceOperation element => ReferenceEquals(element.ArrayReference, reference) && element.Parent is ISimpleAssignmentOperation assignment && ReferenceEquals(assignment.Target, element),
+                    ISimpleAssignmentOperation assignment => parameter.RefKind == RefKind.Out && ReferenceEquals(assignment.Target, reference),
+                    _ => false,
+                };
+                if (!fills)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private SiteColumns ApplyOwnMeaningGuardRules(SiteColumns applied, GuardKind kind, IOperation operation, bool firesWhenConditionFalse)
