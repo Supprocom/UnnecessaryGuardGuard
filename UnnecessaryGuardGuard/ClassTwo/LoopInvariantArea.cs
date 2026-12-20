@@ -290,13 +290,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
         {
             foreach (IOperation node in expression.DescendantsAndSelf())
             {
-                // UGG override: UGG3002
-                // Why: a compile-time constant is not looked at for variables the loop writes; a constant reads no variable, so it can never make the guard vary between iterations; nothing needs to show it.
-                if (node.ConstantValue.HasValue)
-                {
-                    continue;
-                }
-
                 switch (node)
                 {
                     case ILocalReferenceOperation local when writes.Writes(local.Local):
@@ -374,12 +367,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     continue;
                 }
 
-                // UGG override: UGG3002
-                // Why: a clamp whose sub-operation can throw is not offered for hoisting; the clamp stays where it is and is reported as it is today; hoisting it could move a throw, so UGG says less, never more.
-                if (NodeCanThrow(node, () => (facts, GetPreState())))
-                {
-                    return false;
-                }
             }
 
             if (clampOperation is IInvocationOperation call && Guards.ClampCalls.IsClamp(call.TargetMethod))
@@ -437,52 +424,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     return GuardRunsUnconditionallyFirstInStatement(guard, statement, LazyBodyState);
                 }
 
-                // UGG override: UGG3002
-                // Why: a guard that an earlier statement can bypass (exit, branch or throw) is not offered for hoisting; the guard stays and is reported as it is today; hoisting it would make it run when the loop would have left first, so UGG says less, never more.
-                if (!StatementSafety.IsStraightLine(statement)
-                    || StatementHasObservablePreGuardEffect(statement, loop, symbolFacts)
-                    || statement.DescendantsAndSelf().Any(node => NodeCanThrow(node, LazyBodyState)))
-                {
-                    return false;
-                }
-            }
-
-            return false;
-        }
-
-        private static bool StatementHasObservablePreGuardEffect(IOperation statement, ILoopOperation loop, ISymbolFacts? symbolFacts)
-        {
-            foreach (IOperation node in statement.DescendantsAndSelf())
-            {
-                switch (node)
-                {
-                    case IInvocationOperation invocation when !PureCalls.IsAllowed(invocation, symbolFacts):
-                    case IObjectCreationOperation or IArrayCreationOperation or IDynamicInvocationOperation or IDynamicObjectCreationOperation:
-                        return true;
-                    case IAssignmentOperation assignment:
-                        if (SymbolOf(assignment.Target) is not ILocalSymbol writtenLocal || !LoopDeclares(loop, writtenLocal))
-                        {
-                            return true;
-                        }
-
-                        break;
-                    case IIncrementOrDecrementOperation increment:
-                        if (SymbolOf(increment.Target) is not ILocalSymbol incrementedLocal || !LoopDeclares(loop, incrementedLocal))
-                        {
-                            return true;
-                        }
-
-                        break;
-                    case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
-                        if (SymbolOf(argument.Value) is not ILocalSymbol outLocal || !LoopDeclares(loop, outLocal))
-                        {
-                            return true;
-                        }
-
-                        break;
-                    default:
-                        break;
-                }
             }
 
             return false;
@@ -501,13 +442,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
             foreach (IOperation node in statement.DescendantsAndSelf())
             {
-                // UGG override: UGG3002
-                // Why: the guard's own operation and what it contains are not tested as things that bypass the guard; they are the guard, not something around it; the guard's own condition is checked separately by GuardCannotFireOnZeroTrip and ClampCannotThrow.
-                if (ReferenceEquals(node, guard.Operation) || guard.Operation.Syntax.Span.Contains(node.Syntax.Span))
-                {
-                    continue;
-                }
-
                 bool canBypass = node.Kind is OperationKind.Conditional or OperationKind.Coalesce or OperationKind.CoalesceAssignment
                     or OperationKind.ConditionalAccess or OperationKind.SwitchExpression or OperationKind.AnonymousFunction
                     or OperationKind.LocalFunction or OperationKind.Throw or OperationKind.Return or OperationKind.Branch
@@ -569,12 +503,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
                         continue;
                     }
 
-                    // UGG override: UGG3002
-                    // Why: a guard whose condition can throw when the loop runs zero times is not offered for hoisting; hoisting would run the condition on a path that never ran it; the guard stays and is reported as it is today, and UGG says less, never more.
-                    if (NodeCanThrow(node, () => (facts, zeroTrip)))
-                    {
-                        return false;
-                    }
                 }
             }
 

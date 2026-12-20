@@ -190,13 +190,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 changed = false;
                 for (var b = 1; b < count; b++)
                 {
-                    // UGG override: UGG3002
-                    // Why: the blocks that no path from the entry reaches are not given dominators; an unreachable block has no code that runs, so no finding can come from it; their dominator sets stay as initialised
-                    if (!_reachable[b])
-                    {
-                        continue;
-                    }
-
                     var predecessors = _graph.Blocks[b].Predecessors.Select(p => p.Source.Ordinal).Where(p => _reachable[p]).ToList();
                     for (var d = 0; d < count; d++)
                     {

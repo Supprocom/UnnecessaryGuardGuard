@@ -1237,13 +1237,6 @@ namespace UnnecessaryGuardGuard.Limits
             var narrowedFrom = flow.Classify(value);
             foreach (var bound in bounds)
             {
-                // UGG override: UGG3002
-                // Why: a clamp side that is the extreme of the clamp's own operand type (E4) is not recorded as a limit; no value of that type lies beyond its own extreme, so the side narrows nothing the type can hold; Class 1 reports a clamp that cannot change the value.
-                if (Literals.IsOwnExtreme(bound, operandType))
-                {
-                    continue;
-                }
-
                 BoundOfGuard(guard, flow.Classify(bound), narrowedFrom, "clamp");
             }
         }

@@ -196,13 +196,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 var groupOperations = new HashSet<IOperation>(guards.Select(guard => guard.Operation));
                 foreach (var node in root.DescendantsAndSelf())
                 {
-                    // UGG override: UGG3002
-                    // Why: reads inside the duplicate guards themselves are not counted as reads of the assigned target; the merge removes those guards, so a read inside one is gone after it; only reads outside them can see the value early.
-                    if (groupOperations.Any(op => op.Syntax.Span.Contains(node.Syntax.Span)))
-                    {
-                        continue;
-                    }
-
                     if (node.Syntax.SpanStart >= targetNode.SpanStart
                         && node.Syntax.Span.End <= maxGuardEnd
                         && SymbolOf(node) is { } read

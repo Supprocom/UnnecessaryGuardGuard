@@ -85,13 +85,6 @@ namespace UnnecessaryGuardGuard.NullSafety
                 changed = false;
                 for (var ordinal = first + 1; ordinal <= last; ordinal++)
                 {
-                    // UGG override: UGG3002
-                    // Why: an unreachable block gets no in-state; no code in an unreachable block runs, so it contributes nothing to what is assigned at the exit; its slot in the state array stays null
-                    if (!blocks[ordinal].IsReachable)
-                    {
-                        continue;
-                    }
-
                     var state = InState(blocks[ordinal], first, last, states);
                     if (state is null)
                     {
