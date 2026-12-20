@@ -179,6 +179,25 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         }
 
         [Fact]
+        public async Task TwoHitSitesInOneMemberAreTwoRowsAndTwoInTheSummaryAsync()
+        {
+            const string Chain =
+                "    static void Leaf(string value) { _ = value.Length; }\n"
+                + "    static void Middle(string value) => Leaf(value);\n"
+                + "    static void Outer(string value) => Middle(value);\n";
+            var source = "using System;\npublic static class C\n{\n" + Chain
+                + "    public static void M(string? a, string? b) { Outer(a ?? \"none\"); Outer(b ?? \"other\"); }\n}\n";
+            var narrowings = new System.Collections.Concurrent.ConcurrentQueue<NarrowingSite>();
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(narrowings.Enqueue), source).ConfigureAwait(true);
+
+            var rows = narrowings.Count(site => site.Dial is { Kind: DialKind.HelperBodyDepth });
+            var summary = all.Single(d => string.Equals(d.Id, DiagnosticIds.Summary, StringComparison.Ordinal)).GetMessage(CultureInfo.InvariantCulture);
+            Assert.Equal(2, rows);
+            Assert.Contains("helper body depth " + rows.ToString(CultureInfo.InvariantCulture), summary, StringComparison.Ordinal);
+            Assert.DoesNotContain("couldn't finish", summary, StringComparison.Ordinal);
+        }
+
+        [Fact]
         public async Task TheDepthCutIsADialRowWithItsCapAndSettingAndIsNotUnfinishedAsync()
         {
             var narrowings = new System.Collections.Concurrent.ConcurrentQueue<NarrowingSite>();
