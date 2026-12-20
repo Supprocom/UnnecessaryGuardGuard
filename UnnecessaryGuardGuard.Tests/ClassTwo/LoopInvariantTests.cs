@@ -347,6 +347,82 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             """);
 
         [Fact]
+        // Overwatch ruling 20 Dec (UGG2001 soundness): a break before the guard means the guard may never run, so moving it up changes behaviour; seed 2885332523, P58 shape.
+        public Task GuardInAProvenNonEmptyForLoopAfterABreakIsNotFlaggedAsync() => VerifyAsync("""
+            public string M(float x, int n, int op)
+            {
+                {|UGG3103:if (n <= 0)|} return "empty";
+                for (int j = 0; j < n; j++)
+                {
+                    {|UGG3105:if ((op & 4) != 0)|} break;
+                    {|UGG3103:if (!float.IsFinite(x))|} return "nan";
+                    Use();
+                }
+                return "done";
+            }
+            """);
+
+        [Fact]
+        // Overwatch ruling 20 Dec: seed 2885332523, P483 shape (a do-while whose break comes before the guard).
+        public Task GuardInADoWhileAfterABreakIsNotFlaggedAsync() => VerifyAsync("""
+            public void M(int n, int op)
+            {
+                do
+                {
+                    {|UGG3105:if ((op & 4) != 0)|} break;
+                    if (op < 0) throw new InvalidOperationException();
+                    Use();
+                    n--;
+                }
+                while (n > 0);
+            }
+            """);
+
+        [Fact]
+        // Overwatch ruling 20 Dec: the code before the guard has an effect (a field write and a call), and moving a throwing guard up skips it.
+        public Task GuardInADoWhileAfterAnObservableEffectIsNotFlaggedAsync() => VerifyAsync("""
+            private int _count;
+
+            public void M(int n, int op)
+            {
+                do
+                {
+                    _count++;
+                    Use();
+                    if (op < 0) throw new InvalidOperationException();
+                    n--;
+                }
+                while (n > 0);
+            }
+            """);
+
+        [Fact]
+        // Overwatch ruling 20 Dec: continue and return before the guard bypass it as well.
+        public Task GuardInADoWhileAfterAContinueOrReturnIsNotFlaggedAsync() => VerifyAsync("""
+            public void A(int n, int op)
+            {
+                do
+                {
+                    n--;
+                    {|UGG3105:if (n == op)|} continue;
+                    if (op < 0) throw new InvalidOperationException();
+                }
+                while (n > 0);
+            }
+
+            public void B(int n, int op)
+            {
+                do
+                {
+                    {|UGG3105:if (n == op)|} return;
+                    if (op < 0) throw new InvalidOperationException();
+                    n--;
+                }
+                while (n > 0);
+            }
+            """);
+
+        [Fact]
         public Task ThrowHelperAndClampWithInvariantArgumentsAreFlaggedAsync() => VerifyAsync("""
             internal void M(string? s, int p, [UnnecessaryGuardGuard.InRange(1, 10)] int hi, int n)
             {

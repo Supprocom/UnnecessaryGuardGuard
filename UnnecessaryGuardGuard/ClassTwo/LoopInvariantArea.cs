@@ -424,9 +424,71 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     return GuardRunsUnconditionallyFirstInStatement(guard, statement, LazyBodyState);
                 }
 
+                if (!StatementBeforeGuardIsInert(statement, loop, LazyBodyState, symbolFacts))
+                {
+                    return false;
+                }
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// A statement of the loop body that runs before the guard's statement may not exit the loop body (break, continue, return, throw,
+        /// goto, yield), may not throw, and may have no effect another reader could see: moving the guard up would skip the exit
+        /// or run the guard ahead of the effect. It may write only locals declared inside the loop, and call only pure methods.
+        /// </summary>
+        private static bool StatementBeforeGuardIsInert(
+            IOperation statement,
+            ILoopOperation loop,
+            Func<(MethodFacts? Facts, FactState? State)> stateProvider,
+            ISymbolFacts? symbolFacts)
+        {
+            foreach (IOperation node in statement.DescendantsAndSelf())
+            {
+                switch (node)
+                {
+                    case IVariableDeclaratorOperation or IVariableDeclarationOperation or IVariableDeclarationGroupOperation
+                        or IExpressionStatementOperation or IBlockOperation or IEmptyOperation or IConditionalOperation:
+                        break;
+                    case IAssignmentOperation assignment:
+                        if (SymbolOf(assignment.Target) is not ILocalSymbol assigned || !LoopDeclares(loop, assigned))
+                        {
+                            return false;
+                        }
+
+                        break;
+                    case IIncrementOrDecrementOperation increment:
+                        if (SymbolOf(increment.Target) is not ILocalSymbol incremented || !LoopDeclares(loop, incremented))
+                        {
+                            return false;
+                        }
+
+                        break;
+                    case IInvocationOperation call:
+                        if (!PureCalls.IsAllowed(call, symbolFacts) || NodeCanThrow(call, stateProvider))
+                        {
+                            return false;
+                        }
+
+                        break;
+                    case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out }:
+                    case IObjectCreationOperation or IAnonymousFunctionOperation or ILocalFunctionOperation or ILoopOperation
+                        or ITryOperation or ILockOperation or IUsingOperation or ISwitchOperation or IAwaitOperation
+                        or IThrowOperation or IReturnOperation or IBranchOperation or ILabeledOperation or IDynamicInvocationOperation
+                        or IDynamicObjectCreationOperation:
+                        return false;
+                    default:
+                        if (NodeCanThrow(node, stateProvider) || node is IFieldReferenceOperation { Field.IsVolatile: true })
+                        {
+                            return false;
+                        }
+
+                        break;
+                }
+            }
+
+            return true;
         }
 
         private static bool GuardRunsUnconditionallyFirstInStatement(
