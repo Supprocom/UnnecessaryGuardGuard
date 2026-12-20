@@ -46,6 +46,32 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
             Assert.Equal(expected, info.Severity);
         }
 
+        [Theory]
+        [InlineData(Category + " = error", DiagnosticSeverity.Error)]
+        [InlineData(Category + " = warning", DiagnosticSeverity.Warning)]
+        [InlineData(Category + " = suggestion", DiagnosticSeverity.Info)]
+        [InlineData(Category + " = silent", DiagnosticSeverity.Hidden)]
+        [InlineData("dotnet_diagnostic.UGG1004.severity = error", DiagnosticSeverity.Error)]
+        [InlineData("dotnet_diagnostic.UGG1004.severity = warning", DiagnosticSeverity.Warning)]
+        [InlineData("dotnet_diagnostic.UGG1004.severity = suggestion", DiagnosticSeverity.Info)]
+        [InlineData("dotnet_diagnostic.UGG1004.severity = silent", DiagnosticSeverity.Hidden)]
+        public async Task WithoutLockedModeTheInfoHonoursARaisingAndALoweringSettingAsync(string config, DiagnosticSeverity expected)
+        {
+            var diagnostics = await RunAsync(config, locked: false).ConfigureAwait(true);
+            Diagnostic info = Assert.Single(diagnostics, d => string.Equals(d.Id, DiagnosticIds.PotentiallyNecessary, StringComparison.Ordinal));
+            Assert.Equal(expected, info.Severity);
+        }
+
+        [Theory]
+        [InlineData(Category + " = none")]
+        [InlineData("dotnet_diagnostic.UGG1004.severity = none")]
+        [InlineData("dotnet_analyzer_diagnostic.severity = none")]
+        public async Task WithoutLockedModeTheInfoHonoursNoneAsync(string config)
+        {
+            var diagnostics = await RunAsync(config, locked: false).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, DiagnosticIds.PotentiallyNecessary, StringComparison.Ordinal));
+        }
+
         [Fact]
         public async Task WithoutLockedModeTheInfoHonoursSuppressionAsync()
         {

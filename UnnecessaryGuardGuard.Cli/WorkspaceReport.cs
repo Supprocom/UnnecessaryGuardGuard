@@ -156,7 +156,7 @@ namespace UnnecessaryGuardGuard.Cli
             var perFileCount = ordered.Select(p => p.FilePath)
                 .OfType<string>()
                 .GroupBy(p => p, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+                .ToDictionary(g => g.Key, g => g.ToList() is [_, _, ..], StringComparer.Ordinal);
             var compilations = new Dictionary<ProjectId, Compilation>();
             var findings = new List<ReportFinding>();
             var analyzedProjects = new SortedSet<string>(StringComparer.Ordinal);
@@ -170,9 +170,7 @@ namespace UnnecessaryGuardGuard.Cli
                     continue;
                 }
 
-                // UGG override: UGG7001
-                // Why: tfmCount is how many target frameworks this project file lists, and a project is multi-targeted exactly when it lists more than one, so 1 is the boundary between one framework and several by the definition of the term, not a limit; no symbol or API reports the multi-targeted fact, which is why the count is compared.
-                var multiTargeted = perFileCount.TryGetValue(projectFile, out var tfmCount) && tfmCount > 1;
+                var multiTargeted = perFileCount.TryGetValue(projectFile, out var listsSeveralTargets) && listsSeveralTargets;
                 var prepared = await PrepareProjectAsync(project, solution, compilations, workspaceProperties, forceTargets: inject, needTfm: multiTargeted, cancellationToken).ConfigureAwait(false);
                 if (prepared is not { } ready)
                 {

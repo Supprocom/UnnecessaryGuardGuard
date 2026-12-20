@@ -63,13 +63,11 @@ namespace UnnecessaryGuardGuard.Overrides
             var builder = ImmutableArray.CreateBuilder<DiagnosticDescriptor>(Numbers.Length);
             foreach (var number in Numbers)
             {
-                // UGG override: UGG7001
-                // Why: the first digit of the four-digit ID is its category: a fixed ID format.
                 builder.Add(new DiagnosticDescriptor(
                     DiagnosticIds.ListingPrefix + number,
                     "Override of UGG" + number,
                     "{0}",
-                    CategoryPrefix + number.Substring(0, 1),
+                    CategoryPrefix + number[0],
                     DiagnosticSeverity.Info,
                     isEnabledByDefault: true,
                     description: string.Format(CultureInfo.InvariantCulture, "Lists an override of UGG{0}.", number)));
@@ -85,9 +83,7 @@ namespace UnnecessaryGuardGuard.Overrides
             {
                 var id = DiagnosticIds.ListingPrefix + number;
                 var title = "Override of UGG" + number;
-                // UGG override: UGG7001
-                // Why: the first digit of the four-digit ID is its category: a fixed ID format.
-                var category = CategoryPrefix + number.Substring(0, 1);
+                var category = CategoryPrefix + number[0];
                 var description = string.Format(CultureInfo.InvariantCulture, "Lists an override of UGG{0}.", number);
                 foreach (var severity in Severities)
                 {

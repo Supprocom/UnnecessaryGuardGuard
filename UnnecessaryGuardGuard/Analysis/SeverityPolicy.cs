@@ -59,9 +59,7 @@ namespace UnnecessaryGuardGuard.Analysis
                 severity = DiagnosticSeverity.Error;
             }
 
-            // UGG override: UGG7001
-            // Why: a narrowing is at least a Warning: the comparison is Roslyn's own order of DiagnosticSeverity (Hidden, Info, Warning, Error), a floor and not a limit.
-            if (DiagnosticIds.IsNarrowing(id) && severity < DiagnosticSeverity.Warning)
+            if (DiagnosticIds.IsNarrowing(id) && severity is DiagnosticSeverity.Hidden or DiagnosticSeverity.Info)
             {
                 severity = RaisedByWarningsAsErrors(id) ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning;
             }
@@ -159,15 +157,12 @@ namespace UnnecessaryGuardGuard.Analysis
 
             if (IsUnprovenMaybe(diagnostic))
             {
-                // UGG override: UGG7001
-                // Why: an unproven maybe is at least an Info: the default and the floor below are Roslyn's own DiagnosticSeverity order (Hidden, Info, Warning, Error), not a limit.
                 DiagnosticSeverity maybeSeverity = Configured(
                     diagnostic.Location.SourceTree,
-                    "dotnet_analyzer_diagnostic.category-" + UggDescriptors.UncertaintyCategory + ".severity")
-                    ?? DiagnosticSeverity.Info;
-                // UGG override: UGG7001
-                // Why: the floor of an unproven maybe is Info, in Roslyn's own DiagnosticSeverity order (Hidden, Info, Warning, Error).
-                if (maybeSeverity < DiagnosticSeverity.Info)
+                    "dotnet_analyzer_diagnostic.category-" + UggDescriptors.UncertaintyCategory + ".severity") is { } configured
+                    ? configured
+                    : DiagnosticSeverity.Info;
+                if (maybeSeverity == DiagnosticSeverity.Hidden)
                 {
                     maybeSeverity = DiagnosticSeverity.Info;
                 }

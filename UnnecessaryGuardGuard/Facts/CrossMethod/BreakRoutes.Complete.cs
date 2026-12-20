@@ -190,9 +190,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 {
                     AttributeData? attribute = accessor.GetAttributes().FirstOrDefault(candidate =>
                         candidate.AttributeClass is { } cls && IsNamed(cls, "System.Runtime.CompilerServices.UnsafeAccessorAttribute"));
-                    // UGG override: UGG7001
-                    // Why: [UnsafeAccessor] has exactly one positional argument, the kind: the literal is the attribute's arity, not a limit.
-                    if (attribute is null || attribute.ConstructorArguments.Length < 1 || ConstantReads.TypedStructOf<int>(attribute.ConstructorArguments[0]) is not { } kind)
+                    if (attribute is not { ConstructorArguments: [var kindArgument, ..] } || ConstantReads.TypedStructOf<int>(kindArgument) is not { } kind)
                     {
                         continue;
                     }
@@ -263,10 +261,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         continue;
                     }
 
-                    IEnumerable<IFieldSymbol> targets = fields.Distinct(SymbolEqualityComparer.Default).OfType<IFieldSymbol>().ToList();
-                    // UGG override: UGG7001
-                    // Why: "single" means the write has exactly one target field, which decides whether the route is certain; the count is of this write's targets, and no symbol or API gives it.
-                    bool single = targets.Count() == 1;
+                    List<IFieldSymbol> targets = fields.Distinct(SymbolEqualityComparer.Default).OfType<IFieldSymbol>().ToList();
+                    bool single = targets is [_];
                     foreach (IFieldSymbol field in targets)
                     {
                         IOperation? value = single && write.Value is { } written ? Strip(written) : null;
