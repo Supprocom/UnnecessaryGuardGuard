@@ -237,12 +237,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.SilentReplace,
                 Source1337);
 
-        // CC-1508: a coefficient table read by a computed index as an operand of a product is not a domain of choices (owner, 15 Dec 12:50:50Z, operand only).
-        private const string Source1508 =
+        // CC-1510: a coefficient table read by a computed index as an operand of a product is not a domain of choices (owner, 15 Dec 12:50:50Z, operand only).
+        private const string Source1510 =
             """"
             using System;
 
-            namespace CanonicalCase_1508
+            namespace CanonicalCase_1510
             {
                 internal static class Shapes
                 {
@@ -258,12 +258,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        [Fact(DisplayName = "CC-1508")]
-        public Task CC1508Async() =>
+        [Fact(DisplayName = "CC-1510")]
+        public Task CC1510Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-1508",
+                "CC-1510",
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoErrorOrWarning,
-                Source1508);
+                Source1510);
     }
 }

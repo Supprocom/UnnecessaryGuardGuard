@@ -19,6 +19,9 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly HashSet<ILocalSymbol> _resolving = new(SymbolEqualityComparer.Default);
         private readonly Compilation? _compilation;
 
+        /// <summary>The compilation the flow was made for, when it was given one.</summary>
+        internal Compilation? Compilation => _compilation;
+
         public ValueFlow(IEnumerable<IOperation> roots, Compilation? compilation = null)
         {
             _compilation = compilation;

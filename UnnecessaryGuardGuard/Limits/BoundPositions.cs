@@ -95,11 +95,22 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        // A P/Invoke (DllImport) or a LibraryImport method, identified by the full symbols of the .NET attributes.
-        private static bool IsNativeImport(IMethodSymbol method) =>
-            method.GetDllImportData() is not null
-            || method.GetAttributes().Any(attribute => attribute.AttributeClass is { } attributeClass
-                && string.Equals(LimitNames.QualifiedName(attributeClass), "System.Runtime.InteropServices.LibraryImportAttribute", StringComparison.Ordinal));
+        // A P/Invoke (DllImport) or a LibraryImport method. The attribute is the type the compilation's references define (resolved by its metadata name and compared as a symbol); a type of the same full name declared in source is not it.
+        private static bool IsNativeImport(IMethodSymbol method, Compilation? compilation)
+        {
+            if (method.GetDllImportData() is not null)
+            {
+                return true;
+            }
+
+            if (compilation?.GetTypeByMetadataName("System.Runtime.InteropServices.LibraryImportAttribute") is not { } libraryImport
+                || SymbolEqualityComparer.Default.Equals(libraryImport.ContainingAssembly, compilation.Assembly))
+            {
+                return false;
+            }
+
+            return method.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, libraryImport));
+        }
 
         private static bool IsSystemOwner(string owner) =>
             string.Equals(owner, "System", StringComparison.Ordinal) || owner.StartsWith("System.", StringComparison.Ordinal);
@@ -114,7 +125,7 @@ namespace UnnecessaryGuardGuard.Limits
             var name = method.Name;
             var walked = invocation.Instance ?? invocation.Arguments.FirstOrDefault()?.Value;
 
-            if (IsNativeImport(method))
+            if (IsNativeImport(method, flow.Compilation))
             {
                 // A literal passed to a native function: its meaning (a device ordinal, an attribute id, a flag) comes from a library outside the code, so the developer writes its source, configures it, or overrides it.
                 foreach (var argument in invocation.Arguments)
