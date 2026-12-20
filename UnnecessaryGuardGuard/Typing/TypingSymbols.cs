@@ -125,13 +125,15 @@ namespace UnnecessaryGuardGuard.Typing
 
             if (Same(owner, _bitConverter))
             {
-                // BitConverter.ToString renders bytes as text; it does not read them as a structured value.
-                return name.StartsWith("To", StringComparison.Ordinal) && !string.Equals(name, "ToString", StringComparison.Ordinal);
+                // The members of BitConverter that turn bytes into a number, a character or a boolean. ToString renders them as text and is not one.
+                return BitConverterReads.Contains(name);
             }
 
             if (Same(owner, _binaryPrimitives))
             {
-                return name.StartsWith("Read", StringComparison.Ordinal) || name.StartsWith("TryRead", StringComparison.Ordinal);
+                // The members that read a value out of a ReadOnlySpan<byte> given first: Read*, TryRead*. The Write members take a Span<byte> and ReverseEndianness a value.
+                return method.Parameters is [{ Type: INamedTypeSymbol { TypeArguments: [{ SpecialType: SpecialType.System_Byte }] } source }, ..]
+                    && Same(source.OriginalDefinition, _readOnlySpan);
             }
 
             if (Same(owner, _binaryReader))
@@ -240,9 +242,8 @@ namespace UnnecessaryGuardGuard.Typing
 
         private static bool IsBinaryReaderRead(IMethodSymbol method, string name)
         {
-            if (!name.StartsWith("Read", StringComparison.Ordinal)
-                || string.Equals(name, "ReadByte", StringComparison.Ordinal)
-                || string.Equals(name, "ReadBytes", StringComparison.Ordinal))
+            // The members of BinaryReader that read a structured value; ReadByte and ReadBytes read raw bytes, and the rest read no value.
+            if (!BinaryReaderReads.Contains(name))
             {
                 return false;
             }
@@ -255,6 +256,17 @@ namespace UnnecessaryGuardGuard.Typing
             // Read(byte[], int, int) and Read(Span<byte>) read bytes; Read() reads a character.
             return !method.Parameters.Any(parameter => IsByteSequence(parameter.Type));
         }
+
+        private static readonly HashSet<string> BitConverterReads = new(StringComparer.Ordinal)
+        {
+            "ToBoolean", "ToChar", "ToDouble", "ToHalf", "ToInt16", "ToInt32", "ToInt64", "ToInt128", "ToSingle", "ToUInt16", "ToUInt32", "ToUInt64", "ToUInt128",
+        };
+
+        private static readonly HashSet<string> BinaryReaderReads = new(StringComparer.Ordinal)
+        {
+            "Read", "Read7BitEncodedInt", "Read7BitEncodedInt64", "ReadBoolean", "ReadChar", "ReadChars", "ReadDecimal", "ReadDouble", "ReadHalf", "ReadInt16",
+            "ReadInt32", "ReadInt64", "ReadSByte", "ReadSingle", "ReadString", "ReadUInt16", "ReadUInt32", "ReadUInt64",
+        };
 
         private static bool IsByteSequence(ITypeSymbol type) =>
             type switch

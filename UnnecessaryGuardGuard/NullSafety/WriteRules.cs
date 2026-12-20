@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.Engine;
 using System.Linq;
 
 namespace UnnecessaryGuardGuard.NullSafety
@@ -146,11 +147,12 @@ namespace UnnecessaryGuardGuard.NullSafety
         }
 
         private static bool IsGenericSequence(INamedTypeSymbol type) =>
-            type.ContainingNamespace is { Name: "Generic" }
-            && (string.Equals(type.Name, "IEnumerable", StringComparison.Ordinal)
-                || string.Equals(type.Name, "IEnumerator", StringComparison.Ordinal)
-                || string.Equals(type.Name, "IAsyncEnumerable", StringComparison.Ordinal)
-                || string.Equals(type.Name, "IAsyncEnumerator", StringComparison.Ordinal));
+            WellKnown.IsLibraryType(
+                type,
+                "System.Collections.Generic.IEnumerable`1",
+                "System.Collections.Generic.IEnumerator`1",
+                "System.Collections.Generic.IAsyncEnumerable`1",
+                "System.Collections.Generic.IAsyncEnumerator`1");
 
         private static bool HasReturnAttribute(IMethodSymbol method, string fullName)
         {

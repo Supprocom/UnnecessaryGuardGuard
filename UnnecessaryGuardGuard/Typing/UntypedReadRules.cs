@@ -149,8 +149,8 @@ namespace UnnecessaryGuardGuard.Typing
             }
 
             if (!(read is IIsPatternOperation or IIsTypeOperation
-                || read is IInvocationOperation { TargetMethod.Name: var name } tried
-                    && name.StartsWith("Try", StringComparison.Ordinal)
+                || read is IInvocationOperation { TargetMethod: { ReturnType.SpecialType: SpecialType.System_Boolean } tryMethod } tried
+                    && tryMethod.Parameters.Any(parameter => parameter.RefKind == RefKind.Out)
                     && _carriers.Classify(Unwrap(tried.Instance)?.Type) == CarrierKind.Document))
             {
                 return (false, null);
