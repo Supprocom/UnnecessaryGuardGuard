@@ -47,5 +47,30 @@ namespace UnnecessaryGuardGuard.Tests.Cost
         [Fact]
         public async Task TheSameHitsComeWhateverOrderTheMethodsAreDeclaredInAsync() =>
             Assert.Equal(Expected, await DepthHitMembersAsync(Caller + Callees.Replace("CalleeA", "CalleeX", StringComparison.Ordinal).Replace("CalleeC", "CalleeA", StringComparison.Ordinal).Replace("CalleeX", "CalleeC", StringComparison.Ordinal) + Chain).ConfigureAwait(true));
+
+        // Callee's argument is Short() or Long1(); both reach K, which holds a chain of its own. From Short() K sits one level down and fits under the
+        // depth cap; from Long1() K sits two levels further and does not. Whichever the walk reaches first, the walk of Callee reaches the cap: a
+        // fresh walk of K from the second place would be cut.
+        private static string TwoWaysToTheSameCallee(bool shortFirst) =>
+            "static void Callee(int x) { if (x < 0) throw new ArgumentException(\"x\"); }\n"
+            + (shortFirst ? "static void Caller() { Callee(Short()); Callee(Long1()); }\n" : "static void Caller() { Callee(Long1()); Callee(Short()); }\n")
+            + "static int Short() => K();\nstatic int Long1() => Long2();\nstatic int Long2() => K();\nstatic int K() => J1();\nstatic int J1() => 5;\n";
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task AnAnswerAlreadyComputedInTheRequestIsUsedAgainOnlyWhereItStillFitsUnderTheCapAsync(bool shortFirst)
+        {
+            var source = "using System;\nclass C\n{\n" + TwoWaysToTheSameCallee(shortFirst) + "}\n";
+            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, source);
+            var seen = new ConcurrentQueue<NarrowingSite>();
+            var analyzer = new UggAnalyzer(seen.Enqueue, AnalysisLimits.Defaults with { CrossMethodDepth = 5 });
+            _ = await AnalyzerHarness.RunOnAsync(compilation, HarnessOptions.Default, analyzer).ConfigureAwait(true);
+            var members = SiteRows.From(compilation, seen, Enumerable.Empty<UnnecessaryGuardGuard.Guards.UnreportedSite>(), "/src")
+                .Where(row => string.Equals(row.Kind, "dial", StringComparison.Ordinal) && string.Equals(row.Form, "cross-method depth", StringComparison.Ordinal))
+                .Select(row => row.Member)
+                .ToArray();
+            Assert.Contains("C.Callee(int)", members, StringComparer.Ordinal);
+        }
     }
 }

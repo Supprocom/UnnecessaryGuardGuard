@@ -306,7 +306,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             where TKey : notnull
         {
             Dictionary<TKey, Entry<T>> local = slot.SelectLocal(request);
-            if (local.TryGetValue(key, out Entry<T>? seen))
+            if (local.TryGetValue(key, out Entry<T>? seen) && request.CanSee(seen))
             {
                 request.Seen(seen);
                 return seen.Value;
@@ -316,7 +316,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             if (slot.Shared.TryGetValue(key, out Shared<T>? cached) && request.CanReuse(cached))
             {
                 request.Reuse(cached);
-                request.RecordLocal(slot.SelectLocal, id, key, new Entry<T>(cached.Value, Tainted: false, DialCuts.None, cached.Closure, request.NextOrder()));
+                request.RecordLocal(slot.SelectLocal, id, key, new Entry<T>(cached.Value, Tainted: false, DialCuts.None, cached.Closure, request.NextOrder(), cached.Height, request.Depth, 0));
                 return cached.Value;
             }
 
@@ -410,6 +410,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             private readonly bool _tainted;
             private readonly DialCuts _cuts;
             private readonly HashSet<(int, object)> _closure;
+            private readonly int _height;
+            private readonly int _startDepth;
+            private readonly int _depthCuts;
 
             public TypedLocalWrite(
                 Func<Request, Dictionary<TKey, Entry<T>>> selectLocal,
@@ -424,12 +427,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 _tainted = entry.Tainted;
                 _cuts = entry.Cuts;
                 _closure = entry.Closure;
+                _height = entry.Height;
+                _startDepth = entry.StartDepth;
+                _depthCuts = entry.DepthCuts;
             }
 
             public override void Replay(Request target)
             {
                 Dictionary<TKey, Entry<T>> local = _selectLocal(target);
-                local[_key] = new Entry<T>(_value, _tainted, _cuts, _closure, target.NextOrder());
+                local[_key] = new Entry<T>(_value, _tainted, _cuts, _closure, target.NextOrder(), _height, _startDepth, _depthCuts);
                 if (_tainted)
                 {
                     target.Tainted.Add(_id);
@@ -533,6 +539,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 Writes.Add(new TypedLocalWrite<TKey, T>(selectLocal, id, key, entry));
             }
 
+            /// <summary>
+            /// True when an answer already computed in this request is what a walk of the key from here would give: it fits under the depth cap
+            /// from here, or it was cut at the depth and is asked for at the depth it was cut at.
+            /// </summary>
+            public bool CanSee<T>(Entry<T> seen) => seen.DepthCuts > 0 ? seen.StartDepth == Depth : Depth + seen.Height <= _maxDepth;
+
             /// <summary>Notes a use of an answer already computed in this request.</summary>
             public void Seen<T>(Entry<T> seen)
             {
@@ -542,6 +554,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
 
                 Cuts |= seen.Cuts;
+                DepthCuts += seen.DepthCuts;
+                Deepest = Math.Max(Deepest, Depth + seen.Height);
                 Visited.UnionWith(seen.Closure);
                 MinReadOrder = Math.Min(MinReadOrder, seen.Order);
             }
@@ -653,7 +667,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 // UGG override: UGG7001
                 // Why: no dials instance means no dial was reached: none is zero hits.
                 int nonConvHits = (dials?.NonConvergence ?? 0) - frame.NonConvergenceBefore;
-                RecordLocal(slot.SelectLocal, id, key, new Entry<T>(result, tainted, subCuts, frame.Visited, NextOrder()));
+                RecordLocal(slot.SelectLocal, id, key, new Entry<T>(result, tainted, subCuts, frame.Visited, NextOrder(), height, frame.StartDepth, depthCutsDelta));
 
                 if (!tainted)
                 {
@@ -760,7 +774,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         /// <summary>An answer inside one request; <c>Tainted</c> when a cut-off shaped it.</summary>
-        private sealed record Entry<T>(T Value, bool Tainted, DialCuts Cuts, HashSet<(int, object)> Closure, int Order);
+        private sealed record Entry<T>(T Value, bool Tainted, DialCuts Cuts, HashSet<(int, object)> Closure, int Order, int Height, int StartDepth, int DepthCuts);
 
         /// <summary>An answer no cut-off shaped, with what computing it used.</summary>
         private sealed record Shared<T>(T Value, long Cost, int Height, long Peak, HashSet<(int, object)> Closure, int RefinementHits, int NonConvergenceHits);
