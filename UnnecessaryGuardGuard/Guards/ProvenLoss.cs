@@ -70,7 +70,7 @@ namespace UnnecessaryGuardGuard.Guards
         /// field or property), so the zero-size call's effect (its lock, its accounting, its free) is lost.
         /// Loops are left out: the work inside a loop bounded by n does nothing at zero.
         /// </summary>
-        internal static bool ZeroSizeCallSkipsWork(IConditionalOperation conditional, bool firesWhenConditionFalse)
+        internal static bool ZeroSizeCallSkipsWork(IConditionalOperation conditional, bool firesWhenConditionFalse, Func<IMethodSymbol, IOperation?> bodyOf)
         {
             var leaving = firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
             if (!OnlyReturns(leaving) || !TestsParameterAgainstZero(conditional.Condition, firesWhenConditionFalse))
@@ -78,7 +78,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            return GuardWalker.RegionOf(conditional).Any(root => DoesWorkOutsideLoops(root));
+            return GuardWalker.RegionOf(conditional).Any(root => DoesWorkOutsideLoops(root, bodyOf, new System.Collections.Generic.HashSet<IMethodSymbol>(SymbolEqualityComparer.Default)));
         }
 
         private static bool OnlyReturns(IOperation? branch) =>
@@ -113,7 +113,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         // A count, a size or a handle (an integer type, or a native-sized one), never a floating-point value: zero there is a data value.
         private static bool IsIntegralParameter(IOperation? operation) =>
-            IsByValueParameter(operation)
+            (IsByValueParameter(operation) || operation is IFieldReferenceOperation { Instance: var owner } && IsByValueParameter(ValidityTests.StripConversions(owner)))
             && operation!.Type is { SpecialType: SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16
                 or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64
                 or SpecialType.System_IntPtr or SpecialType.System_UIntPtr };
@@ -137,10 +137,27 @@ namespace UnnecessaryGuardGuard.Guards
             string.Equals(field.Name, "Zero", StringComparison.Ordinal)
             && field.ContainingType is { SpecialType: SpecialType.System_IntPtr or SpecialType.System_UIntPtr };
 
-        private static bool DoesWorkOutsideLoops(IOperation root)
+        private static bool DoesWorkOutsideLoops(IOperation root, Func<IMethodSymbol, IOperation?> bodyOf, System.Collections.Generic.HashSet<IMethodSymbol> followed)
         {
             foreach (var node in root.DescendantsAndSelf())
             {
+                if (node is IInvocationOperation call && !HasLoopBetween(node, root))
+                {
+                    // A call that hands a field or property by reference to its callee writes it; a source callee that itself locks or writes
+                    // does its work whatever the argument was. Callee bodies are followed to their end (each method once, so a cycle ends);
+                    // a callee whose body is not in the analysed code is unknown, and unknown is not proof.
+                    if (call.Arguments.Any(argument => argument.Parameter is { RefKind: RefKind.Ref or RefKind.Out }
+                            && ValidityTests.StripConversions(argument.Value) is IFieldReferenceOperation or IPropertyReferenceOperation))
+                    {
+                        return true;
+                    }
+
+                    if (followed.Add(call.TargetMethod.OriginalDefinition) && bodyOf(call.TargetMethod) is { } body && DoesWorkOutsideLoops(body, bodyOf, followed))
+                    {
+                        return true;
+                    }
+                }
+
                 if (node is not (ILockOperation or ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation))
                 {
                     continue;
@@ -194,6 +211,85 @@ namespace UnnecessaryGuardGuard.Guards
             method.ContainingType is { } owner
             && string.Equals(owner.ToDisplayString(), "System.Math", StringComparison.Ordinal)
             && (string.Equals(method.Name, "Min", StringComparison.Ordinal) || string.Equals(method.Name, "Max", StringComparison.Ordinal));
+
+        /// <summary>
+        /// "x > T.MaxValue ? T.MaxValue : (T)x", also with the lower bound and nested: the value is clamped to the range of the type it
+        /// is converted to, and the other arm is the plain narrowing conversion of the same operand, which wraps to its low bits. The
+        /// clamp's result and the conversion's result differ for every operand outside the range, and nothing records which operands.
+        /// </summary>
+        internal static bool IsSaturatingNarrowing(IConditionalOperation conditional)
+        {
+            if (ValidityTests.StripConversions(conditional.Condition) is not IBinaryOperation comparison
+                || comparison.OperatorKind is not (BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual or BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual))
+            {
+                return false;
+            }
+
+            var left = ValidityTests.StripConversions(comparison.LeftOperand);
+            var right = ValidityTests.StripConversions(comparison.RightOperand);
+            var operand = left is not null && right is not null && right.ConstantValue.HasValue ? left : right is not null && left is not null && left.ConstantValue.HasValue ? right : null;
+            if (operand is null || operand.Type is not { } operandType)
+            {
+                return false;
+            }
+
+            foreach (var (clamped, other) in new[] { (conditional.WhenTrue, conditional.WhenFalse), (conditional.WhenFalse, conditional.WhenTrue) })
+            {
+                var bound = ValidityTests.StripConversions(clamped);
+                if (bound is null || !bound.ConstantValue.HasValue)
+                {
+                    continue;
+                }
+
+                var rest = ValidityTests.StripConversions(other);
+                if (rest is IConditionalOperation nested && IsSaturatingNarrowing(nested) && SameOperand(nested, operand))
+                {
+                    return IsRangeEnd(bound.ConstantValue.Value, NarrowTarget(nested));
+                }
+
+                if (other is IConversionOperation { IsImplicit: false, Type: { } target } conversion
+                    && !SymbolEqualityComparer.Default.Equals(target, operandType)
+                    && SymbolEqualityComparer.Default.Equals(ValidityTests.StripConversions(conversion.Operand)?.Type, operandType)
+                    && IsRangeEnd(bound.ConstantValue.Value, target))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static ITypeSymbol? NarrowTarget(IConditionalOperation conditional) =>
+            conditional.WhenTrue is IConversionOperation { IsImplicit: false } a ? a.Type
+            : conditional.WhenFalse is IConversionOperation { IsImplicit: false } b ? b.Type
+            : null;
+
+        private static bool SameOperand(IConditionalOperation nested, IOperation operand) =>
+            ValidityTests.StripConversions(nested.Condition) is IBinaryOperation { } inner
+            && (string.Equals(ValidityTests.StripConversions(inner.LeftOperand)?.Syntax.ToString(), operand.Syntax.ToString(), StringComparison.Ordinal)
+                || string.Equals(ValidityTests.StripConversions(inner.RightOperand)?.Syntax.ToString(), operand.Syntax.ToString(), StringComparison.Ordinal));
+
+        private static bool IsRangeEnd(object? value, ITypeSymbol? type)
+        {
+            if (value is null || type is null)
+            {
+                return false;
+            }
+
+            (object Min, object Max)? range = type.SpecialType switch
+            {
+                SpecialType.System_Byte => (byte.MinValue, byte.MaxValue),
+                SpecialType.System_SByte => (sbyte.MinValue, sbyte.MaxValue),
+                SpecialType.System_Int16 => (short.MinValue, short.MaxValue),
+                SpecialType.System_UInt16 => (ushort.MinValue, ushort.MaxValue),
+                SpecialType.System_Int32 => (int.MinValue, int.MaxValue),
+                SpecialType.System_UInt32 => (uint.MinValue, uint.MaxValue),
+                SpecialType.System_Int64 => (long.MinValue, long.MaxValue),
+                SpecialType.System_UInt64 => (ulong.MinValue, ulong.MaxValue),
+                _ => null,
+            };
+            return range is { } ends && (Equals(value, ends.Min) || Equals(value, ends.Max));
+        }
 
         private static bool IsZero(object? value) =>
             value switch

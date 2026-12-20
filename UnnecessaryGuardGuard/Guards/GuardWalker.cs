@@ -2787,7 +2787,8 @@ namespace UnnecessaryGuardGuard.Guards
             || (kind == GuardKind.Replace && IsHardcodedDefaultCoalesce(operation) && operation is ICoalesceOperation coalesce && CoalesceLeftRootIsParameter(coalesce))
             || (kind == GuardKind.Swallow && operation is ICatchClauseOperation clause && ProvenLoss.HandlerOnlyLeaves(clause))
             || (kind == GuardKind.Clamp && operation is IInvocationOperation clampCall && ProvenLoss.IsDataClampAgainstLiteral(clampCall))
-            || (kind == GuardKind.Skip && operation is IConditionalOperation zeroSkip && ProvenLoss.ZeroSizeCallSkipsWork(zeroSkip, firesWhenConditionFalse));
+            || (kind == GuardKind.Skip && operation is IConditionalOperation zeroSkip && ProvenLoss.ZeroSizeCallSkipsWork(zeroSkip, firesWhenConditionFalse, CalleeBodyOf))
+            || (kind == GuardKind.Clamp && operation is IConditionalOperation saturating && ProvenLoss.IsSaturatingNarrowing(saturating));
 
         // The source of the left operand of "??": through any "?." receivers down to the root. A parameter is a value the caller hands in, so
         // a default taking its place is a loss by rule. Anything else (a property, field, call result, element, local) has a source UGG
@@ -3944,6 +3945,8 @@ namespace UnnecessaryGuardGuard.Guards
 
             return false;
         }
+
+        private IOperation? CalleeBodyOf(IMethodSymbol method) => TryGetCompilationMethodBody(method, out var body) ? body : null;
 
         private bool TryGetCompilationMethodBody(IMethodSymbol method, out IOperation? body)
         {
