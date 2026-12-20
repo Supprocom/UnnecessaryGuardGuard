@@ -275,7 +275,7 @@ namespace UnnecessaryGuardGuard.Limits
         {
             if (site.IsUnprovenChoice)
             {
-                // [draft text, for the owner round] a zero compared by equality with a value not proven a quantity or a non-quantity.
+                // a zero compared by equality with a value not proven a quantity or a non-quantity.
                 EmitInfo(
                     DiagnosticIds.LiteralBound,
                     site.At,
@@ -287,7 +287,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             if (!string.Equals(site.Position, "clamp", StringComparison.Ordinal) && NamedConstantExpression(site.Origin) is { Count: > 0 } names)
             {
-                // [draft text, for the owner round] a bound written only from constants and .NET values: the composite shape, an Info that names the constants.
+                // a bound written only from constants and .NET values: the composite shape, an Info that names the constants.
                 EmitInfo(
                     DiagnosticIds.LiteralBound,
                     site.At,
@@ -297,7 +297,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             if (!string.Equals(site.Position, "clamp", StringComparison.Ordinal) && !Literals.IsParameterlessGetValueOrDefault(site.Origin) && CoefficientOtherOperand(site.Origin) is { } other)
             {
-                // [draft text, for the owner round] a literal together with a non-literal term in a bound: it has twins that are limits and twins that are not.
+                // a literal together with a non-literal term in a bound: it has twins that are limits and twins that are not.
                 EmitInfo(
                     DiagnosticIds.LiteralBound,
                     site.At,

@@ -23,7 +23,7 @@ namespace UnnecessaryGuardGuard
 
         /// <summary>
         /// Category of every Info about uncertainty (a route or a smell): one editorconfig line,
-        /// <c>dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.Uncertainty.severity = error</c>, raises them all. [draft name]
+        /// <c>dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.Uncertainty.severity = error</c>, raises them all.
         /// </summary>
         public const string UncertaintyCategory = "UnnecessaryGuardGuard.Uncertainty";
 
