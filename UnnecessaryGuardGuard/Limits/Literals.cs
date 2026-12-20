@@ -28,8 +28,8 @@ namespace UnnecessaryGuardGuard.Limits
         /// <summary>True for <c>TimeSpan.FromSeconds</c> and the other <c>TimeSpan.From*</c> factories.</summary>
         public static bool IsTimeSpanFactory(IMethodSymbol method) =>
             method.IsStatic
-            && method.Name.StartsWith("From", StringComparison.Ordinal)
-            && string.Equals(LimitNames.QualifiedName(method.ContainingType), TimeSpanName, StringComparison.Ordinal);
+            && method.Name is "FromMilliseconds" or "FromSeconds" or "FromMinutes" or "FromHours" or "FromDays" or "FromTicks" or "FromMicroseconds"
+            && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(method.ContainingType, TimeSpanName);
 
         /// <summary>True for a constructor of <c>TimeSpan</c>.</summary>
         public static bool IsTimeSpanConstructor(IMethodSymbol constructor) =>

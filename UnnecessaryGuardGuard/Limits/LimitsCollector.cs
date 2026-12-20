@@ -431,7 +431,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return;
             }
 
-            if (IsInsideHandledCondition(binary.Syntax))
+            if (IsInsideHandledCondition(binary.Syntax, binary.SemanticModel))
             {
                 return;
             }
@@ -478,7 +478,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void StandaloneIsPatternBounds(IIsPatternOperation isPattern, ImmutableArray<IOperation> memberBlocks, ValueFlow flow, ISymbol owner)
         {
-            if (IsInsideHandledCondition(isPattern.Syntax))
+            if (IsInsideHandledCondition(isPattern.Syntax, isPattern.SemanticModel))
             {
                 return;
             }
@@ -538,7 +538,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private static bool IsInsideHandledCondition(SyntaxNode syntax)
+        private static bool IsInsideHandledCondition(SyntaxNode syntax, SemanticModel? model)
         {
             for (var child = syntax; child.Parent is { } parent; child = parent)
             {
@@ -555,7 +555,7 @@ namespace UnnecessaryGuardGuard.Limits
                     case CasePatternSwitchLabelSyntax casePattern when casePattern.Pattern == child:
                         return true;
                     case AnonymousFunctionExpressionSyntax lambda:
-                        if (!IsLinqQuantifierLambdaSyntax(lambda))
+                        if (!IsLinqQuantifierLambdaSyntax(lambda, model))
                         {
                             return false;
                         }
@@ -571,9 +571,12 @@ namespace UnnecessaryGuardGuard.Limits
             return false;
         }
 
-        private static bool IsLinqQuantifierLambdaSyntax(AnonymousFunctionExpressionSyntax lambda) =>
-            lambda.Parent is ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax invocation } }
-            && invocation.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Any" or "All" };
+        // The lambda is an argument of Enumerable, Queryable or AsyncEnumerable Any or All, resolved by symbol.
+        private static bool IsLinqQuantifierLambdaSyntax(AnonymousFunctionExpressionSyntax lambda, SemanticModel? model) =>
+            model is not null
+            && lambda.Parent is ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax invocation } }
+            && model.GetSymbolInfo(invocation).Symbol is IMethodSymbol { Name: "Any" or "All" } quantifier
+            && IdentityUse.IsMetadataType(quantifier.ContainingType, model.Compilation, "System.Linq.Enumerable", "System.Linq.Queryable", "System.Linq.AsyncEnumerable");
 
         private static IEnumerable<IParameterSymbol> ParametersOf(IOperation? operation)
         {
@@ -1339,7 +1342,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         // Stopwatch.ElapsedMilliseconds and its siblings, by the owner type.
         private static bool IsStopwatchElapsed(IPropertySymbol property, Compilation compilation) =>
-            property.Name.StartsWith("Elapsed", StringComparison.Ordinal)
+            property.Name is "Elapsed" or "ElapsedMilliseconds" or "ElapsedTicks"
             && IdentityUse.IsMetadataType(property.ContainingType, compilation, "System.Diagnostics.Stopwatch");
 
         /// <summary>
