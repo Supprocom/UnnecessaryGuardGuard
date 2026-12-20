@@ -1817,7 +1817,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private static void Name16(ref Name18.Name1 value14) { }
                     private void Name13(Name18.Name2* value15, Name14 value16 = (Name14)3) { }
                     private readonly Name19 Name7;
-                    private static Name18.Name2* Name3(Name18.Name1 value17) { return default!; }
+                    private static Name18.Name2* Name3(Name18.Name1 value17) { return value17.Name12; }
                     private unsafe partial struct Name1
                     {
                         internal Name18.Name2* Name4;
@@ -6762,9 +6762,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0998")]
         public Task CC0998Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 20 Dec 2026 (Overwatch ruling, b8): the equivalence of the early return needs the segment list to be acyclic, and its links live in unsafe
+                // memory any pointer write can reach, so it is not proven: the Info is the answer. The stub source `return default!` is a list source now.
                 "CC-0998",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.OtherFindingClass12NotClass3,
+                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
                 Source0998);
 
         [Fact(DisplayName = "CC-0999")]

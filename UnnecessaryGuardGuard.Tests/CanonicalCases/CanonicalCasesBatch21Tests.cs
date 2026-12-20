@@ -2107,7 +2107,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
                 private static double Name1(ReadOnlySpan<double> value1, double value2)
                 {
-                    int value3 = Math.Clamp((int)Math.Ceiling(value2 * value1.Length) - 1, 0, value1.Length - 1);   // <- MUST-FIRE here
+                    int value3 = Math.Clamp((int)Math.Ceiling(value2 * value1.Length) - 1, 0, value1.Length - 1);   // <- MUST-NOT-FIRE here
                     return value1[value3];
                 }
             // END_CITED
@@ -13050,9 +13050,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0951")]
         public Task CC0951Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 20 Dec 2026 correction (Overwatch ruling, b8): the claim "the clamp never acts" is false. In the real code n = int.Parse(args[4])
+                // (SharedRingBenchmark.cs:92 at 9349e57) can be 0, and then Ceiling(p * 0) - 1 = -1 < 0. The case is a MUST-NOT-FIRE for Class 1/2.
                 "CC-0951",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.OtherFindingClass12NotClass3,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source0951);
 
         [Fact(DisplayName = "CC-0952")]

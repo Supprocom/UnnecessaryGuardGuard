@@ -13,61 +13,61 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         private static async Task<bool> NeverTrueAsync(string members)
         {
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(members)).ConfigureAwait(false);
-            return diagnostics.Any(d => d.Id == "UGG1001");
+            return diagnostics.Any(d => string.Equals(d.Id, "UGG1001", System.StringComparison.Ordinal));
         }
 
         [Fact]
         public async Task AClampBelowWhatLog2PlusOneGivesIsNeverTrueAsync() =>
             Assert.True(await NeverTrueAsync("""
             public int M(uint v) => System.Math.Max(1, System.Numerics.BitOperations.Log2(v) + 1);
-            """).ConfigureAwait(false));
+            """).ConfigureAwait(true));
 
         [Fact]
         public async Task AClampAtWhatLog2MinusOneCanGiveIsKeptAsync() =>
             Assert.False(await NeverTrueAsync("""
             public int M(uint v) => System.Math.Max(1, System.Numerics.BitOperations.Log2(v) - 1);
-            """).ConfigureAwait(false));
+            """).ConfigureAwait(true));
 
         [Fact]
         public async Task ALog2OfOneOwnTypeIsNotTheLibraryOneAsync() =>
             Assert.False(await NeverTrueAsync("""
             public int M(uint v) => System.Math.Max(1, Mine.Log2(v) + 1);
             private static class Mine { public static int Log2(uint v) => (int)v - 100; }
-            """).ConfigureAwait(false));
+            """).ConfigureAwait(true));
 
         [Fact]
         public async Task AClampBelowTheReturnOfAMethodWithAParameterIsNeverTrueAsync() =>
             Assert.True(await NeverTrueAsync("""
             public int M(bool b) { int t = Pick(b); return System.Math.Max(1, t); }
             private static int Pick(bool b) => b ? 5 : 7;
-            """).ConfigureAwait(false));
+            """).ConfigureAwait(true));
 
         [Fact]
         public async Task AClampAboveAReturnThatCanBeBelowItIsKeptAsync() =>
             Assert.False(await NeverTrueAsync("""
             public int M(bool b) { int t = Pick(b); return System.Math.Max(1, t); }
             private static int Pick(bool b) => b ? 5 : -7;
-            """).ConfigureAwait(false));
+            """).ConfigureAwait(true));
 
         [Fact]
         public async Task AReturnThatDependsOnTheParameterIsKeptAsync() =>
             Assert.False(await NeverTrueAsync("""
             public int M(int x) { int t = Echo(x); return System.Math.Max(1, t); }
             private static int Echo(int x) => x;
-            """).ConfigureAwait(false));
+            """).ConfigureAwait(true));
 
         [Fact]
         public async Task AClampBelowTheArmsOfASwitchExpressionIsNeverTrueAsync() =>
             Assert.True(await NeverTrueAsync("""
             public int M(int v) { int t = Pick(v); return System.Math.Max(1, t); }
             private static int Pick(int v) => v switch { <= 64 => 400_000, <= 1024 => 150_000, _ => 32_000 };
-            """).ConfigureAwait(false));
+            """).ConfigureAwait(true));
 
         [Fact]
         public async Task AClampAboveAnArmThatCanBeBelowItIsKeptAsync() =>
             Assert.False(await NeverTrueAsync("""
             public int M(int v) { int t = Pick(v); return System.Math.Max(1, t); }
             private static int Pick(int v) => v switch { <= 64 => 400_000, <= 1024 => -150_000, _ => 32_000 };
-            """).ConfigureAwait(false));
+            """).ConfigureAwait(true));
     }
 }

@@ -26,10 +26,8 @@ CC-0689
 CC-0738
 CC-0883
 CC-0939
-CC-0951
 CC-0971
 CC-0977
-CC-0998
 CC-1015
 CC-1025
 CC-1026
@@ -44,7 +42,6 @@ CC-1134
 CC-1135
 CC-1199
 CC-1202
-CC-1277
 # Class 2: 184 unruled MUST-FIRE misses, all deferred to 0.2.0 wholesale (Overwatch ruling 18 Dec).
 CC-0006
 CC-0007

@@ -49,7 +49,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             MethodFacts.ForwardRun? run = facts.RunForward(seedBlock, seed, fireBlock);
-            if (run is not { Converged: true } || !Equivalent(facts, run, exit, ifStatement))
+            if (run is not { Converged: true } || !Equivalent(facts, run, exit, ifStatement, seedBlock, KnownTypes.Of(part, scope.Site.FiresWhenConditionFalse, ifStatement.Condition)))
             {
                 return null;
             }
@@ -81,7 +81,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
         }
 
-        private static bool Equivalent(MethodFacts facts, MethodFacts.ForwardRun run, Exit exit, IfStatementSyntax guard)
+        private static bool Equivalent(MethodFacts facts, MethodFacts.ForwardRun run, Exit exit, IfStatementSyntax guard, int seedBlock, KnownTypes? known)
         {
             TextSpan? written = exit.Kind == ExitKind.Continue ? LoopBodyOf(guard) : null;
             if (exit.Kind == ExitKind.Continue && written is null)
@@ -89,7 +89,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return false;
             }
 
-            foreach (MethodFacts.ForwardBlock reached in run.Reached)
+            foreach (MethodFacts.ForwardBlock reached in KnownTypes.Live(run, seedBlock, known))
             {
                 if (facts.IsInCatch(reached.Block.Ordinal) || !BlockIsQuiet(facts, reached, exit, written))
                 {

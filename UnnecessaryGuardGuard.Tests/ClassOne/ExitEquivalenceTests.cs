@@ -81,5 +81,51 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             """)).ConfigureAwait(true);
             Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003");
         }
+
+        private static async Task<bool> ReportsAsync(string members)
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(members)).ConfigureAwait(false);
+            return diagnostics.Any(d => string.Equals(d.Id, "UGG1002", System.StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task AContinueOnTypesTheLaterTestOfAnUnrelatedClassNeverSeesIsReportedAsync() =>
+            Assert.True(await ReportsAsync("""
+            public bool M(object[] items)
+            {
+                foreach (var o in items) { if (o is System.IO.Stream or System.Text.StringBuilder) continue; if (o is System.Exception) return true; }
+                return false;
+            }
+            """).ConfigureAwait(true));
+
+        [Fact]
+        public async Task AContinueOnTypesWhoseLaterTestIsOfADerivedClassIsKeptAsync() =>
+            Assert.False(await ReportsAsync("""
+            public bool M(object[] items)
+            {
+                foreach (var o in items) { if (o is System.IO.Stream or System.Text.StringBuilder) continue; if (o is System.IO.MemoryStream) return true; }
+                return false;
+            }
+            """).ConfigureAwait(true));
+
+        [Fact]
+        public async Task AContinueOnTypesWhoseLaterTestIsOfAnInterfaceIsKeptAsync() =>
+            Assert.False(await ReportsAsync("""
+            public bool M(object[] items)
+            {
+                foreach (var o in items) { if (o is System.IO.Stream or System.Text.StringBuilder) continue; if (o is System.IDisposable) return true; }
+                return false;
+            }
+            """).ConfigureAwait(true));
+
+        [Fact]
+        public async Task AContinueOnTypesWhoseValueIsReassignedBeforeTheLaterTestIsKeptAsync() =>
+            Assert.False(await ReportsAsync("""
+            public bool M(object[] items)
+            {
+                foreach (var o0 in items) { var o = o0; if (o is System.IO.Stream or System.Text.StringBuilder) continue; o = items[0]; if (o is System.Exception) return true; }
+                return false;
+            }
+            """).ConfigureAwait(true));
     }
 }

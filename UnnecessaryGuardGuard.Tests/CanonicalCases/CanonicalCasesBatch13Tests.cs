@@ -730,6 +730,19 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private const double Name2 = 5.960464477539063E-08d;
                     private static int Name1(int value31) { return default!; }
                     private static double Name7(int value32) { return default!; }
+            // 20 Dec 2026 (Overwatch ruling, b8): the one caller, carried in from the real code (MathBlocks 2b123eac, RemPio2 line 584): e0 = (ix >> 20) - 1046 with ix >= 0x413921fc.
+            internal static int Name10(int value40, out double value41, out double value42)
+            {
+                value41 = 0;
+                value42 = 0;
+                int value43 = 0;
+                if (value40 >= 0x413921fc)
+                {
+                    value43 = Name9.Name8(1.0, 2.0, 3.0, 3, (value40 >> 20) - 1046, out value41, out value42);
+                }
+
+                return value43;
+            }
                 }
             }
 

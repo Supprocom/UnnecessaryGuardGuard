@@ -35,6 +35,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     or IArrayElementReferenceOperation or IFlowCaptureReferenceOperation => EvaluateReference(state, operation),
                 IInstanceReferenceOperation => NotNullOf(operation.Type),
                 IConversionOperation conversion => EvaluateConversion(state, conversion),
+                IParenthesizedOperation parenthesized => Evaluate(state, parenthesized.Operand),
                 IBinaryOperation binary => EvaluateBinary(state, binary),
                 IUnaryOperation unary => EvaluateUnary(state, unary),
                 IInvocationOperation invocation => EvaluateInvocation(state, invocation),
