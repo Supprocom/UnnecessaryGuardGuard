@@ -316,7 +316,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             if (slot.Shared.TryGetValue(key, out Shared<T>? cached) && request.CanReuse(cached))
             {
                 request.Reuse(cached);
-                request.RecordLocal(slot.SelectLocal, id, key, new Entry<T>(cached.Value, Tainted: false, DialCuts.None, cached.Closure, request.NextOrder()));
+                request.RecordLocal(slot.SelectLocal, id, key, new Entry<T>(cached.Value, Tainted: false, DialCuts.None, cached.Closure, request.NextOrder(), cached.Height, request.Depth, 0));
                 return cached.Value;
             }
 
@@ -410,6 +410,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             private readonly bool _tainted;
             private readonly DialCuts _cuts;
             private readonly HashSet<(int, object)> _closure;
+            private readonly int _height;
+            private readonly int _startDepth;
+            private readonly int _depthCuts;
 
             public TypedLocalWrite(
                 Func<Request, Dictionary<TKey, Entry<T>>> selectLocal,
@@ -424,12 +427,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 _tainted = entry.Tainted;
                 _cuts = entry.Cuts;
                 _closure = entry.Closure;
+                _height = entry.Height;
+                _startDepth = entry.StartDepth;
+                _depthCuts = entry.DepthCuts;
             }
 
             public override void Replay(Request target)
             {
                 Dictionary<TKey, Entry<T>> local = _selectLocal(target);
-                local[_key] = new Entry<T>(_value, _tainted, _cuts, _closure, target.NextOrder());
+                local[_key] = new Entry<T>(_value, _tainted, _cuts, _closure, target.NextOrder(), _height, _startDepth, _depthCuts);
                 if (_tainted)
                 {
                     target.Tainted.Add(_id);
@@ -454,7 +460,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             int EntryOrderBefore,
             int WriteIndexBefore,
             int RefinementBefore,
-            int NonConvergenceBefore);
+            int NonConvergenceBefore,
+            int DepthCutsBefore);
 
         /// <summary>One evaluation's state: the budget, the depth, the cycle bookkeeping and the answers it has computed.</summary>
         private sealed class Request
@@ -485,6 +492,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             /// <summary>True when a computation of this request was cut at the cross-method depth.</summary>
             public bool DepthHit { get; private set; }
+
+            /// <summary>How many computations of this request were cut at the cross-method depth.</summary>
+            public int DepthCuts { get; private set; }
 
             public int MinOuterCycleDepth { get; set; } = int.MaxValue;
 
@@ -538,6 +548,17 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
 
                 Cuts |= seen.Cuts;
+                DepthCuts += seen.DepthCuts;
+                if (seen.DepthCuts == 0 && Depth + seen.Height > _maxDepth)
+                {
+                    // Computed higher up, where it fitted; from here its walk would reach the cap. (An answer that was cut already made this request's
+                    // walk reach the cap, so one asked for again lower down adds nothing.)
+                    Cutoffs++;
+                    DepthHit = true;
+                    DepthCuts++;
+                }
+
+                Deepest = Math.Max(Deepest, Depth + seen.Height);
                 Visited.UnionWith(seen.Closure);
                 MinReadOrder = Math.Min(MinReadOrder, seen.Order);
             }
@@ -550,6 +571,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 {
                     Cutoffs++;
                     DepthHit = true;
+                    DepthCuts++;
                     return false;
                 }
 
@@ -583,7 +605,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     _nextOrder,
                     Writes.Count,
                     dials?.RefinementDepth ?? 0,
-                    dials?.NonConvergence ?? 0);
+                    dials?.NonConvergence ?? 0,
+                    DepthCuts);
                 Cuts = DialCuts.None;
                 Visited = visited;
                 Peak = Steps;
@@ -625,6 +648,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 DialCuts subCuts = Cuts;
                 Cuts = frame.OuterCuts | subCuts;
                 int cutoffsDelta = Cutoffs - frame.CutoffsBefore;
+                int depthCutsDelta = DepthCuts - frame.DepthCutsBefore;
                 bool tainted = cutoffsDelta != 0 || subCuts != DialCuts.None;
                 long cost = Steps - frame.StepsBefore;
                 int height = Deepest - frame.StartDepth;
@@ -646,7 +670,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 // UGG override: UGG7001
                 // Why: no dials instance means no dial was reached: none is zero hits.
                 int nonConvHits = (dials?.NonConvergence ?? 0) - frame.NonConvergenceBefore;
-                RecordLocal(slot.SelectLocal, id, key, new Entry<T>(result, tainted, subCuts, frame.Visited, NextOrder()));
+                RecordLocal(slot.SelectLocal, id, key, new Entry<T>(result, tainted, subCuts, frame.Visited, NextOrder(), height, frame.StartDepth, depthCutsDelta));
 
                 if (!tainted)
                 {
@@ -665,7 +689,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         frame.Visited,
                         slice,
                         refHits,
-                        nonConvHits);
+                        nonConvHits,
+                        depthCutsDelta);
                 }
             }
 
@@ -715,6 +740,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 Steps += cached.Cost;
                 Cutoffs += cached.CutoffsDelta;
                 Cuts |= cached.SubCuts;
+                if (cached.DepthCuts > 0)
+                {
+                    // The walk that made this entry was cut at the depth: so is a walk of it here, and its request says so.
+                    DepthCuts += cached.DepthCuts;
+                    DepthHit = true;
+                }
+
                 Visited.UnionWith(cached.Closure);
                 DialHits.Current?.AddEngineHits(cached.RefinementHits, cached.NonConvergenceHits);
                 foreach (LocalWrite write in cached.Writes)
@@ -745,7 +777,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         /// <summary>An answer inside one request; <c>Tainted</c> when a cut-off shaped it.</summary>
-        private sealed record Entry<T>(T Value, bool Tainted, DialCuts Cuts, HashSet<(int, object)> Closure, int Order);
+        private sealed record Entry<T>(T Value, bool Tainted, DialCuts Cuts, HashSet<(int, object)> Closure, int Order, int Height, int StartDepth, int DepthCuts);
 
         /// <summary>An answer no cut-off shaped, with what computing it used.</summary>
         private sealed record Shared<T>(T Value, long Cost, int Height, long Peak, HashSet<(int, object)> Closure, int RefinementHits, int NonConvergenceHits);
@@ -761,6 +793,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             HashSet<(int, object)> Closure,
             ImmutableArray<LocalWrite> Writes,
             int RefinementHits,
-            int NonConvergenceHits);
+            int NonConvergenceHits,
+            int DepthCuts);
     }
 }
