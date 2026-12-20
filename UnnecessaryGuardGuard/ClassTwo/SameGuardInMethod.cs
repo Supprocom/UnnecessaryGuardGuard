@@ -29,12 +29,14 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 return name;
             }
 
+            // UGG override: UGG7001
+            // Why: two guards are the least that can repeat: the meaning of "same guard again".
             var groups = block.Guards
                 .Where(guard => !GuardBlock.IsNested(guard) && IsStatementGuard(guard))
                 .Select(guard => (Guard: guard, Shape: GuardShape.Of(guard, Name)))
                 .Where(item => item.Shape is not null)
                 .GroupBy(item => item.Shape, StringComparer.Ordinal)
-                .Where(group => group.ToList() is [_, _, ..])
+                .Where(group => group.Count() >= 2)
                 .ToList();
             if (groups.Count == 0)
             {
@@ -132,7 +134,9 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 stops.Add(block);
             }
 
-            if (stops.ToList() is not [_, _, ..] stopList || flow.NearestCommonDominator(stopList) is not { } dominator || stops.Contains(dominator)
+            // UGG override: UGG7001
+            // Why: two guards are the least that can repeat: the meaning of "same guard again".
+            if (stops.Count < 2 || flow.NearestCommonDominator(stops.ToList()) is not { } dominator || stops.Contains(dominator)
                 || flow.CanFinishAvoiding(dominator, stops))
             {
                 return;

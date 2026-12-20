@@ -77,9 +77,7 @@ namespace UnnecessaryGuardGuard.Overrides
         private static void ScanLeadingTrivia(SyntaxTree tree, SyntaxToken token, List<SyntaxTrivia> lines, ImmutableArray<OverrideBlock>.Builder builder)
         {
             lines.Clear();
-            // An override is the comment block directly above its target: the end of the comment line is the only line break allowed after it, a second one is a blank line.
-            var lineEnded = false;
-            var blankLine = false;
+            var lineBreaks = 0;
             foreach (var trivia in token.LeadingTrivia)
             {
                 switch (trivia.Kind())
@@ -87,37 +85,40 @@ namespace UnnecessaryGuardGuard.Overrides
                     case SyntaxKind.WhitespaceTrivia:
                         break;
                     case SyntaxKind.EndOfLineTrivia:
-                        blankLine |= lineEnded;
-                        lineEnded = true;
+                        lineBreaks++;
                         break;
                     case SyntaxKind.SingleLineCommentTrivia:
-                        if (lines.Count > 0 && blankLine)
+                        // UGG override: UGG7001
+                        // Why: an override is the comment block directly above its statement: more than one line break after a comment is a blank line, and ends the block.
+                        if (lines.Count > 0 && lineBreaks > 1)
                         {
                             AddBlock(tree, lines, null, builder);
                             lines.Clear();
                         }
 
                         lines.Add(trivia);
-                        lineEnded = false;
-                        blankLine = false;
+                        lineBreaks = 0;
                         break;
                     default:
                         if (lines.Count > 0)
                         {
-                            var directive = trivia.IsDirective && !blankLine ? trivia.GetStructure() : null;
+                            // UGG override: UGG7001
+                            // Why: an override sits directly above its target: at most one line break (the end of the comment line) between them.
+                            var directive = trivia.IsDirective && lineBreaks <= 1 ? trivia.GetStructure() : null;
                             AddBlock(tree, lines, directive is null ? null : KeyOf(directive), builder);
                             lines.Clear();
                         }
 
-                        lineEnded = false;
-                        blankLine = false;
+                        lineBreaks = 0;
                         break;
                 }
             }
 
             if (lines.Count > 0)
             {
-                AddBlock(tree, lines, !blankLine ? TargetOfToken(token) : null, builder);
+                // UGG override: UGG7001
+                // Why: an override sits directly above its target: at most one line break (the end of the comment line) between them.
+                AddBlock(tree, lines, lineBreaks <= 1 ? TargetOfToken(token) : null, builder);
                 lines.Clear();
             }
         }

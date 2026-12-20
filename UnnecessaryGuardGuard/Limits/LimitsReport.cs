@@ -430,6 +430,8 @@ namespace UnnecessaryGuardGuard.Limits
             return string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", site.Position, phrase);
         }
 
+        // UGG override: UGG7001
+        // Why: "repeated" is defined as a second refusal of the same property, so the number is the meaning of the word (a count of this property's refusals, one more than the first); no .NET member, symbol or setting gives it, and it limits nothing that is analysed.
         private HashSet<IPropertySymbol> ResolveRepeatedRefusalProperties() =>
             new(
                 _store.Refusals
@@ -437,7 +439,7 @@ namespace UnnecessaryGuardGuard.Limits
                     .Select(site => LimitOf(site.From))
                     .OfType<IPropertySymbol>()
                     .GroupBy<IPropertySymbol, IPropertySymbol>(property => property, SymbolEqualityComparer.Default)
-                    .Where(group => group.ToList() is [_, _, ..])
+                    .Where(group => group.Skip(1).Any())
                     .Select(group => group.Key),
                 SymbolEqualityComparer.Default);
 
@@ -635,7 +637,9 @@ namespace UnnecessaryGuardGuard.Limits
             foreach (var group in sites.GroupBy(pair => pair.Property, SymbolEqualityComparer.Default))
             {
                 var members = group.Select(pair => pair.Site).ToList();
-                if (members is not [_, _, ..] || group.Key is not IPropertySymbol property)
+                // UGG override: UGG7001
+                // Why: "repeated" is defined as at least two sites of the same limit, so the number is the meaning of the word; no .NET member, symbol or setting gives it, and it limits nothing that is analysed.
+                if (members.Count < 2 || group.Key is not IPropertySymbol property)
                 {
                     continue;
                 }

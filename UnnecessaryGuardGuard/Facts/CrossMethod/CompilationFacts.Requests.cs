@@ -589,6 +589,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 ActiveDepth[id] = Depth;
                 var visited = new HashSet<(int, object)> { id };
                 DialHits? dials = DialHits.Current;
+                // UGG override: UGG7001
+                // Why: no dials instance means no dial was reached: none is zero hits.
                 frame = new Frame(
                     Steps,
                     Cutoffs,
@@ -602,8 +604,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     MinReadOrder,
                     _nextOrder,
                     Writes.Count,
-                    (dials?.RefinementDepth).GetValueOrDefault(),
-                    (dials?.NonConvergence).GetValueOrDefault(),
+                    dials?.RefinementDepth ?? 0,
+                    dials?.NonConvergence ?? 0,
                     DepthCuts);
                 Cuts = DialCuts.None;
                 Visited = visited;
@@ -662,8 +664,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 Deepest = Math.Max(frame.OuterDeepest, Deepest);
 
                 DialHits? dials = DialHits.Current;
-                int refHits = (dials?.RefinementDepth).GetValueOrDefault() - frame.RefinementBefore;
-                int nonConvHits = (dials?.NonConvergence).GetValueOrDefault() - frame.NonConvergenceBefore;
+                // UGG override: UGG7001
+                // Why: no dials instance means no dial was reached: none is zero hits.
+                int refHits = (dials?.RefinementDepth ?? 0) - frame.RefinementBefore;
+                // UGG override: UGG7001
+                // Why: no dials instance means no dial was reached: none is zero hits.
+                int nonConvHits = (dials?.NonConvergence ?? 0) - frame.NonConvergenceBefore;
                 RecordLocal(slot.SelectLocal, id, key, new Entry<T>(result, tainted, subCuts, frame.Visited, NextOrder(), height, frame.StartDepth, depthCutsDelta));
 
                 if (!tainted)

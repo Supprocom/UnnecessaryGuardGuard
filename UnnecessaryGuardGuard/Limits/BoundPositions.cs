@@ -151,7 +151,9 @@ namespace UnnecessaryGuardGuard.Limits
                     function = target;
                 }
 
-                if (function is not IAnonymousFunctionOperation { Symbol.Parameters: [_, _] } lambda)
+                // UGG override: UGG7001
+                // Why: a predicate or comparer lambda of the call has exactly two parameters: a fixed shape.
+                if (function is not IAnonymousFunctionOperation lambda || lambda.Symbol.Parameters.Length != 2)
                 {
                     continue;
                 }
