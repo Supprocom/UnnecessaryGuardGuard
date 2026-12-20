@@ -540,10 +540,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             /// <summary>
-            /// True when an answer already computed in this request is what a walk of the key from here would give: it fits under the depth cap
-            /// from here, or it was cut at the depth and is asked for at the depth it was cut at.
+            /// True when an answer already computed in this request can stand for a walk of the key from here: one that was cut at the depth is
+            /// asked for again no higher up than where it was cut (a walk from a higher place is cut at least as much). One that was not cut
+            /// always can; if it no longer fits under the cap from here, <see cref="Seen{T}"/> says the walk from here would be cut.
             /// </summary>
-            public bool CanSee<T>(Entry<T> seen) => seen.DepthCuts > 0 ? seen.StartDepth == Depth : Depth + seen.Height <= _maxDepth;
+            public bool CanSee<T>(Entry<T> seen) => seen.DepthCuts == 0 || Depth >= seen.StartDepth;
 
             /// <summary>Notes a use of an answer already computed in this request.</summary>
             public void Seen<T>(Entry<T> seen)
@@ -555,6 +556,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
                 Cuts |= seen.Cuts;
                 DepthCuts += seen.DepthCuts;
+                if (seen.DepthCuts == 0 && Depth + seen.Height > _maxDepth)
+                {
+                    // Computed higher up, where it fitted; from here its walk would reach the cap.
+                    Cutoffs++;
+                    DepthHit = true;
+                    DepthCuts++;
+                }
+
                 Deepest = Math.Max(Deepest, Depth + seen.Height);
                 Visited.UnionWith(seen.Closure);
                 MinReadOrder = Math.Min(MinReadOrder, seen.Order);
