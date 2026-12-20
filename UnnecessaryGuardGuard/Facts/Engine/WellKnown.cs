@@ -6,38 +6,27 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     /// <summary>One specific .NET API, resolved from the compilation's references and compared as a symbol (never by a name).</summary>
     internal static class WellKnown
     {
-        /// <summary>True when the type is, by symbol identity, one of the named metadata types of the compilation (a generic one by its definition).</summary>
+        /// <summary>
+        /// True when the type is, by symbol identity, one of the named metadata types (a generic one by its definition): resolved from the
+        /// compilation's references when one is at hand, else from the assembly that declares the type.
+        /// </summary>
         public static bool IsType(ITypeSymbol? type, Compilation? compilation, params string[] metadataNames) =>
             type is not null
-            && (IsCoreType(type, metadataNames)
-                || (compilation is not null
-                    && metadataNames.Any(name => compilation.GetTypeByMetadataName(name) is { } known && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, known))));
+            && (compilation is null
+                ? IsLibraryType(type, metadataNames)
+                : metadataNames.Any(name => compilation.GetTypeByMetadataName(name) is { } known && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, known)));
+
+        /// <summary>True when the symbol is declared in a referenced assembly only, never in the analysed code.</summary>
+        public static bool IsDeclaredInMetadata(ISymbol? symbol) =>
+            symbol is not null && !symbol.Locations.IsEmpty && !symbol.Locations.Any(static location => location.IsInSource);
 
         /// <summary>
-        /// True when the symbol is declared in the assembly that defines <c>System.Object</c> (the compilation's core library, the one
-        /// Roslyn gives the special types), not in the analysed code and not in a package that declares a look-alike.
+        /// True when the type is one of the named types of the assembly that declares it (a referenced assembly, never the analysed code):
+        /// the type equals what that assembly resolves the metadata name to (a generic one by its definition). For when no compilation is at hand.
         /// </summary>
-        public static bool IsCoreLibrary(ISymbol? symbol) => symbol?.ContainingAssembly is { } assembly && IsCoreAssembly(assembly);
-
-        private static bool IsCoreAssembly(IAssemblySymbol assembly) =>
-            assembly.GetTypeByMetadataName("System.Object") is { SpecialType: SpecialType.System_Object };
-
-        /// <summary>
-        /// True when the type is the named type of the referenced assembly that declares it (a metadata assembly, never the analysed
-        /// code): the type equals what that assembly resolves the metadata name to. For a type outside the core library, when no
-        /// compilation is at hand.
-        /// </summary>
-        public static bool IsReferencedType(ITypeSymbol? type, string metadataName) =>
-            type?.OriginalDefinition is { } definition
-            && definition.ContainingAssembly is { } assembly
-            && !definition.Locations.Any(static location => location.IsInSource)
-            && assembly.GetTypeByMetadataName(metadataName) is { } known
-            && SymbolEqualityComparer.Default.Equals(definition, known);
-
-        /// <summary>True when the type is, by symbol identity, one of the named types of the core library (a generic one by its definition).</summary>
-        public static bool IsCoreType(ITypeSymbol? type, params string[] metadataNames)
+        public static bool IsLibraryType(ITypeSymbol? type, params string[] metadataNames)
         {
-            if (type?.OriginalDefinition is not { } definition || definition.ContainingAssembly is not { } assembly || !IsCoreAssembly(assembly))
+            if (type?.OriginalDefinition is not { } definition || definition.ContainingAssembly is not { } assembly || !IsDeclaredInMetadata(definition))
             {
                 return false;
             }
@@ -52,6 +41,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             return false;
         }
+
+        /// <summary>True when the attribute class on the symbol is the named library attribute type.</summary>
+        public static bool HasAttribute(ISymbol symbol, string metadataName) =>
+            symbol.GetAttributes().Any(attribute => IsLibraryType(attribute.AttributeClass, metadataName));
 
         /// <summary>
         /// True when the property is the length of an array, a string, a Span, ReadOnlySpan, Memory, ReadOnlyMemory or ImmutableArray, or

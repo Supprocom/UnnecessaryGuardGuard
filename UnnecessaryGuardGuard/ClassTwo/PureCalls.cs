@@ -39,7 +39,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
         }
 
         private static bool IsBclThrowHelper(IMethodSymbol method) =>
-            method.IsStatic && WellKnown.IsCoreType(method.ContainingType, ThrowHelperOwners);
+            method.IsStatic && WellKnown.IsLibraryType(method.ContainingType, ThrowHelperOwners);
 
         // The exception types whose static methods are the framework's ThrowIf helpers, each documented to throw when its condition holds.
         private static readonly string[] ThrowHelperOwners =
@@ -60,6 +60,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
         }
 
         private static bool IsWritableSpan(ITypeSymbol type) =>
-            WellKnown.IsCoreType(type, "System.Span`1", "System.Memory`1");
+            WellKnown.IsLibraryType(type, "System.Span`1", "System.Memory`1");
     }
 }

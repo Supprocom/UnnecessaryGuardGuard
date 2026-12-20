@@ -85,14 +85,14 @@ namespace UnnecessaryGuardGuard.ClassOne
             IMethodSymbol method = invocation.TargetMethod;
             // ArgumentException's static members (ThrowIfNullOrEmpty, ThrowIfNullOrWhiteSpace) are not keyed here.
             if (!method.IsStatic
-                || WellKnown.IsCoreType(method.ContainingType, "System.ArgumentException")
-                || !WellKnown.IsCoreType(method.ContainingType, "System.ArgumentNullException", "System.ArgumentOutOfRangeException", "System.ObjectDisposedException"))
+                || WellKnown.IsLibraryType(method.ContainingType, "System.ArgumentException")
+                || !WellKnown.IsLibraryType(method.ContainingType, "System.ArgumentNullException", "System.ArgumentOutOfRangeException", "System.ObjectDisposedException"))
             {
                 return null;
             }
 
             if (string.Equals(method.Name, "ThrowIfNull", StringComparison.Ordinal)
-                && WellKnown.IsCoreType(method.ContainingType, "System.ArgumentNullException")
+                && WellKnown.IsLibraryType(method.ContainingType, "System.ArgumentNullException")
                 && invocation.Arguments.Length == method.Parameters.Length
                 && invocation.Arguments.FirstOrDefault(a => string.Equals(a.Parameter?.Name, "paramName", StringComparison.Ordinal)) is { } nullParamArg
                 && ResolveCallerArgumentParamName(invocation, nullParamArg) is { } nullParamName)

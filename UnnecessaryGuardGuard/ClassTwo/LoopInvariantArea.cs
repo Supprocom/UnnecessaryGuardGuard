@@ -551,7 +551,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             collectionType is not null
             && (collectionType is IArrayTypeSymbol
                 || collectionType.SpecialType == SpecialType.System_String
-                || (collectionType.TypeKind != TypeKind.Interface && WellKnown.IsCoreLibrary(collectionType)));
+                || (collectionType.TypeKind != TypeKind.Interface && WellKnown.IsDeclaredInMetadata(collectionType)));
 
         private static FactState? ZeroTripForEachState(IForEachLoopOperation forEach, MethodFacts facts)
         {

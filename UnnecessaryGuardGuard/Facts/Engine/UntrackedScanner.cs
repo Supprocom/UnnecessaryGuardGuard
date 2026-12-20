@@ -71,7 +71,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             || method.ReturnType is IPointerTypeSymbol;
 
         private static bool IsInterlocked(IMethodSymbol method) =>
-            WellKnown.IsCoreType(method.ContainingType, "System.Threading.Interlocked");
+            WellKnown.IsLibraryType(method.ContainingType, "System.Threading.Interlocked");
 
         private static void AddWrites(IOperation function, HashSet<ISymbol> untracked)
         {
