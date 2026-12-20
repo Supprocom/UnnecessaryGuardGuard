@@ -149,11 +149,12 @@ namespace UnnecessaryGuardGuard.Typing
         /// </summary>
         public bool IsRereadOfOwnBytes(IInvocationOperation read)
         {
+            var bytes = read.Arguments.FirstOrDefault();
             if (read.TargetMethod.ContainingType is not { } reader
                 || !Same(reader.OriginalDefinition, _bitConverter)
-                || Guards.ValidityTests.StripConversions(read.Arguments.FirstOrDefault()?.Value) is not IInvocationOperation source
+                || Guards.ValidityTests.StripConversions(bytes?.Value) is not IInvocationOperation source
                 || !_getBytes.Contains(source.TargetMethod.OriginalDefinition)
-                || !read.Arguments.Skip(1).All(argument => ConstantReads.IsZero(argument.Value))
+                || !read.Arguments.Where(argument => !ReferenceEquals(argument, bytes)).All(argument => ConstantReads.IsZero(argument.Value))
                 || source.Arguments is not [{ Parameter: { } written }])
             {
                 return false;
