@@ -6839,7 +6839,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     "…1",
                     "…2",
                     "…3");
-                    private static global::Microsoft.CodeAnalysis.DiagnosticDescriptor Name28(string value27, string value28, string value29, global::Microsoft.CodeAnalysis.DiagnosticSeverity value30 = (global::Microsoft.CodeAnalysis.DiagnosticSeverity)3, string? value31 = default) { return default!; }
+                    private static global::Microsoft.CodeAnalysis.DiagnosticDescriptor Name28(string value27, string value28, string value29, global::Microsoft.CodeAnalysis.DiagnosticSeverity value30 = (global::Microsoft.CodeAnalysis.DiagnosticSeverity)3, string? value31 = default) { return new global::Microsoft.CodeAnalysis.DiagnosticDescriptor(value27, value28, value29, "…", value30, true); }
                 }
                 public unsafe partial class Name33 : global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer
                 {
@@ -6931,20 +6931,111 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                     }
             // END_CITED
-                        private readonly Name33.Name35 Name31 = default!;
-                        private global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.ISymbol, Name33.Name34.Name6> Name15 = default!;
-                        private readonly global::System.Collections.Generic.HashSet<string> Name30 = default!;
+                        private readonly Name33.Name35 Name31 = new Name64();
+                        private sealed class Name64 : Name33.Name35
+                        {
+                            internal readonly global::System.Collections.Generic.List<global::Microsoft.CodeAnalysis.Diagnostic> Name65 = new();
+                            public void Name32(global::Microsoft.CodeAnalysis.Diagnostic value64) => Name65.Add(value64);
+                        }
+                        private global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.ISymbol, Name33.Name34.Name6> Name15 = new();
+                        private readonly global::System.Collections.Generic.HashSet<string> Name30 = new();
                         private bool Name29;
-                        private void Name25(Name33.Name34.Name1 value33, global::Microsoft.CodeAnalysis.SyntaxNode value34, bool value11, bool value12) { }
-                        private void Name10(Name33.Name34.Name1 value35) { }
-                        private Name33.Name34.Name6? Name5(global::Microsoft.CodeAnalysis.IOperation? value36) { return default!; }
-                        private bool Name17(Name33.Name34.Name6 value37, global::Microsoft.CodeAnalysis.SyntaxNode value38, string value39) { return default!; }
-                        private void Name7(Name33.Name34.Name6 value40, global::Microsoft.CodeAnalysis.SyntaxNode value41, string value42) { }
-                        private static bool Name9(global::Microsoft.CodeAnalysis.IOperation value43) { return default!; }
-                        private bool Name4(global::Microsoft.CodeAnalysis.IOperation value44) { return default!; }
-                        private static global::Microsoft.CodeAnalysis.ITypeSymbol? Name24(global::Microsoft.CodeAnalysis.ISymbol value45) { return default!; }
-                        private bool Name3(global::Microsoft.CodeAnalysis.ITypeSymbol? value46) { return default!; }
-                        private bool Name23(global::Microsoft.CodeAnalysis.SyntaxNode value47, global::Microsoft.CodeAnalysis.ISymbol? value48) { return default!; }
+                        private void Name25(Name33.Name34.Name1 value33, global::Microsoft.CodeAnalysis.SyntaxNode value34, bool value11, bool value12)
+                        {
+                            Name10(value33);
+                            if (value33.Name2 is not null)
+                            {
+                                Name15[value33.Name2] = Name6.Name11(value33.Name2, value34, Name12.Name13, value11, value12);
+                            }
+                        }
+                        private void Name10(Name33.Name34.Name1 value35)
+                        {
+                            if (value35.Name2 is null
+                                || !Name15.TryGetValue(value35.Name2, out Name33.Name34.Name6? value66)
+                                || !value66.Name67)
+                            {
+                                return;
+                            }
+
+                            Name18(Name19.Name20, value35.Name8, value66.Name21);
+                        }
+                        private Name33.Name34.Name6? Name5(global::Microsoft.CodeAnalysis.IOperation? value36)
+                        {
+                            if (value36 is null || !Name3(value36.Type))
+                            {
+                                return null;
+                            }
+
+                            global::Microsoft.CodeAnalysis.ISymbol? value68 = value36 switch
+                            {
+                                ILocalReferenceOperation value69 => value69.Local,
+                                IParameterReferenceOperation value70 => value70.Parameter,
+                                IFieldReferenceOperation value71 => value71.Field,
+                                _ => null
+                            };
+                            if (value68 is null)
+                            {
+                                return null;
+                            }
+
+                            if (Name15.TryGetValue(value68, out Name33.Name34.Name6? value72))
+                            {
+                                return value72;
+                            }
+
+                            Name33.Name34.Name6 value73 = Name33.Name34.Name6.Name11(value68, value36.Syntax, Name12.Name13, value5: false, value6: false);
+                            Name15.Add(value68, value73);
+                            return value73;
+                        }
+                        private bool Name17(Name33.Name34.Name6 value37, global::Microsoft.CodeAnalysis.SyntaxNode value38, string value39)
+                        {
+                            if (value37.Name67)
+                            {
+                                return true;
+                            }
+
+                            Name18(Name19.Name20, value38, value37.Name21, value39);
+                            return false;
+                        }
+                        private void Name7(Name33.Name34.Name6 value40, global::Microsoft.CodeAnalysis.SyntaxNode value41, string value42) =>
+                            Name18(Name19.Name20, value41, value40.Name21, value42);
+                        private static bool Name9(global::Microsoft.CodeAnalysis.IOperation value43) => value43.ConstantValue.HasValue && value43.ConstantValue.Value is null;
+                        private bool Name4(global::Microsoft.CodeAnalysis.IOperation value44) =>
+                            value44 is IInvocationOperation value56
+                            && value56.Arguments.Any(value62 => value62.Parameter?.RefKind == RefKind.Ref
+                                && SymbolEqualityComparer.Default.Equals(value62.Parameter.Type, value56.Type));
+                        private readonly global::System.Collections.Generic.HashSet<global::Microsoft.CodeAnalysis.SyntaxNode> Name60 = new();
+                        public override void VisitInvocation(IInvocationOperation value57)
+                        {
+                            if (Name4(value57))
+                            {
+                                Name61(value57);
+                                return;
+                            }
+
+                            base.VisitInvocation(value57);
+                        }
+
+                        private void Name61(IInvocationOperation value58)
+                        {
+                            IArgumentOperation? value59 = value58.Arguments.FirstOrDefault(value63 => value63.Parameter?.RefKind == RefKind.Ref);
+                            if (value59 is null || !Name60.Add(value59.Value.Syntax))
+                            {
+                                Name18(Name19.Name20, value58.Syntax, value58.Syntax.ToString());
+                            }
+                        }
+                        private static global::Microsoft.CodeAnalysis.ITypeSymbol? Name24(global::Microsoft.CodeAnalysis.ISymbol value45) =>
+                            value45 switch
+                            {
+                                ILocalSymbol value74 => value74.Type,
+                                IFieldSymbol value75 => value75.Type,
+                                IParameterSymbol value76 => value76.Type,
+                                IPropertySymbol value77 => value77.Type,
+                                _ => null
+                            };
+                        private readonly global::System.Collections.Generic.HashSet<global::Microsoft.CodeAnalysis.ITypeSymbol> Name66 = new(global::Microsoft.CodeAnalysis.SymbolEqualityComparer.Default);
+                        private bool Name3(global::Microsoft.CodeAnalysis.ITypeSymbol? value46) => value46 is not null && Name66.Contains(value46);
+                        private bool Name23(global::Microsoft.CodeAnalysis.SyntaxNode value47, global::Microsoft.CodeAnalysis.ISymbol? value48) => value47.AncestorsAndSelf().OfType<UsingStatementSyntax>().Any();
                                 private void Name18(DiagnosticDescriptor value13, SyntaxNode value14, params object[] value15) =>
                         Name27(value13, value14, value16: null, value15);
                                 private void Name27(
@@ -7007,11 +7098,18 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                         private unsafe partial class Name6
                         {
+                            internal Name6(global::Microsoft.CodeAnalysis.ISymbol value55, global::Microsoft.CodeAnalysis.SyntaxNode value56, Name33.Name34.Name12 value57)
+                            {
+                                Name16 = value55;
+                                Name21 = value55.ToDisplayString();
+                            }
+
                             internal global::Microsoft.CodeAnalysis.ISymbol Name16 { get; set; }
                             internal bool Name14 { get; set; }
+                            internal bool Name67 { get; set; } = true;
                             internal string Name21 { get; }
-                            internal static Name33.Name34.Name6 Name11(global::Microsoft.CodeAnalysis.ISymbol value49, global::Microsoft.CodeAnalysis.SyntaxNode value50, Name33.Name34.Name12 value51, bool value5, bool value6, Name33.Name34.Name36 value52 = (Name33.Name34.Name36)0) { return default!; }
-                            internal Name33.Name34.Name6 Name22(global::Microsoft.CodeAnalysis.ISymbol value53, bool value9, bool value10, global::Microsoft.CodeAnalysis.SyntaxNode value54) { return default!; }
+                            internal static Name33.Name34.Name6 Name11(global::Microsoft.CodeAnalysis.ISymbol value49, global::Microsoft.CodeAnalysis.SyntaxNode value50, Name33.Name34.Name12 value51, bool value5, bool value6, Name33.Name34.Name36 value52 = (Name33.Name34.Name36)0) => new Name33.Name34.Name6(value49, value50, value51);
+                            internal Name33.Name34.Name6 Name22(global::Microsoft.CodeAnalysis.ISymbol value53, bool value9, bool value10, global::Microsoft.CodeAnalysis.SyntaxNode value54) => new Name33.Name34.Name6(value53, value54, Name33.Name34.Name12.Name13) { Name14 = Name14 };
                         }
                     }
                     private unsafe partial interface Name35
