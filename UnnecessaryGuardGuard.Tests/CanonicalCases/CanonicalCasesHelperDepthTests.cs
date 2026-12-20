@@ -4,9 +4,8 @@ using Xunit;
 namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 {
     /// <summary>
-    /// A <c>?? "none"</c> fallback passed through a three-deep chain of helpers, none of which throws. The answer is a Warning; at the
-    /// default helper-body depth (2) UGG stops reading and gives an Info with a dial hit, so the case is a recorded miss until the
-    /// default reaches it. With the limit raised to 4 the Warning is given (Guards/HelperThrowsOnSomePathsTests).
+    /// A <c>?? "none"</c> fallback passed through a three-deep chain of helpers, none of which throws. The answer is a Warning: helpers
+    /// are read to their end, whatever the chain's length.
     /// </summary>
     [Trait("Lane", "Canonical")]
     public sealed class CanonicalCasesHelperDepthTests

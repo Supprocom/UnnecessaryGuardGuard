@@ -82,9 +82,9 @@ namespace UnnecessaryGuardGuard.Guards
                 }
             }
 
-            if (unproven is null && !TraceRule.IsTrace(trace) && EnclosingThrowsOnSomePathsHelper(compilation, coalesce)?.Counted() is { } helper)
+            if (unproven is null && !TraceRule.IsTrace(trace) && EnclosingThrowsOnSomePathsHelper(compilation, coalesce)is { } helper)
             {
-                unproven = new LoudSinkOutcome(LoudLevel.Unproven, helper.CapStopped ? UnprovenReason.HelperDepthCap : UnprovenReason.ThrowsOnSomePaths, helper.Helper, UnprovenKind.Throw);
+                unproven = new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.ThrowsOnSomePaths, helper.Helper, UnprovenKind.Throw);
             }
 
             return new SiteColumns("known", trace, ClassifyCoalesceValue(compilation, whenNull, depth: 0), UnprovenMaybe: unproven is not null, TraceUnproven: unproven, Phrase: ReplacementPhrase(whenNull), TraceVia: via);
@@ -377,12 +377,12 @@ namespace UnnecessaryGuardGuard.Guards
                 return ("result-reason", null);
             }
 
-            var someHelper = nodes.Select(node => ThrowsOnSomePathsHelper(compilation, node)).FirstOrDefault(helper => helper is not null)?.Counted();
+            var someHelper = nodes.Select(node => ThrowsOnSomePathsHelper(compilation, node)).FirstOrDefault(helper => helper is not null);
             LoudSinkOutcome? unproven =
                 countOutcome.Level == LoudLevel.Unproven ? countOutcome with { Kind = UnprovenKind.Count }
                 : reasonOutcome.Level == LoudLevel.Unproven ? reasonOutcome with { Kind = UnprovenKind.Reason }
                 : resultReasonOutcome.Level == LoudLevel.Unproven ? resultReasonOutcome with { Kind = UnprovenKind.Reason }
-                : someHelper is { } read ? new LoudSinkOutcome(LoudLevel.Unproven, read.CapStopped ? UnprovenReason.HelperDepthCap : UnprovenReason.ThrowsOnSomePaths, read.Helper, UnprovenKind.Throw)
+                : someHelper is { } read ? new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.ThrowsOnSomePaths, read.Helper, UnprovenKind.Throw)
                 : calls.Select(call => UnprovenLoggingOutcome(compilation, call)).FirstOrDefault(outcome => outcome is not null);
             return ("none", unproven);
         }
@@ -543,9 +543,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
-        // UGG override: UGG7002
-        // Why: the entry call is depth 0: depth counts calls from the entry, where counting starts.
-        internal static bool IsThrowing(Compilation compilation, IOperation node, int depth = 0)
+        internal static bool IsThrowing(Compilation compilation, IOperation node)
         {
             if (node is IThrowOperation)
             {
@@ -562,7 +560,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return true;
             }
 
-            if (depth >= Analysis.AnalysisLimits.Current.HelperBodyDepth || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperBody))
+            if (!CanInspectHelperBody(compilation, call.TargetMethod, out var helperBody))
             {
                 return false;
             }
@@ -570,23 +568,68 @@ namespace UnnecessaryGuardGuard.Guards
             // UGG override: UGG4003
             // Why: CanInspectHelperBody ends `bodyOperation = compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax); return bodyOperation is not null;`, and the condition above returns when it gave false, so helperOp is not null here.
             var helperOp = helperBody!;
-            return EndPointUnreachable(compilation, helperOp)
-                && Nodes(helperOp).Any(inner => !ReferenceEquals(inner, helperOp) && IsThrowing(compilation, inner, depth + 1));
+            return FollowedOnce(ThrowingMemo, compilation, call.TargetMethod, false, () =>
+                EndPointUnreachable(compilation, helperOp)
+                && Nodes(helperOp).Any(inner => !ReferenceEquals(inner, helperOp) && IsThrowing(compilation, inner)));
+        }
+
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, bool>> ThrowingMemo = new();
+
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, bool>> SomePathsMemo = new();
+
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, bool>> ReportsMemo = new();
+
+        [ThreadStatic]
+        private static HashSet<IMethodSymbol>? _helpersInProgress;
+
+        [ThreadStatic]
+        private static bool _helperCycleCut;
+
+        // A helper chain is followed to its end, each helper once on the path (a call back into one being read is the cycle and
+        // answers cycleValue). A verdict is kept for the compilation only when no cycle cut it short, so it is the same whichever
+        // helper the walk entered by.
+        private static bool FollowedOnce(ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, bool>> table, Compilation compilation, IMethodSymbol method, bool cycleValue, Func<bool> read)
+        {
+            var key = method.OriginalDefinition;
+            var memo = table.GetValue(compilation, _ => new ConcurrentDictionary<IMethodSymbol, bool>(SymbolEqualityComparer.Default));
+            if (memo.TryGetValue(key, out var known))
+            {
+                return known;
+            }
+
+            var inProgress = _helpersInProgress ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+            if (!inProgress.Add(key))
+            {
+                _helperCycleCut = true;
+                return cycleValue;
+            }
+
+            var outerCut = _helperCycleCut;
+            _helperCycleCut = false;
+            try
+            {
+                var verdict = read();
+                if (!_helperCycleCut)
+                {
+                    memo[key] = verdict;
+                }
+
+                return verdict;
+            }
+            finally
+            {
+                inProgress.Remove(key);
+                _helperCycleCut |= outerCut;
+            }
         }
 
         /// <summary>
         /// The helper a call reaches whose body throws on some paths only: it has a throw, no return statement, and its end point can
         /// be reached, so the call may return. Null for a call to a helper that always throws, to one that never does, or to one UGG can't read.
         /// </summary>
-        // UGG override: UGG7002
-        // Why: the entry call is depth 0: depth counts calls from the entry, where counting starts.
-        internal static HelperRead? ThrowsOnSomePathsHelper(Compilation compilation, IOperation node, int depth = 0)
-        {
-            var read = ReadHelperChain(compilation, node, depth);
-            return read is { } found ? found with { Site = node.Syntax } : null;
-        }
+        internal static HelperRead? ThrowsOnSomePathsHelper(Compilation compilation, IOperation node) => ReadHelperChain(compilation, node);
 
-        private static HelperRead? ReadHelperChain(Compilation compilation, IOperation node, int depth)
+        private static HelperRead? ReadHelperChain(Compilation compilation, IOperation node)
         {
             if (node is not IInvocationOperation call
                 || GuardWalker.IsThrowHelper(call.TargetMethod)
@@ -599,39 +642,12 @@ namespace UnnecessaryGuardGuard.Guards
             // UGG override: UGG4003
             // Why: CanInspectHelperBody ends `bodyOperation = compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax); return bodyOperation is not null;`, and the condition above returns when it gave false, so helperOp is not null here.
             var helperOp = helperBody!;
-
-            // The search is as deep as the helper-body limit: a helper chain longer than that is not read to its end, so it is not proven.
-            if (depth >= Analysis.AnalysisLimits.Current.HelperBodyDepth)
-            {
-                return new HelperRead(call.TargetMethod, CapStopped: true);
-            }
-
-            if (EndPointUnreachable(compilation, helperOp)
-                || Nodes(helperOp).OfType<IReturnOperation>().Any(ret => ret.Kind == OperationKind.Return))
-            {
-                return null;
-            }
-
-            var capStopped = false;
-            foreach (var inner in Nodes(helperOp).Where(inner => !ReferenceEquals(inner, helperOp)))
-            {
-                if (inner is IThrowOperation || IsThrowing(compilation, inner, depth + 1))
-                {
-                    return new HelperRead(call.TargetMethod, CapStopped: false);
-                }
-
-                if (ThrowsOnSomePathsHelper(compilation, inner, depth + 1) is { } deeper)
-                {
-                    if (!deeper.CapStopped)
-                    {
-                        return new HelperRead(call.TargetMethod, CapStopped: false);
-                    }
-
-                    capStopped = true;
-                }
-            }
-
-            return capStopped ? new HelperRead(call.TargetMethod, CapStopped: true) : null;
+            var someThrow = FollowedOnce(SomePathsMemo, compilation, call.TargetMethod, false, () =>
+                !EndPointUnreachable(compilation, helperOp)
+                && !Nodes(helperOp).OfType<IReturnOperation>().Any(ret => ret.Kind == OperationKind.Return)
+                && Nodes(helperOp).Where(inner => !ReferenceEquals(inner, helperOp))
+                    .Any(inner => inner is IThrowOperation || IsThrowing(compilation, inner) || ReadHelperChain(compilation, inner) is not null));
+            return someThrow ? new HelperRead(call.TargetMethod) : null;
         }
 
         // A helper throws only when no path reaches its end and no return statement leaves it. A conditional throw
@@ -768,16 +784,14 @@ namespace UnnecessaryGuardGuard.Guards
             return SymbolReads.EvaluateLoudSink(compilation, symbol, WritingStatement(call));
         }
 
-        // UGG override: UGG7002
-        // Why: the entry call is depth 0: depth counts calls from the entry, where counting starts.
-        internal static bool IsDiagnosticReport(Compilation compilation, IInvocationOperation call, int depth = 0, IOperation? outerDescriptor = null)
+        internal static bool IsDiagnosticReport(Compilation compilation, IInvocationOperation call, IOperation? outerDescriptor = null)
         {
             if (string.Equals(call.TargetMethod.Name, "ReportDiagnostic", StringComparison.Ordinal))
             {
                 return !IsHiddenDiagnosticReport(compilation, call, outerDescriptor);
             }
 
-            if (depth >= Analysis.AnalysisLimits.Current.HelperBodyDepth || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperBody))
+            if (!CanInspectHelperBody(compilation, call.TargetMethod, out var helperBody))
             {
                 return false;
             }
@@ -786,7 +800,31 @@ namespace UnnecessaryGuardGuard.Guards
             // Why: CanInspectHelperBody ends `bodyOperation = compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax); return bodyOperation is not null;`, and the condition above returns when it gave false, so helperOp is not null here.
             var helperOp = helperBody!;
             var forwarded = outerDescriptor ?? FindDescriptorArgument(call);
-            return Nodes(helperOp).OfType<IInvocationOperation>().Any(inner => IsDiagnosticReport(compilation, inner, depth + 1, forwarded));
+            bool Reads() => Nodes(helperOp).OfType<IInvocationOperation>().Any(inner => IsDiagnosticReport(compilation, inner, forwarded));
+
+            // Only a call that forwards no descriptor reads the same whoever calls it, so only that verdict is kept.
+            return forwarded is null ? FollowedOnce(ReportsMemo, compilation, call.TargetMethod, false, Reads) : FollowedOnceUnkept(call.TargetMethod, Reads);
+        }
+
+        // The same walk with no kept verdict: the helper is read once on the path, and a cycle cuts the verdicts above it.
+        private static bool FollowedOnceUnkept(IMethodSymbol method, Func<bool> read)
+        {
+            var key = method.OriginalDefinition;
+            var inProgress = _helpersInProgress ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+            if (!inProgress.Add(key))
+            {
+                _helperCycleCut = true;
+                return false;
+            }
+
+            try
+            {
+                return read();
+            }
+            finally
+            {
+                inProgress.Remove(key);
+            }
         }
 
         private static IOperation? FindDescriptorArgument(IInvocationOperation call) =>

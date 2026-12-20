@@ -188,12 +188,6 @@ namespace UnnecessaryGuardGuard.Guards
                 return "[silent narrowing] UGG can't tell whether this " + noun + " leaves a record, because " + because + "." + Ending + id + "' with Why:.";
             }
 
-            if (unproven is { Kind: UnprovenKind.Throw, Reason: UnprovenReason.HelperDepthCap } capped)
-            {
-                return "[silent narrowing] UGG stopped reading helpers at depth " + AnalysisLimits.Current.HelperBodyDepth.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                    + " (ugg_limit_helper_body_depth) before it could tell whether " + CalleeName(capped.Callee) + " throws; consider raising that limit, or recording the fallback." + Ending + id + "' with Why:.";
-            }
-
             if (unproven is { Kind: UnprovenKind.Throw } thrown)
             {
                 return "[silent narrowing] UGG can't tell whether this " + noun + " throws: " + CalleeName(thrown.Callee) + " throws on some paths only." + Ending + id + "' with Why:.";

@@ -61,7 +61,7 @@ namespace UnnecessaryGuardGuard.Tests.Summary
 
             Assert.DoesNotContain("not skipped as a test project", summary, StringComparison.Ordinal);
             Assert.Contains("generated files not analyzed: 0; limits: ", summary, StringComparison.Ordinal);
-            Assert.EndsWith("snippet-length 60 (default), hardcoded-value-depth 8 (default), throw-helper-depth 3 (default), helper-body-depth 2 (default).", summary, StringComparison.Ordinal);
+            Assert.EndsWith("snippet-length 60 (default), hardcoded-value-depth 8 (default), throw-helper-depth 3 (default).", summary, StringComparison.Ordinal);
         }
 
         [Fact]
