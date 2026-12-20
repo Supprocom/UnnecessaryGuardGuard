@@ -219,6 +219,11 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static bool IsQuietNode(IOperation node, MethodFacts facts, FactState state, TextSpan? writable)
         {
+            if (ExitModels.IsQuietModelled(node, facts, state))
+            {
+                return true;
+            }
+
             switch (node)
             {
                 case ILiteralOperation or ILocalReferenceOperation or IParameterReferenceOperation or IInstanceReferenceOperation

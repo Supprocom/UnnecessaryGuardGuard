@@ -192,6 +192,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private ValueFact EvaluateInvocation(FactState state, IInvocationOperation invocation)
         {
             IMethodSymbol method = invocation.TargetMethod;
+            if (KeyUnionModel.MinimumLength(invocation) is { } minimumLength)
+            {
+                return NotNullOf(invocation.Type).WithLength(Interval.AtLeast(minimumLength));
+            }
+
             if (invocation.Type?.SpecialType == SpecialType.System_Boolean)
             {
                 return EvaluateBool(state, invocation);
