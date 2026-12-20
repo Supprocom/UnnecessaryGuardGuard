@@ -454,7 +454,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             int EntryOrderBefore,
             int WriteIndexBefore,
             int RefinementBefore,
-            int NonConvergenceBefore);
+            int NonConvergenceBefore,
+            int DepthCutsBefore);
 
         /// <summary>One evaluation's state: the budget, the depth, the cycle bookkeeping and the answers it has computed.</summary>
         private sealed class Request
@@ -485,6 +486,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             /// <summary>True when a computation of this request was cut at the cross-method depth.</summary>
             public bool DepthHit { get; private set; }
+
+            /// <summary>How many computations of this request were cut at the cross-method depth.</summary>
+            public int DepthCuts { get; private set; }
 
             public int MinOuterCycleDepth { get; set; } = int.MaxValue;
 
@@ -550,6 +554,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 {
                     Cutoffs++;
                     DepthHit = true;
+                    DepthCuts++;
                     return false;
                 }
 
@@ -583,7 +588,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     _nextOrder,
                     Writes.Count,
                     dials?.RefinementDepth ?? 0,
-                    dials?.NonConvergence ?? 0);
+                    dials?.NonConvergence ?? 0,
+                    DepthCuts);
                 Cuts = DialCuts.None;
                 Visited = visited;
                 Peak = Steps;
@@ -625,6 +631,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 DialCuts subCuts = Cuts;
                 Cuts = frame.OuterCuts | subCuts;
                 int cutoffsDelta = Cutoffs - frame.CutoffsBefore;
+                int depthCutsDelta = DepthCuts - frame.DepthCutsBefore;
                 bool tainted = cutoffsDelta != 0 || subCuts != DialCuts.None;
                 long cost = Steps - frame.StepsBefore;
                 int height = Deepest - frame.StartDepth;
@@ -665,7 +672,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         frame.Visited,
                         slice,
                         refHits,
-                        nonConvHits);
+                        nonConvHits,
+                        depthCutsDelta);
                 }
             }
 
@@ -715,6 +723,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 Steps += cached.Cost;
                 Cutoffs += cached.CutoffsDelta;
                 Cuts |= cached.SubCuts;
+                if (cached.DepthCuts > 0)
+                {
+                    // The walk that made this entry was cut at the depth: so is a walk of it here, and its request says so.
+                    DepthCuts += cached.DepthCuts;
+                    DepthHit = true;
+                }
+
                 Visited.UnionWith(cached.Closure);
                 DialHits.Current?.AddEngineHits(cached.RefinementHits, cached.NonConvergenceHits);
                 foreach (LocalWrite write in cached.Writes)
@@ -761,6 +776,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             HashSet<(int, object)> Closure,
             ImmutableArray<LocalWrite> Writes,
             int RefinementHits,
-            int NonConvergenceHits);
+            int NonConvergenceHits,
+            int DepthCuts);
     }
 }
