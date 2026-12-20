@@ -347,7 +347,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             ValueFact typed = FactTypes.TopOfExpression(property.Type);
-            if (property.Type.SpecialType == SpecialType.System_Boolean && property.Name is "HasValue" or "IsEmpty")
+            if (property.Type.SpecialType == SpecialType.System_Boolean
+                && (WellKnown.IsNullableProperty(property, "HasValue") || WellKnown.IsEmptiness(property, _context.Compilation)))
             {
                 return EvaluateBool(state, reference);
             }
@@ -357,14 +358,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return typed;
             }
 
-            if (property.Name is "Length" or "Count"
-                && property.Type.SpecialType == SpecialType.System_Int32
-                && FactTypes.IsInSystemNamespace(property))
+            if (property.Type.SpecialType == SpecialType.System_Int32
+                && WellKnown.IsMeasure(property, instance.Type, _context.Compilation))
             {
                 return typed.WithRange(Evaluate(state, instance).Length.Meet(LengthRange));
             }
 
-            if (FactCalls.NameIs(property.Name, "Value") && FactTypes.IsNullableValue(instance.Type))
+            if (WellKnown.IsNullableProperty(property, "Value") && FactTypes.IsNullableValue(instance.Type))
             {
                 return Evaluate(state, instance).WithNullness(NullState.NotNull);
             }

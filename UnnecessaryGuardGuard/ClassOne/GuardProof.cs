@@ -555,9 +555,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             StatementSafety.SymbolOf(FactContext.Unwrap(operand)) is { } actual && SymbolEqualityComparer.Default.Equals(actual, expected);
 
         private static bool IsLengthOf(IOperation operand, ISymbol containerSymbol) =>
-            FactContext.Unwrap(operand) is IPropertyReferenceOperation { Property.Name: "Length", Instance: { } inst }
-            && (inst.Type ?? operand.Type) is { } ownerType
-            && FactTypes.IsInSystemNamespace(ownerType)
+            FactContext.Unwrap(operand) is IPropertyReferenceOperation { Instance: { } inst } lengthProperty
+            && WellKnown.IsMeasure(lengthProperty.Property, inst.Type ?? operand.Type, WellKnown.CompilationOf(operand), countToo: false)
             && IsSymbolRef(inst, containerSymbol);
 
         private static bool EveryPartImpliesMaskValue(

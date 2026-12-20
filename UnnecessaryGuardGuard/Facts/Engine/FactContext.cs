@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
@@ -19,12 +20,16 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly Dictionary<CaptureId, IOperation> _locations = new();
 
         /// <summary>Builds the context of one method body.</summary>
-        public FactContext(IMethodSymbol method, ISymbolFacts symbolFacts, HashSet<ISymbol> untracked)
+        public FactContext(IMethodSymbol method, ISymbolFacts symbolFacts, HashSet<ISymbol> untracked, Compilation? compilation = null)
         {
+            Compilation = compilation;
             Method = method;
             SymbolFacts = symbolFacts;
             _untracked = untracked;
         }
+
+        /// <summary>The compilation of the body, to resolve the .NET APIs by symbol; null when the body has no semantic model.</summary>
+        public Compilation? Compilation { get; }
 
         /// <summary>The method (or local function or lambda) whose body is analysed.</summary>
         public IMethodSymbol Method { get; }
@@ -163,7 +168,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             bool thisOrStatic = property.IsStatic
                 ? reference.Instance is null
                 : IsThisInstance(reference.Instance);
-            if (!thisOrStatic || !property.Parameters.IsEmpty || FactTypes.IsInSystemNamespace(property))
+            if (!thisOrStatic || !property.Parameters.IsEmpty || !property.Locations.Any(static location => location.IsInSource))
             {
                 return null;
             }
@@ -195,8 +200,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             IOperation core = Unwrap(operation);
             if (family == FactFamily.Integer
-                && core is IPropertyReferenceOperation { Instance: { } instance, Property: { Name: "Length" or "Count", Type.SpecialType: SpecialType.System_Int32 } property }
-                && FactTypes.IsInSystemNamespace(property)
+                && core is IPropertyReferenceOperation { Instance: { } instance, Property: { Type.SpecialType: SpecialType.System_Int32 } property }
+                && WellKnown.IsMeasure(property, instance.Type, Compilation)
                 && TryGetKey(Unwrap(instance)) is { } owner)
             {
                 return new FactTarget(owner, isLength: true);
@@ -318,9 +323,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return TrackedValue.ForElement(array, index, element.Type);
         }
 
-        internal static bool IsSpanType(ITypeSymbol? type) =>
-            type is INamedTypeSymbol { IsRefLikeType: true, Name: "Span" or "ReadOnlySpan" } named
-            && FactTypes.IsInSystemNamespace(named);
+        internal static bool IsSpanType(ITypeSymbol? type, Compilation? compilation) =>
+            WellKnown.IsType(type, compilation, "System.Span`1", "System.ReadOnlySpan`1");
 
         // UGG override: UGG7001
         // Why: the source of the 1 is the .NET indexer shape: the indexer of Span<T> and ReadOnlySpan<T> takes one argument, the index; the count is of the reference's arguments.
@@ -328,7 +332,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             reference.Property.IsIndexer
             && reference.Arguments is [_]
             && reference.Instance is not null
-            && IsSpanType(reference.Property.ContainingType);
+            && IsSpanType(reference.Property.ContainingType, WellKnown.CompilationOf(reference));
 
         private TrackedValue? TryGetSpanElementKey(IPropertyReferenceOperation indexer)
         {

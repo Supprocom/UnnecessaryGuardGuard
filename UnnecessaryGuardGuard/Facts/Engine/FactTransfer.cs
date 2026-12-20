@@ -44,9 +44,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 IInvocationOperation invocation => FactCalls.IsOperationTable(invocation.TargetMethod),
                 IPropertyReferenceOperation property => FactContext.IsSpanIndexer(property)
-                    || (FactCalls.NameIs(property.Property.Name, "Length")
+                    || (WellKnown.IsMeasure(property.Property, property.Instance?.Type, WellKnown.CompilationOf(property), countToo: false)
                         && (property.Instance?.Type is IArrayTypeSymbol
-                            || FactContext.IsSpanType(property.Instance?.Type)
+                            || FactContext.IsSpanType(property.Instance?.Type, WellKnown.CompilationOf(property))
                             || property.Property.ContainingType.SpecialType == SpecialType.System_String)),
                 IObjectCreationOperation or IAwaitOperation or IEventReferenceOperation or IFlowCaptureOperation => false,
                 ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation => false,
@@ -177,7 +177,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return reads.IsEmpty || selfReference ? null : new FactDefinition(value, reads);
         }
 
-        private static FactState Write(FactState state, TrackedValue key, ValueFact fact, FactDefinition? definition)
+        private FactState Write(FactState state, TrackedValue key, ValueFact fact, FactDefinition? definition)
         {
             return KillElementsOfSameArray(state, key).Assign(key, fact, definition);
         }
@@ -297,18 +297,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         // A write to an element of a tracked array forgets every element of that array. A write the engine cannot
         // place (the array is not a tracked local or parameter) forgets every element.
-        private static FactState KillElementsOfSameArray(FactState state, TrackedValue key)
+        private FactState KillElementsOfSameArray(FactState state, TrackedValue key)
         {
             if (key.Kind != TrackedKind.Element || key.Array is not { } array)
             {
                 return state;
             }
 
-            return FactContext.IsSpanType(array.Type)
+            return FactContext.IsSpanType(array.Type, _context.Compilation)
                 ? state.KillWhere(k => k.Kind == TrackedKind.Element && SymbolEqualityComparer.Default.Equals(k.Type, key.Type))
                 : state.KillWhere(k => k.Kind == TrackedKind.Element
                     && (array.Equals(k.Array)
-                        || (FactContext.IsSpanType(k.Array?.Type) && SymbolEqualityComparer.Default.Equals(k.Type, key.Type))));
+                        || (FactContext.IsSpanType(k.Array?.Type, _context.Compilation) && SymbolEqualityComparer.Default.Equals(k.Type, key.Type))));
         }
 
         private static FactState KillUntracked(FactState state, IOperation target)
@@ -348,7 +348,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             switch (parent)
             {
                 case IArrayElementReferenceOperation element when ReferenceEquals(element.ArrayReference, child):
-                case IPropertyReferenceOperation { Property.Name: "Length" or "Count" } property when ReferenceEquals(property.Instance, child):
+                case IPropertyReferenceOperation property when ReferenceEquals(property.Instance, child)
+                    && WellKnown.IsMeasure(property.Property, property.Instance?.Type, _context.Compilation):
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals }:
                 case IIsPatternOperation:
                 case ISimpleAssignmentOperation assignment when ReferenceEquals(assignment.Target, child):
