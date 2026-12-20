@@ -14,7 +14,7 @@ namespace UnnecessaryGuardGuard.Cli
     internal static class CompilationErrors
     {
         /// <summary>The last line, when any project listed one.</summary>
-        public const string Closing = "UGG analysed a project whose compilation has errors the build does not have; the findings are wrong. Restore and build it first. [draft text]";
+        public const string Closing = "UGG analysed a project whose compilation has errors the build does not have; the findings are wrong. Restore and build it first.";
 
         /// <summary>One line for a project whose compilation has errors: its name, how many, and the first ones with their locations (as many as ugg_limit_values_shown, 3 by default); null when it has none.</summary>
         public static string? LineFor(string projectName, Compilation compilation)

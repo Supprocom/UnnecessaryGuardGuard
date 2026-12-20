@@ -377,6 +377,7 @@ namespace UnnecessaryGuardGuard.Limits
         /// E4 (spec 20.3): true when the constant is an extreme of <paramref name="type"/> itself: <c>T.MinValue</c> or
         /// <c>T.MaxValue</c> of an integer type, or an infinity or <c>±MaxValue</c> of float or double. A constant of another
         /// type (an <c>int.MaxValue</c> in a clamp that works in <c>long</c>) is not an extreme of this one.
+        /// The value comes from IOperation.ConstantValue, an untyped object, and this is where it is read.
         /// </summary>
         [GuardBoundary]
         public static bool IsOwnExtreme(IOperation bound, ITypeSymbol? type)

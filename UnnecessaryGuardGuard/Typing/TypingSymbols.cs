@@ -178,9 +178,7 @@ namespace UnnecessaryGuardGuard.Typing
             {
                 // As<T>(object) reads an object as T; As<TFrom, TTo> between different types.
 
-                // UGG override: UGG7001
-                // Why: Unsafe.As<T>(object) has one type argument and Unsafe.As<TFrom, TTo>(ref TFrom) has two: the arities that tell the overloads apart.
-                return method.TypeArguments.Length == 1
+                return method.TypeArguments is [_]
                     || (method.TypeArguments is [var fromType, var toType] && !SymbolEqualityComparer.Default.Equals(fromType, toType));
             }
 

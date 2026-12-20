@@ -82,8 +82,8 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             Assert.Equal(
                 "site\tlisted\tFile0.cs:4:5\t-\tdial\tcross-method budget\tC.Callee(int)\t67313b5b59c0675c#0\tdial hit: cross-method budget; the limit in force is 1 (ugg_limit_cross_method_steps)\t\tn/a\tnone\tnone\tdial:cross-method budget\t\t",
                 Assert.Single(rows));
-            Assert.EndsWith(" UGG couldn't finish 1 method(s); the findings are incomplete. [draft text]", summary, StringComparison.Ordinal);
-            Assert.Equal("UGG couldn't finish 1 method(s); the findings are incomplete. [draft text]", UnnecessaryGuardGuard.Overrides.Finish.CouldNotFinish(1));
+            Assert.EndsWith(" UGG couldn't finish 1 method(s); the findings are incomplete.", summary, StringComparison.Ordinal);
+            Assert.Equal("UGG couldn't finish 1 method(s); the findings are incomplete.", UnnecessaryGuardGuard.Overrides.Finish.CouldNotFinish(1));
             Assert.Equal(1, SarifReader.UnfinishedFromMessage(summary));
             Assert.Equal("dial hits: cross-method 1", SarifReader.DialHitsFromMessage(summary)?.Split("; limits")[0]);
             Assert.DoesNotContain("couldn't", SarifReader.LimitsFromMessage(summary), StringComparison.Ordinal);
@@ -120,7 +120,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
         }
 
         [Fact]
-        public async Task TheSummaryCountsTheDistinctMembersTheRowsList()
+        public async Task TheSummaryCountsTheRowsTheListingHas()
         {
             foreach (var (limits, source, expectedHits) in new[]
             {
@@ -138,7 +138,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
                 }
                 else
                 {
-                    Assert.EndsWith(" UGG couldn't finish " + members.ToString(CultureInfo.InvariantCulture) + " method(s); the findings are incomplete. [draft text]", summary, StringComparison.Ordinal);
+                    Assert.EndsWith(" UGG couldn't finish " + members.ToString(CultureInfo.InvariantCulture) + " method(s); the findings are incomplete.", summary, StringComparison.Ordinal);
                 }
 
                 var counted = int.Parse(expectedHits.Split(' ')[^3].TrimEnd(';'), CultureInfo.InvariantCulture);

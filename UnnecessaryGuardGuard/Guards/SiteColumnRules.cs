@@ -543,9 +543,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
-        // UGG override: UGG7002
-        // Why: the entry call is depth 0: depth counts calls from the entry, where counting starts.
-        internal static bool IsThrowing(Compilation compilation, IOperation node, int depth = 0)
+        internal static bool IsThrowing(Compilation compilation, IOperation node, int depth = default)
         {
             if (node is IThrowOperation)
             {
@@ -578,9 +576,7 @@ namespace UnnecessaryGuardGuard.Guards
         /// The helper a call reaches whose body throws on some paths only: it has a throw, no return statement, and its end point can
         /// be reached, so the call may return. Null for a call to a helper that always throws, to one that never does, or to one UGG can't read.
         /// </summary>
-        // UGG override: UGG7002
-        // Why: the entry call is depth 0: depth counts calls from the entry, where counting starts.
-        internal static HelperRead? ThrowsOnSomePathsHelper(Compilation compilation, IOperation node, int depth = 0)
+        internal static HelperRead? ThrowsOnSomePathsHelper(Compilation compilation, IOperation node, int depth = default)
         {
             var read = ReadHelperChain(compilation, node, depth);
             return read is { } found ? found with { Site = node.Syntax } : null;
@@ -768,9 +764,7 @@ namespace UnnecessaryGuardGuard.Guards
             return SymbolReads.EvaluateLoudSink(compilation, symbol, WritingStatement(call));
         }
 
-        // UGG override: UGG7002
-        // Why: the entry call is depth 0: depth counts calls from the entry, where counting starts.
-        internal static bool IsDiagnosticReport(Compilation compilation, IInvocationOperation call, int depth = 0, IOperation? outerDescriptor = null)
+        internal static bool IsDiagnosticReport(Compilation compilation, IInvocationOperation call, int depth = default, IOperation? outerDescriptor = null)
         {
             if (string.Equals(call.TargetMethod.Name, "ReportDiagnostic", StringComparison.Ordinal))
             {
@@ -869,6 +863,7 @@ namespace UnnecessaryGuardGuard.Guards
             return value is { ConstantValue.HasValue: true } && IsZeroSeverity(value.ConstantValue.Value);
         }
 
+        // The value of a severity argument comes from IOperation.ConstantValue, an untyped object, and this is where it is read.
         [GuardBoundary]
         private static bool IsZeroSeverity(object? value) =>
             value is int number && number == 0;
@@ -1224,6 +1219,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         // The level is below Information when its enum is Microsoft.Extensions.Logging.LogLevel, found by its full name, and its value is below the value
         // that enum gives to its own Information member. A user enum that is also called LogLevel is not that enum.
+        // The value comes from IOperation.ConstantValue or an attribute argument's TypedConstant.Value, both untyped objects, and this is where it is read.
         [GuardBoundary]
         private static bool IsLevelBelowInformation(ITypeSymbol? type, object? value) =>
             type is INamedTypeSymbol { TypeKind: TypeKind.Enum } named

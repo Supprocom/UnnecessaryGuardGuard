@@ -12,6 +12,9 @@ namespace UnnecessaryGuardGuard.Facts
     [StructLayout(LayoutKind.Auto)]
     internal readonly struct Interval : IEquatable<Interval>
     {
+        // The multiplier that negates: long.MinValue times it is the one product that does not fit in a long.
+        private const long Negation = -1;
+
         private Interval(long? lo, long? hi)
         {
             Lo = lo;
@@ -339,9 +342,7 @@ namespace UnnecessaryGuardGuard.Facts
                 return true;
             }
 
-            // UGG override: UGG7001
-            // Why: long.MinValue times -1 overflows (the negation of MinValue does not fit in a long); -1 is the one multiplier that does it.
-            if ((a == -1 && b == long.MinValue) || (b == -1 && a == long.MinValue))
+            if ((a == Negation && b == long.MinValue) || (b == Negation && a == long.MinValue))
             {
                 return false;
             }

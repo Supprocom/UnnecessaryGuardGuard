@@ -39,7 +39,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             var summary = await SummaryAsync(crossMethodSteps: 1);
 
             Assert.Contains("; dial hits: cross-method ", summary, StringComparison.Ordinal);
-            Assert.EndsWith("the findings are incomplete. [draft text]", summary, StringComparison.Ordinal);
+            Assert.EndsWith("the findings are incomplete.", summary, StringComparison.Ordinal);
         }
 
         [Fact]

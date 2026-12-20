@@ -16,6 +16,9 @@ namespace UnnecessaryGuardGuard.Limits
     /// <summary>Looks at one member's bodies and stores what the limits rules need (spec 20). Nothing is reported here.</summary>
     internal sealed class LimitsCollector
     {
+        // sizeof(x) * BitsPerByte is a size in bits.
+        private const int BitsPerByte = 8;
+
         private readonly UggCompilationState _state;
         private readonly LimitsStore _store;
 
@@ -989,11 +992,9 @@ namespace UnnecessaryGuardGuard.Limits
                 || TryExtractCompositeLiteralBound(binary.RightOperand, flow, out literal);
         }
 
-        // UGG override: UGG7001
-        // Why: a byte is 8 bits: sizeof(x) * 8 is a size in bits.
         private static bool IsBitsPerByteSizeOfMultiply(IBinaryOperation binary, IOperation mulOrigin) =>
             !IsNamedConstSymbolOrigin(mulOrigin)
-            && Literals.IntegerValue(mulOrigin) == 8
+            && Literals.IntegerValue(mulOrigin) == BitsPerByte
             && (ContainsDirectSizeOf(binary.LeftOperand) || ContainsDirectSizeOf(binary.RightOperand));
 
         private static bool ContainsDirectSizeOf(IOperation operation) =>
@@ -1646,6 +1647,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        // Both values come from IOperation.ConstantValue, an untyped object; this is where they are read and compared.
         [GuardBoundary]
         private static bool SameNumericConstant(IOperation? first, IOperation? second) =>
             first is { ConstantValue.HasValue: true }
@@ -1797,6 +1799,7 @@ namespace UnnecessaryGuardGuard.Limits
                 || (contract.Maximum is { } max && boundValue.Equals(max));
         }
 
+        // The value comes from IOperation.ConstantValue, an untyped object; this is where its numeric type is read.
         [GuardBoundary]
         private static bool TryToDouble(object? value, out double result)
         {

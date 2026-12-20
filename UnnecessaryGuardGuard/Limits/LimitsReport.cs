@@ -187,7 +187,7 @@ namespace UnnecessaryGuardGuard.Limits
         private static string UnprovenNote(ISymbol member) =>
             string.Format(
                 CultureInfo.InvariantCulture,
-                "{0} is only loaded by a deserializer, so UGG can't tell whether it is configuration or a stored record; consider marking it with [UnnecessaryGuardGuard.Configuration] if it is configuration. [draft text]",
+                "{0} is only loaded by a deserializer, so UGG can't tell whether it is configuration or a stored record; consider marking it with [UnnecessaryGuardGuard.Configuration] if it is configuration.",
                 member.ContainingType?.Name);
 
         // B6: a parameter compared with a literal is a recursion depth when it is passed on as p ± c along a cycle of calls (a method that
@@ -430,8 +430,6 @@ namespace UnnecessaryGuardGuard.Limits
             return string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", site.Position, phrase);
         }
 
-        // UGG override: UGG7001
-        // Why: a property is repeated when it has more than one refusal, so the question is "more than one"; the count is of this property's refusals, and no symbol or API gives it.
         private HashSet<IPropertySymbol> ResolveRepeatedRefusalProperties() =>
             new(
                 _store.Refusals
@@ -439,7 +437,7 @@ namespace UnnecessaryGuardGuard.Limits
                     .Select(site => LimitOf(site.From))
                     .OfType<IPropertySymbol>()
                     .GroupBy<IPropertySymbol, IPropertySymbol>(property => property, SymbolEqualityComparer.Default)
-                    .Where(group => group.Skip(1).Any())
+                    .Where(group => group.ToList() is [_, _, ..])
                     .Select(group => group.Key),
                 SymbolEqualityComparer.Default);
 
@@ -637,9 +635,7 @@ namespace UnnecessaryGuardGuard.Limits
             foreach (var group in sites.GroupBy(pair => pair.Property, SymbolEqualityComparer.Default))
             {
                 var members = group.Select(pair => pair.Site).ToList();
-                // UGG override: UGG7001
-                // Why: a limit repeated needs at least two sites: the meaning of "repeated".
-                if (members.Count < 2 || group.Key is not IPropertySymbol property)
+                if (members is not [_, _, ..] || group.Key is not IPropertySymbol property)
                 {
                     continue;
                 }

@@ -194,7 +194,7 @@ namespace UnnecessaryGuardGuard.Cli
                         .ToList();
                     if (restoreErrors.Count > 0)
                     {
-                        restoreErrors.Insert(0, "The restore failed; the listing is incomplete. [draft text]");
+                        restoreErrors.Insert(0, "The restore failed; the listing is incomplete.");
                         throw new WorkspaceIncompleteException(restoreErrors);
                     }
                 }
@@ -268,7 +268,7 @@ namespace UnnecessaryGuardGuard.Cli
             }
 
             return exitCode != 0 && uggLines == 0
-                ? string.Format(CultureInfo.InvariantCulture, "The build exited with code {0} and wrote no error line; the findings above are incomplete. [draft text]", exitCode)
+                ? string.Format(CultureInfo.InvariantCulture, "The build exited with code {0} and wrote no error line; the findings above are incomplete.", exitCode)
                 : null;
         }
 
@@ -347,7 +347,7 @@ namespace UnnecessaryGuardGuard.Cli
             {
                 await output.WriteLineAsync(string.Format(
                     CultureInfo.InvariantCulture,
-                    "UGG crashed on {0} method(s); the findings are incomplete. [draft text]",
+                    "UGG crashed on {0} method(s); the findings are incomplete.",
                     crashes.Count)).ConfigureAwait(false);
             }
 

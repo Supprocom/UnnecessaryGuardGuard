@@ -223,7 +223,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 }
                 else
                 // UGG override: UGG7001
-                // Why: NotEmpty rules out a length of 0 and nothing else: 1 is the least length it allows, so a bound above 1 (or at least 1 when inclusive) refuses a length the contract allows.
+                // Why: the number is the contract's own minimum, not a limit: NotEmpty (the contract being checked) rules out a length of 0 and nothing else, so 1 is the least length it allows; a bound above 1 (or at least 1 when inclusive) refuses a length the contract allows. The bound is a double read from the callee, so no list pattern, .Length or enum member gives the 1, and it is not a setting: it is what NotEmpty means.
                 if ((kind == BinaryOperatorKind.LessThan && limit > 1) || (kind == BinaryOperatorKind.LessThanOrEqual && limit >= 1))
                 {
                     // A length below a bound the contract allows (the contract rules out a length of 0 and nothing else).

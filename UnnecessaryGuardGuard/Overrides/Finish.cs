@@ -158,7 +158,7 @@ namespace UnnecessaryGuardGuard.Overrides
 
         /// <summary>The line every report that reads a summary prints when a dial stopped the analysis of a method: the findings are incomplete.</summary>
         internal static string CouldNotFinish(int methods) =>
-            string.Format(CultureInfo.InvariantCulture, "UGG couldn't finish {0} method(s); the findings are incomplete. [draft text]", methods);
+            string.Format(CultureInfo.InvariantCulture, "UGG couldn't finish {0} method(s); the findings are incomplete.", methods);
 
         // Lists every place a dial was hit to the site observer (ugg report --sites), in source order, and returns how many distinct members it
         // left unfinished.
@@ -200,13 +200,13 @@ namespace UnnecessaryGuardGuard.Overrides
             return (members.Count, DescribeDialHits(rows));
         }
 
-        // One unit everywhere: the members the listing names, per dial. The summary, the listing and "couldn't finish n method(s)" count the same hit set.
+        // One unit per dial: the hit sites the listing names, one row each. "couldn't finish n method(s)" counts the members those hits are in.
         private static string DescribeDialHits(List<(DialHit Hit, string Member)> rows)
         {
             var parts = new List<string>();
             foreach (var (kind, label) in DialLabels)
             {
-                var count = rows.Where(row => row.Hit.Kind == kind).Select(row => row.Member).Distinct(StringComparer.Ordinal).Count();
+                var count = rows.Count(row => row.Hit.Kind == kind);
                 if (count > 0)
                 {
                     parts.Add(label + " " + count.ToString(CultureInfo.InvariantCulture));

@@ -59,7 +59,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private static ValueFact NotNullOf(ITypeSymbol? type) => FactTypes.TopOfExpression(type).WithNullness(NullState.NotNull);
 
-        /// <summary>The fact of a constant of the given type.</summary>
+        /// <summary>The fact of a constant of the given type. The value comes from IOperation.ConstantValue, an untyped object, and this is where it is read.</summary>
         [GuardBoundary]
         internal static ValueFact FromConstant(ITypeSymbol? type, object? value)
         {

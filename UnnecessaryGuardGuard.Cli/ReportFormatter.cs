@@ -165,7 +165,7 @@ namespace UnnecessaryGuardGuard.Cli
             {
                 var percent = analyzerSeconds * 100.0 / (coreCompileMilliseconds.Value / 1000.0);
                 // UGG override: UGG7001
-                // Why: the target is the constant TargetPercent = 100 that the same line prints as "at most 100%" in the approved summary; a share above it is over the target by definition, so the number is the printed target itself, not a limit that could be configured differently, and the comparison only decides whether " - over the target" is appended.
+                // Why: the source is spec 14, the share of compile time the analyzer may take: the constant TargetPercent (100), which this same line prints as "at most 100%" in the approved summary. It limits nothing UGG analyses, so no ugg_limit_* setting applies, and a constant is still a literal bound to UGG7001. The comparison only decides whether " - over the target" is appended.
                 lines.Add(string.Format(
                     CultureInfo.InvariantCulture,
                     "UnnecessaryGuardGuard share of compile time: {0:F1}% (target: at most {1:F0}%){2}",
