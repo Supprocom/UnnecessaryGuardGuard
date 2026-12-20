@@ -172,6 +172,29 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             Assert.Equal(expectedDefault, Assert.Single(matched).Severity);
         }
 
+        [Theory]
+        [InlineData("UGG3002")]
+        [InlineData("UGG3103")]
+        [InlineData("UGG3105")]
+        public async Task TheNarrowingFloorIsALockedModeFloorAndNeverOverADevelopersSettingInTheDefaultConfigurationAsync(string id)
+        {
+            // Default configuration: raising, lowering and none are all honoured.
+            Assert.Equal(DiagnosticSeverity.Error, await SingleSeverityAsync(id, isListing: false, WithIdConfig(id, "error")).ConfigureAwait(true));
+            Assert.Equal(DiagnosticSeverity.Warning, await SingleSeverityAsync(id, isListing: false, WithIdConfig(id, "warning")).ConfigureAwait(true));
+            Assert.Equal(DiagnosticSeverity.Info, await SingleSeverityAsync(id, isListing: false, WithIdConfig(id, "suggestion")).ConfigureAwait(true));
+            Assert.Equal(DiagnosticSeverity.Hidden, await SingleSeverityAsync(id, isListing: false, WithIdConfig(id, "silent")).ConfigureAwait(true));
+            Assert.Empty(await RunForIdAsync(id, isListing: false, WithIdConfig(id, "none")).ConfigureAwait(true));
+
+            // Locked mode (opt-in): a raise is kept, and a lowering or none meets the Warning floor.
+            var locked = new HarnessOptions { NarrowingLocked = true, AnalyzerConfig = $"dotnet_diagnostic.{id}.severity = error" };
+            Assert.Equal(DiagnosticSeverity.Error, await SingleSeverityAsync(id, isListing: false, locked).ConfigureAwait(true));
+            foreach (var lowered in new[] { "suggestion", "silent", "none" })
+            {
+                var lockedLowered = new HarnessOptions { NarrowingLocked = true, AnalyzerConfig = $"dotnet_diagnostic.{id}.severity = {lowered}" };
+                Assert.Equal(DiagnosticSeverity.Warning, await SingleSeverityAsync(id, isListing: false, lockedLowered).ConfigureAwait(true));
+            }
+        }
+
         [Fact]
         public async Task RealUggAnalyzerInUnlockedModeHonoursSuggestionAndNoneOnUgg7001AndClass1Async()
         {
