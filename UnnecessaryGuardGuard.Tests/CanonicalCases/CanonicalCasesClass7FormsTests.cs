@@ -127,6 +127,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         private const string Source1506 =
             """"
             using System;
+            using System.Runtime.CompilerServices;
 
             namespace CanonicalCase_1506
             {
@@ -136,6 +137,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static bool Fits(int value1)
                     {
                         return value1 < sizeof(ulong) * 8;   // <- MUST-NOT-FIRE here
+                    }
+
+                    public static bool FitsGeneric<T>(int value1)
+                        where T : unmanaged
+                    {
+                        return value1 < Unsafe.SizeOf<T>() * 8;   // <- MUST-NOT-FIRE here
                     }
             // END_CITED
                 }
@@ -221,7 +228,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1506",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimit,
+                CanonicalCaseHarness.Expectation.NoFindingAtAnySeverity,
                 Source1506);
 
         [Fact(DisplayName = "CC-1507")]
