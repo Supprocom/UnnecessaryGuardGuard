@@ -342,7 +342,7 @@ namespace UnnecessaryGuardGuard.Facts
                 return true;
             }
 
-            if ((a == Negation && b == long.MinValue) || (b == Negation && a == long.MinValue))
+            if (b == Negation && a == long.MinValue)
             {
                 return false;
             }
