@@ -201,15 +201,17 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (type.SpecialType is SpecialType.System_Single or SpecialType.System_Double)
             {
-                return !method.Name.StartsWith("Parse", System.StringComparison.Ordinal)
-                    && !method.Name.StartsWith("CreateChecked", System.StringComparison.Ordinal)
+                // Parse and CreateChecked of float and double throw on text or a value that does not fit.
+                return !method.Name.Equals("Parse", System.StringComparison.Ordinal)
+                    && !method.Name.Equals("CreateChecked", System.StringComparison.Ordinal)
                     && !(string.Equals(method.Name, "CompareTo", System.StringComparison.Ordinal)
                         && method.Parameters is [{ Type.SpecialType: SpecialType.System_Object }]);
             }
 
             return type.SpecialType == SpecialType.System_String
                 && method.IsStatic
-                && method.Name.StartsWith("IsNullOr", System.StringComparison.Ordinal);
+                && (string.Equals(method.Name, "IsNullOrEmpty", System.StringComparison.Ordinal)
+                    || string.Equals(method.Name, "IsNullOrWhiteSpace", System.StringComparison.Ordinal));
         }
 
         private static bool IsPureNode(IOperation node) =>
