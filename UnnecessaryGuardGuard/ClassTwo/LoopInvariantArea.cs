@@ -290,13 +290,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
         {
             foreach (IOperation node in expression.DescendantsAndSelf())
             {
-                // UGG override: UGG3002
-                // Why: a compile-time constant is not looked at for variables the loop writes; a constant reads no variable, so it can never make the guard vary between iterations; nothing needs to show it.
-                if (node.ConstantValue.HasValue)
-                {
-                    continue;
-                }
-
                 switch (node)
                 {
                     case ILocalReferenceOperation local when writes.Writes(local.Local):
@@ -374,12 +367,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     continue;
                 }
 
-                // UGG override: UGG3002
-                // Why: a clamp whose sub-operation can throw is not offered for hoisting; the clamp stays where it is and is reported as it is today; hoisting it could move a throw, so UGG says less, never more.
-                if (NodeCanThrow(node, () => (facts, GetPreState())))
-                {
-                    return false;
-                }
             }
 
             if (clampOperation is IInvocationOperation call && Guards.ClampCalls.IsClamp(call.TargetMethod))
@@ -501,13 +488,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
             foreach (IOperation node in statement.DescendantsAndSelf())
             {
-                // UGG override: UGG3002
-                // Why: the guard's own operation and what it contains are not tested as things that bypass the guard; they are the guard, not something around it; the guard's own condition is checked separately by GuardCannotFireOnZeroTrip and ClampCannotThrow.
-                if (ReferenceEquals(node, guard.Operation) || guard.Operation.Syntax.Span.Contains(node.Syntax.Span))
-                {
-                    continue;
-                }
-
                 bool canBypass = node.Kind is OperationKind.Conditional or OperationKind.Coalesce or OperationKind.CoalesceAssignment
                     or OperationKind.ConditionalAccess or OperationKind.SwitchExpression or OperationKind.AnonymousFunction
                     or OperationKind.LocalFunction or OperationKind.Throw or OperationKind.Return or OperationKind.Branch
@@ -569,12 +549,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
                         continue;
                     }
 
-                    // UGG override: UGG3002
-                    // Why: a guard whose condition can throw when the loop runs zero times is not offered for hoisting; hoisting would run the condition on a path that never ran it; the guard stays and is reported as it is today, and UGG says less, never more.
-                    if (NodeCanThrow(node, () => (facts, zeroTrip)))
-                    {
-                        return false;
-                    }
                 }
             }
 
