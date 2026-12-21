@@ -1205,7 +1205,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (followed.Level == CallSink.Every
                 || IsKnownLoggingApi(compilation, call)
-                || IsCompiledOut(call)
+                || IsCompiledOut(compilation, call)
                 || CanInspectHelperBody(compilation, method, out _))
             {
                 return null;

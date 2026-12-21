@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Concurrent;
-using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -17,29 +15,9 @@ namespace UnnecessaryGuardGuard.Guards
     {
         private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<string, INamedTypeSymbol?>> Cache = new();
 
-        // The folders the .NET SDK installs its assemblies in: the shared frameworks (Microsoft.NETCore.App, Microsoft.AspNetCore.App,
-        // Microsoft.WindowsDesktop.App), their reference packs, and the SDK itself (its Roslyn and MSBuild). Owner, 20 Dec: "If it ships with the SDK, it is .NET".
-        private static readonly string[] SdkSubfolders = { "shared", "packs", "sdk" };
-
-        private static readonly string[] SdkFolders = BuildSdkFolders();
-
-        private static string[] BuildSdkFolders()
-        {
-            var runtime = RuntimeEnvironment.GetRuntimeDirectory();
-            var root = Path.GetFullPath(Path.Combine(runtime, "..", "..", ".."));
-            return SdkSubfolders
-                .Select(folder => Path.Combine(root, folder) + Path.DirectorySeparatorChar)
-                .ToArray();
-        }
-
-        /// <summary>True when the assembly is one the compilation references from a folder the .NET SDK installs (never decided by a namespace or a name).</summary>
-        internal static bool ShipsWithSdk(Compilation compilation, IAssemblySymbol assembly) =>
-            compilation.GetMetadataReference(assembly) is PortableExecutableReference { FilePath: { } path }
-            && SdkFolders.Any(folder => path.StartsWith(folder, StringComparison.OrdinalIgnoreCase));
-
         internal static INamedTypeSymbol? Resolve(Compilation compilation, string metadataName) =>
             Cache.GetValue(compilation, static _ => new ConcurrentDictionary<string, INamedTypeSymbol?>(StringComparer.Ordinal))
-                .GetOrAdd(metadataName, name => compilation.GetTypeByMetadataName(name) is { } found && ShipsWithSdk(compilation, found.ContainingAssembly) ? found : null);
+                .GetOrAdd(metadataName, name => compilation.GetTypeByMetadataName(name) is { } found && Facts.Engine.DotNetAssemblies.ShipsWithSdk(compilation, found.ContainingAssembly) ? found : null);
 
         /// <summary>True when the type is (its definition is) the referenced type with that metadata name.</summary>
         internal static bool Is(Compilation compilation, ITypeSymbol? type, string metadataName) =>

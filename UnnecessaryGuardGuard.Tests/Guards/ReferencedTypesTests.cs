@@ -34,7 +34,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             var shadowed = Compile("namespace System { public static class Math { public static int Clamp(int v, int lo, int hi) => v; } }\n");
             var source = shadowed.SourceModule.GlobalNamespace.GetNamespaceMembers().First(n => string.Equals(n.Name, "System", StringComparison.Ordinal)).GetTypeMembers("Math").Single();
             Assert.False(ReferencedTypes.Is(shadowed, source, "System.Math"));
-            Assert.False(ReferencedTypes.ShipsWithSdk(shadowed, source.ContainingAssembly));
+            Assert.False(UnnecessaryGuardGuard.Facts.Engine.DotNetAssemblies.ShipsWithSdk(shadowed, source.ContainingAssembly));
         }
 
         [Fact]
