@@ -344,7 +344,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                         reads.Add(field.Field);
                         break;
                     case IPropertyReferenceOperation property:
-                        if (!FactCalls.IsLibraryProperty(property.Property) && !FactCalls.IsPlainAutoProperty(property.Property))
+                        if (!FactCalls.IsLibraryProperty(property.Property, WellKnown.CompilationOf(property)) && !FactCalls.IsPlainAutoProperty(property.Property))
                         {
                             return false;
                         }

@@ -78,7 +78,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
-            if (FactCalls.IsLibraryProperty(property))
+            if (FactCalls.IsLibraryProperty(property, Engine.WellKnown.CompilationOf(reference)))
             {
                 return string.Equals(property.Name, "Length", System.StringComparison.Ordinal)
                     && (property.ContainingType.SpecialType == SpecialType.System_String || reference.Instance?.Type is IArrayTypeSymbol);

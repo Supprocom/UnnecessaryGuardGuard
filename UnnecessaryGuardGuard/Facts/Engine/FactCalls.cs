@@ -11,12 +11,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// True when the operation can run code of the program or change what other code sees: an invocation outside
         /// the operation table, a constructor, a property access, <c>await</c> and <c>lock</c>.
         /// </summary>
-        public static bool IsKillingCall(IOperation operation) =>
+        public static bool IsKillingCall(IOperation operation, Compilation? compilation = null) =>
             operation switch
             {
                 IInvocationOperation invocation => !IsOperationTable(invocation.TargetMethod),
                 IObjectCreationOperation creation => creation.Constructor is { } constructor && !IsOperationTable(constructor),
-                IPropertyReferenceOperation property => !IsLibraryProperty(property.Property) && !IsPlainAutoProperty(property.Property),
+                IPropertyReferenceOperation property => !IsLibraryProperty(property.Property, compilation ?? WellKnown.CompilationOf(property)) && !IsPlainAutoProperty(property.Property),
                 IEventReferenceOperation => true,
                 IAwaitOperation => true,
                 ILockOperation => true,
@@ -106,9 +106,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             && property.ExplicitInterfaceImplementations.IsEmpty
             && property.ContainingType.GetMembers().OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
 
-        /// <summary>True for a stateless property of a library type (declared in a referenced assembly, not in the analysed code) other than the few that read changing state, such as Array.Length.</summary>
-        public static bool IsLibraryProperty(IPropertySymbol property) =>
-            WellKnown.IsDeclaredInMetadata(property.ContainingType)
+        /// <summary>True for a stateless property of an SDK-shipped library type other than the few that read changing state, such as Lazy.Value, Task.Result or IEnumerator.Current.</summary>
+        public static bool IsLibraryProperty(IPropertySymbol property, Compilation? compilation) =>
+            compilation is not null
+            && DotNetAssemblies.ShipsWithSdk(compilation, property.ContainingType)
             && !property.Locations.Any(static location => location.IsInSource)
             && !IsImpureLibraryProperty(property);
 

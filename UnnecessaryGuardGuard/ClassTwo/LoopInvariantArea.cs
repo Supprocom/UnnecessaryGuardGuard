@@ -682,16 +682,16 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
         }
 
-        private static bool IsKnownNonThrowingSequence(ITypeSymbol? collectionType) =>
+        private static bool IsKnownNonThrowingSequence(ITypeSymbol? collectionType, Compilation? compilation) =>
             collectionType is not null
             && (collectionType is IArrayTypeSymbol
                 || collectionType.SpecialType == SpecialType.System_String
-                || (collectionType.TypeKind != TypeKind.Interface && WellKnown.IsDeclaredInMetadata(collectionType)));
+                || (collectionType.TypeKind != TypeKind.Interface && compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, collectionType)));
 
         private static FactState? ZeroTripForEachState(IForEachLoopOperation forEach, MethodFacts facts)
         {
             ITypeSymbol? collectionType = forEach.Collection.Type;
-            bool knownSequence = IsKnownNonThrowingSequence(collectionType);
+            bool knownSequence = IsKnownNonThrowingSequence(collectionType, WellKnown.CompilationOf(forEach));
             if (!knownSequence || collectionType is null || facts.PreHeaderFacts(forEach.Collection) is not { IsBottom: false } preState)
             {
                 return null;
@@ -758,7 +758,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
         private static bool ForEachEntersAtLeastOnce(IForEachLoopOperation forEach, Func<MethodFacts?> factsProvider)
         {
             ITypeSymbol? collectionType = forEach.Collection.Type;
-            bool knownSequence = IsKnownNonThrowingSequence(collectionType);
+            bool knownSequence = IsKnownNonThrowingSequence(collectionType, WellKnown.CompilationOf(forEach));
             if (!knownSequence || collectionType is null || factsProvider() is not { } facts)
             {
                 return false;
@@ -785,7 +785,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     when !propRef.Property.IsIndexer
                         && propRef.Instance is { } propInstance
                         && propInstance is not IInstanceReferenceOperation
-                        && (FactCalls.IsLibraryProperty(propRef.Property) || FactCalls.IsPlainAutoProperty(propRef.Property)):
+                        && (FactCalls.IsLibraryProperty(propRef.Property, stateProvider().Facts?.Context.Compilation ?? WellKnown.CompilationOf(propRef)) || FactCalls.IsPlainAutoProperty(propRef.Property)):
                     return !InstanceIsKnownNonNull(propInstance, stateProvider);
                 default:
                     return StatementSafety.CanThrow(node);

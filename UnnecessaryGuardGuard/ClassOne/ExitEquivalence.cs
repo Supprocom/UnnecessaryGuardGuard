@@ -476,7 +476,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return ReceiverIsNotNull(field.Instance, facts, state);
                 case IPropertyReferenceOperation property:
                     return property.Arguments.IsEmpty
-                        && (FactCalls.IsLibraryProperty(property.Property) || FactCalls.IsPlainAutoProperty(property.Property))
+                        && (FactCalls.IsLibraryProperty(property.Property, facts.Context.Compilation ?? WellKnown.CompilationOf(property)) || FactCalls.IsPlainAutoProperty(property.Property))
                         && ReceiverIsNotNull(property.Instance, facts, state);
                 case IArrayElementReferenceOperation element:
                     return StatementSafety.IndexIsInRange(element, facts, state);

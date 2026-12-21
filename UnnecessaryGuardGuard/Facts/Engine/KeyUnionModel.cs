@@ -270,7 +270,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     IMethodReferenceOperation reference => CallIsProven(reference.Method, symbolFacts, compilation),
                     IObjectCreationOperation creation => creation.Constructor is null || FactCalls.IsOperationTable(creation.Constructor)
                         || (creation.Constructor.Locations.Any(static location => location.IsInSource) ? symbolFacts.IsPure(creation.Constructor) : CallIsProven(creation.Constructor, symbolFacts, compilation) && creation.Arguments.All(argument => !Reaches(argument.Value.Type, reached))),
-                    _ => !FactCalls.IsKillingCall(node),
+                    _ => !FactCalls.IsKillingCall(node, compilation),
                 };
                 if (!proven)
                 {

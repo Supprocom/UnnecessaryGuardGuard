@@ -322,7 +322,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 IInvocationOperation invocation => FactCalls.IsOperationTable(invocation.TargetMethod),
                 IObjectCreationOperation or IArrayCreationOperation or IAwaitOperation or IAnonymousFunctionOperation => false,
                 IBinaryOperation binary => binary.OperatorMethod is null || FactCalls.IsOperationTable(binary.OperatorMethod),
-                IPropertyReferenceOperation property => FactCalls.IsLibraryProperty(property.Property) || FactCalls.IsPlainAutoProperty(property.Property),
+                IPropertyReferenceOperation property => FactCalls.IsLibraryProperty(property.Property, WellKnown.CompilationOf(property)) || FactCalls.IsPlainAutoProperty(property.Property),
                 _ => true,
             };
 

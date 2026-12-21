@@ -95,7 +95,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation when operation.Type is IArrayTypeSymbol:
                     return AfterArrayUse(state, operation);
                 default:
-                    return FactCalls.IsKillingCall(operation) ? KillNonLocals(state) : state;
+                    return FactCalls.IsKillingCall(operation, _context.Compilation) ? KillNonLocals(state) : state;
             }
         }
 
@@ -270,7 +270,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
             }
 
-            return FactCalls.IsKillingCall(call) ? KillNonLocals(current) : current;
+            return FactCalls.IsKillingCall(call, _context.Compilation) ? KillNonLocals(current) : current;
         }
 
         private FactState KillTargets(FactState state, IOperation target)
