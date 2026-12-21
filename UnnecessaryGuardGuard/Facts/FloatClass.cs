@@ -9,27 +9,24 @@ namespace UnnecessaryGuardGuard.Facts
     /// </summary>
     internal readonly struct FloatClass : IEquatable<FloatClass>
     {
-        // UGG override: UGG7001
-        // Why: the source of the 1 is the partition of IEEE 754 float values into six classes in ascending order (NaN, -inf, negative, zero, positive, +inf): NaN is the bit at its position in that list, 1 shifted left by the class's index.
-        internal const int NaNBit = 1;
-        // UGG override: UGG7001
-        // Why: the source of the 2 is the partition of IEEE 754 float values into six classes in ascending order (NaN, -inf, negative, zero, positive, +inf): negative infinity is the bit at its position in that list, 1 shifted left by the class's index.
-        internal const int NegativeInfinityBit = 2;
-        // UGG override: UGG7001
-        // Why: the source of the 4 is the partition of IEEE 754 float values into six classes in ascending order (NaN, -inf, negative, zero, positive, +inf): negative finite values is the bit at its position in that list, 1 shifted left by the class's index.
-        internal const int NegativeBit = 4;
-        // UGG override: UGG7001
-        // Why: the source of the 8 is the partition of IEEE 754 float values into six classes in ascending order (NaN, -inf, negative, zero, positive, +inf): zero (+0 and -0) is the bit at its position in that list, 1 shifted left by the class's index.
-        internal const int ZeroBit = 8;
-        // UGG override: UGG7001
-        // Why: the source of the 16 is the partition of IEEE 754 float values into six classes in ascending order (NaN, -inf, negative, zero, positive, +inf): positive finite values is the bit at its position in that list, 1 shifted left by the class's index.
-        internal const int PositiveBit = 16;
-        // UGG override: UGG7001
-        // Why: the source of the 32 is the partition of IEEE 754 float values into six classes in ascending order (NaN, -inf, negative, zero, positive, +inf): positive infinity is the bit at its position in that list, 1 shifted left by the class's index.
-        internal const int PositiveInfinityBit = 32;
-        // UGG override: UGG7001
-        // Why: the source of the 63 is the six float classes above: the mask with one bit for each class, (1 << 6) - 1; the count is of the classes of the type.
-        internal const int AllBits = 63;
+        [Flags]
+        private enum ClassBit
+        {
+            NaN = 1 << 0,
+            NegativeInfinity = 1 << 1,
+            Negative = 1 << 2,
+            Zero = 1 << 3,
+            Positive = 1 << 4,
+            PositiveInfinity = 1 << 5,
+        }
+
+        internal const int NaNBit = (int)ClassBit.NaN;
+        internal const int NegativeInfinityBit = (int)ClassBit.NegativeInfinity;
+        internal const int NegativeBit = (int)ClassBit.Negative;
+        internal const int ZeroBit = (int)ClassBit.Zero;
+        internal const int PositiveBit = (int)ClassBit.Positive;
+        internal const int PositiveInfinityBit = (int)ClassBit.PositiveInfinity;
+        internal const int AllBits = NaNBit | NegativeInfinityBit | NegativeBit | ZeroBit | PositiveBit | PositiveInfinityBit;
 
         /// <summary>Each class bit, in ascending order.</summary>
         internal static readonly int[] EachBit = { NaNBit, NegativeInfinityBit, NegativeBit, ZeroBit, PositiveBit, PositiveInfinityBit };
