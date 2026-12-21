@@ -221,5 +221,3 @@ CC-0292
 # Literal together with a non-literal term in a bound (fix/class7-composite-info). Overwatch 19 Dec, by the owner's twin rule (18 Dec 12:18:24Z): the finding is an Info; the MUST-FIRE verdict (Error or Warning) is kept.
 # Owner, 18 Dec 12:30:38Z: a MUST-FIRE keeps its verdict until the rule is settled; until then it is a recorded miss.
 CC-0082
-# CC-1338: the print shows the null operand, never that 4096 is used (owner 15 Dec 11:52:51Z); Class 7 fires on the 4096, not yet made (Overwatch, 20 Dec).
-CC-1338
