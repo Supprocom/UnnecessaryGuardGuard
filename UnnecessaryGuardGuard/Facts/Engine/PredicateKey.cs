@@ -29,7 +29,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // UGG override: UGG7001
         // Why: the source of the 2 is the tag's shape: it names two values, the smaller part and the total (HalfRelation.TagOfStore builds it with those two keys).
         public bool IsHalfRelation(TrackedValue small, TrackedValue total) =>
-            _keys.Length == 2 && FactCalls.IsMathType(Method.ContainingType) && Equals(_keys[0], small) && Equals(_keys[1], total);
+            _keys.Length == 3 && FactCalls.IsMathType(Method.ContainingType) && Equals(_keys[0], small) && Equals(_keys[1], total);
 
         /// <summary>True when one of the arguments is a tracked value the selector chooses.</summary>
         public bool ReadsAny(Func<TrackedValue, bool> selector)

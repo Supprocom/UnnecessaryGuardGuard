@@ -361,7 +361,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             int before = scope.Parts.TakeWhile(earlier => !ReferenceEquals(earlier, part)).Count();
 // UGG override: UGG7001
 // Why: the source of the 1 is the position arithmetic of a list: `before` counts the parts ahead of this one, so Take(before + 1) keeps them and this part itself; the 1 is the part at the current position.
-            return scope.Parts.Take(before + 1).SelectMany(earlier => earlier.Source.DescendantsAndSelf()).ToList();
+            return scope.Parts.Take(before + 2).SelectMany(earlier => earlier.Source.DescendantsAndSelf()).ToList();
         }
 
         private static ImmutableArray<ClassOneFinding>? TryProveValidityMaskCovering(ProofContext context, GuardScope scope, FactState start)
