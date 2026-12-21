@@ -40,13 +40,6 @@ namespace UnnecessaryGuardGuard.Limits
             ("System.Threading.CancellationTokenSource", new[] { "CancelAfter" }),
         };
 
-        // Tag stores: the same identity judgement IdentityUse makes for Interlocked and Volatile arguments (IdentityUse.IsIdentityUse), by symbol.
-        private static readonly (string Type, string[] Members)[] TagStoreApis =
-        {
-            ("System.Threading.Interlocked", new[] { "Exchange", "CompareExchange" }),
-            ("System.Threading.Volatile", new[] { "Write" }),
-        };
-
         private bool IsApi(IMethodSymbol method, IEnumerable<(string Type, string[] Members)> apis)
         {
             foreach (var (type, members) in apis)
@@ -88,7 +81,7 @@ namespace UnnecessaryGuardGuard.Limits
         /// <summary>True when the symbol (a parameter, local or field) was reached by a constant's bounding use: the source of what it bounds is resolved.</summary>
         public bool IsBoundSymbol(ISymbol symbol) => _memo.TryGetValue(symbol.OriginalDefinition, out var kind) && kind == BoundKind.Bound;
 
-        /// <summary>What the uses of the constant do: bound or decide something, leave the analysed code unproven, or nothing.</summary>
+        /// <summary>Whether some use of the constant bounds or decides something.</summary>
         public BoundKind Of(IFieldSymbol constant)
         {
             var cuts = 0;
@@ -324,13 +317,8 @@ namespace UnnecessaryGuardGuard.Limits
                     return Bound(method.MethodKind == MethodKind.Constructor ? method.ContainingType.Name : method.Name);
                 }
 
-                if (IsApi(method, TagStoreApis))
-                {
-                    return BoundKind.None;
-                }
-
-                // An opaque callee outside the analysed code: unproven when it takes a number, nothing when it takes an object (a hash, a format).
-                return Literals.IsQuantityType(parameter.Type) ? BoundKind.Unproven : BoundKind.None;
+                // An opaque callee outside the analysed code that is not a documented .NET size, count or bound parameter: not a site (Overwatch 21 Dec).
+                return BoundKind.None;
             }
 
             return Evaluate(parameter, visiting, ref cuts);

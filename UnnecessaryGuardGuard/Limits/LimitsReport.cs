@@ -412,15 +412,6 @@ namespace UnnecessaryGuardGuard.Limits
                     continue;
                 }
 
-                if (kind == BoundKind.Unproven)
-                {
-                    EmitInfo(
-                        DiagnosticIds.LiteralBound,
-                        site.At,
-                        string.Format(CultureInfo.InvariantCulture, "This constant {0} ({1}) is stored or passed where UGG can't see what it bounds; consider whether it is a limit (configuration).", site.Symbol.Name, site.Text));
-                    continue;
-                }
-
                 var isConstant = site.Symbol is IFieldSymbol { IsConst: true };
                 var position = site.Symbol is IFieldSymbol { IsConst: true } positioned ? _boundUse.PositionOf(positioned) : "table";
                 var phrase = isConstant ? "the constant " + site.Symbol.Name + " (" + site.Text + ")" : "the literal " + site.Text;

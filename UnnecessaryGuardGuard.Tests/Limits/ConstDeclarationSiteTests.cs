@@ -95,13 +95,13 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
-        public async Task AConstPassedToAnOpaqueNumericCalleeIsAnInfoAsync()
+        public async Task AConstPassedOnlyToAnOpaqueExternalCalleeIsNoSiteAsync()
         {
             var counts = await CountAsync("""
                 private const int Cap = 4096;
                 public int M() { return Math.Abs(Cap); }
                 """).ConfigureAwait(true);
-            Assert.Equal((0, 1), counts);
+            Assert.Equal((0, 0), counts);
         }
 
         [Fact]

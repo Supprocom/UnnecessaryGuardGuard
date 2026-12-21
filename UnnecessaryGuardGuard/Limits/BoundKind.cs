@@ -4,7 +4,6 @@ namespace UnnecessaryGuardGuard.Limits
     internal enum BoundKind
     {
         None = 0,
-        Unproven = 1,
-        Bound = 2,
+        Bound = 1,
     }
 }
