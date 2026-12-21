@@ -29,11 +29,14 @@ namespace UnnecessaryGuardGuard.Guards
         };
 
         /// <summary>True when the code the guard bypasses only reports diagnostics built from the element the guard tests.</summary>
-        internal static bool OnlyReports(IConditionalOperation guard, IReadOnlyList<IOperation> region)
+        internal static bool OnlyReports(IConditionalOperation guard, IReadOnlyList<IOperation> region) => Explain(guard, region).Reports;
+
+        /// <summary>The answer of <see cref="OnlyReports"/> with the reason when it is no.</summary>
+        internal static (bool Reports, string Why) Explain(IConditionalOperation guard, IReadOnlyList<IOperation> region)
         {
             if (region.Count == 0 || guard.SemanticModel?.Compilation is not { } compilation)
             {
-                return false;
+                return (false, "no region or no semantic model");
             }
 
             var walk = new Walk(compilation);
@@ -41,11 +44,21 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 if (!walk.Visit(root))
                 {
-                    return false;
+                    return (false, "other work: " + walk.Why);
                 }
             }
 
-            return walk.Reported && UsesElement(guard, region) && walk.FieldsAreOnlyUsedInside();
+            if (!walk.Reported)
+            {
+                return (false, "no ReportDiagnostic on a context reached");
+            }
+
+            if (!UsesElement(guard, region))
+            {
+                return (false, "the element is not used");
+            }
+
+            return walk.FieldsAreOnlyUsedInside() ? (true, string.Empty) : (false, "a written field is used elsewhere or reachable by reflection: " + walk.Why);
         }
 
         // The element the skip is about: what the guard's condition reads, and the variables of the loops it sits in.
@@ -98,6 +111,8 @@ namespace UnnecessaryGuardGuard.Guards
 
             public bool Reported { get; private set; }
 
+            public string Why { get; private set; } = string.Empty;
+
             public bool Visit(IOperation root)
             {
                 foreach (var node in root.DescendantsAndSelf())
@@ -118,6 +133,7 @@ namespace UnnecessaryGuardGuard.Guards
                 {
                     if (field.DeclaredAccessibility != Accessibility.Private || field.ContainingType is not { } owner || ReflectionReaches(owner))
                     {
+                        Why = field.Name + ": not private or reflection reaches the type";
                         return false;
                     }
 
@@ -130,6 +146,7 @@ namespace UnnecessaryGuardGuard.Guards
                                 && SymbolEqualityComparer.Default.Equals(use.Field, field)
                                 && !_followedSyntax.Any(followed => followed.SyntaxTree == reference.SyntaxTree && followed.Span.Contains(reference.Span)))
                             {
+                                Why = field.Name + " is referenced outside the followed code: " + reference.Parent?.ToString().Split('\n')[0];
                                 return false;
                             }
                         }
@@ -140,6 +157,17 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             private bool NodeIsReportOnly(IOperation node)
+            {
+                var ok = NodeIsReportOnlyCore(node);
+                if (!ok && Why.Length == 0)
+                {
+                    Why = node.Kind + ": " + node.Syntax.ToString().Split('\n')[0].Trim();
+                }
+
+                return ok;
+            }
+
+            private bool NodeIsReportOnlyCore(IOperation node)
             {
                 switch (node)
                 {
@@ -190,24 +218,43 @@ namespace UnnecessaryGuardGuard.Guards
                     return true;
                 }
 
-                // A call on a field's value (a set's Add, a list's Add) writes that field.
-                if (call.Instance is { } receiver && StripToField(receiver) is { } field && !method.IsReadOnly && method.ContainingType.IsReferenceType)
-                {
-                    if (!_inCallee)
-                    {
-                        return false;
-                    }
-
-                    _written.Add(field);
-                }
-
                 var declared = method.OriginalDefinition;
                 if (declared.DeclaringSyntaxReferences.IsEmpty)
                 {
-                    // A method of a referenced assembly writes no field of the analysed code, except through a by-reference argument (checked on the argument).
+                    // A method of a referenced assembly writes no field of the analysed code, except through a by-reference argument (checked on the argument)
+                    // and except the field it is called on: a set's Add, a list's Add writes that field.
+                    if (call.Instance is { } receiver && StripToField(receiver) is { } field && !field.DeclaringSyntaxReferences.IsEmpty && !method.IsReadOnly && method.ContainingType.IsReferenceType)
+                    {
+                        if (!_inCallee)
+                        {
+                            return false;
+                        }
+
+                        _written.Add(field);
+                    }
+
                     return true;
                 }
 
+                // A call through an interface of this compilation runs one of its implementations: every one is followed. That holds only when no
+                // implementation can live outside the compilation: an interface that code of another assembly can see declines.
+                if (declared.ContainingType.TypeKind == TypeKind.Interface)
+                {
+                    if (!IsSealedOffInterface(declared.ContainingType))
+                    {
+                        Why = "the interface can be implemented outside this compilation: " + declared.ContainingType.Name;
+                        return false;
+                    }
+
+                    var implementations = ImplementationsOf(declared);
+                    return implementations.Count > 0 && implementations.All(Follow);
+                }
+
+                return Follow(declared);
+            }
+
+            private bool Follow(IMethodSymbol declared)
+            {
                 if (!_followed.Add(declared))
                 {
                     return true;
@@ -238,6 +285,51 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 return true;
+            }
+
+            // The interface cannot be seen from another assembly: private (or private protected) at any level of its containing types, or
+            // internal at the first level that is not public, and no other assembly is let in to the internals (InternalsVisibleTo).
+            private bool IsSealedOffInterface(INamedTypeSymbol type)
+            {
+                var internalsShared = _compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.InternalsVisibleToAttribute") is { } shared
+                    && _compilation.Assembly.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, shared));
+                for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
+                {
+                    switch (current.DeclaredAccessibility)
+                    {
+                        case Accessibility.Private or Accessibility.ProtectedAndInternal:
+                            return true;
+                        case Accessibility.Internal:
+                            return !internalsShared;
+                        default:
+                            break;
+                    }
+                }
+
+                return false;
+            }
+
+            private List<IMethodSymbol> ImplementationsOf(IMethodSymbol interfaceMethod)
+            {
+                var found = new List<IMethodSymbol>();
+                var pending = new Stack<INamespaceOrTypeSymbol>();
+                pending.Push(_compilation.Assembly.GlobalNamespace);
+                while (pending.Count > 0)
+                {
+                    foreach (var member in pending.Pop().GetMembers().OfType<INamespaceOrTypeSymbol>())
+                    {
+                        pending.Push(member);
+                        if (member is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct } type
+                            && type.AllInterfaces.Any(candidate => SymbolEqualityComparer.Default.Equals(candidate.OriginalDefinition, interfaceMethod.ContainingType.OriginalDefinition))
+                            && type.FindImplementationForInterfaceMember(interfaceMethod) is IMethodSymbol implementation
+                            && !implementation.DeclaringSyntaxReferences.IsEmpty)
+                        {
+                            found.Add(implementation.OriginalDefinition);
+                        }
+                    }
+                }
+
+                return found;
             }
 
             private static IFieldSymbol? StripToField(IOperation operation)

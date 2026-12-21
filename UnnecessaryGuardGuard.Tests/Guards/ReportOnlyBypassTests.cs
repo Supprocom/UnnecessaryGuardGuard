@@ -83,6 +83,53 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 }
             """;
 
+        // The report goes out through an interface of the compilation, implemented by an adapter of the Roslyn context.
+        private const string InterfaceHelper = """
+                private interface IReporter
+                {
+                    void Send(Diagnostic diagnostic);
+                }
+
+                private sealed class Adapter : IReporter
+                {
+                    private readonly SymbolAnalysisContext _inner;
+
+                    internal Adapter(SymbolAnalysisContext inner)
+                    {
+                        _inner = inner;
+                    }
+
+                    public void Send(Diagnostic diagnostic) => _inner.ReportDiagnostic(diagnostic);
+                }
+
+                private readonly IReporter _reporter = default!;
+
+                private void Report(ISymbol symbol)
+                {
+                    if (!_reported.Add(symbol.ToDisplayString()))
+                    {
+                        return;
+                    }
+
+                    _reporter.Send(Diagnostic.Create(Rule, symbol.Locations[0]));
+                }
+            """;
+
+        [Fact]
+        public async Task AFilterThatReportsThroughAnInterfaceOfTheCompilationIsNoNarrowingAsync()
+        {
+            var diagnostics = await NarrowingsAsync(LoopOnlyReports + InterfaceHelper).ConfigureAwait(true);
+            Assert.Empty(diagnostics);
+        }
+
+        // Twin: the same interface is public, so a type of another assembly may implement it and the fact declines.
+        [Fact]
+        public async Task TheSameShapeThroughAPublicInterfaceIsASkipAsync()
+        {
+            var diagnostics = await NarrowingsAsync(LoopOnlyReports + InterfaceHelper.Replace("private interface IReporter", "public interface IReporter", System.StringComparison.Ordinal)).ConfigureAwait(true);
+            Assert.NotEmpty(diagnostics);
+        }
+
         [Fact]
         public async Task AFilterThatOnlyReportsThroughAHelperWithAPrivateDedupeSetIsNoNarrowingAsync()
         {

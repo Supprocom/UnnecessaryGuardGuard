@@ -7642,11 +7642,67 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
             // END_CITED
                         private bool Name2(global::Microsoft.CodeAnalysis.IFieldSymbol value7) { return default!; }
-                        private void Name3(Name5.Name6.Name1 value8, global::Microsoft.CodeAnalysis.SyntaxNode value9, string value10) { }
+                        private void Name3(Name5.Name6.Name1 value8, global::Microsoft.CodeAnalysis.SyntaxNode value9, string value10)
+                        {
+                            if (!Name40(value8, value9))
+                            {
+                                return;
+                            }
+
+                            Name41(Name42.Name43, value9, value10);
+                        }
+                        private bool Name40(Name5.Name6.Name1 value11, global::Microsoft.CodeAnalysis.SyntaxNode value12)
+                        {
+                            if (!value11.Name44)
+                            {
+                                Name41(Name42.Name43, value12, "…2");
+                                return false;
+                            }
+
+                            return true;
+                        }
+                        private readonly global::System.Collections.Generic.HashSet<string> Name47 = new(global::System.StringComparer.Ordinal);
+                        private bool Name46;
+                        private readonly Name50 Name48 = default!;
+                        private void Name41(global::Microsoft.CodeAnalysis.DiagnosticDescriptor value13, global::Microsoft.CodeAnalysis.SyntaxNode value14, params object[] value15) =>
+                            Name45(value13, value14, value15);
+                        private void Name45(global::Microsoft.CodeAnalysis.DiagnosticDescriptor value16, global::Microsoft.CodeAnalysis.SyntaxNode value17, params object[] value18)
+                        {
+                            if (Name46)
+                            {
+                                return;
+                            }
+
+                            string value19 = value16.Id + "…3" + value17.SpanStart + "…4" + string.Join("…5", value18);
+                            if (!Name47.Add(value19))
+                            {
+                                return;
+                            }
+
+                            Name48.Name49(global::Microsoft.CodeAnalysis.Diagnostic.Create(value16, value17.GetLocation(), messageArgs: value18));
+                        }
+                        private unsafe partial interface Name50
+                        {
+                            void Name49(global::Microsoft.CodeAnalysis.Diagnostic value20);
+                        }
+                        private sealed class Name51 : Name50
+                        {
+                            private readonly OperationAnalysisContext Name52;
+                            internal Name51(OperationAnalysisContext value21)
+                            {
+                                Name52 = value21;
+                            }
+                            public void Name49(global::Microsoft.CodeAnalysis.Diagnostic value22) => Name52.ReportDiagnostic(value22);
+                        }
                         private unsafe partial class Name1
                         {
+                            internal bool Name44;
                         }
                     }
+                }
+                internal static class Name42
+                {
+                    internal static readonly global::Microsoft.CodeAnalysis.DiagnosticDescriptor Name43 = new("…1", "…2", "…3", "…4", global::Microsoft.CodeAnalysis.DiagnosticSeverity.Warning, true);
                 }
             }
 
@@ -8553,6 +8609,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private unsafe partial interface Name13
                     {
                         void Name10(global::Microsoft.CodeAnalysis.Diagnostic value26);
+                    }
+                    private sealed class Name14 : Name13
+                    {
+                        private readonly OperationBlockAnalysisContext Name15;
+                        internal Name14(OperationBlockAnalysisContext value32)
+                        {
+                            Name15 = value32;
+                        }
+                        public void Name10(global::Microsoft.CodeAnalysis.Diagnostic value33) => Name15.ReportDiagnostic(value33);
                     }
                 }
                 internal static unsafe partial class Name2
