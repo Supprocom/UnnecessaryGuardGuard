@@ -219,6 +219,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             // The set is touched nowhere else in the function: its references are the declaration, the UnionWith receiver and the return.
+
             // UGG override: UGG7001
             // Why: the source of the 2 and the 1 is the shape the model recognises: the set local is read twice in the union function (the UnionWith receiver and the returned value) and the selector parameter once (the call selector(e)); the counts are of the references in the function body.
             return body.Descendants().OfType<ILocalReferenceOperation>().Count(reference => SymbolEqualityComparer.Default.Equals(reference.Local, declarator.Symbol)) == 2
