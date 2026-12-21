@@ -541,15 +541,28 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System;
             namespace CanonicalCase_0315
             {
-                internal sealed class Settings { public int GridsRemeasured { get; init; } }
-                // Where the setting comes from: the configuration text, parsed as it is (a configured 0 stays 0 until Run turns it into 1).
-                internal static class Loader
+                internal static class OpaqueStub { internal static extern T Value<T>(); }
+                internal sealed class RawBlock { public int? GridsRemeasured { get; set; } }
+                public sealed record Settings
                 {
-                    internal static Settings Load(System.Collections.Generic.IReadOnlyDictionary<string, string> configuration) =>
-                        new Settings { GridsRemeasured = int.Parse(configuration["grids.remeasured"], System.Globalization.CultureInfo.InvariantCulture) };
+                    public int GridsRemeasured { get; init; } = 4;
+                    public void Validate()
+                    {
+                        if (GridsRemeasured is < 0 or > 64)
+                            throw new InvalidOperationException();
+                    }
                 }
                 internal static class Holder
                 {
+                    internal static Settings Build()
+                    {
+                        var raw = OpaqueStub.Value<RawBlock?>();
+                        var defaults = new Settings();
+                        var settings = new Settings { GridsRemeasured = raw?.GridsRemeasured ?? defaults.GridsRemeasured };
+                        settings.Validate();
+                        return settings;
+                    }
+
                     internal static int Run(Settings settings)
                     {
             // BEGIN_CITED
