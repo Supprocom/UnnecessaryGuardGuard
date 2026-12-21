@@ -122,7 +122,7 @@ namespace UnnecessaryGuardGuard.Typing
             return next switch
             {
                 IConditionalOperation conditional => ValidityTests.FailingSide(conditional.Condition) == FailSide.WhenTrue && ThrowExits.EndsInThrow(conditional.WhenTrue) && Reads(conditional.Condition, local),
-                IExpressionStatementOperation { Operation: IInvocationOperation helper } => GuardWalker.IsThrowHelper(helper.TargetMethod) && helper.Arguments.Any(argument => Reads(argument.Value, local)),
+                IExpressionStatementOperation { Operation: IInvocationOperation helper } => GuardWalker.IsThrowHelper(helper) && helper.Arguments.Any(argument => Reads(argument.Value, local)),
                 _ => false,
             };
         }

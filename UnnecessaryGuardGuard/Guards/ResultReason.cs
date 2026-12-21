@@ -15,13 +15,6 @@ namespace UnnecessaryGuardGuard.Guards
     /// </summary>
     internal static class ResultReason
     {
-        private static readonly HashSet<string> ReasonWords = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "reason", "error", "message", "failure", "why", "detail", "details", "problem",
-        };
-
-        private static readonly HashSet<string> RecordingNames = new(StringComparer.Ordinal) { "Add", "Record", "Fail", "Report", "Mark", "Note" };
-
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<IParameterSymbol, StoredMembers>> StoredCache = new();
 
         /// <summary>True when one of the replacement <paramref name="values"/> leaves a reason that reaches a loud sink.</summary>
@@ -71,22 +64,6 @@ namespace UnnecessaryGuardGuard.Guards
             public bool Unknown { get; set; }
         }
 
-        private static bool HasReasonName(string? name) =>
-            name is not null && SiteColumnRules.WordsOf(name).Any(word => ReasonWords.Contains(word));
-
-        private static bool IsException(ITypeSymbol? type)
-        {
-            for (var current = type; current is not null; current = current.BaseType)
-            {
-                if (string.Equals(current.ToDisplayString(), "System.Exception", StringComparison.Ordinal))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
         // A non-empty string constant or literal, an interpolated string, a concatenation holding one, or <exception>.Message.
         private static bool IsText(IOperation? operation)
         {
@@ -96,9 +73,23 @@ namespace UnnecessaryGuardGuard.Guards
                 null => false,
                 IInterpolatedStringOperation => true,
                 IBinaryOperation { OperatorKind: BinaryOperatorKind.Add } sum => IsText(sum.LeftOperand) || IsText(sum.RightOperand),
-                IPropertyReferenceOperation { Property.Name: "Message", Instance: { } owner } => IsException(owner.Type),
+                IPropertyReferenceOperation { Instance: not null } message when IsExceptionMessage(message) => true,
                 _ => StringConstantOf(stripped) is { Length: > 0 },
             };
+        }
+
+        // The property is System.Exception.Message (the referenced type) or overrides it.
+        private static bool IsExceptionMessage(IPropertyReferenceOperation read)
+        {
+            for (var current = read.Property; current is not null; current = current.OverriddenProperty)
+            {
+                if (string.Equals(current.Name, "Message", StringComparison.Ordinal) && ReferencedTypes.Is(read, current.ContainingType, "System.Exception"))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         // The constant of a string-typed operation as a typed value: the one place an untyped constant is read.
@@ -159,7 +150,7 @@ namespace UnnecessaryGuardGuard.Guards
             foreach (var assignment in initializer.Initializers.OfType<ISimpleAssignmentOperation>())
             {
                 if (assignment.Target is IMemberReferenceOperation { Member: IFieldSymbol or IPropertySymbol } target
-                    && (HasReasonName(target.Member.Name) || IsText(assignment.Value)))
+                    && IsText(assignment.Value))
                 {
                     best = SymbolReads.Max(best, SymbolReads.EvaluateLoudSink(compilation, target.Member, statement));
                 }
@@ -175,7 +166,7 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 if (argument.ArgumentKind != ArgumentKind.Explicit
                     || argument.Parameter is not { } parameter
-                    || !(HasReasonName(parameter.Name) || HasReasonName((argument.Syntax as ArgumentSyntax)?.NameColon?.Name.Identifier.ValueText) || IsText(argument.Value)))
+                    || !IsText(argument.Value))
                 {
                     continue;
                 }
@@ -372,7 +363,7 @@ namespace UnnecessaryGuardGuard.Guards
             var bestElement = LoudSinkOutcome.ProvenSilent;
             for (var index = 0; index < tuple.Elements.Length; index++)
             {
-                var own = TupleNames(raw, tuple, index).Any(HasReasonName) || IsText(tuple.Elements[index]);
+                var own = IsText(tuple.Elements[index]);
                 bestElement = SymbolReads.Max(bestElement, ElementOutcomeAcrossCallers(compilation, callers, index, own));
             }
 
@@ -391,7 +382,7 @@ namespace UnnecessaryGuardGuard.Guards
                 var inCaller = LoudSinkOutcome.ProvenSilent;
                 foreach (var read in ElementReadsOf(compilation, call, index))
                 {
-                    if (ownReason || !read.NameKnown || HasReasonName(read.Name))
+                    if (ownReason || !read.NameKnown)
                     {
                         inCaller = SymbolReads.Max(inCaller, read.Outcome);
                     }
@@ -407,14 +398,6 @@ namespace UnnecessaryGuardGuard.Guards
             return acrossCallers;
         }
 
-        private static IEnumerable<string> TupleNames(IOperation raw, ITupleOperation tuple, int index)
-        {
-            var written = (tuple.Syntax as TupleExpressionSyntax)?.Arguments[index].NameColon?.Name.Identifier.ValueText;
-            var natural = tuple.NaturalType is INamedTypeSymbol { IsTupleType: true } natureType && index < natureType.TupleElements.Length ? natureType.TupleElements[index].Name : null;
-            var converted = raw.Type is INamedTypeSymbol { IsTupleType: true } convertedType && index < convertedType.TupleElements.Length ? convertedType.TupleElements[index].Name : null;
-            return new[] { written, natural, converted }.OfType<string>();
-        }
-
         // Whether the value leaves its method: a return, an expression body, or an arm or branch of either.
         private static bool FlowsOut(SyntaxNode syntax)
         {
@@ -427,7 +410,7 @@ namespace UnnecessaryGuardGuard.Guards
             return current is ReturnStatementSyntax or ArrowExpressionClauseSyntax;
         }
 
-        private static SyntaxNode Consumed(SyntaxNode call)
+        private static SyntaxNode Consumed(Compilation compilation, SyntaxNode call)
         {
             var current = call;
             while (true)
@@ -436,7 +419,7 @@ namespace UnnecessaryGuardGuard.Guards
                 {
                     current = current.Parent;
                 }
-                else if (current.Parent is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ConfigureAwait" } configure && configure.Parent is InvocationExpressionSyntax configured)
+                else if (current.Parent is MemberAccessExpressionSyntax configure && configure.Parent is InvocationExpressionSyntax configured && IsConfigureAwait(compilation, configured))
                 {
                     current = configured;
                 }
@@ -447,6 +430,14 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
+        // The call is ConfigureAwait of Task, Task<T>, ValueTask or ValueTask<T>.
+        private static bool IsConfigureAwait(Compilation compilation, InvocationExpressionSyntax invocation) =>
+            compilation.GetSemanticModel(invocation.SyntaxTree).GetSymbolInfo(invocation).Symbol is IMethodSymbol { Name: "ConfigureAwait" } method
+            && (ReferencedTypes.Is(compilation, method.ContainingType, "System.Threading.Tasks.Task")
+                || ReferencedTypes.Is(compilation, method.ContainingType, "System.Threading.Tasks.Task`1")
+                || ReferencedTypes.Is(compilation, method.ContainingType, "System.Threading.Tasks.ValueTask")
+                || ReferencedTypes.Is(compilation, method.ContainingType, "System.Threading.Tasks.ValueTask`1"));
+
         private readonly record struct ElementRead(string Name, LoudSinkOutcome Outcome, bool NameKnown = true)
         {
             // An element read that is not followed (the tuple is handed on, the target is no variable): nothing is known of it, so it is unproven whatever it is called.
@@ -456,7 +447,7 @@ namespace UnnecessaryGuardGuard.Guards
         // How a caller reads element index of the call's tuple: by deconstruction, by member access, or through a local it keeps.
         private static IEnumerable<ElementRead> ElementReadsOf(Compilation compilation, SyntaxNode call, int index)
         {
-            var consumed = Consumed(call);
+            var consumed = Consumed(compilation, call);
             var model = compilation.GetSemanticModel(consumed.SyntaxTree);
 
             switch (consumed.Parent)
@@ -543,7 +534,9 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static LoudSinkOutcome EvaluateRecordingCall(Compilation compilation, IInvocationOperation call)
         {
-            if (!RecordingNames.Contains(call.TargetMethod.Name)
+            // A recording call stores the text it is given: a collection's add, or a method of the analysed code that keeps that parameter in a member.
+            if (!(CollectionStores.IsStore(compilation, call.TargetMethod)
+                    || call.Arguments.Any(argument => IsText(argument.Value) && argument.Parameter is { } stored && !StoredMembersOfParameter(compilation, stored.OriginalDefinition).IsEmpty))
                 || !call.Arguments.Any(argument => IsText(argument.Value))
                 || ReceiverSymbols(call.Instance) is not { Count: > 0 } receivers)
             {

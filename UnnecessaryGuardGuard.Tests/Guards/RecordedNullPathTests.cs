@@ -51,8 +51,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             var model = compilation.GetSemanticModel(tree);
             var calls = tree.GetRoot(cancellation).DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
                 .Select(syntax => (IInvocationOperation)model.GetOperation(syntax, cancellation)!).ToList();
-            Assert.False(SiteColumnRules.IsCompiledOut(calls.Single(call => string.Equals(call.TargetMethod.ContainingType.Name, "Trace", StringComparison.Ordinal))));
-            Assert.True(SiteColumnRules.IsCompiledOut(calls.Single(call => string.Equals(call.TargetMethod.ContainingType.Name, "Debug", StringComparison.Ordinal))));
+            Assert.False(SiteColumnRules.IsCompiledOut(compilation, calls.Single(call => string.Equals(call.TargetMethod.ContainingType.Name, "Trace", StringComparison.Ordinal))));
+            Assert.True(SiteColumnRules.IsCompiledOut(compilation, calls.Single(call => string.Equals(call.TargetMethod.ContainingType.Name, "Debug", StringComparison.Ordinal))));
         }
     }
 }

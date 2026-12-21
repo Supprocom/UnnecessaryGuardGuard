@@ -172,7 +172,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IConversionOperation conversion:
                     return conversion.IsChecked || (!conversion.Conversion.IsImplicit && !conversion.Conversion.IsNumeric && !conversion.Conversion.IsIdentity);
                 case IInvocationOperation invocation:
-                    return !IsQuietCall(invocation.TargetMethod);
+                    return !IsQuietCall(invocation);
                 case IFieldReferenceOperation field:
                     return field.Instance is not null and not IInstanceReferenceOperation;
                 case IPropertyReferenceOperation property:
@@ -186,9 +186,10 @@ namespace UnnecessaryGuardGuard.ClassOne
             binary.OperatorKind is BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder
             && FactTypes.FamilyOf(binary.Type) == FactFamily.Integer;
 
-        private static bool IsQuietCall(IMethodSymbol method)
+        private static bool IsQuietCall(IInvocationOperation invocation)
         {
-            if (Guards.ClampCalls.IsClamp(method))
+            IMethodSymbol method = invocation.TargetMethod;
+            if (Guards.ClampCalls.IsClamp(invocation))
             {
                 return false;
             }
@@ -363,7 +364,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static bool IsQuietCallInState(IInvocationOperation invocation, MethodFacts facts, FactState state)
         {
             IMethodSymbol method = invocation.TargetMethod;
-            if (IsQuietCall(method))
+            if (IsQuietCall(invocation))
             {
                 return true;
             }

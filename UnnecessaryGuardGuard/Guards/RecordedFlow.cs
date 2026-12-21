@@ -19,8 +19,6 @@ namespace UnnecessaryGuardGuard.Guards
     /// </summary>
     internal static class RecordedFlow
     {
-        private static readonly HashSet<string> Stores = new(StringComparer.Ordinal) { "Add", "TryAdd", "Insert", "Enqueue", "Push", "Append", "AppendLine" };
-
         /// <summary>Follows the value of <paramref name="coalesce"/> from where it is produced to where it ends.</summary>
         public static Flow Of(Compilation compilation, ICoalesceOperation coalesce) => new Walk(compilation, LeftOf(coalesce), ConstantFold.Folded.OfConstant(coalesce.WhenNull.Type, coalesce.WhenNull.ConstantValue)).Value(coalesce, depth: 0);
 
@@ -254,14 +252,14 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 var method = call.TargetMethod;
-                if (string.Equals(method.ReturnType.Name, "Diagnostic", StringComparison.Ordinal))
+                if (ReferencedTypes.Is(_compilation, method.ReturnType, "Microsoft.CodeAnalysis.Diagnostic"))
                 {
                     // The arguments of a diagnostic are its message: what reports the diagnostic reports them.
                     return Value(call, depth + 1);
                 }
 
                 // A call removed from this build (Debug.WriteLine without DEBUG) never runs: the value is dropped there, a proven drop.
-                if (SiteColumnRules.IsCompiledOut(call))
+                if (SiteColumnRules.IsCompiledOut(_compilation, call))
                 {
                     return new Flow(FlowEnd.Silent);
                 }
@@ -276,7 +274,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return IsOnlyTested(parameter) ? new Flow(FlowEnd.Silent) : parameter.Type.SpecialType == SpecialType.System_String ? Loud("throw", call.Syntax) : new Flow(FlowEnd.Silent);
                 }
 
-                if (Stores.Contains(method.Name) && SiteColumnRules.SymbolOfCollection(call.Instance) is { } collection)
+                if (CollectionStores.IsStore(_compilation, method) && SiteColumnRules.SymbolOfCollection(call.Instance) is { } collection)
                 {
                     return Through(Symbol(collection, call.Syntax, depth + 1), collection.Name);
                 }
@@ -292,10 +290,10 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             // A parameter that another parameter takes the expression text of ([CallerArgumentExpression]) is only tested: the message carries the text, not the value.
-            private static bool IsOnlyTested(IParameterSymbol parameter) =>
+            private bool IsOnlyTested(IParameterSymbol parameter) =>
                 parameter.ContainingSymbol is IMethodSymbol method
                 && method.Parameters.Any(other => other.GetAttributes().Any(attribute =>
-                    string.Equals(attribute.AttributeClass?.Name, "CallerArgumentExpressionAttribute", StringComparison.Ordinal)
+                    ReferencedTypes.Is(_compilation, attribute.AttributeClass, "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute")
                     && attribute.ConstructorArguments.Any(argument => string.Equals(Convert.ToString(argument.Value, CultureInfo.InvariantCulture), parameter.Name, StringComparison.Ordinal))));
 
             private Flow Creation(IArgumentOperation argument, IObjectCreationOperation creation, int depth)
@@ -325,11 +323,11 @@ namespace UnnecessaryGuardGuard.Guards
                 return creation.Constructor is { } external ? Stopped(external, creation.Syntax) : Unnamed("a creation with no constructor", creation.Syntax);
             }
 
-            private static bool IsException(ITypeSymbol? type)
+            private bool IsException(ITypeSymbol? type)
             {
                 for (var current = type; current is not null; current = current.BaseType)
                 {
-                    if (string.Equals(current.ToDisplayString(), "System.Exception", StringComparison.Ordinal))
+                    if (ReferencedTypes.Is(_compilation, current, "System.Exception"))
                     {
                         return true;
                     }
