@@ -17,7 +17,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             "System.Text.Json",
             "System.Runtime.Serialization",
             "System.Xml.Serialization",
-            "Newtonsoft.Json",
         };
 
         /// <summary>The namespaces of the starts: a call into them with a delegate argument starts that delegate.</summary>
