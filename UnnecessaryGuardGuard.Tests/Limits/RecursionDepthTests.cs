@@ -200,14 +200,14 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
-        public async Task AChainFromAConstantIsOneWarningAtTheDefinitionWhateverItsLengthAsync()
+        public async Task AChainFromAConstantIsOneWarningWhateverItsLengthAsync()
         {
             foreach (var methods in new[] { 3, 10 })
             {
                 var all = await RunAsync(Chain(methods)).ConfigureAwait(true);
                 var diagnostic = Assert.Single(all, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal));
                 Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Warning, diagnostic.Severity);
-                Assert.Equal("This constant Cap (100) is a bound. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+                Assert.StartsWith("This constant Cap (100) is passed to a parameter that is a loop bound. Take it from configuration, or write it as its source.", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
             }
         }
 

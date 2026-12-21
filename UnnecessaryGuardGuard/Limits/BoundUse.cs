@@ -223,15 +223,15 @@ namespace UnnecessaryGuardGuard.Limits
         // target, so that store cannot be proven identity-only and stays a default.
         private BoundKind FollowTarget(ISymbol target, HashSet<ISymbol> visiting, ref int cuts, bool direct)
         {
-            if (!direct)
-            {
-                // The result of arithmetic stored somewhere bounds what its own uses bound.
-                return Evaluate(target, visiting, ref cuts);
-            }
-
             if (target is IFieldSymbol { DeclaredAccessibility: not Accessibility.Private } or IPropertySymbol { DeclaredAccessibility: not Accessibility.Private })
             {
                 return BoundKind.Bound;
+            }
+
+            if (!direct)
+            {
+                // The result of arithmetic stored in a local or a private member bounds what its own uses bound.
+                return Evaluate(target, visiting, ref cuts);
             }
 
             var own = Evaluate(target, visiting, ref cuts);
