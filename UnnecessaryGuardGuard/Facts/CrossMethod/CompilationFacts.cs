@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Text;
 using UnnecessaryGuardGuard.Analysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts.Engine;
@@ -30,6 +32,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly ConcurrentDictionary<ISymbol, ThrowHelperSummary?> _helpers = new(SymbolEqualityComparer.Default);
         private readonly Lazy<CallIndex> _index;
         private readonly RouteMode _mode;
+        private readonly IReadOnlyDictionary<SyntaxTree, ImmutableArray<TextSpan>>? _removedByTree;
 
         public CompilationFacts(Compilation compilation, bool isPackable)
             : this(compilation, isPackable, AnalysisLimits.Defaults)
@@ -53,8 +56,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             _mode = RouteMode.Strict;
         }
 
-        // The same compilation, bodies and call index, asked under another mode: its own answers, cached on its own.
-        private CompilationFacts(CompilationFacts core, RouteMode mode)
+        // The same compilation, bodies and call index, asked under another mode or set of removed checks: its own answers, cached on its own.
+        private CompilationFacts(CompilationFacts core, RouteMode mode, IReadOnlyDictionary<SyntaxTree, ImmutableArray<TextSpan>>? removedByTree)
         {
             _compilation = core._compilation;
             _isPackable = core._isPackable;
@@ -63,6 +66,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             _bodies = core._bodies;
             _index = core._index;
             _mode = mode;
+            _removedByTree = removedByTree is { Count: > 0 } ? removedByTree : null;
             ProofObserver = core.ProofObserver;
         }
 
@@ -70,7 +74,34 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public System.Action<ClassOne.ProofReason>? ProofObserver { get; set; }
 
         /// <summary>The same facts under another mode (what the proof may take as fact about the routes).</summary>
-        public CompilationFacts ForMode(RouteMode mode) => mode == _mode ? this : new CompilationFacts(this, mode);
+        public CompilationFacts ForMode(RouteMode mode) => mode == _mode ? this : new CompilationFacts(this, mode, _removedByTree);
+
+        /// <summary>The same facts with the checks in <paramref name="removedByTree"/> treated as already deleted.</summary>
+        public CompilationFacts WithRemovedConditions(IReadOnlyDictionary<SyntaxTree, ImmutableArray<TextSpan>>? removedByTree) =>
+            removedByTree is not { Count: > 0 }
+                ? (_removedByTree is null ? this : new CompilationFacts(this, _mode, removedByTree: null))
+                : new CompilationFacts(this, _mode, removedByTree);
+
+        internal IReadOnlyList<TextSpan>? RemovedConditionsIn(IOperation root) =>
+            _removedByTree is not null && _removedByTree.TryGetValue(root.Syntax.SyntaxTree, out ImmutableArray<TextSpan> spans) ? spans : null;
+
+        internal bool IsRemovedCondition(SyntaxTree tree, TextSpan conditionSpan)
+        {
+            if (_removedByTree is null || !_removedByTree.TryGetValue(tree, out ImmutableArray<TextSpan> spans))
+            {
+                return false;
+            }
+
+            foreach (TextSpan span in spans)
+            {
+                if (span.Contains(conditionSpan))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         /// <summary>The mode these facts answer under.</summary>
         public RouteMode Mode => _mode;

@@ -42,6 +42,11 @@ namespace UnnecessaryGuardGuard.Contracts
             var coverage = new Coverage(contract, FactTypes.FamilyOf(type) == FactFamily.Float);
             foreach (var statement in block.Operations.TakeWhile(operation => !ChangesOrPassesOn(operation, target)))
             {
+                if (state.IsClassOneGuard(statement.Syntax.GetLocation()))
+                {
+                    continue;
+                }
+
                 switch (statement)
                 {
                     case IConditionalOperation conditional when ThrowExits.EndsInThrow(conditional.WhenTrue):

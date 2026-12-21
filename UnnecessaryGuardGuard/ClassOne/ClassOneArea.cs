@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -21,13 +22,122 @@ namespace UnnecessaryGuardGuard.ClassOne
     /// </summary>
     internal sealed class ClassOneArea : UggArea
     {
+        private readonly ConcurrentBag<CandidateBlock> _candidates = new();
+
         /// <inheritdoc />
         public override void Register(CompilationStartAnalysisContext context, UggCompilationState state) =>
             context.RegisterOperationBlockAction(blockContext => AnalyzeBlocks(blockContext, state));
 
-        private static void AnalyzeBlocks(OperationBlockAnalysisContext context, UggCompilationState state)
+        /// <inheritdoc />
+        public override void CompilationEnd(CompilationAnalysisContext context, UggCompilationState state)
         {
-            if (context.OwningSymbol is not IMethodSymbol)
+            if (_candidates.IsEmpty)
+            {
+                return;
+            }
+
+            List<CandidateBlock> ordered = _candidates
+                .OrderBy(candidate => candidate.Block.Syntax.SyntaxTree.FilePath, System.StringComparer.Ordinal)
+                .ThenBy(candidate => candidate.Block.Syntax.SpanStart)
+                .ThenBy(candidate => candidate.Block.Syntax.Span.Length)
+                .ToList();
+
+            if (!ordered.Any(static candidate => candidate.HasRemovable))
+            {
+                EmitUnfiltered(ordered, state, context.ReportDiagnostic);
+                return;
+            }
+
+            Dictionary<IOperation, ImmutableArray<TextSpan>> committedByBlock = ResolveCommittedRemovals(ordered, state);
+            state.SetRemovedClassOneConditions(BuildMapExcluding(committedByBlock, excludedBlock: null));
+            EmitWithCommittedRemovals(ordered, committedByBlock, state, context.ReportDiagnostic);
+        }
+
+        private static void EmitUnfiltered(List<CandidateBlock> ordered, UggCompilationState state, System.Action<Diagnostic> report)
+        {
+            foreach (CandidateBlock candidate in ordered)
+            {
+                using var limitScope = AnalysisLimits.Enter(state.LimitsFor(candidate.Block.Syntax.SyntaxTree));
+                using var dialScope = state.Dials.Enter();
+                _ = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, state, state.Facts, report);
+            }
+        }
+
+        private static void EmitWithCommittedRemovals(
+            List<CandidateBlock> ordered,
+            Dictionary<IOperation, ImmutableArray<TextSpan>> committedByBlock,
+            UggCompilationState state,
+            System.Action<Diagnostic> report)
+        {
+            foreach (CandidateBlock candidate in ordered)
+            {
+                using var limitScope = AnalysisLimits.Enter(state.LimitsFor(candidate.Block.Syntax.SyntaxTree));
+                using var dialScope = state.Dials.Enter();
+                CompilationFacts finalFacts = state.Facts.WithRemovedConditions(BuildMapExcluding(committedByBlock, candidate.Block));
+                _ = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, state, finalFacts, report);
+            }
+        }
+
+        private static Dictionary<IOperation, ImmutableArray<TextSpan>> ResolveCommittedRemovals(
+            List<CandidateBlock> ordered,
+            UggCompilationState state)
+        {
+            Dictionary<IOperation, ImmutableArray<TextSpan>> tentativeByBlock = ordered.ToDictionary(
+                static candidate => candidate.Block,
+                static candidate => candidate.TentativeRemoved);
+            var committedByBlock = new Dictionary<IOperation, ImmutableArray<TextSpan>>();
+
+            foreach (CandidateBlock candidate in ordered)
+            {
+                if (!candidate.HasRemovable)
+                {
+                    committedByBlock[candidate.Block] = ImmutableArray<TextSpan>.Empty;
+                    continue;
+                }
+
+                using var limitScope = AnalysisLimits.Enter(state.LimitsFor(candidate.Block.Syntax.SyntaxTree));
+                using var dialScope = state.Dials.Enter();
+                CompilationFacts withoutOthers = state.Facts.WithRemovedConditions(BuildMapExcluding(tentativeByBlock, candidate.Block));
+                committedByBlock[candidate.Block] = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, state, withoutOthers, report: null).RemovedSpans;
+            }
+
+            CommitCycleBreakers(ordered, committedByBlock, state);
+            return committedByBlock;
+        }
+
+        private static void CommitCycleBreakers(
+            List<CandidateBlock> ordered,
+            Dictionary<IOperation, ImmutableArray<TextSpan>> committedByBlock,
+            UggCompilationState state)
+        {
+            foreach (CandidateBlock candidate in ordered)
+            {
+                if (!candidate.HasRemovable || committedByBlock[candidate.Block].Length == candidate.TentativeRemoved.Length)
+                {
+                    continue;
+                }
+
+                using var limitScope = AnalysisLimits.Enter(state.LimitsFor(candidate.Block.Syntax.SyntaxTree));
+                using var dialScope = state.Dials.Enter();
+                CompilationFacts currentFacts = state.Facts.WithRemovedConditions(BuildMapExcluding(committedByBlock, candidate.Block));
+                ProbeResult current = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, state, currentFacts, report: null);
+                if (SameSpans(current.RemovedSpans, committedByBlock[candidate.Block]))
+                {
+                    continue;
+                }
+
+                ImmutableArray<TextSpan> previous = committedByBlock[candidate.Block];
+                committedByBlock[candidate.Block] = current.RemovedSpans;
+                if (!AllCommittedHold(ordered, committedByBlock, candidate.Block, state))
+                {
+                    committedByBlock[candidate.Block] = previous;
+                }
+            }
+        }
+
+        private void AnalyzeBlocks(OperationBlockAnalysisContext context, UggCompilationState state)
+        {
+            if (context.OwningSymbol is not IMethodSymbol owner)
             {
                 return;
             }
@@ -40,17 +150,91 @@ namespace UnnecessaryGuardGuard.ClassOne
                     continue;
                 }
 
-                var (guards, _) = state.FindGuards(block, model, context.OwningSymbol);
+                var (guards, _) = state.FindGuards(block, model, owner);
                 if (guards.IsEmpty)
                 {
                     continue;
                 }
 
-                AnalyzeGuards(context, state, block, guards);
+                ProbeResult probe = EvaluateGuards(block, owner, guards, state, state.Facts, report: null);
+                if (probe.HasAnyCandidate)
+                {
+                    _candidates.Add(new CandidateBlock(block, owner, guards, probe.RemovedSpans, probe.RemovedSpans.Length > 0));
+                }
             }
         }
 
-        private static void AnalyzeGuards(OperationBlockAnalysisContext context, UggCompilationState state, IOperation block, ImmutableArray<GuardSite> guards)
+        private static bool AllCommittedHold(
+            List<CandidateBlock> ordered,
+            Dictionary<IOperation, ImmutableArray<TextSpan>> committedByBlock,
+            IOperation changedBlock,
+            UggCompilationState state)
+        {
+            foreach (CandidateBlock earlier in ordered)
+            {
+                if (ReferenceEquals(earlier.Block, changedBlock))
+                {
+                    continue;
+                }
+
+                ImmutableArray<TextSpan> expected = committedByBlock[earlier.Block];
+                if (expected.IsEmpty)
+                {
+                    continue;
+                }
+
+                using var limitScope = AnalysisLimits.Enter(state.LimitsFor(earlier.Block.Syntax.SyntaxTree));
+                using var dialScope = state.Dials.Enter();
+                CompilationFacts checkFacts = state.Facts.WithRemovedConditions(BuildMapExcluding(committedByBlock, earlier.Block));
+                ProbeResult actual = EvaluateGuards(earlier.Block, earlier.Owner, earlier.Guards, state, checkFacts, report: null);
+                if (!ContainsAll(actual.RemovedSpans, expected))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool SameSpans(ImmutableArray<TextSpan> first, ImmutableArray<TextSpan> second) =>
+            first.Length == second.Length && first.SequenceEqual(second);
+
+        private static bool ContainsAll(ImmutableArray<TextSpan> actual, ImmutableArray<TextSpan> expected) =>
+            expected.All(span => actual.Contains(span));
+
+        private static Dictionary<SyntaxTree, ImmutableArray<TextSpan>>? BuildMapExcluding(
+            Dictionary<IOperation, ImmutableArray<TextSpan>> byBlock,
+            IOperation? excludedBlock)
+        {
+            Dictionary<SyntaxTree, ImmutableArray<TextSpan>.Builder>? builders = null;
+            foreach (KeyValuePair<IOperation, ImmutableArray<TextSpan>> entry in byBlock)
+            {
+                if (ReferenceEquals(entry.Key, excludedBlock) || entry.Value.IsEmpty)
+                {
+                    continue;
+                }
+
+                builders ??= new Dictionary<SyntaxTree, ImmutableArray<TextSpan>.Builder>();
+                SyntaxTree tree = entry.Key.Syntax.SyntaxTree;
+                if (!builders.TryGetValue(tree, out ImmutableArray<TextSpan>.Builder? builder))
+                {
+                    builder = ImmutableArray.CreateBuilder<TextSpan>();
+                    builders[tree] = builder;
+                }
+
+                builder.AddRange(entry.Value);
+            }
+
+            return builders?.ToDictionary(static pair => pair.Key, static pair => pair.Value.ToImmutable());
+        }
+
+        private static ProbeResult EvaluateGuards(
+            IOperation block,
+            IMethodSymbol owner,
+            ImmutableArray<GuardSite> guards,
+            UggCompilationState state,
+            CompilationFacts factsView,
+            System.Action<Diagnostic>? report)
         {
             IOperation top = block;
             while (top.Parent is { } parent)
@@ -58,54 +242,119 @@ namespace UnnecessaryGuardGuard.ClassOne
                 top = parent;
             }
 
-            Dictionary<IOperation, GuardSite> statementGuards = StatementGuardsOf(guards);
-            var engines = new Dictionary<EngineKey, MethodFacts?>();
-            var assumedEngines = new Dictionary<EngineKey, MethodFacts?>();
-            var closedEngines = new Dictionary<EngineKey, MethodFacts?>();
-
-            // A finding does not block the later guards of the body. The user may delete what the finding names, and a later
-            // proof may rest on the facts that guard established, or be the very check that covers it. So each later guard is
-            // judged as if every guard reported before it, in the same function, were already deleted: the facts of its
-            // function are made with those checks taken out. It is reported only if it is still unnecessary then.
-            var removed = new Dictionary<IOperation, List<TextSpan>>();
+            var context = new BlockEvalContext(
+                owner,
+                state,
+                factsView,
+                report,
+                StatementGuardsOf(guards));
 
             foreach (GuardSite guard in guards)
             {
                 IOperation function = EnclosingFunction(guard.Operation) ?? top;
-                if (!CanAnalyzeGuard(guard, out ImmutableArray<FirePart> parts))
+                if (CanAnalyzeGuard(guard, out ImmutableArray<FirePart> parts))
                 {
-                    continue;
-                }
-
-                MethodFacts? facts = StrictFactsOf(engines, function, removed, context, state, out EngineKey key, out List<TextSpan>? removedSpans);
-                if (facts is null)
-                {
-                    continue;
-                }
-
-                ImmutableArray<ClassOneFinding> findings = AnalyzeParts(facts, guard, parts, statementGuards);
-
-                int reportedCount = ReportFindings(findings, guard, state, context.ReportDiagnostic);
-
-                if (findings.IsEmpty && state.ProofMode == RouteMode.Strict)
-                {
-                    bool reportedInfo = state.Facts.Routes.HasUnresolved
-                        && ReportPotentiallyNecessary(context, state, guard, parts, key, removedSpans, assumedEngines, statementGuards);
-                    if (!reportedInfo && state.Facts.HasClosedEntryCandidate(facts.Queried))
-                    {
-                        ReportEntriesClosedInfo(context, state, guard, parts, key, removedSpans, closedEngines, statementGuards);
-                    }
-                }
-
-                if (reportedCount > 0)
-                {
-                    NoteRemovedUnlessAlwaysTrue(removed, function, guard, findings);
-                    if (reportedCount == parts.Length)
-                    {
-                        state.MarkClassOneGuard(guard.Location);
-                    }
+                    EvaluateOneGuard(guard, parts, function, context);
                 }
             }
+
+            return new ProbeResult(context.HasAnyCandidate, context.AllRemoved.ToImmutable());
+        }
+
+        private static void EvaluateOneGuard(GuardSite guard, ImmutableArray<FirePart> parts, IOperation function, BlockEvalContext context)
+        {
+            MethodFacts? facts = StrictFactsOf(context.Engines, function, context.Removed, context.Owner, context.State, context.FactsView, out EngineKey key, out List<TextSpan>? removedSpans);
+            if (facts is null)
+            {
+                return;
+            }
+
+            ImmutableArray<ClassOneFinding> findings = AnalyzeParts(facts, guard, parts, context.StatementGuards);
+            if (!findings.IsEmpty)
+            {
+                context.HasAnyCandidate = true;
+            }
+
+            int reportedCount = context.Report is not null
+                ? ReportFindings(findings, guard, context.State, context.Report)
+                : CountUnoverriddenFindings(findings, context.State, out _);
+
+            if (findings.IsEmpty && context.State.ProofMode == RouteMode.Strict
+                && EvaluateInfoRoutes(guard, parts, facts, key, removedSpans, context))
+            {
+                context.HasAnyCandidate = true;
+            }
+
+            if (reportedCount <= 0)
+            {
+                return;
+            }
+
+            if (HasUnoverriddenRemovableFinding(findings, context.State))
+            {
+                TextSpan span = RemovedConditionSpan(guard);
+                NoteRemovedSpan(context.Removed, function, span);
+                context.AllRemoved.Add(span);
+            }
+
+            if (context.Report is not null && reportedCount == parts.Length)
+            {
+                context.State.MarkClassOneGuard(guard.Location);
+            }
+        }
+
+        private static bool EvaluateInfoRoutes(
+            GuardSite guard,
+            ImmutableArray<FirePart> parts,
+            MethodFacts facts,
+            EngineKey key,
+            List<TextSpan>? removedSpans,
+            BlockEvalContext context)
+        {
+            bool reportedInfo = context.FactsView.Routes.HasUnresolved
+                && ReportPotentiallyNecessary(context.Owner, context.State, context.FactsView, guard, parts, key, removedSpans, context.AssumedEngines, context.StatementGuards, context.Report);
+            return reportedInfo
+                || (context.FactsView.HasClosedEntryCandidate(facts.Queried)
+                    && ReportEntriesClosedInfo(context.Owner, context.State, context.FactsView, guard, parts, key, removedSpans, context.ClosedEngines, context.StatementGuards, context.Report));
+        }
+
+        private sealed class BlockEvalContext
+        {
+            public BlockEvalContext(
+                IMethodSymbol owner,
+                UggCompilationState state,
+                CompilationFacts factsView,
+                System.Action<Diagnostic>? report,
+                Dictionary<IOperation, GuardSite> statementGuards)
+            {
+                Owner = owner;
+                State = state;
+                FactsView = factsView;
+                Report = report;
+                StatementGuards = statementGuards;
+            }
+
+            public IMethodSymbol Owner { get; }
+
+            public UggCompilationState State { get; }
+
+            public CompilationFacts FactsView { get; }
+
+            public System.Action<Diagnostic>? Report { get; }
+
+            public Dictionary<IOperation, GuardSite> StatementGuards { get; }
+
+            public Dictionary<EngineKey, MethodFacts?> Engines { get; } = new();
+
+            public Dictionary<EngineKey, MethodFacts?> AssumedEngines { get; } = new();
+
+            public Dictionary<EngineKey, MethodFacts?> ClosedEngines { get; } = new();
+
+            public Dictionary<IOperation, List<TextSpan>> Removed { get; } = new();
+
+            public ImmutableArray<TextSpan>.Builder AllRemoved { get; } = ImmutableArray.CreateBuilder<TextSpan>();
+
+            public bool HasAnyCandidate { get; set; }
         }
 
         private static Dictionary<IOperation, GuardSite> StatementGuardsOf(ImmutableArray<GuardSite> guards)
@@ -121,6 +370,30 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             return statementGuards;
         }
+
+        private static int CountUnoverriddenFindings(ImmutableArray<ClassOneFinding> findings, UggCompilationState state, out bool hasRemovable)
+        {
+            int count = 0;
+            hasRemovable = false;
+            foreach (ClassOneFinding finding in findings)
+            {
+                if (!state.Sink.IsCoveredByOverride(CreateDiagnostic(finding)))
+                {
+                    count++;
+                    if (!string.Equals(finding.Id, DiagnosticIds.AlwaysTrue, System.StringComparison.Ordinal))
+                    {
+                        hasRemovable = true;
+                    }
+                }
+            }
+
+            return count;
+        }
+
+        private static bool HasUnoverriddenRemovableFinding(ImmutableArray<ClassOneFinding> findings, UggCompilationState state) =>
+            findings.Any(finding =>
+                !string.Equals(finding.Id, DiagnosticIds.AlwaysTrue, System.StringComparison.Ordinal)
+                && !state.Sink.IsCoveredByOverride(CreateDiagnostic(finding)));
 
         private static int ReportFindings(
             ImmutableArray<ClassOneFinding> findings,
@@ -148,18 +421,20 @@ namespace UnnecessaryGuardGuard.ClassOne
         // what the proof needs, but that the same proof finds unnecessary when those routes are taken to miss, is considered potentially
         // necessary: an Info names the routes the proof rested on. A guard no fact proves stays silent.
         private static bool ReportPotentiallyNecessary(
-            OperationBlockAnalysisContext context,
+            IMethodSymbol owner,
             UggCompilationState state,
+            CompilationFacts factsView,
             GuardSite guard,
             ImmutableArray<FirePart> parts,
             EngineKey key,
             IReadOnlyList<TextSpan>? removedSpans,
             Dictionary<EngineKey, MethodFacts?> assumedEngines,
-            IReadOnlyDictionary<IOperation, GuardSite> statementGuards)
+            IReadOnlyDictionary<IOperation, GuardSite> statementGuards,
+            System.Action<Diagnostic>? report)
         {
             if (!assumedEngines.TryGetValue(key, out MethodFacts? assumedFacts))
             {
-                assumedFacts = CreateFacts(key.Function, context.OwningSymbol, state, RouteMode.AssumeUnresolvedMiss, removedSpans);
+                assumedFacts = CreateFacts(key.Function, owner, state, factsView, RouteMode.AssumeUnresolvedMiss, removedSpans);
                 assumedEngines[key] = assumedFacts;
             }
 
@@ -174,61 +449,77 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return false;
             }
 
-            IReadOnlyList<RouteSite> sites = state.FactsFor(RouteMode.AssumeUnresolvedMiss).UnresolvedConsulted(assumedFacts.Queried);
+            CompilationFacts assumedSymbolFacts = ReferenceEquals(factsView, state.Facts)
+                ? state.FactsFor(RouteMode.AssumeUnresolvedMiss)
+                : factsView.ForMode(RouteMode.AssumeUnresolvedMiss);
+            IReadOnlyList<RouteSite> sites = assumedSymbolFacts.UnresolvedConsulted(assumedFacts.Queried);
             if (sites.Count == 0)
             {
                 return false;
             }
 
-            string routes = string.Join(", and ", sites.Select(site => site.DescribeUnresolved()).Distinct(System.StringComparer.Ordinal));
-            foreach (ClassOneFinding finding in assumed)
+            if (report is not null)
             {
-                string text = PotentiallyText(finding, routes);
-                state.Sink.Report(Diagnostic.Create(UggDescriptors.PotentiallyNecessary, finding.Syntax.GetLocation(), text), context.ReportDiagnostic);
+                string routes = string.Join(", and ", sites.Select(site => site.DescribeUnresolved()).Distinct(System.StringComparer.Ordinal));
+                foreach (ClassOneFinding finding in assumed)
+                {
+                    string text = PotentiallyText(finding, routes);
+                    state.Sink.Report(Diagnostic.Create(UggDescriptors.PotentiallyNecessary, finding.Syntax.GetLocation(), text), report);
+                }
             }
 
             return true;
         }
 
-        private static void ReportEntriesClosedInfo(
-            OperationBlockAnalysisContext context,
+        private static bool ReportEntriesClosedInfo(
+            IMethodSymbol owner,
             UggCompilationState state,
+            CompilationFacts factsView,
             GuardSite guard,
             ImmutableArray<FirePart> parts,
             EngineKey key,
             IReadOnlyList<TextSpan>? removedSpans,
             Dictionary<EngineKey, MethodFacts?> closedEngines,
-            IReadOnlyDictionary<IOperation, GuardSite> statementGuards)
+            IReadOnlyDictionary<IOperation, GuardSite> statementGuards,
+            System.Action<Diagnostic>? report)
         {
             if (!closedEngines.TryGetValue(key, out MethodFacts? closedFacts))
             {
-                closedFacts = CreateFacts(key.Function, context.OwningSymbol, state, RouteMode.AssumeEntriesClosed, removedSpans);
+                closedFacts = CreateFacts(key.Function, owner, state, factsView, RouteMode.AssumeEntriesClosed, removedSpans);
                 closedEngines[key] = closedFacts;
             }
 
             if (closedFacts is null)
             {
-                return;
+                return false;
             }
 
             ImmutableArray<ClassOneFinding> closed = AnalyzeParts(closedFacts, guard, parts, statementGuards);
             if (closed.IsEmpty)
             {
-                return;
+                return false;
             }
 
-            IReadOnlyList<string> reasons = state.Facts.OpenEntriesConsulted(closedFacts.Queried, state.FactsFor(RouteMode.AssumeEntriesClosed));
+            CompilationFacts closedSymbolFacts = ReferenceEquals(factsView, state.Facts)
+                ? state.FactsFor(RouteMode.AssumeEntriesClosed)
+                : factsView.ForMode(RouteMode.AssumeEntriesClosed);
+            IReadOnlyList<string> reasons = factsView.OpenEntriesConsulted(closedFacts.Queried, closedSymbolFacts);
             if (reasons.Count == 0)
             {
-                return;
+                return false;
             }
 
-            string entries = string.Join(", and ", reasons);
-            foreach (ClassOneFinding finding in closed)
+            if (report is not null)
             {
-                string text = PotentiallyText(finding, entries);
-                state.Sink.Report(Diagnostic.Create(UggDescriptors.PotentiallyNecessary, finding.Syntax.GetLocation(), text), context.ReportDiagnostic);
+                string entries = string.Join(", and ", reasons);
+                foreach (ClassOneFinding finding in closed)
+                {
+                    string text = PotentiallyText(finding, entries);
+                    state.Sink.Report(Diagnostic.Create(UggDescriptors.PotentiallyNecessary, finding.Syntax.GetLocation(), text), report);
+                }
             }
+
+            return true;
         }
 
         // The Info text of a proof that rests on routes that cannot be resolved. An always-true condition never advises removing the check.
@@ -326,8 +617,9 @@ namespace UnnecessaryGuardGuard.ClassOne
             Dictionary<EngineKey, MethodFacts?> engines,
             IOperation function,
             Dictionary<IOperation, List<TextSpan>> removed,
-            OperationBlockAnalysisContext context,
+            IMethodSymbol owner,
             UggCompilationState state,
+            CompilationFacts factsView,
             out EngineKey key,
             out List<TextSpan>? removedSpans)
         {
@@ -335,22 +627,14 @@ namespace UnnecessaryGuardGuard.ClassOne
             key = new EngineKey(function, removedSpans?.Count);
             if (!engines.TryGetValue(key, out MethodFacts? facts))
             {
-                facts = CreateFacts(function, context.OwningSymbol, state, state.ProofMode, removedSpans);
+                facts = CreateFacts(function, owner, state, factsView, state.ProofMode, removedSpans);
                 engines[key] = facts;
             }
 
             return facts;
         }
 
-        private static void NoteRemovedUnlessAlwaysTrue(Dictionary<IOperation, List<TextSpan>> removed, IOperation function, GuardSite guard, ImmutableArray<ClassOneFinding> findings)
-        {
-            if (findings.Any(finding => !string.Equals(finding.Id, DiagnosticIds.AlwaysTrue, System.StringComparison.Ordinal)))
-            {
-                NoteRemoved(removed, function, guard);
-            }
-        }
-
-        private static void NoteRemoved(Dictionary<IOperation, List<TextSpan>> removed, IOperation function, GuardSite guard)
+        private static void NoteRemovedSpan(Dictionary<IOperation, List<TextSpan>> removed, IOperation function, TextSpan span)
         {
             if (!removed.TryGetValue(function, out List<TextSpan>? spans))
             {
@@ -358,12 +642,27 @@ namespace UnnecessaryGuardGuard.ClassOne
                 removed[function] = spans;
             }
 
-            spans.Add(RemovedConditionSpan(guard));
+            spans.Add(span);
         }
 
         private readonly record struct EngineKey(IOperation Function, int? Removed);
 
-        private static MethodFacts? CreateFacts(IOperation function, ISymbol owner, UggCompilationState state, RouteMode mode, IReadOnlyList<TextSpan>? removedConditions)
+        private sealed record CandidateBlock(
+            IOperation Block,
+            IMethodSymbol Owner,
+            ImmutableArray<GuardSite> Guards,
+            ImmutableArray<TextSpan> TentativeRemoved,
+            bool HasRemovable);
+
+        private readonly record struct ProbeResult(bool HasAnyCandidate, ImmutableArray<TextSpan> RemovedSpans);
+
+        private static MethodFacts? CreateFacts(
+            IOperation function,
+            ISymbol owner,
+            UggCompilationState state,
+            CompilationFacts factsView,
+            RouteMode mode,
+            IReadOnlyList<TextSpan>? removedConditions)
         {
             IMethodSymbol? symbol = function switch
             {
@@ -376,11 +675,35 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
-            TextSpan[]? removedCopy = removedConditions?.ToArray();
-            MethodFacts? facts = mode == RouteMode.Strict
-                ? removedCopy is { Length: > 0 } removed ? state.CreateStrictMethodFactsWithout(symbol, function, removed) : state.GetOrCreateStrictMethodFacts(symbol, function)
-                : MethodFacts.Create(symbol, function, state.Build.IsPackable, state.FactsFor(mode), stepLimit: null, removedCopy);
+            TextSpan[]? removedCopy = CombineRemoved(removedConditions, factsView.RemovedConditionsIn(function));
+            if (mode == RouteMode.Strict && ReferenceEquals(factsView, state.Facts))
+            {
+                MethodFacts? cached = removedCopy is { Length: > 0 } removed
+                    ? state.CreateStrictMethodFactsWithout(symbol, function, removed)
+                    : state.GetOrCreateStrictMethodFacts(symbol, function);
+                return cached is { Converged: true } ? cached : null;
+            }
+
+            CompilationFacts symbolFacts = mode == RouteMode.Strict
+                ? factsView
+                : (ReferenceEquals(factsView, state.Facts) ? state.FactsFor(mode) : factsView.ForMode(mode));
+            MethodFacts? facts = MethodFacts.Create(symbol, function, state.Build.IsPackable, symbolFacts, stepLimit: null, removedCopy);
             return facts is { Converged: true } ? facts : null;
+        }
+
+        private static TextSpan[]? CombineRemoved(IReadOnlyList<TextSpan>? localRemoved, IReadOnlyList<TextSpan>? treeRemoved)
+        {
+            if (localRemoved is not { Count: > 0 })
+            {
+                return treeRemoved is { Count: > 0 } ? treeRemoved.ToArray() : null;
+            }
+
+            if (treeRemoved is not { Count: > 0 })
+            {
+                return localRemoved.ToArray();
+            }
+
+            return localRemoved.Concat(treeRemoved).ToArray();
         }
 
         private static Diagnostic CreateDiagnostic(ClassOneFinding finding)

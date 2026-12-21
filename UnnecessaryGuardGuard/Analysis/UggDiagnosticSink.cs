@@ -35,6 +35,10 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>Overrides applied so far, by overridden ID.</summary>
         public ConcurrentDictionary<string, int> OverrideCounts => _overrideCounts;
 
+        /// <summary>True when an override covers <paramref name="diagnostic"/>, without marking the override block as used.</summary>
+        public bool IsCoveredByOverride(Diagnostic diagnostic) =>
+            IsOverridable(diagnostic.Id) && diagnostic.Location.IsInSource && _overrides.WouldCover(diagnostic);
+
         /// <summary>Reports a finding unless an override covers it. Returns true when an override covered it (it is counted, not reported).</summary>
         public bool Report(Diagnostic diagnostic, Action<Diagnostic> report)
         {

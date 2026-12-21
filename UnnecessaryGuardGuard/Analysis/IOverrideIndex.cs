@@ -14,6 +14,9 @@ namespace UnnecessaryGuardGuard.Analysis
         /// </summary>
         bool TryCover(Diagnostic diagnostic);
 
+        /// <summary>True when an override block above the target names the diagnostic's ID, without recording the block as used.</summary>
+        bool WouldCover(Diagnostic diagnostic);
+
         /// <summary>Every override block of the analyzed trees, in file path and source order.</summary>
         IReadOnlyList<OverrideBlock> AllBlocks();
     }

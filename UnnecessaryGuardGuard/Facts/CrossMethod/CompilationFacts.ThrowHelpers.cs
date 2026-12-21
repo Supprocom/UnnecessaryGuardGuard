@@ -39,6 +39,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return null;
                 }
 
+                if (IsRemovedCondition(body.Root.Syntax.SyntaxTree, test.Condition.Syntax.Span))
+                {
+                    continue;
+                }
+
                 if (!test.Condition.DescendantsAndSelf().Any(o => o is IParameterReferenceOperation))
                 {
                     return null;
@@ -62,7 +67,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 new Lazy<MethodFacts?>(() => Detached(() =>
                 {
                     using var scope = AnalysisLimits.Enter(_limits);
-                    return MethodFacts.Create(method, body.Root, _isPackable, this);
+                    return MethodFacts.Create(method, body.Root, _isPackable, this, stepLimit: null, RemovedConditionsIn(body.Root));
                 })));
         }
 

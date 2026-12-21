@@ -41,6 +41,19 @@ namespace UnnecessaryGuardGuard.Overrides
         }
 
         /// <inheritdoc />
+        public bool WouldCover(Diagnostic diagnostic)
+        {
+            var tree = diagnostic.Location.SourceTree;
+            if (tree is null || !_byTree.TryGetValue(tree, out var lazy))
+            {
+                return false;
+            }
+
+            var key = OverrideParser.InnermostTarget(tree.GetRoot(), diagnostic.Location.SourceSpan.Start);
+            return key is { } target && lazy.Value.ByTarget.TryGetValue(target, out var block) && block.Names(diagnostic.Id);
+        }
+
+        /// <inheritdoc />
         public bool TryCover(Diagnostic diagnostic)
         {
             var tree = diagnostic.Location.SourceTree;

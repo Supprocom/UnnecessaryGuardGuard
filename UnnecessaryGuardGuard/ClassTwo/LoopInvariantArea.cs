@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
@@ -26,11 +27,60 @@ namespace UnnecessaryGuardGuard.ClassTwo
         private const int ClampMinOrdinal = 1;
         private const int ClampMaxOrdinal = 2;
 
+        private readonly ConcurrentBag<LoopCandidate> _candidates = new();
+
         /// <inheritdoc />
         public override void Register(CompilationStartAnalysisContext context, UggCompilationState state) =>
             context.RegisterOperationBlockAction(blockContext => AnalyzeBlocks(blockContext, state));
 
-        private static void AnalyzeBlocks(OperationBlockAnalysisContext context, UggCompilationState state)
+        /// <inheritdoc />
+        public override void CompilationEnd(CompilationAnalysisContext context, UggCompilationState state)
+        {
+            if (_candidates.IsEmpty)
+            {
+                return;
+            }
+
+            List<LoopCandidate> ordered = _candidates
+                .OrderBy(candidate => candidate.Block.Syntax.SyntaxTree.FilePath, StringComparer.Ordinal)
+                .ThenBy(candidate => candidate.Guard.Location.SourceSpan.Start)
+                .ToList();
+
+            if (!state.HasRemovedClassOneConditions)
+            {
+                foreach (LoopCandidate candidate in ordered)
+                {
+                    state.Sink.Report(CreateDiagnostic(candidate.Guard, candidate.Loop), context.ReportDiagnostic);
+                }
+
+                return;
+            }
+
+            using var dials = state.Dials.Enter();
+            var engines = new Dictionary<IOperation, MethodFacts?>();
+            foreach (LoopCandidate candidate in ordered)
+            {
+                using var limitScope = AnalysisLimits.Enter(state.LimitsFor(candidate.Block.Syntax.SyntaxTree));
+                MethodFacts? FactsFor(IOperation operation)
+                {
+                    IOperation function = EnclosingFunction(operation) ?? candidate.Top;
+                    if (!engines.TryGetValue(function, out MethodFacts? facts))
+                    {
+                        facts = CreateCurrentFacts(function, candidate.Owner, state);
+                        engines[function] = facts;
+                    }
+
+                    return facts;
+                }
+
+                if (IsInvariantAndHoistable(candidate.Guard, candidate.Loop, () => FactsFor(candidate.Loop), state.CurrentFacts))
+                {
+                    state.Sink.Report(CreateDiagnostic(candidate.Guard, candidate.Loop), context.ReportDiagnostic);
+                }
+            }
+        }
+
+        private void AnalyzeBlocks(OperationBlockAnalysisContext context, UggCompilationState state)
         {
             using var dials = state.Dials.Enter();
             foreach (var block in context.OperationBlocks)
@@ -69,11 +119,13 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 {
                     if (InnermostLoop(guard.Operation) is { } loop && IsInvariantAndHoistable(guard, loop, () => FactsFor(loop), state.Facts))
                     {
-                        state.Sink.Report(CreateDiagnostic(guard, loop), context.ReportDiagnostic);
+                        _candidates.Add(new LoopCandidate(block, top, context.OwningSymbol, guard, loop));
                     }
                 }
             }
         }
+
+        private sealed record LoopCandidate(IOperation Block, IOperation Top, ISymbol Owner, GuardSite Guard, ILoopOperation Loop);
 
         private static IOperation? EnclosingFunction(IOperation operation)
         {
@@ -102,6 +154,23 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             MethodFacts? facts = state.GetOrCreateStrictMethodFacts(symbol, function);
+            return facts is { Converged: true } ? facts : null;
+        }
+
+        private static MethodFacts? CreateCurrentFacts(IOperation function, ISymbol owner, UggCompilationState state)
+        {
+            IMethodSymbol? symbol = function switch
+            {
+                IAnonymousFunctionOperation lambda => lambda.Symbol,
+                ILocalFunctionOperation local => local.Symbol,
+                _ => owner as IMethodSymbol,
+            };
+            if (symbol is null)
+            {
+                return null;
+            }
+
+            MethodFacts? facts = state.GetOrCreateCurrentStrictMethodFacts(symbol, function);
             return facts is { Converged: true } ? facts : null;
         }
 

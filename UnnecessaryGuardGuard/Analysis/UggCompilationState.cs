@@ -181,6 +181,47 @@ namespace UnnecessaryGuardGuard.Analysis
         /// </summary>
         public CompilationFacts Facts { get; }
 
+        private IReadOnlyDictionary<SyntaxTree, ImmutableArray<Microsoft.CodeAnalysis.Text.TextSpan>>? _removedClassOneByTree;
+        private CompilationFacts? _currentFacts;
+        private readonly ConcurrentDictionary<SyntaxNode, Lazy<MethodFacts?>> _currentStrictMethodFacts = new();
+
+        /// <summary>True once Class 1 has committed at least one removable guard condition in this compilation.</summary>
+        public bool HasRemovedClassOneConditions => _removedClassOneByTree is { Count: > 0 };
+
+        /// <summary>Cross-method facts with every guard Class 1 reported as removable treated as already deleted.</summary>
+        public CompilationFacts CurrentFacts => _currentFacts ?? Facts;
+
+        /// <summary>Publishes the guard conditions Class 1 reported as removable so later compilation-end areas do not build proofs on them.</summary>
+        public void SetRemovedClassOneConditions(IReadOnlyDictionary<SyntaxTree, ImmutableArray<Microsoft.CodeAnalysis.Text.TextSpan>>? removedByTree)
+        {
+            if (removedByTree is { Count: > 0 })
+            {
+                _removedClassOneByTree = removedByTree;
+                _currentFacts = Facts.WithRemovedConditions(removedByTree);
+            }
+        }
+
+        /// <summary>The <see cref="RouteMode.Strict"/> flow facts of <paramref name="functionRoot"/> after Class 1's removable guards are taken out.</summary>
+        public MethodFacts? GetOrCreateCurrentStrictMethodFacts(IMethodSymbol symbol, IOperation functionRoot)
+        {
+            if (!HasRemovedClassOneConditions)
+            {
+                return GetOrCreateStrictMethodFacts(symbol, functionRoot);
+            }
+
+            return _currentStrictMethodFacts.GetOrAdd(
+                functionRoot.Syntax,
+                _ => new Lazy<MethodFacts?>(
+                    () =>
+                    {
+                        using var limitScope = AnalysisLimits.Enter(LimitsFor(functionRoot.Syntax.SyntaxTree));
+                        using var dialScope = Dials.Enter();
+                        CompilationFacts current = CurrentFacts;
+                        return MethodFacts.Create(symbol, functionRoot, Build.IsPackable, current, stepLimit: null, current.RemovedConditionsIn(functionRoot));
+                    },
+                    System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+        }
+
         /// <summary>Full names of the boundaries found, for the summary (spec 13).</summary>
         public ConcurrentDictionary<string, byte> Boundaries { get; } = new(System.StringComparer.Ordinal);
 

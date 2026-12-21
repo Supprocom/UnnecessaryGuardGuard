@@ -53,7 +53,7 @@ namespace UnnecessaryGuardGuard.Contracts
             {
                 if (!_rootResolved)
                 {
-                    _facts = _state.GetOrCreateStrictMethodFacts(function, _root);
+                    _facts = _state.GetOrCreateCurrentStrictMethodFacts(function, _root);
                     _rootResolved = true;
                 }
 
@@ -62,7 +62,7 @@ namespace UnnecessaryGuardGuard.Contracts
 
             if (!_nested.TryGetValue(functionRoot, out MethodFacts? nested))
             {
-                nested = _state.GetOrCreateStrictMethodFacts(function, functionRoot);
+                nested = _state.GetOrCreateCurrentStrictMethodFacts(function, functionRoot);
                 _nested[functionRoot] = nested;
             }
 

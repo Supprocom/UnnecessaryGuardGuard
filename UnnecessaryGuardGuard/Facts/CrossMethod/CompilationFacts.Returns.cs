@@ -36,7 +36,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             // parameter would have no return fact at all. What the body returns for any argument is true for every caller's.
             var facts = method.Parameters.IsEmpty
                 ? MethodFactsOf(request, method, body.Root)
-                : Charged(request, MethodFacts.Create(method, body.Root, _isPackable, new OpenParameterFacts(this, method)));
+                : Charged(request, MethodFacts.Create(method, body.Root, _isPackable, new OpenParameterFacts(this, method), stepLimit: null, RemovedConditionsIn(body.Root)));
             if (facts is null)
             {
                 return ValueFact.Top;

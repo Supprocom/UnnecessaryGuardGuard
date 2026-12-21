@@ -16,6 +16,7 @@ namespace UnnecessaryGuardGuard.Contracts
     internal sealed class ContractsArea : UggArea
     {
         private readonly ConcurrentDictionary<ISymbol, byte> _propagationChecked = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentBag<(IOperation Block, ISymbol OwningSymbol)> _blocks = new();
 
         /// <inheritdoc />
         public override void Register(CompilationStartAnalysisContext context, UggCompilationState state)
@@ -25,20 +26,37 @@ namespace UnnecessaryGuardGuard.Contracts
                 return;
             }
 
-            context.RegisterOperationBlockAction(blockContext => Analyze(blockContext, state));
+            context.RegisterOperationBlockAction(blockContext => Collect(blockContext, state));
         }
 
-        private void Analyze(OperationBlockAnalysisContext context, UggCompilationState state)
+        /// <inheritdoc />
+        public override void CompilationEnd(CompilationAnalysisContext context, UggCompilationState state)
         {
-            using var dials = state.Dials.Enter();
-            foreach (var block in context.OperationBlocks.Where(block => state.IsAnalyzed(block.Syntax.SyntaxTree)))
+            if (!state.HasContractAttributes || _blocks.IsEmpty)
             {
-                var checker = new ContractChecker(state, context.OwningSymbol, block, context.ReportDiagnostic);
+                return;
+            }
+
+            using var dials = state.Dials.Enter();
+            foreach (var (block, owningSymbol) in _blocks
+                .OrderBy(item => item.Block.Syntax.SyntaxTree.FilePath, System.StringComparer.Ordinal)
+                .ThenBy(item => item.Block.Syntax.SpanStart))
+            {
+                using var limitScope = AnalysisLimits.Enter(state.LimitsFor(block.Syntax.SyntaxTree));
+                var checker = new ContractChecker(state, owningSymbol, block, context.ReportDiagnostic);
                 checker.Run();
-                if (context.OwningSymbol is IMethodSymbol method && block.Kind is OperationKind.Block or OperationKind.MethodBody or OperationKind.ConstructorBody && _propagationChecked.TryAdd(method, 0))
+                if (owningSymbol is IMethodSymbol method && block.Kind is OperationKind.Block or OperationKind.MethodBody or OperationKind.ConstructorBody && _propagationChecked.TryAdd(method, 0))
                 {
                     NonFiniteProof.Run(state, method, block, context.ReportDiagnostic);
                 }
+            }
+        }
+
+        private void Collect(OperationBlockAnalysisContext context, UggCompilationState state)
+        {
+            foreach (var block in context.OperationBlocks.Where(block => state.IsAnalyzed(block.Syntax.SyntaxTree)))
+            {
+                _blocks.Add((block, context.OwningSymbol));
             }
         }
     }

@@ -587,7 +587,10 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 finding.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
         }
 
-        // G1 (owner 15 Dec): the guard of the two tests above, without the `Use()` after the loop, drops nothing: for n <= 0 the loop runs zero times.
+        // G1 (owner 15 Dec) + mutual-guards soundness (21 Dec section 5 row 7): without `Use()` after the loop, `if (n <= 0) return;`
+        // gets UGG1002. Because UGG1002 tells the caller to remove `if (n <= 0) return;`, hoisting a throwing refuse (`ThrowIfNull(s)`)
+        // before the loop in the same run would change `M(null, 0, 5, 0)` from a normal return into `ArgumentNullException`; the
+        // non-throwing `Math.Clamp` still gets UGG2001. When `UGG1002` is overridden (twin below), `n >= 1` stays and `ThrowIfNull(s)` hoists.
         [Fact]
         public Task AReturnBeforeALoopThatRunsZeroTimesIsCoveredByTheCodeBelowAsync() => VerifyAsync("""
             internal void M(string? s, int p, [UnnecessaryGuardGuard.InRange(1, 10)] int hi, int n)
@@ -595,11 +598,32 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 if ({|UGG1002:n <= 0|}) return;
                 for (int i = 0; i < n; i++)
                 {
-                    {|UGG2001:ArgumentNullException.ThrowIfNull(s)|};
+                    ArgumentNullException.ThrowIfNull(s);
                     var y = {|UGG2001:{|UGG3104:Math.Clamp(p, 0, hi)|}|};
                 }
             }
             """);
+
+        [Fact]
+        public async Task AnOverriddenReturnBeforeALoopKeepsItsZeroTripProofForLoopHoistingAsync()
+        {
+            const string Members = """
+                internal void M(string? s, int n)
+                {
+                    // UGG override: UGG1002
+                    // Why: intentional zero-trip early return.
+                    if (n <= 0) return;
+                    for (int i = 0; i < n; i++)
+                    {
+                        ArgumentNullException.ThrowIfNull(s);
+                    }
+                }
+                """;
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Members)).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, "UGG1002", StringComparison.Ordinal));
+            var hoist = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG2001", StringComparison.Ordinal));
+            Assert.Contains("ArgumentNullException.ThrowIfNull(s)", hoist.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
 
         [Fact]
         public Task AReturnBeforeAWhileLoopThatRunsZeroTimesIsCoveredByTheCodeBelowAsync() => VerifyAsync("""
