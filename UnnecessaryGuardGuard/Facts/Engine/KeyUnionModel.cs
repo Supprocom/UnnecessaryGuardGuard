@@ -50,6 +50,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static bool OfTypeKeepsNonNull(IInvocationOperation ofType, out IInvocationOperation select, out ITypeSymbol kept)
         {
             select = ofType;
+            // UGG override: UGG4003
+            // Why: the out value is read only when the method returned true: its one caller (MinimumLength) tests the result in the same `||` chain and returns on false, so the null on the refusal path is never read; without the `!` the out parameter would have to be typed nullable and every later read warns (build red).
             kept = null!;
             if (!FrameworkApi.Is(ofType.TargetMethod, "System.Linq.Enumerable.OfType<TResult>(System.Collections.IEnumerable)")
                 || ofType.TargetMethod.TypeArguments is not [var typeArgument]
@@ -68,7 +70,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static bool SelectKeepsCount(IInvocationOperation select, out IOperation source, out IAnonymousFunctionOperation lambda)
         {
             source = select;
+            // UGG override: UGG4003
+            // Why: the out value is read only when the method returned true: its one caller (MinimumLength) tests the result in the same `||` chain and returns on false, so the null on the refusal path is never read; without the `!` the out parameter would have to be typed nullable and every later read warns (build red).
             lambda = null!;
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the .NET signature: the selector of Enumerable.Select is a Func<TSource, TResult>, which takes one parameter; the count is of the lambda's parameters.
             if (!FrameworkApi.Is(select.TargetMethod, "System.Linq.Enumerable.Select<TSource, TResult>(System.Collections.Generic.IEnumerable<TSource>, System.Func<TSource, TResult>)")
                 || select.Arguments is not [{ Value: var sourceValue }, { Value: var selectorValue }]
                 || Strip(selectorValue) is not IDelegateCreationOperation { Target: IAnonymousFunctionOperation anonymous }
@@ -92,9 +98,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             out ITypeSymbol valueType)
         {
             element = lambda.Symbol.Parameters[0];
+            // UGG override: UGG4003
+            // Why: the out value is read only when the method returned true: its one caller (MinimumLength) tests the result in the same `||` chain and returns on false, so the null on the refusal path is never read; without the `!` the out parameter would have to be typed nullable and every later read warns (build red).
             map = null!;
+            // UGG override: UGG4003
+            // Why: the out value is read only when the method returned true: its one caller (MinimumLength) tests the result in the same `||` chain and returns on false, so the null on the refusal path is never read; without the `!` the out parameter would have to be typed nullable and every later read warns (build red).
             key = null!;
+            // UGG override: UGG4003
+            // Why: the out value is read only when the method returned true: its one caller (MinimumLength) tests the result in the same `||` chain and returns on false, so the null on the refusal path is never read; without the `!` the out parameter would have to be typed nullable and every later read warns (build red).
             valueType = null!;
+            // UGG override: UGG7001
+            // Why: the source of the 2 is the .NET signature: Dictionary<TKey, TValue> has two type arguments; the count is of the property type's arguments.
             if (lambda.Body.Operations is not [IReturnOperation { ReturnedValue: { } returned }]
                 || Strip(returned) is not IConditionalOperation { Condition: IInvocationOperation tryGet } conditional
                 || !FrameworkApi.Is(tryGet.TargetMethod, "System.Collections.Generic.Dictionary<TKey, TValue>.TryGetValue(TKey, out TValue)")
@@ -143,6 +157,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private static bool UnionBuiltFromMap(IInvocationOperation union, IOperation selectSource, IParameterSymbol element, IPropertySymbol map)
         {
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the shape the model recognises: the selector lambda and the local function each take the one element or selector parameter of the union (Union(e => e.Map) over Func<Element, Dictionary<K,V>>); the count is of the symbol's parameters.
             if (union.TargetMethod.MethodKind != MethodKind.LocalFunction
                 || union.Arguments is not [{ Value: var selectorValue }]
                 || Strip(selectorValue) is not IDelegateCreationOperation { Target: IAnonymousFunctionOperation selector }
@@ -203,6 +219,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             // The set is touched nowhere else in the function: its references are the declaration, the UnionWith receiver and the return.
+            // UGG override: UGG7001
+            // Why: the source of the 2 and the 1 is the shape the model recognises: the set local is read twice in the union function (the UnionWith receiver and the returned value) and the selector parameter once (the call selector(e)); the counts are of the references in the function body.
             return body.Descendants().OfType<ILocalReferenceOperation>().Count(reference => SymbolEqualityComparer.Default.Equals(reference.Local, declarator.Symbol)) == 2
                 && body.Descendants().OfType<IParameterReferenceOperation>().Count(reference => SymbolEqualityComparer.Default.Equals(reference.Parameter, selector)) == 1;
         }
@@ -259,7 +277,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                         || (CallIsProven(call.TargetMethod, symbolFacts, compilation) && NoReachingOperand(call, reached, root)),
                     IMethodReferenceOperation reference => CallIsProven(reference.Method, symbolFacts, compilation),
                     IObjectCreationOperation creation => creation.Constructor is null || FactCalls.IsOperationTable(creation.Constructor)
-                        || (creation.Constructor.Locations.Any(static location => location.IsInSource) ? symbolFacts.IsPure(creation.Constructor) : CallIsProven(creation.Constructor, symbolFacts, compilation) && creation.Arguments.All(argument => !Reaches(argument.Value.Type, reached, 0))),
+                        || (creation.Constructor.Locations.Any(static location => location.IsInSource) ? symbolFacts.IsPure(creation.Constructor) : CallIsProven(creation.Constructor, symbolFacts, compilation) && creation.Arguments.All(argument => !Reaches(argument.Value.Type, reached))),
                     _ => !FactCalls.IsKillingCall(node),
                 };
                 if (!proven)
@@ -297,18 +315,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return true;
             }
 
-            if (call.Instance is { } instance && !IsFreshLocal(Strip(instance), root) && Reaches(instance.Type, reached, 0))
+            if (call.Instance is { } instance && !IsFreshLocal(Strip(instance), root) && Reaches(instance.Type, reached))
             {
                 return false;
             }
 
-            return call.Arguments.All(argument => IsFreshLocal(Strip(argument.Value), root) || !Reaches(argument.Value.Type, reached, 0));
+            return call.Arguments.All(argument => IsFreshLocal(Strip(argument.Value), root) || !Reaches(argument.Value.Type, reached));
         }
 
         // True when a value of the type can hold one of the types (it is one, a base or interface of one, or holds one in an array or a type argument).
-        private static bool Reaches(ITypeSymbol? type, ITypeSymbol[] targets, int depth)
+        private static bool Reaches(ITypeSymbol? type, ITypeSymbol[] targets)
         {
-            if (type is null || depth > 4 || type is ITypeParameterSymbol or IDynamicTypeSymbol)
+            if (type is null || type is ITypeParameterSymbol or IDynamicTypeSymbol)
             {
                 return true;
             }
@@ -325,8 +343,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             return type switch
             {
-                IArrayTypeSymbol array => Reaches(array.ElementType, targets, depth + 1),
-                INamedTypeSymbol named => named.TypeArguments.Any(argument => Reaches(argument, targets, depth + 1)),
+                IArrayTypeSymbol array => Reaches(array.ElementType, targets),
+                INamedTypeSymbol named => named.TypeArguments.Any(argument => Reaches(argument, targets)),
                 _ => false,
             };
         }
@@ -407,6 +425,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
             }
 
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the meaning of fresh: the local has exactly one declaration, the one with the creation initializer; the count is of the declarators of that local.
             return declarations == 1;
         }
 

@@ -32,6 +32,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static bool IsSdkPath(string path)
         {
             string[] parts = Path.GetFullPath(path).Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries);
+            // UGG override: UGG7001
+            // Why: position arithmetic: a directory of the path counts only when a part follows it (the version folder or the file), so the loop stops one before the last part; the 1 is the count of those following parts.
             for (int i = 0; i + 1 < parts.Length; i++)
             {
                 if (IsFrameworkDirectory(parts[i]) && (i == 0 || IsSharedOrPacks(parts[i - 1])))

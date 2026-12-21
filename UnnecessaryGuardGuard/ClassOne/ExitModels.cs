@@ -57,6 +57,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             && (target.Instance is null or IInstanceReferenceOperation) == (source.Instance is null or IInstanceReferenceOperation)
             && (target.Instance is null or IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance });
 
+        // UGG override: UGG7001
+        // Why: the source of the 1 is the .NET signature: ReadOnlySequence<T>.Slice(long start) takes one argument, and Slice(start, length) takes two; the count is of the call's arguments.
         private static bool IsSequenceSlice(IInvocationOperation invocation, int argumentCount) =>
             invocation.Arguments.Length == argumentCount
             && (argumentCount == 1
