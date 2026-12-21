@@ -47,7 +47,8 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            return IsImmutableValueType(type) || (!IsMutableApi(compilation, type) && references.All(name => IsOnlyRead(compilation, name)));
+            // An array has an element to write, a collection interface has members that write; both are fixed only while no use writes.
+            return IsImmutableValueType(type) || ((type is IArrayTypeSymbol || !IsMutableApi(compilation, type)) && references.All(name => IsOnlyRead(compilation, name)));
         }
 
         private static bool HasInitializerInSource(Compilation compilation, IFieldSymbol field) =>
@@ -91,7 +92,11 @@ namespace UnnecessaryGuardGuard.Guards
         // The reference is the target of an assignment, an increment, a ref or out argument, a deconstruction, or has its address taken.
         private static bool IsWritten(Compilation compilation, IdentifierNameSyntax name)
         {
-            var operation = OperationOf(compilation, name);
+            return IsWriteTarget(OperationOf(compilation, name));
+        }
+
+        private static bool IsWriteTarget(IOperation? operation)
+        {
             return operation?.Parent switch
             {
                 IAssignmentOperation assignment => ReferenceEquals(assignment.Target, operation),
@@ -107,6 +112,11 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsOnlyRead(Compilation compilation, IdentifierNameSyntax name)
         {
             var operation = OperationOf(compilation, name);
+            if (operation?.Parent is IArrayElementReferenceOperation element && IsWriteTarget(element))
+            {
+                return false;
+            }
+
             for (var current = operation?.Parent; current is not null; current = current.Parent)
             {
                 if (current is IConversionOperation conversion && conversion.Type is { } target && IsMutableApi(compilation, target))

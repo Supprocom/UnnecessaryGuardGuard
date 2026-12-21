@@ -46,6 +46,18 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 await SeverityAsync("public static IList<string> Names { get; } = Array.AsReadOnly(new[] { \"a\", \"b\" });\npublic static void Touch() { Names.Add(\"b\"); }\npublic static IList<string> Pick(IList<string>? given) => given ?? Names;\n").ConfigureAwait(true));
 
         [Fact]
+        public async Task AnArrayNobodyWritesAnElementOfIsAConstantReplacementAsync() =>
+            Assert.Equal(
+                DiagnosticSeverity.Warning,
+                await SeverityAsync("private static readonly int[] Tags = [1, 2];\npublic static int[] Pick(int[]? given) => given ?? Tags;\n").ConfigureAwait(true));
+
+        [Fact]
+        public async Task AnArrayWhoseElementAMethodWritesIsOnlyAnInfoAsync() =>
+            Assert.Equal(
+                DiagnosticSeverity.Info,
+                await SeverityAsync("private static readonly int[] Tags = [1, 2];\npublic static void Touch() { Tags[0] = 9; }\npublic static int[] Pick(int[]? given) => given ?? Tags;\n").ConfigureAwait(true));
+
+        [Fact]
         public async Task AFieldAssignedInAStaticConstructorIsOnlyAnInfoAsync() =>
             Assert.Equal(
                 DiagnosticSeverity.Info,
