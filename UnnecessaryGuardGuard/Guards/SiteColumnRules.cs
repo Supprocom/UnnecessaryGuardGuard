@@ -1259,7 +1259,15 @@ namespace UnnecessaryGuardGuard.Guards
                 return null;
             }
 
-            // A call into code UGG can't read that is no known logging API is not taken for a log: nothing in the call itself says it records anything.
+            // A call into a library that does not ship with the SDK, whose body UGG can't read (metadata, not followable), may log: the Info "consider"
+            // (owner, 14 Dec 21:52:51Z: a maybe is an Info). A .NET API that ships with the SDK and is no logging API is known not to log: the Warning stays.
+            if (method.OriginalDefinition.DeclaringSyntaxReferences.IsEmpty
+                && !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, compilation.Assembly)
+                && !DotNetAssemblies.ShipsWithSdk(compilation, method))
+            {
+                return new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, method, UnprovenKind.Call);
+            }
+
             return null;
         }
 
