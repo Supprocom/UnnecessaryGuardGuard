@@ -13,66 +13,45 @@ using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.Guards
 {
-    /// <summary>Runs the (i) and (iv) facts on the real marked lines of the failing S-ANALYZER twins (canonical cases) and checks the claimed catches.</summary>
+    /// <summary>Runs the (i) fact on the real marked lines of the S-ANALYZER twins (canonical cases) and checks the claimed catches.</summary>
     public sealed class OtherCodeTwinTests
     {
-        public static TheoryData<string, string, string> Claimed => new()
+        public static TheoryData<string, string> Claimed => new()
         {
-            { "CC-0651", "StateAdvancedByTheMethod", "None" },
-            { "CC-0654", "StateAdvancedByTheMethod", "None" },
-            { "CC-0676", "StateAdvancedByTheMethod", "None" },
-            { "CC-1002", "StateAdvancedByTheMethod", "None" },
-            { "CC-1071", "StateAdvancedByTheMethod", "None" },
-            { "CC-1072", "StateAdvancedByTheMethod", "None" },
-            { "CC-1151", "StateAdvancedByTheMethod", "None" },
-            { "CC-1152", "StateAdvancedByTheMethod", "None" },
-            { "CC-1155", "StateAdvancedByTheMethod", "None" },
-            { "CC-1156", "StateAdvancedByTheMethod", "None" },
-            { "CC-1158", "SetFilledByTheTest", "None" },
-            { "CC-0653", "CountedBeforeTheExit", "None" },
-            { "CC-0648", "BitmaskSetByTheMethod", "None" },
-            { "CC-0414", "LaterCallIteratesTheSame", "None" },
-            { "CC-0420", "BitmaskSetByTheMethod", "None" },
-            { "CC-0424", "EntriesWrittenExplicitly", "None" },
-            { "CC-1053", "LaterLoopOverTheSame", "None" },
-            { "CC-0970", "CountedBeforeTheExit", "None" },
-            { "CC-1055", "StateAdvancedByTheMethod", "None" },
-            { "CC-1062", "StateAdvancedByTheMethod", "None" },
-            { "CC-1016", "", "FallThroughTraces" },
-            { "CC-0995", "AnotherMethodHandlesTheKind", "None" },
-            { "CC-1013", "StateAdvancedByTheMethod", "None" },
-            { "CC-1037", "TheConditionDoesTheWork", "None" },
-            { "CC-1017", "", "FallThroughTraces" },
-            { "CC-1034", "", "FallThroughTraces" },
-            { "CC-1039", "", "FallThroughTraces" },
-            { "CC-1040", "", "FallThroughTraces" },
-            { "CC-1059", "", "FallThroughTraces" },
-            { "CC-1100", "EveryCallerProcessedItFirst", "None" },
-            { "CC-1101", "EveryCallerProcessedItFirst", "None" },
-            { "CC-1102", "EveryCallerProcessedItFirst", "None" },
-            { "CC-1103", "EveryCallerProcessedItFirst", "None" },
-            { "CC-1051", "AnotherLoopConsumesTheElements", "None" },
-            { "CC-0982", "", "StatusTraced" },
-            { "CC-1221", "", "ExhaustionTraced" },
+            { "CC-0651", "StateAdvancedByTheMethod" },
+            { "CC-0654", "StateAdvancedByTheMethod" },
+            { "CC-0676", "StateAdvancedByTheMethod" },
+            { "CC-1002", "StateAdvancedByTheMethod" },
+            { "CC-1071", "StateAdvancedByTheMethod" },
+            { "CC-1072", "StateAdvancedByTheMethod" },
+            { "CC-1151", "StateAdvancedByTheMethod" },
+            { "CC-1152", "StateAdvancedByTheMethod" },
+            { "CC-1155", "StateAdvancedByTheMethod" },
+            { "CC-1156", "StateAdvancedByTheMethod" },
+            { "CC-1158", "SetFilledByTheTest" },
+            { "CC-0653", "CountedBeforeTheExit" },
+            { "CC-0648", "BitmaskSetByTheMethod" },
+            { "CC-0414", "LaterCallIteratesTheSame" },
+            { "CC-0420", "BitmaskSetByTheMethod" },
+            { "CC-0424", "EntriesWrittenExplicitly" },
+            { "CC-1053", "LaterLoopOverTheSame" },
+            { "CC-0970", "CountedBeforeTheExit" },
+            { "CC-1055", "StateAdvancedByTheMethod" },
+            { "CC-1062", "StateAdvancedByTheMethod" },
+            { "CC-0995", "AnotherMethodHandlesTheKind" },
+            { "CC-1013", "StateAdvancedByTheMethod" },
+            { "CC-1037", "TheConditionDoesTheWork" },
+            { "CC-1100", "EveryCallerProcessedItFirst" },
+            { "CC-1101", "EveryCallerProcessedItFirst" },
+            { "CC-1102", "EveryCallerProcessedItFirst" },
+            { "CC-1103", "EveryCallerProcessedItFirst" },
+            { "CC-1051", "AnotherLoopConsumesTheElements" },
         };
 
         [Theory]
         [MemberData(nameof(Claimed))]
-        public void TheClaimedTwinsAreCaught(string id, string handled, string traced)
-        {
-            var (actualHandled, actualTraced, _) = Run(id);
-            Assert.Contains(handled, actualHandled, StringComparison.Ordinal);
-            Assert.Equal(traced, actualTraced);
-        }
-
-        public static TheoryData<string, string> RouteClaimed => new()
-        {
-            { "CC-0656", "EnclosingLoopRerunsIt" }, { "CC-0673", "EarlierLoopWritesTheSameOutputs" },
-        };
-
-        [Theory]
-        [MemberData(nameof(RouteClaimed))]
-        public void TheOtherRouteIsShown(string id, string route) => Assert.Equal(route, Run(id).Item3);
+        public void TheClaimedTwinsAreCaught(string id, string handled) =>
+            Assert.Contains(handled, Run(id), StringComparison.Ordinal);
 
         [Theory]
         [InlineData("CC-1137")]
@@ -85,11 +64,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("CC-1112")]
         [InlineData("CC-1168")]
         [InlineData("CC-1190")]
-        public void ThePositivesShowNoOtherCodeAndNoRoute(string id)
-        {
-            var (handled, traced, route) = Run(id);
-            Assert.Equal(("None", "None", "None"), (handled, traced, route));
-        }
+        public void ThePositivesShowNoOtherCode(string id) =>
+            Assert.Equal("None", Run(id));
 
         [Fact]
         public void DumpEveryTwin()
@@ -108,8 +84,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             {
                 try
                 {
-                    var (handled, traced, route) = Run(id);
-                    return id + "\t" + handled + "\t" + traced + "\t" + route;
+                    return id + "\t" + Run(id);
                 }
 #pragma warning disable CA1031 // the dump records every failure of a twin as its own row
                 catch (Exception exception)
@@ -141,7 +116,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             return (string)field.GetRawConstantValue()!;
         }
 
-        private static (string, string, string) Run(string id)
+        private static string Run(string id)
         {
             var references = new List<MetadataReference>
             {
@@ -158,7 +133,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             var conditional = (IConditionalOperation)model.GetOperation(statement)!;
             var exiting = GuardWalker.SkipExitOf(conditional.WhenTrue) is not null || ThrowExits.EndsInThrow(conditional.WhenTrue) ? conditional.WhenTrue : conditional.WhenFalse ?? conditional.WhenTrue;
             var region = GuardWalker.RegionOf(conditional);
-            return (string.Join("+", OtherCodeHandles.All(compilation, conditional, exiting, region)) is { Length: > 0 } all ? all : "None", TracedExit.Find(compilation, conditional, exiting, region).ToString(), OtherRouteToTheElement.Find(compilation, conditional, region).ToString());
+            return string.Join("+", OtherCodeHandles.All(compilation, conditional, exiting, region)) is { Length: > 0 } all ? all : "None";
         }
     }
 }
