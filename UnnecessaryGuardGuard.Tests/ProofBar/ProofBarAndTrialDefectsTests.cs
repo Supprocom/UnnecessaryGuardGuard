@@ -267,8 +267,12 @@ namespace UnnecessaryGuardGuard.Tests.ProofBar
             Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, DiagnosticIds.ReplaceWithoutOverride, StringComparison.Ordinal));
         }
 
+        // Correction (Overwatch ruling 21 Dec (retry, option b), ruling-2026-12-21-retryb.md, and the owner's rule of 20 Dec: "No rulings can ever be based on a name").
+        // This test used to expect an Info worded "consider" for Send(500), because the parameter of a method of the analysed code is called timeoutTicks.
+        // A name makes nothing a timeout; the literal is only an argument of a method that bounds and decides nothing, so it is no finding, with or without
+        // warnings as errors. Old output: UGG7001 Info with "consider". New output: only the UGG0001 summary.
         [Fact]
-        public async Task NameOnlyNonBclTimeoutAndDialCutContractsEmitInfoWordedConsiderEvenWithWarningsAsErrorsAsync()
+        public async Task ANameOnlyTimeoutParameterOfAnalysedCodeIsNoFindingEvenWithWarningsAsErrorsAsync()
         {
             const string Source = """
                 public static class CustomService
@@ -284,9 +288,7 @@ namespace UnnecessaryGuardGuard.Tests.ProofBar
 
             var options = HarnessOptions.Default with { TreatWarningsAsErrors = true };
             var diagnostics = await AnalyzerHarness.RunAsync(options, null, Source).ConfigureAwait(true);
-            var info = Assert.Single(diagnostics, d => string.Equals(d.Id, DiagnosticIds.LiteralBound, StringComparison.Ordinal));
-            Assert.Equal(DiagnosticSeverity.Info, info.Severity);
-            Assert.Contains("consider", info.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, DiagnosticIds.LiteralBound, StringComparison.Ordinal));
         }
 
         private const string SectionEProofBarSource = """
