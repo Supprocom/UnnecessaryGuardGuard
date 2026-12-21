@@ -87,6 +87,8 @@ namespace UnnecessaryGuardGuard.Guards
                     for (var i = 0; i < index; i++)
                     {
                         var node = block.Operations[i] is IExpressionStatementOperation expression ? expression.Operation : null;
+                        // UGG override: UGG1003
+                        // Why: node is null for a statement that is not an expression statement and an invocation for one that is, so the type test is covered where there is no expression and needed where there is: removing it leaves `call` unbound.
                         if (node is IInvocationOperation call && (SiteColumnRules.IsLogging(compilation, call, 0) || SiteColumnRules.IsDiagnosticReport(compilation, call)))
                         {
                             return true;
@@ -155,6 +157,8 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var index = block.Operations.IndexOf(loop);
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the position arithmetic of a statement list: the statement after the loop is the next element of the same list, so the 1 is the distance to the next element.
             return index >= 0 && index + 1 < block.Operations.Length && IsTraceStatement(compilation, block.Operations[index + 1]);
         }
     }

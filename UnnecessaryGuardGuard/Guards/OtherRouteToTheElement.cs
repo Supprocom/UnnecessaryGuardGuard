@@ -39,6 +39,8 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool EnclosingLoopRerunsIt(IConditionalOperation conditional, IOperation scope)
         {
             var loops = StateWrites.EnclosingLoops(conditional, scope);
+            // UGG override: UGG7001
+            // Why: the 2 is the count of an inner and an outer loop: the element test needs a loop around the loop that holds the call, so fewer than two enclosing loops has no outer one.
             if (loops.Count < 2)
             {
                 return false;
@@ -47,6 +49,8 @@ namespace UnnecessaryGuardGuard.Guards
             var inner = loops[0];
             var tested = OtherCodeHandles.TestedSymbols(conditional.Condition, scope);
             var element = tested.Where(symbol => symbol.DeclaringSyntaxReferences.Any(reference => inner.Syntax.Span.Contains(reference.Span))).ToList();
+            // UGG override: UGG7001
+            // Why: the 1 skips the innermost loop, loops[0], which is the loop of the element itself; the outer loops are the rest of the list.
             return element.Count > 0 && loops.Skip(1).Any(outer => tested.Any(symbol =>
                 symbol is ILocalSymbol or IParameterSymbol
                 && symbol.DeclaringSyntaxReferences.Any(reference => outer.Syntax.Span.Contains(reference.Span) && !inner.Syntax.Span.Contains(reference.Span))));
@@ -77,8 +81,9 @@ namespace UnnecessaryGuardGuard.Guards
 
             return calls.All(call =>
             {
-                var scope = StateWrites.ScopeOf(call.Model.GetOperation(call.Syntax)!);
-                var loops = StateWrites.EnclosingLoops(call.Model.GetOperation(call.Syntax)!, scope);
+                var operation = call.Model.GetOperation(call.Syntax) ?? throw new System.Diagnostics.UnreachableException("A call found in a syntax tree has an operation in that tree's model.");
+                var scope = StateWrites.ScopeOf(operation);
+                var loops = StateWrites.EnclosingLoops(operation, scope);
                 return loops.Any(loop => ConditionReadsAFlagTheLoopSets(loop));
             });
         }

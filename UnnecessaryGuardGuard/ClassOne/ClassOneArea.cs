@@ -332,7 +332,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             out List<TextSpan>? removedSpans)
         {
             removed.TryGetValue(function, out removedSpans);
-            key = new EngineKey(function, removedSpans?.Count ?? 0);
+            key = new EngineKey(function, removedSpans?.Count);
             if (!engines.TryGetValue(key, out MethodFacts? facts))
             {
                 facts = CreateFacts(function, context.OwningSymbol, state, state.ProofMode, removedSpans);
@@ -361,7 +361,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             spans.Add(RemovedConditionSpan(guard));
         }
 
-        private readonly record struct EngineKey(IOperation Function, int Removed);
+        private readonly record struct EngineKey(IOperation Function, int? Removed);
 
         private static MethodFacts? CreateFacts(IOperation function, ISymbol owner, UggCompilationState state, RouteMode mode, IReadOnlyList<TextSpan>? removedConditions)
         {

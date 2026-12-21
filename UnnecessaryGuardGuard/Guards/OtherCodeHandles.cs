@@ -102,7 +102,7 @@ namespace UnnecessaryGuardGuard.Guards
                     if (SiteColumnRules.CanInspectHelperBody(compilation, call.TargetMethod, out var body)
                         && body is not null
                         && body.DescendantsAndSelf().OfType<ILoopOperation>().Any(inner =>
-                            inner.DescendantsAndSelf().Any(node => node is IParameterReferenceOperation parameter && SymbolEqualityComparer.Default.Equals(parameter.Parameter.OriginalDefinition, argument.Parameter!.OriginalDefinition))))
+                            inner.DescendantsAndSelf().Any(node => node is IParameterReferenceOperation parameter && SymbolEqualityComparer.Default.Equals(parameter.Parameter.OriginalDefinition, argument.Parameter?.OriginalDefinition))))
                     {
                         return true;
                     }

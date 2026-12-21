@@ -82,8 +82,6 @@ namespace UnnecessaryGuardGuard.ClassOne
                     && LoopTerminates(loop, facts, seed);
             }
 
-// UGG override: UGG7001
-// Why: the source of the 1 is the position arithmetic of a statement list: the code below the guard is the next element of the same list, at scope.Index + 1, so the 1 is the distance to the next element.
             return scope.List is { } list && facts.TryFindExits(ifStatement.Condition.Span, list.Operations[scope.Index + 1].Syntax, out seedBlock, out fireBlock);
         }
 
