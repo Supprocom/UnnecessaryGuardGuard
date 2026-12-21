@@ -21,7 +21,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     internal static class KeyUnionModel
     {
         /// <summary>1 when the invocation is a <c>ToArray()</c> of the chain above, so that it holds at least one element; null otherwise.</summary>
-        public static long? MinimumLength(IInvocationOperation invocation, IOperation? root)
+        public static long? MinimumLength(IInvocationOperation invocation, IOperation? root, ISymbolFacts symbolFacts)
         {
             if (!FrameworkApi.Is(invocation.TargetMethod, "System.Linq.Enumerable.ToArray<TSource>(System.Collections.Generic.IEnumerable<TSource>)")
                 || root is null
@@ -38,7 +38,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
-            return KeyIsMemberOfUnion(toArray, key, source, element, map) ? 1 : null;
+            return KeyIsMemberOfUnion(toArray, key, source, element, map, symbolFacts) ? 1 : null;
         }
 
         // The control flow graph holds copies of the operations without their parents: the same call in the body's own tree, where its loop and function are.
@@ -120,7 +120,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         // Rule UnionWith: set.UnionWith(sel(e).Keys) for every e of S, on a set made empty and given nothing else, adds every key of sel(e) to
         // the set, and nothing but those keys. The loop variable `key` runs over that set, and the map of `sel` is the map of the lambda.
-        private static bool KeyIsMemberOfUnion(IInvocationOperation toArray, ILocalSymbol key, IOperation select, IParameterSymbol element, IPropertySymbol map)
+        private static bool KeyIsMemberOfUnion(IInvocationOperation toArray, ILocalSymbol key, IOperation select, IParameterSymbol element, IPropertySymbol map, ISymbolFacts symbolFacts)
         {
             for (IOperation? parent = toArray.Parent; parent is not null; parent = parent.Parent)
             {
@@ -133,7 +133,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     continue;
                 }
 
-                return UnionBuiltFromMap(union, select, element, map) && NoDictionaryIsChangedElsewhere(toArray, map);
+                return UnionBuiltFromMap(union, select, element, map)
+                    && NoDictionaryIsChangedElsewhere(toArray, map)
+                    && NoCallOfUnprovenEffect(loop, symbolFacts);
             }
 
             return false;
@@ -234,8 +236,37 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 _ => null,
             };
 
+        // Nothing in the loop (every pass of it runs between the union and a use of it) may run code of the program whose effects are not
+        // proven: such a call could clear or fill a map, or change the sequence, and then "at least one element" would be false. A call is
+        // proven when it is of the operation table, of the framework, or of a method the pure-method fact proves; a property is proven when
+        // it is a library property or a plain auto-property (the facts of FactCalls); a method group is proven as a call is.
+        private static bool NoCallOfUnprovenEffect(IForEachLoopOperation loop, ISymbolFacts symbolFacts)
+        {
+            foreach (IOperation node in loop.Body.DescendantsAndSelf())
+            {
+                bool proven = node switch
+                {
+                    IInvocationOperation call => CallIsProven(call.TargetMethod, symbolFacts),
+                    IMethodReferenceOperation reference => CallIsProven(reference.Method, symbolFacts),
+                    IObjectCreationOperation creation => creation.Constructor is null || WellKnown.IsDeclaredInMetadata(creation.Constructor) || FactCalls.IsOperationTable(creation.Constructor),
+                    _ => !FactCalls.IsKillingCall(node),
+                };
+                if (!proven)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool CallIsProven(IMethodSymbol method, ISymbolFacts symbolFacts) =>
+            method.MethodKind == MethodKind.DelegateInvoke
+                ? false
+                : FactCalls.IsOperationTable(method) || WellKnown.IsDeclaredInMetadata(method) || symbolFacts.IsPure(method.OriginalDefinition);
+
         // No dictionary of the map's type is added to, removed from or cleared in the method, but a local made by `new` in it: that one is no
-        // element's map. (Calls of other code cannot be seen: stated as the model's assumption, unproven.)
+        // element's map.
         private static bool NoDictionaryIsChangedElsewhere(IOperation site, IPropertySymbol map)
         {
             IOperation root = site;

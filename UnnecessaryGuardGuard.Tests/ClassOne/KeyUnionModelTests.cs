@@ -93,6 +93,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
 
         private const string Types = """
             public sealed class Item { public int V; }
+            public static void Touch(Box b) { b.Map.Clear(); }
+            public static int Quiet(Box b) { return 1; }
             public sealed class Derived { public int V; }
             public sealed class Box
             {
@@ -185,5 +187,13 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [Fact]
         public Task ARemoveFromAnElementsMapKeepsTheCheckAsync() => AssertKeptAsync(Method(
             Chain, PlainGuard, extra: "boxes[0].Map.Remove(\"a\");"));
+
+        // A call of the program in the loop whose effects are not proven (it clears the map of an element): the model declines.
+        [Fact]
+        public Task AnOpaqueCallInTheLoopKeepsTheCheckAsync() => AssertKeptAsync(Method("Touch(boxes[0]);\n" + Chain, PlainGuard));
+
+        // A call in the loop that the pure-method fact proves changes nothing: the model still applies.
+        [Fact]
+        public Task APureCallInTheLoopStillReportsTheCheckAsync() => VerifyAsync(Method("Quiet(boxes[0]);\n" + Chain, Guard));
     }
 }
