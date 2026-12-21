@@ -1928,11 +1928,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_0553
             {
+                internal static class OpaqueStub { internal static extern T Value<T>(); }
                 internal static unsafe partial class Name1
                 {
-                    public static int Name2(double value12) { return default!; }
-                    public static uint Name3(double value13) { return default!; }
-                    public static double Name6() { return default!; }
+                    public static int Name2(double value12) { return (int)(BitConverter.DoubleToInt64Bits(value12) >> 32); } // MathBlockDoubleWords.cs:8 at MB 2b123eac
+                    public static uint Name3(double value13) { return (uint)BitConverter.DoubleToInt64Bits(value13); } // MathBlockDoubleWords.cs:11
+                    public static double Name6() { return BitConverter.UInt64BitsToDouble(0x7ff8_0000_0000_0000UL); } // QuietNaN, MathBlockDoubleWords.cs:28 with MathBlockBits64.cs:20
                 }
                 internal static unsafe partial class Name17
                 {
@@ -2000,15 +2001,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     internal const double Name10 = 0.7853981633974483d;
                     internal const double Name8 = 3.141592653589793d;
                     internal const double Name11 = 1.2246467991473532E-16d;
-                    public static double Name7(double value14) { return default!; }
+                    public static double Name7(double value14) { return OpaqueStub.Value<double>(); } // ArcTangent, a large function whose result does not decide the marked guard
                 }
                 internal static unsafe partial class Name4
                 {
                     public const ulong Name15 = 9223372036854775808UL;
-                    public static ulong Name14(double value15) { return default!; }
-                    public static double Name13(ulong value16) { return default!; }
-                    public static bool Name5(double value17) { return default!; }
-                    public static double Name12(double value18) { return default!; }
+                    public static ulong Name14(double value15) { return BitConverter.DoubleToUInt64Bits(value15); }
+                    public static double Name13(ulong value16) { return BitConverter.UInt64BitsToDouble(value16); }
+                    public static bool Name5(double value17) { return double.IsNaN(value17); }
+                    public static double Name12(double value18) { return Math.Abs(value18); }
                 }
             }
 
@@ -2047,11 +2048,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_0554
             {
+                internal static class OpaqueStub { internal static extern T Value<T>(); }
                 internal static unsafe partial class Name1
                 {
-                    public static int Name2(double value12) { return default!; }
-                    public static uint Name3(double value13) { return default!; }
-                    public static double Name6() { return default!; }
+                    public static int Name2(double value12) { return (int)(BitConverter.DoubleToInt64Bits(value12) >> 32); } // MathBlockDoubleWords.cs:8 at MB 2b123eac
+                    public static uint Name3(double value13) { return (uint)BitConverter.DoubleToInt64Bits(value13); } // MathBlockDoubleWords.cs:11
+                    public static double Name6() { return BitConverter.UInt64BitsToDouble(0x7ff8_0000_0000_0000UL); } // QuietNaN, MathBlockDoubleWords.cs:28 with MathBlockBits64.cs:20
                 }
                 internal static unsafe partial class Name17
                 {
@@ -2119,15 +2121,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     internal const double Name10 = 0.7853981633974483d;
                     internal const double Name8 = 3.141592653589793d;
                     internal const double Name11 = 1.2246467991473532E-16d;
-                    public static double Name7(double value14) { return default!; }
+                    public static double Name7(double value14) { return OpaqueStub.Value<double>(); } // ArcTangent, a large function whose result does not decide the marked guard
                 }
                 internal static unsafe partial class Name4
                 {
                     public const ulong Name15 = 9223372036854775808UL;
-                    public static ulong Name14(double value15) { return default!; }
-                    public static double Name13(ulong value16) { return default!; }
-                    public static bool Name5(double value17) { return default!; }
-                    public static double Name12(double value18) { return default!; }
+                    public static ulong Name14(double value15) { return BitConverter.DoubleToUInt64Bits(value15); }
+                    public static double Name13(ulong value16) { return BitConverter.UInt64BitsToDouble(value16); }
+                    public static bool Name5(double value17) { return double.IsNaN(value17); }
+                    public static double Name12(double value18) { return Math.Abs(value18); }
                 }
             }
 
@@ -2770,10 +2772,39 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // END_CITED
                     public const ulong Name3 = 9221120237041090560UL;
                     public const ulong Name1 = 9223372036854775808UL;
-                    public static int Name5(ulong value17) { return default!; }
-                    public static ulong Name4(ulong value18, int value19) { return default!; }
-                    public static bool Name2(ulong value20) { return default!; }
-                    public static ulong Name6(ulong value21, int value22, ulong value23) { return default!; }
+                    public static int Name5(ulong value17)
+                    {
+                        // Clz64, MathBlockSoftDouble.cs:31-41 at MB 2b123eac.
+                        int value60 = 0;
+                        if ((value17 >> 32) == 0UL) { value60 += 32; value17 <<= 32; }
+                        if ((value17 >> 48) == 0UL) { value60 += 16; value17 <<= 16; }
+                        if ((value17 >> 56) == 0UL) { value60 += 8; value17 <<= 8; }
+                        if ((value17 >> 60) == 0UL) { value60 += 4; value17 <<= 4; }
+                        if ((value17 >> 62) == 0UL) { value60 += 2; value17 <<= 2; }
+                        if ((value17 >> 63) == 0UL) { value60 += 1; }
+                        return value60;
+                    }
+                    // ShiftRightJam, MathBlockSoftDouble.cs:44-50.
+                    public static ulong Name4(ulong value18, int value19)
+                    {
+                        if (value19 <= 0) return value18;
+                        if (value19 >= 63) return value18 != 0UL ? 1UL : 0UL;
+                        ulong value61 = value18 & ((1UL << value19) - 1UL);
+                        return (value18 >> value19) | (value61 != 0UL ? 1UL : 0UL);
+                    }
+                    public static bool Name2(ulong value20) { return (value20 & 0x7FFFFFFFFFFFFFFFUL) > 0x7FF0000000000000UL; } // IsNaN, MathBlockSoftDouble.cs:97
+                    // RoundPack, MathBlockSoftDouble.cs:100-110.
+                    public static ulong Name6(ulong value21, int value22, ulong value23)
+                    {
+                        if (value22 >= 0x7FF) return value21 | 0x7FF0000000000000UL;
+                        bool value62 = value22 <= 0;
+                        if (value62) { value23 = Name4(value23, 1 - value22); }
+                        ulong value63 = value23 & 0x3FFUL;
+                        value23 = (value23 + 0x200UL) >> 10;
+                        if (value63 == 0x200UL) value23 &= ~1UL;
+                        if (value62) return value21 | value23;
+                        return value21 | (((ulong)(value22 - 1) << 52) + value23);
+                    }
                 }
             }
 
@@ -3235,12 +3266,73 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public const ulong Name2 = 9221120237041090560UL;
                     public const ulong Name4 = 9218868437227405312UL;
                     public const ulong Name3 = 9223372036854775808UL;
-                    public static int Name5(ulong value40) { return default!; }
-                    private static void Name8(ulong value41, ulong value42, int value43, scoped out ulong value44, scoped out ulong value45) { value44 = default!; value45 = default!; }
-                    public static ulong Name7(ulong value46, ulong value47, scoped out ulong value48) { value48 = default!; return default!; }
-                    public static ulong Name6(ulong value49, ulong value50, scoped out ulong value51) { value51 = default!; return default!; }
-                    public static bool Name1(ulong value52) { return default!; }
-                    public static ulong Name9(ulong value53, int value54, ulong value55) { return default!; }
+                    public static int Name5(ulong value40)
+                    {
+                        // Clz64, MathBlockSoftDouble.cs:31-41 at MB 2b123eac.
+                        int value60 = 0;
+                        if ((value40 >> 32) == 0UL) { value60 += 32; value40 <<= 32; }
+                        if ((value40 >> 48) == 0UL) { value60 += 16; value40 <<= 16; }
+                        if ((value40 >> 56) == 0UL) { value60 += 8; value40 <<= 8; }
+                        if ((value40 >> 60) == 0UL) { value60 += 4; value40 <<= 4; }
+                        if ((value40 >> 62) == 0UL) { value60 += 2; value40 <<= 2; }
+                        if ((value40 >> 63) == 0UL) { value60 += 1; }
+                        return value60;
+                    }
+                    // ShiftRightJam128, MathBlockSoftDouble.cs:53-70.
+                    private static void Name8(ulong value41, ulong value42, int value43, scoped out ulong value44, scoped out ulong value45)
+                    {
+                        if (value43 <= 0) { value44 = value41; value45 = value42; return; }
+                        if (value43 >= 128) { value44 = 0UL; value45 = (value41 | value42) != 0UL ? 1UL : 0UL; return; }
+                        if (value43 >= 64)
+                        {
+                            int value64 = value43 - 64;
+                            ulong value65 = value42 | (value41 & ((1UL << value64) - 1UL));
+                            value44 = 0UL;
+                            value45 = (value41 >> value64) | (value65 != 0UL ? 1UL : 0UL);
+                            return;
+                        }
+                        ulong value66 = value42 & ((1UL << value43) - 1UL);
+                        value44 = value41 >> value43;
+                        value45 = (value42 >> value43) | (value41 << (64 - value43)) | (value66 != 0UL ? 1UL : 0UL);
+                    }
+                    // MulHi (MathBlockSoftDouble.cs:73-85): the high word of a 64x64 product and its low word.
+                    public static ulong Name7(ulong value46, ulong value47, scoped out ulong value48)
+                    {
+                        value48 = value46 * value47;
+                        ulong value67 = value46 & 0xFFFFFFFFUL, value68 = value46 >> 32, value69 = value47 & 0xFFFFFFFFUL, value70 = value47 >> 32;
+                        ulong value71 = value67 * value69, value72 = value67 * value70, value73 = value68 * value69, value74 = value68 * value70;
+                        ulong value75 = (value71 >> 32) + (value72 & 0xFFFFFFFFUL) + (value73 & 0xFFFFFFFFUL);
+                        return value74 + (value72 >> 32) + (value73 >> 32) + (value75 >> 32);
+                    }
+                    // MulHiWords (MathBlockSoftDouble.cs:88-96): the same product from 32-bit words.
+                    public static ulong Name6(ulong value49, ulong value50, scoped out ulong value51)
+                    {
+                        uint value76 = (uint)value49, value77 = (uint)(value49 >> 32), value78 = (uint)value50, value79 = (uint)(value50 >> 32);
+                        ulong value80 = (ulong)value76 * value78, value81 = (ulong)value76 * value79, value82 = (ulong)value77 * value78, value83 = (ulong)value77 * value79;
+                        ulong value84 = (value80 >> 32) + (uint)value81 + (uint)value82;
+                        value51 = (value84 << 32) | (uint)value80;
+                        return value83 + (value81 >> 32) + (value82 >> 32) + (value84 >> 32);
+                    }
+                    public static bool Name1(ulong value52) { return (value52 & 0x7FFFFFFFFFFFFFFFUL) > 0x7FF0000000000000UL; } // IsNaN, MathBlockSoftDouble.cs:97
+                    // RoundPack, MathBlockSoftDouble.cs:100-110.
+                    public static ulong Name9(ulong value53, int value54, ulong value55)
+                    {
+                        if (value54 >= 0x7FF) return value53 | 0x7FF0000000000000UL;
+                        bool value85 = value54 <= 0;
+                        if (value85) { value55 = Name4X(value55, 1 - value54); }
+                        ulong value86 = value55 & 0x3FFUL;
+                        value55 = (value55 + 0x200UL) >> 10;
+                        if (value86 == 0x200UL) value55 &= ~1UL;
+                        if (value85) return value53 | value55;
+                        return value53 | (((ulong)(value54 - 1) << 52) + value55);
+                    }
+                    private static ulong Name4X(ulong value87, int value88)
+                    {
+                        if (value88 <= 0) return value87;
+                        if (value88 >= 63) return value87 != 0UL ? 1UL : 0UL;
+                        ulong value89 = value87 & ((1UL << value88) - 1UL);
+                        return (value87 >> value88) | (value89 != 0UL ? 1UL : 0UL);
+                    }
                 }
             }
 

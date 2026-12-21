@@ -8012,6 +8012,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_0966
             {
+                // A value from outside the analysed code (the approved opaque form, as in CC-1224 to CC-1226).
+                internal static class OpaqueStub { internal static extern T Value<T>(); }
                 public static unsafe partial class Name4
                 {
             // BEGIN_CITED
@@ -8072,8 +8074,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     return value11 ? null : value9;
                 }
             // END_CITED
-                    private static bool Name1(string value21) { return default!; }
-                    private static string? Name2(string value22) { return default!; }
+                    private static bool Name1(string value21) => OpaqueStub.Value<bool>();
+                    private static string? Name2(string value22) => OpaqueStub.Value<string?>();
                 }
             }
 
