@@ -39,5 +39,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         /// <inheritdoc />
         public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => null;
+
+        /// <inheritdoc />
+        public Microsoft.CodeAnalysis.IOperation? ForwardedReturnOf(IMethodSymbol method) => null;
     }
 }

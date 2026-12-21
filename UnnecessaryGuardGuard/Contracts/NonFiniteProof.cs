@@ -152,6 +152,8 @@ namespace UnnecessaryGuardGuard.Contracts
             public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
 
             public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => _inner.ThrowHelperOf(method);
+
+            public Microsoft.CodeAnalysis.IOperation? ForwardedReturnOf(IMethodSymbol method) => _inner.ForwardedReturnOf(method);
         }
     }
 }

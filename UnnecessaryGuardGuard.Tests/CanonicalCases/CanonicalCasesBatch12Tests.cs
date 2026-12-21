@@ -2256,7 +2256,35 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    public static long Name2(long value9, long value10) => Math.Min(value9, value10);
+                    // MathBlockPrimitives.Min(float, float), Primitives/MathBlockPrimitives.cs:48-53 at 2b123eac; the CPU choice table (MinSingle, IsNaNSingle) is opaque.
+                    public static float Name2(float value9, float value10)
+                    {
+                        if (OpaqueStub.Value<bool>())
+                            return Name23(value9) || Name23(value10) ? Name24(0x7fc0_0000u) : MathF.Min(value9, value10);
+                        return Name22(value9, value10);
+                    }
+                    
+                    // MathBlockPrimitives.IsNaN, MathBlockPrimitives.cs:138-140.
+                    public static bool Name23(float value) => OpaqueStub.Value<bool>() ? float.IsNaN(value) : Name25(value);
+                    
+                    // MathBlockBits32.Min, Core/Bits/MathBlockBits32.cs:88-93.
+                    public static float Name22(float value9, float value10)
+                    {
+                        if (Name25(value9) || Name25(value10))
+                            return Name24(0x7fc0_0000u);
+                        return Name26(value9) <= Name26(value10) ? value9 : value10;
+                    }
+                    
+                    // MathBlockBits32.IsNaN (:28), FromBits (:24), TotalOrderKey (:60-64).
+                    public static bool Name25(float value) => ((uint)System.BitConverter.SingleToInt32Bits(value) & 0x7fff_ffffu) > 0x7f80_0000u;
+                    public static float Name24(uint bits) => System.BitConverter.Int32BitsToSingle((int)bits);
+                    public static int Name26(float value)
+                    {
+                        var bits = System.BitConverter.SingleToInt32Bits(value);
+                        return bits >= 0 ? bits : bits ^ 0x7fff_ffff;
+                    }
+                    
+                    internal static class OpaqueStub { internal static extern T Value<T>(); }
                 }
                 public static unsafe partial class Name5
                 {
@@ -2269,7 +2297,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     if (value2 < 0 || value2 > value1)
                         return 0f;
                     value2 = (int)Name1.Name2(value2, value1 - value2);
-                    if (value2 >= 600)   // <- MUST-FIRE here
+                    if (value2 >= 600)   // <- MUST-NOT-FIRE here
                         return float.PositiveInfinity;
                     var value3 = 1f;
                     for (var value4 = 1; value4 <= value2; value4++)
@@ -4782,12 +4810,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.InfoOnlyClass3,
                 Source0512);
 
+        // Overwatch 21 Dec: without the guard the fallback loop (index <= k, int) never ends at k = int.MaxValue (MathBlocks 2b123eac, BinomialCoefficient Cpu.cs:17, :44).
         [Fact(DisplayName = "CC-0513")]
         public Task CC0513Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0513",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.OtherFindingClass12NotClass3,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source0513);
 
         [Fact(DisplayName = "CC-0514")]

@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Tests.Harness;
@@ -127,5 +128,117 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 return false;
             }
             """).ConfigureAwait(true));
+
+        private const string BinomialWide = """
+            internal static float Wide(long n, int k)
+            {
+                if (k < 0 || k > n) return 0f;
+                k = (int)Math.Min(k, n - k);
+                if (k >= LIMIT) return float.PositiveInfinity;
+                var r = 1f;
+                for (var i = 1; i <= k; i++)
+                {
+                    r = r * (float)(n - k + i) / i;
+                    if (float.IsInfinity(r)) break;
+                }
+
+                if (float.IsPositiveInfinity(r)) return Slow(n, k);
+                return r;
+            }
+
+            private static float Slow(long n, int k)
+            {
+                var r = 1f;
+                for (var i = 1; i <= k; i++) r = r * ((float)(n - k + i) / i);
+                return r;
+            }
+            """;
+
+        private static async Task<bool> ReportsAsync(string members, string lineText)
+        {
+            var source = Wrap(members);
+            var line = Array.FindIndex(source.Split('\n'), text => text.Contains(lineText, StringComparison.Ordinal));
+            Assert.True(line >= 0, lineText);
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
+            return diagnostics.Any(d => string.Equals(d.Id, "UGG1002", StringComparison.Ordinal) && d.Location.GetLineSpan().StartLinePosition.Line == line);
+        }
+
+        [Fact]
+        public async Task AReturnedInfinityIsKeptWhenTheCodeBelowNeedsAHelperRunAsync()
+        {
+            // The guard at 600 is kept: the helper below it loops to k, which reaches int.MaxValue, where the counter wraps and the loop never ends
+            // (CC-0513, Overwatch 21 Dec: removing the guard changes what the code does at k = int.MaxValue).
+            Assert.False(await ReportsAsync(BinomialWide.Replace("LIMIT", "600", StringComparison.Ordinal), "if (k >= 600)").ConfigureAwait(true));
+        }
+
+        [Fact]
+        public async Task AReturnedInfinityIsKeptWhenTheProductBelowDoesNotOverflowAsync()
+        {
+            // k = 5, n = 10 gives 252: the guard at 5 changes the result.
+            Assert.False(await ReportsAsync(BinomialWide.Replace("LIMIT", "5", StringComparison.Ordinal), "if (k >= 5)").ConfigureAwait(true));
+        }
+
+        [Fact]
+        public async Task AReturnedInfinityIsKeptWhenTheMinIsNotTheOneTheGuardReadsAsync()
+        {
+            // Without k = Min(k, n - k) nothing says n - k >= k: with n = k the product is 1.
+            var members = BinomialWide.Replace("LIMIT", "600", StringComparison.Ordinal).Replace("k = (int)Math.Min(k, n - k);", string.Empty, StringComparison.Ordinal);
+            Assert.False(await ReportsAsync(members, "if (k >= 600)").ConfigureAwait(true));
+        }
+
+        [Fact]
+        public async Task ABreakAtInfinityWhoseLoopKeepsInfinityIsReportedAsync()
+        {
+            var members = BinomialWide.Replace("LIMIT", "600", StringComparison.Ordinal);
+            Assert.True(await ReportsAsync(members, "if (float.IsInfinity(r)) break;").ConfigureAwait(true));
+        }
+
+        [Fact]
+        public async Task ABreakOutOfACountingLoopWhoseBoundReachesTheCounterTypeMaximumIsKeptAsync()
+        {
+            // Without `if (k >= 600) return`, k reaches int.MaxValue and `i <= k` never ends (CC-0513 shape): no proof that the loop ends.
+            var members = BinomialWide.Replace("if (k >= LIMIT) return float.PositiveInfinity;", string.Empty, StringComparison.Ordinal);
+            Assert.False(await ReportsAsync(members, "if (float.IsInfinity(r)) break;").ConfigureAwait(true));
+        }
+
+        [Fact]
+        public async Task ABreakAfterAFloatMinIsKeptAsync()
+        {
+            // The Min over floats rounds above 2^24: no relation between k and n - k, so the break is not shown to change nothing.
+            var members = BinomialWide.Replace("LIMIT", "600", StringComparison.Ordinal).Replace("Math.Min(k, n - k)", "MathF.Min(k, n - k)", StringComparison.Ordinal);
+            Assert.False(await ReportsAsync(members, "if (float.IsInfinity(r)) break;").ConfigureAwait(true));
+        }
+
+        [Fact]
+        public async Task ABreakOutOfACountingLoopWhoseCounterIsWrittenAgainIsKeptAsync()
+        {
+            var members = BinomialWide.Replace("LIMIT", "600", StringComparison.Ordinal).Replace("r = r * (float)(n - k + i) / i;", "r = r * (float)(n - k + i) / i; i = i + 0;", StringComparison.Ordinal);
+            Assert.False(await ReportsAsync(members, "if (float.IsInfinity(r)) break;").ConfigureAwait(true));
+        }
+
+        [Fact]
+        public async Task ABreakWhoseLoopWouldChangeTheValueIsKeptAsync()
+        {
+            Assert.False(await ReportsAsync("""
+                internal static float M(int k)
+                {
+                    var r = 1f;
+                    for (var i = 1; i <= k; i++)
+                    {
+                        r = -r * 2f;
+                        if (float.IsInfinity(r)) break;
+                    }
+
+                    return r;
+                }
+                """, "if (float.IsInfinity(r)) break;").ConfigureAwait(true));
+        }
+
+        [Fact]
+        public async Task ABreakOutOfALoopThatMayNotEndIsKeptAsync()
+        {
+            var members = BinomialWide.Replace("LIMIT", "600", StringComparison.Ordinal).Replace("i <= k; i++", "i <= k; ", StringComparison.Ordinal).Replace("if (float.IsInfinity(r)) break;", "i++; if (float.IsInfinity(r)) break;", StringComparison.Ordinal);
+            Assert.False(await ReportsAsync(members, "if (float.IsInfinity(r)) break;").ConfigureAwait(true));
+        }
     }
 }

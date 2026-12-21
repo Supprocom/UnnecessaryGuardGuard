@@ -25,6 +25,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The predicate.</summary>
         public IMethodSymbol Method { get; }
 
+        /// <summary>True for the tag of <see cref="HalfRelation"/>: a Min of System.Math, the small value first and the total second.</summary>
+        public bool IsHalfRelation(TrackedValue small, TrackedValue total) =>
+            _keys.Length == 2 && FactCalls.IsMathType(Method.ContainingType) && Equals(_keys[0], small) && Equals(_keys[1], total);
+
         /// <summary>True when one of the arguments is a tracked value the selector chooses.</summary>
         public bool ReadsAny(Func<TrackedValue, bool> selector)
         {

@@ -3,7 +3,6 @@
 # Class 1: 41 recorded misses (expectation OtherFindingClass12NotClass3, decisions.md:333; CC-0476/0555/0556 release-0.2.0-ideas.md:137; CC-1277 supervisor log 18 Dec).
 CC-0476
 CC-0494
-CC-0513
 CC-0514
 CC-0525
 CC-0546

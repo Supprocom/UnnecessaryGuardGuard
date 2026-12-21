@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -22,17 +23,23 @@ namespace UnnecessaryGuardGuard.ClassOne
     /// </summary>
     internal static class ExitEquivalence
     {
+
         /// <summary>The finding for a part whose exit is the same as what the code below does, or null.</summary>
         public static ClassOneFinding? Check(ProofContext context, GuardScope scope, FactState start, FirePart part, IReadOnlyList<FirePart> remaining)
         {
-// UGG override: UGG7001
-// Why: the source of the 1 is the position arithmetic of a statement list: the code below the guard is the next element of the same list, at scope.Index + 1, so the 1 is the distance to the next element.
             if (scope.Site is not { Operation: IConditionalOperation conditional, Node: IfStatementSyntax ifStatement }
                 || scope.List is null
                 || scope.Index < 0
-                || scope.Index + 1 >= scope.List.Operations.Length
                 || !GuardActions.ContinuesImmediately(scope.Site)
                 || ExitOf(scope.Site, conditional) is not { } exit)
+            {
+                return null;
+            }
+
+            ILoopOperation? loop = exit.Kind == ExitKind.Break ? LoopLeftByBreak(conditional) : null;
+// UGG override: UGG7001
+// Why: the source of the 1 is the position arithmetic of a statement list: the code below the guard is the next element of the same list, at scope.Index + 1, so the 1 is the distance to the next element.
+            if ((exit.Kind == ExitKind.Break && loop is null) || (exit.Kind != ExitKind.Break && scope.Index + 1 >= scope.List.Operations.Length))
             {
                 return null;
             }
@@ -44,14 +51,13 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             MethodFacts facts = context.Facts;
-            SyntaxNode after = scope.List.Operations[scope.Index + 1].Syntax;
-            if (seed.IsBottom || !facts.TryFindExits(ifStatement.Condition.Span, after, out int seedBlock, out int fireBlock))
+            if (seed.IsBottom || !TryFindBlocks(facts, scope, ifStatement, loop, seed, out int seedBlock, out int fireBlock))
             {
                 return null;
             }
 
             MethodFacts.ForwardRun? run = facts.RunForward(seedBlock, seed, fireBlock);
-            if (run is not { Converged: true } || !Equivalent(facts, run, exit, ifStatement, seedBlock, KnownTypes.Of(part, scope.Site.FiresWhenConditionFalse, ifStatement.Condition)))
+            if (run is not { Converged: true } || !Equivalent(facts, run, exit, ifStatement, seedBlock, KnownTypes.Of(part, scope.Site.FiresWhenConditionFalse, ifStatement.Condition), loop, seed))
             {
                 return null;
             }
@@ -60,6 +66,24 @@ namespace UnnecessaryGuardGuard.ClassOne
                 DiagnosticIds.CoveredByLaterCheck,
                 part,
                 "'" + part.Text + "' is covered by the code below it: when it is true, that code " + exit.Describe() + " too. Delete this check.");
+        }
+
+        // The block of the code that follows the guard and the block the guard's own exit leads to. A break leaves to the statement after its loop,
+        // and only a loop that ends by itself is a loop the guard can be compared with.
+        private static bool TryFindBlocks(MethodFacts facts, GuardScope scope, IfStatementSyntax ifStatement, ILoopOperation? loop, FactState seed, out int seedBlock, out int fireBlock)
+        {
+            seedBlock = -1;
+            fireBlock = -1;
+            if (loop is not null)
+            {
+                return FollowingStatement(loop) is { } afterLoop
+                    && facts.TryFindExitsByFire(ifStatement.Condition.Span, afterLoop, out seedBlock, out fireBlock)
+                    && LoopTerminates(loop, facts, seed);
+            }
+
+// UGG override: UGG7001
+// Why: the source of the 1 is the position arithmetic of a statement list: the code below the guard is the next element of the same list, at scope.Index + 1, so the 1 is the distance to the next element.
+            return scope.List is { } list && facts.TryFindExits(ifStatement.Condition.Span, list.Operations[scope.Index + 1].Syntax, out seedBlock, out fireBlock);
         }
 
         private static Exit? ExitOf(GuardSite site, IConditionalOperation conditional)
@@ -78,15 +102,126 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return new Exit(ExitKind.ReturnConstant, new ConstantExit(constant.Value, value.Type));
                 case IBranchOperation { BranchKind: BranchKind.Continue }:
                     return new Exit(ExitKind.Continue, null);
+                case IBranchOperation { BranchKind: BranchKind.Break }:
+                    return new Exit(ExitKind.Break, null);
                 default:
                     return null;
             }
         }
 
-        private static bool Equivalent(MethodFacts facts, MethodFacts.ForwardRun run, Exit exit, IfStatementSyntax guard, int seedBlock, KnownTypes? known)
+        // The innermost loop a `break` of the guard leaves: the first loop on the way up, with no switch, lambda or local function between.
+        private static ILoopOperation? LoopLeftByBreak(IOperation guard)
         {
-            TextSpan? written = exit.Kind == ExitKind.Continue ? LoopBodyOf(guard) : null;
-            if (exit.Kind == ExitKind.Continue && written is null)
+            for (IOperation? parent = guard.Parent; parent is not null; parent = parent.Parent)
+            {
+                switch (parent)
+                {
+                    case ILoopOperation loop:
+                        return loop;
+                    case ISwitchOperation or IAnonymousFunctionOperation or ILocalFunctionOperation:
+                        return null;
+                    default:
+                        break;
+                }
+            }
+
+            return null;
+        }
+
+        // The statement that follows the loop in its block: where `break` goes.
+        private static StatementSyntax? FollowingStatement(ILoopOperation loop)
+        {
+            if (loop.Syntax is not StatementSyntax statement || statement.Parent is not BlockSyntax block)
+            {
+                return null;
+            }
+
+            return block.Statements.SkipWhile(other => other != statement).Skip(1).FirstOrDefault();
+        }
+
+        // True when the loop ends whatever its guard does: a for loop that counts one local up by one against a bound nothing in the loop
+        // writes, the counter written nowhere else, no other loop or jump inside, and the bound below the largest value of the counter's
+        // type (so the counter never wraps).
+        private static bool LoopTerminates(ILoopOperation loop, MethodFacts facts, FactState seed)
+        {
+            if (loop is not IForLoopOperation { Condition: { } condition, AtLoopBottom: [var step] } forLoop
+                || FactContext.Unwrap(condition) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual } comparison
+                || FactContext.Unwrap(comparison.LeftOperand) is not ILocalReferenceOperation counter
+                || step is not IExpressionStatementOperation { Operation: IIncrementOrDecrementOperation { Kind: OperationKind.Increment, Target: ILocalReferenceOperation incremented } }
+                || !SymbolEqualityComparer.Default.Equals(counter.Local, incremented.Local)
+                || !FactTypes.TryGetRange(counter.Local.Type, out Interval typeRange)
+                || typeRange.Hi is not { } largest)
+            {
+                return false;
+            }
+
+            if (!TryCollectWrites(forLoop, step, counter.Local, out HashSet<ISymbol>? written))
+            {
+                return false;
+            }
+
+            foreach (IOperation node in comparison.RightOperand.DescendantsAndSelf())
+            {
+                switch (node)
+                {
+                    case ILiteralOperation or IConversionOperation or IBinaryOperation or IUnaryOperation or IParenthesizedOperation:
+                        break;
+                    case ILocalReferenceOperation local when !written.Contains(local.Local):
+                        break;
+                    case IParameterReferenceOperation parameter when !written.Contains(parameter.Parameter):
+                        break;
+                    default:
+                        return false;
+                }
+            }
+
+            Interval bound = facts.Evaluate(seed, comparison.RightOperand).Range;
+            return bound.Hi is { } hi && hi < largest;
+        }
+
+        // The locals the loop writes, or false when a nested loop, a jump or an await is in it or the counter is written other than once.
+        private static bool TryCollectWrites(IForLoopOperation loop, IOperation step, ILocalSymbol counter, out HashSet<ISymbol> written)
+        {
+            written = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            bool counterWritten = false;
+            bool counterWrittenAgain = false;
+            foreach (IOperation node in loop.Body.DescendantsAndSelf().Concat(step.DescendantsAndSelf()))
+            {
+                ILocalSymbol? target = node switch
+                {
+                    IAssignmentOperation { Target: ILocalReferenceOperation local } => local.Local,
+                    IIncrementOrDecrementOperation { Target: ILocalReferenceOperation local } => local.Local,
+                    IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: ILocalReferenceOperation local } => local.Local,
+                    _ => null,
+                };
+                if (node is ILoopOperation or ILabeledOperation or IBranchOperation { BranchKind: BranchKind.GoTo } or IAwaitOperation or IReturnOperation { Kind: OperationKind.YieldReturn })
+                {
+                    return false;
+                }
+
+                if (target is not null)
+                {
+                    written.Add(target);
+                    if (SymbolEqualityComparer.Default.Equals(target, counter))
+                    {
+                        counterWrittenAgain |= counterWritten;
+                        counterWritten = true;
+                    }
+                }
+            }
+
+            return counterWritten && !counterWrittenAgain;
+        }
+
+        private static bool Equivalent(MethodFacts facts, MethodFacts.ForwardRun run, Exit exit, IfStatementSyntax guard, int seedBlock, KnownTypes? known, ILoopOperation? loop, FactState seed)
+        {
+            TextSpan? written = exit.Kind switch
+            {
+                ExitKind.Continue => LoopBodyOf(guard),
+                ExitKind.Break => MethodBodyOf(guard),
+                _ => null,
+            };
+            if (exit.Kind != ExitKind.ReturnVoid && exit.Kind != ExitKind.ReturnConstant && written is null)
             {
                 return false;
             }
@@ -99,7 +234,94 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
+            if (exit.Kind == ExitKind.Break)
+            {
+                return loop is not null && run.Stopped is [var arrival] && BreakStateMatches(facts, run, seed, loop, arrival);
+            }
+
             return exit.Kind != ExitKind.Continue || run.Stopped.Count > 0;
+        }
+
+        // Where the run arrives after the loop, every value the loop wrote (that outlives it) is one single value, the one the break
+        // leaves: so leaving the loop at the break or at its end is the same.
+        private static bool BreakStateMatches(MethodFacts facts, MethodFacts.ForwardRun run, FactState atBreak, ILoopOperation loop, MethodFacts.ForwardBlock arrival)
+        {
+            FactState arrived = arrival.In;
+            foreach (MethodFacts.ForwardBlock reached in run.Reached)
+            {
+                IEnumerable<IOperation> operations = reached.Block.BranchValue is { } branchValue ? reached.Block.Operations.Append(branchValue) : reached.Block.Operations;
+                foreach (IOperation node in operations.SelectMany(static o => o.DescendantsAndSelf()))
+                {
+                    IOperation? target = node switch
+                    {
+                        IAssignmentOperation assignment => assignment.Target,
+                        IIncrementOrDecrementOperation increment => increment.Target,
+                        _ => null,
+                    };
+                    if (target is null)
+                    {
+                        continue;
+                    }
+
+                    if (facts.Context.TryGetKey(target) is not { Symbol: ILocalSymbol local } key)
+                    {
+                        return false;
+                    }
+
+                    if (local.DeclaringSyntaxReferences.Any(reference => loop.Syntax.Span.Contains(reference.Span)))
+                    {
+                        continue;
+                    }
+
+                    ValueFact leaving = atBreak.Get(key);
+                    ValueFact arriving = arrived.Get(key);
+                    if (!IsOneValue(leaving, key.Type) || !IsOneValue(arriving, key.Type) || !SameOneValue(leaving, arriving, key.Type))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        // True when the fact leaves exactly one value (a float zero is not one: its sign is not tracked, and NaN has many bit patterns).
+        private static bool IsOneValue(ValueFact fact, ITypeSymbol? type)
+        {
+            switch (FactTypes.FamilyOf(type))
+            {
+                case FactFamily.Integer:
+                    return !fact.Range.IsEmpty && fact.Range.IsPoint;
+                case FactFamily.Float:
+                    return fact.Floats == FloatClass.PositiveInfinity
+                        || fact.Floats == FloatClass.NegativeInfinity
+                        || (!fact.FloatRange.IsEmpty && fact.FloatRange.Lo == fact.FloatRange.Hi && fact.FloatRange.Lo != 0 && fact.Floats.Intersect(FloatClass.NaN.Union(FloatClass.Zero)).IsEmpty);
+                default:
+                    return false;
+            }
+        }
+
+        // Two facts that are each one value hold the same one.
+        private static bool SameOneValue(ValueFact first, ValueFact second, ITypeSymbol? type) =>
+            FactTypes.FamilyOf(type) switch
+            {
+                FactFamily.Integer => first.Range == second.Range,
+                FactFamily.Float => first.Floats == second.Floats
+                    && (first.Floats == FloatClass.PositiveInfinity || first.Floats == FloatClass.NegativeInfinity || first.FloatRange == second.FloatRange),
+                _ => false,
+            };
+
+        private static TextSpan? MethodBodyOf(SyntaxNode node)
+        {
+            for (SyntaxNode? parent = node.Parent; parent is not null; parent = parent.Parent)
+            {
+                if (parent is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or BaseMethodDeclarationSyntax)
+                {
+                    return parent.Span;
+                }
+            }
+
+            return null;
         }
 
         private static TextSpan? LoopBodyOf(SyntaxNode node)
@@ -150,7 +372,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 state = facts.TransferThrough(state, new[] { branchValue });
             }
 
-            return ExitIsTheSame(block, facts, state, exit);
+            bool same = ExitIsTheSame(block, facts, state, exit);
+            return same;
         }
 
         private static bool ExitIsTheSame(BasicBlock block, MethodFacts facts, FactState state, Exit exit)
@@ -286,7 +509,13 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return !fact.Range.IsEmpty && fact.Range.IsPoint && fact.Range.Lo == wanted && !(value is ulong over && over > long.MaxValue);
                 case FactFamily.Float when value is not null:
                     double number = Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
-                    return number != 0 && !double.IsNaN(number) && !double.IsInfinity(number)
+                    if (double.IsInfinity(number))
+                    {
+                        // An infinity is one value, with no sign of zero to lose: the fact must hold that infinity and nothing else.
+                        return fact.Floats == FloatClass.Of(number);
+                    }
+
+                    return number != 0 && !double.IsNaN(number)
                         && !fact.FloatRange.IsEmpty && fact.FloatRange.Lo == number && fact.FloatRange.Hi == number
                         && fact.Floats == FloatClass.Of(number);
                 default:
@@ -299,6 +528,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             ReturnVoid,
             ReturnConstant,
             Continue,
+            Break,
         }
 
         private sealed record ConstantExit(object? Value, ITypeSymbol? Type)
@@ -312,6 +542,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             {
                 ExitKind.ReturnVoid => "returns without doing anything",
                 ExitKind.ReturnConstant => "returns the same value, with nothing else done",
+                ExitKind.Break => "leaves the loop with the same values, with nothing else done",
                 _ => "goes on to the next element without doing anything",
             };
         }

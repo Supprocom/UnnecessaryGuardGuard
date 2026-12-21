@@ -125,6 +125,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 written = written.WithDefinition(sourceKey, preservedNonFinite);
             }
 
+            if (!written.IsBottom && HalfRelation.TagOfStore(_context, _evaluator, state, key, value) is { } tag)
+            {
+                written = written.WithPredicate(tag, true);
+            }
+
             return written.IsBottom ? written : CopyConstraints(written, key, value);
         }
 

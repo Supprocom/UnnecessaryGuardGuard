@@ -190,6 +190,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>What an earlier test of a pure predicate showed, while its arguments have not changed; null when unknown.</summary>
         public bool? PredicateValue(PredicateKey predicate) => _predicates.TryGetValue(predicate, out bool value) ? value : null;
 
+        /// <summary>True when the state holds <c>x - y &lt;= c</c> for a <c>c</c> no larger than the one given.</summary>
+        public bool HoldsDifferenceAtMost(TrackedValue x, TrackedValue y, long c) =>
+            _constraints?.Clone().GetBound(Context.IdOf(x), Context.IdOf(y)) is { } bound && bound <= c;
+
+        /// <summary>True when a tag the match accepts is held as true.</summary>
+        public bool HasPredicate(Func<PredicateKey, bool> match) => _predicates.Any(pair => pair.Value && match(pair.Key));
+
         /// <summary>Records that a pure predicate gave the value for these arguments.</summary>
         public FactState WithPredicate(PredicateKey predicate, bool value) =>
             IsBottom ? this : new FactState(Context, isBottom: false, _facts, _aliases, _definitions, _constraints, _predicates.SetItem(predicate, value), _taint);

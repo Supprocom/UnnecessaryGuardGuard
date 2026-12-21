@@ -43,5 +43,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// when the method is not such a helper (spec section 15).
         /// </summary>
         ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method);
+
+        /// <summary>
+        /// The expression a method of this compilation returns when its whole body is that one <c>return</c> (or an expression body), and no
+        /// override can replace the method; null otherwise. Its operations belong to the method's own body, so a parameter of the method is read there.
+        /// </summary>
+        Microsoft.CodeAnalysis.IOperation? ForwardedReturnOf(IMethodSymbol method);
+
     }
 }

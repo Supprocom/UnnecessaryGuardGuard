@@ -112,6 +112,26 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return _helpers.GetOrAdd(method.OriginalDefinition, DetectThrowHelper);
         }
 
+        /// <inheritdoc />
+        public IOperation? ForwardedReturnOf(IMethodSymbol method)
+        {
+            bool replaceable = method.IsAbstract || method.IsVirtual || (method.IsOverride && !method.IsSealed)
+                || method.ContainingType is not { } owner || owner.TypeKind == TypeKind.Interface;
+            if (replaceable || method.MethodKind is not MethodKind.Ordinary || method.IsAsync || method.IsExtern || method.ReturnsVoid
+                || method.RefKind != RefKind.None || System.Linq.Enumerable.Any(method.Parameters, parameter => parameter.RefKind != RefKind.None))
+            {
+                return null;
+            }
+
+            if (_bodies.BodyOf(method)?.Root is not IMethodBodyOperation body)
+            {
+                return null;
+            }
+
+            IBlockOperation? block = body.BlockBody ?? body.ExpressionBody;
+            return block is { Operations: [IReturnOperation { Kind: OperationKind.Return, ReturnedValue: { } returned }] } ? returned : null;
+        }
+
         private CallIndex Index => _index.Value;
 
         private ValueFact Compute(Request request, ISymbol symbol) =>

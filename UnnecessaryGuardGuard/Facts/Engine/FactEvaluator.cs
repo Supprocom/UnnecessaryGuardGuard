@@ -162,7 +162,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             ValueFact left = Evaluate(state, binary.LeftOperand);
             ValueFact right = Evaluate(state, binary.RightOperand);
-            return FactArithmetic.Binary(binary.OperatorKind, left, right, binary.Type, binary.IsChecked);
+            ValueFact result = FactArithmetic.Binary(binary.OperatorKind, left, right, binary.Type, binary.IsChecked);
+            if (binary.OperatorKind == BinaryOperatorKind.Subtract && HalfRelation.DifferenceFloor(_context, this, state, binary) is { } floor)
+            {
+                return result.WithRange(result.Range.Meet(floor));
+            }
+
+            return binary.OperatorKind == BinaryOperatorKind.Add && HalfRelation.SumRange(_context, this, state, binary) is { } sumRange
+                ? result.WithRange(result.Range.Meet(sumRange))
+                : result;
         }
 
         private static bool IsLogical(BinaryOperatorKind kind) =>

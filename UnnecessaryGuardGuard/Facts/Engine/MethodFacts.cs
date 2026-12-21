@@ -155,6 +155,24 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return true;
         }
 
+        /// <summary>
+        /// As <see cref="TryFindExits"/>, with the code at <paramref name="fireSyntax"/> as the guard's own way out (a <c>break</c> leaves to the
+        /// statement after the loop), and the other place the condition leads to as the code that follows the guard.
+        /// </summary>
+        public bool TryFindExitsByFire(Microsoft.CodeAnalysis.Text.TextSpan condition, SyntaxNode fireSyntax, out int seed, out int fire)
+        {
+            seed = -1;
+            fire = -1;
+            if (!TryFindExits(condition, fireSyntax, out int other, out int rest))
+            {
+                return false;
+            }
+
+            fire = other;
+            seed = rest;
+            return true;
+        }
+
         /// <summary>True when the block lies in a catch handler, a filter or a try that has one: what runs there is not the plain flow of the body.</summary>
         public bool IsInCatch(int ordinal) => IsInCatch(_graph.Root, ordinal);
 
@@ -828,6 +846,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
 
             public CrossMethod.ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => _inner.ThrowHelperOf(method);
+
+            public IOperation? ForwardedReturnOf(IMethodSymbol method) => _inner.ForwardedReturnOf(method);
         }
     }
 }

@@ -236,6 +236,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => _inner.ThrowHelperOf(method);
 
+            public IOperation? ForwardedReturnOf(IMethodSymbol method) => _inner.ForwardedReturnOf(method);
+
             private bool IsOwnParameter(ISymbol symbol) =>
                 symbol.OriginalDefinition is IParameterSymbol { ContainingSymbol: IMethodSymbol owner }
                 && SymbolEqualityComparer.Default.Equals(owner.OriginalDefinition, _method.OriginalDefinition);
@@ -299,6 +301,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
 
             public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => _inner.ThrowHelperOf(method);
+
+            public IOperation? ForwardedReturnOf(IMethodSymbol method) => _inner.ForwardedReturnOf(method);
 
             private static bool IsWriteOnce(IFieldSymbol field) =>
                 (field.IsReadOnly && !field.IsConst) || field.AssociatedSymbol is IPropertySymbol { SetMethod: null or { IsInitOnly: true } };
