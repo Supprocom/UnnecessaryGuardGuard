@@ -3214,7 +3214,27 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    internal static void Name2(nuint value3, nuint value2) { }
+                    internal static bool Name20 { get; set; }
+                    internal static void Name27(bool value8) { Name20 = value8; }
+                    private static readonly Name21 Name22 = new Name21();
+                    private static void Name23(Name21 value5, ref long value6, long value7) { value6 += value7; }
+                    internal static void Name2(nuint value3, nuint value2)
+                    {
+                        if (!Name20)
+                        {
+                            return;
+                        }
+
+                        Name23(Name22, ref Name22.Name24, 1);
+                        Name23(Name22, ref Name22.Name25, checked((long)value3));
+                        Name23(Name22, ref Name22.Name26, checked((long)value2));
+                    }
+                    private sealed class Name21
+                    {
+                        internal long Name24;
+                        internal long Name25;
+                        internal long Name26;
+                    }
                 }
                 internal unsafe partial class Name4 : Name5<byte>
                 {
@@ -5813,9 +5833,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    internal static bool Name4 { get; }
-                    private static Name1.Name5 Name6() { return default!; }
-                    private static void Name7(Name1.Name5 value6, ref long value7, long value8) { }
+                    internal static bool Name4 { get; set; }
+                    internal static void Name15(bool value9) { Name4 = value9; }
+                    private static readonly Name1.Name5 Name14 = new Name1.Name5();
+                    private static Name1.Name5 Name6() { return Name14; }
+                    private static void Name7(Name1.Name5 value6, ref long value7, long value8) { value7 += value8; }
                         [MethodImpl(MethodImplOptions.AggressiveInlining)]
                 internal static void Name2(
                     nuint value3,

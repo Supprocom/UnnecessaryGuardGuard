@@ -2792,8 +2792,8 @@ namespace UnnecessaryGuardGuard.Guards
             (kind == GuardKind.Skip && IsFilteredOwnConstantsSkip(operation, firesWhenConditionFalse))
             || (kind == GuardKind.Replace && IsHardcodedDefaultCoalesce(operation) && operation is ICoalesceOperation coalesce && CoalesceLeftRootIsParameter(coalesce))
             || (kind == GuardKind.Swallow && operation is ICatchClauseOperation clause && ProvenLoss.HandlerOnlyLeaves(clause))
-            || (kind == GuardKind.Clamp && operation is IInvocationOperation clampCall && ProvenLoss.IsDataClampAgainstLiteral(clampCall))
-            || (kind == GuardKind.Skip && operation is IConditionalOperation zeroSkip && ProvenLoss.ZeroSizeCallSkipsWork(zeroSkip, firesWhenConditionFalse, CalleeBodyOf))
+            || (kind == GuardKind.Clamp && operation is IInvocationOperation clampCall && (ProvenLoss.IsDataClampAgainstLiteral(clampCall) || ProvenLoss.IsClampInsideAcceptedRange(clampCall, _body)))
+            || (kind == GuardKind.Skip && operation is IConditionalOperation zeroSkip && ProvenLoss.ZeroSizeCallSkipsWork(zeroSkip, firesWhenConditionFalse, CalleeBodyOf, ConstantBoolOf))
             || (kind == GuardKind.Clamp && operation is IConditionalOperation saturating && ProvenLoss.IsSaturatingNarrowing(saturating));
 
         // The source of the left operand of "??": through any "?." receivers down to the root. A parameter is a value the caller hands in, so
@@ -3915,6 +3915,35 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return false;
+        }
+
+        // A bool that is the same in the whole compilation: a static readonly field or static get-only auto-property that nothing writes after its
+        // initialiser and that no reflection route in the analysed code can reach (FixedMembers, the same fact the reason traces use, not a second one).
+        // Its value is then its initialiser's. Null when the member is not fixed.
+        private bool? ConstantBoolOf(ISymbol symbol)
+        {
+            if (symbol is not (IPropertySymbol { Type.SpecialType: SpecialType.System_Boolean } or IFieldSymbol { Type.SpecialType: SpecialType.System_Boolean })
+                || !FixedMembers.IsFixed(_model.Compilation, symbol))
+            {
+                return null;
+            }
+
+            foreach (var reference in symbol.DeclaringSyntaxReferences)
+            {
+                var initializer = reference.GetSyntax() switch
+                {
+                    PropertyDeclarationSyntax property => property.Initializer?.Value,
+                    VariableDeclaratorSyntax declarator => declarator.Initializer?.Value,
+                    _ => null,
+                };
+                if (initializer is not null
+                    && _model.Compilation.GetSemanticModel(initializer.SyntaxTree).GetConstantValue(initializer) is { HasValue: true, Value: bool value })
+                {
+                    return value;
+                }
+            }
+
+            return null;
         }
 
         private IOperation? CalleeBodyOf(IMethodSymbol method) => TryGetCompilationMethodBody(method, out var body) ? body : null;

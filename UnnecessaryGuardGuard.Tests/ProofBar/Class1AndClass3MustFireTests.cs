@@ -163,7 +163,9 @@ namespace UnnecessaryGuardGuard.Tests.ProofBar
 
             var infos = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Info).ToList();
 
-            Assert.Equal(2, infos.Count(d => string.Equals(d.Id, "UGG3106", StringComparison.Ordinal)));
+            // A catch that only leaves (return false, continue) is a proven silent loss: a Warning (swallow ruling, 21 Dec; CC-0254 and CC-0319, recorded verdict RIGHT).
+            Assert.Equal(2, warnings.Count(d => string.Equals(d.Id, "UGG3106", StringComparison.Ordinal)));
+            Assert.DoesNotContain(infos, d => string.Equals(d.Id, "UGG3106", StringComparison.Ordinal));
             Assert.Single(infos, d => string.Equals(d.Id, "UGG3104", StringComparison.Ordinal));
             Assert.Single(infos, d => string.Equals(d.Id, "UGG3002", StringComparison.Ordinal));
             Assert.Equal(2, infos.Count(d => string.Equals(d.Id, "UGG3103", StringComparison.Ordinal)));

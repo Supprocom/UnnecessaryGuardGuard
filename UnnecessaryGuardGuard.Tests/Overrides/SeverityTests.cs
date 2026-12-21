@@ -233,13 +233,22 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                 + "public int Clamp(int x, int hi) => Math.Clamp(x, 0, hi);\n"
                 + "public void Skip(int x) { if (x < 0) return; Use(); }\n"
                 + "public void Swallow() { try { Use(); } catch (InvalidOperationException) { } }\n"
+                + "private static int _cap;\n"
+                + "public int SwallowFallback(int b) { int v; try { v = checked(_cap * 2); } catch (OverflowException) { v = b; } Use(); return v; }\n"
                 + "public void Drop(int[] xs, System.Func<int, bool> skip) { foreach (var x in xs) { if (skip(x)) continue; Use(); } }\n";
             var options = new HarnessOptions { NarrowingLocked = true, AnalyzerConfig = "dotnet_analyzer_diagnostic.severity = none" };
             var diagnostics = await AnalyzerHarness.RunAsync(options, null, Wrap(allKinds)).ConfigureAwait(true);
-            foreach (var silentId in new[] { "UGG3103", "UGG3104", "UGG3105", "UGG3106", "UGG3002" })
+            foreach (var silentId in new[] { "UGG3103", "UGG3104", "UGG3105", "UGG3002" })
             {
                 Assert.Equal(DiagnosticSeverity.Info, Assert.Single(diagnostics, d => string.Equals(d.Id, silentId, StringComparison.Ordinal)).Severity);
             }
+
+            // Two swallows. The empty catch only leaves, a proven silent loss: a Warning (swallow ruling, 21 Dec; CC-0940, recorded verdict RIGHT).
+            // The catch that assigns a fallback from a field nothing in the code writes is unproven: Info (CC-0923/0930, recorded verdict INFO).
+            var swallows = diagnostics.Where(d => string.Equals(d.Id, "UGG3106", StringComparison.Ordinal)).ToList();
+            Assert.Equal(2, swallows.Count);
+            Assert.Single(swallows, d => d.Severity == DiagnosticSeverity.Warning);
+            Assert.Single(swallows, d => d.Severity == DiagnosticSeverity.Info);
         }
 
         private const string LimitsMembers = "public void M(System.Collections.Generic.IEnumerable<int> seq) { var r = seq.Take(16); }\n";

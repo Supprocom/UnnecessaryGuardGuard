@@ -70,7 +70,7 @@ namespace UnnecessaryGuardGuard.Guards
         /// field or property), so the zero-size call's effect (its lock, its accounting, its free) is lost.
         /// Loops are left out: the work inside a loop bounded by n does nothing at zero.
         /// </summary>
-        internal static bool ZeroSizeCallSkipsWork(IConditionalOperation conditional, bool firesWhenConditionFalse, Func<IMethodSymbol, IOperation?> bodyOf)
+        internal static bool ZeroSizeCallSkipsWork(IConditionalOperation conditional, bool firesWhenConditionFalse, Func<IMethodSymbol, IOperation?> bodyOf, Func<ISymbol, bool?> constantBool)
         {
             var leaving = firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
             if (!OnlyReturns(leaving) || !TestsParameterAgainstZero(conditional.Condition, firesWhenConditionFalse))
@@ -78,7 +78,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            return GuardWalker.RegionOf(conditional).Any(root => DoesWorkOutsideLoops(root, bodyOf, new System.Collections.Generic.HashSet<IMethodSymbol>(SymbolEqualityComparer.Default)));
+            return GuardWalker.RegionOf(conditional).Any(root => DoesWorkOutsideLoops(root, bodyOf, constantBool, new System.Collections.Generic.HashSet<IMethodSymbol>(SymbolEqualityComparer.Default)));
         }
 
         private static bool OnlyReturns(IOperation? branch) =>
@@ -113,7 +113,9 @@ namespace UnnecessaryGuardGuard.Guards
 
         // A count, a size or a handle (an integer type, or a native-sized one), never a floating-point value: zero there is a data value.
         private static bool IsIntegralParameter(IOperation? operation) =>
-            (IsByValueParameter(operation) || operation is IFieldReferenceOperation { Instance: var owner } && IsByValueParameter(ValidityTests.StripConversions(owner)))
+            (IsByValueParameter(operation)
+                || operation is IFieldReferenceOperation { Instance: var fieldOwner } && IsByValueParameter(ValidityTests.StripConversions(fieldOwner))
+                || operation is IPropertyReferenceOperation { Property.IsIndexer: false, Instance: var propertyOwner } && IsByValueParameter(ValidityTests.StripConversions(propertyOwner)))
             && operation!.Type is { SpecialType: SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16
                 or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64
                 or SpecialType.System_IntPtr or SpecialType.System_UIntPtr };
@@ -137,10 +139,16 @@ namespace UnnecessaryGuardGuard.Guards
             string.Equals(field.Name, "Zero", StringComparison.Ordinal)
             && field.ContainingType is { SpecialType: SpecialType.System_IntPtr or SpecialType.System_UIntPtr };
 
-        private static bool DoesWorkOutsideLoops(IOperation root, Func<IMethodSymbol, IOperation?> bodyOf, System.Collections.Generic.HashSet<IMethodSymbol> followed)
+        private static bool DoesWorkOutsideLoops(IOperation root, Func<IMethodSymbol, IOperation?> bodyOf, Func<ISymbol, bool?> constantBool, System.Collections.Generic.HashSet<IMethodSymbol> followed)
         {
+            var dead = DeadOperations(root, constantBool);
             foreach (var node in root.DescendantsAndSelf())
             {
+                if (IsUnder(node, dead))
+                {
+                    continue;
+                }
+
                 if (node is IInvocationOperation call && !HasLoopBetween(node, root))
                 {
                     // A call that hands a field or property by reference to its callee writes it; a source callee that itself locks or writes
@@ -152,7 +160,7 @@ namespace UnnecessaryGuardGuard.Guards
                         return true;
                     }
 
-                    if (followed.Add(call.TargetMethod.OriginalDefinition) && bodyOf(call.TargetMethod) is { } body && DoesWorkOutsideLoops(body, bodyOf, followed))
+                    if (followed.Add(call.TargetMethod.OriginalDefinition) && bodyOf(call.TargetMethod) is { } body && DoesWorkOutsideLoops(body, bodyOf, constantBool, followed))
                     {
                         return true;
                     }
@@ -180,6 +188,80 @@ namespace UnnecessaryGuardGuard.Guards
                     _ => null,
                 };
                 if (target is IFieldReferenceOperation or IPropertyReferenceOperation)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // The operations that never run because a condition on a boolean that is constant in the whole compilation decides them: the code after
+        // "if (!flag) return;" when the flag is always false, and the branch of "if (flag) ..." when it is always false. The caller says which
+        // symbols are constant (the compilation's own facts, where every writer of the symbol is enumerated); this never looks at a name.
+        private static System.Collections.Generic.HashSet<IOperation> DeadOperations(IOperation root, Func<ISymbol, bool?> constantBool)
+        {
+            var dead = new System.Collections.Generic.HashSet<IOperation>();
+            foreach (var node in root.DescendantsAndSelf())
+            {
+                if (node is IConditionalOperation { Syntax: Microsoft.CodeAnalysis.CSharp.Syntax.IfStatementSyntax } conditional
+                    && ConstantTruth(conditional.Condition, constantBool) is { } truth)
+                {
+                    var dropped = truth ? conditional.WhenFalse : conditional.WhenTrue;
+                    if (dropped is not null)
+                    {
+                        dead.Add(dropped);
+                    }
+
+                    if (truth && conditional.WhenTrue is { } taken && OnlyReturns(taken) && conditional.Parent is IBlockOperation block)
+                    {
+                        var after = false;
+                        foreach (var sibling in block.Operations)
+                        {
+                            if (after)
+                            {
+                                dead.Add(sibling);
+                            }
+                            else if (ReferenceEquals(sibling, conditional))
+                            {
+                                after = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            return dead;
+        }
+
+        private static bool? ConstantTruth(IOperation condition, Func<ISymbol, bool?> constantBool)
+        {
+            var stripped = ValidityTests.StripConversions(condition);
+            switch (stripped)
+            {
+                case null:
+                    return null;
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not:
+                    return ConstantTruth(not.Operand, constantBool) is { } inner ? !inner : null;
+                case IPropertyReferenceOperation { Property: { Type.SpecialType: SpecialType.System_Boolean, IsIndexer: false } property }:
+                    return constantBool(property);
+                case IFieldReferenceOperation { Field: { Type.SpecialType: SpecialType.System_Boolean } field }:
+                    return constantBool(field);
+                default:
+                    return stripped.ConstantValue is { HasValue: true, Value: bool value } ? value : null;
+            }
+        }
+
+        private static bool IsUnder(IOperation node, System.Collections.Generic.HashSet<IOperation> dead)
+        {
+            if (dead.Count == 0)
+            {
+                return false;
+            }
+
+            for (var current = node; current is not null; current = current.Parent)
+            {
+                if (dead.Contains(current))
                 {
                     return true;
                 }
@@ -290,6 +372,163 @@ namespace UnnecessaryGuardGuard.Guards
             };
             return range is { } ends && (Equals(value, ends.Min) || Equals(value, ends.Max));
         }
+
+        /// <summary>
+        /// Math.Min or Math.Max of an integral parameter against a constant, where an earlier statement of the same method throws for every
+        /// value outside an interval that the parameter is tested against, and the constant lies strictly inside that accepted interval: some
+        /// accepted input is replaced by the constant and nothing records it. The parameter must not be written anywhere in the method, and
+        /// every comparison of the throwing condition must be the parameter against a constant (else the accepted interval is not known).
+        /// </summary>
+        internal static bool IsClampInsideAcceptedRange(IInvocationOperation invocation, IOperation? methodBody)
+        {
+            if (methodBody is null
+                || !IsSystemMathMinOrMax(invocation.TargetMethod)
+                || invocation.Arguments is not [var first, var second])
+            {
+                return false;
+            }
+
+            var firstValue = ValidityTests.StripConversions(first.Value);
+            var secondValue = ValidityTests.StripConversions(second.Value);
+            var firstIsConstant = firstValue is not null && firstValue.ConstantValue.HasValue;
+            var secondIsConstant = secondValue is not null && secondValue.ConstantValue.HasValue;
+            if (firstIsConstant == secondIsConstant
+                || (firstIsConstant ? secondValue : firstValue) is not IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } parameter }
+                || !IsIntegralType(parameter.Type)
+                || ToLong((firstIsConstant ? firstValue : secondValue)!.ConstantValue.Value) is not { } constant
+                || WritesParameter(methodBody, parameter))
+            {
+                return false;
+            }
+
+            var isMax = string.Equals(invocation.TargetMethod.Name, "Max", StringComparison.Ordinal);
+            for (var statement = FindStatement(invocation); statement is not null; statement = FindStatement(statement.Parent))
+            {
+                if (statement.Parent is not IBlockOperation block)
+                {
+                    continue;
+                }
+
+                foreach (var earlier in block.Operations)
+                {
+                    if (ReferenceEquals(earlier, statement))
+                    {
+                        break;
+                    }
+
+                    if (earlier is IConditionalOperation { WhenFalse: null } guard
+                        && OnlyThrows(guard.WhenTrue)
+                        && AcceptedRange(guard.Condition, parameter) is { } accepted
+                        && (accepted.Lo is not null || accepted.Hi is not null)
+                        && (isMax
+                            ? (accepted.Lo is null || accepted.Lo < constant) && (accepted.Hi is null || constant <= accepted.Hi)
+                            : (accepted.Lo is null || accepted.Lo <= constant) && (accepted.Hi is null || constant < accepted.Hi))
+                        && (accepted.Lo is null || accepted.Hi is null || accepted.Lo <= accepted.Hi)
+                        && (isMax ? accepted.Lo is not null : accepted.Hi is not null))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static IOperation? FindStatement(IOperation? operation)
+        {
+            for (var current = operation; current is not null; current = current.Parent)
+            {
+                if (current.Parent is IBlockOperation)
+                {
+                    return current;
+                }
+            }
+
+            return null;
+        }
+
+        private static bool OnlyThrows(IOperation? branch) =>
+            branch switch
+            {
+                IThrowOperation => true,
+                IExpressionStatementOperation { Operation: IThrowOperation } => true,
+                IBlockOperation { Operations: [var only] } => OnlyThrows(only),
+                _ => false,
+            };
+
+        private static bool WritesParameter(IOperation body, IParameterSymbol parameter) =>
+            body.DescendantsAndSelf().Any(node =>
+                (node is IAssignmentOperation { Target: IParameterReferenceOperation written } && SymbolEqualityComparer.Default.Equals(written.Parameter, parameter))
+                || (node is IIncrementOrDecrementOperation { Target: IParameterReferenceOperation stepped } && SymbolEqualityComparer.Default.Equals(stepped.Parameter, parameter))
+                || (node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: IParameterReferenceOperation passed } && SymbolEqualityComparer.Default.Equals(passed.Parameter, parameter))
+                || (node is IAnonymousFunctionOperation or ILocalFunctionOperation));
+
+        // The interval the parameter has when the condition is false, or null when the condition is not a disjunction of comparisons of the
+        // parameter against constants.
+        private static (long? Lo, long? Hi)? AcceptedRange(IOperation condition, IParameterSymbol parameter)
+        {
+            switch (ValidityTests.StripConversions(condition))
+            {
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr } or_:
+                    if (AcceptedRange(or_.LeftOperand, parameter) is not { } left || AcceptedRange(or_.RightOperand, parameter) is not { } right)
+                    {
+                        return null;
+                    }
+
+                    return (Max(left.Lo, right.Lo), Min(left.Hi, right.Hi));
+                case IBinaryOperation comparison:
+                    var l = ValidityTests.StripConversions(comparison.LeftOperand);
+                    var r = ValidityTests.StripConversions(comparison.RightOperand);
+                    var kind = comparison.OperatorKind;
+                    if (r is IParameterReferenceOperation && l is not null && l.ConstantValue.HasValue)
+                    {
+                        (l, r) = (r, l);
+                        kind = kind switch
+                        {
+                            BinaryOperatorKind.LessThan => BinaryOperatorKind.GreaterThan,
+                            BinaryOperatorKind.LessThanOrEqual => BinaryOperatorKind.GreaterThanOrEqual,
+                            BinaryOperatorKind.GreaterThan => BinaryOperatorKind.LessThan,
+                            BinaryOperatorKind.GreaterThanOrEqual => BinaryOperatorKind.LessThanOrEqual,
+                            _ => kind,
+                        };
+                    }
+
+                    if (l is not IParameterReferenceOperation { Parameter: var tested }
+                        || !SymbolEqualityComparer.Default.Equals(tested, parameter)
+                        || r is null || !r.ConstantValue.HasValue
+                        || ToLong(r.ConstantValue.Value) is not { } bound)
+                    {
+                        return null;
+                    }
+
+                    // The condition throws when true; the accepted values are those that make it false.
+                    return kind switch
+                    {
+                        BinaryOperatorKind.LessThanOrEqual => (bound + 1, null),
+                        BinaryOperatorKind.LessThan => (bound, null),
+                        BinaryOperatorKind.GreaterThan => (null, bound),
+                        BinaryOperatorKind.GreaterThanOrEqual => (null, bound - 1),
+                        _ => null,
+                    };
+                default:
+                    return null;
+            }
+        }
+
+        private static long? Max(long? a, long? b) => a is null ? b : b is null ? a : Math.Max(a.Value, b.Value);
+
+        private static long? Min(long? a, long? b) => a is null ? b : b is null ? a : Math.Min(a.Value, b.Value);
+
+        private static bool IsIntegralType(ITypeSymbol type) =>
+            type.SpecialType is SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_Int32 or SpecialType.System_Int64
+                or SpecialType.System_Byte or SpecialType.System_UInt16 or SpecialType.System_UInt32;
+
+        private static long? ToLong(object? value) =>
+            value switch
+            {
+                sbyte or short or int or long or byte or ushort or uint => Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture),
+                _ => null,
+            };
 
         private static bool IsZero(object? value) =>
             value switch
