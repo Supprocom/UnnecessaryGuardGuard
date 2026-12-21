@@ -3362,11 +3362,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
                     private unsafe partial class Name7 : global::Microsoft.CodeAnalysis.Operations.OperationWalker
                     {
-                        internal Name7(global::Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext value16, Name11.Name1 value17) { }
-                        internal Name7(global::Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext value18, Name11.Name1 value19) { }
-                        internal void Name8(global::Microsoft.CodeAnalysis.IOperation value20) { }
-                        internal void Name9() { }
-                        internal void Name10(global::Microsoft.CodeAnalysis.IMethodSymbol value21) { }
+                        private readonly global::System.Collections.Generic.List<global::Microsoft.CodeAnalysis.IOperation> _blocks = new();
+                        private readonly global::Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext? _blockCtx;
+                        private readonly global::Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext? _opCtx;
+                        private readonly Name11.Name1 _symbols;
+                        internal Name7(global::Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext value16, Name11.Name1 value17) { _blockCtx = value16; _symbols = value17; }
+                        internal Name7(global::Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext value18, Name11.Name1 value19) { _opCtx = value18; _symbols = value19; }
+                        internal void Name8(global::Microsoft.CodeAnalysis.IOperation value20) { if (_symbols.Name6(value20)) _blocks.Add(value20); Visit(value20); }
+                        internal void Name9() { if (_blocks.Count > 0 && _blockCtx is { } ctx) _ = ctx.OwningSymbol; else if (_blocks.Count > 0 && _opCtx is { } octx) _ = octx.Operation; }
+                        internal void Name10(global::Microsoft.CodeAnalysis.IMethodSymbol value21) { if (_symbols.Name5(value21)) _ = value21.Parameters; }
                     }
                 }
                 internal unsafe partial class Name3
@@ -3640,11 +3644,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
                     private unsafe partial class Name7 : global::Microsoft.CodeAnalysis.Operations.OperationWalker
                     {
-                        internal Name7(global::Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext value16, Name11.Name1 value17) { }
-                        internal Name7(global::Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext value18, Name11.Name1 value19) { }
-                        internal void Name8(global::Microsoft.CodeAnalysis.IOperation value20) { }
-                        internal void Name9() { }
-                        internal void Name10(global::Microsoft.CodeAnalysis.IMethodSymbol value21) { }
+                        private readonly global::System.Collections.Generic.List<global::Microsoft.CodeAnalysis.IOperation> _blocks = new();
+                        private readonly global::Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext? _blockCtx;
+                        private readonly global::Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext? _opCtx;
+                        private readonly Name11.Name1 _symbols;
+                        internal Name7(global::Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext value16, Name11.Name1 value17) { _blockCtx = value16; _symbols = value17; }
+                        internal Name7(global::Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext value18, Name11.Name1 value19) { _opCtx = value18; _symbols = value19; }
+                        internal void Name8(global::Microsoft.CodeAnalysis.IOperation value20) { if (_symbols.Name6(value20)) _blocks.Add(value20); Visit(value20); }
+                        internal void Name9() { if (_blocks.Count > 0 && _blockCtx is { } ctx) _ = ctx.OwningSymbol; else if (_blocks.Count > 0 && _opCtx is { } octx) _ = octx.Operation; }
+                        internal void Name10(global::Microsoft.CodeAnalysis.IMethodSymbol value21) { if (_symbols.Name5(value21)) _ = value21.Parameters; }
                     }
                 }
                 internal unsafe partial class Name3
@@ -3974,7 +3982,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
                     private void Name28(IMethodSymbol? value1, bool value2)
                     {
-                        if (value1 is null)   // <- MUST-FIRE here
+                        if (value1 is null)   // <- MUST-NOT-FIRE here (corrected 2026-12-21, Claude.Overwatch 9cf43836e: exclusion (ii), method is null only when OwningSymbol is not a method)
                         {
                             return;
                         }
@@ -4107,6 +4115,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             properties: value28,
                             messageArgs: value21));
                     }
+                        internal void AnalyzeOperationBlock(IOperation operationBlock, ISymbol owningSymbol)
+                        {
+                            IAnonymousFunctionOperation? closure = operationBlock.Parent as IAnonymousFunctionOperation;
+                            IMethodSymbol? method = closure?.Symbol ?? owningSymbol as IMethodSymbol;
+                            Name28(method, value2: false);
+                        }
+                        internal void ReportLocalFunctionParameters(IMethodSymbol method) =>
+                            Name28(method, value2: true);
                         private unsafe partial class Name18
                         {
                             internal static Name36.Name37.Name18 Name22(global::Microsoft.CodeAnalysis.ISymbol value37, global::Microsoft.CodeAnalysis.SyntaxNode value38, Name36.Name37.Name26 value39 = (Name36.Name37.Name26)0, bool value11 = false) { return default!; }
@@ -4997,6 +5013,21 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         private readonly global::System.Collections.Generic.HashSet<string> Name42 = default!;
                         private bool Name41;
                         private bool Name10(Name45.Name46.Name4 value35, global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock value36, global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock? value37) { return default!; }
+                        private void Complete(global::System.Collections.Generic.List<Name1> exits)
+                        {
+                            foreach (Name1 exit in exits)
+                            {
+                                foreach (Name4 item in exit.Name5.Values)
+                                {
+                                    Name16(Name17.Name18, item.Name15, item.Name19);
+                                }
+
+                                foreach (Name12 transfer in exit.Name11.Values)
+                                {
+                                    Name16(Name17.Name18, transfer.Name25, transfer.Name26);
+                                }
+                            }
+                        }
                         private static bool Name24(Name45.Name46.Name12 value38) { return default!; }
                         private static bool Name3(global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowRegion value39, int value40) { return default!; }
                         private void Name36(Name45.Name46.Name27 value41, global::Microsoft.CodeAnalysis.SyntaxNode value42) { }
@@ -6007,6 +6038,21 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         private readonly global::System.Collections.Generic.HashSet<string> Name42 = default!;
                         private bool Name41;
                         private bool Name10(Name45.Name46.Name4 value35, global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock value36, global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock? value37) { return default!; }
+                        private void Complete(global::System.Collections.Generic.List<Name1> exits)
+                        {
+                            foreach (Name1 exit in exits)
+                            {
+                                foreach (Name4 item in exit.Name5.Values)
+                                {
+                                    Name16(Name17.Name18, item.Name15, item.Name19);
+                                }
+
+                                foreach (Name12 transfer in exit.Name11.Values)
+                                {
+                                    Name16(Name17.Name18, transfer.Name25, transfer.Name26);
+                                }
+                            }
+                        }
                         private static bool Name24(Name45.Name46.Name12 value38) { return default!; }
                         private static bool Name3(global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowRegion value39, int value40) { return default!; }
                         private void Name36(Name45.Name46.Name27 value41, global::Microsoft.CodeAnalysis.SyntaxNode value42) { }
@@ -7020,6 +7066,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                     }
             // END_CITED
+                        private void VisitBlock(BasicBlock block)
+                        {
+                            foreach (IOperation op in block.Operations)
+                            {
+                                Visit(op);
+                                Name8(block, op);
+                            }
+                        }
                         private void Name6(Name9.Name10.Name5 value5, Name9.Name10.Name7 value6) { }
                         private Name9.Name10.Name5? Name4(global::Microsoft.CodeAnalysis.IOperation? value7) { return default!; }
                         private bool Name3(global::Microsoft.CodeAnalysis.IOperation value8) { return default!; }
@@ -7112,6 +7166,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                     }
             // END_CITED
+                        private void VisitBlock(BasicBlock block)
+                        {
+                            foreach (IOperation op in block.Operations)
+                            {
+                                Visit(op);
+                                Name7(block, op);
+                            }
+                        }
                         private Name8.Name9.Name4? Name3(global::Microsoft.CodeAnalysis.IOperation? value5) { return default!; }
                         private void Name5(Name8.Name9.Name4 value6, global::Microsoft.CodeAnalysis.SyntaxNode value7, string value8) { }
                         private void Name6(global::Microsoft.CodeAnalysis.SyntaxNode value9, string value10) { }
@@ -7203,6 +7265,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                     }
             // END_CITED
+                        private void ProcessBranch(ControlFlowBranch branch, Name1 state)
+                        {
+                            _ = Name2(branch, out _, out _);
+                            Name19(branch, state);
+                        }
                         private static bool Name2(global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowBranch value13, scoped out global::Microsoft.CodeAnalysis.IOperation? value14, scoped out bool value15) { value14 = default!; value15 = default!; return default!; }
                         private global::Microsoft.CodeAnalysis.ISymbol? Name6(global::Microsoft.CodeAnalysis.IOperation value16) { return default!; }
                         private static global::Microsoft.CodeAnalysis.IOperation? Name5(global::Microsoft.CodeAnalysis.IOperation? value17) { return default!; }
@@ -7312,6 +7379,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                     }
             // END_CITED
+                        private void ProcessBranch(ControlFlowBranch branch, Name1 state)
+                        {
+                            _ = Name2(branch, out _, out _);
+                            Name19(branch, state);
+                        }
                         private static bool Name2(global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowBranch value13, scoped out global::Microsoft.CodeAnalysis.IOperation? value14, scoped out bool value15) { value14 = default!; value15 = default!; return default!; }
                         private global::Microsoft.CodeAnalysis.ISymbol? Name6(global::Microsoft.CodeAnalysis.IOperation value16) { return default!; }
                         private static global::Microsoft.CodeAnalysis.IOperation? Name5(global::Microsoft.CodeAnalysis.IOperation? value17) { return default!; }
@@ -7421,6 +7493,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                     }
             // END_CITED
+                        private void ProcessBranch(ControlFlowBranch branch, Name1 state)
+                        {
+                            _ = Name2(branch, out _, out _);
+                            Name19(branch, state);
+                        }
                         private static bool Name2(global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowBranch value13, scoped out global::Microsoft.CodeAnalysis.IOperation? value14, scoped out bool value15) { value14 = default!; value15 = default!; return default!; }
                         private global::Microsoft.CodeAnalysis.ISymbol? Name6(global::Microsoft.CodeAnalysis.IOperation value16) { return default!; }
                         private static global::Microsoft.CodeAnalysis.IOperation? Name5(global::Microsoft.CodeAnalysis.IOperation? value17) { return default!; }
@@ -7530,6 +7607,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                     }
             // END_CITED
+                        private void ProcessBranch(ControlFlowBranch branch, Name1 state)
+                        {
+                            _ = Name2(branch, out _, out _);
+                            Name19(branch, state);
+                        }
                         private static bool Name2(global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowBranch value13, scoped out global::Microsoft.CodeAnalysis.IOperation? value14, scoped out bool value15) { value14 = default!; value15 = default!; return default!; }
                         private global::Microsoft.CodeAnalysis.ISymbol? Name6(global::Microsoft.CodeAnalysis.IOperation value16) { return default!; }
                         private static global::Microsoft.CodeAnalysis.IOperation? Name5(global::Microsoft.CodeAnalysis.IOperation? value17) { return default!; }
@@ -7653,6 +7735,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                     }
             // END_CITED
+                        private void ProcessBranch(ControlFlowBranch branch, Name1 state)
+                        {
+                            _ = Name2(branch, out _, out _);
+                            Name31(branch, state);
+                        }
                         private static bool Name2(global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowBranch value12, scoped out global::Microsoft.CodeAnalysis.IOperation? value13, scoped out bool value14) { value13 = default!; value14 = default!; return default!; }
                         private bool Name4(global::Microsoft.CodeAnalysis.Operations.IInvocationOperation value15) { return default!; }
                         private bool Name3(global::Microsoft.CodeAnalysis.Operations.IInvocationOperation value16) { return default!; }
@@ -9087,21 +9174,23 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.NoClass3,
                 Source1062);
 
+        // Corrected 2026-12-21 per Claude.Overwatch d294f4082 / 9cf43836e: pre-14:29:29Z Info updated to SilentSkip.
         [Fact(DisplayName = "CC-1063")]
         public Task CC1063Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1063",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
+                CanonicalCaseHarness.Expectation.SilentSkip,
                 Source1063,
                 roslynReferences: true);
 
+        // Corrected 2026-12-21 per Claude.Overwatch d294f4082 / 9cf43836e: pre-14:29:29Z Info updated to SilentSkip; MethodFlowAnalyzer wrapper carries input-reading body.
         [Fact(DisplayName = "CC-1064")]
         public Task CC1064Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1064",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
+                CanonicalCaseHarness.Expectation.SilentSkip,
                 Source1064,
                 roslynReferences: true);
 
@@ -9114,21 +9203,23 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Source1065,
                 roslynReferences: true);
 
+        // Corrected 2026-12-21 per Claude.Overwatch d294f4082 / 9cf43836e: pre-14:29:29Z Info updated to SilentSkip; MethodFlowAnalyzer wrapper carries input-reading body.
         [Fact(DisplayName = "CC-1066")]
         public Task CC1066Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1066",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
+                CanonicalCaseHarness.Expectation.SilentSkip,
                 Source1066,
                 roslynReferences: true);
 
+        // Corrected 2026-12-21 per Claude.Overwatch d294f4082 / 9cf43836e: pre-14:29:29Z Info updated to SilentSkip.
         [Fact(DisplayName = "CC-1067")]
         public Task CC1067Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1067",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
+                CanonicalCaseHarness.Expectation.SilentSkip,
                 Source1067,
                 roslynReferences: true);
 
@@ -9141,21 +9232,23 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Source1068,
                 roslynReferences: true);
 
+        // Corrected 2026-12-21 per Claude.Overwatch 9cf43836e: carries callers NAA:381 and :4544; MUST-NOT-FIRE for Class 3 by exclusion (ii).
         [Fact(DisplayName = "CC-1069")]
         public Task CC1069Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1069",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
                 Source1069,
                 roslynReferences: true);
 
+        // Corrected 2026-12-21 per Claude.Overwatch d294f4082 / 9cf43836e: pre-14:29:29Z Info updated to SilentSkip.
         [Fact(DisplayName = "CC-1070")]
         public Task CC1070Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1070",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
+                CanonicalCaseHarness.Expectation.SilentSkip,
                 Source1070,
                 roslynReferences: true);
 

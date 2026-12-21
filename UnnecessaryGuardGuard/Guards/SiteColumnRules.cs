@@ -246,6 +246,11 @@ namespace UnnecessaryGuardGuard.Guards
                     when UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(method, "Min", "Max"):
                     var isMin = UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(method, "Min");
                     var bound = first.Value.ConstantValue.HasValue ? first.Value : second.Value.ConstantValue.HasValue ? second.Value : null;
+                    if (bound is null && (ProvenLoss.MeasuredMemberOf(first.Value) is not null) != (ProvenLoss.MeasuredMemberOf(second.Value) is not null))
+                    {
+                        bound = ProvenLoss.MeasuredMemberOf(first.Value) is not null ? second.Value : first.Value;
+                    }
+
                     return bound is null ? null : (isMin ? "above " : "below ") + bound.Syntax.ToString();
                 case IConditionalOperation conditional when ValidityTests.StripConversions(conditional.Condition) is IBinaryOperation comparison:
                     var limit = comparison.RightOperand.ConstantValue.HasValue ? comparison.RightOperand : comparison.LeftOperand.ConstantValue.HasValue ? comparison.LeftOperand : null;
@@ -859,7 +864,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsRoslynReport(Compilation compilation, IMethodSymbol method) =>
             string.Equals(method.Name, "ReportDiagnostic", StringComparison.Ordinal)
-            && AnalysisContexts.Any(context => WellKnown.IsSdkType(compilation, method.ContainingType, context));
+            && AnalysisContexts.Any(context => WellKnown.IsType(method.ContainingType, compilation, context));
 
         // The same walk with no kept verdict: the helper is read once on the path, and a cycle cuts the verdicts above it.
         private static bool FollowedOnceUnkept(IMethodSymbol method, Func<bool> read)
@@ -947,7 +952,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsHiddenDescriptorCreation(Compilation compilation, IObjectCreationOperation creation)
         {
-            var arg = creation.Arguments.FirstOrDefault(a => WellKnown.IsSdkType(compilation, a.Parameter?.Type, "Microsoft.CodeAnalysis.DiagnosticSeverity"));
+            var arg = creation.Arguments.FirstOrDefault(a => WellKnown.IsType(a.Parameter?.Type, compilation, "Microsoft.CodeAnalysis.DiagnosticSeverity"));
             if (arg is null)
             {
                 return false;
@@ -967,9 +972,26 @@ namespace UnnecessaryGuardGuard.Guards
         private static LoudSinkOutcome WriteOutcome(Compilation compilation, IOperation node) =>
             node is IAssignmentOperation assignment
             && assignment.Parent is not IObjectOrCollectionInitializerOperation
+            && !IsNullDefaultOrEmptyStoreReset(compilation, assignment.Value)
             && SymbolOfTarget(assignment.Target) is { } symbol
                 ? SymbolReads.EvaluateLoudSink(compilation, symbol, WritingStatement(node))
                 : LoudSinkOutcome.ProvenSilent;
+
+        private static bool IsNullDefaultOrEmptyStoreReset(Compilation compilation, IOperation value)
+        {
+            var stripped = ValidityTests.StripConversions(value);
+            if (stripped is null || stripped is IDefaultValueOperation || ValidityTests.IsNullConstant(stripped))
+            {
+                return true;
+            }
+
+            return (stripped is IFieldReferenceOperation { Field: { IsStatic: true, Name: "Empty" } emptyField }
+                    && (DotNetAssemblies.ShipsWithSdk(compilation, emptyField)
+                        || WellKnown.IsLibraryType(emptyField.ContainingType, "System.Collections.Immutable.ImmutableHashSet`1", "System.Collections.Immutable.ImmutableArray`1", "System.Collections.Immutable.ImmutableList`1", "System.Collections.Immutable.ImmutableDictionary`2")))
+                || (stripped is IPropertyReferenceOperation { Property: { IsStatic: true, Name: "Empty" } emptyProp }
+                    && (DotNetAssemblies.ShipsWithSdk(compilation, emptyProp)
+                        || WellKnown.IsLibraryType(emptyProp.ContainingType, "System.Collections.Immutable.ImmutableHashSet`1", "System.Collections.Immutable.ImmutableArray`1", "System.Collections.Immutable.ImmutableList`1", "System.Collections.Immutable.ImmutableDictionary`2")));
+        }
 
         // A call that stores its argument into a collection held by a local, parameter, field or property, followed the same way.
         private static LoudSinkOutcome StoreOutcome(Compilation compilation, IInvocationOperation call) =>
@@ -995,13 +1017,63 @@ namespace UnnecessaryGuardGuard.Guards
                     IArrayElementReferenceOperation { ArrayReference: IParameterReferenceOperation parameter } => parameter.Parameter,
                     _ => null,
                 };
-                if (symbol is not null)
+                if (symbol is not null && !EnclosingLoopWritesElementOnNormalPath(assignment, symbol))
                 {
                     best = SymbolReads.Max(best, SymbolReads.EvaluateLoudSink(compilation, symbol, statement));
                 }
             }
 
             return best;
+        }
+
+        private static bool EnclosingLoopWritesElementOnNormalPath(IAssignmentOperation assignment, ISymbol arraySymbol)
+        {
+            IConditionalOperation? branchConditional = null;
+            ILoopOperation? enclosingLoop = null;
+            for (var current = assignment.Parent; current is not null; current = current.Parent)
+            {
+                if (branchConditional is null && current is IConditionalOperation cond)
+                {
+                    branchConditional = cond;
+                }
+                else if (current is ILoopOperation loop)
+                {
+                    enclosingLoop = loop;
+                    break;
+                }
+            }
+
+            if (branchConditional is null || enclosingLoop is null)
+            {
+                return false;
+            }
+
+            return enclosingLoop.Body.DescendantsAndSelf().OfType<IAssignmentOperation>().Any(other =>
+                !StateWrites.IsInside(other, branchConditional)
+                && !IsInsideCatchOrExitingConditional(other, enclosingLoop)
+                && other.Target is IArrayElementReferenceOperation { ArrayReference: var otherArr }
+                && ((otherArr is ILocalReferenceOperation l && SymbolEqualityComparer.Default.Equals(l.Local, arraySymbol))
+                    || (otherArr is IParameterReferenceOperation p && SymbolEqualityComparer.Default.Equals(p.Parameter, arraySymbol))));
+        }
+
+        private static bool IsInsideCatchOrExitingConditional(IOperation operation, ILoopOperation enclosingLoop)
+        {
+            for (var current = operation.Parent; current is not null && !ReferenceEquals(current, enclosingLoop); current = current.Parent)
+            {
+                if (current is ICatchClauseOperation)
+                {
+                    return true;
+                }
+
+                if (current.Parent is IConditionalOperation cond
+                    && ((ReferenceEquals(current, cond.WhenTrue) && (GuardWalker.SkipExitOf(cond.WhenTrue) is not null || ThrowExits.EndsInThrow(cond.WhenTrue)))
+                        || (ReferenceEquals(current, cond.WhenFalse) && cond.WhenFalse is not null && (GuardWalker.SkipExitOf(cond.WhenFalse) is not null || ThrowExits.EndsInThrow(cond.WhenFalse)))))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         // A call is logging by what it does. A known logging API: Microsoft.Extensions.Logging, System.Console (also through Console.Out
@@ -1254,6 +1326,7 @@ namespace UnnecessaryGuardGuard.Guards
             if (followed.Level == CallSink.Every
                 || IsKnownLoggingApi(compilation, call)
                 || IsCompiledOut(compilation, call)
+                || IsSdkOperationWalkerDispatch(compilation, method)
                 || CanInspectHelperBody(compilation, method, out _))
             {
                 return null;
@@ -1270,6 +1343,12 @@ namespace UnnecessaryGuardGuard.Guards
 
             return null;
         }
+
+        private static bool IsSdkOperationWalkerDispatch(Compilation compilation, IMethodSymbol method) =>
+            (compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.OperationWalker") is { } walkerType
+                && SymbolEqualityComparer.Default.Equals(method.ContainingType?.OriginalDefinition, walkerType))
+            || (compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.OperationVisitor") is { } visitorType
+                && SymbolEqualityComparer.Default.Equals(method.ContainingType?.OriginalDefinition, visitorType));
 
         // The logging APIs, each one a symbol: ILogger.Log and the LoggerExtensions methods that log (they return void; BeginScope returns the
         // scope), System.Console (also through Console.Out and Console.Error), System.Diagnostics.Trace and Debug, a [LoggerMessage] method.

@@ -75,12 +75,51 @@ namespace UnnecessaryGuardGuard.Guards
         internal static bool ZeroSizeCallSkipsWork(IConditionalOperation conditional, bool firesWhenConditionFalse, Func<IMethodSymbol, IOperation?> bodyOf, Func<ISymbol, bool?> constantBool)
         {
             var leaving = firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
-            if (!OnlyReturns(leaving) || !TestsParameterAgainstZero(conditional.Condition, firesWhenConditionFalse))
+            var scope = StateWrites.ScopeOf(conditional);
+            var callsWithZero = CallsWithZeroBeforeReturn(leaving);
+            if ((!OnlyReturns(leaving) && !callsWithZero)
+                || !(callsWithZero
+                    ? TestsParameterOrDerivedLocalAgainstZero(conditional.Condition, firesWhenConditionFalse, scope)
+                    : TestsParameterAgainstZero(conditional.Condition, firesWhenConditionFalse)))
             {
                 return false;
             }
 
             return GuardWalker.RegionOf(conditional).Any(root => DoesWorkOutsideLoops(root, bodyOf, constantBool, new System.Collections.Generic.HashSet<IMethodSymbol>(SymbolEqualityComparer.Default)));
+        }
+
+        private static bool CallsWithZeroBeforeReturn(IOperation? branch) =>
+            branch is IBlockOperation { Operations: [IExpressionStatementOperation { Operation: IInvocationOperation call }, IReturnOperation { ReturnedValue: null }] }
+            && call.Arguments.Any(arg => IsZeroValue(ValidityTests.StripConversions(arg.Value)));
+
+        private static bool TestsParameterOrDerivedLocalAgainstZero(IOperation condition, bool negated, IOperation scope)
+        {
+            if (TestsParameterAgainstZero(condition, negated))
+            {
+                return true;
+            }
+
+            if (negated || ValidityTests.StripConversions(condition) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals } equals)
+            {
+                return false;
+            }
+
+            var left = ValidityTests.StripConversions(equals.LeftOperand);
+            var right = ValidityTests.StripConversions(equals.RightOperand);
+            var candidate = IsZeroValue(right) ? left : IsZeroValue(left) ? right : null;
+            if (candidate is not ILocalReferenceOperation { Local: var local }
+                || local.Type.SpecialType is not (SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16
+                    or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64
+                    or SpecialType.System_IntPtr or SpecialType.System_UIntPtr))
+            {
+                return false;
+            }
+
+            return scope.DescendantsAndSelf().OfType<IVariableDeclaratorOperation>()
+                .Any(decl => SymbolEqualityComparer.Default.Equals(decl.Symbol, local)
+                    && decl.Initializer?.Value is { } init
+                    && init.DescendantsAndSelf().Any(IsIntegralParameter)
+                    && !init.DescendantsAndSelf().OfType<IInvocationOperation>().Any());
         }
 
         private static bool OnlyReturns(IOperation? branch) =>
@@ -550,7 +589,7 @@ namespace UnnecessaryGuardGuard.Guards
             };
         }
 
-        // The value itself is read from a field or property of an object: directly, through "?." or "??", or as the result of a
+        // The value itself is read from a field or property of an object or type: directly, through "?." or "??", or as the result of a
         // nested System.Math.Min or System.Math.Max that has such a read as an argument. A computed value (arithmetic, a call's
         // result) is not the input any more: a capacity or a chunk length derived from it is the code's own sizing.
         private static bool IsMemberRead(IOperation operation)
@@ -559,8 +598,8 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 case IParenthesizedOperation parenthesized:
                     return IsMemberRead(parenthesized.Operand);
-                case IPropertyReferenceOperation { Property.IsIndexer: false, Instance: not null }:
-                case IFieldReferenceOperation { Field.IsConst: false, Instance: not null }:
+                case IPropertyReferenceOperation { Property.IsIndexer: false }:
+                case IFieldReferenceOperation { Field: { IsConst: false } field } fieldRef when fieldRef.Instance is not null || !field.IsReadOnly:
                     return true;
                 case ICoalesceOperation coalesce:
                     return IsMemberRead(coalesce.Value) || IsMemberRead(coalesce.WhenNull);
@@ -571,6 +610,206 @@ namespace UnnecessaryGuardGuard.Guards
                 default:
                     return false;
             }
+        }
+
+        /// <summary>
+        /// Math.Min or Math.Max of a direct by-value parameter against a non-zero constant on a method with outside callers and no
+        /// earlier guard constraining the parameter: any caller argument past the constant is replaced by the constant with no trace.
+        /// </summary>
+        internal static bool IsUnconstrainedParameterClamp(IInvocationOperation invocation, IOperation? methodBody, bool hasUnknownCallers)
+        {
+            if (!hasUnknownCallers
+                || methodBody is null
+                || !invocation.TargetMethod.IsStatic
+                || !IsSystemMathMinOrMax(invocation.TargetMethod)
+                || invocation.Arguments is not [var first, var second])
+            {
+                return false;
+            }
+
+            var firstValue = ValidityTests.StripConversions(first.Value);
+            var secondValue = ValidityTests.StripConversions(second.Value);
+            var firstIsConstant = firstValue is not null && firstValue.ConstantValue.HasValue;
+            var secondIsConstant = secondValue is not null && secondValue.ConstantValue.HasValue;
+            if (firstIsConstant == secondIsConstant)
+            {
+                return false;
+            }
+
+            var constant = firstIsConstant ? firstValue : secondValue;
+            var data = firstIsConstant ? secondValue : firstValue;
+            return constant is not null
+                && !IsZero(constant.ConstantValue.Value)
+                && data is IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } parameter }
+                && IsConditionalSwitchedParameterClamp(invocation, parameter)
+                && !WritesParameter(methodBody, parameter)
+                && !HasPriorGuardOnParameter(invocation, parameter);
+        }
+
+        private static bool IsConditionalSwitchedParameterClamp(IInvocationOperation invocation, IParameterSymbol parameter)
+        {
+            IOperation? current = invocation;
+            while (current?.Parent is IConversionOperation or IParenthesizedOperation)
+            {
+                current = current.Parent;
+            }
+
+            if (current?.Parent is not IConditionalOperation ternary)
+            {
+                return false;
+            }
+
+            var otherArm = ReferenceEquals(current, ternary.WhenTrue) ? ternary.WhenFalse : ternary.WhenTrue;
+            return ValidityTests.StripConversions(otherArm) is IParameterReferenceOperation { Parameter: var otherParam }
+                && SymbolEqualityComparer.Default.Equals(otherParam, parameter);
+        }
+
+        private static bool HasPriorGuardOnParameter(IInvocationOperation invocation, IParameterSymbol parameter)
+        {
+            for (var statement = FindStatement(invocation); statement is not null; statement = FindStatement(statement.Parent))
+            {
+                if (statement.Parent is not IBlockOperation block)
+                {
+                    continue;
+                }
+
+                foreach (var earlier in block.Operations)
+                {
+                    if (ReferenceEquals(earlier, statement))
+                    {
+                        break;
+                    }
+
+                    if (earlier is IConditionalOperation guard
+                        && (OnlyThrows(guard.WhenTrue) || OnlyLeaves(guard.WhenTrue) || (guard.WhenFalse is not null && (OnlyThrows(guard.WhenFalse) || OnlyLeaves(guard.WhenFalse))))
+                        && guard.Condition.DescendantsAndSelf().OfType<IParameterReferenceOperation>().Any(p => SymbolEqualityComparer.Default.Equals(p.Parameter, parameter)))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Math.Max of a positive integral constant floor against an integral quotient or right-shift whose result can be zero,
+        /// when used as a bound or result (not solely passed to a .NET collection/builder constructor capacity parameter).
+        /// </summary>
+        internal static bool IsPositiveFloorOnQuotient(IInvocationOperation invocation)
+        {
+            if (!invocation.TargetMethod.IsStatic
+                || !UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(invocation.TargetMethod, "Max")
+                || invocation.Arguments is not [var first, var second]
+                || !IsIntegralType(invocation.TargetMethod.ReturnType))
+            {
+                return false;
+            }
+
+            var firstValue = ValidityTests.StripConversions(first.Value);
+            var secondValue = ValidityTests.StripConversions(second.Value);
+            var firstIsConstant = firstValue is not null && firstValue.ConstantValue.HasValue;
+            var secondIsConstant = secondValue is not null && secondValue.ConstantValue.HasValue;
+            if (firstIsConstant == secondIsConstant)
+            {
+                return false;
+            }
+
+            var floorOp = firstIsConstant ? firstValue : secondValue;
+            var exprOp = firstIsConstant ? secondValue : firstValue;
+            if (floorOp is null
+                || ToLong(floorOp.ConstantValue.Value) is not > 0
+                || exprOp is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Divide or BinaryOperatorKind.RightShift })
+            {
+                return false;
+            }
+
+            return !IsSdkConstructorCapacityArgument(invocation);
+        }
+
+        private static bool IsSdkConstructorCapacityArgument(IInvocationOperation invocation)
+        {
+            IOperation? current = invocation;
+            while (current?.Parent is IConversionOperation or IParenthesizedOperation)
+            {
+                current = current.Parent;
+            }
+
+            return current?.Parent is IArgumentOperation { Parent: IObjectCreationOperation { Constructor: { } ctor } }
+                && invocation.SemanticModel?.Compilation is { } compilation
+                && UnnecessaryGuardGuard.Facts.Engine.DotNetAssemblies.ShipsWithSdk(compilation, ctor.ContainingAssembly);
+        }
+
+        /// <summary>
+        /// Math.Min of an array or collection length on a member whose writers grow it via a spread collection expression
+        /// ("[.. existing, item]") against a member or parameter bound: the grown length exceeds the bound and is silently capped.
+        /// </summary>
+        internal static bool IsUnboundedLengthClamp(IInvocationOperation invocation, Compilation compilation)
+        {
+            if (!invocation.TargetMethod.IsStatic
+                || !UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(invocation.TargetMethod, "Min")
+                || invocation.Arguments is not [var first, var second])
+            {
+                return false;
+            }
+
+            var firstValue = ValidityTests.StripConversions(first.Value);
+            var secondValue = ValidityTests.StripConversions(second.Value);
+            if (firstValue is null || secondValue is null || firstValue.ConstantValue.HasValue || secondValue.ConstantValue.HasValue)
+            {
+                return false;
+            }
+
+            var firstMeasured = MeasuredMemberOf(firstValue);
+            var secondMeasured = MeasuredMemberOf(secondValue);
+            if ((firstMeasured is null) == (secondMeasured is null))
+            {
+                return false;
+            }
+
+            var measuredMember = firstMeasured ?? secondMeasured!;
+            var boundOperand = firstMeasured is not null ? secondValue : firstValue;
+            if (!IsMemberRead(boundOperand) && boundOperand is not IParameterReferenceOperation)
+            {
+                return false;
+            }
+
+            return HasSpreadWriter(compilation, measuredMember);
+        }
+
+        internal static ISymbol? MeasuredMemberOf(IOperation? operation)
+        {
+            if (ValidityTests.StripConversions(operation) is not IPropertyReferenceOperation { Property: var prop, Instance: { } receiver }
+                || !UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsMeasure(prop, receiver.Type, operation?.SemanticModel?.Compilation))
+            {
+                return null;
+            }
+
+            return ValidityTests.StripConversions(receiver) switch
+            {
+                IFieldReferenceOperation field => field.Field,
+                IPropertyReferenceOperation { Property.IsIndexer: false } receiverProp => receiverProp.Property,
+                _ => null,
+            };
+        }
+
+        private static bool HasSpreadWriter(Compilation compilation, ISymbol member)
+        {
+            foreach (var tree in compilation.SyntaxTrees)
+            {
+                var model = compilation.GetSemanticModel(tree);
+                foreach (var assign in tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax>())
+                {
+                    if (assign.Right is Microsoft.CodeAnalysis.CSharp.Syntax.CollectionExpressionSyntax collection
+                        && collection.Elements.OfType<Microsoft.CodeAnalysis.CSharp.Syntax.SpreadElementSyntax>().Any()
+                        && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(assign.Left).Symbol, member))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
     }
 }

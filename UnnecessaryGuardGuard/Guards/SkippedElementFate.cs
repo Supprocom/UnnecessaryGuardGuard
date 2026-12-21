@@ -34,7 +34,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var element = ElementSymbols(loop);
-            if (ConsumesIn(compilation, exitingBranch, element))
+            if (ConsumesIn(compilation, exitingBranch, element, loop))
             {
                 return ElementFate.ConsumedByTheBranch;
             }
@@ -42,8 +42,9 @@ namespace UnnecessaryGuardGuard.Guards
             var siblings = loop.Body.DescendantsAndSelf()
                 .Where(node => !StateWrites.IsInside(node, conditional.Condition)
                     && !StateWrites.IsInside(node, exitingBranch)
-                    && !bypassedRegion.Any(root => StateWrites.IsInside(node, root)));
-            if (siblings.Any(node => IsConsumingStatement(compilation, node, element)))
+                    && !bypassedRegion.Any(root => StateWrites.IsInside(node, root))
+                    && !IsInsideMutuallyExclusiveExitingBranch(node, conditional, loop));
+            if (siblings.Any(node => IsConsumingStatement(compilation, node, element, loop)))
             {
                 return ElementFate.ConsumedBySibling;
             }
@@ -79,47 +80,72 @@ namespace UnnecessaryGuardGuard.Guards
             return result;
         }
 
-        private static bool ConsumesIn(Compilation compilation, IOperation root, HashSet<ISymbol> element) =>
-            root.DescendantsAndSelf().Any(node => IsConsumingStatement(compilation, node, element));
+        private static bool ConsumesIn(Compilation compilation, IOperation root, HashSet<ISymbol> element, ILoopOperation? ownLoop = null) =>
+            root.DescendantsAndSelf().Any(node => IsConsumingStatement(compilation, node, element, ownLoop));
 
         // A statement that hands the element on: an assignment or call used as a statement, or a yield return, that reads it. A write that
         // only counts (++, +=) with no element in its value does not, and neither does a log or a throw.
-        private static bool IsConsumingStatement(Compilation compilation, IOperation node, HashSet<ISymbol> element) =>
+        private static bool IsInsideMutuallyExclusiveExitingBranch(IOperation node, IConditionalOperation conditional, ILoopOperation loop)
+        {
+            for (var current = node; current is not null && !ReferenceEquals(current, loop); current = current.Parent)
+            {
+                if (current.Parent is IConditionalOperation other
+                    && !StateWrites.IsInside(conditional, current)
+                    && ((ReferenceEquals(current, other.WhenTrue) && (GuardWalker.SkipExitOf(other.WhenTrue) is not null || ThrowExits.EndsInThrow(other.WhenTrue)))
+                        || (ReferenceEquals(current, other.WhenFalse) && other.WhenFalse is not null && (GuardWalker.SkipExitOf(other.WhenFalse) is not null || ThrowExits.EndsInThrow(other.WhenFalse)))))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsConsumingStatement(Compilation compilation, IOperation node, HashSet<ISymbol> element, ILoopOperation? ownLoop = null) =>
             node switch
             {
                 IReturnOperation { Kind: OperationKind.YieldReturn, ReturnedValue: { } yielded } => StateWrites.Referenced(yielded).Any(element.Contains),
                 IExpressionStatementOperation { Operation: IAssignmentOperation assignment } =>
-                    StateWrites.Referenced(assignment.Value).Any(element.Contains)
+                    (!(ownLoop is not null
+                        && assignment.Target is ILocalReferenceOperation { Local: var targetLocal }
+                        && targetLocal.DeclaringSyntaxReferences.Any(r => ownLoop.Syntax.Span.Contains(r.Span)))
+                        && StateWrites.Referenced(assignment.Value).Any(element.Contains))
                     || (assignment.Target is not ILocalReferenceOperation && StateWrites.Referenced(assignment.Target).Any(element.Contains)),
                 IExpressionStatementOperation { Operation: IInvocationOperation call } =>
                     ((call.Instance is not null && StateWrites.Referenced(call.Instance).Any(element.Contains))
                         || call.Arguments.Any(argument => StateWrites.Referenced(argument.Value).Any(element.Contains)))
                     && !SiteColumnRules.IsLogging(compilation, call, 0)
+                    && !SiteColumnRules.IsDiagnosticReport(compilation, call)
                     && !SiteColumnRules.IsThrowing(compilation, call),
                 _ => false,
             };
 
-        private static HashSet<ISymbol> CollectionRoots(IOperation collection) =>
-            new(StateWrites.Referenced(collection).Where(symbol => symbol is IFieldSymbol or IPropertySymbol or IParameterSymbol), SymbolEqualityComparer.Default);
+        private static HashSet<ISymbol> CollectionRoots(IOperation collection, bool includeLocals = false) =>
+            new(StateWrites.Referenced(collection).Where(symbol => symbol is IFieldSymbol or IPropertySymbol or IParameterSymbol || (includeLocals && symbol is ILocalSymbol)), SymbolEqualityComparer.Default);
 
         internal static bool ConsumedByAnotherLoop(Compilation compilation, IForEachLoopOperation own)
         {
-            var collection = CollectionRoots(own.Collection);
-            if (collection.Count == 0)
+            var sameScopeCollection = CollectionRoots(own.Collection, includeLocals: true);
+            if (sameScopeCollection.Count == 0)
             {
                 return false;
             }
 
             var scope = StateWrites.ScopeOf(own);
+            var ownElementType = own.Locals.FirstOrDefault()?.Type;
             if (scope.DescendantsAndSelf().OfType<IForEachLoopOperation>().Any(other =>
                     !ReferenceEquals(other, own)
                     && !StateWrites.IsInside(other, own)
                     && !StateWrites.IsInside(own, other)
-                    && CollectionRoots(other.Collection).SetEquals(collection)
+                    && SymbolEqualityComparer.Default.Equals(ownElementType, other.Locals.FirstOrDefault()?.Type)
+                    && !IsConditionallyGuardedRelativeTo(other, own, scope)
+                    && CollectionRoots(other.Collection, includeLocals: true).SetEquals(sameScopeCollection)
                     && ConsumesIn(compilation, other.Body, ElementSymbols(other))))
             {
                 return true;
             }
+
+            var collection = CollectionRoots(own.Collection);
 
             var members = collection.Where(symbol => symbol is IFieldSymbol or IPropertySymbol).ToList();
             if (members.Count == 0)
@@ -139,6 +165,19 @@ namespace UnnecessaryGuardGuard.Guards
                     {
                         return true;
                     }
+                }
+            }
+
+            return false;
+        }
+
+        internal static bool IsConditionallyGuardedRelativeTo(IOperation candidate, IOperation own, IOperation scope)
+        {
+            for (var current = candidate.Parent; current is not null && !ReferenceEquals(current, scope); current = current.Parent)
+            {
+                if (current is IConditionalOperation cond && !StateWrites.IsInside(own, cond))
+                {
+                    return true;
                 }
             }
 

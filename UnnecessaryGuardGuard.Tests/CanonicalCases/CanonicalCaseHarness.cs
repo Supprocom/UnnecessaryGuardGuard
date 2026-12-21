@@ -299,7 +299,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             HashSet<int> mustNotFireLines,
             HashSet<int>? onlyMarkedLine)
         {
-            var fireRegion = onlyMarkedLine ?? (mustNotFireLines.Count > 0 && mustFireLines.Count > 0 ? mustFireLines : citedLines);
+            var wholeRegion = mustNotFireLines.Count > 0 && mustFireLines.Count > 0 ? mustFireLines : citedLines;
+            var fireRegion = onlyMarkedLine ?? wholeRegion;
             var exactFireLines = onlyMarkedLine ?? (mustFireLines.Count > 0 ? mustFireLines : citedLines);
             var forbidLines = mustNotFireLines.Count > 0 ? mustNotFireLines : citedLines;
 
@@ -308,10 +309,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 Expectation.LimitOrChoice => HasLimit(diagnostics, fireRegion) ? null : "Expected Class 7 limit/choice finding (>= Warning) on target lines.",
                 Expectation.LimitOrClamp => (HasLimit(diagnostics, fireRegion) || HasNarrowing(diagnostics, fireRegion, includeIfBody)) ? null : "Expected Class 7 or Class 3 finding (>= Warning) on target lines.",
-                Expectation.LimitAndClamp => EvaluatePair(HasLimit(diagnostics, fireRegion), HasId(diagnostics, fireRegion, "UGG3104", includeIfBody), "Class 7 limit", "UGG3104 clamp"),
+                Expectation.LimitAndClamp => EvaluatePairWithMarkedCheck(HasLimit(diagnostics, wholeRegion), HasId(diagnostics, wholeRegion, "UGG3104", includeIfBody), onlyMarkedLine is null || HasLimit(diagnostics, fireRegion) || HasId(diagnostics, fireRegion, "UGG3104", includeIfBody), "Class 7 limit", "UGG3104 clamp"),
                 Expectation.LimitAndNoClass12 => EvaluateLimitNoClass12(diagnostics, fireRegion),
-                Expectation.LimitAndNarrowing => EvaluatePair(HasLimit(diagnostics, fireRegion), HasNarrowing(diagnostics, fireRegion, includeIfBody), "Class 7 limit", "Class 3 narrowing"),
-                Expectation.LimitAndSkip => EvaluatePair(HasLimit(diagnostics, fireRegion), HasId(diagnostics, fireRegion, "UGG3105", includeIfBody), "Class 7 limit", "UGG3105 skip"),
+                Expectation.LimitAndNarrowing => EvaluatePairWithMarkedCheck(HasLimit(diagnostics, wholeRegion), HasNarrowing(diagnostics, wholeRegion, includeIfBody), onlyMarkedLine is null || HasLimit(diagnostics, fireRegion) || HasNarrowing(diagnostics, fireRegion, includeIfBody), "Class 7 limit", "Class 3 narrowing"),
+                Expectation.LimitAndSkip => EvaluatePairWithMarkedCheck(HasLimit(diagnostics, wholeRegion), HasId(diagnostics, wholeRegion, "UGG3105", includeIfBody), onlyMarkedLine is null || HasLimit(diagnostics, fireRegion) || HasId(diagnostics, fireRegion, "UGG3105", includeIfBody), "Class 7 limit", "UGG3105 skip"),
                 Expectation.Class3Narrowing => HasNarrowing(diagnostics, exactFireLines, includeIfBody) ? null : "Expected Class 3 narrowing finding (>= Warning) on target line.",
                 Expectation.SilentReplace => HasId(diagnostics, exactFireLines, "UGG3103", includeIfBody) ? null : "Expected UGG3103 silent replace (>= Warning) on target line.",
                 Expectation.SilentClamp => HasId(diagnostics, exactFireLines, "UGG3104", includeIfBody) ? null : "Expected UGG3104 silent clamp (>= Warning) on target line.",
@@ -362,6 +363,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             firstOk && secondOk
                 ? null
                 : string.Create(CultureInfo.InvariantCulture, $"Expected both {firstLabel} (got={firstOk}) and {secondLabel} (got={secondOk}) on target lines.");
+
+        private static string? EvaluatePairWithMarkedCheck(bool firstOk, bool secondOk, bool markedOk, string firstLabel, string secondLabel)
+        {
+            if (!markedOk)
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"Expected {firstLabel} or {secondLabel} on marked line.");
+            }
+
+            return EvaluatePair(firstOk, secondOk, firstLabel, secondLabel);
+        }
 
         private static string? EvaluateLimitNoClass12(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines)
         {

@@ -885,7 +885,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             """"
             namespace CanonicalCase_0324
             {
-                internal sealed class Node { public int Terminal { get; init; } }
+                internal sealed class Node
+                {
+                    public int Terminal { get; init; }
+                    public Node(int terminal) { Terminal = terminal; }
+                }
                 internal static class Holder
                 {
                     private static bool Typed(Node left, Node right) => left.Terminal != right.Terminal;

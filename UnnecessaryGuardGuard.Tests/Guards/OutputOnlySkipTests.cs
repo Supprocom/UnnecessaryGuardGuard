@@ -54,6 +54,10 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public async Task ASkipThatBypassesAWriteAReportAndATotalIsStillANarrowingAsync() =>
             Assert.NotEmpty(await SkipsAsync("public static int Total(IEnumerable<Slot> src, List<string> log) { var total = 0; foreach (var x in src) { if (x.IsRetired) continue; log.Add(x.Size.ToString()); total += x.Size; } return total; }").ConfigureAwait(true));
 
+        [Fact]
+        public async Task AFilterWhoseCollectionParameterAlsoBypassesACountOrWriteIsStillANarrowingAsync() =>
+            Assert.NotEmpty(await SkipsAsync("private static int _seen; public static void Fill(IEnumerable<Slot> src, List<Slot> dst) { foreach (var x in src) { if (!x.Ok) continue; _seen++; dst.Add(x); } }").ConfigureAwait(true));
+
         private static readonly int[] AllFour = { 0, 1, 2, 3 };
 
         private static readonly int[] OnlyFirst = { 0 };

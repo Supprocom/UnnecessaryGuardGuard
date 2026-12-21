@@ -25,19 +25,21 @@ namespace UnnecessaryGuardGuard.Guards
         public static IEnumerable<HandledBy> All(Compilation compilation, IConditionalOperation conditional, IOperation exitingBranch, IReadOnlyList<IOperation> bypassedRegion)
         {
             var scope = StateWrites.ScopeOf(conditional);
-            var writes = StateWrites.Of(scope, conditional.Condition);
+            var writes = StateWrites.Of(scope, conditional.Condition)
+                .Where(write => !StateWrites.IsInside(write.Node, exitingBranch))
+                .ToList();
             var shapes = new (HandledBy Shape, System.Func<bool> Holds)[]
             {
                 (HandledBy.SetFilledByTheTest, () => TestsAndFillsASet(conditional)),
-                (HandledBy.StateAdvancedByTheMethod, () => TestsStateTheMethodAdvances(compilation, conditional, scope, writes)),
-                (HandledBy.TheConditionDoesTheWork, () => ConditionDoesTheWork(compilation, conditional.Condition)),
-                (HandledBy.BranchOwnWork, () => BranchDoesOwnWork(exitingBranch)),
+                (HandledBy.StateAdvancedByTheMethod, () => TestsStateTheMethodAdvances(compilation, conditional, exitingBranch, bypassedRegion, scope, writes)),
+                (HandledBy.TheConditionDoesTheWork, () => ConditionDoesTheWork(compilation, conditional, exitingBranch)),
+                (HandledBy.BranchOwnWork, () => BranchDoesOwnWork(compilation, conditional, exitingBranch)),
                 (HandledBy.LaterLoopOverTheSame, () => LaterLoopHandles(conditional, scope)),
                 (HandledBy.CountedBeforeTheExit, () => CountedBefore(conditional, scope, writes, bypassedRegion)),
                 (HandledBy.BitmaskSetByTheMethod, () => TestsABitSetByTheMethod(conditional, scope)),
                 (HandledBy.LaterCallIteratesTheSame, () => LaterCallIteratesTheSame(compilation, conditional, scope)),
                 (HandledBy.EntriesWrittenExplicitly, () => EntriesWrittenBefore(conditional, scope, writes, bypassedRegion)),
-                (HandledBy.AnotherMethodHandlesTheKind, () => AnotherMethodHandlesTheKind(compilation, conditional)),
+                (HandledBy.AnotherMethodHandlesTheKind, () => AnotherMethodHandlesTheKind(compilation, conditional, exitingBranch)),
                 (HandledBy.EveryCallerProcessedItFirst, () => CallerProcessing.EveryCallerProcessedItFirst(compilation, conditional)),
                 (HandledBy.AnotherLoopConsumesTheElements, () => OwnLoopIsConsumedElsewhere(compilation, conditional, scope)),
             };
@@ -175,10 +177,9 @@ namespace UnnecessaryGuardGuard.Guards
             };
 
         // Another method of the same type tests the same predicate the condition calls, and its branch reports, throws, logs or writes.
-        private static bool AnotherMethodHandlesTheKind(Compilation compilation, IConditionalOperation conditional)
+        private static bool AnotherMethodHandlesTheKind(Compilation compilation, IConditionalOperation conditional, IOperation exitingBranch)
         {
-            var predicates = KindsTested(conditional.Condition);
-            if (predicates.Count == 0 || conditional.SemanticModel is not { } model)
+            if (conditional.SemanticModel is not { } model)
             {
                 return false;
             }
@@ -186,6 +187,18 @@ namespace UnnecessaryGuardGuard.Guards
             var own = model.GetEnclosingSymbol(conditional.Syntax.SpanStart) as IMethodSymbol;
             var type = own?.ContainingType;
             if (own is null || type is null)
+            {
+                return false;
+            }
+
+            if (OperationWalkerHandlesSkippedArgumentKind(compilation, conditional, own, exitingBranch, type))
+            {
+                return true;
+            }
+
+            var exitsWhenTrue = ReferenceEquals(exitingBranch, conditional.WhenTrue);
+            var predicates = PositiveKindsOnPath(compilation, conditional.Condition, whenTrue: exitsWhenTrue);
+            if (predicates.Count == 0)
             {
                 return false;
             }
@@ -209,8 +222,10 @@ namespace UnnecessaryGuardGuard.Guards
 
                     foreach (var other in body.DescendantsAndSelf().OfType<IConditionalOperation>())
                     {
-                        if (KindsTested(other.Condition).Any(kind => predicates.Contains(kind, SymbolEqualityComparer.Default))
-                            && (BranchDoesOwnWork(other.WhenTrue) || (other.WhenFalse is not null && BranchDoesOwnWork(other.WhenFalse))))
+                        var trueKinds = PositiveKindsOnPath(compilation, other.Condition, whenTrue: true);
+                        var falseKinds = PositiveKindsOnPath(compilation, other.Condition, whenTrue: false);
+                        if ((trueKinds.Any(kind => predicates.Contains(kind, SymbolEqualityComparer.Default)) && !IsExitOnly(other.WhenTrue) && (BranchDoesOwnWork(compilation, other, other.WhenTrue) || !IsExitOnly(other)))
+                            || (other.WhenFalse is not null && falseKinds.Any(kind => predicates.Contains(kind, SymbolEqualityComparer.Default)) && BranchDoesOwnWork(compilation, other, other.WhenFalse)))
                         {
                             return IsReached(compilation, type, method);
                         }
@@ -221,32 +236,230 @@ namespace UnnecessaryGuardGuard.Guards
             return false;
         }
 
-        // What a condition tests the input for: the boolean helpers it calls and the types it asks about (is T, is T x).
-        private static List<ISymbol> KindsTested(IOperation condition)
-        {
-            var kinds = new List<ISymbol>();
-            foreach (var node in condition.DescendantsAndSelf())
+        private static bool IsExitOnly(IOperation branch) =>
+            branch switch
             {
-                switch (node)
+                IBranchOperation or IReturnOperation { ReturnedValue: null } => true,
+                IBlockOperation { Operations: [var single] } => IsExitOnly(single),
+                _ => false,
+            };
+
+        private static bool OperationWalkerHandlesSkippedArgumentKind(Compilation compilation, IConditionalOperation conditional, IMethodSymbol own, IOperation exitingBranch, INamedTypeSymbol type)
+        {
+            if (compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.IArgumentOperation") is not { } argOpType)
+            {
+                return false;
+            }
+
+            var walkerBase = compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.OperationWalker");
+            var visitorBase = compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.OperationVisitor");
+            var isWalker = walkerBase is not null && InheritsFrom(type, walkerBase);
+            if (!isWalker && !TypeRegistersOperationAction(compilation, type))
+            {
+                return false;
+            }
+
+            // In OperationWalker.VisitArgument(IArgumentOperation), an `out` argument of an invocation whose branch still delegates to base.VisitArgument is handled as an out-write on the invocation.
+            if (isWalker
+                && own.IsOverride
+                && own.Parameters.Length == 1
+                && SymbolEqualityComparer.Default.Equals(own.Parameters[0].Type, argOpType)
+                && ReferenceEquals(exitingBranch, conditional.WhenTrue)
+                && TopLevelAndRequiresRefKindOut(compilation, conditional.Condition, own.Parameters[0])
+                && BranchCallsBaseVisit(exitingBranch, walkerBase!, visitorBase))
+            {
+                return true;
+            }
+
+            var scope = StateWrites.ScopeOf(conditional);
+            var loops = EnclosingLoops(conditional, scope);
+            if (loops.Count == 0)
+            {
+                return false;
+            }
+
+            var innerIsArgLoop = loops[0] is IForEachLoopOperation directArgLoop
+                && directArgLoop.Locals.Any(l => SymbolEqualityComparer.Default.Equals(l.Type, argOpType));
+            var invSyntaxType = compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax");
+            var innerIsCallbackInvocationLoopUnderArgLoop = !innerIsArgLoop
+                && invSyntaxType is not null
+                && loops[0] is IForEachLoopOperation innerInvLoop
+                && innerInvLoop.Locals.Any(l => SymbolEqualityComparer.Default.Equals(l.Type, invSyntaxType))
+                && loops.Skip(1).OfType<IForEachLoopOperation>().Any(outer => outer.Locals.Any(l => SymbolEqualityComparer.Default.Equals(l.Type, argOpType)));
+            if (!innerIsArgLoop && !innerIsCallbackInvocationLoopUnderArgLoop)
+            {
+                return false;
+            }
+
+            // A null check on a resolved local/symbol (`if (x is null) continue;`) is a failed lookup, not an argument-kind partition.
+            if (IsPureNullCheck(conditional.Condition))
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        private static bool TopLevelAndRequiresRefKindOut(Compilation compilation, IOperation condition, IParameterSymbol argParam)
+        {
+            if (compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.RefKind") is not { } refKindType)
+            {
+                return false;
+            }
+
+            var outField = refKindType.GetMembers("Out").OfType<IFieldSymbol>().FirstOrDefault();
+            if (outField?.ConstantValue is null)
+            {
+                return false;
+            }
+
+            static ITypeSymbol? UnwrapNullable(ITypeSymbol? type) =>
+                type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+                    ? nullable.TypeArguments[0]
+                    : type;
+
+            bool Check(IOperation op)
+            {
+                switch (StateWrites.Strip(op))
                 {
-                    case IInvocationOperation call when call.TargetMethod.ReturnType.SpecialType == SpecialType.System_Boolean:
-                        kinds.Add(call.TargetMethod.OriginalDefinition);
-                        break;
-                    case IIsTypeOperation isType:
-                        kinds.Add(isType.TypeOperand.OriginalDefinition);
-                        break;
-                    case IDeclarationPatternOperation { MatchedType: { } declared }:
-                        kinds.Add(declared.OriginalDefinition);
-                        break;
-                    case ITypePatternOperation typed:
-                        kinds.Add(typed.MatchedType.OriginalDefinition);
-                        break;
+                    case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd } andOp:
+                        return Check(andOp.LeftOperand) || Check(andOp.RightOperand);
+                    case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals } eq:
+                        var left = StateWrites.Strip(eq.LeftOperand);
+                        var right = StateWrites.Strip(eq.RightOperand);
+                        return (left is not null && right is not null
+                                && SymbolEqualityComparer.Default.Equals(UnwrapNullable(left.Type), refKindType)
+                                && right.ConstantValue.HasValue
+                                && Equals(right.ConstantValue.Value, outField.ConstantValue)
+                                && StateWrites.Referenced(left).Contains(argParam, SymbolEqualityComparer.Default))
+                            || (left is not null && right is not null
+                                && SymbolEqualityComparer.Default.Equals(UnwrapNullable(right.Type), refKindType)
+                                && left.ConstantValue.HasValue
+                                && Equals(left.ConstantValue.Value, outField.ConstantValue)
+                                && StateWrites.Referenced(right).Contains(argParam, SymbolEqualityComparer.Default));
                     default:
-                        break;
+                        return false;
                 }
             }
 
+            return Check(condition);
+        }
+
+        private static bool BranchCallsBaseVisit(IOperation branch, INamedTypeSymbol walkerBase, INamedTypeSymbol? visitorBase) =>
+            branch.DescendantsAndSelf().OfType<IInvocationOperation>().Any(inv =>
+                SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType?.OriginalDefinition, walkerBase)
+                || (visitorBase is not null && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType?.OriginalDefinition, visitorBase)));
+
+        private static bool TypeRegistersOperationAction(Compilation compilation, INamedTypeSymbol type)
+        {
+            var analysisCtx = compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Diagnostics.AnalysisContext");
+            var compStartCtx = compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Diagnostics.CompilationStartAnalysisContext");
+            if (analysisCtx is null && compStartCtx is null)
+            {
+                return false;
+            }
+
+            foreach (var syntaxReference in type.DeclaringSyntaxReferences)
+            {
+                var decl = syntaxReference.GetSyntax();
+                var model = compilation.GetSemanticModel(decl.SyntaxTree);
+                foreach (var member in decl.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.BaseMethodDeclarationSyntax>())
+                {
+                    if (model.GetOperation(member) is { } memberOp
+                        && memberOp.DescendantsAndSelf().OfType<IInvocationOperation>().Any(inv =>
+                            string.Equals(inv.TargetMethod.Name, "RegisterOperationAction", System.StringComparison.Ordinal)
+                            && ((analysisCtx is not null && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType?.OriginalDefinition, analysisCtx))
+                                || (compStartCtx is not null && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType?.OriginalDefinition, compStartCtx)))))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static bool InheritsFrom(INamedTypeSymbol? type, INamedTypeSymbol baseType)
+        {
+            for (var current = type?.BaseType; current is not null; current = current.BaseType)
+            {
+                if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, baseType))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsPureNullCheck(IOperation condition)
+        {
+            var stripped = StateWrites.Strip(condition);
+            return stripped switch
+            {
+                IIsPatternOperation { Pattern: IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: null } } } => true,
+                IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals } eq =>
+                    eq.LeftOperand.ConstantValue is { HasValue: true, Value: null } || eq.RightOperand.ConstantValue is { HasValue: true, Value: null },
+                _ => false,
+            };
+        }
+
+        // The domain predicates or type tests that hold when `condition` evaluates to `whenTrue` (excluding SDK utility methods such as string.Equals).
+        private static List<ISymbol> PositiveKindsOnPath(Compilation compilation, IOperation condition, bool whenTrue)
+        {
+            var kinds = new List<ISymbol>();
+            CollectPositiveKinds(compilation, StateWrites.Strip(condition) ?? condition, whenTrue, kinds);
             return kinds;
+        }
+
+        private static void CollectPositiveKinds(Compilation compilation, IOperation operation, bool positive, List<ISymbol> kinds)
+        {
+            switch (StateWrites.Strip(operation))
+            {
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not, Operand: var operand }:
+                    CollectPositiveKinds(compilation, operand, !positive, kinds);
+                    break;
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd } andOp when positive:
+                    CollectPositiveKinds(compilation, andOp.LeftOperand, true, kinds);
+                    CollectPositiveKinds(compilation, andOp.RightOperand, true, kinds);
+                    break;
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr } orOp:
+                    CollectPositiveKinds(compilation, orOp.LeftOperand, positive, kinds);
+                    CollectPositiveKinds(compilation, orOp.RightOperand, positive, kinds);
+                    break;
+                case IInvocationOperation call when positive
+                    && call.TargetMethod.ReturnType.SpecialType == SpecialType.System_Boolean
+                    && !UnnecessaryGuardGuard.Facts.Engine.DotNetAssemblies.ShipsWithSdk(compilation, call.TargetMethod)
+                    && !call.TargetMethod.DeclaringSyntaxReferences.IsEmpty:
+                    kinds.Add(call.TargetMethod.OriginalDefinition);
+                    break;
+                case IIsTypeOperation isType when positive:
+                    kinds.Add(isType.TypeOperand.OriginalDefinition);
+                    break;
+                case IIsPatternOperation isPattern:
+                    CollectPatternKinds(isPattern.Pattern, positive, kinds);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private static void CollectPatternKinds(IPatternOperation pattern, bool positive, List<ISymbol> kinds)
+        {
+            switch (pattern)
+            {
+                case INegatedPatternOperation negated:
+                    CollectPatternKinds(negated.Pattern, !positive, kinds);
+                    break;
+                case IDeclarationPatternOperation { MatchedType: { } declared } when positive:
+                    kinds.Add(declared.OriginalDefinition);
+                    break;
+                case ITypePatternOperation typed when positive:
+                    kinds.Add(typed.MatchedType.OriginalDefinition);
+                    break;
+                default:
+                    break;
+            }
         }
 
         // Reached from the type's entry points: a public, protected, internal or override member, or one some member of the type calls.
@@ -280,14 +493,62 @@ namespace UnnecessaryGuardGuard.Guards
             conditional.Condition.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call =>
                 call.Instance is not null && StateWrites.AddsAndSaysSo(call));
 
-        private static bool TestsStateTheMethodAdvances(Compilation compilation, IConditionalOperation conditional, IOperation scope, List<StateWrite> writes)
+        private static bool TestsStateTheMethodAdvances(
+            Compilation compilation,
+            IConditionalOperation conditional,
+            IOperation exitingBranch,
+            IReadOnlyList<IOperation> bypassedRegion,
+            IOperation scope,
+            List<StateWrite> writes)
         {
-            var tested = TestedSymbols(conditional.Condition, scope);
             var loops = EnclosingLoops(conditional, scope);
+            var isConstructor = conditional.SemanticModel?.GetEnclosingSymbol(conditional.Syntax.SpanStart) is IMethodSymbol { MethodKind: MethodKind.Constructor };
+            var exitsWhenTrue = ReferenceEquals(exitingBranch, conditional.WhenTrue);
+            var arms = exitsWhenTrue ? SplitTopLevelOr(conditional.Condition) : new List<IOperation> { conditional.Condition };
+            return arms.All(arm => ArmTestsStateTheMethodAdvances(compilation, conditional, arm, bypassedRegion, scope, writes, loops, isConstructor));
+        }
+
+        private static List<IOperation> SplitTopLevelOr(IOperation condition)
+        {
+            var result = new List<IOperation>();
+            void Collect(IOperation op)
+            {
+                if (StateWrites.Strip(op) is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr } orOp)
+                {
+                    Collect(orOp.LeftOperand);
+                    Collect(orOp.RightOperand);
+                }
+                else
+                {
+                    result.Add(op);
+                }
+            }
+
+            Collect(condition);
+            return result;
+        }
+
+        private static bool ArmTestsStateTheMethodAdvances(
+            Compilation compilation,
+            IConditionalOperation conditional,
+            IOperation arm,
+            IReadOnlyList<IOperation> bypassedRegion,
+            IOperation scope,
+            List<StateWrite> writes,
+            List<ILoopOperation> loops,
+            bool isConstructor)
+        {
+            var loopLocals = new HashSet<ISymbol>(loops.SelectMany(l => l.Locals), SymbolEqualityComparer.Default);
+            var tested = TestedSymbols(arm, scope, loopLocals);
             foreach (var symbol in tested)
             {
-                if (writes.Any(write => SymbolEqualityComparer.Default.Equals(write.Symbol, symbol) && Persists(write, symbol, conditional, loops))
-                    || CalleeWrites(compilation, scope, conditional.Condition, symbol))
+                if (loopLocals.Contains(symbol))
+                {
+                    continue;
+                }
+
+                if (writes.Any(write => SymbolEqualityComparer.Default.Equals(write.Symbol, symbol) && Persists(write, symbol, conditional, arm, bypassedRegion, loops, isConstructor))
+                    || (!IsNonZeroCounterGate(arm, symbol) && CalleeWrites(compilation, scope, conditional.Condition, symbol)))
                 {
                     return true;
                 }
@@ -296,17 +557,44 @@ namespace UnnecessaryGuardGuard.Guards
             return false;
         }
 
+        private static bool IsNonZeroCounterGate(IOperation arm, ISymbol symbol) =>
+            StateWrites.Strip(arm) is IBinaryOperation { OperatorKind: BinaryOperatorKind.NotEquals } neq
+            && ((IsZeroLiteral(neq.RightOperand) && StateWrites.Referenced(neq.LeftOperand).Contains(symbol, SymbolEqualityComparer.Default))
+                || (IsZeroLiteral(neq.LeftOperand) && StateWrites.Referenced(neq.RightOperand).Contains(symbol, SymbolEqualityComparer.Default)));
+
+        private static bool IsZeroLiteral(IOperation op) =>
+            StateWrites.Strip(op) is { ConstantValue: { HasValue: true, Value: 0 or 0L or 0U or 0UL or (short)0 or (ushort)0 or (byte)0 or (sbyte)0 or 0f or 0d or 0m } };
+
         // The symbols the condition reads, followed through the locals it reads to the values written into them.
-        internal static HashSet<ISymbol> TestedSymbols(IOperation condition, IOperation scope)
+        internal static HashSet<ISymbol> TestedSymbols(IOperation condition, IOperation scope, HashSet<ISymbol>? stopLocals = null)
         {
             var result = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
             var queue = new Queue<IOperation>();
             queue.Enqueue(condition);
             while (queue.Count != 0)
             {
-                foreach (var symbol in StateWrites.Referenced(queue.Dequeue()))
+                var current = queue.Dequeue();
+                if (StateWrites.Strip(current) is IPropertyReferenceOperation { Instance: { } propInst }
+                    && stopLocals is not null
+                    && StateWrites.Strip(propInst) is ILocalReferenceOperation { Local: var baseLocal }
+                    && stopLocals.Contains(baseLocal))
                 {
-                    if (!result.Add(symbol) || symbol is not ILocalSymbol local)
+                    result.Add(baseLocal);
+                    continue;
+                }
+
+                if (StateWrites.Strip(current) is IFieldReferenceOperation { Instance: { } fieldInst }
+                    && stopLocals is not null
+                    && StateWrites.Strip(fieldInst) is ILocalReferenceOperation { Local: var baseFieldLocal }
+                    && stopLocals.Contains(baseFieldLocal))
+                {
+                    result.Add(baseFieldLocal);
+                    continue;
+                }
+
+                foreach (var symbol in StateWrites.Referenced(current))
+                {
+                    if (!result.Add(symbol) || symbol is not ILocalSymbol local || (stopLocals is not null && stopLocals.Contains(local)))
                     {
                         continue;
                     }
@@ -338,25 +626,76 @@ namespace UnnecessaryGuardGuard.Guards
 
         // A write that can run before the test: state outside the method (a field, a property, a ref or out parameter, the content of a
         // parameter) any time; a local only when written before the if, or in a loop around it that the local is declared outside of.
-        private static bool Persists(StateWrite write, ISymbol symbol, IConditionalOperation conditional, List<ILoopOperation> loops)
+        private static bool Persists(
+            StateWrite write,
+            ISymbol symbol,
+            IConditionalOperation conditional,
+            IOperation arm,
+            IReadOnlyList<IOperation> bypassedRegion,
+            List<ILoopOperation> loops,
+            bool isConstructor)
         {
             switch (symbol)
             {
                 case IFieldSymbol or IPropertySymbol:
+                    if (isConstructor && loops.Count == 0)
+                    {
+                        return false;
+                    }
+
+                    if (IsNonZeroCounterGate(arm, symbol) && loops.Count == 0 && write.Node.Syntax.SpanStart > conditional.Syntax.SpanStart)
+                    {
+                        return false;
+                    }
+
                     return true;
                 case IParameterSymbol parameter when write.Content || parameter.RefKind != RefKind.None:
+                    if (loops.Count == 0
+                        && parameter.RefKind == RefKind.None
+                        && write.Content
+                        && write.Node.Syntax.SpanStart > conditional.Syntax.SpanStart
+                        && WrittenContentMember(write.Node) is { } writtenMember
+                        && !StateWrites.Referenced(arm).Contains(writtenMember, SymbolEqualityComparer.Default))
+                    {
+                        return false;
+                    }
+
                     return true;
                 default:
                     break;
             }
 
-            if (write.Content && write.Node.Syntax.SpanStart < conditional.Syntax.SpanStart)
+            if (loops.Count == 0 && write.Content && write.Node.Syntax.SpanStart < conditional.Syntax.SpanStart)
             {
                 return true;
             }
 
             var declared = symbol.DeclaringSyntaxReferences.FirstOrDefault()?.Span ?? default;
             return loops.Any(loop => StateWrites.IsInside(write.Node, loop) && !loop.Syntax.Span.Contains(declared));
+        }
+
+        private static ISymbol? WrittenContentMember(IOperation writeNode)
+        {
+            IOperation? target = null;
+            if (writeNode is IInvocationOperation invocation)
+            {
+                target = invocation.Instance;
+            }
+            else if (writeNode is IAssignmentOperation assignment)
+            {
+                target = assignment.Target;
+            }
+            else if (writeNode is IIncrementOrDecrementOperation increment)
+            {
+                target = increment.Target;
+            }
+
+            return StateWrites.Strip(target) switch
+            {
+                IPropertyReferenceOperation { Property: var prop } => prop,
+                IFieldReferenceOperation { Field: var field } => field,
+                _ => null,
+            };
         }
 
         // The field or property is written by a method this method calls (followed to the cross-method depth).
@@ -388,16 +727,21 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         // The condition calls a method that writes state, with a parameter or local of this method: the test is the processing (a TryAdopt).
-        private static bool ConditionDoesTheWork(Compilation compilation, IOperation condition) =>
-            condition.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call =>
+        private static bool ConditionDoesTheWork(Compilation compilation, IConditionalOperation conditional, IOperation exitingBranch)
+        {
+            var exitsWhenTrue = ReferenceEquals(exitingBranch, conditional.WhenTrue);
+            var arms = exitsWhenTrue ? SplitTopLevelOr(conditional.Condition) : new List<IOperation> { conditional.Condition };
+            return arms.All(arm => arm.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call =>
                 !StateWrites.ChangesItsReceiver(call)
-                && (call.Arguments.Any(argument => ReadsLocalOrParameter(argument.Value)) || (call.Instance is not null && ReadsLocalOrParameter(call.Instance)))
-                && MutatesState(compilation, call.TargetMethod, 0, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default)));
+                && (call.Arguments.Any(argument => argument.Value is not IDeclarationExpressionOperation && ReadsLocalOrParameter(argument.Value))
+                    || (call.Instance is not null && ReadsLocalOrParameter(call.Instance)))
+                && MutatesExternalState(compilation, call, call.TargetMethod, 0, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default))));
+        }
 
         private static bool ReadsLocalOrParameter(IOperation operation) =>
             operation.DescendantsAndSelf().Any(node => node is ILocalReferenceOperation or IParameterReferenceOperation);
 
-        private static bool MutatesState(Compilation compilation, IMethodSymbol method, int depth, HashSet<IMethodSymbol> visited)
+        private static bool MutatesExternalState(Compilation compilation, IInvocationOperation rootCall, IMethodSymbol method, int depth, HashSet<IMethodSymbol> visited)
         {
             if (depth >= Analysis.AnalysisLimits.Current.CrossMethodDepth
                 || !visited.Add(method.OriginalDefinition)
@@ -407,13 +751,26 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            return StateWrites.Of(body, null).Any(write => write.Symbol is IFieldSymbol or IPropertySymbol || (write.Symbol is IParameterSymbol parameter && (write.Content || parameter.RefKind != RefKind.None)))
-                || body.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call => MutatesState(compilation, call.TargetMethod, depth + 1, visited));
+            return StateWrites.Of(body, null).Any(write =>
+                    write.Symbol is IFieldSymbol or IPropertySymbol
+                    || (write.Symbol is IParameterSymbol parameter
+                        && (write.Content
+                            || (parameter.RefKind != RefKind.None
+                                && !(depth == 0
+                                    && rootCall.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == parameter.Ordinal)?.Value is IDeclarationExpressionOperation)))))
+                || body.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call => MutatesExternalState(compilation, rootCall, call.TargetMethod, depth + 1, visited));
         }
 
         // What precedes the exit in the branch: a call, or a write to something the branch did not declare. The returned value counts when it calls.
-        private static bool BranchDoesOwnWork(IOperation branch)
+        private static bool BranchDoesOwnWork(Compilation compilation, IConditionalOperation outerConditional, IOperation branch)
         {
+            var walkerType = compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.OperationWalker");
+            var visitorType = compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.OperationVisitor");
+            bool IsWalkerDispatch(IMethodSymbol m) =>
+                (walkerType is not null && SymbolEqualityComparer.Default.Equals(m.ContainingType?.OriginalDefinition, walkerType))
+                || (visitorType is not null && SymbolEqualityComparer.Default.Equals(m.ContainingType?.OriginalDefinition, visitorType));
+
+            bool outerHasOr = outerConditional.Condition.DescendantsAndSelf().Any(n => n is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr });
             var statements = branch is IBlockOperation block ? block.Operations : System.Collections.Immutable.ImmutableArray.Create(branch);
             for (var i = 0; i < statements.Length; i++)
             {
@@ -424,8 +781,20 @@ namespace UnnecessaryGuardGuard.Guards
                     continue;
                 }
 
+                if (outerHasOr && statement is IConditionalOperation { WhenFalse: null })
+                {
+                    continue;
+                }
+
                 var inspected = isLast && statement is IReturnOperation { ReturnedValue: { } returned } ? returned : statement;
-                if (inspected.DescendantsAndSelf().Any(node => node is IInvocationOperation or IObjectCreationOperation)
+                if (inspected is IExpressionStatementOperation { Operation: IInvocationOperation baseCall }
+                    && IsWalkerDispatch(baseCall.TargetMethod))
+                {
+                    continue;
+                }
+
+                if (inspected.DescendantsAndSelf().Any(node => node is IObjectCreationOperation
+                        || (node is IInvocationOperation inv && !IsWalkerDispatch(inv.TargetMethod)))
                     || StateWrites.Of(inspected, null).Any(write => !DeclaredInside(write.Symbol, branch)))
                 {
                     return true;
@@ -458,12 +827,13 @@ namespace UnnecessaryGuardGuard.Guards
                 !ReferenceEquals(other, own)
                 && !StateWrites.IsInside(other, own)
                 && !StateWrites.IsInside(own, other)
+                && !SkippedElementFate.IsConditionallyGuardedRelativeTo(other, own, scope)
                 && CollectionSymbols(other.Collection).SetEquals(collection)
                 && StateWrites.Referenced(other.Body).Any(symbol => members.Contains(symbol, SymbolEqualityComparer.Default)));
         }
 
         private static HashSet<ISymbol> CollectionSymbols(IOperation collection) =>
-            new(StateWrites.Referenced(collection).Where(symbol => symbol is not ILocalSymbol), SymbolEqualityComparer.Default);
+            new(StateWrites.Referenced(collection), SymbolEqualityComparer.Default);
 
         // The statements before the if, in the blocks around it, count something (++, +=, Add) that lives outside the loop and is read
         // after the region: the skipped input was counted before it was passed over.

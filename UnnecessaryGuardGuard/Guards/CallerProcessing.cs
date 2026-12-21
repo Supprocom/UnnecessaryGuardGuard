@@ -53,7 +53,11 @@ namespace UnnecessaryGuardGuard.Guards
                 }
             }
 
-            return calls;
+            bool hasNonRecursiveCaller = calls.Any(call =>
+                !SymbolEqualityComparer.Default.Equals(
+                    (call.Model.GetEnclosingSymbol(call.Syntax.SpanStart) as IMethodSymbol)?.OriginalDefinition,
+                    own.OriginalDefinition));
+            return hasNonRecursiveCaller ? calls : null;
         }
 
         private static bool IsTheCalledName(InvocationExpressionSyntax invocation, IdentifierNameSyntax identifier) =>
@@ -61,10 +65,11 @@ namespace UnnecessaryGuardGuard.Guards
             || (invocation.Expression is MemberAccessExpressionSyntax member && member.Name == identifier);
 
         // Not public to the outside, not virtual, not the implementation of an interface member: nobody outside the compilation can call it.
-        private static bool IsReachableOnlyFromTheAnalysedCode(IMethodSymbol method) =>
-            method.DeclaredAccessibility is Accessibility.Private or Accessibility.Internal or Accessibility.ProtectedAndInternal
-            && !method.IsVirtual && !method.IsOverride && !method.IsAbstract
-            && method.ContainingType.AllInterfaces.SelectMany(contract => contract.GetMembers()).All(member => !SymbolEqualityComparer.Default.Equals(method.ContainingType.FindImplementationForInterfaceMember(member), method));
+        internal static bool IsReachableOnlyFromTheAnalysedCode(IMethodSymbol method) =>
+            method.MethodKind == MethodKind.LocalFunction
+            || (method.DeclaredAccessibility is Accessibility.Private or Accessibility.Internal or Accessibility.ProtectedAndInternal
+                && !method.IsVirtual && !method.IsOverride && !method.IsAbstract
+                && method.ContainingType.AllInterfaces.SelectMany(contract => contract.GetMembers()).All(member => !SymbolEqualityComparer.Default.Equals(method.ContainingType.FindImplementationForInterfaceMember(member), method)));
 
         // Some statement before the call, in a block around it, hands one of the call's inputs to another call.
         private static bool ProcessedBefore(SemanticModel model, InvocationExpressionSyntax syntax, IMethodSymbol own)

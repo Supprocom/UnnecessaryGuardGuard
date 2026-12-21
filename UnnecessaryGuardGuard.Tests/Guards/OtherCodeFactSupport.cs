@@ -46,6 +46,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             return OtherCodeHandles.Find(site.Compilation, site.Conditional, site.Exiting, site.Region);
         }
 
+        public static TracedBy Traced(string members)
+        {
+            var site = Site(members);
+            return TracedExit.Find(site.Compilation, site.Conditional, site.Exiting, site.Region);
+        }
+
         public static ElementFate Fate(string members)
         {
             var site = Site(members);

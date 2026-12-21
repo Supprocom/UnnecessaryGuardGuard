@@ -39,6 +39,11 @@ namespace UnnecessaryGuardGuard.Guards
                 return (false, "no region or no semantic model");
             }
 
+            if (ExitsRegisteredContextCallbackDirectly(compilation, guard))
+            {
+                return (false, "returns from a registered analyzer context callback");
+            }
+
             var walk = new Walk(compilation);
             foreach (var root in region)
             {
@@ -99,6 +104,44 @@ namespace UnnecessaryGuardGuard.Guards
             _ => null,
         };
 
+        private static bool ExitsRegisteredContextCallbackDirectly(Compilation compilation, IConditionalOperation guard)
+        {
+            if (guard.SemanticModel?.GetEnclosingSymbol(guard.Syntax.SpanStart) is not IMethodSymbol method
+                || !method.Parameters.Any(p => IsAnalysisContextType(compilation, p.Type)))
+            {
+                return false;
+            }
+
+            return BranchReturnsFromMethod(guard.WhenTrue) || (guard.WhenFalse is not null && BranchReturnsFromMethod(guard.WhenFalse));
+        }
+
+        private static bool BranchReturnsFromMethod(IOperation branch) =>
+            branch switch
+            {
+                IReturnOperation { Kind: OperationKind.Return } => true,
+                IBlockOperation { Operations: { Length: > 0 } ops } => ops[ops.Length - 1] is IReturnOperation { Kind: OperationKind.Return },
+                _ => false,
+            };
+
+        private static bool IsAnalysisContextType(Compilation compilation, ITypeSymbol? type)
+        {
+            if (type is null)
+            {
+                return false;
+            }
+
+            foreach (var typeName in ContextTypes)
+            {
+                if (compilation.GetTypeByMetadataName(typeName) is { } ctxType
+                    && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, ctxType))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private sealed class Walk
         {
             private readonly Compilation _compilation;
@@ -115,9 +158,19 @@ namespace UnnecessaryGuardGuard.Guards
 
             public bool Visit(IOperation root)
             {
-                foreach (var node in root.DescendantsAndSelf())
+                if (!NodeIsReportOnly(root))
                 {
-                    if (!NodeIsReportOnly(node))
+                    return false;
+                }
+
+                foreach (var child in root.ChildOperations)
+                {
+                    if (child is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                    {
+                        continue;
+                    }
+
+                    if (!Visit(child))
                     {
                         return false;
                     }
@@ -171,6 +224,8 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 switch (node)
                 {
+                    case IConditionalOperation or ILoopOperation or ISwitchOperation when !_inCallee:
+                        return false;
                     case IInvocationOperation call:
                         return CallIsReportOnly(call);
                     case ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation:
@@ -221,6 +276,12 @@ namespace UnnecessaryGuardGuard.Guards
                 var declared = method.OriginalDefinition;
                 if (declared.DeclaringSyntaxReferences.IsEmpty)
                 {
+                    if (IsContextRegistration(method))
+                    {
+                        Why = "registers an analyzer action: " + method.Name;
+                        return false;
+                    }
+
                     // A method of a referenced assembly writes no field of the analysed code, except through a by-reference argument (checked on the argument)
                     // and except the field it is called on: a set's Add, a list's Add writes that field.
                     if (call.Instance is { } receiver && StripToField(receiver) is { } field && !field.DeclaringSyntaxReferences.IsEmpty && !method.IsReadOnly && method.ContainingType.IsReferenceType)
@@ -264,21 +325,19 @@ namespace UnnecessaryGuardGuard.Guards
                 {
                     var syntax = reference.GetSyntax();
                     var model = _compilation.GetSemanticModel(syntax.SyntaxTree);
-                    if (model.GetOperation(syntax) is not { } body)
+                    if (model.GetOperation(syntax) is not { } body || IsEmptyMethodBody(body))
                     {
+                        Why = "unresolvable or empty method body: " + declared.Name;
                         return false;
                     }
 
                     _followedSyntax.Add(syntax);
                     var wasInCallee = _inCallee;
                     _inCallee = true;
-                    foreach (var node in body.DescendantsAndSelf())
+                    if (!Visit(body))
                     {
-                        if (!NodeIsReportOnly(node))
-                        {
-                            _inCallee = wasInCallee;
-                            return false;
-                        }
+                        _inCallee = wasInCallee;
+                        return false;
                     }
 
                     _inCallee = wasInCallee;
@@ -341,6 +400,41 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 return current is IFieldReferenceOperation reference ? reference.Field : null;
+            }
+
+            private static bool IsEmptyMethodBody(IOperation body) =>
+                body switch
+                {
+                    IMethodBodyOperation { BlockBody: { Operations.IsEmpty: true }, ExpressionBody: null } => true,
+                    IBlockOperation { Operations.IsEmpty: true } => true,
+                    _ => false,
+                };
+
+            private bool IsContextRegistration(IMethodSymbol method)
+            {
+                var owner = method.ContainingType?.OriginalDefinition;
+                if (owner is null)
+                {
+                    return false;
+                }
+
+                string[] startContexts =
+                {
+                    "Microsoft.CodeAnalysis.Diagnostics.AnalysisContext",
+                    "Microsoft.CodeAnalysis.Diagnostics.CompilationStartAnalysisContext",
+                    "Microsoft.CodeAnalysis.Diagnostics.CodeBlockStartAnalysisContext`1",
+                    "Microsoft.CodeAnalysis.Diagnostics.OperationBlockStartAnalysisContext",
+                };
+                foreach (var name in startContexts)
+                {
+                    if (_compilation.GetTypeByMetadataName(name) is { } ctxType
+                        && SymbolEqualityComparer.Default.Equals(owner, ctxType))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
             }
 
             private bool IsContextReport(IMethodSymbol method)

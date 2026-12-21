@@ -10605,12 +10605,26 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
                 }
                     private static void Name12(global::System.ReadOnlySpan<ushort> value32, global::System.Span<ushort> value33) { }
+                    private static Name2 Name33(global::System.ReadOnlySpan<ushort> value40, Name1 value41) => OpaqueStub.Value<Name2>();
+                    internal static Name2 Name34<TParam1, TParam2>(
+                        global::System.ReadOnlySpan<ushort> value36,
+                        Name1 value37,
+                        ref TParam1 value38,
+                        ref TParam2 value39)
+                        where TParam1 : Name3<ushort>, allows ref struct
+                        where TParam2 : Name3<uint>, allows ref struct
+                    {
+                        Name2 value42 = Name33(value36, value37);
+                        Name24(value36, value37, value42, ref value38, ref value39);
+                        return value42;
+                    }
                     private unsafe partial class Name10
                     {
                         internal readonly ushort[] Name11 = default!;
                         public Name10() { }
                     }
                 }
+                internal static class OpaqueStub { internal static extern T Value<T>(); }
                 public unsafe partial interface Name3<TParam5> where TParam5 : unmanaged
                 {
                     void Name13(TParam5 value34);
@@ -10848,12 +10862,26 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
                 }
                     private static void Name12(global::System.ReadOnlySpan<ushort> value32, global::System.Span<ushort> value33) { }
+                    private static Name2 Name33(global::System.ReadOnlySpan<ushort> value40, Name1 value41) => OpaqueStub.Value<Name2>();
+                    internal static Name2 Name34<TParam1, TParam2>(
+                        global::System.ReadOnlySpan<ushort> value36,
+                        Name1 value37,
+                        ref TParam1 value38,
+                        ref TParam2 value39)
+                        where TParam1 : Name3<ushort>, allows ref struct
+                        where TParam2 : Name3<uint>, allows ref struct
+                    {
+                        Name2 value42 = Name33(value36, value37);
+                        Name24(value36, value37, value42, ref value38, ref value39);
+                        return value42;
+                    }
                     private unsafe partial class Name10
                     {
                         internal readonly ushort[] Name11 = default!;
                         public Name10() { }
                     }
                 }
+                internal static class OpaqueStub { internal static extern T Value<T>(); }
                 public unsafe partial interface Name3<TParam5> where TParam5 : unmanaged
                 {
                     void Name13(TParam5 value34);
