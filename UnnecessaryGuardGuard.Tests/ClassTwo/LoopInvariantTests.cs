@@ -425,6 +425,28 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             """);
 
         [Fact]
+        // Overwatch ruling 21 Dec (zero-trip): the hoisted condition is evaluated where the original never evaluated it, so it must be proven not to throw there; a[0] throws when a is empty, s.Length throws when s is null.
+        public Task GuardWhoseConditionCouldThrowOnTheZeroTripPathIsNotFlaggedAsync() => VerifyAsync("""
+            public void A(int n, float[] a)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    if (a[0] == 0 && n > 0) throw new InvalidOperationException();
+                    Use();
+                }
+            }
+
+            public void B(int n, string? s)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    if ({|UGG4003:s!|}.Length == 0 && n > 0) throw new InvalidOperationException();
+                    Use();
+                }
+            }
+            """);
+
+        [Fact]
         public Task ThrowHelperAndClampWithInvariantArgumentsAreFlaggedAsync() => VerifyAsync("""
             internal void M(string? s, int p, [UnnecessaryGuardGuard.InRange(1, 10)] int hi, int n)
             {

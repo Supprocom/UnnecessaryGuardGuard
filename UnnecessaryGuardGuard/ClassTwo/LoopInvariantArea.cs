@@ -556,15 +556,19 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 return true;
             }
 
+            // The hoisted condition runs where the original never ran it: on the zero-trip path it must be proven not to throw and to have no effect.
             foreach (IOperation partOp in guard.FireConditionParts)
             {
                 foreach (IOperation node in partOp.DescendantsAndSelf())
                 {
-                    if (ReferenceEquals(node, guard.Operation) && node is IInvocationOperation)
+                    if (NodeCanThrow(node, () => (facts, zeroTrip))
+                        || (node is IInvocationOperation call && !PureCalls.IsAllowed(call))
+                        || node is IAssignmentOperation or IIncrementOrDecrementOperation or IAwaitOperation or IObjectCreationOperation
+                        || node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out }
+                        || node is IFieldReferenceOperation { Field.IsVolatile: true })
                     {
-                        continue;
+                        return false;
                     }
-
                 }
             }
 
