@@ -117,7 +117,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public const uint Name7 = 8388607U;
                     public const uint Name8 = 8388608U;
                     public const uint Name6 = 2147483647U;
-                    public static uint Name2(float value9) { return default!; }
+                    public static uint Name2(float value9) => (uint)System.BitConverter.SingleToInt32Bits(value9);
                 }
                 public static unsafe partial class Name10
                 {
@@ -5644,6 +5644,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0591")]
         public Task CC0591Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 21 Dec 2026 (b8): the stub `return default!` was a value (0) the code below was judged on, and a right shift by a known count now keeps it, so the case carried
+                // the stub's answer instead of the real one; the stub below is the real callee, copied: MathBlockBits32.ToBits (Core/Bits/MathBlockBits32.cs:22 at MathBlocks 2b123eac).
                 "CC-0591",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.InfoOnlyClass3,

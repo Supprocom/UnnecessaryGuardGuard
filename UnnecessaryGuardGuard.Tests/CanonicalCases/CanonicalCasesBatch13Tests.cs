@@ -6102,6 +6102,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0577")]
         public Task CC0577Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // Recorded miss "per-object writer fact: only Add(float) feeds the accumulator ReadQuotient reads" (b8, 21 Dec 2026, MathBlocks 2b123eac): the
+                // class writes lowest from Add(float) (index >= 6) and from AddSquare(float) (index down to 0 for 0x80000001), but ReadQuotient is called
+                // only on `sum` (MathBlockWindowAccurate.cs:77), which receives only Add(float) (:67, :69); the type and methods are internal and the
+                // assembly has no InternalsVisibleTo. The proof needs a fact per object, which UGG does not have.
                 "CC-0577",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.OtherFindingClass12NotClass3,

@@ -3812,8 +3812,40 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public const int Name3 = 23;
                     public const int Name4 = 127;
                     public const uint Name2 = 2147483647U;
-                    public static uint Name1(float value4) { return default!; }
-                    public static int Name5(uint value5) { return default!; }
+                    public static uint Name1(float value4) => (uint)System.BitConverter.SingleToInt32Bits(value4);
+                    public static int Name5(uint value5)
+                    {
+                        if (value5 == 0u)
+                            return 32;
+                        var value6 = 0;
+                        if ((value5 >> 16) == 0u)
+                        {
+                            value6 += 16;
+                            value5 <<= 16;
+                        }
+
+                        if ((value5 >> 24) == 0u)
+                        {
+                            value6 += 8;
+                            value5 <<= 8;
+                        }
+
+                        if ((value5 >> 28) == 0u)
+                        {
+                            value6 += 4;
+                            value5 <<= 4;
+                        }
+
+                        if ((value5 >> 30) == 0u)
+                        {
+                            value6 += 2;
+                            value5 <<= 2;
+                        }
+
+                        if ((value5 >> 31) == 0u)
+                            value6 += 1;
+                        return value6;
+                    }
                 }
             }
 
@@ -4942,6 +4974,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0529")]
         public Task CC0529Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 21 Dec 2026 (b8): the stub `return default!` was a value (0) the code below was judged on, and a right shift by a known count now keeps it, so the case carried
+                // the stub's answer instead of the real one; the stubs below are the real callees, copied: MathBlockBits32.ToBits (Core/Bits/MathBlockBits32.cs:22 at MathBlocks 2b123eac) and LeadingZeros (:111-143).
                 "CC-0529",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.InfoOnlyClass3,

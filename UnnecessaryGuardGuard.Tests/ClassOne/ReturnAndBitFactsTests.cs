@@ -69,5 +69,17 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             public int M(int v) { int t = Pick(v); return System.Math.Max(1, t); }
             private static int Pick(int v) => v switch { <= 64 => 400_000, <= 1024 => -150_000, _ => 32_000 };
             """).ConfigureAwait(true));
+
+        [Fact]
+        public async Task ADivisionTruncatesTowardZeroSoNegativeDividendsAboveMinusTheDivisorGiveZeroAsync() =>
+            Assert.True(await NeverTrueAsync("""
+            public int M(int ix) { int r = 0; if (ix >= 0x413921fc) { int e0 = (ix >> 20) - 1046; int jv = (e0 - 3) / 24; if (jv < 0) { jv = 0; } r = jv; } return r; }
+            """).ConfigureAwait(true));
+
+        [Fact]
+        public async Task ADivisionOfADividendThatCanBeBelowMinusTheDivisorIsKeptAsync() =>
+            Assert.False(await NeverTrueAsync("""
+            public int M(int ix) { int r = 0; if (ix >= 0x413921fc) { int e0 = (ix >> 20) - 1100; int jv = (e0 - 3) / 24; if (jv < 0) { jv = 0; } r = jv; } return r; }
+            """).ConfigureAwait(true));
     }
 }

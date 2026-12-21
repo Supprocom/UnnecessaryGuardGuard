@@ -231,10 +231,30 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 BinaryOperatorKind.Divide => DivideRange(a, b),
                 BinaryOperatorKind.Remainder => RemainderRange(a, b),
                 BinaryOperatorKind.And => AndRange(a, b),
+                BinaryOperatorKind.RightShift => ShiftRightRange(a, b, type),
                 _ => null,
             };
 
             return mathematical is { } range ? typed.WithRange(FactTypes.Clip(range, type, isChecked)) : typed;
+        }
+
+        // The range of a right shift by a known count: monotone in the value (an arithmetic shift of a signed value, a plain one of an unsigned one),
+        // so the ends map to the ends. Only the 32 and 64 bit widths, whose shift count is masked to 31 and 63 and is in range here.
+        private static Interval? ShiftRightRange(Interval value, Interval count, ITypeSymbol? type)
+        {
+            int? width = type?.SpecialType switch
+            {
+                SpecialType.System_Int32 or SpecialType.System_UInt32 => 32,
+                SpecialType.System_Int64 => 64,
+                _ => null,
+            };
+            if (width is null || count.Lo is not { } low || count.Hi is not { } high || low != high || low < 0 || low >= width
+                || value.Lo is not { } valueLo || value.Hi is not { } valueHi)
+            {
+                return null;
+            }
+
+            return Interval.Range(valueLo >> (int)low, valueHi >> (int)low);
         }
 
         private static Interval DivideRange(Interval a, Interval b)
@@ -242,6 +262,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (a.Lo is not { } lo || a.Hi is not { } hi || lo == long.MinValue || b.IsEmpty)
             {
                 return Interval.Top;
+            }
+
+            // A divisor that is never zero and keeps one sign: the quotient truncates toward zero, is monotone in the dividend and, for a
+            // dividend, monotone in the divisor, so its extremes are at the corners.
+            if (b.Lo is { } divisorLo && b.Hi is { } divisorHi && divisorLo != long.MinValue && (divisorLo >= 1 || divisorHi <= -1))
+            {
+                long first = lo / divisorLo;
+                long second = lo / divisorHi;
+                long third = hi / divisorLo;
+                long fourth = hi / divisorHi;
+                return Interval.Range(Math.Min(Math.Min(first, second), Math.Min(third, fourth)), Math.Max(Math.Max(first, second), Math.Max(third, fourth)));
             }
 
             long magnitude = Math.Max(Math.Abs(lo), Math.Abs(hi));
