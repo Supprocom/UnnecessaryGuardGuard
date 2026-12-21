@@ -127,5 +127,103 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 """).ConfigureAwait(true);
             Assert.Equal((0, 0), counts);
         }
+
+        // Overwatch 21 Dec, rows 45 and 46: a store into a target other code can set later (a non-readonly field, a settable property that isn't
+        // private) is a default and a site; a store into a const, readonly or get-only target is followed to that target's uses, and they decide.
+        [Fact]
+        public async Task AConstStoredToAPublicSettablePropertyNobodyReadsIsASiteAsync()
+        {
+            var counts = await CountAsync("""
+                private const int Cap = 4096;
+                public int Held { get; set; }
+                public void M() { Held = Cap; }
+                """).ConfigureAwait(true);
+            Assert.Equal((1, 0), counts);
+        }
+
+        [Fact]
+        public async Task AConstStoredToAnInternalNonReadonlyFieldNobodyReadsIsASiteAsync()
+        {
+            var counts = await CountAsync("""
+                private const int Cap = 4096;
+                internal static int Held;
+                public void M() { Held = Cap; }
+                """).ConfigureAwait(true);
+            Assert.Equal((1, 0), counts);
+        }
+
+        [Fact]
+        public async Task AConstCopiedToAPublicConstNobodyUsesIsNoSiteAsync()
+        {
+            var counts = await CountAsync("""
+                private const int Cap = 4096;
+                public const int Limit = Cap;
+                """).ConfigureAwait(true);
+            Assert.Equal((0, 0), counts);
+        }
+
+        [Fact]
+        public async Task AConstCopiedToAnInternalConstThatTheAnalysedCodeComparesWithIsASiteAsync()
+        {
+            var counts = await CountAsync("""
+                private const int Cap = 4096;
+                internal const int Limit = Cap;
+                public bool M(int n) => n > Limit;
+                """).ConfigureAwait(true);
+            Assert.Equal((1, 0), counts);
+        }
+
+        [Fact]
+        public async Task AConstCopiedToAnInternalConstUsedOnlyAsAnOperandIsNoSiteAsync()
+        {
+            var counts = await CountAsync("""
+                private const int Cap = 4096;
+                internal const int Limit = Cap;
+                public double M(double x) => x * Limit;
+                """).ConfigureAwait(true);
+            Assert.Equal((0, 0), counts);
+        }
+
+        [Fact]
+        public async Task AConstStoredToAPublicReadonlyFieldNobodyReadsIsNoSiteAsync()
+        {
+            var counts = await CountAsync("""
+                private const int Cap = 4096;
+                public static readonly int Limit = Cap;
+                """).ConfigureAwait(true);
+            Assert.Equal((0, 0), counts);
+        }
+
+        [Fact]
+        public async Task AConstStoredToAPublicReadonlyFieldThatTheAnalysedCodeComparesWithIsASiteAsync()
+        {
+            var counts = await CountAsync("""
+                private const int Cap = 4096;
+                public static readonly int Limit = Cap;
+                public bool M(int n) => n > Limit;
+                """).ConfigureAwait(true);
+            Assert.Equal((1, 0), counts);
+        }
+
+        [Fact]
+        public async Task AConstStoredToAGetOnlyPropertyNobodyReadsIsNoSiteAsync()
+        {
+            var counts = await CountAsync("""
+                private const int Cap = 4096;
+                public int Limit { get; } = Cap;
+                """).ConfigureAwait(true);
+            Assert.Equal((0, 0), counts);
+        }
+
+        [Fact]
+        public async Task AConstStoredToAGetOnlyPropertyThatTheAnalysedCodeComparesWithIsASiteAsync()
+        {
+            var counts = await CountAsync("""
+                private const int Cap = 4096;
+                public int Limit { get; } = Cap;
+                public bool M(int n) => n > Limit;
+                """).ConfigureAwait(true);
+            Assert.Equal((1, 0), counts);
+        }
     }
 }
