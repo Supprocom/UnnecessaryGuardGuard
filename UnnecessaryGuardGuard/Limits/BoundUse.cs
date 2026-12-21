@@ -123,6 +123,16 @@ namespace UnnecessaryGuardGuard.Limits
         private BoundKind ClassifyUses(ISymbol symbol, HashSet<ISymbol> visiting, ref int cuts)
         {
             var result = BoundKind.None;
+            if (symbol is IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.Constructor, ContainingType: { IsRecord: true } recordType } } recordParam
+                && recordType.GetMembers(recordParam.Name).OfType<IPropertySymbol>().FirstOrDefault() is { } recordProperty)
+            {
+                result = FollowTarget(recordProperty, visiting, ref cuts, direct: true);
+                if (result == BoundKind.Bound)
+                {
+                    return result;
+                }
+            }
+
             foreach (var scope in ScopesOf(symbol))
             {
                 SemanticModel? model = null;
@@ -221,6 +231,10 @@ namespace UnnecessaryGuardGuard.Limits
                     return ClassifyArgument(argument, model, visiting, ref cuts);
                 case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }:
                     return model.GetDeclaredSymbol(declarator) is { } declared ? FollowTarget(declared, visiting, ref cuts, direct) : BoundKind.None;
+                case EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax property }:
+                    return model.GetDeclaredSymbol(property) is { } declaredProperty ? FollowTarget(declaredProperty, visiting, ref cuts, direct) : BoundKind.None;
+                case ArrowExpressionClauseSyntax { Parent: PropertyDeclarationSyntax arrowProperty }:
+                    return model.GetDeclaredSymbol(arrowProperty) is { } bodyProperty ? FollowTarget(bodyProperty, visiting, ref cuts, direct) : BoundKind.None;
                 case AssignmentExpressionSyntax assignment when ReferenceEquals(assignment.Right, node):
                     return model.GetSymbolInfo(assignment.Left).Symbol is { } target ? FollowTarget(target, visiting, ref cuts, direct) : BoundKind.None;
                 case AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression):
@@ -230,12 +244,17 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        // Storing into a target sets its value, a default (Overwatch 20 Dec, L1a ruling 2). It is a tag store, and no site, only when every read of
-        // the target is itself an identity use, checked the same way down the chain. Code outside the analysed code can read a non-private
-        // target, so that store cannot be proven identity-only and stays a default.
+        // Overwatch 21 Dec, rows 45 and 46: a store into a target that other code can set later (a non-readonly field, or a settable property
+        // that isn't private) is a default, and a site under L1a ("a default"). A store into a readonly, get-only or const target is followed to
+        // that target's uses, and they decide; if every use is outside the analysed code, it isn't a site.
         private BoundKind FollowTarget(ISymbol target, HashSet<ISymbol> visiting, ref int cuts, bool direct)
         {
-            if (target is IFieldSymbol { DeclaredAccessibility: not Accessibility.Private } or IPropertySymbol { DeclaredAccessibility: not Accessibility.Private })
+            if (CannotBeSetLater(target))
+            {
+                return Evaluate(target, visiting, ref cuts);
+            }
+
+            if (CanOtherCodeSetLater(target))
             {
                 return Bound("default");
             }
@@ -248,6 +267,36 @@ namespace UnnecessaryGuardGuard.Limits
 
             var own = Evaluate(target, visiting, ref cuts);
             return own == BoundKind.Bound ? own : HasNonIdentityRead(target) ? Bound("default") : BoundKind.None;
+        }
+
+        private static bool CannotBeSetLater(ISymbol target) =>
+            target switch
+            {
+                IFieldSymbol field => field.IsConst || field.IsReadOnly,
+                ILocalSymbol local => local.IsConst,
+                IPropertySymbol property => property.SetMethod is null || property.SetMethod.IsInitOnly,
+                _ => false,
+            };
+
+        private static bool CanOtherCodeSetLater(ISymbol target) =>
+            target switch
+            {
+                IFieldSymbol field => !field.IsConst && !field.IsReadOnly && !IsEffectivelyPrivate(field),
+                IPropertySymbol { SetMethod: { IsInitOnly: false } setter } property => !IsEffectivelyPrivate(property) && !IsEffectivelyPrivate(setter),
+                _ => false,
+            };
+
+        private static bool IsEffectivelyPrivate(ISymbol symbol)
+        {
+            for (ISymbol? current = symbol; current is not null and not INamespaceSymbol; current = current.ContainingType)
+            {
+                if (current.DeclaredAccessibility == Accessibility.Private)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         // A read of the symbol that is neither the target of a plain assignment nor an identity use (== or !=, a constant pattern, a case label).

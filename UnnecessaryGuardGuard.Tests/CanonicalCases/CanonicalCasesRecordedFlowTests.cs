@@ -456,5 +456,71 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoFindingAtAnySeverity,
                 Source1521);
+
+        // CC-1522: named const identity tags stored into a get-only property and a readonly record struct and only switched on are not UGG7001 sites (Overwatch 21 Dec, verdict rows 16, 45, 46)
+        private const string Source1522 =
+            """"
+            using System;
+            using System.Collections.Generic;
+
+            namespace CanonicalCase_1522
+            {
+                internal sealed class SlotRegistry
+                {
+                    private const int KindZero = 0;
+            // BEGIN_CITED
+                    private const int KindAlpha = 1;   // <- MUST-NOT-FIRE here
+                    private const int KindBeta = 2;    // <- MUST-NOT-FIRE here
+                    private const int KindGamma = 3;   // <- MUST-NOT-FIRE here
+            // END_CITED
+
+                    private readonly record struct EntryKey(int Kind, string Name)
+                    {
+                        public static EntryKey Create(int kind, string name) => new(kind, name);
+                    }
+
+                    private sealed class Slot
+                    {
+                        public Slot(int kind, Func<string, EntryKey> makeKey)
+                        {
+                            Kind = kind;
+                            MakeKey = makeKey;
+                        }
+
+                        public int Kind { get; }
+
+                        public Func<string, EntryKey> MakeKey { get; }
+                    }
+
+                    private readonly Slot _alpha = new(KindAlpha, static name => EntryKey.Create(KindAlpha, name));
+                    private readonly Slot _beta = new(KindBeta, static name => EntryKey.Create(KindBeta, name));
+                    private readonly Slot _gamma = new(KindGamma, static name => EntryKey.Create(KindGamma, name));
+
+                    internal string Describe(string name, HashSet<string> alphas, HashSet<string> betas, HashSet<string> gammas)
+                    {
+                        EntryKey key = _alpha.MakeKey(name);
+                        return HasLocal(key, alphas, betas, gammas) ? _beta.MakeKey(name).Name : _gamma.MakeKey(name).Name;
+                    }
+
+                    private static bool HasLocal(EntryKey entry, HashSet<string> alphas, HashSet<string> betas, HashSet<string> gammas) =>
+                        entry.Kind switch
+                        {
+                            KindZero => false,
+                            KindAlpha => alphas.Contains(entry.Name),
+                            KindBeta => betas.Contains(entry.Name),
+                            KindGamma => gammas.Contains(entry.Name),
+                            _ => false,
+                        };
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1522")]
+        public Task CC1522Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1522",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoFindingAtAnySeverity,
+                Source1522);
     }
 }
