@@ -300,6 +300,8 @@ namespace UnnecessaryGuardGuard.Typing
             }
 
             var index = block.Operations.IndexOf(statement);
+            // UGG override: UGG7001
+            // Why: the source of the 1 is position arithmetic: the statement after the one at index is at index + 1, and the length bounds the block's operations.
             return index >= 0 && index + 1 < block.Operations.Length ? block.Operations[index + 1] : null;
         }
 

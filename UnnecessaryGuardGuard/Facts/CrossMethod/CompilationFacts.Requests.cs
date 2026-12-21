@@ -25,8 +25,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
     internal sealed partial class CompilationFacts
     {
         private const int KindFact = 0;
+        // UGG override: UGG7001
+        // Why: the source of the 1 is the identity of the pure-answer cache slot: a kind tag stored in ClosureKey and compared with == in the closure test of this file; it is never counted, ordered or used as a size.
         private const int KindPure = 1;
+        // UGG override: UGG7001
+        // Why: the source of the 2 is the identity of the method-facts cache slot: a kind tag stored in ClosureKey and compared with == in the closure test of this file; it is never counted, ordered or used as a size.
         private const int KindMethodFacts = 2;
+        // UGG override: UGG7001
+        // Why: the source of the 3 is the identity of the constructor-exit cache slot: a kind tag stored in ClosureKey and compared with == in the closure test of this file; it is never counted, ordered or used as a size.
         private const int KindExit = 3;
         private const int KindShared = 4;
 

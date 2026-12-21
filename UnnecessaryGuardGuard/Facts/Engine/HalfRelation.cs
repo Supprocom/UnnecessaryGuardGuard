@@ -72,6 +72,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         // The call is System.Math's Min, or a method of this compilation whose whole body returns such a Min of its own two parameters: then
         // the two arguments of the Min, as written at the call.
+
         // UGG override: UGG7001
         // Why: the source of the 2 is the .NET signature: Math.Min(a, b) takes two arguments; the count is of the call's arguments.
         private static bool HasTwoArguments(IInvocationOperation invocation) => invocation.Arguments.Length == 2;

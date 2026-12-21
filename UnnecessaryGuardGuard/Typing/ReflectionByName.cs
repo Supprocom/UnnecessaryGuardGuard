@@ -118,6 +118,8 @@ namespace UnnecessaryGuardGuard.Typing
                 return false;
             }
 
+            // UGG override: UGG7001
+            // Why: the source of the 1 is position arithmetic: the statements after the one at IndexOf(statement) start at index + 1 in the block's operations.
             var next = block.Operations.Skip(block.Operations.IndexOf(statement) + 1).FirstOrDefault(operation => Reads(operation, local));
             return next switch
             {

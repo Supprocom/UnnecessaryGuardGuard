@@ -60,6 +60,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public static int? Log2Width(IInvocationOperation invocation)
         {
             IMethodSymbol method = invocation.TargetMethod;
+
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the .NET signature of System.Numerics.BitOperations.Log2: it takes exactly one argument (the value whose bit width is read); the count is of the method's parameters.
             if (invocation.SemanticModel?.Compilation.GetTypeByMetadataName("System.Numerics.BitOperations") is not { } bitOperations
                 || !SymbolEqualityComparer.Default.Equals(method.ContainingType, bitOperations)
                 || method.Parameters.Length != 1)
