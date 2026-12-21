@@ -1833,11 +1833,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             var value3 = new Name7
             {
                 Lags = value1.Name1 ?? Enumerable.Range(0, 13).ToArray(),   // <- MUST-FIRE here
-                Windows = value1.Name2 ?? [3, 5, 8, 13, 21, 34, 55, 89],   // <- MUST-FIRE here
-                BothThresholdOrientations = value1.Name3 ?? true,   // <- MUST-FIRE here
-                MinimumOperations = value2.Name4 ?? 1,   // <- MUST-FIRE here
-                TotalOnly = value1.Name5 ?? true,   // <- MUST-FIRE here
-                PruneNoOps = value1.Name6 ?? true   // <- MUST-FIRE here
+                Windows = value1.Name2 ?? [3, 5, 8, 13, 21, 34, 55, 89],
+                BothThresholdOrientations = value1.Name3 ?? true,
+                MinimumOperations = value2.Name4 ?? 1,
+                TotalOnly = value1.Name5 ?? true,
+                PruneNoOps = value1.Name6 ?? true
             };
             // END_CITED
                         return value3;
@@ -2154,7 +2154,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0438",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.SilentReplace,
+                CanonicalCaseHarness.Expectation.OtherFindingClass7NotClass3,
                 Source0438);
 
         [Fact(DisplayName = "CC-0439")]

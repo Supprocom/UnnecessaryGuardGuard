@@ -57,6 +57,16 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 .ToDictionary(d => d.Location.GetLineSpan().StartLinePosition.Line + 1, d => d.Severity);
         }
 
+        // An empty [] carries no literal: the property-rooted fallback of line 18 is a Class 3 Info and has no Class 7 finding (Overwatch, 21 Dec).
+        [Fact]
+        public async Task AnEmptyCollectionFallbackHasNoClassSevenFindingAsync()
+        {
+            var options = HarnessOptions.Default with { IsPackable = true };
+            var compilation = AnalyzerHarness.Compile(options, Source);
+            var diagnostics = await AnalyzerHarness.RunOnAsync(compilation, options, new UggAnalyzer()).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id.StartsWith("UGG7", StringComparison.Ordinal) && d.Location.GetLineSpan().StartLinePosition.Line + 1 == 18);
+        }
+
         [Theory]
         [InlineData(16, "Warning")]
         [InlineData(17, "Warning")]
