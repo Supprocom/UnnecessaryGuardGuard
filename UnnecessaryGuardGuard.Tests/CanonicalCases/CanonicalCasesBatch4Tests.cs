@@ -3367,26 +3367,118 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Threading.Tasks;
             namespace CanonicalCase_0184
             {
-                internal sealed class Holder
+                internal sealed class Name1
                 {
-                    public int Value1 { get; init; }
-                    public int Value2 { get; init; }
-                    public double Value3 { get; init; }
-                    internal static Holder? Load(string json) => System.Text.Json.JsonSerializer.Deserialize<Holder>(json);
-                    internal void Run()
+                    public Name1(int value1, double value2, double value3)
                     {
-                        int value1 = Value1, value2 = Value2;
-                        double value3 = Value3;
-            // BEGIN_CITED
-            if (value1 <= 0 || value1 > value2)
-                throw new ArgumentOutOfRangeException(nameof(value1));
-            // END_CITED
-            // BEGIN_CITED
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value1);
+                        if (!double.IsFinite(value2) || value2 <= 0.0 || value2 >= 1.0)
+                            throw new ArgumentOutOfRangeException(nameof(value2));
+                        if (!double.IsFinite(value3) ||
+                            value3 <= 0.0 ||
+                            value3 > 0.5)
+                        {
+                            throw new ArgumentOutOfRangeException(nameof(value3));
+                        }
 
-            if (!double.IsFinite(value3) || value3 <= 0.0 || value3 > 0.5)   // <- MUST-FIRE here
-                throw new ArgumentOutOfRangeException(nameof(value3));
-            // END_CITED
+                        Name2 = value1;
+                        Name3 = value2;
+                        Name4 = value3;
                     }
+                    public int Name2 { get; }
+                    public double Name3 { get; }
+                    public double Name4 { get; }
+                }
+                internal sealed class Name5
+                {
+                    public Name1 Name6(
+                        string value4,
+                        int value5,
+                        int value6,
+                        double value7,
+                        double value8,
+                        long value9)
+                    {
+                        ArgumentException.ThrowIfNullOrWhiteSpace(value4);
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value5);
+                        ArgumentOutOfRangeException.ThrowIfLessThan(value6, 2);
+                        return new Name1(
+                            value5,
+                            value7,
+                            value8);
+                    }
+                }
+                internal sealed record Name7(Name1 Name8);
+                internal sealed record Name9(int Name10, double Name11, double Name12, int Name13);
+                internal sealed class Name14
+                {
+                    public Name14(global::System.Collections.Generic.IReadOnlyList<int> value10, int value11, double value12, double value13)
+                    {
+                        var value14 = Name15(value10, value11, value12, value13);
+                        Name16 = value14.Name12;
+                        Name17 = value14.Name11;
+                        Name18 = value14.Name10;
+                    }
+                    public double Name16 { get; }
+                    public double Name17 { get; }
+                    public int Name18 { get; }
+                    private static Name9 Name15(global::System.Collections.Generic.IReadOnlyList<int> value15, int value16, double value17, double value18)
+                    {
+                        ArgumentNullException.ThrowIfNull(value15);
+                        var value19 = checked(value15.Max() + 1);
+                        return Name19(value16, value19, value17, value18);
+                    }
+                    private static Name9 Name19(int value1, int value2, double value4, double value3)
+                    {
+                        // BEGIN_CITED
+                        if (value1 <= 0 || value1 > value2)
+                            throw new ArgumentOutOfRangeException(nameof(value1));
+                        // END_CITED
+                        if (!double.IsFinite(value4) || value4 <= 0.0 || value4 >= 1.0)
+                            throw new ArgumentOutOfRangeException(nameof(value4));
+                        // BEGIN_CITED
+
+                        if (!double.IsFinite(value3) || value3 <= 0.0 || value3 > 0.5)   // <- MUST-FIRE here
+                            throw new ArgumentOutOfRangeException(nameof(value3));
+                        // END_CITED
+                        return new Name9(value1, value4, value3, value2);
+                    }
+                }
+                internal static class Name20
+                {
+                    internal static Name14 Name21(Name5 value20, global::System.Collections.Generic.IReadOnlyList<int> value21, int value22, int value23, long value24)
+                    {
+                        var value25 = value20.Name6(
+                            "…1",
+                            value22,
+                            value23,
+                            0.95,
+                            0.25,
+                            unchecked(value24));
+                        return Name22(new Name7(value25), value21);
+                    }
+                    private static Name14 Name22(Name7 value26, global::System.Collections.Generic.IReadOnlyList<int> value27) =>
+                        Name23(
+                            value27,
+                            0,
+                            0,
+                            0,
+                            1,
+                            value26.Name8.Name3,
+                            value26.Name8.Name4);
+                    private static Name14 Name23(
+                        global::System.Collections.Generic.IReadOnlyList<int> value28,
+                        int value29,
+                        int value30,
+                        int value31,
+                        int value32,
+                        double value33,
+                        double value34) =>
+                        new Name14(
+                            value28,
+                            value32,
+                            value33,
+                            value34);
                 }
             }
             """";

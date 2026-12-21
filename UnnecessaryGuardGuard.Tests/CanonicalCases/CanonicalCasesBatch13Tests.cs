@@ -41,7 +41,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    public static double Name2(double value3) { return default!; }
+                    public const ulong Name20 = 0x7fff_ffff_ffff_fffful;
+                    public static ulong Name21(double value6) => (ulong)System.BitConverter.DoubleToInt64Bits(value6);
+                    public static double Name22(ulong value7) => System.BitConverter.Int64BitsToDouble((long)value7);
+                    public static double Name2(double value3) => Name22(Name21(value3) & Name20);
                     public static double Name4(double value4) { return default!; }
                     public static double Name5(double value5) { return default!; }
                 }
@@ -466,7 +469,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    public static int Name2(double value9) { return default!; }
+                    public static ulong Name20(double value12) => (ulong)System.BitConverter.DoubleToInt64Bits(value12);
+                    public static int Name2(double value9) => (int)(Name20(value9) >> 32);
                     public static double Name10(int value10, uint value11) { return default!; }
                 }
                 internal static unsafe partial class Name12
@@ -3691,16 +3695,143 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_0574
             {
-                public unsafe partial class Name1
+                internal static unsafe partial class Name131
                 {
+                    private static readonly global::System.Collections.Generic.Dictionary<string, Name133> Name134 = OpaqueStub.Value<global::System.Collections.Generic.Dictionary<string, Name133>>();
+                    internal static readonly Name133 Name135 = Name136("…1", "…2");
+                    internal static Name133 Name136(string value180, string value181) =>
+                        Name134.TryGetValue(value180 + "…3" + value181, out var value182) ? value182 : Name133.Name137;
+                    internal static float Name132(float value183)
+                    {
+                        if (Name135 == Name133.Name138)
+                            return Name139(value183) ? value183 : MathF.Truncate(value183);
+                        return Name140(value183);
+                    }
+                    private static bool Name139(float value184) => (Name130.Name26(value184) & 0x7fff_ffffu) > 0x7f80_0000u;
+                    private static float Name140(float value185)
+                    {
+                        var value186 = Name130.Name26(value185);
+                        var value187 = (int)((value186 >> 23) & 0xffu) - 127;
+                        if (value187 < 0)
+                            return System.BitConverter.Int32BitsToSingle((int)(value186 & 0x8000_0000u));
+                        if (value187 >= 23)
+                            return value185;
+                        var value188 = (1u << (23 - value187)) - 1u;
+                        return System.BitConverter.Int32BitsToSingle((int)(value186 & ~value188));
+                    }
+                }
+                internal enum Name133
+                {
+                    Name137,
+                    Name141,
+                    Name142,
+                    Name138,
+                    Name143
+                }
+                internal static class OpaqueStub { internal static extern T Value<T>(); }
+                internal static unsafe partial class Name130
+                {
+                    public static uint Name26(float value70) => (uint)System.BitConverter.SingleToInt32Bits(value70);
+                    public static bool Name29(float value73) => (Name26(value73) & 0x7f80_0000u) != 0x7f80_0000u;
+                }
+                public sealed unsafe partial class Name1
+                {
+                    internal Name1(int value60, Name65 value61)
+                    {
+                        Name66 = value60;
+                        Name5 = (Name6)value61.Name67;
+                        Name17 = value61.Name17;
+                        Name68 = value61.Name68;
+                        Name69 = value61.Name69;
+                        Name10 = value61.Name70?.Name71;
+                        Name16 = Array.AsReadOnly(Name72.Name73(value61.Name16));
+                    }
+                    public int Name66 { get; }
                     public Name6 Name5 { get; }
                     public Name15 Name17 { get; }
+                    public string? Name68 { get; }
+                    public Name44 Name69 { get; }
                     public string? Name10 { get; }
                     public global::System.Collections.Generic.IReadOnlyList<int> Name16 { get; }
+                }
+                internal enum Name64
+                {
+                    Name74,
+                    Name75,
+                    Name76
+                }
+                internal sealed unsafe partial class Name61
+                {
+                    private Name61(
+                        Name64 value62,
+                        Name15 value63,
+                        string? value64 = null,
+                        Name44 value65 = default,
+                        Name63? value66 = null,
+                        int[]? value67 = null)
+                    {
+                        Name67 = value62;
+                        Name17 = value63;
+                        Name68 = value64;
+                        Name69 = value65;
+                        Name70 = value66;
+                        Name16 = value67 ?? [];
+                    }
+                    public Name64 Name67 { get; }
+                    public Name15 Name17 { get; }
+                    public string? Name68 { get; }
+                    public Name44 Name69 { get; }
+                    public Name63? Name70 { get; }
+                    public int[] Name16 { get; }
+                    public static Name61 Name77(string value68, Name15 value69) => new(Name64.Name74, value69, value68);
+                    public static Name61 Name78(Name44 value70) => new(Name64.Name75, value70.Name22, value65: value70);
+                    public static Name61 Name79(Name63 value71, int[] value72, Name15 value73) =>
+                        new(Name64.Name76, value73, value66: value71, value67: Name72.Name80(value72));
+                }
+                internal sealed unsafe partial class Name65
+                {
+                    public Name65(Name61 value74)
+                    {
+                        Name67 = value74.Name67;
+                        Name17 = value74.Name17;
+                        Name68 = value74.Name68;
+                        Name69 = value74.Name69;
+                        Name70 = value74.Name70;
+                        Name16 = Name72.Name80(value74.Name16);
+                    }
+                    public Name64 Name67 { get; }
+                    public Name15 Name17 { get; }
+                    public string? Name68 { get; }
+                    public Name44 Name69 { get; }
+                    public Name63? Name70 { get; }
+                    public int[] Name16 { get; }
+                }
+                public sealed unsafe partial class Name63
+                {
+                    public Name63(string value75, int value76)
+                    {
+                        Name81 = value75;
+                        Name82 = value76;
+                    }
+                    public string Name81 { get; }
+                    public int Name82 { get; }
+                    public string Name71 => $"{Name81}@{Name82}";
+                }
+                internal static unsafe partial class Name72
+                {
+                    public static T[] Name80<T>(global::System.Collections.Generic.IReadOnlyList<T> value77)
+                    {
+                        var value78 = new T[value77.Count];
+                        for (var value79 = 0; value79 < value77.Count; value79++)
+                            value78[value79] = value77[value79];
+                        return value78;
+                    }
+                    public static T[] Name73<T>(T[] value80) => Name80<T>(value80);
                 }
                 public unsafe readonly partial record struct Name15
                 {
                     public Name24 Name23 { get; init; }
+                    public static Name15 Name83() => new Name15 { Name23 = Name24.Name25 };
                 }
                 internal unsafe readonly partial record struct Name2
                 {
@@ -3708,6 +3839,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public int[] Name19 { get; init; }
                     public int[] Name20 { get; init; }
                     public Name44?[] Name21 { get; init; }
+                    public Name15[] Name84 { get; init; }
+                    public bool[] Name85 { get; init; }
                 }
                 public enum Name24
                 {
@@ -3723,11 +3856,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     Name52 = 10,
                     Name53 = 11,
                 }
-                internal static unsafe partial class Name27
-                {
-                    public static float Name28(float value39) { return default!; }
-                }
-                public unsafe partial class Name3
+                    public unsafe partial class Name3
                 {
                 }
                 public static unsafe partial class Name32
@@ -3771,7 +3900,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         value13.Name22.Name23 == Name24.Name25)
                     {
                         var value14 = value13.Name26();
-                        if (value14 > 0f && value14 <= int.MaxValue && value14 == Name27.Name28(value14))
+                        if (value14 > 0f && value14 <= int.MaxValue && value14 == Name131.Name132(value14))
                         {
                             var value15 = value3.Name18[value1.Name16[0]];
                             if ((int)value14 == 1)   // <- MUST-FIRE here
@@ -3905,8 +4034,62 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 public unsafe readonly partial struct Name44
                 {
+                    private readonly float value81;
+                    private readonly object? value82;
+                    private Name44(Name15 value83, bool value84, string? value85, float value86 = default, object? value87 = null)
+                    {
+                        Name22 = value83;
+                        Name86 = value84;
+                        Name87 = value85;
+                        value81 = value86;
+                        value82 = value87;
+                    }
                     public Name15 Name22 { get; }
-                    public float Name26() { return default!; }
+                    public bool Name86 { get; }
+                    public string? Name87 { get; }
+                    public Name88 Name89 => value82 is Name90 ? Name88.Name91 : Name88.Name92;
+                    internal sealed class Name90
+                    {
+                        internal Name90(double value88) => Name93 = value88;
+                        internal double Name93 { get; }
+                    }
+                    public static Name44 Name94(Name15 value89, string value90) => new(value89, false, value90);
+                    public static Name44 Name95(float value91) =>
+                        Name130.Name29(value91)
+                            ? new(Name15.Name83(), true, null, value86: value91)
+                            : Name94(Name15.Name83(), "…1");
+                    public float Name26()
+                    {
+                        if (Name86 && Name22.Name23 == Name24.Name25 && value82 is null)
+                            return value81;
+                        Name96(Name88.Name92, "…2");
+                        return Name97<float>(Name24.Name25, value81);
+                    }
+                    private void Name96(Name88 value92, string value93)
+                    {
+                        if (Name89 != value92)
+                        {
+                            throw new InvalidOperationException(
+                                $"…1{Name89}…2{value93}…3");
+                        }
+                    }
+                    private T Name97<T>(Name24 value94, T value95)
+                    {
+                        Name98(value94);
+                        return value95;
+                    }
+                    private void Name98(Name24 value96)
+                    {
+                        if (!Name86)
+                            throw new InvalidOperationException($"…1{Name87}");
+                        if (Name22.Name23 != value96)
+                            throw new InvalidOperationException($"…2{value96}…3{Name22.Name23}…4");
+                    }
+                }
+                public enum Name88
+                {
+                    Name92 = 0,
+                    Name91 = 1
                 }
                 public enum Name6
                 {
@@ -3916,7 +4099,28 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal static unsafe partial class Name8
                 {
-                    internal static bool Name9(string? value57) { return default!; }
+                    internal static readonly Name99[] Name100 =
+                    [
+                        new("…1", Name101.Name102, 0),
+                        new("…2", Name101.Name102, 1),
+                        new("…3", Name101.Name102, 2),
+                        new("…4", Name101.Name102, 3),
+                    ];
+                    private static readonly global::System.Collections.Generic.Dictionary<string, Name99> Name103 = Name104();
+                    internal static bool Name9(string? value57) =>
+                        value57 is not null && Name103.ContainsKey(value57);
+                    private static global::System.Collections.Generic.Dictionary<string, Name99> Name104()
+                    {
+                        var value97 = new global::System.Collections.Generic.Dictionary<string, Name99>(Name100.Length, StringComparer.Ordinal);
+                        foreach (var value98 in Name100)
+                            value97.Add(value98.Name105, value98);
+                        return value97;
+                    }
+                }
+                internal readonly unsafe partial record struct Name99(string Name105, Name101 Name106, int Name107);
+                internal enum Name101
+                {
+                    Name102
                 }
             }
 
@@ -4916,8 +5120,66 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal static unsafe partial class Name26
                 {
-                    internal static bool Name27(string value61, scoped out Name25 value62) { value62 = default!; return default!; }
+                    private static readonly global::System.Collections.Generic.HashSet<string> Name147 = new(StringComparer.Ordinal)
+                    {
+                        "…1",
+                        "…2",
+                        "…3"
+                    };
+                    private static readonly Name148[] Name149 =
+                    [
+                        new(() => new Name50("…1", 1, 1, Name150), [true]),
+                        new(() => new Name50("…2", 1, 2, Name150), [true, false]),
+                        new(() => new Name50("…3", 1, 1, Name150), [true]),
+                        new(() => new Name50("…4", 1, 3, Name150), [true, false, false]),
+                    ];
+                    private static readonly Lazy<Name25[]> Name151 = new(Name152);
+                    internal static global::System.Collections.Generic.IReadOnlyList<Name25> Name153 => Name151.Value;
+                    private static Name6 Name150(global::System.Collections.Generic.IReadOnlyList<Name6> value140) { return default!; }
+                    internal static bool Name27(string value61, scoped out Name25 value62)
+                    {
+                        var value141 = Name153;
+                        for (var value142 = 0; value142 < value141.Count; value142++)
+                        {
+                            var value143 = value141[value142].Name4.Name142;
+                            if (value143 is not null &&
+                                (value143 is Name144 || Name147.Contains(value141[value142].Name4.Name141.Name19)) &&
+                                string.Equals(value141[value142].Name10.Name59, value61, StringComparison.Ordinal))
+                            {
+                                value62 = value141[value142];
+                                return true;
+                            }
+                        }
+                        value62 = null!;
+                        return false;
+                    }
+                    private static Name25[] Name152()
+                    {
+                        var value144 = Name149;
+                        var value145 = new Name25[value144.Length];
+                        for (var value146 = 0; value146 < value144.Length; value146++)
+                            value145[value146] = Name154(value144[value146]);
+                        return value145;
+                    }
+                    private static Name25 Name154(Name148 value147)
+                    {
+                        var value148 = value147.Name155();
+                        var value149 = new Name61(value148, value147.Name156, Name157(value148.Name19));
+                        return new Name25
+                        {
+                            Name4 = value149,
+                            Name10 = new Name50($"…1{value148.Name19}", 1, value149.Name143, Name150),
+                        };
+                    }
+                    private static Name140? Name157(string value150) => value150 switch
+                    {
+                        "…1" => new Name145(),
+                        "…2" => new Name146(),
+                        "…3" => new Name144(),
+                        _ => null
+                    };
                 }
+                internal sealed unsafe partial record Name148(global::System.Func<Name50> Name155, bool[] Name156);
                 internal static unsafe partial class Name39
                 {
                     public static TParam1[] Name40<TParam2, TParam1>(global::System.Collections.Generic.IReadOnlyList<TParam2> value63, global::System.Func<TParam2, TParam1> value64) { return default!; }
@@ -4928,11 +5190,23 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 public unsafe partial class Name50
                 {
-                    private readonly Name66 Name54 = default!;
+                    private readonly Name66 Name54;
+                    public Name50(string value130, int value131, int value132, Name66 value133)
+                    {
+                        if (string.IsNullOrWhiteSpace(value130))
+                            throw new ArgumentException("…1", nameof(value130));
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value131);
+                        ArgumentOutOfRangeException.ThrowIfNegative(value132);
+                        ArgumentNullException.ThrowIfNull(value133);
+                        Name19 = value130.Trim();
+                        Name20 = value131;
+                        Name14 = value132;
+                        Name54 = value133;
+                    }
                     public string Name19 { get; }
                     public int Name20 { get; }
                     public int Name14 { get; }
-                    public string Name59 { get; }
+                    public string Name59 => $"{Name19}…1{Name20}";
                     public Name65? Name53 { get; }
                     internal global::System.Func<Name6, global::System.Collections.Generic.IReadOnlyList<Name6>, global::System.Collections.Generic.IReadOnlyList<Name1?>, Name6>? Name43 { get; set; }
                             public Name6 Name42(IReadOnlyList<Name6> value47)
@@ -5030,10 +5304,36 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             $"…1{value23}…2",
                             nameof(value23));
                 }
-                internal unsafe partial class Name61
+                internal sealed unsafe partial class Name61
                 {
-                    internal int Name5 { get; }
+                    private readonly Name50 value134;
+                    private readonly bool[] value135;
+                    private readonly Name140? value136;
+                    internal Name61(Name50 value137, bool[] value138, Name140? value139 = null)
+                    {
+                        if (value138.Length != value137.Name14)
+                            throw new ArgumentException("…1", nameof(value138));
+                        value134 = value137;
+                        value135 = value138;
+                        value136 = value139;
+                    }
+                    internal Name50 Name141 => value134;
+                    internal Name140? Name142 => value136;
+                    internal int Name5 => value134.Name14;
+                    internal int Name143 => value134.Name14 + 2;
                     internal Name62 Name9(global::System.Collections.Generic.IReadOnlyList<Name6> value71) { return default!; }
+                }
+                internal abstract unsafe partial class Name140
+                {
+                }
+                internal sealed unsafe partial class Name144 : Name140
+                {
+                }
+                internal sealed unsafe partial class Name145 : Name140
+                {
+                }
+                internal sealed unsafe partial class Name146 : Name140
+                {
                 }
                 public unsafe readonly partial record struct Name62
                 {

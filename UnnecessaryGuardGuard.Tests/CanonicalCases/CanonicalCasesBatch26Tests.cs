@@ -4567,6 +4567,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_1224
             {
+                internal static class OpaqueStub { internal static extern T Value<T>(); }
                 internal static unsafe partial class Name21
                 {
             // BEGIN_CITED
@@ -4676,7 +4677,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                     private static void Name18(Name21.Name1 value38, int value39, int value40, bool value41, int value42) { }
                     private static Name21.Name22 Name19(int value43) { return default!; }
-                    private static string? Name4(string[] value44, string value45) { return default!; }
+                    private static string? Name4(string[] value44, string value45) => OpaqueStub.Value<string?>();
                     private static string Name6() { return default!; }
                     private enum Name1
                     {
@@ -4743,6 +4744,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_1225
             {
+                internal static class OpaqueStub { internal static extern T Value<T>(); }
                 internal static unsafe partial class Name21
                 {
             // BEGIN_CITED
@@ -4852,7 +4854,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                     private static void Name18(Name21.Name1 value38, int value39, int value40, bool value41, int value42) { }
                     private static Name21.Name22 Name19(int value43) { return default!; }
-                    private static string? Name4(string[] value44, string value45) { return default!; }
+                    private static string? Name4(string[] value44, string value45) => OpaqueStub.Value<string?>();
                     private static string Name6() { return default!; }
                     private enum Name1
                     {
@@ -4919,6 +4921,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_1226
             {
+                internal static class OpaqueStub { internal static extern T Value<T>(); }
                 internal static unsafe partial class Name21
                 {
             // BEGIN_CITED
@@ -5028,7 +5031,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                     private static void Name18(Name21.Name1 value38, int value39, int value40, bool value41, int value42) { }
                     private static Name21.Name22 Name19(int value43) { return default!; }
-                    private static string? Name4(string[] value44, string value45) { return default!; }
+                    private static string? Name4(string[] value44, string value45) => OpaqueStub.Value<string?>();
                     private static string Name6() { return default!; }
                     private enum Name1
                     {

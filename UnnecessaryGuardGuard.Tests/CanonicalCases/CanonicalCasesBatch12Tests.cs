@@ -2426,16 +2426,67 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_0515
             {
-                public unsafe partial class Name1 : global::System.Collections.Generic.IReadOnlyList<Name10>
+                internal static unsafe partial class Name25
                 {
-                    public int Name3 { get; }
-                    public int Count { get; }
-                    public Name10 this[int value3] { get => default!; }
-                    public global::System.Collections.Generic.IEnumerator<Name10> GetEnumerator() { return default!; }
-                    global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() { return default!; }
+                    public static uint Name26(float value70) => (uint)System.BitConverter.SingleToInt32Bits(value70);
+                    public static float Name27(uint value71) => System.BitConverter.Int32BitsToSingle((int)value71);
+                    public static float Name28(float value72) => Name27(Name26(value72) & 0x7fff_ffffu);
+                    public static bool Name29(float value73) => (Name26(value73) & 0x7f80_0000u) != 0x7f80_0000u;
                 }
-                public unsafe readonly partial record struct Name10
+                public sealed unsafe partial class Name1 : global::System.Collections.Generic.IReadOnlyList<Name10>
                 {
+                    private readonly Name10[] value10;
+                    public Name1(int value7, global::System.Collections.Generic.IEnumerable<Name10> value8)
+                    {
+                        ArgumentOutOfRangeException.ThrowIfNegative(value7);
+                        ArgumentNullException.ThrowIfNull(value8);
+                        Name3 = value7;
+                        this.value10 = Name11.Name12(value8);
+                        for (var value9 = 0; value9 < this.value10.Length; value9++)
+                            this.value10[value9] = this.value10[value9].Name13(value7);
+                    }
+                    public int Name3 { get; }
+                    public int Count => value10.Length;
+                    public Name10 this[int value3] => value10[value3];
+                    public global::System.Collections.Generic.IEnumerator<Name10> GetEnumerator() => ((global::System.Collections.Generic.IEnumerable<Name10>)value10).GetEnumerator();
+                    global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() => value10.GetEnumerator();
+                }
+                public readonly unsafe partial record struct Name10(int Name14, int Name15, float Name16)
+                {
+                    public Name10 Name13(int value11)
+                    {
+                        if ((uint)Name14 >= (uint)value11 || (uint)Name15 >= (uint)value11)
+                            throw new InvalidDataException("A graph edge has invalid vertices.");
+                        if (!Name25.Name29(Name16))
+                            throw new InvalidDataException("A graph edge must have a finite weight.");
+                        return this;
+                    }
+                }
+                internal static unsafe partial class Name11
+                {
+                    public static T[] Name12<T>(global::System.Collections.Generic.IEnumerable<T> value12)
+                    {
+                        var value13 = new T[4];
+                        var value14 = 0;
+                        foreach (var value15 in value12)
+                        {
+                            if (value14 == value13.Length)
+                            {
+                                if (value13.Length > int.MaxValue / 2)
+                                    throw new InvalidOperationException("The sequence is too large.");
+                                var value16 = new T[value13.Length * 2];
+                                for (var value17 = 0; value17 < value14; value17++)
+                                    value16[value17] = value13[value17];
+                                value13 = value16;
+                            }
+                            value13[value14++] = value15;
+                        }
+
+                        var value18 = new T[value14];
+                        for (var value19 = 0; value19 < value14; value19++)
+                            value18[value19] = value13[value19];
+                        return value18;
+                    }
                 }
                 internal unsafe partial class Name2
                 {
@@ -2499,14 +2550,82 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_0516
             {
-                public unsafe partial class Name1
+                internal static unsafe partial class Name25
                 {
-                    public int Name3 { get; }
-                    public float[] Name2() { return default!; }
+                    public static uint Name26(float value70) => (uint)System.BitConverter.SingleToInt32Bits(value70);
+                    public static float Name27(uint value71) => System.BitConverter.Int32BitsToSingle((int)value71);
+                    public static float Name28(float value72) => Name27(Name26(value72) & 0x7fff_ffffu);
+                    public static bool Name29(float value73) => (Name26(value73) & 0x7f80_0000u) != 0x7f80_0000u;
                 }
-                internal static unsafe partial class Name4
+                public sealed unsafe partial class Name1
                 {
-                    public static float Name5(float value12) { return default!; }
+                    private readonly float[] value30;
+                    public Name1(int value31, int value32, global::System.Collections.Generic.IEnumerable<float> value33)
+                    {
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value31);
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value32);
+                        ArgumentNullException.ThrowIfNull(value33);
+                        this.value30 = Name21.Name22(value33);
+                        if (value31 > int.MaxValue / value32 || this.value30.Length != value31 * value32)
+                            throw new ArgumentException("The matrix value count does not match its shape.", nameof(value33));
+                        for (var value34 = 0; value34 < this.value30.Length; value34++)
+                            if (!Name25.Name29(this.value30[value34]))
+                                throw new ArgumentException("A valid matrix must contain finite values.", nameof(value33));
+                        Name3 = value31;
+                        Name20 = value32;
+                    }
+                    internal Name1(int value35, int value36, float[] value37, bool value38)
+                    {
+                        Name3 = value35;
+                        Name20 = value36;
+                        this.value30 = value38 ? value37 : Name21.Name23(value37);
+                    }
+                    public int Name3 { get; }
+                    public int Name20 { get; }
+                    public float this[int value39, int value40] => value30[Name45(value39, value40)];
+                    public float[] Name2() => Name21.Name23(value30);
+                    private int Name45(int value41, int value42)
+                    {
+                        if ((uint)value41 >= (uint)Name3)
+                            throw new ArgumentOutOfRangeException(nameof(value41));
+                        if ((uint)value42 >= (uint)Name20)
+                            throw new ArgumentOutOfRangeException(nameof(value42));
+                        return value41 * Name20 + value42;
+                    }
+                }
+                internal static unsafe partial class Name21
+                {
+                    public static T[] Name23<T>(global::System.Collections.Generic.IReadOnlyList<T> value50)
+                    {
+                        var value51 = new T[value50.Count];
+                        for (var value52 = 0; value52 < value50.Count; value52++)
+                            value51[value52] = value50[value52];
+                        return value51;
+                    }
+
+                    public static T[] Name22<T>(global::System.Collections.Generic.IEnumerable<T> value53)
+                    {
+                        var value54 = new T[4];
+                        var value55 = 0;
+                        foreach (var value56 in value53)
+                        {
+                            if (value55 == value54.Length)
+                            {
+                                if (value54.Length > int.MaxValue / 2)
+                                    throw new InvalidOperationException("The sequence is too large.");
+                                var value57 = new T[value54.Length * 2];
+                                for (var value58 = 0; value58 < value55; value58++)
+                                    value57[value58] = value54[value58];
+                                value54 = value57;
+                            }
+                            value54[value55++] = value56;
+                        }
+
+                        var value59 = new T[value55];
+                        for (var value60 = 0; value60 < value55; value60++)
+                            value59[value60] = value54[value60];
+                        return value59;
+                    }
                 }
                 public static unsafe partial class Name8
                 {
@@ -2521,7 +2640,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
                         var value6 = value5;
                         for (var value7 = value5 + 1; value7 < value3; value7++)
-                            if (Name4.Name5(value2[value7 * value3 + value5]) > Name4.Name5(value2[value6 * value3 + value5]))
+                            if (Name25.Name28(value2[value7 * value3 + value5]) > Name25.Name28(value2[value6 * value3 + value5]))
                                 value6 = value7;
                         if (value2[value6 * value3 + value5] == 0f)   // <- MUST-FIRE here
                             return 0f;
@@ -2583,11 +2702,82 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_0517
             {
-                public unsafe partial class Name1
+                internal static unsafe partial class Name25
                 {
+                    public static uint Name26(float value70) => (uint)System.BitConverter.SingleToInt32Bits(value70);
+                    public static float Name27(uint value71) => System.BitConverter.Int32BitsToSingle((int)value71);
+                    public static float Name28(float value72) => Name27(Name26(value72) & 0x7fff_ffffu);
+                    public static bool Name29(float value73) => (Name26(value73) & 0x7f80_0000u) != 0x7f80_0000u;
+                }
+                public sealed unsafe partial class Name1
+                {
+                    private readonly float[] value30;
+                    public Name1(int value31, int value32, global::System.Collections.Generic.IEnumerable<float> value33)
+                    {
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value31);
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value32);
+                        ArgumentNullException.ThrowIfNull(value33);
+                        this.value30 = Name21.Name22(value33);
+                        if (value31 > int.MaxValue / value32 || this.value30.Length != value31 * value32)
+                            throw new ArgumentException("The matrix value count does not match its shape.", nameof(value33));
+                        for (var value34 = 0; value34 < this.value30.Length; value34++)
+                            if (!Name25.Name29(this.value30[value34]))
+                                throw new ArgumentException("A valid matrix must contain finite values.", nameof(value33));
+                        Name5 = value31;
+                        Name6 = value32;
+                    }
+                    internal Name1(int value35, int value36, float[] value37, bool value38)
+                    {
+                        Name5 = value35;
+                        Name6 = value36;
+                        this.value30 = value38 ? value37 : Name21.Name23(value37);
+                    }
                     public int Name5 { get; }
                     public int Name6 { get; }
-                    public float this[int value8, int value9] { get => default!; }
+                    public float this[int value39, int value40] => value30[Name45(value39, value40)];
+                    public float[] Name20() => Name21.Name23(value30);
+                    private int Name45(int value41, int value42)
+                    {
+                        if ((uint)value41 >= (uint)Name5)
+                            throw new ArgumentOutOfRangeException(nameof(value41));
+                        if ((uint)value42 >= (uint)Name6)
+                            throw new ArgumentOutOfRangeException(nameof(value42));
+                        return value41 * Name6 + value42;
+                    }
+                }
+                internal static unsafe partial class Name21
+                {
+                    public static T[] Name23<T>(global::System.Collections.Generic.IReadOnlyList<T> value50)
+                    {
+                        var value51 = new T[value50.Count];
+                        for (var value52 = 0; value52 < value50.Count; value52++)
+                            value51[value52] = value50[value52];
+                        return value51;
+                    }
+
+                    public static T[] Name22<T>(global::System.Collections.Generic.IEnumerable<T> value53)
+                    {
+                        var value54 = new T[4];
+                        var value55 = 0;
+                        foreach (var value56 in value53)
+                        {
+                            if (value55 == value54.Length)
+                            {
+                                if (value54.Length > int.MaxValue / 2)
+                                    throw new InvalidOperationException("The sequence is too large.");
+                                var value57 = new T[value54.Length * 2];
+                                for (var value58 = 0; value58 < value55; value58++)
+                                    value57[value58] = value54[value58];
+                                value54 = value57;
+                            }
+                            value54[value55++] = value56;
+                        }
+
+                        var value59 = new T[value55];
+                        for (var value60 = 0; value60 < value55; value60++)
+                            value59[value60] = value54[value60];
+                        return value59;
+                    }
                 }
                 public static unsafe partial class Name12
                 {
@@ -2625,7 +2815,32 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 public static unsafe partial class Name3
                 {
-                    public static Name1 Name4(Name1 value10) { return default!; }
+                    public static Name1 Name4(Name1 value10) => Name24(Name25(value10), value10);
+                    public static Name1 Name24(Name1 value61, Name1 value62)
+                    {
+                        ArgumentNullException.ThrowIfNull(value61);
+                        ArgumentNullException.ThrowIfNull(value62);
+                        var value63 = new float[value61.Name5 * value62.Name6];
+                        for (var value64 = 0; value64 < value61.Name5; value64++)
+                        {
+                            for (var value65 = 0; value65 < value61.Name6; value65++)
+                            {
+                                var value66 = value61[value64, value65];
+                                for (var value67 = 0; value67 < value62.Name6; value67++)
+                                    value63[value64 * value62.Name6 + value67] += value66 * value62[value65, value67];
+                            }
+                        }
+                        return new Name1(value61.Name5, value62.Name6, value63, true);
+                    }
+                    public static Name1 Name25(Name1 value68)
+                    {
+                        ArgumentNullException.ThrowIfNull(value68);
+                        var value69 = new float[value68.Name5 * value68.Name6];
+                        for (var value70 = 0; value70 < value68.Name5; value70++)
+                            for (var value71 = 0; value71 < value68.Name6; value71++)
+                                value69[value71 * value68.Name5 + value70] = value68[value70, value71];
+                        return new Name1(value68.Name6, value68.Name5, value69, true);
+                    }
                     internal static float[]? Name7(Name1 value11, Name2 value12) { return default!; }
                 }
                 internal static unsafe partial class Name8
@@ -3629,7 +3844,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public const int Name3 = 23;
                     public const int Name4 = 127;
                     public const uint Name2 = 2147483647U;
-                    public static uint Name1(float value4) { return default!; }
+                    public static uint Name1(float value4) => (uint)System.BitConverter.SingleToInt32Bits(value4);
                     public static int Name5(uint value5) { return default!; }
                 }
             }
@@ -3886,7 +4101,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public const int Name3 = 52;
                     public const int Name4 = 1023;
                     public const ulong Name2 = 9223372036854775807UL;
-                    public static ulong Name1(double value4) { return default!; }
+                    public static ulong Name1(double value4) => (ulong)System.BitConverter.DoubleToInt64Bits(value4);
                     public static int Name5(ulong value5) { return default!; }
                 }
             }
@@ -3928,8 +4143,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    public static bool Name2(double value3) { return default!; }
-                    public static double Name8(double value4) { return default!; }
+                    public const ulong Name21 = 0x7ff0_0000_0000_0000ul;
+                    public const ulong Name22 = 0x7fff_ffff_ffff_fffful;
+                    public const ulong Name23 = 0x7ff8_0000_0000_0000ul;
+                    public static ulong Name20(double value11) => (ulong)System.BitConverter.DoubleToInt64Bits(value11);
+                    public static double Name24(ulong value12) => System.BitConverter.Int64BitsToDouble((long)value12);
+                    public static bool Name2(double value3) => (Name20(value3) & Name22) > Name21;
+                    public static double Name8(double value4) => Name24(Name20(value4) & Name22);
                 }
                 internal static unsafe partial class Name14
                 {
@@ -3958,9 +4178,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal static unsafe partial class Name3
                 {
-                    public static int Name5(double value9) { return default!; }
-                    public static double Name4() { return default!; }
-                    public static double Name6() { return default!; }
+                    public static int Name5(double value9) => (int)(Name1.Name20(value9) >> 32);
+                    public static double Name4() => Name1.Name24(Name1.Name23);
+                    public static double Name6() => Name1.Name24(Name1.Name21);
                 }
                 internal static unsafe partial class Name9
                 {

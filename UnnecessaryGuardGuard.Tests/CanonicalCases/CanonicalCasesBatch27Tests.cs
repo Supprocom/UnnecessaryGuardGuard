@@ -1657,11 +1657,130 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 public unsafe partial class Name18 : global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer
                 {
                     public override global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.DiagnosticDescriptor> SupportedDiagnostics { get; }
-                    public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value25) { }
-                    private static global::Microsoft.CodeAnalysis.IOperation Name11(global::Microsoft.CodeAnalysis.IOperation value26) { return default!; }
-                    private static global::Microsoft.CodeAnalysis.ISymbol? Name2(global::Microsoft.CodeAnalysis.IOperation? value27) { return default!; }
-                    private unsafe partial class Name19
+                    public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value25)
                     {
+                        if (value25 is null)
+                        {
+                            throw new ArgumentNullException(nameof(value25));
+                        }
+
+                        value25.EnableConcurrentExecution();
+                        value25.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+                        value25.RegisterCompilationStartAction(value53 =>
+                        {
+                            Name18.Name6 value54 = new(value53.Compilation);
+                            if (!value54.Name82)
+                            {
+                                return;
+                            }
+
+                            value53.RegisterOperationBlockAction(value55 => Name56(value55, value54));
+                        });
+                    }
+                    private static void Name56(global::Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext value56, Name18.Name6 value57)
+                    {
+                        foreach (IOperation value58 in value56.OperationBlocks)
+                        {
+                            ControlFlowGraph value59 = value56.GetControlFlowGraph(value58);
+                            Name60(value59, value57);
+                        }
+                    }
+                    private static void Name60(ControlFlowGraph value60, Name18.Name6 value61)
+                    {
+                        Dictionary<ISymbol, (ISymbol? Owner, bool Scoped)> value62 = new(SymbolEqualityComparer.Default);
+                        ImmutableArray<BasicBlock> value63 = value60.Blocks;
+                        Name18.Name20?[] value64 = new Name18.Name20?[value63.Length];
+                        value64[0] = new Name18.Name20();
+                        Queue<int> value65 = new();
+                        value65.Enqueue(0);
+                        int value66 = value63.Length * 64;
+                        while (value65.Count != 0 && value66-- > 0)
+                        {
+                            int value67 = value65.Dequeue();
+                            Name18.Name20 value68 = value64[value67]!.Name53();
+                            Name18.Name19 value69 = new(value61, value62, value68, null);
+                            value69.Name57(value63[value67]);
+                            foreach (ControlFlowBranch? value70 in new[] { value63[value67].FallThroughSuccessor, value63[value67].ConditionalSuccessor })
+                            {
+                                if (value70?.Destination is not BasicBlock value71)
+                                {
+                                    continue;
+                                }
+
+                                Name18.Name20 value72 = value68;
+                                Name18.Name20? value73 = value64[value71.Ordinal];
+                                Name18.Name20 value74 = value73 is null ? value72.Name53() : value73.Name54(value72);
+                                if (value73 is null || !value74.Name55(value73))
+                                {
+                                    value64[value71.Ordinal] = value74;
+                                    value65.Enqueue(value71.Ordinal);
+                                }
+                            }
+                        }
+                    }
+                    private static global::Microsoft.CodeAnalysis.IOperation Name11(global::Microsoft.CodeAnalysis.IOperation value26)
+                    {
+                        while (value26 is IConversionOperation value75)
+                        {
+                            value26 = value75.Operand;
+                        }
+
+                        return value26;
+                    }
+                    private static global::Microsoft.CodeAnalysis.ISymbol? Name2(global::Microsoft.CodeAnalysis.IOperation? value27) => value27 is null ? null : Name11(value27) switch
+                    {
+                        ILocalReferenceOperation value76 => value76.Local,
+                        IPropertyReferenceOperation { Property.Name: "…1", Instance: { } value77 }
+                            when value77.Type?.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T => Name2(value77),
+                        IParameterReferenceOperation value78 => value78.Parameter,
+                        IFieldReferenceOperation value79 => value79.Field,
+                        IPropertyReferenceOperation value80 => value80.Property,
+                        _ => null
+                    };
+                    private sealed unsafe partial class Name19(
+                        Name18.Name6 value7,
+                        global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.ISymbol, (global::Microsoft.CodeAnalysis.ISymbol? Owner, bool Scoped)> value81,
+                        Name18.Name20 value4,
+                        global::System.Action<global::Microsoft.CodeAnalysis.SyntaxNode, string, string>? value82)
+                    {
+                        internal void Name57(BasicBlock value83)
+                        {
+                            foreach (IOperation value84 in value83.Operations)
+                            {
+                                Name58(value84);
+                            }
+
+                            if (value83.BranchValue is not null)
+                            {
+                                Name58(value83.BranchValue);
+                            }
+                        }
+
+                        private void Name58(IOperation value85)
+                        {
+                            switch (value85)
+                            {
+                                case IInvocationOperation value86:
+                                    if (value86.Instance is not null)
+                                    {
+                                        Name58(value86.Instance);
+                                    }
+
+                                    foreach (IArgumentOperation value87 in value86.Arguments)
+                                    {
+                                        Name58(value87);
+                                    }
+
+                                    Name17(value86);
+                                    return;
+                            }
+
+                            foreach (IOperation value88 in value85.ChildOperations)
+                            {
+                                Name58(value88);
+                            }
+                        }
+
             // BEGIN_CITED
                     private void Name17(IInvocationOperation value1)
                     {
@@ -1778,30 +1897,151 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                     }
             // END_CITED
-                        private readonly Name18.Name20 value4;
-                        private readonly Name18.Name6 value7;
-                        private void Name4(global::System.Func<Name18.Name21, bool> value28, string value29) { }
+                        private void Name4(global::System.Func<Name18.Name21, bool> value28, string value29)
+                        {
+                            foreach (ILocalSymbol value89 in value4.Name50.Keys.ToArray())
+                            {
+                                Name18.Name21 value90 = value4.Name50[value89];
+                                if (value90.Name51 is null && value28(value90))
+                                {
+                                    value4.Name50[value89] = value90.Name52(value29);
+                                }
+                            }
+                        }
                     }
-                    private unsafe partial class Name20
+                    private sealed unsafe partial class Name20
                     {
+                        internal Name20()
+                        {
+                            Name50 = new(SymbolEqualityComparer.Default);
+                            Name1 = [];
+                        }
+
+                        private Name20(Name20 value91)
+                        {
+                            Name50 = new(value91.Name50, SymbolEqualityComparer.Default);
+                            Name1 = new(value91.Name1);
+                        }
+
+                        internal global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.ILocalSymbol, Name18.Name21> Name50 { get; }
                         internal global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.FlowAnalysis.CaptureId, global::Microsoft.CodeAnalysis.ISymbol> Name1 { get; }
+                        internal Name20 Name53() => new(this);
+                        internal Name20 Name54(Name20 value92)
+                        {
+                            Name20 value93 = Name53();
+                            foreach (KeyValuePair<CaptureId, ISymbol> value94 in value92.Name1)
+                            {
+                                value93.Name1[value94.Key] = value94.Value;
+                            }
+
+                            foreach (KeyValuePair<ILocalSymbol, Name18.Name21> value95 in value92.Name50)
+                            {
+                                if (!value93.Name50.TryGetValue(value95.Key, out Name18.Name21? value96) || (value96.Name51 is null && value95.Value.Name51 is not null))
+                                {
+                                    value93.Name50[value95.Key] = value95.Value;
+                                }
+                            }
+
+                            return value93;
+                        }
+
+                        internal bool Name55(Name20 value97) =>
+                            Name50.Count == value97.Name50.Count
+                            && Name50.All(value98 => value97.Name50.TryGetValue(value98.Key, out Name18.Name21? value99) && value99.Name56(value98.Value));
                     }
-                    private unsafe partial class Name21
+                    private sealed unsafe partial class Name21(ISymbol? value100, ISymbol? value101, bool value102, string? value103)
                     {
-                        internal global::Microsoft.CodeAnalysis.ISymbol? Name5 { get; }
-                        internal global::Microsoft.CodeAnalysis.ISymbol? Name15 { get; }
-                        internal bool Name16 { get; }
+                        internal global::Microsoft.CodeAnalysis.ISymbol? Name5 { get; } = value100;
+                        internal global::Microsoft.CodeAnalysis.ISymbol? Name15 { get; } = value101;
+                        internal bool Name16 { get; } = value102;
+                        internal string? Name51 { get; } = value103;
+                        internal Name21 Name52(string value104) => new(Name5, Name15, Name16, value104);
+                        internal bool Name56(Name21 value105) =>
+                            SymbolEqualityComparer.Default.Equals(Name5, value105.Name5)
+                            && SymbolEqualityComparer.Default.Equals(Name15, value105.Name15)
+                            && Name16 == value105.Name16
+                            && string.Equals(Name51, value105.Name51, StringComparison.Ordinal);
                     }
-                    private unsafe partial class Name6
+                    private sealed unsafe partial class Name6
                     {
-                        internal bool Name8(global::Microsoft.CodeAnalysis.ITypeSymbol? value30) { return default!; }
-                        internal bool Name9(global::Microsoft.CodeAnalysis.ITypeSymbol? value31) { return default!; }
-                        internal static bool Name7(global::Microsoft.CodeAnalysis.IMethodSymbol value32) { return default!; }
-                        internal bool Name13(global::Microsoft.CodeAnalysis.ITypeSymbol? value33) { return default!; }
-                        internal bool Name10(global::Microsoft.CodeAnalysis.ITypeSymbol? value34) { return default!; }
-                        internal bool Name14(global::Microsoft.CodeAnalysis.ITypeSymbol? value35) { return default!; }
-                        internal bool Name3(global::Microsoft.CodeAnalysis.ITypeSymbol? value36) { return default!; }
-                        internal bool Name12(global::Microsoft.CodeAnalysis.ITypeSymbol? value37) { return default!; }
+                        private const string Name61 = "…29";
+                        private readonly INamedTypeSymbol? value110;
+                        private readonly INamedTypeSymbol? value111;
+                        private readonly INamedTypeSymbol? value112;
+                        private readonly INamedTypeSymbol? value113;
+                        private readonly INamedTypeSymbol? value114;
+                        private readonly INamedTypeSymbol? value115;
+                        private readonly INamedTypeSymbol? value116;
+                        private readonly INamedTypeSymbol? value117;
+                        private readonly INamedTypeSymbol? value118;
+                        private readonly INamedTypeSymbol? value119;
+                        private readonly INamedTypeSymbol? value120;
+                        private readonly INamedTypeSymbol? value121;
+                        private readonly INamedTypeSymbol? value122;
+                        private readonly INamedTypeSymbol? value123;
+                        private readonly INamedTypeSymbol? value124;
+                        private readonly INamedTypeSymbol? value125;
+
+                        internal Name6(Compilation value106)
+                        {
+                            value110 = value106.GetTypeByMetadataName(Name61 + "…30");
+                            IAssemblySymbol? value107 = value110?.ContainingAssembly;
+                            if (value107 is null)
+                            {
+                                return;
+                            }
+
+                            value111 = value107.GetTypeByMetadataName(Name61 + "…31");
+                            value112 = value107.GetTypeByMetadataName(Name61 + "…32");
+                            value113 = value107.GetTypeByMetadataName(Name61 + "…33");
+                            value114 = value107.GetTypeByMetadataName(Name61 + "…34");
+                            value115 = value107.GetTypeByMetadataName(Name61 + "…35");
+                            value116 = value107.GetTypeByMetadataName(Name61 + "…36");
+                            value117 = value107.GetTypeByMetadataName(Name61 + "…37");
+                            value118 = value107.GetTypeByMetadataName(Name61 + "…38");
+                            value119 = value107.GetTypeByMetadataName(Name61 + "…39");
+                            value120 = value107.GetTypeByMetadataName(Name61 + "…40");
+                            value121 = value107.GetTypeByMetadataName(Name61 + "…41");
+                            value122 = value107.GetTypeByMetadataName(Name61 + "…42");
+                            value123 = value107.GetTypeByMetadataName(Name61 + "…43");
+                            value124 = value107.GetTypeByMetadataName(Name61 + "…44");
+                            value125 = value107.GetTypeByMetadataName(Name61 + "…45");
+                        }
+
+                        internal bool Name82 => value110 is not null;
+                        internal bool Name8(global::Microsoft.CodeAnalysis.ITypeSymbol? value30) => Name62(value30, value118);
+                        internal bool Name9(global::Microsoft.CodeAnalysis.ITypeSymbol? value31) => Name62(value31, value120) || Name62(value31, value121);
+                        internal static bool Name7(global::Microsoft.CodeAnalysis.IMethodSymbol value32)
+                        {
+                            IMethodSymbol value108 = value32.ReducedFrom ?? value32;
+                            if (value108.ContainingType is not INamedTypeSymbol value109)
+                            {
+                                return false;
+                            }
+
+                            foreach (AttributeData value140 in value109.GetAttributes())
+                            {
+                                if (string.Equals(value140.AttributeClass?.ToDisplayString(), "…46", StringComparison.Ordinal)
+                                    && value140.ConstructorArguments.Length >= 1
+                                    && string.Equals(value140.ConstructorArguments[0].Value as string, "…47", StringComparison.Ordinal))
+                                {
+                                    return true;
+                                }
+                            }
+
+                            return false;
+                        }
+                        internal bool Name13(global::Microsoft.CodeAnalysis.ITypeSymbol? value33) => Name62(value33, value123);
+                        internal bool Name10(global::Microsoft.CodeAnalysis.ITypeSymbol? value34) => Name62(value34, value124);
+                        internal bool Name14(global::Microsoft.CodeAnalysis.ITypeSymbol? value35) => Name62(value35, value125);
+                        internal bool Name3(global::Microsoft.CodeAnalysis.ITypeSymbol? value36) =>
+                            Name62(value36, value110) || Name62(value36, value111) || Name62(value36, value112) || Name62(value36, value113) || Name62(value36, value116);
+                        internal bool Name12(global::Microsoft.CodeAnalysis.ITypeSymbol? value37) =>
+                            Name62(value37, value114) || Name62(value37, value115) || Name62(value37, value117) || Name62(value37, value122);
+                        private static bool Name62(ITypeSymbol? value141, INamedTypeSymbol? value142) =>
+                            value142 is not null
+                            && value141 is INamedTypeSymbol value143
+                            && SymbolEqualityComparer.Default.Equals(value143.OriginalDefinition, value142);
                     }
                 }
             }
@@ -1851,11 +2091,130 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 public unsafe partial class Name18 : global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer
                 {
                     public override global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.DiagnosticDescriptor> SupportedDiagnostics { get; }
-                    public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value25) { }
-                    private static global::Microsoft.CodeAnalysis.IOperation Name11(global::Microsoft.CodeAnalysis.IOperation value26) { return default!; }
-                    private static global::Microsoft.CodeAnalysis.ISymbol? Name2(global::Microsoft.CodeAnalysis.IOperation? value27) { return default!; }
-                    private unsafe partial class Name19
+                    public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value25)
                     {
+                        if (value25 is null)
+                        {
+                            throw new ArgumentNullException(nameof(value25));
+                        }
+
+                        value25.EnableConcurrentExecution();
+                        value25.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+                        value25.RegisterCompilationStartAction(value53 =>
+                        {
+                            Name18.Name6 value54 = new(value53.Compilation);
+                            if (!value54.Name82)
+                            {
+                                return;
+                            }
+
+                            value53.RegisterOperationBlockAction(value55 => Name56(value55, value54));
+                        });
+                    }
+                    private static void Name56(global::Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext value56, Name18.Name6 value57)
+                    {
+                        foreach (IOperation value58 in value56.OperationBlocks)
+                        {
+                            ControlFlowGraph value59 = value56.GetControlFlowGraph(value58);
+                            Name60(value59, value57);
+                        }
+                    }
+                    private static void Name60(ControlFlowGraph value60, Name18.Name6 value61)
+                    {
+                        Dictionary<ISymbol, (ISymbol? Owner, bool Scoped)> value62 = new(SymbolEqualityComparer.Default);
+                        ImmutableArray<BasicBlock> value63 = value60.Blocks;
+                        Name18.Name20?[] value64 = new Name18.Name20?[value63.Length];
+                        value64[0] = new Name18.Name20();
+                        Queue<int> value65 = new();
+                        value65.Enqueue(0);
+                        int value66 = value63.Length * 64;
+                        while (value65.Count != 0 && value66-- > 0)
+                        {
+                            int value67 = value65.Dequeue();
+                            Name18.Name20 value68 = value64[value67]!.Name53();
+                            Name18.Name19 value69 = new(value61, value62, value68, null);
+                            value69.Name57(value63[value67]);
+                            foreach (ControlFlowBranch? value70 in new[] { value63[value67].FallThroughSuccessor, value63[value67].ConditionalSuccessor })
+                            {
+                                if (value70?.Destination is not BasicBlock value71)
+                                {
+                                    continue;
+                                }
+
+                                Name18.Name20 value72 = value68;
+                                Name18.Name20? value73 = value64[value71.Ordinal];
+                                Name18.Name20 value74 = value73 is null ? value72.Name53() : value73.Name54(value72);
+                                if (value73 is null || !value74.Name55(value73))
+                                {
+                                    value64[value71.Ordinal] = value74;
+                                    value65.Enqueue(value71.Ordinal);
+                                }
+                            }
+                        }
+                    }
+                    private static global::Microsoft.CodeAnalysis.IOperation Name11(global::Microsoft.CodeAnalysis.IOperation value26)
+                    {
+                        while (value26 is IConversionOperation value75)
+                        {
+                            value26 = value75.Operand;
+                        }
+
+                        return value26;
+                    }
+                    private static global::Microsoft.CodeAnalysis.ISymbol? Name2(global::Microsoft.CodeAnalysis.IOperation? value27) => value27 is null ? null : Name11(value27) switch
+                    {
+                        ILocalReferenceOperation value76 => value76.Local,
+                        IPropertyReferenceOperation { Property.Name: "…1", Instance: { } value77 }
+                            when value77.Type?.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T => Name2(value77),
+                        IParameterReferenceOperation value78 => value78.Parameter,
+                        IFieldReferenceOperation value79 => value79.Field,
+                        IPropertyReferenceOperation value80 => value80.Property,
+                        _ => null
+                    };
+                    private sealed unsafe partial class Name19(
+                        Name18.Name6 value7,
+                        global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.ISymbol, (global::Microsoft.CodeAnalysis.ISymbol? Owner, bool Scoped)> value81,
+                        Name18.Name20 value4,
+                        global::System.Action<global::Microsoft.CodeAnalysis.SyntaxNode, string, string>? value82)
+                    {
+                        internal void Name57(BasicBlock value83)
+                        {
+                            foreach (IOperation value84 in value83.Operations)
+                            {
+                                Name58(value84);
+                            }
+
+                            if (value83.BranchValue is not null)
+                            {
+                                Name58(value83.BranchValue);
+                            }
+                        }
+
+                        private void Name58(IOperation value85)
+                        {
+                            switch (value85)
+                            {
+                                case IInvocationOperation value86:
+                                    if (value86.Instance is not null)
+                                    {
+                                        Name58(value86.Instance);
+                                    }
+
+                                    foreach (IArgumentOperation value87 in value86.Arguments)
+                                    {
+                                        Name58(value87);
+                                    }
+
+                                    Name17(value86);
+                                    return;
+                            }
+
+                            foreach (IOperation value88 in value85.ChildOperations)
+                            {
+                                Name58(value88);
+                            }
+                        }
+
             // BEGIN_CITED
                     private void Name17(IInvocationOperation value1)
                     {
@@ -1972,30 +2331,151 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                     }
             // END_CITED
-                        private readonly Name18.Name20 value4;
-                        private readonly Name18.Name6 value7;
-                        private void Name4(global::System.Func<Name18.Name21, bool> value28, string value29) { }
+                        private void Name4(global::System.Func<Name18.Name21, bool> value28, string value29)
+                        {
+                            foreach (ILocalSymbol value89 in value4.Name50.Keys.ToArray())
+                            {
+                                Name18.Name21 value90 = value4.Name50[value89];
+                                if (value90.Name51 is null && value28(value90))
+                                {
+                                    value4.Name50[value89] = value90.Name52(value29);
+                                }
+                            }
+                        }
                     }
-                    private unsafe partial class Name20
+                    private sealed unsafe partial class Name20
                     {
+                        internal Name20()
+                        {
+                            Name50 = new(SymbolEqualityComparer.Default);
+                            Name1 = [];
+                        }
+
+                        private Name20(Name20 value91)
+                        {
+                            Name50 = new(value91.Name50, SymbolEqualityComparer.Default);
+                            Name1 = new(value91.Name1);
+                        }
+
+                        internal global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.ILocalSymbol, Name18.Name21> Name50 { get; }
                         internal global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.FlowAnalysis.CaptureId, global::Microsoft.CodeAnalysis.ISymbol> Name1 { get; }
+                        internal Name20 Name53() => new(this);
+                        internal Name20 Name54(Name20 value92)
+                        {
+                            Name20 value93 = Name53();
+                            foreach (KeyValuePair<CaptureId, ISymbol> value94 in value92.Name1)
+                            {
+                                value93.Name1[value94.Key] = value94.Value;
+                            }
+
+                            foreach (KeyValuePair<ILocalSymbol, Name18.Name21> value95 in value92.Name50)
+                            {
+                                if (!value93.Name50.TryGetValue(value95.Key, out Name18.Name21? value96) || (value96.Name51 is null && value95.Value.Name51 is not null))
+                                {
+                                    value93.Name50[value95.Key] = value95.Value;
+                                }
+                            }
+
+                            return value93;
+                        }
+
+                        internal bool Name55(Name20 value97) =>
+                            Name50.Count == value97.Name50.Count
+                            && Name50.All(value98 => value97.Name50.TryGetValue(value98.Key, out Name18.Name21? value99) && value99.Name56(value98.Value));
                     }
-                    private unsafe partial class Name21
+                    private sealed unsafe partial class Name21(ISymbol? value100, ISymbol? value101, bool value102, string? value103)
                     {
-                        internal global::Microsoft.CodeAnalysis.ISymbol? Name5 { get; }
-                        internal global::Microsoft.CodeAnalysis.ISymbol? Name15 { get; }
-                        internal bool Name16 { get; }
+                        internal global::Microsoft.CodeAnalysis.ISymbol? Name5 { get; } = value100;
+                        internal global::Microsoft.CodeAnalysis.ISymbol? Name15 { get; } = value101;
+                        internal bool Name16 { get; } = value102;
+                        internal string? Name51 { get; } = value103;
+                        internal Name21 Name52(string value104) => new(Name5, Name15, Name16, value104);
+                        internal bool Name56(Name21 value105) =>
+                            SymbolEqualityComparer.Default.Equals(Name5, value105.Name5)
+                            && SymbolEqualityComparer.Default.Equals(Name15, value105.Name15)
+                            && Name16 == value105.Name16
+                            && string.Equals(Name51, value105.Name51, StringComparison.Ordinal);
                     }
-                    private unsafe partial class Name6
+                    private sealed unsafe partial class Name6
                     {
-                        internal bool Name8(global::Microsoft.CodeAnalysis.ITypeSymbol? value30) { return default!; }
-                        internal bool Name9(global::Microsoft.CodeAnalysis.ITypeSymbol? value31) { return default!; }
-                        internal static bool Name7(global::Microsoft.CodeAnalysis.IMethodSymbol value32) { return default!; }
-                        internal bool Name13(global::Microsoft.CodeAnalysis.ITypeSymbol? value33) { return default!; }
-                        internal bool Name10(global::Microsoft.CodeAnalysis.ITypeSymbol? value34) { return default!; }
-                        internal bool Name14(global::Microsoft.CodeAnalysis.ITypeSymbol? value35) { return default!; }
-                        internal bool Name3(global::Microsoft.CodeAnalysis.ITypeSymbol? value36) { return default!; }
-                        internal bool Name12(global::Microsoft.CodeAnalysis.ITypeSymbol? value37) { return default!; }
+                        private const string Name61 = "…29";
+                        private readonly INamedTypeSymbol? value110;
+                        private readonly INamedTypeSymbol? value111;
+                        private readonly INamedTypeSymbol? value112;
+                        private readonly INamedTypeSymbol? value113;
+                        private readonly INamedTypeSymbol? value114;
+                        private readonly INamedTypeSymbol? value115;
+                        private readonly INamedTypeSymbol? value116;
+                        private readonly INamedTypeSymbol? value117;
+                        private readonly INamedTypeSymbol? value118;
+                        private readonly INamedTypeSymbol? value119;
+                        private readonly INamedTypeSymbol? value120;
+                        private readonly INamedTypeSymbol? value121;
+                        private readonly INamedTypeSymbol? value122;
+                        private readonly INamedTypeSymbol? value123;
+                        private readonly INamedTypeSymbol? value124;
+                        private readonly INamedTypeSymbol? value125;
+
+                        internal Name6(Compilation value106)
+                        {
+                            value110 = value106.GetTypeByMetadataName(Name61 + "…30");
+                            IAssemblySymbol? value107 = value110?.ContainingAssembly;
+                            if (value107 is null)
+                            {
+                                return;
+                            }
+
+                            value111 = value107.GetTypeByMetadataName(Name61 + "…31");
+                            value112 = value107.GetTypeByMetadataName(Name61 + "…32");
+                            value113 = value107.GetTypeByMetadataName(Name61 + "…33");
+                            value114 = value107.GetTypeByMetadataName(Name61 + "…34");
+                            value115 = value107.GetTypeByMetadataName(Name61 + "…35");
+                            value116 = value107.GetTypeByMetadataName(Name61 + "…36");
+                            value117 = value107.GetTypeByMetadataName(Name61 + "…37");
+                            value118 = value107.GetTypeByMetadataName(Name61 + "…38");
+                            value119 = value107.GetTypeByMetadataName(Name61 + "…39");
+                            value120 = value107.GetTypeByMetadataName(Name61 + "…40");
+                            value121 = value107.GetTypeByMetadataName(Name61 + "…41");
+                            value122 = value107.GetTypeByMetadataName(Name61 + "…42");
+                            value123 = value107.GetTypeByMetadataName(Name61 + "…43");
+                            value124 = value107.GetTypeByMetadataName(Name61 + "…44");
+                            value125 = value107.GetTypeByMetadataName(Name61 + "…45");
+                        }
+
+                        internal bool Name82 => value110 is not null;
+                        internal bool Name8(global::Microsoft.CodeAnalysis.ITypeSymbol? value30) => Name62(value30, value118);
+                        internal bool Name9(global::Microsoft.CodeAnalysis.ITypeSymbol? value31) => Name62(value31, value120) || Name62(value31, value121);
+                        internal static bool Name7(global::Microsoft.CodeAnalysis.IMethodSymbol value32)
+                        {
+                            IMethodSymbol value108 = value32.ReducedFrom ?? value32;
+                            if (value108.ContainingType is not INamedTypeSymbol value109)
+                            {
+                                return false;
+                            }
+
+                            foreach (AttributeData value140 in value109.GetAttributes())
+                            {
+                                if (string.Equals(value140.AttributeClass?.ToDisplayString(), "…46", StringComparison.Ordinal)
+                                    && value140.ConstructorArguments.Length >= 1
+                                    && string.Equals(value140.ConstructorArguments[0].Value as string, "…47", StringComparison.Ordinal))
+                                {
+                                    return true;
+                                }
+                            }
+
+                            return false;
+                        }
+                        internal bool Name13(global::Microsoft.CodeAnalysis.ITypeSymbol? value33) => Name62(value33, value123);
+                        internal bool Name10(global::Microsoft.CodeAnalysis.ITypeSymbol? value34) => Name62(value34, value124);
+                        internal bool Name14(global::Microsoft.CodeAnalysis.ITypeSymbol? value35) => Name62(value35, value125);
+                        internal bool Name3(global::Microsoft.CodeAnalysis.ITypeSymbol? value36) =>
+                            Name62(value36, value110) || Name62(value36, value111) || Name62(value36, value112) || Name62(value36, value113) || Name62(value36, value116);
+                        internal bool Name12(global::Microsoft.CodeAnalysis.ITypeSymbol? value37) =>
+                            Name62(value37, value114) || Name62(value37, value115) || Name62(value37, value117) || Name62(value37, value122);
+                        private static bool Name62(ITypeSymbol? value141, INamedTypeSymbol? value142) =>
+                            value142 is not null
+                            && value141 is INamedTypeSymbol value143
+                            && SymbolEqualityComparer.Default.Equals(value143.OriginalDefinition, value142);
                     }
                 }
             }
