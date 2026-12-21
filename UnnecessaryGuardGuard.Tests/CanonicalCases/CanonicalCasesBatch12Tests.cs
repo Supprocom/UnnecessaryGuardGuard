@@ -625,6 +625,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     internal const int Name2 = 0;
                     internal const int Name3 = 2;
                     internal const int Name1 = 3;
+                    internal const int Name6 = 1;
+                    internal const int Name7 = 4;
                 }
             }
 
@@ -1370,6 +1372,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
             // END_CITED
                     private static readonly global::System.Collections.Generic.HashSet<string> Name4 = default!;
+                    internal static void Name7(string value3, Name1 value4)
+                    {
+                        if (!Name5(value3, value4))
+                            throw new NotSupportedException("…3");
+                    }
                 }
             }
 

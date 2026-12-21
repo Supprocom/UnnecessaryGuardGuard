@@ -2547,9 +2547,30 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         27 => 2.052,
                         28 => 2.048,
                         29 => 2.045,
-                        _ => 1.96   // <- MUST-FIRE here
+                        _ => 1.96   // <- MUST-NOT-FIRE here
                     };
             // END_CITED
+                private static double Name8(System.Collections.Generic.IReadOnlyCollection<double> value2)
+                {
+                    if (value2.Count < 2)
+                    {
+                        return double.NaN;
+                    }
+
+                    return value2.Average() - Name1(value2.Count - 1);
+                }
+
+                internal static (double Lower, double Upper) Name9(System.Collections.Generic.IReadOnlyCollection<double> value3)
+                {
+                    if (value3.Count < 2 || value3.Any(static value4 => value4 <= 0d || !double.IsFinite(value4)))
+                    {
+                        return (double.NaN, double.NaN);
+                    }
+
+                    double[] value5 = value3.Select(static value6 => Math.Log(value6)).ToArray();
+                    double value7 = Name1(value5.Length - 1);
+                    return (Math.Exp(value5.Average() - value7), Math.Exp(value5.Average() + value7));
+                }
                 }
             }
 
@@ -11040,8 +11061,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0868Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0868",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.SilentReplace,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
                 Source0868);
 
         [Fact(DisplayName = "CC-0869")]

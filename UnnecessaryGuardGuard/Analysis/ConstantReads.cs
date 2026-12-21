@@ -222,5 +222,26 @@ namespace UnnecessaryGuardGuard.Analysis
                     return false;
             }
         }
+
+        /// <summary>The <see cref="System.Numerics.BigInteger"/> value of an operation's compile-time integer or char constant, or null.</summary>
+        [GuardBoundary]
+        public static System.Numerics.BigInteger? BigIntegerOfOperation(IOperation operation) =>
+            operation.ConstantValue.HasValue ? BigIntegerOfValue(operation.ConstantValue.Value) : null;
+
+        /// <summary>The <see cref="System.Numerics.BigInteger"/> value of a constant field symbol, or null.</summary>
+        [GuardBoundary]
+        public static System.Numerics.BigInteger? BigIntegerOfField(IFieldSymbol field) =>
+            field.HasConstantValue ? BigIntegerOfValue(field.ConstantValue) : null;
+
+        // The value is an untyped constant object from the compiler, and this is where its type is read.
+        [GuardBoundary]
+        private static System.Numerics.BigInteger? BigIntegerOfValue(object? value) =>
+            value switch
+            {
+                ulong unsigned => unsigned,
+                char character => character,
+                sbyte or byte or short or ushort or int or uint or long => Convert.ToInt64(value, CultureInfo.InvariantCulture),
+                _ => null,
+            };
     }
 }

@@ -14,7 +14,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public static bool IsKillingCall(IOperation operation, Compilation? compilation = null) =>
             operation switch
             {
-                IInvocationOperation invocation => !IsOperationTable(invocation.TargetMethod),
+                IInvocationOperation invocation => !IsOperationTable(invocation.TargetMethod)
+                    && !IsPureEnumerableQuery(invocation, compilation ?? WellKnown.CompilationOf(invocation)),
                 IObjectCreationOperation creation => creation.Constructor is { } constructor && !IsOperationTable(constructor),
                 IPropertyReferenceOperation property => !IsLibraryProperty(property.Property, compilation ?? WellKnown.CompilationOf(property)) && !IsPlainAutoProperty(property.Property),
                 IEventReferenceOperation => true,
@@ -22,6 +23,49 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 ILockOperation => true,
                 _ => false,
             };
+
+        private static bool IsPureEnumerableQuery(IInvocationOperation invocation, Compilation? compilation)
+        {
+            IMethodSymbol method = invocation.TargetMethod;
+            if (compilation is null || !WellKnown.IsSdkType(compilation, method.ContainingType, "System.Linq.Enumerable"))
+            {
+                return false;
+            }
+
+            if (method.Name is "Select" or "Where" or "OfType" or "Cast")
+            {
+                // Deferred iterators execute no user code until enumerated.
+                return true;
+            }
+
+            if (method.Name is not ("Average" or "Sum" or "Any" or "All" or "Count" or "LongCount" or "ToArray" or "ToList"))
+            {
+                return false;
+            }
+
+            foreach (IArgumentOperation argument in invocation.Arguments)
+            {
+                if (argument.Parameter?.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate })
+                {
+                    IOperation unwrapped = FactContext.Unwrap(argument.Value);
+                    if (unwrapped is IDelegateCreationOperation creation)
+                    {
+                        unwrapped = FactContext.Unwrap(creation.Target);
+                    }
+
+                    IAnonymousFunctionOperation? lambda = unwrapped as IAnonymousFunctionOperation
+                        ?? (unwrapped.Syntax.SyntaxTree is { } tree && compilation.ContainsSyntaxTree(tree)
+                            ? compilation.GetSemanticModel(tree).GetOperation(unwrapped.Syntax) as IAnonymousFunctionOperation
+                            : null);
+                    if (lambda is null || lambda.Body.DescendantsAndSelf().Any(node => IsKillingCall(node, compilation)))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
 
         /// <summary>True for the methods of System.Math, System.MathF, and of the built-in value and string types.</summary>
         public static bool IsOperationTable(IMethodSymbol method)

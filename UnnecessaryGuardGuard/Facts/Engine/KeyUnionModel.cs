@@ -46,16 +46,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// For <c>Enumerable.ToArray(Enumerable.Select(source, f))</c> (or <c>Enumerable.ToArray(source)</c>), returns <c>source</c>:
         /// <c>Select</c> yields one result per element of <c>source</c> and <c>ToArray</c> copies them into an array of that same length (R4).
         /// </summary>
-        public static IOperation? CountPreservingSource(IInvocationOperation invocation)
+        public static IOperation? CountPreservingSource(IInvocationOperation invocation, IOperation? root, Compilation? compilation)
         {
             if (!FrameworkApi.Is(invocation.TargetMethod, "System.Linq.Enumerable.ToArray<TSource>(System.Collections.Generic.IEnumerable<TSource>)")
-                || invocation.Arguments.Length != 1)
+                || root is null
+                || OriginalOf(invocation, root) is not { } toArray
+                || toArray.Arguments.Length != 1)
             {
                 return null;
             }
 
-            IOperation current = Strip(invocation.Arguments[0].Value);
-            while (current is IInvocationOperation select && SelectKeepsCount(select, out IOperation? next, out _))
+            IOperation current = Strip(toArray.Arguments[0].Value);
+            while (current is IInvocationOperation select
+                && SelectKeepsCount(select, out IOperation? next, out IAnonymousFunctionOperation? lambda)
+                && !lambda.Body.DescendantsAndSelf().Any(node => FactCalls.IsKillingCall(node, compilation)))
             {
                 current = Strip(next);
             }

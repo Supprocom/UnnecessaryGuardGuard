@@ -177,7 +177,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         [Theory]
         [InlineData("UGG3103", "public int M(int i)\n{\n    // UGG override: UGG3103\n    // Why: a reason\n    if (i < 0) return 0;\n    return i;\n}\n")]
         [InlineData("UGG3104", "public int M(int x)\n{\n    // UGG override: UGG3104\n    // Why: a reason\n    return System.Math.Clamp(x, 0, 100);\n}\n")]
-        [InlineData("UGG3105", "public void M(int[] values)\n{\n    foreach (var v in values)\n    {\n        // UGG override: UGG3105\n        // Why: a reason\n        if (v < 0) continue;\n        Use(v);\n    }\n}\nprivate static void Use(int v) { }\n")]
+        [InlineData("UGG3105", "public void M(int[] values)\n{\n    foreach (var v in values)\n    {\n        // UGG override: UGG3105\n        // Why: a reason\n        if (v < 0) continue;\n        Use(v);\n    }\n}\nprivate static int _observed;\nprivate static void Use(int v) { _observed += v; }\n")]
         [InlineData("UGG3102", "public bool M(object? o)\n{\n    // UGG override: UGG3102\n    // Why: a reason\n    if (o == null) return false;\n    return true;\n}\n")]
         [InlineData("UGG3106", "public void M()\n{\n    // UGG override: UGG3106\n    // Why: a reason\n    try\n    {\n        Environment.GetEnvironmentVariable(\"A\");\n    }\n    catch (Exception)\n    {\n    }\n}\n")]
         [InlineData("UGG3002", "public void M(System.Collections.Generic.List<Row> rows)\n{\n    foreach (var row in rows)\n    {\n        // UGG override: UGG3002\n        // Why: a reason\n        if (row.IsPadding) continue;\n    }\n}\npublic sealed class Row { public bool IsPadding { get; init; } }\n")]

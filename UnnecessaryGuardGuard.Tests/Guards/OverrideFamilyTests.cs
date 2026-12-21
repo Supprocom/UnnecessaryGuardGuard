@@ -16,7 +16,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
     public sealed class OverrideFamilyTests
     {
         private static string Wrap(string members) =>
-            "using System;\nusing System.Collections.Generic;\npublic class C\n{\n    private static void Use() { }\n\n" + members + "}\n";
+            "using System;\nusing System.Collections.Generic;\npublic class C\n{\n    private static int _observed;\n    private static void Use() { _observed++; }\n\n" + members + "}\n";
 
         private static async Task<string> RunAsync(string members)
         {

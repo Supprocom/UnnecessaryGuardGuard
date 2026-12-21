@@ -205,7 +205,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return NotNullOf(invocation.Type).WithLength(Interval.AtLeast(minimumLength));
             }
 
-            if (KeyUnionModel.CountPreservingSource(invocation) is { } preservedSource)
+            if (KeyUnionModel.CountPreservingSource(invocation, _context.Root, _context.Compilation) is { } preservedSource)
             {
                 Interval sourceLength = Evaluate(state, preservedSource).Length;
                 if (sourceLength.Lo.HasValue || sourceLength.Hi.HasValue)

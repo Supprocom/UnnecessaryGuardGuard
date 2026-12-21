@@ -3004,7 +3004,33 @@ namespace UnnecessaryGuardGuard.Guards
             || (kind == GuardKind.Swallow && operation is ICatchClauseOperation clause && ProvenLoss.HandlerOnlyLeaves(clause))
             || (kind == GuardKind.Clamp && operation is IInvocationOperation clampCall && (ProvenLoss.IsDataClampAgainstLiteral(clampCall) || ProvenLoss.IsClampInsideAcceptedRange(clampCall, _body)))
             || (kind == GuardKind.Skip && operation is IConditionalOperation zeroSkip && ProvenLoss.ZeroSizeCallSkipsWork(zeroSkip, firesWhenConditionFalse, CalleeBodyOf, ConstantBoolOf))
-            || (kind == GuardKind.Clamp && operation is IConditionalOperation saturating && ProvenLoss.IsSaturatingNarrowing(saturating));
+            || (kind == GuardKind.Clamp && operation is IConditionalOperation saturating && ProvenLoss.IsSaturatingNarrowing(saturating))
+            || (kind == GuardKind.Replace && operation is ISwitchExpressionOperation dispatch && IsHardcodedDefaultArm(dispatch))
+            || (kind == GuardKind.Replace && operation is ISwitchOperation switchStmt && IsHardcodedDefaultSection(switchStmt));
+
+        // "x switch { ... , _ => 5 }": the catch-all arm answers keys no other arm considers with a value built only from compile-time knowns, so
+        // those keys lose their own answer by rule. What the arm catches is computed exactly from the patterns before it (DefaultArmReaches):
+        // the open range above the highest bound of an integer key, or the named members an enum leaves unlisted, is the arm's own answer;
+        // values below a bound or between arms, NaN, every member of an enum already listed, and string keys are not.
+        private bool IsHardcodedDefaultArm(ISwitchExpressionOperation dispatch) =>
+            dispatch.Arms.FirstOrDefault(arm => arm.Guard is null && CoversAll(arm.Pattern)) is { } fallback
+            && IsHardcodedValue(fallback.Value, depth: 0)
+            && DefaultArmReaches.Of(dispatch, fallback, _symbolFacts) is DefaultArmReach.Unlisted or DefaultArmReach.EveryMemberListed
+            && !DownstreamUse.Of(dispatch, _containing, _symbolFacts);
+
+        private bool IsHardcodedDefaultSection(ISwitchOperation dispatch)
+        {
+            if (dispatch.Cases.FirstOrDefault(section => section.Clauses.Any(clause => clause is IDefaultCaseClauseOperation)) is not { } defaultSection)
+            {
+                return false;
+            }
+
+            var body = BodyWithoutClosingBreak(defaultSection, dispatch);
+            return body is [IReturnOperation { ReturnedValue: { } returned }]
+                && IsHardcodedValue(returned, depth: 0)
+                && DefaultArmReaches.OfStatement(dispatch, defaultSection, _symbolFacts) is DefaultArmReach.Unlisted or DefaultArmReach.EveryMemberListed
+                && !DownstreamUse.ReturnedValueIsUsed(returned, _containing, _symbolFacts);
+        }
 
         // The source of the left operand of "??": through any "?." receivers down to the root. A parameter is a value the caller hands in, so
         // a default taking its place is a loss by rule. Anything else (a property, field, call result, element, local) has a source UGG

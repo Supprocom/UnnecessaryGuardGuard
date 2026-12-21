@@ -279,7 +279,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return lo >= 0 && b.Lo is > 0 ? Interval.Range(0, magnitude) : Interval.Range(-magnitude, magnitude);
         }
 
-        private static Interval RemainderRange(Interval a, Interval b)
+        internal static Interval RemainderRange(Interval a, Interval b)
         {
             if (b.Lo is not { } blo || b.Hi is not { } bhi || blo == long.MinValue || bhi == long.MinValue)
             {

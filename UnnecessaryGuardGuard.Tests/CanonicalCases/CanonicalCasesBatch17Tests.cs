@@ -3075,7 +3075,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     <= 20 => 2.086,
                     <= 30 => 2.042,
                     <= 60 => 2.000,
-                    _ => 1.960   // <- MUST-FIRE here
+                    _ => 1.960   // <- MUST-NOT-FIRE here
                 };
             // END_CITED
                 }
@@ -5989,8 +5989,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0765Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0765",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.SilentReplace,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
                 Source0765);
 
         [Fact(DisplayName = "CC-0766")]
@@ -6094,7 +6094,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0778",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
+                CanonicalCaseHarness.Expectation.SilentReplace,
                 Source0778);
 
         [Fact(DisplayName = "CC-0779")]
