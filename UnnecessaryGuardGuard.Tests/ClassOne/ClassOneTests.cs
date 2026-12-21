@@ -70,6 +70,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.True(string.Equals("'flag' is covered when name is null, and needed when name is not null.", message, StringComparison.Ordinal), message);
         }
 
+        // Corrected 21 Dec: the second case said "needed when firstIsVector is true", the same false claim as UGG1003 on the carried CC-0362 ("covered when
+        // v12 is true" where v9 and v12 both true make the part needed): the arm of firstIsVector is reached only where secondIsVector is false, so the
+        // case says both. Overwatch ruling-2026-12-21-0362label.
         [Theory]
         [InlineData("public void M(int family, int n, bool flag, ref int hits) { int rows = family == 1 ? n : 0; if (rows > 0 || flag) hits++; }",
             "'rows > 0' is covered when family is not 1, and needed when family is 1.")]
