@@ -144,13 +144,9 @@ threads, or public members of a library. Each suggestion names that reason. To m
 dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.Uncertainty.severity = warning
 ```
 
-Be careful with this, as with raising warnings to errors. If your codebase relies on such loose practices, this will
-likely produce a very large number of findings and lead to massive refactors, and a coding agent will start on them as
-soon as the build fails. Only do it if you know what you are doing and you are aware of the costs that are
-about to be incurred. We personally believe your codebase is better off without these uncertainties, but even reducing
-them may introduce new bugs or functionality narrowings, for example an agent that removes an uncertainty by removing a
-feature you depend on: it makes a public method private and breaks callers outside your solution, or drops the reflection
-that loads your plugins. So it has to be done very carefully.
+Raising them in a codebase that relies on these patterns can produce a very large number of findings, and a coding agent
+will start on them as soon as the build fails. Work through them carefully: removing an uncertainty can remove a feature
+you depend on, such as a public method that callers outside your solution use, or the reflection that loads your plugins.
 
 Don't raise the UGGO diagnostics, which mark each override, to errors: every override would then fail the build. See
 [Boundaries, overrides and severity](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/boundaries-and-overrides.md).
