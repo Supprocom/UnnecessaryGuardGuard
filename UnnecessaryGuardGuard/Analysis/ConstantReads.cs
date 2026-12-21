@@ -70,6 +70,15 @@ namespace UnnecessaryGuardGuard.Analysis
                 _ => null,
             };
 
+        /// <summary>The integer value of a constant of an integer type, a bool or a char counting as its number; null for any other value (a ulong above the largest long too). The compiler gives the value as an untyped object (IOperation.ConstantValue), and this is where it is read.</summary>
+        [GuardBoundary]
+        public static long? IntegerOfConstant(object? value) =>
+            value switch
+            {
+                bool or char => Convert.ToInt64(value, CultureInfo.InvariantCulture),
+                _ => IntegerOfValue(value),
+            };
+
         // The value is the untyped object the compiler gives for a constant or a parameter default, and this is where its integer type is read.
         [GuardBoundary]
         private static long? IntegerOfValue(object? value) =>

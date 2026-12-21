@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Text;
+using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts;
 using UnnecessaryGuardGuard.Facts.Engine;
 using UnnecessaryGuardGuard.Guards;
@@ -511,11 +512,14 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             switch (FactTypes.FamilyOf(type))
             {
-                case FactFamily.Integer when value is not null:
-                    long wanted = value is bool flag ? (flag ? 1 : 0) : value is char letter ? letter : value is ulong big ? unchecked((long)big) : Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture);
-                    return !fact.Range.IsEmpty && fact.Range.IsPoint && fact.Range.Lo == wanted && !(value is ulong over && over > long.MaxValue);
-                case FactFamily.Float when value is not null:
-                    double number = Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
+                case FactFamily.Integer:
+                    return ConstantReads.IntegerOfConstant(value) is { } wanted && !fact.Range.IsEmpty && fact.Range.IsPoint && fact.Range.Lo == wanted;
+                case FactFamily.Float:
+                    if (ConstantReads.DoubleOfValue(value) is not { } number)
+                    {
+                        return false;
+                    }
+
                     if (double.IsInfinity(number))
                     {
                         // An infinity is one value, with no sign of zero to lose: the fact must hold that infinity and nothing else.

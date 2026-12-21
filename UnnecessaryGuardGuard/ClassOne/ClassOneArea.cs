@@ -377,9 +377,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             TextSpan[]? removedCopy = removedConditions?.ToArray();
-            bool anyRemoved = removedCopy is { Length: > 0 };
             MethodFacts? facts = mode == RouteMode.Strict
-                ? anyRemoved ? state.CreateStrictMethodFactsWithout(symbol, function, removedCopy!) : state.GetOrCreateStrictMethodFacts(symbol, function)
+                ? removedCopy is { Length: > 0 } removed ? state.CreateStrictMethodFactsWithout(symbol, function, removed) : state.GetOrCreateStrictMethodFacts(symbol, function)
                 : MethodFacts.Create(symbol, function, state.Build.IsPackable, state.FactsFor(mode), stepLimit: null, removedCopy);
             return facts is { Converged: true } ? facts : null;
         }

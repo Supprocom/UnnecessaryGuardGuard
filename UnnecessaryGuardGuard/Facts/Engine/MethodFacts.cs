@@ -144,6 +144,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
             }
 
+            // UGG override: UGG7001
+            // Why: the two is the two places the summary of this method names, the seed block and the guard's own way out; it counts places in the graph and is no bound that could be set differently.
             if (outside.Count != 2 || !outside.Contains(position.Block))
             {
                 return false;
@@ -255,6 +257,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             var recordedFacts = new RecordedSymbolFacts(symbolFacts);
             var context = new FactContext(method, recordedFacts, UntrackedScanner.Scan(root), root.SemanticModel?.Compilation) { Root = root };
             RegisterThisCaptures(graph, context);
+            // UGG override: UGG3103
+            // Why: removedConditions is the optional input of this overload (the shorter overload passes null); null there is the documented "no check removed", and the empty list says the same thing, so no supplied value is replaced.
             var facts = new MethodFacts(graph, context, recordedFacts, stepLimit, removedConditions ?? Array.Empty<Microsoft.CodeAnalysis.Text.TextSpan>());
             facts.IndexOperations();
             facts.Solve();
