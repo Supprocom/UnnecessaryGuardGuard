@@ -41,7 +41,11 @@ namespace UnnecessaryGuardGuard.Limits
         };
 
         // Tag stores: the same identity judgement IdentityUse makes for Interlocked and Volatile arguments (IdentityUse.IsIdentityUse), by symbol.
-        private static readonly string[] TagStoreTypes = { "System.Threading.Interlocked", "System.Threading.Volatile" };
+        private static readonly (string Type, string[] Members)[] TagStoreApis =
+        {
+            ("System.Threading.Interlocked", new[] { "Exchange", "CompareExchange" }),
+            ("System.Threading.Volatile", new[] { "Write" }),
+        };
 
         private bool IsApi(IMethodSymbol method, IEnumerable<(string Type, string[] Members)> apis)
         {
@@ -299,7 +303,7 @@ namespace UnnecessaryGuardGuard.Limits
                     return BoundKind.Bound;
                 }
 
-                if (IsApi(method, TagStoreTypes.Select(name => (name, new[] { "Write", "Exchange", "CompareExchange" }))))
+                if (IsApi(method, TagStoreApis))
                 {
                     return BoundKind.None;
                 }
