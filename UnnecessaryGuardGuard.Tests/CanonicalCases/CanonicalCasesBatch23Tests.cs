@@ -4663,6 +4663,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using Microsoft.CodeAnalysis.Text;
             namespace CanonicalCase_1073
             {
+                // A value from outside the analysed code (the approved opaque form, as in CC-1224 to CC-1226).
+                internal static class OpaqueStub { internal static extern T Value<T>(); }
                 public unsafe partial class Name24 : global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer
                 {
                     public override global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.DiagnosticDescriptor> SupportedDiagnostics { get; }
@@ -4770,26 +4772,26 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         Name9 = false;
                     }
             // END_CITED
-                        private readonly Name24.Name26 Name1 = default!;
-                        private readonly global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.FlowAnalysis.CaptureId, global::Microsoft.CodeAnalysis.ISymbol> Name4 = default!;
-                        private readonly global::System.Collections.Generic.List<Name24.Name25.Name7> Name22 = default!;
-                        private readonly global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowRegion, global::System.Collections.Generic.List<Name24.Name25.Name27>> Name3 = default!;
-                        private readonly global::System.Collections.Generic.HashSet<int> Name17 = default!;
+                        private readonly Name24.Name26 Name1 = OpaqueStub.Value<Name24.Name26>();
+                        private readonly global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.FlowAnalysis.CaptureId, global::Microsoft.CodeAnalysis.ISymbol> Name4 = OpaqueStub.Value<global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.FlowAnalysis.CaptureId, global::Microsoft.CodeAnalysis.ISymbol>>();
+                        private readonly global::System.Collections.Generic.List<Name24.Name25.Name7> Name22 = OpaqueStub.Value<global::System.Collections.Generic.List<Name24.Name25.Name7>>();
+                        private readonly global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowRegion, global::System.Collections.Generic.List<Name24.Name25.Name27>> Name3 = OpaqueStub.Value<global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowRegion, global::System.Collections.Generic.List<Name24.Name25.Name27>>>();
+                        private readonly global::System.Collections.Generic.HashSet<int> Name17 = OpaqueStub.Value<global::System.Collections.Generic.HashSet<int>>();
                         private bool Name9;
                         private bool Name10;
                         private void Name6(global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph value23) { }
                         private void Name21(global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph value24, global::System.Collections.Generic.IReadOnlyDictionary<global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock, Name24.Name25.Name7> value25) { }
                         private void Name19(global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock value26) { }
                         private void Name5(global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph value27) { }
-                        private Name24.Name25.Name7 Name14(global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph value28, global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowBranch value29, Name24.Name25.Name7 value30, bool value11) { return default!; }
-                        private static global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock[] Name20(global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph value31, global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock value32) { return default!; }
-                        private static global::System.Collections.Generic.IEnumerable<global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowBranch> Name12(global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph value33, global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock value34, bool value35 = false) { return default!; }
-                        private static bool Name13(global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph value36, global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock value37) { return default!; }
-                        private Name24.Name25.Name7 Name8() { return default!; }
+                        private Name24.Name25.Name7 Name14(global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph value28, global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowBranch value29, Name24.Name25.Name7 value30, bool value11) => OpaqueStub.Value<Name24.Name25.Name7>();
+                        private static global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock[] Name20(global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph value31, global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock value32) => OpaqueStub.Value<global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock[]>();
+                        private static global::System.Collections.Generic.IEnumerable<global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowBranch> Name12(global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph value33, global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock value34, bool value35 = false) => OpaqueStub.Value<global::System.Collections.Generic.IEnumerable<global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowBranch>>();
+                        private static bool Name13(global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph value36, global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock value37) => OpaqueStub.Value<bool>();
+                        private Name24.Name25.Name7 Name8() => OpaqueStub.Value<Name24.Name25.Name7>();
                         private void Name18(Name24.Name25.Name7 value38) { }
-                        private static Name24.Name25.Name7 Name15(global::System.Collections.Generic.IReadOnlyList<Name24.Name25.Name7> value39) { return default!; }
-                        private static Name24.Name25.Name7 Name11(Name24.Name25.Name7 value40) { return default!; }
-                        private static bool Name16(Name24.Name25.Name7 value41, Name24.Name25.Name7 value42) { return default!; }
+                        private static Name24.Name25.Name7 Name15(global::System.Collections.Generic.IReadOnlyList<Name24.Name25.Name7> value39) => OpaqueStub.Value<Name24.Name25.Name7>();
+                        private static Name24.Name25.Name7 Name11(Name24.Name25.Name7 value40) => OpaqueStub.Value<Name24.Name25.Name7>();
+                        private static bool Name16(Name24.Name25.Name7 value41, Name24.Name25.Name7 value42) => OpaqueStub.Value<bool>();
                         private unsafe partial class Name27
                         {
                         }

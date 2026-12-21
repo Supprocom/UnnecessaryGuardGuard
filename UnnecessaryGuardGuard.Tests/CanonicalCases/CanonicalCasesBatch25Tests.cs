@@ -329,18 +329,31 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using Microsoft.CodeAnalysis.Text;
             namespace CanonicalCase_1142
             {
+                // A value from outside the analysed code (the approved opaque form, as in CC-1224 to CC-1226).
+                internal static class OpaqueStub { internal static extern T Value<T>(); }
                 public unsafe partial class Name64 : global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer
                 {
                     public override global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.DiagnosticDescriptor> SupportedDiagnostics { get; }
                     public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value34) { }
                     internal unsafe partial class Name10
                     {
-                        internal global::Microsoft.CodeAnalysis.INamedTypeSymbol? Name18 { get; }
-                        internal global::Microsoft.CodeAnalysis.INamedTypeSymbol? Name13 { get; }
-                        internal global::Microsoft.CodeAnalysis.INamedTypeSymbol? Name14 { get; }
-                        internal global::Microsoft.CodeAnalysis.INamedTypeSymbol? Name15 { get; }
-                        internal global::Microsoft.CodeAnalysis.INamedTypeSymbol? Name16 { get; }
-                        internal static bool Name11(global::Microsoft.CodeAnalysis.ITypeSymbol? value35, global::Microsoft.CodeAnalysis.INamedTypeSymbol? value36) { return default!; }
+                        internal global::Microsoft.CodeAnalysis.INamedTypeSymbol? Name18 { get; } = OpaqueStub.Value<global::Microsoft.CodeAnalysis.INamedTypeSymbol?>();
+                        internal global::Microsoft.CodeAnalysis.INamedTypeSymbol? Name13 { get; } = OpaqueStub.Value<global::Microsoft.CodeAnalysis.INamedTypeSymbol?>();
+                        internal global::Microsoft.CodeAnalysis.INamedTypeSymbol? Name14 { get; } = OpaqueStub.Value<global::Microsoft.CodeAnalysis.INamedTypeSymbol?>();
+                        internal global::Microsoft.CodeAnalysis.INamedTypeSymbol? Name15 { get; } = OpaqueStub.Value<global::Microsoft.CodeAnalysis.INamedTypeSymbol?>();
+                        internal global::Microsoft.CodeAnalysis.INamedTypeSymbol? Name16 { get; } = OpaqueStub.Value<global::Microsoft.CodeAnalysis.INamedTypeSymbol?>();
+                        // NativeSymbols.Is, NativeAllocationAnalyzer.cs:254-265 at NAM 9349e57.
+                        internal static bool Name11(global::Microsoft.CodeAnalysis.ITypeSymbol? value35, global::Microsoft.CodeAnalysis.INamedTypeSymbol? value36)
+                        {
+                            if (value35 is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } value66)
+                            {
+                                value35 = value66.TypeArguments[0];
+                            }
+                            return value35 is INamedTypeSymbol value67
+                                && SymbolEqualityComparer.Default.Equals(
+                                    value67.OriginalDefinition,
+                                    value36);
+                        }
                     }
                     private unsafe partial class Name65 : global::Microsoft.CodeAnalysis.Operations.OperationWalker
                     {
@@ -567,11 +580,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                     }
             // END_CITED
-                        private readonly Name64.Name66 Name62 = default!;
-                        private readonly Name64.Name10 Name12 = default!;
-                        private global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.ISymbol, Name64.Name65.Name42> Name43 = default!;
-                        private global::System.Collections.Generic.HashSet<Name64.Name65.Name1> Name5 = default!;
-                        private readonly global::System.Collections.Generic.HashSet<string> Name61 = default!;
+                        private readonly Name64.Name66 Name62 = OpaqueStub.Value<Name64.Name66>();
+                        private readonly Name64.Name10 Name12 = OpaqueStub.Value<Name64.Name10>();
+                        private global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.ISymbol, Name64.Name65.Name42> Name43 = OpaqueStub.Value<global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.ISymbol, Name64.Name65.Name42>>();
+                        private global::System.Collections.Generic.HashSet<Name64.Name65.Name1> Name5 = OpaqueStub.Value<global::System.Collections.Generic.HashSet<Name64.Name65.Name1>>();
+                        private readonly global::System.Collections.Generic.HashSet<string> Name61 = OpaqueStub.Value<global::System.Collections.Generic.HashSet<string>>();
                         private bool Name60;
                         private Name64.Name65.Name24[] Name25(Name64.Name65.Name1 value37, global::Microsoft.CodeAnalysis.SyntaxNode? value38 = default) { return default!; }
                                 private void Name26(
@@ -593,12 +606,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                     }
                         private static string Name59(Name64.Name65.Name35 value39, string value40) { return default!; }
-                        private bool Name4(Name64.Name65.Name1 value41, global::Microsoft.CodeAnalysis.SyntaxNode value42, string value43) { return default!; }
-                        private bool Name21(global::Microsoft.CodeAnalysis.IFieldSymbol value44) { return default!; }
-                        private bool Name22(global::Microsoft.CodeAnalysis.IFieldSymbol value45, string value46) { return default!; }
-                        private static string Name17(string value47) { return default!; }
-                        private bool Name19(global::Microsoft.CodeAnalysis.ITypeSymbol? value48) { return default!; }
-                        private bool Name2(global::Microsoft.CodeAnalysis.ITypeSymbol? value49) { return default!; }
+                        private bool Name4(Name64.Name65.Name1 value41, global::Microsoft.CodeAnalysis.SyntaxNode value42, string value43) => OpaqueStub.Value<bool>();
+                        private bool Name21(global::Microsoft.CodeAnalysis.IFieldSymbol value44) => OpaqueStub.Value<bool>();
+                        private bool Name22(global::Microsoft.CodeAnalysis.IFieldSymbol value45, string value46) => OpaqueStub.Value<bool>();
+                        private static string Name17(string value47) => OpaqueStub.Value<string>();
+                        private bool Name19(global::Microsoft.CodeAnalysis.ITypeSymbol? value48) => OpaqueStub.Value<bool>();
+                        private bool Name2(global::Microsoft.CodeAnalysis.ITypeSymbol? value49) => OpaqueStub.Value<bool>();
                                 private void Name6(DiagnosticDescriptor value15, SyntaxNode value16, params object[] value17) =>
                         Name49(value15, value16, value18: null, value17);
                                 private void Name49(
@@ -642,10 +655,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
                         private unsafe partial class Name1
                         {
-                            internal global::Microsoft.CodeAnalysis.ISymbol? Name20 { get; }
-                            internal global::Microsoft.CodeAnalysis.ITypeSymbol Name3 { get; }
-                            internal bool Name54 { get; }
-                            internal bool Name53 { get; }
+                            internal global::Microsoft.CodeAnalysis.ISymbol? Name20 { get; } = OpaqueStub.Value<global::Microsoft.CodeAnalysis.ISymbol?>();
+                            internal global::Microsoft.CodeAnalysis.ITypeSymbol Name3 { get; } = OpaqueStub.Value<global::Microsoft.CodeAnalysis.ITypeSymbol>();
+                            internal bool Name54 { get; } = OpaqueStub.Value<bool>();
+                            internal bool Name53 { get; } = OpaqueStub.Value<bool>();
                             internal bool Name28 { get; set; }
                             internal bool Name33 { get; set; }
                             internal bool Name27 { get; set; }
@@ -656,13 +669,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             internal bool Name41 { get; set; }
                             internal int Name38 { get; set; }
                             internal Name64.Name65.Name31 Name30 { get; set; }
-                            internal string Name9 { get; }
+                            internal string Name9 { get; } = OpaqueStub.Value<string>();
                         }
                         private unsafe readonly partial struct Name24
                         {
                             internal Name64.Name65.Name35 Name34 { get; }
                             internal string Name58 { get; }
                             internal bool Name51 { get; }
+                            internal Name24(Name64.Name65.Name35 value70, string value71, bool value72) { Name34 = value70; Name58 = value71; Name51 = value72; }
                         }
                         private enum Name31
                         {
