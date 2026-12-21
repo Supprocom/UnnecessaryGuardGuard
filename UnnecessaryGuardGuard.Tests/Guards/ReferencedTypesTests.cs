@@ -79,5 +79,17 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Equal(NullState.NotNull, probe.At(0).Nullness);
             Assert.NotEqual(NullState.NotNull, probe.At(1).Nullness);
         }
+
+        [Fact]
+        public void AMathMemberIsTheMemberOfTheReferencedMathAndNotAMethodOfTheSameNameOnAnotherType()
+        {
+            var compilation = Compile("using System;\npublic static class MyMath { public static int Min(int a, int b) => a; }\npublic class C { public int M(int x) => Math.Min(x, 1) + MyMath.Min(x, 1) + Math.Max(x, 1); }\n");
+            var model = compilation.GetSemanticModel(compilation.SyntaxTrees[0]);
+            var calls = compilation.SyntaxTrees[0].GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+                .Select(syntax => (IInvocationOperation)model.GetOperation(syntax, TestContext.Current.CancellationToken)!).ToList();
+            Assert.True(UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(calls[0].TargetMethod, "Min", "Max"));
+            Assert.False(UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(calls[1].TargetMethod, "Min", "Max"));
+            Assert.False(UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(calls[2].TargetMethod, "Min"));
+        }
     }
 }

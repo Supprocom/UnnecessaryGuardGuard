@@ -312,10 +312,14 @@ namespace UnnecessaryGuardGuard.Guards
             };
         }
 
+        // Clamp(value, min, max): the parameters after the value.
+        private const int ClampMinOrdinal = 1;
+        private const int ClampMaxOrdinal = 2;
+
         /// <summary>The value column of a clamp call: the bounds it puts in place are constants unless a <c>Clamp</c> takes computed ones.</summary>
         public static string ClampValue(IInvocationOperation invocation) =>
             ClampCalls.IsClamp(invocation)
-            && !invocation.Arguments.Where(argument => argument.Parameter is { Name: "min" or "max" }).All(argument => argument.Value.ConstantValue.HasValue)
+            && !invocation.Arguments.Where(argument => argument.Parameter is { Ordinal: ClampMinOrdinal or ClampMaxOrdinal }).All(argument => argument.Value.ConstantValue.HasValue)
                 ? "computed"
                 : "constant";
 
@@ -925,7 +929,9 @@ namespace UnnecessaryGuardGuard.Guards
         // The value of an assignment to a field, property or out parameter is followed to a loud sink: a reason or a flag that is written is a
         // trace when what was written is then logged, printed, thrown or returned to a caller that does.
         private static LoudSinkOutcome WriteOutcome(Compilation compilation, IOperation node) =>
-            node is IAssignmentOperation assignment && SymbolOfTarget(assignment.Target) is { } symbol
+            node is IAssignmentOperation assignment
+            && assignment.Parent is not IObjectOrCollectionInitializerOperation
+            && SymbolOfTarget(assignment.Target) is { } symbol
                 ? SymbolReads.EvaluateLoudSink(compilation, symbol, WritingStatement(node))
                 : LoudSinkOutcome.ProvenSilent;
 
@@ -1197,9 +1203,8 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         /// <summary>
-        /// A call that might be a trace UGG can't prove: it reaches a sink on some paths only, or it is a call into code UGG can't read (an
-        /// external method that is not a known logging, console or trace API, or one with no body here: virtual, abstract, interface), so
-        /// whether it logs is unknown.
+        /// A call that might be a trace UGG can't prove: it reaches a logging sink on some paths of its body only (a call that reaches one on
+        /// every path is a log, and a call into code UGG can't read is not taken for one).
         /// </summary>
         internal static LoudSinkOutcome? UnprovenLoggingOutcome(Compilation compilation, IInvocationOperation call)
         {
@@ -1218,7 +1223,8 @@ namespace UnnecessaryGuardGuard.Guards
                 return null;
             }
 
-            return new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, method, UnprovenKind.Call);
+            // A call into code UGG can't read that is no known logging API is not taken for a log: nothing in the call itself says it records anything.
+            return null;
         }
 
         // The logging APIs, each one a symbol: ILogger.Log and the LoggerExtensions methods that log (they return void; BeginScope returns the

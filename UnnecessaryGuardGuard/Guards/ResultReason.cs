@@ -64,6 +64,10 @@ namespace UnnecessaryGuardGuard.Guards
             public bool Unknown { get; set; }
         }
 
+        // A text, or any other value of type string: what is handed on is followed to where it is printed, logged or thrown on.
+        private static bool IsTextValue(IOperation? operation) =>
+            IsText(operation) || ValidityTests.StripConversions(operation)?.Type?.SpecialType == SpecialType.System_String;
+
         // A non-empty string constant or literal, an interpolated string, a concatenation holding one, or <exception>.Message.
         private static bool IsText(IOperation? operation)
         {
@@ -150,7 +154,7 @@ namespace UnnecessaryGuardGuard.Guards
             foreach (var assignment in initializer.Initializers.OfType<ISimpleAssignmentOperation>())
             {
                 if (assignment.Target is IMemberReferenceOperation { Member: IFieldSymbol or IPropertySymbol } target
-                    && IsText(assignment.Value))
+                    && IsTextValue(assignment.Value))
                 {
                     best = SymbolReads.Max(best, SymbolReads.EvaluateLoudSink(compilation, target.Member, statement));
                 }
@@ -166,7 +170,7 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 if (argument.ArgumentKind != ArgumentKind.Explicit
                     || argument.Parameter is not { } parameter
-                    || !IsText(argument.Value))
+                    || !IsTextValue(argument.Value))
                 {
                     continue;
                 }
@@ -363,7 +367,7 @@ namespace UnnecessaryGuardGuard.Guards
             var bestElement = LoudSinkOutcome.ProvenSilent;
             for (var index = 0; index < tuple.Elements.Length; index++)
             {
-                var own = IsText(tuple.Elements[index]);
+                var own = IsTextValue(tuple.Elements[index]);
                 bestElement = SymbolReads.Max(bestElement, ElementOutcomeAcrossCallers(compilation, callers, index, own));
             }
 
@@ -534,10 +538,9 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static LoudSinkOutcome EvaluateRecordingCall(Compilation compilation, IInvocationOperation call)
         {
-            // A recording call stores the text it is given: a collection's add, or a method of the analysed code that keeps that parameter in a member.
-            if (!(CollectionStores.IsStore(compilation, call.TargetMethod)
-                    || call.Arguments.Any(argument => IsText(argument.Value) && argument.Parameter is { } stored && !StoredMembersOfParameter(compilation, stored.OriginalDefinition).IsEmpty))
-                || !call.Arguments.Any(argument => IsText(argument.Value))
+            // A call that is handed a text on a receiver the code keeps: whether it records it is decided by what is then done with the receiver
+            // (printed, logged or thrown on), which is followed below.
+            if (!call.Arguments.Any(argument => IsText(argument.Value))
                 || ReceiverSymbols(call.Instance) is not { Count: > 0 } receivers)
             {
                 return LoudSinkOutcome.ProvenSilent;

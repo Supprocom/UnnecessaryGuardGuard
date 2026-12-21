@@ -79,6 +79,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>Ordinal equality of two names.</summary>
         public static bool NameIs(string actual, string expected) => string.Equals(actual, expected, System.StringComparison.Ordinal);
 
+        /// <summary>
+        /// True when the method is one of the named members of System.Math or System.MathF: the same symbol as the member the resolved type declares
+        /// (an overload of it, constructed or not), never a method of that name on another type.
+        /// </summary>
+        public static bool IsMathMember(IMethodSymbol method, params string[] names) =>
+            method.ContainingType is { } owner
+            && IsMathType(owner)
+            && names.Any(name => owner.OriginalDefinition.GetMembers(name).OfType<IMethodSymbol>().Any(member => SymbolEqualityComparer.Default.Equals(member, method.OriginalDefinition)));
+
         /// <summary>True for System.Math and System.MathF.</summary>
         public static bool IsMathType(INamedTypeSymbol type) =>
             WellKnown.IsLibraryType(type, "System.Math", "System.MathF");

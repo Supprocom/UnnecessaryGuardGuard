@@ -1706,7 +1706,8 @@ namespace UnnecessaryGuardGuard.Guards
 
             return fallback switch
             {
-                IFieldReferenceOperation { Field: { IsStatic: true, Name: "Zero" } field } => !IsPointerSized(field.ContainingType),
+                // The only static field of IntPtr and UIntPtr is Zero: a read of it is not a stored default value.
+                IFieldReferenceOperation { Field: { IsStatic: true } field } when IsPointerSized(field.ContainingType) => false,
                 IFieldReferenceOperation field => !ComputesValue(field.Instance),
                 IPropertyReferenceOperation { Property.IsIndexer: false } property => !ComputesValue(property.Instance),
                 _ => false,
@@ -2857,8 +2858,22 @@ namespace UnnecessaryGuardGuard.Guards
                 stripped = ValidityTests.StripConversions(awaited.Operation);
             }
 
-            return stripped is IInvocationOperation { TargetMethod: { Name: "Read" or "ReadAsync", ContainingType: { } owner } }
-                && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsDeclaredInMetadata(owner);
+            // The Read and ReadAsync members of System.IO.Stream and System.IO.TextReader (and of types derived from them).
+            return stripped is IInvocationOperation { TargetMethod: { Name: "Read" or "ReadAsync", ContainingType: { } owner } } read
+                && IsStreamOrTextReader(read, owner);
+        }
+
+        private static bool IsStreamOrTextReader(IOperation context, ITypeSymbol owner)
+        {
+            for (var current = owner; current is not null; current = current.BaseType)
+            {
+                if (ReferencedTypes.Is(context, current, "System.IO.Stream") || ReferencedTypes.Is(context, current, "System.IO.TextReader"))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static bool IsFloatingPointType(IOperation context, ITypeSymbol? type) =>

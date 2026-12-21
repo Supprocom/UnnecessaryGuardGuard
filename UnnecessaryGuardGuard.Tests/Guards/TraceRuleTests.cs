@@ -203,15 +203,11 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("Hidden", "UGG3105", "traceless:input-skip")]
         public async Task AReportedDiagnosticTracesWhenItsDefaultSeverityIsNotHiddenAsync(string severity, string expectedId, string expectedRule)
         {
-            var member =
-                "public enum DiagnosticSeverity { Hidden = 0, Info = 1, Warning = 2, Error = 3 }\n"
-                + "public sealed class DiagnosticDescriptor { public DiagnosticDescriptor(string id, DiagnosticSeverity defaultSeverity) { DefaultSeverity = defaultSeverity; } public DiagnosticSeverity DefaultSeverity { get; } }\n"
-                + "public sealed class Diagnostic { public static Diagnostic Create(DiagnosticDescriptor d) => new Diagnostic(); }\n"
-                + "public sealed class AnalysisContext { public void ReportDiagnostic(Diagnostic d) { } }\n"
-                + "private static readonly DiagnosticDescriptor Rule = new DiagnosticDescriptor(\"X0001\", DiagnosticSeverity." + severity + ");\n"
-                + "public void Check(AnalysisContext ctx, string? s) { if (s is null) { ctx.ReportDiagnostic(Diagnostic.Create(Rule)); return; } Use(); }\n";
-            var diagnostics = await GuardDiagnosticsAsync(member).ConfigureAwait(true);
-            var sites = await SitesAsync(member).ConfigureAwait(true);
+            var member = Real(
+                "private static readonly Microsoft.CodeAnalysis.DiagnosticDescriptor Rule = new Microsoft.CodeAnalysis.DiagnosticDescriptor(\"X0001\", \"t\", \"m\", \"c\", Microsoft.CodeAnalysis.DiagnosticSeverity." + severity + ", true);\n"
+                + "public void Check(AnalysisContext ctx, string? s) { if (s is null) { ctx.ReportDiagnostic(Diagnostic.Create(Rule, Microsoft.CodeAnalysis.Location.None)); return; } Use(); }\n");
+            var diagnostics = await GuardDiagnosticsAsync(member, RoslynOptions).ConfigureAwait(true);
+            var sites = await SitesAsync(member, RoslynOptions).ConfigureAwait(true);
             Assert.Equal(expectedId, string.Join(",", diagnostics.Select(d => d.Id)));
             Assert.Equal(expectedRule, string.Join(",", sites.Select(site => site.Rule)));
         }

@@ -125,8 +125,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 (context, state, truth) => context.AssumeAgainst(state, operand, kind, zero, truth));
         }
 
+        // The type is the named library type of the assembly that declares it (never a type of the same name in the analysed code).
         private static bool IsType(INamedTypeSymbol type, string fullName) =>
-            string.Equals(type.ToDisplayString(), fullName, StringComparison.Ordinal);
+            Facts.Engine.WellKnown.IsLibraryType(type, fullName);
 
         private static bool IsName(IMethodSymbol method, string name) => string.Equals(method.Name, name, StringComparison.Ordinal);
 
@@ -260,8 +261,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             foreach (AttributeData attribute in parameter.GetAttributes())
             {
-                if (attribute.AttributeClass is { } type
-                    && string.Equals(type.ToDisplayString(), "System.Diagnostics.CodeAnalysis.DoesNotReturnIfAttribute", StringComparison.Ordinal)
+                if (Facts.Engine.WellKnown.IsLibraryType(attribute.AttributeClass, "System.Diagnostics.CodeAnalysis.DoesNotReturnIfAttribute")
                     && attribute.ConstructorArguments is [var argument]
                     && ConstantReads.BoolOf(argument) is { } value)
                 {

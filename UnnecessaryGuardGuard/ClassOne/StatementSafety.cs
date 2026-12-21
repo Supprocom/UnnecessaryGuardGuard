@@ -370,13 +370,12 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             INamedTypeSymbol type = method.ContainingType;
-            if (FactCalls.IsMathType(type) && method.Name is "Min" or "Max")
+            if (FactCalls.IsMathMember(method, "Min", "Max"))
             {
                 return true;
             }
 
-            if (FactCalls.IsMathType(type)
-                && string.Equals(method.Name, "Abs", System.StringComparison.Ordinal)
+            if (FactCalls.IsMathMember(method, "Abs")
                 && invocation.Arguments is [var absArgument]
                 && FactTypes.FamilyOf(method.ReturnType) == FactFamily.Integer
                 && FactTypes.TryGetRange(method.ReturnType, out Interval tr))
