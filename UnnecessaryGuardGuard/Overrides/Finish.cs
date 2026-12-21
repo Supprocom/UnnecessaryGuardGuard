@@ -14,11 +14,6 @@ namespace UnnecessaryGuardGuard.Overrides
     /// </summary>
     internal static class Finish
     {
-        // The approved wording (Part E) of the part for a project that references a test framework but is not skipped as a test project (spec 13).
-        private const string NotSkippedAsTestProject =
-            "not skipped as a test project: it references a test framework, but IsTestProject is not true or IsPackable is not false. "
-            + "To skip it, set `<IsTestProject>true</IsTestProject>` and `<IsPackable>false</IsPackable>` in its project file.";
-
         /// <summary>Reports the narrowings and the override problems, and prints the summary line.</summary>
         public static void Run(CompilationAnalysisContext context, UggCompilationState state)
         {
@@ -248,11 +243,6 @@ namespace UnnecessaryGuardGuard.Overrides
             if (unfinished > 0)
             {
                 message += " " + CouldNotFinish(unfinished);
-            }
-
-            if (state.Build.ReferencesTestFramework)
-            {
-                message += " " + NotSkippedAsTestProject;
             }
 
             if (state.Policy.Apply(Diagnostic.Create(UggDescriptors.Summary, Location.None, message)) is { } summary)

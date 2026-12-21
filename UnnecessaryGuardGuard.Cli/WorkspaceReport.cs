@@ -339,19 +339,8 @@ namespace UnnecessaryGuardGuard.Cli
             }
 
             builder[BuildProperties.ProjectReferenceAssembliesKey] = MergeProjectReferences(project, solution, baseGlobal);
-            if (!baseGlobal.ContainsKey(BuildProperties.PackageReferencesKey) && PackageIdsOf(project) is { Length: > 0 } packageIds)
-            {
-                builder[BuildProperties.PackageReferencesKey] = packageIds;
-            }
-
             return (builder.ToImmutable(), tfm);
         }
-
-        // The targets file passes the package ids in a real build; without it, they come from the project file.
-        // The project file is read from disk here, and its XML is read by PackageReferenceIds.Parse.
-        [GuardBoundary]
-        private static string PackageIdsOf(Project project) =>
-            project.FilePath is { } path && File.Exists(path) ? string.Join(';', PackageReferenceIds.Parse(File.ReadAllText(path))) : string.Empty;
 
         private static void CopyProperty(ImmutableDictionary<string, string> source, string msbuildName, string configKey, ImmutableDictionary<string, string>.Builder target)
         {

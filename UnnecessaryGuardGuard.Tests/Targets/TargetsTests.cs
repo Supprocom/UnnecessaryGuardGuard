@@ -41,7 +41,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
 
             Assert.Equal("0.1.0", outcome.Project.GetPropertyValue("UnnecessaryGuardGuardTargets"));
             var properties = outcome.Project.GetItems("CompilerVisibleProperty").Select(i => i.EvaluatedInclude).ToList();
-            foreach (var name in new[] { "UnnecessaryGuardGuardTargets", "IsPackable", "IsTestProject", "UnnecessaryGuardGuardProjectReferences", "UnnecessaryGuardGuardPackageReferences", "UnnecessaryGuardGuardNarrowingLocked", "TreatWarningsAsErrors", "WarningsAsErrors", "WarningsNotAsErrors" })
+            foreach (var name in new[] { "UnnecessaryGuardGuardTargets", "IsPackable", "IsTestProject", "UnnecessaryGuardGuardProjectReferences", "UnnecessaryGuardGuardNarrowingLocked", "TreatWarningsAsErrors", "WarningsAsErrors", "WarningsNotAsErrors" })
             {
                 Assert.Contains(name, properties, StringComparer.Ordinal);
             }
