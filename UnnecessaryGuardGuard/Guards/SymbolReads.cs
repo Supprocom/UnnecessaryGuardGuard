@@ -251,7 +251,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsValueQueryOnReceiver(IInvocationOperation call) =>
             !call.TargetMethod.ReturnsVoid
             && call.Parent is not IExpressionStatementOperation
-            && call.TargetMethod.Name is not ("Add" or "TryAdd" or "Enqueue" or "Push");
+            && !CollectionStores.IsStore(call);
 
         private static bool IsValueTransformCall(IInvocationOperation call)
         {
@@ -260,14 +260,8 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            var owner = call.TargetMethod.ContainingType?.ToDisplayString();
-            if (string.Equals(owner, "System.Threading.Interlocked", StringComparison.Ordinal)
-                && string.Equals(call.TargetMethod.Name, "Read", StringComparison.Ordinal))
-            {
-                return true;
-            }
-
-            if (string.Equals(owner, "System.Threading.Volatile", StringComparison.Ordinal)
+            var owner = call.TargetMethod.ContainingType;
+            if ((ReferencedTypes.Is(call, owner, "System.Threading.Interlocked") || ReferencedTypes.Is(call, owner, "System.Threading.Volatile"))
                 && string.Equals(call.TargetMethod.Name, "Read", StringComparison.Ordinal))
             {
                 return true;
@@ -300,7 +294,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return LoudSinkOutcome.ProvenLoud;
             }
 
-            if (call.TargetMethod.Name is "Add" or "TryAdd" or "Insert" or "Enqueue" or "Push" or "Append" or "AppendLine"
+            if (CollectionStores.IsStore(compilation, call.TargetMethod)
                 && SiteColumnRules.SymbolOfCollection(call.Instance) is { } collectionSymbol)
             {
                 return FollowSymbol(compilation, collectionSymbol, call.Syntax, state, depth + 1);
@@ -353,19 +347,8 @@ namespace UnnecessaryGuardGuard.Guards
                 return LoudSinkOutcome.ProvenLoud;
             }
 
-            return IsKnownSilentExternalCall(call.TargetMethod) ? best : Max(best, new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, call.TargetMethod));
-        }
-
-        private static bool IsKnownSilentExternalCall(IMethodSymbol method)
-        {
-            if (method.ContainingType is not { } owner)
-            {
-                return false;
-            }
-
-            var ns = owner.ContainingNamespace?.ToDisplayString() ?? string.Empty;
-            return string.Equals(ns, "System", StringComparison.Ordinal)
-                || ns.StartsWith("System.", StringComparison.Ordinal);
+            // A callee UGG can't read is opaque: whether it reports what it is given is unknown, whichever library it is in.
+            return Max(best, new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, call.TargetMethod));
         }
 
         private static LoudSinkOutcome EvaluateConditionalSink(
@@ -590,7 +573,7 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         private static List<SyntaxNode> FindReads(Compilation compilation, ISymbol symbol) =>
-            ReferencesTo(compilation, symbol).Where(name => !IsOnlyWritten(name)).Cast<SyntaxNode>().ToList();
+            ReferencesTo(compilation, symbol).Where(name => !IsOnlyWritten(compilation, name)).Cast<SyntaxNode>().ToList();
 
         /// <summary>Every simple name in the compilation that refers to <paramref name="symbol"/>, written or read.</summary>
         internal static List<IdentifierNameSyntax> ReferencesTo(Compilation compilation, ISymbol symbol)
@@ -703,7 +686,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         // A use that only writes the symbol (the assigned target, a counted operand, an out argument, a discarded Interlocked
         // mutation) or feeds it (the receiver of Add, Enqueue or Push) is not a read.
-        private static bool IsOnlyWritten(IdentifierNameSyntax name)
+        private static bool IsOnlyWritten(Compilation compilation, IdentifierNameSyntax name)
         {
             SyntaxNode node = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
             return node.Parent switch
@@ -711,19 +694,23 @@ namespace UnnecessaryGuardGuard.Guards
                 AssignmentExpressionSyntax assignment => assignment.Left == node,
                 PrefixUnaryExpressionSyntax prefix => prefix.IsKind(SyntaxKind.PreIncrementExpression) || prefix.IsKind(SyntaxKind.PreDecrementExpression),
                 PostfixUnaryExpressionSyntax postfix => postfix.IsKind(SyntaxKind.PostIncrementExpression) || postfix.IsKind(SyntaxKind.PostDecrementExpression),
-                ArgumentSyntax argument => argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) || IsDiscardedInterlockedMutation(argument),
-                MemberAccessExpressionSyntax receiver => receiver.Expression == node && receiver.Name.Identifier.ValueText is "Add" or "Enqueue" or "Push",
+                ArgumentSyntax argument => argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) || IsDiscardedInterlockedMutation(compilation, argument),
+                MemberAccessExpressionSyntax receiver => receiver.Expression == node
+                    && compilation.GetSemanticModel(receiver.SyntaxTree).GetSymbolInfo(receiver).Symbol is IMethodSymbol stores
+                    && CollectionStores.IsStore(compilation, stores),
                 null => false,
                 SyntaxNode => false,
             };
         }
 
-        private static bool IsDiscardedInterlockedMutation(ArgumentSyntax argument) =>
+        private static bool IsDiscardedInterlockedMutation(Compilation compilation, ArgumentSyntax argument) =>
             argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword)
             && argument.Parent is ArgumentListSyntax list
             && list.Arguments.Count > 0
             && list.Arguments[0] == argument
             && list.Parent is InvocationExpressionSyntax { Parent: ExpressionStatementSyntax, Expression: MemberAccessExpressionSyntax member }
-            && member.Name.Identifier.ValueText is "Increment" or "Decrement" or "Add" or "Exchange" or "CompareExchange";
+            && compilation.GetSemanticModel(member.SyntaxTree).GetSymbolInfo(member).Symbol is IMethodSymbol mutation
+                && ReferencedTypes.Is(compilation, mutation.ContainingType, "System.Threading.Interlocked")
+                && mutation.Name is "Increment" or "Decrement" or "Add" or "Exchange" or "CompareExchange";
     }
 }

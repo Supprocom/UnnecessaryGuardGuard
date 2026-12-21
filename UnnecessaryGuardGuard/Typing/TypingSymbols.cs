@@ -125,13 +125,13 @@ namespace UnnecessaryGuardGuard.Typing
 
             if (Same(owner, _bitConverter))
             {
-                // BitConverter.ToString renders bytes as text; it does not read them as a structured value.
-                return name.StartsWith("To", StringComparison.Ordinal) && !string.Equals(name, "ToString", StringComparison.Ordinal);
+                // The BitConverter members that read bytes as a value (BitConverter.ToString renders bytes as text and is not one).
+                return BitConverterReads.Contains(name);
             }
 
             if (Same(owner, _binaryPrimitives))
             {
-                return name.StartsWith("Read", StringComparison.Ordinal) || name.StartsWith("TryRead", StringComparison.Ordinal);
+                return BinaryPrimitivesReads.Contains(name);
             }
 
             if (Same(owner, _binaryReader))
@@ -201,6 +201,36 @@ namespace UnnecessaryGuardGuard.Typing
             return constructor.ContainingType is { TypeArguments: [{ SpecialType: not SpecialType.System_Byte }] };
         }
 
+        // The members of the referenced BitConverter, BinaryPrimitives and BinaryReader that read bytes as a structured value, listed by exact member.
+        private static readonly HashSet<string> BitConverterReads = new(StringComparer.Ordinal)
+        {
+            "ToBoolean", "ToChar", "ToDouble", "ToHalf", "ToInt16", "ToInt32", "ToInt64", "ToInt128", "ToSingle", "ToUInt16", "ToUInt32", "ToUInt64", "ToUInt128",
+        };
+
+        private static readonly HashSet<string> BinaryPrimitivesReads = BuildBinaryPrimitivesReads();
+
+        private static HashSet<string> BuildBinaryPrimitivesReads()
+        {
+            var reads = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var type in new[] { "Int16", "UInt16", "Int32", "UInt32", "Int64", "UInt64", "Int128", "UInt128", "Half", "Single", "Double", "IntPtr", "UIntPtr" })
+            {
+                foreach (var order in new[] { "LittleEndian", "BigEndian" })
+                {
+                    reads.Add("Read" + type + order);
+                    reads.Add("TryRead" + type + order);
+                }
+            }
+
+            return reads;
+        }
+
+        // BinaryReader.ReadByte and ReadBytes hand the bytes back as bytes, so they are not in it.
+        private static readonly HashSet<string> BinaryReaderReads = new(StringComparer.Ordinal)
+        {
+            "Read", "ReadBoolean", "ReadChar", "ReadChars", "ReadDecimal", "ReadDouble", "ReadHalf", "ReadInt16", "ReadInt32", "ReadInt64", "ReadSByte", "ReadSingle",
+            "ReadString", "ReadUInt16", "ReadUInt32", "ReadUInt64", "Read7BitEncodedInt", "Read7BitEncodedInt64",
+        };
+
         private static bool IsMemoryMarshalRead(IMethodSymbol method, string name)
         {
             if (string.Equals(name, "Read", StringComparison.Ordinal)
@@ -240,9 +270,7 @@ namespace UnnecessaryGuardGuard.Typing
 
         private static bool IsBinaryReaderRead(IMethodSymbol method, string name)
         {
-            if (!name.StartsWith("Read", StringComparison.Ordinal)
-                || string.Equals(name, "ReadByte", StringComparison.Ordinal)
-                || string.Equals(name, "ReadBytes", StringComparison.Ordinal))
+            if (!BinaryReaderReads.Contains(name))
             {
                 return false;
             }

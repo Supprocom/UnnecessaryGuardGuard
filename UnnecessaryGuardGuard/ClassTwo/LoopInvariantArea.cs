@@ -369,7 +369,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
             }
 
-            if (clampOperation is IInvocationOperation call && Guards.ClampCalls.IsClamp(call.TargetMethod))
+            if (clampOperation is IInvocationOperation call && Guards.ClampCalls.IsClamp(call))
             {
                 IOperation? minOp = call.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == ClampMinOrdinal)?.Value;
                 IOperation? maxOp = call.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == ClampMaxOrdinal)?.Value;

@@ -15,14 +15,6 @@ namespace UnnecessaryGuardGuard.Guards
     /// <summary>Reads the trace and value columns of a site off its diverting branch (spec 2.2).</summary>
     internal static class SiteColumnRules
     {
-        private static readonly char[] Space = { ' ' };
-
-        private static readonly string[] ValidityWords = { "valid" };
-
-        private static readonly HashSet<string> LoggingWords = new(StringComparer.Ordinal) { "Log", "Logger", "Trace", "Warn", "Warning", "Debug", "Print" };
-
-        private static readonly string[] ReasonWords = { "Reason", "Error", "Failure", "Problem", "Warning", "Message", "Diagnostic", "Rejected", "Skipped", "Dropped" };
-
         /// <summary>The columns of a site whose diverting branch is <paramref name="branch"/> and whose substitute value is <paramref name="value"/>.</summary>
         public static SiteColumns Of(Compilation compilation, string failing, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, IOperation? value)
         {
@@ -165,15 +157,15 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsConstantEnumerableRangeOrReadOnlyWrapper(IInvocationOperation call)
         {
             var method = call.TargetMethod;
-            var owner = method.ContainingType?.ToDisplayString();
-            if (string.Equals(owner, "System.Linq.Enumerable", StringComparison.Ordinal)
-                && string.Equals(method.Name, "Range", StringComparison.Ordinal))
+            var owner = method.ContainingType;
+            var isEnumerable = ReferencedTypes.Is(call, owner, "System.Linq.Enumerable");
+            if (isEnumerable && string.Equals(method.Name, "Range", StringComparison.Ordinal))
             {
                 return call.Arguments.All(arg => ValidityTests.StripConversions(arg.Value) is { ConstantValue.HasValue: true });
             }
 
-            if ((string.Equals(owner, "System.Linq.Enumerable", StringComparison.Ordinal) && method.Name is "ToArray" or "ToList")
-                || (string.Equals(owner, "System.Array", StringComparison.Ordinal) && string.Equals(method.Name, "AsReadOnly", StringComparison.Ordinal)))
+            if ((isEnumerable && method.Name is "ToArray" or "ToList")
+                || (ReferencedTypes.Is(call, owner, "System.Array") && string.Equals(method.Name, "AsReadOnly", StringComparison.Ordinal)))
             {
                 var inner = call.Instance ?? call.Arguments.FirstOrDefault()?.Value;
                 return inner is not null && IsConstantCollectionOrRange(ValidityTests.StripConversions(inner) ?? inner);
@@ -238,13 +230,14 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var method = invocation.TargetMethod;
             var arguments = invocation.Arguments;
-            if (ClampCalls.IsClamp(method) && arguments is [_, var clampLow, var clampHigh])
+            if (ClampCalls.IsClamp(invocation) && arguments is [_, var clampLow, var clampHigh])
             {
                 return clampLow.Value.Syntax.ToString() + " to " + clampHigh.Value.Syntax.ToString();
             }
 
             bool outerIsMin = string.Equals(method.Name, "Min", StringComparison.Ordinal);
-            if ((!outerIsMin && !string.Equals(method.Name, "Max", StringComparison.Ordinal)) || arguments is not [var firstArgument, var secondArgument])
+            if (!method.IsStatic || !ClampCalls.IsClampOwner(invocation, method.ContainingType)
+                || (!outerIsMin && !string.Equals(method.Name, "Max", StringComparison.Ordinal)) || arguments is not [var firstArgument, var secondArgument])
             {
                 return null;
             }
@@ -253,7 +246,7 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 if (ValidityTests.StripConversions(inner.Value) is IInvocationOperation { Arguments: [var nestedFirst, var nestedSecond] } nested
                     && string.Equals(nested.TargetMethod.Name, outerIsMin ? "Max" : "Min", StringComparison.Ordinal)
-                    && string.Equals(nested.TargetMethod.ContainingType?.ToDisplayString(), method.ContainingType?.ToDisplayString(), StringComparison.Ordinal))
+                    && SymbolEqualityComparer.Default.Equals(nested.TargetMethod.ContainingType, method.ContainingType))
                 {
                     var outerBound = outer.Value;
                     var innerBound = nestedFirst.Value.ConstantValue.HasValue ? nestedFirst.Value : nestedSecond.Value.ConstantValue.HasValue ? nestedSecond.Value : null;
@@ -287,7 +280,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return "default";
                 case ICollectionExpressionOperation { Elements.IsEmpty: true }:
                     return "an empty collection";
-                case IInvocationOperation call when IsEmptyFactory(call.TargetMethod):
+                case IInvocationOperation call when IsEmptyFactory(call, call.TargetMethod):
                     return "an empty collection";
                 case IObjectCreationOperation creation when IsEmptyCollection(creation):
                     return "an empty collection";
@@ -314,7 +307,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         /// <summary>The value column of a clamp call: the bounds it puts in place are constants unless a <c>Clamp</c> takes computed ones.</summary>
         public static string ClampValue(IInvocationOperation invocation) =>
-            ClampCalls.IsClamp(invocation.TargetMethod)
+            ClampCalls.IsClamp(invocation)
             && !invocation.Arguments.Where(argument => argument.Parameter is { Name: "min" or "max" }).All(argument => argument.Value.ConstantValue.HasValue)
                 ? "computed"
                 : "constant";
@@ -519,13 +512,13 @@ namespace UnnecessaryGuardGuard.Guards
             var best = LoudSinkOutcome.ProvenSilent;
             foreach (var node in nodes)
             {
-                best = SymbolReads.Max(best, ValidityFlagOutcome(compilation, node));
-                best = SymbolReads.Max(best, ReasonWriteOutcome(compilation, node));
+                best = SymbolReads.Max(best, ElementWriteOutcome(compilation, node));
+                best = SymbolReads.Max(best, WriteOutcome(compilation, node));
             }
 
             foreach (var call in calls)
             {
-                best = SymbolReads.Max(best, ReasonAddOutcome(compilation, call));
+                best = SymbolReads.Max(best, StoreOutcome(compilation, call));
             }
 
             return best;
@@ -555,7 +548,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            if (GuardWalker.IsThrowHelper(call.TargetMethod) || GuardWalker.IsDoesNotReturn(call.TargetMethod))
+            if (GuardWalker.IsThrowHelper(compilation, call) || GuardWalker.IsDoesNotReturn(compilation, call))
             {
                 return true;
             }
@@ -632,8 +625,8 @@ namespace UnnecessaryGuardGuard.Guards
         private static HelperRead? ReadHelperChain(Compilation compilation, IOperation node)
         {
             if (node is not IInvocationOperation call
-                || GuardWalker.IsThrowHelper(call.TargetMethod)
-                || GuardWalker.IsDoesNotReturn(call.TargetMethod)
+                || GuardWalker.IsThrowHelper(compilation, call)
+                || GuardWalker.IsDoesNotReturn(compilation, call)
                 || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperBody))
             {
                 return null;
@@ -774,7 +767,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static LoudSinkOutcome InterlockedOutcome(Compilation compilation, IInvocationOperation call)
         {
-            if (!string.Equals(call.TargetMethod.ContainingType?.ToDisplayString(), "System.Threading.Interlocked", StringComparison.Ordinal)
+            if (!ReferencedTypes.Is(compilation, call.TargetMethod.ContainingType, "System.Threading.Interlocked")
                 || call.Arguments.IsEmpty
                 || SymbolOfTarget(ValidityTests.StripConversions(call.Arguments[0].Value)) is not { } symbol)
             {
@@ -786,7 +779,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         internal static bool IsDiagnosticReport(Compilation compilation, IInvocationOperation call, IOperation? outerDescriptor = null)
         {
-            if (string.Equals(call.TargetMethod.Name, "ReportDiagnostic", StringComparison.Ordinal))
+            if (IsRoslynReport(compilation, call.TargetMethod))
             {
                 return !IsHiddenDiagnosticReport(compilation, call, outerDescriptor);
             }
@@ -799,12 +792,27 @@ namespace UnnecessaryGuardGuard.Guards
             // UGG override: UGG4003
             // Why: CanInspectHelperBody ends `bodyOperation = compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax); return bodyOperation is not null;`, and the condition above returns when it gave false, so helperOp is not null here.
             var helperOp = helperBody!;
-            var forwarded = outerDescriptor ?? FindDescriptorArgument(call);
+            var forwarded = outerDescriptor ?? FindDescriptorArgument(compilation, call);
             bool Reads() => Nodes(helperOp).OfType<IInvocationOperation>().Any(inner => IsDiagnosticReport(compilation, inner, forwarded));
 
             // Only a call that forwards no descriptor reads the same whoever calls it, so only that verdict is kept.
             return forwarded is null ? FollowedOnce(ReportsMemo, compilation, call.TargetMethod, false, Reads) : FollowedOnceUnkept(call.TargetMethod, Reads);
         }
+
+        // ReportDiagnostic of one of Roslyn's analysis contexts, each a referenced type compared as a symbol.
+        private static readonly string[] AnalysisContexts =
+        {
+            "Microsoft.CodeAnalysis.Diagnostics.SyntaxNodeAnalysisContext", "Microsoft.CodeAnalysis.Diagnostics.SymbolAnalysisContext",
+            "Microsoft.CodeAnalysis.Diagnostics.CompilationAnalysisContext", "Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext",
+            "Microsoft.CodeAnalysis.Diagnostics.SemanticModelAnalysisContext", "Microsoft.CodeAnalysis.Diagnostics.SyntaxTreeAnalysisContext",
+            "Microsoft.CodeAnalysis.Diagnostics.CodeBlockAnalysisContext", "Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext",
+            "Microsoft.CodeAnalysis.Diagnostics.AdditionalFileAnalysisContext", "Microsoft.CodeAnalysis.Diagnostics.CompilationEndAnalysisContext",
+            "Microsoft.CodeAnalysis.Diagnostics.SymbolStartAnalysisContext",
+        };
+
+        private static bool IsRoslynReport(Compilation compilation, IMethodSymbol method) =>
+            string.Equals(method.Name, "ReportDiagnostic", StringComparison.Ordinal)
+            && AnalysisContexts.Any(context => ReferencedTypes.Is(compilation, method.ContainingType, context));
 
         // The same walk with no kept verdict: the helper is read once on the path, and a cycle cuts the verdicts above it.
         private static bool FollowedOnceUnkept(IMethodSymbol method, Func<bool> read)
@@ -827,16 +835,18 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
-        private static IOperation? FindDescriptorArgument(IInvocationOperation call) =>
+        private static IOperation? FindDescriptorArgument(Compilation compilation, IInvocationOperation call) =>
             call.Arguments
                 .Select(arg => ValidityTests.StripConversions(arg.Value))
-                .FirstOrDefault(val => string.Equals(val?.Type?.Name, "DiagnosticDescriptor", StringComparison.Ordinal));
+                .FirstOrDefault(val => ReferencedTypes.Is(compilation, val?.Type, "Microsoft.CodeAnalysis.DiagnosticDescriptor"));
 
         private static bool IsHiddenDiagnosticReport(Compilation compilation, IInvocationOperation reportCall, IOperation? outerDescriptor)
         {
             IOperation? descriptorOp = null;
             if (!reportCall.Arguments.IsEmpty
-                && ValidityTests.StripConversions(reportCall.Arguments[0].Value) is IInvocationOperation { TargetMethod.Name: "Create" } createCall
+                && ValidityTests.StripConversions(reportCall.Arguments[0].Value) is IInvocationOperation createCall
+                && ReferencedTypes.Is(compilation, createCall.TargetMethod.ContainingType, "Microsoft.CodeAnalysis.Diagnostic")
+                && string.Equals(createCall.TargetMethod.Name, "Create", StringComparison.Ordinal)
                 && !createCall.Arguments.IsEmpty)
             {
                 descriptorOp = ValidityTests.StripConversions(createCall.Arguments[0].Value);
@@ -848,7 +858,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return ResolveDescriptorCreation(compilation, descriptorOp) is { } creation
-                && IsHiddenDescriptorCreation(creation);
+                && IsHiddenDescriptorCreation(compilation, creation);
         }
 
         private static IObjectCreationOperation? ResolveDescriptorCreation(Compilation compilation, IOperation? descriptorOp)
@@ -888,22 +898,15 @@ namespace UnnecessaryGuardGuard.Guards
                 : ValidityTests.StripConversions(compilation.GetSemanticModel(initSyntax.SyntaxTree).GetOperation(initSyntax)) as IObjectCreationOperation;
         }
 
-        private static bool IsHiddenDescriptorCreation(IObjectCreationOperation creation)
+        private static bool IsHiddenDescriptorCreation(Compilation compilation, IObjectCreationOperation creation)
         {
-            var arg = creation.Arguments.FirstOrDefault(a =>
-                string.Equals(a.Parameter?.Name, "defaultSeverity", StringComparison.Ordinal)
-                || string.Equals(a.Value.Type?.Name, "DiagnosticSeverity", StringComparison.Ordinal));
+            var arg = creation.Arguments.FirstOrDefault(a => ReferencedTypes.Is(compilation, a.Parameter?.Type, "Microsoft.CodeAnalysis.DiagnosticSeverity"));
             if (arg is null)
             {
                 return false;
             }
 
             var value = ValidityTests.StripConversions(arg.Value);
-            if (value is IFieldReferenceOperation { Field.Name: "Hidden" })
-            {
-                return true;
-            }
-
             return value is { ConstantValue.HasValue: true } && IsZeroSeverity(value.ConstantValue.Value);
         }
 
@@ -912,25 +915,21 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsZeroSeverity(object? value) =>
             value is int number && number == 0;
 
-        private static bool HasWord(string? name, string[] words) =>
-            name is not null && words.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase));
-
-        private static LoudSinkOutcome ReasonWriteOutcome(Compilation compilation, IOperation node) =>
-            node is IAssignmentOperation assignment
-            && SymbolOfTarget(assignment.Target) is { } symbol
-            && HasWord(symbol.Name, ReasonWords)
+        // The value of an assignment to a field, property or out parameter is followed to a loud sink: a reason or a flag that is written is a
+        // trace when what was written is then logged, printed, thrown or returned to a caller that does.
+        private static LoudSinkOutcome WriteOutcome(Compilation compilation, IOperation node) =>
+            node is IAssignmentOperation assignment && SymbolOfTarget(assignment.Target) is { } symbol
                 ? SymbolReads.EvaluateLoudSink(compilation, symbol, WritingStatement(node))
                 : LoudSinkOutcome.ProvenSilent;
 
-        private static LoudSinkOutcome ReasonAddOutcome(Compilation compilation, IInvocationOperation call) =>
-            call.TargetMethod.Name is "Add" or "TryAdd" or "Insert" or "Enqueue" or "Push"
-            && SymbolOfCollection(call.Instance) is { } symbol
-            && HasWord(symbol.Name, ReasonWords)
+        // A call that stores its argument into a collection held by a local, parameter, field or property, followed the same way.
+        private static LoudSinkOutcome StoreOutcome(Compilation compilation, IInvocationOperation call) =>
+            CollectionStores.IsStore(compilation, call.TargetMethod) && SymbolOfCollection(call.Instance) is { } symbol
                 ? SymbolReads.EvaluateLoudSink(compilation, symbol, WritingStatement(call))
                 : LoudSinkOutcome.ProvenSilent;
 
-        // Device code: a write of a validity flag, through a pointer or to a field, property or element named for it, followed to a loud sink.
-        private static LoudSinkOutcome ValidityFlagOutcome(Compilation compilation, IOperation node)
+        // Device code: a write into an element of an array held by a local or a parameter, followed to a loud sink.
+        private static LoudSinkOutcome ElementWriteOutcome(Compilation compilation, IOperation node)
         {
             if (node is not IAssignmentOperation assignment)
             {
@@ -941,12 +940,10 @@ namespace UnnecessaryGuardGuard.Guards
             var best = LoudSinkOutcome.ProvenSilent;
             foreach (var part in assignment.Target.DescendantsAndSelf())
             {
-                var symbol = part switch
+                ISymbol? symbol = part switch
                 {
-                    IFieldReferenceOperation field when HasWord(field.Field.Name, ValidityWords) => (ISymbol)field.Field,
-                    IPropertyReferenceOperation property when HasWord(property.Property.Name, ValidityWords) => property.Property,
-                    IArrayElementReferenceOperation { ArrayReference: ILocalReferenceOperation local } when HasWord(local.Local.Name, ValidityWords) => local.Local,
-                    IArrayElementReferenceOperation { ArrayReference: IParameterReferenceOperation parameter } when HasWord(parameter.Parameter.Name, ValidityWords) => parameter.Parameter,
+                    IArrayElementReferenceOperation { ArrayReference: ILocalReferenceOperation local } => local.Local,
+                    IArrayElementReferenceOperation { ArrayReference: IParameterReferenceOperation parameter } => parameter.Parameter,
                     _ => null,
                 };
                 if (symbol is not null)
@@ -969,14 +966,14 @@ namespace UnnecessaryGuardGuard.Guards
         internal static CallSinkResult FollowCall(Compilation compilation, IInvocationOperation call, int depth)
         {
             var method = call.TargetMethod;
-            if (IsCompiledOut(call))
+            if (IsCompiledOut(compilation, call))
             {
                 return CallSinkResult.None;
             }
 
-            if (IsKnownLoggingApi(call))
+            if (IsKnownLoggingApi(compilation, call))
             {
-                return IsBelowInformation(call) ? CallSinkResult.None : new CallSinkResult(CallSink.Every, PlaceOf(call.Syntax.GetLocation()), 0);
+                return IsBelowInformation(compilation, call) ? CallSinkResult.None : new CallSinkResult(CallSink.Every, PlaceOf(call.Syntax.GetLocation()), 0);
             }
 
             if (!CanInspectHelperBody(compilation, method, out var helperOp) || helperOp is not { } inspected)
@@ -1149,13 +1146,13 @@ namespace UnnecessaryGuardGuard.Guards
         /// project sets them, and the <c>#define</c> and <c>#undef</c> directives before the call): the call is not compiled, so it records nothing.
         /// A default Release build defines TRACE and not DEBUG: Trace.WriteLine is a record, Debug.WriteLine is not.
         /// </summary>
-        internal static bool IsCompiledOut(IInvocationOperation call)
+        internal static bool IsCompiledOut(Compilation compilation, IInvocationOperation call)
         {
             var conditional = false;
             var defined = false;
             foreach (var attribute in call.TargetMethod.GetAttributes())
             {
-                if (!string.Equals(attribute.AttributeClass?.ToDisplayString(), "System.Diagnostics.ConditionalAttribute", StringComparison.Ordinal))
+                if (!ReferencedTypes.Is(compilation, attribute.AttributeClass, "System.Diagnostics.ConditionalAttribute"))
                 {
                     continue;
                 }
@@ -1193,8 +1190,9 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         /// <summary>
-        /// A call that might be a trace UGG can't prove: it reaches a sink on some paths only, or it looks like logging by its name (the
-        /// words Log, Trace, Warn and the like) and goes into a method UGG can't follow (no source, or virtual, abstract or interface).
+        /// A call that might be a trace UGG can't prove: it reaches a sink on some paths only, or it is a call into code UGG can't read (an
+        /// external method that is not a known logging, console or trace API, or one with no body here: virtual, abstract, interface), so
+        /// whether it logs is unknown.
         /// </summary>
         internal static LoudSinkOutcome? UnprovenLoggingOutcome(Compilation compilation, IInvocationOperation call)
         {
@@ -1206,97 +1204,81 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             if (followed.Level == CallSink.Every
-                || IsKnownLoggingApi(call)
-                || IsCompiledOut(call)
+                || IsKnownLoggingApi(compilation, call)
+                || IsCompiledOut(compilation, call)
                 || CanInspectHelperBody(compilation, method, out _))
             {
                 return null;
             }
 
-            var words = WordsOf(method.Name).Concat(WordsOf(method.ContainingType?.Name ?? string.Empty));
-            return words.Any(word => LoggingWords.Contains(word)) && !IsMath(method.ContainingType)
-                ? new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, method, UnprovenKind.Call)
-                : null;
+            return new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, method, UnprovenKind.Call);
         }
 
-        private static bool IsKnownLoggingApi(IInvocationOperation call)
+        internal static bool IsKnownLoggingApi(Compilation compilation, IInvocationOperation call)
         {
             var method = call.TargetMethod;
-            return IsLoggingNamespace(method.ContainingType)
-                || IsConsole(method.ContainingType)
-                || IsDiagnosticsTrace(method.ContainingType)
+            return IsLoggingType(compilation, method.ContainingType)
+                || IsConsole(compilation, method.ContainingType)
+                || IsDiagnosticsTrace(compilation, method.ContainingType)
                 || (ValidityTests.StripConversions(call.Instance) is IPropertyReferenceOperation { Property.ContainingType: { } owner }
-                    && IsConsole(owner))
-                || HasAttribute(method, "Microsoft.Extensions.Logging.LoggerMessageAttribute");
+                    && IsConsole(compilation, owner))
+                || ReferencedTypes.HasAttribute(compilation, method, "Microsoft.Extensions.Logging.LoggerMessageAttribute");
         }
 
         // System.Diagnostics.Trace and Debug write to the trace listeners; whether the call is compiled at all is IsCompiledOut's question.
-        private static bool IsDiagnosticsTrace(INamedTypeSymbol? type) =>
-            string.Equals(type?.ToDisplayString(), "System.Diagnostics.Trace", StringComparison.Ordinal)
-            || string.Equals(type?.ToDisplayString(), "System.Diagnostics.Debug", StringComparison.Ordinal);
+        private static bool IsDiagnosticsTrace(Compilation compilation, INamedTypeSymbol? type) =>
+            ReferencedTypes.Is(compilation, type, "System.Diagnostics.Trace") || ReferencedTypes.Is(compilation, type, "System.Diagnostics.Debug");
 
-        private static bool IsConsole(INamedTypeSymbol? type) =>
-            string.Equals(type?.ToDisplayString(), "System.Console", StringComparison.Ordinal);
+        private static bool IsConsole(Compilation compilation, INamedTypeSymbol? type) =>
+            ReferencedTypes.Is(compilation, type, "System.Console");
 
-        private static bool IsLoggingNamespace(INamedTypeSymbol? type) =>
-            string.Equals(type?.ContainingNamespace?.ToDisplayString(), "Microsoft.Extensions.Logging", StringComparison.Ordinal);
+        // Microsoft.Extensions.Logging's logger types, each a referenced type compared as a symbol (a type that implements one is a logger too).
+        private static readonly string[] LoggingTypes =
+        {
+            "Microsoft.Extensions.Logging.ILogger", "Microsoft.Extensions.Logging.ILogger`1", "Microsoft.Extensions.Logging.LoggerExtensions",
+            "Microsoft.Extensions.Logging.LoggerMessage", "Microsoft.Extensions.Logging.ILoggerFactory",
+        };
 
-        // Math.Log and the numbers' own Log are logarithms.
-        private static bool IsMath(INamedTypeSymbol? owner) =>
-            owner is not null
-            && (string.Equals(owner.ToDisplayString(), "System.Math", StringComparison.Ordinal)
-                || string.Equals(owner.ToDisplayString(), "System.MathF", StringComparison.Ordinal)
-                || ValidityTests.IsNumeric(owner)
-                || ValidityTests.IsNumberInterface(owner));
-
-        internal static List<string> WordsOf(string name) =>
-            new string(name.SelectMany((letter, index) => IsWordStart(name, index) ? new[] { ' ', letter } : new[] { letter == '_' ? ' ' : letter }).ToArray())
-                .Split(Space, StringSplitOptions.RemoveEmptyEntries)
-                .ToList();
-
-        // A capital that follows a lower-case letter, or that ends a run of capitals before a lower-case one (ILogger: I, Logger).
-        private static bool IsWordStart(string name, int index) =>
-            char.IsUpper(name[index]) && index > 0 && (char.IsLower(name[index - 1]) || (index + 1 < name.Length && char.IsLower(name[index + 1])));
-
-        private static bool HasAttribute(ISymbol symbol, string fullName) =>
-            symbol.GetAttributes().Any(attribute => string.Equals(attribute.AttributeClass?.ToDisplayString(), fullName, StringComparison.Ordinal));
+        private static bool IsLoggingType(Compilation compilation, INamedTypeSymbol? type) =>
+            type is not null
+            && (LoggingTypes.Any(name => ReferencedTypes.Is(compilation, type, name))
+                || type.AllInterfaces.Any(contract => LoggingTypes.Any(name => ReferencedTypes.Is(compilation, contract, name))));
 
         // The level is below Information when its enum is Microsoft.Extensions.Logging.LogLevel, found by its full name, and its value is below the value
         // that enum gives to its own Information member. A user enum that is also called LogLevel is not that enum.
         // The value comes from IOperation.ConstantValue or an attribute argument's TypedConstant.Value, both untyped objects, and this is where it is read.
         [GuardBoundary]
-        private static bool IsLevelBelowInformation(ITypeSymbol? type, object? value) =>
+        private static bool IsLevelBelowInformation(Compilation compilation, ITypeSymbol? type, object? value) =>
             type is INamedTypeSymbol { TypeKind: TypeKind.Enum } named
-            && string.Equals(Limits.LimitNames.QualifiedName(named), "Microsoft.Extensions.Logging.LogLevel", StringComparison.Ordinal)
+            && ReferencedTypes.Is(compilation, named, "Microsoft.Extensions.Logging.LogLevel")
             && value is int level
             && named.GetMembers("Information").OfType<IFieldSymbol>().Select(field => field.ConstantValue).OfType<int>().Any(information => level < information);
 
 
         // LogTrace, LogDebug, Log(LogLevel.Trace, ...) and a [LoggerMessage] method whose level is Trace or Debug.
-        private static bool IsBelowInformation(IInvocationOperation call) =>
-            (IsLoggingNamespace(call.TargetMethod.ContainingType) && call.TargetMethod.Name is "LogTrace" or "LogDebug")
-            || call.Arguments.Any(argument => IsLevelBelowInformation(argument.Value.Type, argument.Value.ConstantValue.Value))
+        private static bool IsBelowInformation(Compilation compilation, IInvocationOperation call) =>
+            (IsLoggingType(compilation, call.TargetMethod.ContainingType) && call.TargetMethod.Name is "LogTrace" or "LogDebug")
+            || call.Arguments.Any(argument => IsLevelBelowInformation(compilation, argument.Value.Type, argument.Value.ConstantValue.Value))
             || call.TargetMethod.GetAttributes()
-                .Where(attribute => string.Equals(attribute.AttributeClass?.ToDisplayString(), "Microsoft.Extensions.Logging.LoggerMessageAttribute", StringComparison.Ordinal))
+                .Where(attribute => ReferencedTypes.Is(compilation, attribute.AttributeClass, "Microsoft.Extensions.Logging.LoggerMessageAttribute"))
                 .SelectMany(attribute => attribute.ConstructorArguments.Concat(attribute.NamedArguments.Select(named => named.Value)))
-                .Any(argument => IsLevelBelowInformation(argument.Type, argument.Value));
+                .Any(argument => IsLevelBelowInformation(compilation, argument.Type, argument.Value));
 
         private static bool IsEmptyValue(IOperation? value) =>
             value is ICollectionExpressionOperation { Elements.IsEmpty: true }
-            || (value is IInvocationOperation call && IsEmptyFactory(call.TargetMethod))
-            || (value is IFieldReferenceOperation field && IsEmptyField(field.Field))
+            || (value is IInvocationOperation call && IsEmptyFactory(call, call.TargetMethod))
+            || (value is IFieldReferenceOperation field && IsEmptyField(field, field.Field))
             || (value is IObjectCreationOperation creation && IsEmptyCollection(creation));
 
-        private static bool IsEmptyFactory(IMethodSymbol method) =>
+        private static bool IsEmptyFactory(IOperation context, IMethodSymbol method) =>
             string.Equals(method.Name, "Empty", StringComparison.Ordinal)
-            && (string.Equals(method.ContainingType?.ToDisplayString(), "System.Array", StringComparison.Ordinal)
-                || string.Equals(method.ContainingType?.ToDisplayString(), "System.Linq.Enumerable", StringComparison.Ordinal));
+            && (ReferencedTypes.Is(context, method.ContainingType, "System.Array") || ReferencedTypes.Is(context, method.ContainingType, "System.Linq.Enumerable"));
 
-        private static bool IsEmptyField(IFieldSymbol field) =>
+        private static bool IsEmptyField(IOperation context, IFieldSymbol field) =>
             string.Equals(field.Name, "Empty", StringComparison.Ordinal)
             && (field.ContainingType?.SpecialType == SpecialType.System_String
-                || string.Equals(field.ContainingType?.OriginalDefinition.ToDisplayString(), "System.Collections.Immutable.ImmutableArray<T>", StringComparison.Ordinal)
-                || string.Equals(field.ContainingType?.OriginalDefinition.ToDisplayString(), "System.Collections.Immutable.ImmutableList<T>", StringComparison.Ordinal));
+                || ReferencedTypes.Is(context, field.ContainingType, "System.Collections.Immutable.ImmutableArray`1")
+                || ReferencedTypes.Is(context, field.ContainingType, "System.Collections.Immutable.ImmutableList`1"));
 
         // new T() of a collection, with no arguments and no initializer.
         private static bool IsEmptyCollection(IObjectCreationOperation creation) =>

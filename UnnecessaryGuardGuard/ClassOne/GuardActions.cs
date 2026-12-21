@@ -85,7 +85,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             IMethodSymbol method = invocation.TargetMethod;
             if (string.Equals(method.Name, "ThrowIfNullOrEmpty", StringComparison.Ordinal)
                 || string.Equals(method.Name, "ThrowIfNullOrWhiteSpace", StringComparison.Ordinal)
-                || !GuardWalker.IsThrowHelper(method)
+                || !GuardWalker.IsThrowHelper(invocation)
                 || !FactTypes.IsInSystemNamespace(method.ContainingType))
             {
                 return null;

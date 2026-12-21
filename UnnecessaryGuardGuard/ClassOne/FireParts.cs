@@ -151,9 +151,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return;
             }
 
-            if (GuardWalker.IsThrowHelper(method) || HasDoesNotReturnIf(method))
+            if (GuardWalker.IsThrowHelper(invocation) || HasDoesNotReturnIf(method))
             {
-                AddOtherHelperParts(method, arguments, parts);
+                AddOtherHelperParts(invocation, arguments, parts);
                 return;
             }
 
@@ -272,7 +272,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             return null;
         }
 
-        private static void AddOtherHelperParts(IMethodSymbol method, ImmutableArray<IArgumentOperation> arguments, ImmutableArray<FirePart>.Builder parts)
+        private static void AddOtherHelperParts(IInvocationOperation invocation, ImmutableArray<IArgumentOperation> arguments, ImmutableArray<FirePart>.Builder parts)
         {
             foreach (IArgumentOperation argument in arguments)
             {
@@ -283,7 +283,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
-            if (!GuardWalker.IsThrowHelper(method))
+            if (!GuardWalker.IsThrowHelper(invocation))
             {
                 return;
             }
@@ -300,7 +300,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             IMethodSymbol method = invocation.TargetMethod;
             ImmutableArray<IArgumentOperation> arguments = invocation.Arguments;
             SyntaxNode syntax = invocation.Syntax;
-            if (!method.IsStatic || method.ContainingType is not { } owner || !Guards.ClampCalls.IsClampOwner(owner))
+            if (!method.IsStatic || method.ContainingType is not { } owner || !Guards.ClampCalls.IsClampOwner(invocation, owner))
             {
                 return;
             }

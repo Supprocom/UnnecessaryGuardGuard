@@ -18,7 +18,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
         public static bool IsAllowed(IInvocationOperation invocation, ISymbolFacts? symbolFacts = null)
         {
             var method = invocation.TargetMethod;
-            if (ValidityTests.IsPureValidityInvocation(invocation) || IsBclThrowHelper(method))
+            if (ValidityTests.IsPureValidityInvocation(invocation) || IsBclThrowHelper(invocation))
             {
                 return true;
             }
@@ -38,8 +38,8 @@ namespace UnnecessaryGuardGuard.ClassTwo
             return false;
         }
 
-        private static bool IsBclThrowHelper(IMethodSymbol method) =>
-            GuardWalker.IsThrowHelper(method) && FactTypes.IsInSystemNamespace(method.ContainingType);
+        private static bool IsBclThrowHelper(IInvocationOperation invocation) =>
+            GuardWalker.IsThrowHelper(invocation) && FactTypes.IsInSystemNamespace(invocation.TargetMethod.ContainingType);
 
         private static bool IsPureMathOrNumericCall(IMethodSymbol method, INamedTypeSymbol owner)
         {

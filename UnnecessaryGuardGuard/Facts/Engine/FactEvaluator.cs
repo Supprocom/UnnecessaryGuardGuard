@@ -364,7 +364,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return typed.WithRange(Evaluate(state, instance).Length.Meet(LengthRange));
             }
 
-            if (FactCalls.NameIs(property.Name, "Value") && FactTypes.IsNullableValue(instance.Type))
+            if (property.OriginalDefinition is { Type.TypeKind: TypeKind.TypeParameter, ContainingType.SpecialType: SpecialType.System_Nullable_T } && FactTypes.IsNullableValue(instance.Type))
             {
                 return Evaluate(state, instance).WithNullness(NullState.NotNull);
             }

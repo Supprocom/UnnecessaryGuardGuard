@@ -190,7 +190,7 @@ namespace UnnecessaryGuardGuard.Typing
                 return (false, null);
             }
 
-            var returnType = GuardWalker.EffectiveReturnType((containing as IMethodSymbol)?.ReturnType);
+            var returnType = GuardWalker.EffectiveReturnType(compilation, (containing as IMethodSymbol)?.ReturnType);
             var returnedValue = ValidityTests.StripConversions(SiteColumnRules.ReturnedValueOf(failing));
             var failingKind = returnedValue is not null
                 && ((returnType?.SpecialType == SpecialType.System_Boolean && ConstantReads.IsFalse(returnedValue))
@@ -219,9 +219,9 @@ namespace UnnecessaryGuardGuard.Typing
                 case IThrowOperation:
                     return true;
                 case IExpressionStatementOperation { Operation: IInvocationOperation call }:
-                    return GuardWalker.IsThrowHelper(call.TargetMethod) || GuardWalker.IsDoesNotReturn(call.TargetMethod);
+                    return GuardWalker.IsThrowHelper(call) || GuardWalker.IsDoesNotReturn(call);
                 case IInvocationOperation invocation:
-                    return GuardWalker.IsThrowHelper(invocation.TargetMethod) || GuardWalker.IsDoesNotReturn(invocation.TargetMethod);
+                    return GuardWalker.IsThrowHelper(invocation) || GuardWalker.IsDoesNotReturn(invocation);
                 case IBlockOperation block:
                     return block.Operations.Any(ThrowsDirectly);
                 case IConditionalOperation { WhenFalse: { } whenFalse } conditional:
@@ -279,7 +279,7 @@ namespace UnnecessaryGuardGuard.Typing
                 return (false, null);
             }
 
-            var returnType = GuardWalker.EffectiveReturnType((containing as IMethodSymbol)?.ReturnType);
+            var returnType = GuardWalker.EffectiveReturnType(compilation, (containing as IMethodSymbol)?.ReturnType);
             var trace = SiteColumnRules.TraceOf(compilation, GuardKind.Skip, SiteColumnRules.Branch(coalesce.WhenNull), returnType, branchIsValue: true);
             return (IsDirectTrace(trace, coalesce.WhenNull), coalesce.WhenNull);
         }

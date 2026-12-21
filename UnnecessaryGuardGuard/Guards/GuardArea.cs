@@ -82,7 +82,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var operands = guard.Operation switch
             {
-                IInvocationOperation invocation when ClampCalls.IsClamp(invocation.TargetMethod) && invocation.Arguments is [var clampValue, ..] =>
+                IInvocationOperation invocation when ClampCalls.IsClamp(invocation) && invocation.Arguments is [var clampValue, ..] =>
                     new[] { clampValue.Value },
                 IInvocationOperation invocation when invocation.Arguments is [var firstOperand, var secondOperand]
                     && firstOperand.Value.ConstantValue.HasValue != secondOperand.Value.ConstantValue.HasValue =>

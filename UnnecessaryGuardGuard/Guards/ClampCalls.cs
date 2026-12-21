@@ -1,19 +1,24 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace UnnecessaryGuardGuard.Guards
 {
-    /// <summary>Whether a method is a clamp: a static <c>Clamp</c> of System.Math, System.MathF, a numeric type or a number interface, found by the full name of its type.</summary>
+    /// <summary>
+    /// Whether a call is a clamp: a static <c>Clamp</c> of the referenced System.Math or System.MathF, of a numeric type or of a number interface.
+    /// Math and MathF are compared as the compilation's referenced symbols; documented behaviour relied on: Clamp(value, min, max) returns min when
+    /// value is below min and max when it is above max.
+    /// </summary>
     internal static class ClampCalls
     {
-        public static bool IsClamp(IMethodSymbol method) =>
-            method.IsStatic
-            && string.Equals(method.Name, "Clamp", System.StringComparison.Ordinal)
-            && IsClampOwner(method.ContainingType);
+        public static bool IsClamp(IInvocationOperation call) =>
+            call.TargetMethod.IsStatic
+            && string.Equals(call.TargetMethod.Name, "Clamp", System.StringComparison.Ordinal)
+            && IsClampOwner(call, call.TargetMethod.ContainingType);
 
-        public static bool IsClampOwner(INamedTypeSymbol? owner) =>
+        public static bool IsClampOwner(IOperation context, INamedTypeSymbol? owner) =>
             owner is not null
-            && (string.Equals(owner.ToDisplayString(), "System.Math", System.StringComparison.Ordinal)
-                || string.Equals(owner.ToDisplayString(), "System.MathF", System.StringComparison.Ordinal)
+            && (ReferencedTypes.Is(context, owner, "System.Math")
+                || ReferencedTypes.Is(context, owner, "System.MathF")
                 || ValidityTests.IsNumeric(owner)
                 || ValidityTests.IsNumberInterface(owner));
     }

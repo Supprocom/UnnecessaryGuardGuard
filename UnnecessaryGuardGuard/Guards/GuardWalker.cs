@@ -39,16 +39,14 @@ namespace UnnecessaryGuardGuard.Guards
             _containing = containing;
             _insideBoundary = insideBoundary;
             _returnType = (containing as IMethodSymbol)?.ReturnType;
-            _effectiveReturnType = EffectiveReturnType(_returnType);
+            _effectiveReturnType = EffectiveReturnType(model.Compilation, _returnType);
         }
 
-        internal static ITypeSymbol? EffectiveReturnType(ITypeSymbol? type)
+        internal static ITypeSymbol? EffectiveReturnType(Compilation compilation, ITypeSymbol? type)
         {
             if (type is INamedTypeSymbol { IsGenericType: true, TypeArguments: [var resultType] } named)
             {
-                var definition = named.OriginalDefinition.ToDisplayString();
-                if (string.Equals(definition, "System.Threading.Tasks.Task<TResult>", StringComparison.Ordinal)
-                    || string.Equals(definition, "System.Threading.Tasks.ValueTask<TResult>", StringComparison.Ordinal))
+                if (ReferencedTypes.Is(compilation, named, "System.Threading.Tasks.Task`1") || ReferencedTypes.Is(compilation, named, "System.Threading.Tasks.ValueTask`1"))
                 {
                     return resultType;
                 }
@@ -78,52 +76,71 @@ namespace UnnecessaryGuardGuard.Guards
             Visit(body, ImmutableArray<LoopContext>.Empty);
         }
 
-        private static bool HasAttribute(ISymbol symbol, string fullName) =>
-            symbol.GetAttributes().Any(attribute => attribute.AttributeClass is { } type && string.Equals(type.ToDisplayString(), fullName, StringComparison.Ordinal));
+        internal static bool IsDoesNotReturn(IInvocationOperation call) =>
+            call.SemanticModel?.Compilation is { } compilation && IsDoesNotReturn(compilation, call);
 
-        internal static bool IsDoesNotReturn(IMethodSymbol method) =>
-            HasAttribute(method, "System.Diagnostics.CodeAnalysis.DoesNotReturnAttribute");
+        internal static bool IsDoesNotReturn(Compilation compilation, IInvocationOperation call) =>
+            ReferencedTypes.HasAttribute(compilation, call.TargetMethod, "System.Diagnostics.CodeAnalysis.DoesNotReturnAttribute");
 
-        private static bool HasDoesNotReturnIf(IMethodSymbol method) =>
-            method.Parameters.Any(parameter => HasAttribute(parameter, "System.Diagnostics.CodeAnalysis.DoesNotReturnIfAttribute"));
+        private static bool HasDoesNotReturnIf(IInvocationOperation call) =>
+            call.SemanticModel?.Compilation is { } compilation
+            && call.TargetMethod.Parameters.Any(parameter => ReferencedTypes.HasAttribute(compilation, parameter, "System.Diagnostics.CodeAnalysis.DoesNotReturnIfAttribute"));
 
-        private static bool DerivesFromException(ITypeSymbol? type)
+        // The BCL's own throw helpers: the referenced type with that metadata name, and the member. A user helper is not here: what it does is read
+        // from its body (ThrowHelperSummary).
+        private static readonly (string Type, string[] Members)[] BclThrowHelpers =
         {
-            for (var current = type; current is not null; current = current.BaseType)
+            ("System.ArgumentNullException", new[] { "ThrowIfNull" }),
+            ("System.ArgumentException", new[] { "ThrowIfNullOrEmpty", "ThrowIfNullOrWhiteSpace" }),
+            ("System.ObjectDisposedException", new[] { "ThrowIf" }),
+            (
+                "System.ArgumentOutOfRangeException",
+                new[]
+                {
+                    "ThrowIfNegative", "ThrowIfNegativeOrZero", "ThrowIfZero", "ThrowIfGreaterThan", "ThrowIfGreaterThanOrEqual",
+                    "ThrowIfLessThan", "ThrowIfLessThanOrEqual", "ThrowIfEqual", "ThrowIfNotEqual",
+                }
+            ),
+        };
+
+        /// <summary>True for a call of one of the BCL's static throw helpers (ArgumentNullException.ThrowIfNull and the like): that referenced type and member.</summary>
+        public static bool IsThrowHelper(IInvocationOperation call) =>
+            call.SemanticModel?.Compilation is { } compilation && IsThrowHelper(compilation, call);
+
+        /// <summary>The same where the call comes from a control flow graph, which has no semantic model of its own.</summary>
+        public static bool IsThrowHelper(Compilation compilation, IInvocationOperation call)
+        {
+            var method = call.TargetMethod;
+            return method.IsStatic
+                && BclThrowHelpers.Any(helper => Array.IndexOf(helper.Members, method.Name) >= 0 && ReferencedTypes.Is(compilation, method.ContainingType, helper.Type));
+        }
+
+        // object.Equals (overridden, or the method itself), or the member that implements IEquatable<T>.Equals or IEqualityComparer<T>.Equals.
+        private static bool IsEqualityMethod(Compilation compilation, IMethodSymbol method)
+        {
+            for (var current = method; current is not null; current = current.OverriddenMethod)
             {
-                if (string.Equals(current.ToDisplayString(), "System.Exception", StringComparison.Ordinal))
+                if (current.ContainingType?.SpecialType == SpecialType.System_Object && current.MethodKind == MethodKind.Ordinary && current.Parameters.Length == 1)
                 {
                     return true;
                 }
             }
 
-            return false;
+            return ReferencedTypes.Implements(compilation, method, "System.IEquatable`1", "System.Collections.Generic.IEqualityComparer`1");
         }
 
-        /// <summary>True for a static <c>ThrowIf*</c> method of an exception type.</summary>
-        public static bool IsThrowHelper(IMethodSymbol method) =>
-            method.IsStatic
-            && method.Name.StartsWith("ThrowIf", StringComparison.Ordinal)
-            && DerivesFromException(method.ContainingType);
-
-        private static bool IsDebugAssert(IMethodSymbol method) =>
-            method.ContainingType is { } owner && string.Equals(owner.ToDisplayString(), "System.Diagnostics.Debug", StringComparison.Ordinal);
-
-        private static bool IsClampOwner(INamedTypeSymbol owner) =>
-            string.Equals(owner.ToDisplayString(), "System.Math", StringComparison.Ordinal)
-            || string.Equals(owner.ToDisplayString(), "System.MathF", StringComparison.Ordinal)
-            || ValidityTests.IsNumeric(owner)
-            || ValidityTests.IsNumberInterface(owner);
+        private static bool IsDebugAssert(IInvocationOperation call) =>
+            ReferencedTypes.Is(call, call.TargetMethod.ContainingType, "System.Diagnostics.Debug");
 
         private static bool IsClamp(IInvocationOperation invocation)
         {
             var method = invocation.TargetMethod;
-            if (!method.IsStatic || method.ContainingType is not { } owner || !IsClampOwner(owner))
+            if (!method.IsStatic || method.ContainingType is not { } owner || !ClampCalls.IsClampOwner(invocation, owner))
             {
                 return false;
             }
 
-            if (ClampCalls.IsClamp(method))
+            if (ClampCalls.IsClamp(invocation))
             {
                 return true;
             }
@@ -157,11 +174,17 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         private static bool IsUserDefinedSettingProperty(IOperation? operation) =>
-            operation is IPropertyReferenceOperation { Property: { IsStatic: false, IsIndexer: false } prop }
-            && prop.Name is not ("Length" or "Count" or "LongLength")
+            operation is IPropertyReferenceOperation { Property: { IsStatic: false, IsIndexer: false } prop } property
+            && !IsSizeRead(property)
             && prop.ContainingType is { } containing
             && !UnnecessaryGuardGuard.Facts.Engine.FactTypes.IsInSystemNamespace(containing)
-            && !(containing.ContainingNamespace?.ToDisplayString().StartsWith("Microsoft.", StringComparison.Ordinal) == true);
+            && property.SemanticModel?.Compilation is { } compilation
+            && SymbolEqualityComparer.Default.Equals(containing.ContainingAssembly, compilation.Assembly);
+
+        // The read of the size of an array, a string or a span (Length, LongLength), or the Count that implements ICollection's (IdentityUse resolves each by symbol).
+        private static bool IsSizeRead(IPropertyReferenceOperation property) =>
+            property.SemanticModel?.Compilation is { } compilation
+            && Limits.IdentityUse.PropertyFact(property.Property, property.Instance?.Type, compilation) is not null;
 
         private static bool IsAccumulatorAssignment(IInvocationOperation invocation, IOperation variableOperand) =>
             invocation.Parent is ISimpleAssignmentOperation assignment
@@ -479,7 +502,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return false;
                 }
 
-                if (node is IInvocationOperation call && call.TargetMethod.Name.StartsWith("Try", StringComparison.Ordinal))
+                if (node is IInvocationOperation call && ReturnsBoolWithOut(call.TargetMethod))
                 {
                     return false;
                 }
@@ -942,12 +965,12 @@ namespace UnnecessaryGuardGuard.Guards
         private static ExitInfo? ExitOfInvocation(IInvocationOperation invocation)
         {
             var method = invocation.TargetMethod;
-            if (IsDoesNotReturn(method))
+            if (IsDoesNotReturn(invocation))
             {
                 return new ExitInfo(GuardKind.Refuse, exceptionType: null);
             }
 
-            return IsThrowHelper(method) ? new ExitInfo(GuardKind.Refuse, method.ContainingType) : null;
+            return IsThrowHelper(invocation) ? new ExitInfo(GuardKind.Refuse, method.ContainingType) : null;
         }
 
         private ExitInfo? ExitOfReturn(IReturnOperation returned, bool fromCatch = false)
@@ -1188,10 +1211,13 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
+        // The shape of a lookup that hands its result back through an out parameter and says by its bool return whether it found one.
+        private static bool ReturnsBoolWithOut(IMethodSymbol method) =>
+            method.ReturnType.SpecialType == SpecialType.System_Boolean && method.Parameters.Any(parameter => parameter.RefKind == RefKind.Out);
+
         private static bool ContainsMemoLookup(IConditionalOperation conditional) =>
             conditional.Condition.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call =>
-                call.TargetMethod.Name.StartsWith("Try", StringComparison.Ordinal)
-                && call.TargetMethod.ReturnType.SpecialType == SpecialType.System_Boolean
+                ReturnsBoolWithOut(call.TargetMethod)
                 && IsMemoLookup(conditional, call, IsNegatedWithin(call, conditional.Condition)));
 
         private static bool IsNegatedWithin(IOperation operation, IOperation root)
@@ -1310,7 +1336,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             fieldSymbol = condition.DescendantsAndSelf()
                 .OfType<IPropertyReferenceOperation>()
-                .Where(prop => prop.Property.Name is "Count" or "Length" or "LongLength")
+                .Where(IsSizeRead)
                 .Select(prop => prop.Instance as IFieldReferenceOperation)
                 .OfType<IFieldReferenceOperation>()
                 .Select(instance => instance.Field)
@@ -1341,7 +1367,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private bool ListIfAssertion(ExitInfo firing, IfStatementSyntax ifStatement, TextSpan span, FailSide side)
         {
-            if (firing.Kind != GuardKind.Refuse || !IsLoudException(firing.ExceptionType))
+            if (firing.Kind != GuardKind.Refuse || !IsLoudException(_model.Compilation, firing.ExceptionType))
             {
                 return false;
             }
@@ -1426,8 +1452,9 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 switch (node)
                 {
-                    case IInvocationOperation { TargetMethod.Name: "Add" or "TryAdd" } add
-                        when add.Arguments.Length > 0
+                    case IInvocationOperation add
+                        when CollectionStores.IsStore(add)
+                            && add.Arguments.Length > 0
                             && SameExpression(add.Instance, collection)
                             && SameExpression(add.Arguments[0].Value, key):
                         return true;
@@ -1456,12 +1483,12 @@ namespace UnnecessaryGuardGuard.Guards
             if (ValidityTests.HoldsValidityTest(conditional.Condition) && (whenTrue is IThrowOperation) != (whenFalse is IThrowOperation))
             {
                 var thrown = whenTrue as IThrowOperation ?? whenFalse as IThrowOperation;
-                if (thrown is not null && IsLoudException(ThrownType(thrown)))
+                if (thrown is not null && IsLoudException(_model.Compilation, ThrownType(thrown)))
                 {
                     AddListed(syntax, thrown.Syntax.GetLocation(), syntax.Condition.ToString(), GuardKind.Refuse, SiteColumns.FailingName(ValidityTests.FailingSide(conditional.Condition)), TraceRule.Assertion, trace: "throws");
                 }
 
-                if (thrown is not null && !IsLoudException(ThrownType(thrown)))
+                if (thrown is not null && !IsLoudException(_model.Compilation, ThrownType(thrown)))
                 {
                     AddGuard(
                         syntax,
@@ -1550,7 +1577,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             var outLocals = conditional.Condition.DescendantsAndSelf()
                 .OfType<IInvocationOperation>()
-                .Where(call => call.TargetMethod.Name.StartsWith("Try", StringComparison.Ordinal) && call.TargetMethod.ReturnType.SpecialType == SpecialType.System_Boolean)
+                .Where(call => ReturnsBoolWithOut(call.TargetMethod))
                 .SelectMany(call => call.Arguments)
                 .Where(argument => argument.Parameter?.RefKind == RefKind.Out)
                 .Select(argument => ValidityTests.StripConversions(argument.Value))
@@ -1617,8 +1644,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             if (conditional.Condition.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call =>
-                    call.TargetMethod.Name.StartsWith("Try", StringComparison.Ordinal)
-                    && call.Arguments.Any(a => a.Parameter?.RefKind == RefKind.Out)))
+                    call.Arguments.Any(a => a.Parameter?.RefKind == RefKind.Out)))
             {
                 return false;
             }
@@ -1641,7 +1667,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsNegativeIntegerConstant(IOperation operation) =>
             operation.ConstantValue is { HasValue: true, Value: var val }
             && ValidityTests.IsNumeric(operation.Type)
-            && !IsFloatingPointType(operation.Type)
+            && !IsFloatingPointType(operation, operation.Type)
             && ConstantReads.CompareNumbers(val, 0) < 0;
 
         private static bool IsConditionalClamp(IConditionalOperation conditional, IOperation? whenTrue, IOperation? whenFalse)
@@ -1687,13 +1713,12 @@ namespace UnnecessaryGuardGuard.Guards
             _ => false,
         };
 
-        private static bool IsLoudException(ITypeSymbol? type)
+        private static bool IsLoudException(Compilation compilation, ITypeSymbol? type)
         {
             for (var current = type; current is not null; current = current.BaseType)
             {
-                var name = current.ToDisplayString();
-                if (string.Equals(name, "System.Diagnostics.UnreachableException", StringComparison.Ordinal)
-                    || string.Equals(name, "System.Runtime.CompilerServices.SwitchExpressionException", StringComparison.Ordinal))
+                if (ReferencedTypes.Is(compilation, current, "System.Diagnostics.UnreachableException")
+                    || ReferencedTypes.Is(compilation, current, "System.Runtime.CompilerServices.SwitchExpressionException"))
                 {
                     return true;
                 }
@@ -1702,21 +1727,12 @@ namespace UnnecessaryGuardGuard.Guards
             return false;
         }
 
-        private static readonly string[] LoggingNames = { "Log", "Trace", "Warn", "Debug", "Print", "WriteLine" };
-
-        private static bool IsLoggingStatement(IOperation statement)
-        {
-            if (statement is not IExpressionStatementOperation { Operation: IInvocationOperation invocation })
-            {
-                return false;
-            }
-
-            var method = invocation.TargetMethod;
-            var owner = method.ContainingType?.Name ?? string.Empty;
-            return LoggingNames.Any(word => method.Name.Contains(word, StringComparison.OrdinalIgnoreCase) || owner.Contains(word, StringComparison.OrdinalIgnoreCase))
-                || string.Equals(method.ContainingType?.ToDisplayString(), "System.Console", StringComparison.Ordinal)
-                || HasAttribute(method, "Microsoft.Extensions.Logging.LoggerMessageAttribute");
-        }
+        // A statement that is a call UGG reaches a logging, console or trace sink through: a known .NET logging API, or a callee in the analysed
+        // code that reaches one on every path (one function, SiteColumnRules.IsLogging).
+        private static bool IsLoggingStatement(IOperation statement) =>
+            statement is IExpressionStatementOperation { Operation: IInvocationOperation invocation }
+            && invocation.SemanticModel?.Compilation is { } compilation
+            && SiteColumnRules.IsLogging(compilation, invocation, 0);
 
         private static System.Collections.Generic.IEnumerable<IPatternOperation> SwitchPatterns(ISwitchOperation switchStatement) =>
             switchStatement.Cases.SelectMany(section => section.Clauses).OfType<IPatternCaseClauseOperation>().Select(clause => clause.Pattern);
@@ -1889,10 +1905,10 @@ namespace UnnecessaryGuardGuard.Guards
             return derived.All(type => Covered(type) || (type.IsAbstract && PrivateConstructorsOnly(type)));
         }
 
-        private static bool IsLoudDefault(ImmutableArray<IOperation> statements) =>
+        private static bool IsLoudDefault(Compilation compilation, ImmutableArray<IOperation> statements) =>
             !statements.IsEmpty
             && (statements[statements.Length - 1] as IThrowOperation ?? (statements[statements.Length - 1] as IExpressionStatementOperation)?.Operation as IThrowOperation) is { } thrown
-            && IsLoudException(ThrownType(thrown));
+            && IsLoudException(compilation, ThrownType(thrown));
 
         // Null for real work and for the loud forms; otherwise how the default arm leaves.
         private ExitInfo? ExitOfDefault(ImmutableArray<IOperation> statements)
@@ -1903,7 +1919,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var last = statements[statements.Length - 1];
-            if ((last as IThrowOperation ?? (last as IExpressionStatementOperation)?.Operation as IThrowOperation) is { } thrown && IsLoudException(ThrownType(thrown)))
+            if ((last as IThrowOperation ?? (last as IExpressionStatementOperation)?.Operation as IThrowOperation) is { } thrown && IsLoudException(_model.Compilation, ThrownType(thrown)))
             {
                 return null;
             }
@@ -1959,7 +1975,7 @@ namespace UnnecessaryGuardGuard.Guards
         // A default that throws UnreachableException or SwitchExpressionException is an assertion: listed, not a guard.
         private void ListLoudDefault(ExitInfo? exit, ImmutableArray<IOperation> body, SyntaxNode node, Location location, string text)
         {
-            if (exit is null && IsLoudDefault(body))
+            if (exit is null && IsLoudDefault(_model.Compilation, body))
             {
                 AddListed(node, location, text, GuardKind.Refuse, "known", TraceRule.Assertion, trace: "throws");
             }
@@ -2059,7 +2075,7 @@ namespace UnnecessaryGuardGuard.Guards
                 var value = ValidityTests.StripConversions(arm.Value);
                 if (value is IThrowOperation thrown)
                 {
-                    if (!IsLoudException(ThrownType(thrown)))
+                    if (!IsLoudException(_model.Compilation, ThrownType(thrown)))
                     {
                         AddGuard(syntax, switchExpression, syntax.GetLocation(), text, GuardKind.Refuse, ImmutableArray<IOperation>.Empty, firesWhenConditionFalse: false, ThrownType(thrown), SiteColumns.Throwing("known"));
                     }
@@ -2104,7 +2120,7 @@ namespace UnnecessaryGuardGuard.Guards
         private void VisitCoalesce(ICoalesceOperation coalesce)
         {
             var whenNull = ValidityTests.StripConversions(coalesce.WhenNull);
-            if (whenNull is IThrowOperation loud && IsLoudException(ThrownType(loud)))
+            if (whenNull is IThrowOperation loud && IsLoudException(_model.Compilation, ThrownType(loud)))
             {
                 AddListed(coalesce.Syntax, loud.Syntax.GetLocation(), coalesce.Syntax.ToString(), GuardKind.Refuse, "known", TraceRule.Assertion, trace: "throws");
                 return;
@@ -2148,12 +2164,12 @@ namespace UnnecessaryGuardGuard.Guards
         private void VisitInvocation(IInvocationOperation invocation)
         {
             var method = invocation.TargetMethod;
-            if (IsDebugAssert(method))
+            if (IsDebugAssert(invocation))
             {
                 return;
             }
 
-            if (IsThrowHelper(method) || HasDoesNotReturnIf(method))
+            if (IsThrowHelper(invocation) || HasDoesNotReturnIf(invocation))
             {
                 AddGuard(
                     invocation.Syntax,
@@ -2163,7 +2179,7 @@ namespace UnnecessaryGuardGuard.Guards
                     GuardKind.Refuse,
                     ImmutableArray.Create<IOperation>(invocation),
                     firesWhenConditionFalse: false,
-                    IsThrowHelper(method) ? method.ContainingType : null,
+                    IsThrowHelper(invocation) ? method.ContainingType : null,
                     SiteColumns.Throwing("known"));
             }
             else if (_symbolFacts?.ThrowHelperOf(method) is { } helper)
@@ -2253,9 +2269,9 @@ namespace UnnecessaryGuardGuard.Guards
                 switch (parent)
                 {
                     case ILocalFunctionOperation localFn:
-                        return EffectiveReturnType(localFn.Symbol.ReturnType);
+                        return EffectiveReturnType(_model.Compilation, localFn.Symbol.ReturnType);
                     case IAnonymousFunctionOperation anonFn:
-                        return EffectiveReturnType(anonFn.Symbol.ReturnType);
+                        return EffectiveReturnType(_model.Compilation, anonFn.Symbol.ReturnType);
                     default:
                         break;
                 }
@@ -2269,7 +2285,8 @@ namespace UnnecessaryGuardGuard.Guards
             if (conditional.WhenFalse is not null
                 || ValidityTests.StripConversions(conditional.Condition) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr } orOp
                 || ValidityTests.StripConversions(orOp.LeftOperand) is not IUnaryOperation { OperatorKind: UnaryOperatorKind.Not, Operand: var negated }
-                || ValidityTests.StripConversions(negated) is not IInvocationOperation { TargetMethod.Name: "TryGetValue", Instance: { } dict } tryCall
+                || ValidityTests.StripConversions(negated) is not IInvocationOperation { Instance: { } dict } tryCall
+                || !CollectionStores.IsDictionaryLookup(tryCall)
                 || tryCall.Arguments.FirstOrDefault(a => a.Parameter is { RefKind: not RefKind.Out }) is not { } keyArg)
             {
                 return false;
@@ -2307,7 +2324,7 @@ namespace UnnecessaryGuardGuard.Guards
                 || conditional.WhenFalse is not null
                 || _containing is not IMethodSymbol { ReturnsVoid: false, IsAsync: false } method
                 || method.ReturnType.SpecialType != SpecialType.System_Boolean
-                || string.Equals(method.Name, "Equals", StringComparison.Ordinal)
+                || IsEqualityMethod(_model.Compilation, method)
                 || method.Parameters.Any(p => p.RefKind is RefKind.Out or RefKind.Ref)
                 || EnclosingLoopOfBreak(conditional) is not null
                 || (_body is not null && _body.DescendantsAndSelf().Any(n => !IsInsideNestedFunction(n, _body) && n is ILoopOperation))
@@ -2370,8 +2387,8 @@ namespace UnnecessaryGuardGuard.Guards
         {
             IFieldReferenceOperation { Field: { IsStatic: false, ContainingType: { } ft } } =>
                 !UnnecessaryGuardGuard.Facts.Engine.FactTypes.IsInSystemNamespace(ft),
-            IPropertyReferenceOperation { Property: { IsStatic: false, IsIndexer: false, ContainingType: { } pt } prop } =>
-                prop.Name is not ("Length" or "Count" or "LongLength") && !UnnecessaryGuardGuard.Facts.Engine.FactTypes.IsInSystemNamespace(pt),
+            IPropertyReferenceOperation { Property: { IsStatic: false, IsIndexer: false, ContainingType: { } pt } } property =>
+                !IsSizeRead(property) && !UnnecessaryGuardGuard.Facts.Engine.FactTypes.IsInSystemNamespace(pt),
             _ => false,
         };
 
@@ -2580,7 +2597,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return _effectiveReturnType?.SpecialType == SpecialType.System_Boolean
-                || IsFloatingPointType(_effectiveReturnType)
+                || IsFloatingPointType(operation, _effectiveReturnType)
                 || IsExactNumericEqualityCondition(conditional.Condition)
                 || IsThreeWayOrderingComparator();
         }
@@ -2590,7 +2607,7 @@ namespace UnnecessaryGuardGuard.Guards
             if (_body is null
                 || _containing is not IMethodSymbol { ReturnsVoid: false } method
                 || method.ReturnType.SpecialType != SpecialType.System_Int32
-                || !(method.Name is "Compare" or "CompareTo"
+                || !(ReferencedTypes.Implements(_model.Compilation, method, "System.IComparable`1", "System.IComparable", "System.Collections.Generic.IComparer`1", "System.Collections.IComparer")
                     || (method.Parameters is [var left, var right] && SymbolEqualityComparer.Default.Equals(left.Type, right.Type))))
             {
                 return false;
@@ -2664,10 +2681,10 @@ namespace UnnecessaryGuardGuard.Guards
                 && UnnecessaryGuardGuard.Facts.Engine.FactTypes.IsInSystemNamespace(owner);
         }
 
-        private static bool IsFloatingPointType(ITypeSymbol? type) =>
+        private static bool IsFloatingPointType(IOperation context, ITypeSymbol? type) =>
             type is not null
             && (type.SpecialType is SpecialType.System_Single or SpecialType.System_Double
-                || string.Equals(type.ToDisplayString(), "System.Half", StringComparison.Ordinal));
+                || ReferencedTypes.Is(context, type, "System.Half"));
 
         private static bool IsExactNumericEqualityCondition(IOperation condition) =>
             ValidityTests.StripConversions(condition) is IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals } eq
@@ -3562,11 +3579,16 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            var typeName = param.Type.OriginalDefinition.ToDisplayString();
-            return param.Type is IArrayTypeSymbol or IPointerTypeSymbol
-                || typeName is "System.Span<T>" or "System.Memory<T>"
-                || (!typeName.StartsWith("System.ReadOnly", StringComparison.Ordinal)
-                    && param.Type.AllInterfaces.Any(i => string.Equals(i.OriginalDefinition.ToDisplayString(), "System.Collections.Generic.ICollection<T>", StringComparison.Ordinal)));
+            // A writable buffer: an array, a pointer, Span<T> or Memory<T>, or an ICollection<T> whose Add is public API. A read-only wrapper
+            // (ReadOnlyCollection<T>, ReadOnlyDictionary<,>) implements ICollection<T>.Add explicitly and so offers no write.
+            var compilation = operation.SemanticModel?.Compilation;
+            return compilation is not null
+                && (param.Type is IArrayTypeSymbol or IPointerTypeSymbol
+                || ReferencedTypes.Is(compilation, param.Type, "System.Span`1")
+                || ReferencedTypes.Is(compilation, param.Type, "System.Memory`1")
+                || param.Type.AllInterfaces.Any(contract => ReferencedTypes.Is(compilation, contract, "System.Collections.Generic.ICollection`1")
+                    && (param.Type.TypeKind == TypeKind.Interface
+                        || contract.GetMembers("Add").OfType<IMethodSymbol>().Any(member => param.Type.FindImplementationForInterfaceMember(member) is IMethodSymbol { ExplicitInterfaceImplementations.Length: 0 }))));
         }
 
         private static void AddOutputTargetSymbol(System.Collections.Generic.HashSet<ISymbol> targets, IOperation target)
@@ -3662,7 +3684,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var built = loop.Body.DescendantsAndSelf().OfType<IInvocationOperation>()
-                .Where(call => call.TargetMethod.Name is "Add" or "AddRange" or "Append" or "Enqueue" or "Push")
+                .Where(CollectionStores.IsStore)
                 .Select(call => call.Instance is ILocalReferenceOperation reference ? reference.Local : null)
                 .Where(local => local is not null && !local.DeclaringSyntaxReferences.Any(reference => loop.Syntax.Span.Contains(reference.Span)))
                 .ToList();
@@ -3906,7 +3928,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return false;
                 case IInvocationOperation invocation:
                     var method = invocation.TargetMethod;
-                    if (IsDoesNotReturn(method))
+                    if (IsDoesNotReturn(invocation))
                     {
                         TryInspectHelperThrowType(method, depth + 1, out exceptionType);
                         return true;
