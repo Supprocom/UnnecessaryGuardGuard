@@ -624,6 +624,11 @@ namespace UnnecessaryGuardGuard.ClassOne
             out List<TextSpan>? removedSpans)
         {
             removed.TryGetValue(function, out removedSpans);
+            if (removedSpans is { Count: 0 })
+            {
+                throw new System.Diagnostics.UnreachableException("A removed-spans list is created only when adding its first span.");
+            }
+
             key = new EngineKey(function, removedSpans?.Count);
             if (!engines.TryGetValue(key, out MethodFacts? facts))
             {

@@ -96,6 +96,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             public static void Touch(Box b) { b.Map.Clear(); }
             public static int Quiet(Box b) { return 1; }
             public sealed class Derived { public int V; }
+            public static readonly List<List<List<List<List<List<int>>>>>> DeepInt = new();
+            public static readonly List<List<List<List<List<List<Box>>>>>> DeepBoxes = new();
             public sealed class Box
             {
                 public Dictionary<string, Item> Map { get; } = new();
@@ -222,5 +224,19 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         // A call of the SDK that takes neither the box nor the map: the model still applies.
         [Fact]
         public Task AnSdkCallTakingNeitherStillReportsTheCheckAsync() => VerifyAsync(Method("var text = string.Concat(\"a\", \"b\");\n" + Chain, Guard));
+
+        // Overwatch verdict row 25: 6 levels of nested generic types holding int (> old depth > 4 cap) do not reach Box or Map, so the model applies and terminates.
+        [Fact]
+        public Task AnSdkCallTakingSixLevelsOfNestedNonReachingGenericsStillReportsTheCheckAsync() =>
+            VerifyAsync(Method(
+                "var d = System.Linq.Enumerable.Count(DeepInt);\n" + Chain,
+                Guard));
+
+        // Twin at depth 6: 6 levels of nested generic types holding Box do reach the element type, so the model declines.
+        [Fact]
+        public Task AnSdkCallTakingSixLevelsOfNestedBoxesKeepsTheCheckAsync() =>
+            AssertKeptAsync(Method(
+                "var d = System.Linq.Enumerable.Count(DeepBoxes);\n" + Chain,
+                PlainGuard));
     }
 }
