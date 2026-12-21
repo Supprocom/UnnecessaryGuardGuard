@@ -205,11 +205,25 @@ namespace UnnecessaryGuardGuard.Limits
         //                     "The zero-based index of the first (last) occurrence of an element that matches the conditions defined by match, if found; otherwise, -1."
         //   String.IndexOf / LastIndexOf  https://learn.microsoft.com/en-us/dotnet/api/system.string.indexof (and .lastindexof)
         //                     "The method returns -1 if the character or string is not found in this instance."
-        //   Array.IndexOf     https://learn.microsoft.com/en-us/dotnet/api/system.array.indexof
-        //                     "The zero-based index of the first occurrence of value within the range of elements in array that extends from startIndex to the last element, if found; otherwise, -1."
+        //   String.IndexOfAny / LastIndexOfAny  https://learn.microsoft.com/en-us/dotnet/api/system.string.indexofany (and .lastindexofany)
+        //                     "The zero-based index position of the first (last) occurrence in this instance where any character in anyOf was found; -1 if no character in anyOf was found."
+        //   Array.IndexOf / LastIndexOf   https://learn.microsoft.com/en-us/dotnet/api/system.array.indexof (and .lastindexof)
+        //                     "The zero-based index of the first (last) occurrence of value within the range of elements in array that extends from startIndex to the last element, if found; otherwise, -1."
+        //   List<T>.IndexOf / LastIndexOf https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.list-1.indexof (and .lastindexof)
+        //                     "The zero-based index of the first (last) occurrence of item within the entire List<T>, if found; otherwise, -1."
+        //   List<T>.FindIndex / FindLastIndex  https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.list-1.findindex (and .findlastindex)
+        //                     "The zero-based index of the first (last) occurrence of an element that matches the conditions defined by match, if found; otherwise, -1."
+        //   IList<T>.IndexOf  https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.ilist-1.indexof
+        //                     "The index of item if found in the list; otherwise, -1."
+        //   IList.IndexOf     https://learn.microsoft.com/en-us/dotnet/api/system.collections.ilist.indexof
+        //                     "The index of value if found in the list; otherwise, -1."
+        //   ArrayList.IndexOf / LastIndexOf  https://learn.microsoft.com/en-us/dotnet/api/system.collections.arraylist.indexof (and .lastindexof)
+        //                     "The zero-based index of the first (last) occurrence of value within the entire ArrayList, if found; otherwise, -1."
+        //   MemoryExtensions.IndexOf / LastIndexOf / IndexOfAny / LastIndexOfAny / IndexOfAnyExcept / LastIndexOfAnyExcept
+        //                     https://learn.microsoft.com/en-us/dotnet/api/system.memoryextensions.indexof (and .lastindexof, .indexofany, .lastindexofany, .indexofanyexcept, .lastindexofanyexcept)
+        //                     "The index of the occurrence of the value in the span. If not found, returns -1."
         //   Task.WaitAny      https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.waitany
         //                     "The index of the completed task in the tasks array argument, or -1 if the timeout occurred."
-        // Not cited, because the sentence was not read: the IndexOf and LastIndexOf of the other System types (List<T>, Span, ...), FindIndex of List<T>.
         // The -1 of a timeout parameter (Task.Wait, WaitHandle.WaitOne, Task.WaitAny, SemaphoreSlim.Wait, ...) is matched by the word "timeout" in the parameter's name:
         //   Task.Wait         https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.wait
         //                     "The number of milliseconds to wait, or Infinite (-1) to wait indefinitely."
@@ -235,7 +249,12 @@ namespace UnnecessaryGuardGuard.Limits
             || (string.Equals(method.Name, "Read", StringComparison.Ordinal) && method.Parameters.Length == 0
                 && IdentityUse.IsMetadataType(method.ContainingType, compilation, "System.IO.TextReader"))
             || (method.Name is "FindIndex" or "FindLastIndex" or "IndexOf" or "LastIndexOf" && IdentityUse.IsMetadataType(method.ContainingType, compilation, "System.Array"))
-            || (method.Name is "IndexOf" or "LastIndexOf" && method.ContainingType.SpecialType == SpecialType.System_String)
+            || (method.Name is "FindIndex" or "FindLastIndex" or "IndexOf" or "LastIndexOf" && IdentityUse.IsMetadataType(method.ContainingType, compilation, "System.Collections.Generic.List`1"))
+            || (string.Equals(method.Name, "IndexOf", StringComparison.Ordinal) && IdentityUse.IsMetadataType(method.ContainingType, compilation, "System.Collections.Generic.IList`1"))
+            || (string.Equals(method.Name, "IndexOf", StringComparison.Ordinal) && IdentityUse.IsMetadataType(method.ContainingType, compilation, "System.Collections.IList"))
+            || (method.Name is "IndexOf" or "LastIndexOf" && IdentityUse.IsMetadataType(method.ContainingType, compilation, "System.Collections.ArrayList"))
+            || (method.Name is "IndexOf" or "LastIndexOf" or "IndexOfAny" or "LastIndexOfAny" or "IndexOfAnyExcept" or "LastIndexOfAnyExcept" && IdentityUse.IsMetadataType(method.ContainingType, compilation, "System.MemoryExtensions"))
+            || (method.Name is "IndexOf" or "LastIndexOf" or "IndexOfAny" or "LastIndexOfAny" && method.ContainingType.SpecialType == SpecialType.System_String)
             || (string.Equals(method.Name, "WaitAny", StringComparison.Ordinal)
                 && IdentityUse.IsMetadataType(method.ContainingType, compilation, "System.Threading.Tasks.Task"));
 
