@@ -416,12 +416,12 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var applied = ApplyOwnMeaningGuardRules(TraceRule.Apply(columns, kind, shape, testsInput), kind, operation, firesWhenConditionFalse);
-            // A clamp with no range phrase (a one-sided Math.Min or Math.Max, a ternary) has no Warning text yet (the owner's wording is awaited, UGG3104 one-sided):
-            // it stays an Info whatever the proof of loss says, so no input reaches WarningText with a clamp it has no words for.
+            // A clamp with neither a range phrase nor a one-sided bound has no words for a Warning: it stays an Info whatever the proof of loss says, so no
+            // input reaches WarningText with a clamp it cannot word.
             var unprovenMaybe = applied.Reported
                 && (columns.TraceUnproven is not null
                     || !IsCheckedLoss(kind, operation, firesWhenConditionFalse)
-                    || (kind == GuardKind.Clamp && columns.Phrase is null));
+                    || (kind == GuardKind.Clamp && columns.Phrase is null && columns.OneSided is null));
             var site = new GuardSite(
                 node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false,
                 applied with { CapReached = capReached && applied.Reported, UnprovenMaybe = unprovenMaybe, Root = kind == GuardKind.Replace && operation is ICoalesceOperation rooted ? CoalesceLeftRoot(rooted).Description : null }, helper);
@@ -1639,7 +1639,7 @@ namespace UnnecessaryGuardGuard.Guards
                 Flatten(conditional.Condition),
                 firesWhenConditionFalse: false,
                 exceptionType: null,
-                new SiteColumns(SiteColumns.NotApplicable, "none", "constant"));
+                new SiteColumns(SiteColumns.NotApplicable, "none", "constant", OneSided: SiteColumnRules.OneSidedClamp(conditional)));
 
         private bool TryAddLookupFallback(IConditionalOperation conditional, ConditionalExpressionSyntax syntax, IOperation? whenTrue, IOperation? whenFalse)
         {
@@ -2305,7 +2305,7 @@ namespace UnnecessaryGuardGuard.Guards
                     ImmutableArray.Create<IOperation>(invocation),
                     firesWhenConditionFalse: false,
                     exceptionType: null,
-                    new SiteColumns(SiteColumns.NotApplicable, "none", SiteColumnRules.ClampValue(invocation), Phrase: SiteColumnRules.ClampRange(invocation)));
+                    new SiteColumns(SiteColumns.NotApplicable, "none", SiteColumnRules.ClampValue(invocation), Phrase: SiteColumnRules.ClampRange(invocation), OneSided: SiteColumnRules.ClampRange(invocation) is null ? SiteColumnRules.OneSidedClamp(invocation) : null));
             }
         }
 

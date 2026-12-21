@@ -200,7 +200,7 @@ namespace UnnecessaryGuardGuard.Guards
             callee is null ? "a call" : callee.ContainingType is { } type ? type.Name + "." + callee.Name : callee.Name;
 
         // The Warning text of each narrowing; null when the site has no words for what it replaces or clamps (today's text stands).
-        internal static string? WarningText(GuardKind kind, bool switchForm, string? phrase, string id)
+        internal static string? WarningText(GuardKind kind, bool switchForm, string? phrase, string id, string? oneSided = null)
         {
             // The ending names the one line an override needs.
             string Override(string until) => " Only if " + until + ", explain it with '// UGG override: " + id + "' and Why:.";
@@ -212,6 +212,8 @@ namespace UnnecessaryGuardGuard.Guards
                     return "[silent narrowing] When this check fails, " + phrase + " takes the tested value's place and nothing records it. Make the failure visible: " + FixList + "." + Override("this branch really can't do any of these");
                 case GuardKind.Clamp when phrase is not null:
                     return "[silent narrowing] A value outside " + phrase + " is clamped and nothing records it. Read the limit from configuration, or make the clamp visible: " + FixList + "." + Override("it really can't");
+                case GuardKind.Clamp when oneSided is not null:
+                    return "[silent narrowing] A value " + oneSided + " is clamped and nothing records it. Read the limit from configuration, or make the clamp visible: " + FixList + "." + Override("it really can't");
                 case GuardKind.Skip:
                     return "[silent narrowing] When this check fails, the input is passed over and nothing records it. Make it visible: " + FixList + "." + Override("this branch really can't do any of these");
                 case GuardKind.Swallow:
@@ -274,7 +276,7 @@ namespace UnnecessaryGuardGuard.Guards
                 DescriptorOf(id),
                 guard.Location,
                 properties.ToImmutable(),
-                WarningText(guard.Kind, guard.Node is Microsoft.CodeAnalysis.CSharp.Syntax.SwitchSectionSyntax or Microsoft.CodeAnalysis.CSharp.Syntax.SwitchExpressionArmSyntax, guard.Columns.Phrase, id) ?? throw new System.Diagnostics.UnreachableException("Only a replace by a hardcoded default and a skip over the method's own constants are reported as Warnings."));
+                WarningText(guard.Kind, guard.Node is Microsoft.CodeAnalysis.CSharp.Syntax.SwitchSectionSyntax or Microsoft.CodeAnalysis.CSharp.Syntax.SwitchExpressionArmSyntax, guard.Columns.Phrase, id, guard.Columns.OneSided) ?? throw new System.Diagnostics.UnreachableException("Only a replace by a hardcoded default and a skip over the method's own constants are reported as Warnings."));
         }
 
         private static Diagnostic CreateDropDiagnostic(DropSite drop)

@@ -33,8 +33,7 @@ CC-1127
 CC-1134
 CC-1135
 CC-1199
-# Class 2: 163 unruled MUST-FIRE misses, all deferred to 0.2.0 wholesale (Overwatch ruling 18 Dec).
-CC-0002
+# Class 2: 155 unruled MUST-FIRE misses, all deferred to 0.2.0 wholesale (Overwatch ruling 18 Dec).
 CC-0006
 CC-0007
 CC-0008
@@ -69,9 +68,7 @@ CC-0159
 CC-0161
 CC-0166
 CC-0168
-CC-0177
 CC-0178
-CC-0179
 CC-0188
 CC-0190
 CC-0191
@@ -81,7 +78,6 @@ CC-0227
 CC-0228
 CC-0231
 CC-0232
-CC-0237
 CC-0238
 CC-0239
 CC-0252
@@ -90,7 +86,6 @@ CC-0275
 CC-0276
 CC-0280
 CC-0289
-CC-0315
 CC-0316
 CC-0317
 CC-0318
@@ -102,7 +97,6 @@ CC-0493
 CC-0501
 CC-0502
 CC-0505
-CC-0601
 CC-0606
 CC-0607
 CC-0608
@@ -129,8 +123,6 @@ CC-0826
 CC-0834
 CC-0868
 CC-0882
-CC-0927
-CC-0932
 CC-0955
 CC-0956
 CC-0966
@@ -197,7 +189,6 @@ CC-1206
 CC-1207
 CC-1210
 CC-1227
-# awaiting the owner's text (UGG3104 one-sided): CC-0002 CC-0177 CC-0179 CC-0237 CC-0315 CC-0601 CC-0927 CC-0932
 # Answer-rule twins whose expected verdict is a Warning (owner, 15 Dec 14:29:29Z: "Narrowing (Warning)"); UGG gives an Info today (fix/twin-verdicts).
 CC-1392
 # Literal together with a non-literal term in a bound (fix/class7-composite-info). Overwatch 19 Dec, by the owner's twin rule (18 Dec 12:18:24Z): the finding is an Info; the MUST-FIRE verdict (Error or Warning) is kept.
