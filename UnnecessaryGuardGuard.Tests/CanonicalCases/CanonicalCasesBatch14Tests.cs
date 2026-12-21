@@ -3505,6 +3505,34 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static void Name1<TParam2>(TParam2[] value3, TParam2[] value4, Comparison<TParam2> value5) =>
                     Name3(value3.AsSpan(), value4.AsSpan(), value5);
                     internal static void Name3<TParam3>(global::System.Span<TParam3> value6, global::System.Span<TParam3> value7, global::System.Comparison<TParam3> value8) { }
+                    internal static float[] Name5(int value9, global::System.Comparison<float> value10)
+                    {
+                        var value11 = new float[value9];
+                        Name2(value11, value10);
+                        return value11;
+                    }
+                    internal static TParam4[] Name6<TParam4>(global::System.Collections.Generic.IReadOnlyList<TParam4> value12)
+                    {
+                        var value13 = new TParam4[value12.Count];
+                        for (var value14 = 0; value14 < value12.Count; value14++)
+                            value13[value14] = value12[value14];
+                        return value13;
+                    }
+                    internal static TParam5[] Name7<TParam5>(global::System.Collections.Generic.IReadOnlyList<TParam5> value15, global::System.Comparison<TParam5> value16)
+                    {
+                        var value17 = Name6(value15);
+                        Name2(value17, value16);
+                        return value17;
+                    }
+                    internal static TParam6[] Name8<TParam6>(global::System.Collections.Generic.IEnumerable<TParam6> value18, global::System.Comparison<TParam6> value19)
+                    {
+                        var value20 = new global::System.Collections.Generic.List<TParam6>(value18);
+                        var value21 = new TParam6[value20.Count];
+                        for (var value22 = 0; value22 < value20.Count; value22++)
+                            value21[value22] = value20[value22];
+                        Name2(value21, value19);
+                        return value21;
+                    }
                 }
             }
 

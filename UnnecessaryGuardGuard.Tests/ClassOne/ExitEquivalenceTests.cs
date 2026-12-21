@@ -240,5 +240,71 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             var members = BinomialWide.Replace("LIMIT", "600", StringComparison.Ordinal).Replace("i <= k; i++", "i <= k; ", StringComparison.Ordinal).Replace("if (float.IsInfinity(r)) break;", "i++; if (float.IsInfinity(r)) break;", StringComparison.Ordinal);
             Assert.False(await ReportsAsync(members, "if (float.IsInfinity(r)) break;").ConfigureAwait(true));
         }
+
+        [Fact]
+        public Task AReturnWhoseBypassedCodeCallsCalleesThatWriteOnlyLocalsIsReportedAsync() => VerifyAsync("""
+            public void M(float v)
+            {
+                if ({|UGG1002:v == 0f|}) return;
+                var a = Twice(v);
+                Split(a, out var lo, out var hi);
+                Nothing(lo, hi);
+            }
+            private static float Twice(float x) { return x * 2f; }
+            private static void Split(float x, out float lo, out float hi) { lo = x; hi = 0f; }
+            private void Nothing(float a, float b) { }
+            """);
+
+        [Fact]
+        public async Task AReturnWhoseBypassedCodeCallsACalleeThatWritesAFieldIsKeptAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+            private float _f;
+            public void M(float v) { if (v == 0f) return; Store(v); }
+            private void Store(float x) { _f = x; }
+            """)).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003");
+        }
+
+        [Fact]
+        public async Task AReturnWhoseBypassedCodeCallsACalleeThatCanDivideByZeroIsKeptAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+            public void M(int n, int d) { if (n == 0) return; Div(n, d); }
+            private static int Div(int a, int b) { return a / b; }
+            """)).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003");
+        }
+
+        [Fact]
+        public async Task AReturnedNaNThatTheCalleeAlsoReturnsForThatSizeIsReportedAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+            public float M(float[] a)
+            {
+                var n = a.Length;
+                if (n <= 1) return float.NaN;
+                return Inner(a);
+            }
+            private static float Inner(float[] x) { if (x.Length <= 1) return float.NaN; return 0f; }
+            """)).ConfigureAwait(true);
+            Assert.Contains(diagnostics, d => d.Id is "UGG1002");
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001");
+        }
+
+        [Fact]
+        public async Task AReturnedNaNThatTheCalleeDoesNotReturnForThatSizeIsKeptAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+            public float M(float[] a)
+            {
+                var n = a.Length;
+                if (n <= 1) return float.NaN;
+                return Inner(a);
+            }
+            private static float Inner(float[] x) { return 0f; }
+            """)).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003");
+        }
     }
 }

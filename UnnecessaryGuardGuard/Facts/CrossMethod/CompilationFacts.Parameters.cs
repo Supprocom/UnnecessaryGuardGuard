@@ -45,6 +45,86 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return joined ?? ValueFact.Top;
         }
 
+        private readonly ConcurrentDictionary<(ISymbol Parameter, ISymbol Member), System.Lazy<ValueFact>> _memberFacts = new(new MemberFactKeyComparer());
+
+        /// <inheritdoc />
+        public ValueFact MemberFactOf(IParameterSymbol parameter, IPropertySymbol member)
+        {
+            // Asked from inside the facts' own computation (a caller's engine, a fact in a request): no answer, so that nothing shared or cached
+            // holds an answer that depends on where the question began. Asked by an analysis of one guard, outside any request: answered afresh.
+            if (CurrentRequest is not null)
+            {
+                return ValueFact.Top;
+            }
+
+            var key = (parameter.OriginalDefinition, member.OriginalDefinition);
+            return _memberFacts.GetOrAdd(
+                key,
+                _ => new System.Lazy<ValueFact>(() => ComputeMemberFact((IParameterSymbol)key.Item1, (IPropertySymbol)key.Item2), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+        }
+
+        private ValueFact ComputeMemberFact(IParameterSymbol parameter, IPropertySymbol member)
+        {
+            if (parameter.RefKind != RefKind.None || parameter.ContainingSymbol is not IMethodSymbol method || !HasNoUnknownCallers(method)
+                || Routes.EdgesOf(parameter).Count > 0
+                || (_mode != RouteMode.AssumeUnresolvedMiss && Routes.UnresolvedSitesOf(parameter).Count > 0))
+            {
+                return ValueFact.Top;
+            }
+
+            return RunRequest(parameter, request =>
+            {
+                ValueFact? joined = null;
+                foreach (var site in Index.SitesOf(method))
+                {
+                    if (OverBudget(request))
+                    {
+                        return ValueFact.Top;
+                    }
+
+                    var argument = site.Arguments.FirstOrDefault(a => a.Parameter is { } p && SymbolEqualityComparer.Default.Equals(p.OriginalDefinition, parameter));
+                    if (argument is null || site.Function is null || site.FunctionRoot is null)
+                    {
+                        return ValueFact.Top;
+                    }
+
+                    var facts = MethodFactsOf(request, site.Function, site.FunctionRoot);
+                    var state = facts?.FactsBefore(argument.Value);
+                    if (facts is null || state is null)
+                    {
+                        return ValueFact.Top;
+                    }
+
+                    if (state.IsBottom)
+                    {
+                        continue;
+                    }
+
+                    // Only what the caller's own checks narrowed counts: not what a constructor left (default(T), an array of T and an unassigned
+                    // field of T skip the constructor), and not the declaration.
+                    var instance = facts.Context.TryGetKey(FactContext.Unwrap(argument.Value));
+                    if (instance is not { Kind: TrackedKind.Local or TrackedKind.Parameter }
+                        || state.NarrowedFact(TrackedValue.ForMember(instance, member)) is not { } narrowed)
+                    {
+                        return ValueFact.Top;
+                    }
+
+                    joined = joined is null ? narrowed : joined.Join(narrowed);
+                }
+
+                return joined ?? ValueFact.Top;
+            });
+        }
+
+        private sealed class MemberFactKeyComparer : System.Collections.Generic.IEqualityComparer<(ISymbol Parameter, ISymbol Member)>
+        {
+            public bool Equals((ISymbol Parameter, ISymbol Member) x, (ISymbol Parameter, ISymbol Member) y) =>
+                SymbolEqualityComparer.Default.Equals(x.Parameter, y.Parameter) && SymbolEqualityComparer.Default.Equals(x.Member, y.Member);
+
+            public int GetHashCode((ISymbol Parameter, ISymbol Member) obj) =>
+                unchecked((SymbolEqualityComparer.Default.GetHashCode(obj.Parameter) * 397) ^ SymbolEqualityComparer.Default.GetHashCode(obj.Member));
+        }
+
         // The fact of an argument at its call; null when the call cannot run.
         private ValueFact? ArgumentFact(Request request, CallSite site, IArgumentOperation argument) =>
             ExpressionFact(request, site.Function, site.FunctionRoot, argument.Value);

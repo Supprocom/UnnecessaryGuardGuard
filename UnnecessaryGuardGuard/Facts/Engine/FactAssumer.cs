@@ -703,6 +703,22 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 foreach (KeyValuePair<TrackedValue, FactDefinition> pair in current.Definitions)
                 {
                     ValueFact stored = current.Get(pair.Key);
+
+                    // A local that holds the length of an array, a span or a string: what is known of the local is known of that length too (the
+                    // length of those never changes while the value is not written, and a write ends the definition).
+                    if (_context.TryGetTarget(pair.Value.Expression, FactFamily.Integer) is { IsLength: true } lengthOf
+                        && (lengthOf.Key.Type is IArrayTypeSymbol || FactContext.IsSpanType(lengthOf.Key.Type, _context.Compilation) || lengthOf.Key.Type?.SpecialType == SpecialType.System_String))
+                    {
+                        ValueFact owner = current.Get(lengthOf.Key);
+                        ValueFact narrowedOwner = owner.WithLength(owner.Length.Meet(stored.Range));
+                        if (!narrowedOwner.SameAs(owner))
+                        {
+                            current = current.With(lengthOf.Key, narrowedOwner);
+                            changed = true;
+                            break;
+                        }
+                    }
+
                     ValueFact evaluated = _evaluator.Evaluate(current, pair.Value.Expression);
                     ValueFact derived = pair.Value.NonFiniteOnly
                         ? (evaluated.Floats.Intersect(FloatClass.Finite).IsEmpty

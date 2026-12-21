@@ -7456,10 +7456,39 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             value4);
                     }
             // END_CITED
-                        private global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.ISymbol, Name10.Name11.Name5> Name4 = default!;
+                        private global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.ISymbol, Name10.Name11.Name5> Name4 = new(global::Microsoft.CodeAnalysis.SymbolEqualityComparer.Default);
                         private void Name3(Name10.Name11.Name1 value6) { }
+                        private void Name20(Name10.Name11.Name1 value13, global::Microsoft.CodeAnalysis.SyntaxNode value14)
+                        {
+                            if (value13.Name2 is not null)
+                            {
+                                Name9(value13, value14, true, false);
+                            }
+                        }
+                        private void Name21(Name10.Name11.Name1 value15, global::Microsoft.CodeAnalysis.SyntaxNode value16)
+                        {
+                            if (value15.Name2 is null)
+                            {
+                                return;
+                            }
+
+                            Name9(value15, value16, false, false);
+                        }
+                        private void Name22(Name10.Name11.Name1 value17, global::Microsoft.CodeAnalysis.SyntaxNode value18, bool value19)
+                        {
+                            if (value17.Name2 is null)
+                            {
+                                return;
+                            }
+
+                            if (value19)
+                            {
+                                Name9(value17, value18, true, true);
+                            }
+                        }
                         private unsafe readonly partial struct Name1
                         {
+                            internal Name1(global::Microsoft.CodeAnalysis.ISymbol? value20) { Name2 = value20; }
                             internal global::Microsoft.CodeAnalysis.ISymbol? Name2 { get; }
                         }
                         private enum Name12

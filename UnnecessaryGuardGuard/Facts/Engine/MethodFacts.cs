@@ -832,6 +832,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return _inner.ElementFactOf(symbol);
             }
 
+            public ValueFact MemberFactOf(IParameterSymbol parameter, IPropertySymbol member)
+            {
+                Queried.RecordFact(parameter);
+                return _inner.MemberFactOf(parameter, member);
+            }
+
+            public ValueFact? ReturnFactOfCall(IMethodSymbol method, System.Collections.Immutable.ImmutableArray<ValueFact> arguments)
+            {
+                Queried.RecordFact(method);
+                return _inner.ReturnFactOfCall(method, arguments);
+            }
+
             public bool IsShared(IFieldSymbol field)
             {
                 Queried.RecordField(field);

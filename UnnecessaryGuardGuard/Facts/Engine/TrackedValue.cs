@@ -22,6 +22,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             Type = type;
         }
 
+        private TrackedValue(TrackedValue instance, IPropertySymbol property)
+        {
+            Kind = TrackedKind.Member;
+            Symbol = property;
+            Instance = instance;
+            Type = property.Type;
+        }
+
         private TrackedValue(CaptureId capture, ITypeSymbol? type)
         {
             Kind = TrackedKind.Capture;
@@ -40,6 +48,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         /// <summary>The index of an element key.</summary>
         public TrackedValue? Index { get; }
+
+        /// <summary>The local or parameter a member key reads the property of.</summary>
+        public TrackedValue? Instance { get; }
 
         /// <summary>The capture ID of a capture key.</summary>
         public CaptureId Capture { get; }
@@ -85,12 +96,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>A key for <c>array[index]</c>.</summary>
         public static TrackedValue ForElement(TrackedValue array, TrackedValue index, ITypeSymbol? elementType) => new(array, index, elementType);
 
+        /// <summary>A key for the get-only or init-only auto-property of a local or parameter key.</summary>
+        public static TrackedValue ForMember(TrackedValue instance, IPropertySymbol property) => new(instance, property.OriginalDefinition);
+
         /// <summary>A key for a flow capture.</summary>
         public static TrackedValue ForCapture(CaptureId id, ITypeSymbol? type) => new(id, type);
 
         /// <summary>True when this is an element key built on <paramref name="other"/>.</summary>
         public bool DependsOn(TrackedValue other) =>
-            (Array is not null && Array.Equals(other)) || (Index is not null && Index.Equals(other));
+            (Array is not null && Array.Equals(other)) || (Index is not null && Index.Equals(other)) || (Instance is not null && Instance.Equals(other));
 
         /// <inheritdoc />
         public bool Equals(TrackedValue? other)
@@ -109,7 +123,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 && SymbolEqualityComparer.Default.Equals(Symbol, other.Symbol)
                 && Capture.Equals(other.Capture)
                 && Equals(Array, other.Array)
-                && Equals(Index, other.Index);
+                && Equals(Index, other.Index)
+                && Equals(Instance, other.Instance);
         }
 
         /// <inheritdoc />
@@ -124,6 +139,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 hash = (hash * 31) + (Symbol is null ? 0 : SymbolEqualityComparer.Default.GetHashCode(Symbol));
                 hash = (hash * 31) + Capture.GetHashCode();
                 hash = (hash * 31) + System.Collections.Generic.EqualityComparer<TrackedValue?>.Default.GetHashCode(Array);
+                hash = (hash * 31) + System.Collections.Generic.EqualityComparer<TrackedValue?>.Default.GetHashCode(Instance);
                 return (hash * 31) + System.Collections.Generic.EqualityComparer<TrackedValue?>.Default.GetHashCode(Index);
             }
         }
@@ -134,6 +150,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 TrackedKind.Element => Array + "[" + Index + "]",
                 TrackedKind.Capture => "capture",
+                TrackedKind.Member => Instance + "." + Symbol?.Name,
                 TrackedKind.Local or TrackedKind.Parameter or TrackedKind.Field => Symbol?.Name ?? "?",
                 _ => throw new System.Diagnostics.UnreachableException("A TrackedKind member has no branch here."),
             };

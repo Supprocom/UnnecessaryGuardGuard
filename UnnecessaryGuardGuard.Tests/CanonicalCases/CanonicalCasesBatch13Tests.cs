@@ -4797,7 +4797,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 public static unsafe partial class Name1
                 {
-                    internal static float Name2(global::System.ReadOnlySpan<float> value4, global::System.ReadOnlySpan<float> value5) { return default!; }
+                    internal static float Name2(global::System.ReadOnlySpan<float> value4, global::System.ReadOnlySpan<float> value5)
+                    {
+                        if (value4.Length <= 1)
+                            return float.NaN;
+                        return default!;
+                    }
                     internal static float Name3(global::System.ReadOnlySpan<float> value6, global::System.ReadOnlySpan<float> value7, global::System.Span<int> value8, global::System.Span<int> value9, global::System.Span<float> value10, global::System.Span<float> value11) { return default!; }
                 }
                 internal unsafe partial class Name10 : Name11

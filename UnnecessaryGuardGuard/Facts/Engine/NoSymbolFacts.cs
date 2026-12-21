@@ -31,6 +31,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <inheritdoc />
         public ValueFact ElementFactOf(ISymbol symbol) => ValueFact.Top;
 
+        public ValueFact MemberFactOf(IParameterSymbol parameter, IPropertySymbol member) => ValueFact.Top;
+
+        public ValueFact? ReturnFactOfCall(IMethodSymbol method, System.Collections.Immutable.ImmutableArray<ValueFact> arguments) => null;
+
         /// <inheritdoc />
         public bool IsShared(IFieldSymbol field) => false;
 

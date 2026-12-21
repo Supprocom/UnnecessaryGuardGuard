@@ -205,6 +205,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return NotNullOf(invocation.Type).WithLength(Interval.AtLeast(minimumLength));
             }
 
+            if (KeyUnionModel.CountPreservingSource(invocation) is { } preservedSource)
+            {
+                Interval sourceLength = Evaluate(state, preservedSource).Length;
+                if (sourceLength.Lo.HasValue || sourceLength.Hi.HasValue)
+                {
+                    return NotNullOf(invocation.Type).WithLength(sourceLength);
+                }
+            }
+
             if (invocation.Type?.SpecialType == SpecialType.System_Boolean)
             {
                 return EvaluateBool(state, invocation);

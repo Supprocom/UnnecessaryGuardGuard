@@ -67,6 +67,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public ValueFact Get(TrackedValue key) =>
             Lookup(_facts, key) ?? (key.Kind == TrackedKind.Element && _taint.IsDead(key.Array) ? FactTypes.TopOfExpression(key.Type) : Context.DefaultFor(key));
 
+        /// <summary>The fact a narrowing set for the key, or null when nothing was narrowed (the key is as its declaration and the outside facts say).</summary>
+        public ValueFact? NarrowedFact(TrackedValue key) => Lookup(_facts, key);
+
         /// <summary>The value a flow capture is a copy of, while that value has not changed.</summary>
         public TrackedValue? AliasOf(CaptureId id) => Lookup(_aliases, id);
 

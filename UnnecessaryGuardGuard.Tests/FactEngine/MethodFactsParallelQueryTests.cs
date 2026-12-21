@@ -125,6 +125,10 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
 
             public ValueFact ElementFactOf(ISymbol symbol) => ValueFact.Top;
 
+            public ValueFact MemberFactOf(IParameterSymbol parameter, IPropertySymbol member) => ValueFact.Top;
+
+            public ValueFact? ReturnFactOfCall(IMethodSymbol method, System.Collections.Immutable.ImmutableArray<ValueFact> arguments) => null;
+
             public bool IsShared(IFieldSymbol field) => false;
 
             public bool PropagatesNonFinite(IParameterSymbol parameter) => false;

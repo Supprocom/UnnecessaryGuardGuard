@@ -17,6 +17,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The fact known about a parameter, a readonly field or a method's return value.</summary>
         ValueFact FactOf(ISymbol symbol);
 
+        /// <summary>
+        /// What the checks at every call say of a get-only or init-only auto-property of a parameter, for a method whose every call is in the
+        /// analysed code: the join, over the calls, of the fact the caller's own narrowing holds for that property of the argument. Top when a
+        /// call holds none, or when the method may be called from elsewhere.
+        /// </summary>
+        ValueFact MemberFactOf(IParameterSymbol parameter, IPropertySymbol member);
+
+        /// <summary>
+        /// What a call of a method of this compilation returns when its parameters hold the given facts (one per parameter, in order): the join of
+        /// what its body returns at the returns it can reach with those facts, read to the end of the body. Null when the body cannot be read, or the
+        /// method may be replaced by an override.
+        /// </summary>
+        ValueFact? ReturnFactOfCall(IMethodSymbol method, System.Collections.Immutable.ImmutableArray<ValueFact> arguments);
+
         /// <summary>The dials that cut the computation of <see cref="FactOf"/> for the symbol, if any.</summary>
         DialCuts CutsOfFact(ISymbol symbol);
 

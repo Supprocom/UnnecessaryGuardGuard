@@ -210,16 +210,18 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             private readonly CompilationFacts _inner;
             private readonly IMethodSymbol _method;
+            private readonly System.Collections.Immutable.ImmutableArray<ValueFact> _arguments;
 
-            public OpenParameterFacts(CompilationFacts inner, IMethodSymbol method)
+            public OpenParameterFacts(CompilationFacts inner, IMethodSymbol method, System.Collections.Immutable.ImmutableArray<ValueFact> arguments = default)
             {
                 _inner = inner;
                 _method = method;
+                _arguments = arguments;
             }
 
             public System.Action<ClassOne.ProofReason>? ProofObserver => _inner.ProofObserver;
 
-            public ValueFact FactOf(ISymbol symbol) => IsOwnParameter(symbol) ? ValueFact.Top : _inner.FactOf(symbol);
+            public ValueFact FactOf(ISymbol symbol) => IsOwnParameter(symbol) ? ArgumentFact(symbol) : _inner.FactOf(symbol);
 
             public UnnecessaryGuardGuard.Analysis.DialCuts CutsOfFact(ISymbol symbol) =>
                 IsOwnParameter(symbol) ? UnnecessaryGuardGuard.Analysis.DialCuts.None : _inner.CutsOfFact(symbol);
@@ -230,6 +232,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             public ValueFact ElementFactOf(ISymbol symbol) => IsOwnParameter(symbol) ? ValueFact.Top : _inner.ElementFactOf(symbol);
 
+            public ValueFact MemberFactOf(IParameterSymbol parameter, IPropertySymbol member) => IsOwnParameter(parameter) ? ValueFact.Top : _inner.MemberFactOf(parameter, member);
+
+            public ValueFact? ReturnFactOfCall(IMethodSymbol method, System.Collections.Immutable.ImmutableArray<ValueFact> arguments) => _inner.ReturnFactOfCall(method, arguments);
+
             public bool IsShared(IFieldSymbol field) => _inner.IsShared(field);
 
             public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
@@ -237,6 +243,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => _inner.ThrowHelperOf(method);
 
             public IOperation? ForwardedReturnOf(IMethodSymbol method) => _inner.ForwardedReturnOf(method);
+
+            // What the call passes for the parameter, when the body is read for one call; nothing is known otherwise.
+            private ValueFact ArgumentFact(ISymbol symbol) =>
+                !_arguments.IsDefault && symbol.OriginalDefinition is IParameterSymbol parameter && parameter.Ordinal < _arguments.Length
+                    ? _arguments[parameter.Ordinal]
+                    : ValueFact.Top;
 
             private bool IsOwnParameter(ISymbol symbol) =>
                 symbol.OriginalDefinition is IParameterSymbol { ContainingSymbol: IMethodSymbol owner }
@@ -295,6 +307,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             public UnnecessaryGuardGuard.Analysis.DialCuts CutsOfPure(IMethodSymbol method) => _inner.CutsOfPure(method);
 
             public ValueFact ElementFactOf(ISymbol symbol) => _inner.ElementFactOf(symbol);
+
+            public ValueFact MemberFactOf(IParameterSymbol parameter, IPropertySymbol member) => _inner.MemberFactOf(parameter, member);
+
+            public ValueFact? ReturnFactOfCall(IMethodSymbol method, System.Collections.Immutable.ImmutableArray<ValueFact> arguments) => _inner.ReturnFactOfCall(method, arguments);
 
             public bool IsShared(IFieldSymbol field) => _inner.IsShared(field);
 

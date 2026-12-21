@@ -111,6 +111,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return unknown.Meet(SymbolFacts.FactOf(field));
                 case TrackedKind.Element when key.Array is { Symbol: IParameterSymbol or IFieldSymbol } array && array.Symbol is not null:
                     return unknown.Meet(SymbolFacts.ElementFactOf(array.Symbol));
+                case TrackedKind.Member when key.Symbol is IPropertySymbol property:
+                    // What every constructor leaves in the property, and, for a parameter of a method whose every caller is in the code, what the callers' own checks say of it.
+                    ValueFact built = unknown.Meet(SymbolFacts.FactOf(property));
+                    return key.Instance is { Kind: TrackedKind.Parameter, Symbol: IParameterSymbol owner }
+                        ? built.Meet(SymbolFacts.MemberFactOf(owner, property))
+                        : built;
                 default:
                     return unknown;
             }
@@ -127,6 +133,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 case TrackedKind.Element:
                 case TrackedKind.Capture:
+                case TrackedKind.Member:
                     return FactTypes.TopOfExpression(key.Type);
                 case TrackedKind.Local:
                 case TrackedKind.Parameter:
@@ -149,7 +156,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case IFieldReferenceOperation field:
                     return IsTrackedField(field) ? TrackedValue.ForField(field.Field) : null;
                 case IPropertyReferenceOperation property:
-                    return IsSpanIndexer(property) ? TryGetSpanElementKey(property) : TryGetBackingKey(property);
+                    return IsSpanIndexer(property) ? TryGetSpanElementKey(property) : TryGetBackingKey(property) ?? TryGetMemberKey(property);
                 case IArrayElementReferenceOperation element:
                     return TryGetElementKey(element);
                 case IFlowCaptureReferenceOperation capture:
@@ -178,6 +185,27 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             IFieldSymbol? backing = TrackedValue.BackingFieldOf(property);
             return backing is null || _untracked.Contains(backing) ? null : TrackedValue.ForField(backing);
+        }
+
+        /// <summary>
+        /// A get-only or init-only auto-property of a tracked local or parameter is tracked as <c>x.P</c>: the property can only be written by a
+        /// constructor, so it keeps its value for as long as <c>x</c> is not written.
+        /// </summary>
+        private TrackedValue? TryGetMemberKey(IPropertyReferenceOperation reference)
+        {
+            IPropertySymbol property = reference.Property;
+            if (property.IsStatic || !property.Parameters.IsEmpty || reference.Instance is not { } instance || property.DeclaringSyntaxReferences.IsEmpty)
+            {
+                return null;
+            }
+
+            IFieldSymbol? backing = TrackedValue.BackingFieldOf(property);
+            if (backing is null || _untracked.Contains(backing))
+            {
+                return null;
+            }
+
+            return TryGetKey(Unwrap(instance)) is { Kind: TrackedKind.Local or TrackedKind.Parameter } owner ? TrackedValue.ForMember(owner, property) : null;
         }
 
         /// <summary>The key of a local, or null when the engine does not track it.</summary>

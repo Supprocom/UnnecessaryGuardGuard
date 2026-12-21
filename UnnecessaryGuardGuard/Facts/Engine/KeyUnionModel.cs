@@ -42,6 +42,27 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return KeyIsMemberOfUnion(toArray, key, source, element, map, symbolFacts, compilation, new[] { toArray.Syntax, ofType.Syntax, select.Syntax }) ? 1 : null;
         }
 
+        /// <summary>
+        /// For <c>Enumerable.ToArray(Enumerable.Select(source, f))</c> (or <c>Enumerable.ToArray(source)</c>), returns <c>source</c>:
+        /// <c>Select</c> yields one result per element of <c>source</c> and <c>ToArray</c> copies them into an array of that same length (R4).
+        /// </summary>
+        public static IOperation? CountPreservingSource(IInvocationOperation invocation)
+        {
+            if (!FrameworkApi.Is(invocation.TargetMethod, "System.Linq.Enumerable.ToArray<TSource>(System.Collections.Generic.IEnumerable<TSource>)")
+                || invocation.Arguments.Length != 1)
+            {
+                return null;
+            }
+
+            IOperation current = Strip(invocation.Arguments[0].Value);
+            while (current is IInvocationOperation select && SelectKeepsCount(select, out IOperation? next, out _))
+            {
+                current = Strip(next);
+            }
+
+            return current;
+        }
+
         // The control flow graph holds copies of the operations without their parents: the same call in the body's own tree, where its loop and function are.
         private static IInvocationOperation? OriginalOf(IInvocationOperation copy, IOperation root) =>
             root.DescendantsAndSelf().OfType<IInvocationOperation>().FirstOrDefault(original => ReferenceEquals(original.Syntax, copy.Syntax));

@@ -67,5 +67,60 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             return joined ?? ValueFact.Top;
         }
+
+        /// <inheritdoc />
+        public ValueFact? ReturnFactOfCall(IMethodSymbol method, System.Collections.Immutable.ImmutableArray<ValueFact> arguments)
+        {
+            // Asked from inside the facts' own computation: no answer, so that nothing shared holds an answer shaped by where the question began.
+            if (CurrentRequest is not null || method.OriginalDefinition is not { } definition || arguments.Length != definition.Parameters.Length)
+            {
+                return null;
+            }
+
+            bool replaceable = definition.IsAbstract || definition.IsVirtual || (definition.IsOverride && !definition.IsSealed)
+                || definition.ContainingType is not { } owner || owner.TypeKind == TypeKind.Interface;
+            if (replaceable || definition.MethodKind is not MethodKind.Ordinary
+                || definition.IsAsync || definition.IsExtern || definition.ReturnsVoid || definition.RefKind != RefKind.None
+                || _bodies.BodyOf(definition) is not { } body)
+            {
+                return null;
+            }
+
+            var returns = OwnOperations(body.Root).OfType<IReturnOperation>().ToList();
+            if (returns.Any(r => r.Kind != OperationKind.Return) || OwnOperations(body.Root).Any(o => o.Kind == OperationKind.YieldBreak))
+            {
+                return null;
+            }
+
+            var facts = MethodFacts.Create(definition, body.Root, _isPackable, new OpenParameterFacts(this, definition, arguments), stepLimit: null, RemovedConditionsIn(body.Root));
+            if (facts is null)
+            {
+                return null;
+            }
+
+            ValueFact? joined = null;
+            foreach (var returned in returns)
+            {
+                if (returned.ReturnedValue is not { } value)
+                {
+                    continue;
+                }
+
+                if (facts.FactsBefore(value) is not { } state)
+                {
+                    return null;
+                }
+
+                if (state.IsBottom)
+                {
+                    continue;
+                }
+
+                var fact = facts.Evaluate(state, value);
+                joined = joined is null ? fact : joined.Join(fact);
+            }
+
+            return joined;
+        }
     }
 }

@@ -147,6 +147,10 @@ namespace UnnecessaryGuardGuard.Contracts
 
             public ValueFact ElementFactOf(ISymbol symbol) => _inner.ElementFactOf(symbol);
 
+            public ValueFact MemberFactOf(IParameterSymbol parameter, IPropertySymbol member) => _inner.MemberFactOf(parameter, member);
+
+            public ValueFact? ReturnFactOfCall(IMethodSymbol method, System.Collections.Immutable.ImmutableArray<ValueFact> arguments) => _inner.ReturnFactOfCall(method, arguments);
+
             public bool IsShared(IFieldSymbol field) => _inner.IsShared(field);
 
             public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);

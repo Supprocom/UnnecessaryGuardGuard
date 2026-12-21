@@ -368,6 +368,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 state = facts.TransferThrough(state, new[] { operation });
             }
 
+            // The state before the returned value runs: a call is read with what it is passed here, before the call is applied.
+            FactState beforeValue = state;
             if (block.BranchValue is { } branchValue)
             {
                 if (!IsQuiet(branchValue, facts, state, writable))
@@ -378,11 +380,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                 state = facts.TransferThrough(state, new[] { branchValue });
             }
 
-            bool same = ExitIsTheSame(block, facts, state, exit);
+            bool same = ExitIsTheSame(block, facts, state, beforeValue, exit);
             return same;
         }
 
-        private static bool ExitIsTheSame(BasicBlock block, MethodFacts facts, FactState state, Exit exit)
+        private static bool ExitIsTheSame(BasicBlock block, MethodFacts facts, FactState state, FactState beforeValue, Exit exit)
         {
             foreach (ControlFlowBranch? branch in new[] { block.FallThroughSuccessor, block.ConditionalSuccessor })
             {
@@ -396,7 +398,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     case ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow or ControlFlowBranchSemantics.Error or ControlFlowBranchSemantics.StructuredExceptionHandling:
                         return false;
                     case ControlFlowBranchSemantics.Return:
-                        if (!ReturnIsTheSame(block, facts, state, exit))
+                        if (!ReturnIsTheSame(block, facts, state, beforeValue, exit))
                         {
                             return false;
                         }
@@ -419,17 +421,43 @@ namespace UnnecessaryGuardGuard.ClassOne
             return true;
         }
 
-        private static bool ReturnIsTheSame(BasicBlock block, MethodFacts facts, FactState state, Exit exit)
+        private static bool ReturnIsTheSame(BasicBlock block, MethodFacts facts, FactState state, FactState beforeValue, Exit exit)
         {
             switch (exit.Kind)
             {
                 case ExitKind.ReturnVoid:
                     return block.BranchValue is null;
                 case ExitKind.ReturnConstant when block.BranchValue is { } value && exit.Constant is { } constant:
-                    return constant.Matches(facts.Evaluate(state, value), value.Type);
+                    return constant.Matches(ReturnedFact(facts, state, beforeValue, value), value.Type);
                 default:
                     return false;
             }
+        }
+
+        // The fact of a returned value. A call of a method whose body is in the code is read with its parameters at what the call passes in this state.
+        private static ValueFact ReturnedFact(MethodFacts facts, FactState state, FactState beforeValue, IOperation value)
+        {
+            if (FactContext.Unwrap(value) is IInvocationOperation { Instance: null or IInstanceReferenceOperation } call
+                && call.TargetMethod.OriginalDefinition.Parameters.Length == call.Arguments.Length)
+            {
+                var passed = new ValueFact[call.Arguments.Length];
+                foreach (IArgumentOperation argument in call.Arguments)
+                {
+                    if (argument.Parameter is not { } parameter || parameter.Ordinal >= passed.Length)
+                    {
+                        return facts.Evaluate(state, value);
+                    }
+
+                    passed[parameter.Ordinal] = facts.Evaluate(beforeValue, argument.Value);
+                }
+
+                if (facts.Context.SymbolFacts.ReturnFactOfCall(call.TargetMethod, System.Collections.Immutable.ImmutableArray.Create(passed)) is { } returned)
+                {
+                    return returned;
+                }
+            }
+
+            return facts.Evaluate(state, value);
         }
 
         // True when the operation, run in the state, changes nothing outside the locals that may be written and can't throw.
@@ -481,9 +509,15 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IArrayElementReferenceOperation element:
                     return StatementSafety.IndexIsInRange(element, facts, state);
                 case IInvocationOperation invocation:
-                    return FactCalls.IsOperationTable(invocation.TargetMethod) && !StatementSafety.MayThrowInState(invocation, facts, state);
+                    return (FactCalls.IsOperationTable(invocation.TargetMethod) && !StatementSafety.MayThrowInState(invocation, facts, state))
+                        || ((invocation.Instance is null || invocation.Instance is IInstanceReferenceOperation)
+                            && facts.Context.Compilation is { } compilation
+                            && CalleeEffects.IsSilent(compilation, invocation.TargetMethod));
+                case IDeclarationExpressionOperation:
+                    return true;
                 case IArgumentOperation argument:
-                    return argument.Parameter is not { RefKind: RefKind.Ref or RefKind.Out };
+                    return argument.Parameter is not { RefKind: RefKind.Ref or RefKind.Out }
+                        || IsWritableLocal(CalleeEffects.Unwrap(argument.Value), writable);
                 default:
                     return false;
             }
@@ -516,6 +550,12 @@ namespace UnnecessaryGuardGuard.ClassOne
                     if (ConstantReads.DoubleOfValue(value) is not { } number)
                     {
                         return false;
+                    }
+
+                    if (double.IsNaN(number))
+                    {
+                        // Every NaN is the same value here; the fact says the value can only be NaN.
+                        return fact.Floats == FloatClass.NaN;
                     }
 
                     if (double.IsInfinity(number))
