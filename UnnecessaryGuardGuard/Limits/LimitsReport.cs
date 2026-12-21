@@ -556,11 +556,14 @@ namespace UnnecessaryGuardGuard.Limits
                         continue;
                     }
 
-                    var phrase = Literals.DemonstrativeNounPhrase(literal.Origin, Literals.TextOf(literal.Origin), _store.LiteralFields);
-                    if (ValidityTests.StripConversions(literal.Origin) is IFieldReferenceOperation { Field: { IsConst: true } passedConstant })
+                    if (ValidityTests.StripConversions(literal.Origin) is IFieldReferenceOperation { Field: { IsConst: true } passedConstant }
+                        && _declaredBound.Contains(passedConstant.OriginalDefinition))
                     {
-                        _reportedAtUse.Add(passedConstant.OriginalDefinition);
+                        // The constant's definition is the finding, at every chain length: one constant, one finding.
+                        continue;
                     }
+
+                    var phrase = Literals.DemonstrativeNounPhrase(literal.Origin, Literals.TextOf(literal.Origin), _store.LiteralFields);
 
                     Emit(
                         UggDescriptors.LiteralBound,
