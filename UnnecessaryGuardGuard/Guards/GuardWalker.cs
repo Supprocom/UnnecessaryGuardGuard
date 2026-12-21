@@ -2842,11 +2842,6 @@ namespace UnnecessaryGuardGuard.Guards
                 return ("parameter", "parameter-via-local:" + behind);
             }
 
-            if (root is IPropertyReferenceOperation { Property.IsIndexer: false, Instance: { } receiver } viaProperty && ParameterBehindProperties(receiver) is { } owner)
-            {
-                return ("parameter", "parameter-via-property:" + owner + "." + viaProperty.Property.Name);
-            }
-
             var (kind, symbol) = root switch
             {
                 IParameterReferenceOperation parameter => ("parameter", (ISymbol?)parameter.Parameter),
@@ -2859,36 +2854,6 @@ namespace UnnecessaryGuardGuard.Guards
             var declaration = symbol?.Locations.FirstOrDefault(location => location.IsInSource)?.GetLineSpan();
             var where = declaration is { } span ? span.Path + ":" + (span.StartLinePosition.Line + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) : "metadata";
             return (kind, kind + ":" + (symbol?.Name ?? root.Kind.ToString()) + "@" + where);
-        }
-
-        // The parameter a chain of instance property reads ("p.A.B") starts at, through parameters, locals that only ever hold a parameter and
-        // "?." receivers; null when the chain starts anywhere else. The name of the parameter (or the local chain) is returned.
-        private string? ParameterBehindProperties(IOperation receiver)
-        {
-            var current = ValidityTests.StripConversions(receiver);
-            while (current is not null)
-            {
-                switch (current)
-                {
-                    case IParameterReferenceOperation parameter:
-                        return parameter.Parameter.Name;
-                    case ILocalReferenceOperation local:
-                        return ParameterBehindLocal(local.Local, new System.Collections.Generic.HashSet<ILocalSymbol>(SymbolEqualityComparer.Default));
-                    case IPropertyReferenceOperation { Property.IsIndexer: false, Instance: { } inner }:
-                        current = ValidityTests.StripConversions(inner);
-                        continue;
-                    case IConditionalAccessOperation access:
-                        current = ValidityTests.StripConversions(access.Operation);
-                        continue;
-                    case IParenthesizedOperation parenthesized:
-                        current = ValidityTests.StripConversions(parenthesized.Operand);
-                        continue;
-                    default:
-                        return null;
-                }
-            }
-
-            return null;
         }
 
         // A local whose every write is a parameter (or another such local): the chain "x→p", or null. The writes are the declaration's
