@@ -144,7 +144,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
             }
 
-            if (outside.ToArray() is not [_, _] || !outside.Contains(position.Block))
+            // UGG override: UGG7001
+            // Why: the two is the two places the summary of this method names, the seed block and the guard's own way out; it counts places in the graph and is no bound that could be set differently.
+            if (outside.Count != 2 || !outside.Contains(position.Block))
             {
                 return false;
             }
