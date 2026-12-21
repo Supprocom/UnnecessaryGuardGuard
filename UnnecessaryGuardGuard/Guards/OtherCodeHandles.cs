@@ -39,6 +39,7 @@ namespace UnnecessaryGuardGuard.Guards
                 (HandledBy.EntriesWrittenExplicitly, () => EntriesWrittenBefore(conditional, scope, writes, bypassedRegion)),
                 (HandledBy.AnotherMethodHandlesTheKind, () => AnotherMethodHandlesTheKind(compilation, conditional)),
                 (HandledBy.EveryCallerProcessedItFirst, () => CallerProcessing.EveryCallerProcessedItFirst(compilation, conditional)),
+                (HandledBy.AnotherLoopConsumesTheElements, () => OwnLoopIsConsumedElsewhere(compilation, conditional, scope)),
             };
             foreach (var (shape, holds) in shapes)
             {
@@ -269,6 +270,10 @@ namespace UnnecessaryGuardGuard.Guards
 
             return false;
         }
+
+        private static bool OwnLoopIsConsumedElsewhere(Compilation compilation, IConditionalOperation conditional, IOperation scope) =>
+            StateWrites.EnclosingLoops(conditional, scope).OfType<IForEachLoopOperation>().FirstOrDefault() is { } own
+            && SkippedElementFate.ConsumedByAnotherLoop(compilation, own);
 
         // `!seen.Add(x)`: the test is the fill.
         private static bool TestsAndFillsASet(IConditionalOperation conditional) =>

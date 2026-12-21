@@ -2733,6 +2733,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             Name11.Name12);
                     }
             // END_CITED
+                        public override void VisitConditional(IConditionalOperation value20)
+                        {
+                            Visit(value20.Condition);
+                            Visit(value20.WhenTrue);
+                            Visit(value20.WhenFalse);
+                            Name13(value20);
+                        }
                         private readonly Name14.Name16 Name1 = default!;
                         private global::Microsoft.CodeAnalysis.IOperation? Name6(global::Microsoft.CodeAnalysis.Operations.IInvocationOperation value10) { return default!; }
                         private bool Name7(global::Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax value11, global::Microsoft.CodeAnalysis.ISymbol? value12) { return default!; }
@@ -2860,6 +2867,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             Name11.Name12);
                     }
             // END_CITED
+                        public override void VisitConditional(IConditionalOperation value20)
+                        {
+                            Visit(value20.Condition);
+                            Visit(value20.WhenTrue);
+                            Visit(value20.WhenFalse);
+                            Name13(value20);
+                        }
                         private readonly Name14.Name16 Name1 = default!;
                         private global::Microsoft.CodeAnalysis.IOperation? Name6(global::Microsoft.CodeAnalysis.Operations.IInvocationOperation value10) { return default!; }
                         private bool Name7(global::Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax value11, global::Microsoft.CodeAnalysis.ISymbol? value12) { return default!; }
@@ -2987,6 +3001,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             Name11.Name12);
                     }
             // END_CITED
+                        public override void VisitConditional(IConditionalOperation value20)
+                        {
+                            Visit(value20.Condition);
+                            Visit(value20.WhenTrue);
+                            Visit(value20.WhenFalse);
+                            Name13(value20);
+                        }
                         private readonly Name14.Name16 Name1 = default!;
                         private global::Microsoft.CodeAnalysis.IOperation? Name6(global::Microsoft.CodeAnalysis.Operations.IInvocationOperation value10) { return default!; }
                         private bool Name7(global::Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax value11, global::Microsoft.CodeAnalysis.ISymbol? value12) { return default!; }
@@ -3114,6 +3135,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             Name11.Name12);
                     }
             // END_CITED
+                        public override void VisitConditional(IConditionalOperation value20)
+                        {
+                            Visit(value20.Condition);
+                            Visit(value20.WhenTrue);
+                            Visit(value20.WhenFalse);
+                            Name13(value20);
+                        }
                         private readonly Name14.Name16 Name1 = default!;
                         private global::Microsoft.CodeAnalysis.IOperation? Name6(global::Microsoft.CodeAnalysis.Operations.IInvocationOperation value10) { return default!; }
                         private bool Name7(global::Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax value11, global::Microsoft.CodeAnalysis.ISymbol? value12) { return default!; }

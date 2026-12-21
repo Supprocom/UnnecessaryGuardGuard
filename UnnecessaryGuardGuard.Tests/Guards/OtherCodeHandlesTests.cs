@@ -137,5 +137,13 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Fact]
         public void APublicHelperIsNotHandled() =>
             Assert.Equal(HandledBy.None, H("void M(int x) { Use(x); Helper(x); } public void Helper(int x) { /*S*/ if (x < 0) return; Use(x + 1); } " + Tail));
+
+        [Fact]
+        public void AnotherMethodThatConsumesTheSameCollectionHandlesIt() =>
+            Assert.Equal(HandledBy.AnotherLoopConsumesTheElements, H("List<int> items = new(); List<int> done = new(); void M() { foreach (var k in items) { /*S*/ if (k < 0) continue; Use(k); } } void FreeAll() { foreach (var k in items) { done.Add(k); } } " + Tail));
+
+        [Fact]
+        public void AnotherMethodThatOnlyReadsTheCollectionDoesNotHandleIt() =>
+            Assert.Equal(HandledBy.None, H("List<int> items = new(); void M() { foreach (var k in items) { /*S*/ if (k < 0) continue; Use(k); } } int Count() { var n = 0; foreach (var k in items) { n++; } return n; } " + Tail));
     }
 }

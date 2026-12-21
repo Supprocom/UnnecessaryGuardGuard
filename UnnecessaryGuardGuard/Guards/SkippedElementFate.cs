@@ -102,7 +102,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static HashSet<ISymbol> CollectionRoots(IOperation collection) =>
             new(StateWrites.Referenced(collection).Where(symbol => symbol is IFieldSymbol or IPropertySymbol or IParameterSymbol), SymbolEqualityComparer.Default);
 
-        private static bool ConsumedByAnotherLoop(Compilation compilation, IForEachLoopOperation own)
+        internal static bool ConsumedByAnotherLoop(Compilation compilation, IForEachLoopOperation own)
         {
             var collection = CollectionRoots(own.Collection);
             if (collection.Count == 0)

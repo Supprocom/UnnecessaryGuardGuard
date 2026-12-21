@@ -108,7 +108,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private int Name13(nint value20) { return default!; }
                     private bool Name11(Name9* value21, nint value22, scoped out uint* value23) { value23 = default!; return default!; }
                     public void Dispose() { }
-                    private void Name7(string value24) { }
+                    private void Name7(string value24) { if (Name1 != 0) { throw new InvalidOperationException(value24); } }
                         [DoesNotReturn]
                 private void Name12(uint value9, uint value10, string value11) =>
                     throw new Name15(
@@ -1290,6 +1290,20 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private Name22<TParam1>.Name2[]? Name1 = default!;
                     private int Name3;
                     private void Name20() { }
+                    private void Name31()
+                    {
+                        Name21();
+                        if (Name1 is null)
+                        {
+                            return;
+                        }
+
+                        foreach (ref Name2 value1 in Name1.AsSpan(0, Name3))
+                        {
+                            _ = Name9.Name10((void*)value1.Name11, value1.Name5, value1.Name12, Name13, Name16, value1.Name15);
+                            value1 = default;
+                        }
+                    }
                     public void Dispose() { }
                     internal unsafe partial struct Name2
                     {

@@ -38,5 +38,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         /// <summary>The method is only called from the analysed code, and every caller has already passed the same input to other calls before it calls this one.</summary>
         EveryCallerProcessedItFirst,
+
+        /// <summary>Another loop, in this method or another method of the compilation, goes over the same collection and consumes the elements (emits, adds, writes, hands them on).</summary>
+        AnotherLoopConsumesTheElements,
     }
 }

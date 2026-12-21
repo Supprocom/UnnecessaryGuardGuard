@@ -1072,6 +1072,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         private readonly Name1 Name2 = default!;
                         private readonly global::System.Threading.Thread? Name4 = default!;
                         private void Name5() { }
+                        internal void Name13()
+                        {
+                            if (Name2 is Name3 queued)
+                            {
+                                queued.Dispose();
+                                return;
+                            }
+                        
+                            Name4!.Start();
+                        }
                         public void Dispose() { }
                     }
                 }
@@ -3968,7 +3978,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
                     return (int)value4;
                 }
-                    private void Name5(int value5, string value6) { }
+                    private void Name5(int value5, string value6) { Name3 = value5; }
                     private void Name1(string value7) { }
                 }
             }
@@ -4306,7 +4316,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private ulong Name5;
                     private int Name2;
                     public void Dispose() { }
-                    private void Name10(string value2) { }
+                    private void Name10(string value2) { if (Name1 == 0) { throw new InvalidOperationException(value2); } }
                 }
                 internal unsafe partial class Name13
                 {
@@ -6011,7 +6021,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     internal const byte Name1 = 1;
                     internal const byte Name4 = 2;
                     internal const byte Name7 = 3;
-                    private static void Name10<TParam2>(object? value5, ref TParam2 value6, ulong value7, byte value8) where TParam2 : unmanaged { }
+                    private static void Name10<TParam2>(object? value5, ref TParam2 value6, ulong value7, byte value8) where TParam2 : unmanaged { if (value8 == 0) { throw new InvalidOperationException(); } }
                 }
                 internal unsafe partial class Name2
                 {
@@ -6509,8 +6519,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private Name23? Name22 = default!;
                     private int Name26(int value23, nuint value24, string value25, bool value8, int value9, nuint value10, bool value11 = false, nuint value26 = 0U) { return default!; }
                     public void Dispose() { }
-                    private bool Name20(Name5 value27) { return default!; }
-                    private bool Name21(Name5 value28, Name2 value29) { return default!; }
+                    private int Name30;
+                    private bool Name20(Name5 value27) { Name30 = 1; return true; }
+                    private bool Name21(Name5 value28, Name2 value29) { Name30 = 2; return true; }
                     private void Name27() { }
                         [MethodImpl(MethodImplOptions.AggressiveInlining)]
                 private static nuint Name25(int value17)
@@ -6710,7 +6721,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     internal const uint Name4 = 2147483648U;
                     private int Name1;
                     private static uint* Name3(nint value4) { return default!; }
-                    private void Name5(nint value5, uint value6, string value7) { }
+                    private void Name5(nint value5, uint value6, string value7) { if (value6 == 0) { throw new InvalidOperationException(value7); } }
                     public void Dispose() { }
                 }
             }
