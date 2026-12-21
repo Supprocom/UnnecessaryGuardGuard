@@ -31,7 +31,19 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Fact]
         public void AFastPathWhoseFallThroughThrowsIsTraced() =>
-            Assert.Equal(TracedBy.FallThroughTraces, T("int ok; static void Validate(int x) { throw new InvalidOperationException(); } void M(int x) { if (ok == x) return; Validate(x); } " + Tail));
+            Assert.Equal(TracedBy.FallThroughTraces, T("int ok; static void Validate(int x) { throw new InvalidOperationException(); } void M(int x) { /*S*/ if (ok == x) return; Validate(x); } " + Tail));
+
+        [Fact]
+        public void AFastPathWhoseFallThroughValidatesAndMayThrowIsTraced() =>
+            Assert.Equal(TracedBy.FallThroughTraces, T("int ok; static void Validate(int x) { if (x < 0) throw new InvalidOperationException(); } void M(int x) { /*S*/ if (ok == x) return; Validate(x); } " + Tail));
+
+        [Fact]
+        public void ADiscardedValidatorThatMayThrowIsTraced() =>
+            Assert.Equal(TracedBy.FallThroughTraces, T("int ok; static int Get(int x) { if (x < 0) throw new InvalidOperationException(); return x; } void M(int x) { /*S*/ if (ok == x) return; _ = Get(x); } " + Tail));
+
+        [Fact]
+        public void AFallThroughHelperThatNeverThrowsIsNotATrace() =>
+            Assert.Equal(TracedBy.None, T("int ok; static void Check(int x) { if (x < 0) { Use(x); } } void M(int x) { /*S*/ if (ok == x) return; Check(x); } " + Tail));
 
         [Fact]
         public void AFallThroughThatDoesNotThrowIsNotATrace() =>

@@ -117,5 +117,25 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Fact]
         public void AnotherMethodThatDoesNotTestTheKindDoesNot() =>
             Assert.Equal(HandledBy.None, H("static bool IsMove(int x) { return x == 7; } static bool IsOther(int x) { return x == 8; } public void Entry(int x) { if (IsOther(x)) { Fail(); } } static void Fail() { throw new InvalidOperationException(); } void M(int x) { /*S*/ if (IsMove(x)) return; Use(x); } " + Tail));
+
+        [Fact]
+        public void AnotherMethodThatTestsTheSameTypeHandlesIt() =>
+            Assert.Equal(HandledBy.AnotherMethodHandlesTheKind, H("public void Entry(object o) { if (o is string) { Use(1); } } void M(object o) { /*S*/ if (o is string) return; Use(2); } " + Tail));
+
+        [Fact]
+        public void AnotherMethodThatTestsAnotherTypeDoesNot() =>
+            Assert.Equal(HandledBy.None, H("public void Entry(object o) { if (o is int) { Use(1); } } void M(object o) { /*S*/ if (o is string) return; Use(2); } " + Tail));
+
+        [Fact]
+        public void AHelperEveryCallerHasAlreadyProcessedInputForIsHandled() =>
+            Assert.Equal(HandledBy.EveryCallerProcessedItFirst, H("void M(int x) { Use(x); Helper(x); } void Helper(int x) { /*S*/ if (x < 0) return; Use(x + 1); } " + Tail));
+
+        [Fact]
+        public void AHelperOneCallerCallsFirstIsNotHandled() =>
+            Assert.Equal(HandledBy.None, H("void M(int x) { Use(x); Helper(x); } void N(int x) { Helper(x); } void Helper(int x) { /*S*/ if (x < 0) return; Use(x + 1); } " + Tail));
+
+        [Fact]
+        public void APublicHelperIsNotHandled() =>
+            Assert.Equal(HandledBy.None, H("void M(int x) { Use(x); Helper(x); } public void Helper(int x) { /*S*/ if (x < 0) return; Use(x + 1); } " + Tail));
     }
 }

@@ -18,61 +18,35 @@ namespace UnnecessaryGuardGuard.Guards
         /// <param name="conditional">The if whose branch exits.</param>
         /// <param name="exitingBranch">The branch (arm) that leaves: a return, continue or break, with whatever precedes it.</param>
         /// <param name="bypassedRegion">What the exit bypasses (<c>GuardWalker.RegionOf</c>).</param>
-        public static HandledBy Find(Compilation compilation, IConditionalOperation conditional, IOperation exitingBranch, IReadOnlyList<IOperation> bypassedRegion)
-        {
-            if (TestsAndFillsASet(conditional))
-            {
-                return HandledBy.SetFilledByTheTest;
-            }
+        public static HandledBy Find(Compilation compilation, IConditionalOperation conditional, IOperation exitingBranch, IReadOnlyList<IOperation> bypassedRegion) =>
+            All(compilation, conditional, exitingBranch, bypassedRegion).FirstOrDefault();
 
+        /// <summary>Every way other code handles the input, in the order <see cref="Find"/> tries them (empty when none does).</summary>
+        public static IEnumerable<HandledBy> All(Compilation compilation, IConditionalOperation conditional, IOperation exitingBranch, IReadOnlyList<IOperation> bypassedRegion)
+        {
             var scope = StateWrites.ScopeOf(conditional);
             var writes = StateWrites.Of(scope, conditional.Condition);
-            if (TestsStateTheMethodAdvances(compilation, conditional, scope, writes))
+            var shapes = new (HandledBy Shape, System.Func<bool> Holds)[]
             {
-                return HandledBy.StateAdvancedByTheMethod;
-            }
-
-            if (ConditionDoesTheWork(compilation, conditional.Condition))
+                (HandledBy.SetFilledByTheTest, () => TestsAndFillsASet(conditional)),
+                (HandledBy.StateAdvancedByTheMethod, () => TestsStateTheMethodAdvances(compilation, conditional, scope, writes)),
+                (HandledBy.TheConditionDoesTheWork, () => ConditionDoesTheWork(compilation, conditional.Condition)),
+                (HandledBy.BranchOwnWork, () => BranchDoesOwnWork(exitingBranch)),
+                (HandledBy.LaterLoopOverTheSame, () => LaterLoopHandles(conditional, scope)),
+                (HandledBy.CountedBeforeTheExit, () => CountedBefore(conditional, scope, writes, bypassedRegion)),
+                (HandledBy.BitmaskSetByTheMethod, () => TestsABitSetByTheMethod(conditional, scope)),
+                (HandledBy.LaterCallIteratesTheSame, () => LaterCallIteratesTheSame(compilation, conditional, scope)),
+                (HandledBy.EntriesWrittenExplicitly, () => EntriesWrittenBefore(conditional, scope, writes, bypassedRegion)),
+                (HandledBy.AnotherMethodHandlesTheKind, () => AnotherMethodHandlesTheKind(compilation, conditional)),
+                (HandledBy.EveryCallerProcessedItFirst, () => CallerProcessing.EveryCallerProcessedItFirst(compilation, conditional)),
+            };
+            foreach (var (shape, holds) in shapes)
             {
-                return HandledBy.TheConditionDoesTheWork;
+                if (holds())
+                {
+                    yield return shape;
+                }
             }
-
-            if (BranchDoesOwnWork(exitingBranch))
-            {
-                return HandledBy.BranchOwnWork;
-            }
-
-            if (LaterLoopHandles(conditional, scope))
-            {
-                return HandledBy.LaterLoopOverTheSame;
-            }
-
-            if (CountedBefore(conditional, scope, writes, bypassedRegion))
-            {
-                return HandledBy.CountedBeforeTheExit;
-            }
-
-            if (TestsABitSetByTheMethod(conditional, scope))
-            {
-                return HandledBy.BitmaskSetByTheMethod;
-            }
-
-            if (LaterCallIteratesTheSame(compilation, conditional, scope))
-            {
-                return HandledBy.LaterCallIteratesTheSame;
-            }
-
-            if (EntriesWrittenBefore(conditional, scope, writes, bypassedRegion))
-            {
-                return HandledBy.EntriesWrittenExplicitly;
-            }
-
-            if (AnotherMethodHandlesTheKind(compilation, conditional))
-            {
-                return HandledBy.AnotherMethodHandlesTheKind;
-            }
-
-            return CallerProcessing.EveryCallerProcessedItFirst(compilation, conditional) ? HandledBy.EveryCallerProcessedItFirst : HandledBy.None;
         }
 
         // `mask & bit`, `(mask >> n) & 1` in the condition, and `mask | bit` or `mask |= bit` elsewhere in the method.
@@ -202,10 +176,7 @@ namespace UnnecessaryGuardGuard.Guards
         // Another method of the same type tests the same predicate the condition calls, and its branch reports, throws, logs or writes.
         private static bool AnotherMethodHandlesTheKind(Compilation compilation, IConditionalOperation conditional)
         {
-            var predicates = conditional.Condition.DescendantsAndSelf().OfType<IInvocationOperation>()
-                .Where(call => call.TargetMethod.ReturnType.SpecialType == SpecialType.System_Boolean)
-                .Select(call => call.TargetMethod.OriginalDefinition)
-                .ToList();
+            var predicates = KindsTested(conditional.Condition);
             if (predicates.Count == 0 || conditional.SemanticModel is not { } model)
             {
                 return false;
@@ -237,7 +208,7 @@ namespace UnnecessaryGuardGuard.Guards
 
                     foreach (var other in body.DescendantsAndSelf().OfType<IConditionalOperation>())
                     {
-                        if (other.Condition.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call => predicates.Contains(call.TargetMethod.OriginalDefinition, SymbolEqualityComparer.Default))
+                        if (KindsTested(other.Condition).Any(kind => predicates.Contains(kind, SymbolEqualityComparer.Default))
                             && (BranchDoesOwnWork(other.WhenTrue) || (other.WhenFalse is not null && BranchDoesOwnWork(other.WhenFalse))))
                         {
                             return IsReached(compilation, type, method);
@@ -247,6 +218,34 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return false;
+        }
+
+        // What a condition tests the input for: the boolean helpers it calls and the types it asks about (is T, is T x).
+        private static List<ISymbol> KindsTested(IOperation condition)
+        {
+            var kinds = new List<ISymbol>();
+            foreach (var node in condition.DescendantsAndSelf())
+            {
+                switch (node)
+                {
+                    case IInvocationOperation call when call.TargetMethod.ReturnType.SpecialType == SpecialType.System_Boolean:
+                        kinds.Add(call.TargetMethod.OriginalDefinition);
+                        break;
+                    case IIsTypeOperation isType:
+                        kinds.Add(isType.TypeOperand.OriginalDefinition);
+                        break;
+                    case IDeclarationPatternOperation { MatchedType: { } declared }:
+                        kinds.Add(declared.OriginalDefinition);
+                        break;
+                    case ITypePatternOperation typed:
+                        kinds.Add(typed.MatchedType.OriginalDefinition);
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            return kinds;
         }
 
         // Reached from the type's entry points: a public, protected or override member, or one some member of the type calls.

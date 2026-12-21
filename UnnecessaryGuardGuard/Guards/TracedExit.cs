@@ -43,17 +43,34 @@ namespace UnnecessaryGuardGuard.Guards
                 : TracedBy.None;
         }
 
-        // A statement that on its own throws: the fall-through of a fast path validates or throws.
+        // A statement that on its own throws, or calls a helper UGG can read that throws on some path: the fall-through of a fast path validates or throws.
         private static bool IsThrowStatement(Compilation compilation, IOperation statement)
         {
             var node = statement is IExpressionStatementOperation expression ? expression.Operation : statement;
-            return node is IThrowOperation || (node is IInvocationOperation call && SiteColumnRules.IsThrowing(compilation, call));
+            if (node is ISimpleAssignmentOperation { Target: IDiscardOperation, Value: { } discarded })
+            {
+                node = discarded;
+            }
+
+            return node is IThrowOperation
+                || (node is IInvocationOperation call && (SiteColumnRules.IsThrowing(compilation, call) || MayThrowOnSomePath(compilation, call)));
         }
+
+        // The call reaches a helper UGG can read whose body has a throw (or a call that always throws): it throws on some path, whatever it returns on the others.
+        private static bool MayThrowOnSomePath(Compilation compilation, IInvocationOperation call) =>
+            SiteColumnRules.CanInspectHelperBody(compilation, call.TargetMethod, out var body)
+            && body is not null
+            && SiteColumnRules.Nodes(body).Any(node => SiteColumnRules.IsThrowing(compilation, node));
 
         // A statement that on its own throws, logs or reports.
         private static bool IsTraceStatement(Compilation compilation, IOperation statement)
         {
             var node = statement is IExpressionStatementOperation expression ? expression.Operation : statement;
+            if (node is ISimpleAssignmentOperation { Target: IDiscardOperation, Value: { } discarded })
+            {
+                node = discarded;
+            }
+
             return node is IThrowOperation
                 || (node is IInvocationOperation call
                     && (SiteColumnRules.IsThrowing(compilation, call) || SiteColumnRules.IsLogging(compilation, call, 0) || SiteColumnRules.IsDiagnosticReport(compilation, call)));
