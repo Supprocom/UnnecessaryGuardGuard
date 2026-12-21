@@ -432,7 +432,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            ISymbol? holder = null;
+            var holders = new System.Collections.Generic.List<ISymbol>();
             foreach (var statement in region)
             {
                 foreach (var node in statement is IBlockOperation block ? block.Operations : System.Collections.Immutable.ImmutableArray.Create(statement))
@@ -441,13 +441,21 @@ namespace UnnecessaryGuardGuard.Guards
                     {
                         case IVariableDeclarationGroupOperation:
                             continue;
-                        case IExpressionStatementOperation { Operation: IIncrementOrDecrementOperation { Target: ILocalReferenceOperation } }:
-                            continue;
                         case IExpressionStatementOperation { Operation: IInvocationOperation { Instance: { } instance } call } when call.TargetMethod.Name is "Add" or "AddRange" or "Append" or "Enqueue" or "Push":
-                            holder = ReferencedSymbol(ValidityTests.StripConversions(instance) ?? instance);
+                            if (ReferencedSymbol(ValidityTests.StripConversions(instance) ?? instance) is not { } added)
+                            {
+                                return false;
+                            }
+
+                            holders.Add(added);
                             continue;
                         case IExpressionStatementOperation { Operation: ISimpleAssignmentOperation { Target: IArrayElementReferenceOperation element } }:
-                            holder = ReferencedSymbol(ValidityTests.StripConversions(element.ArrayReference) ?? element.ArrayReference);
+                            if (ReferencedSymbol(ValidityTests.StripConversions(element.ArrayReference) ?? element.ArrayReference) is not { } stored)
+                            {
+                                return false;
+                            }
+
+                            holders.Add(stored);
                             continue;
                         default:
                             return false;
@@ -455,8 +463,8 @@ namespace UnnecessaryGuardGuard.Guards
                 }
             }
 
-            return holder is not null
-                && (_body.DescendantsAndSelf().OfType<IReturnOperation>().Any(returned => returned.ReturnedValue is { } value
+            return holders.Count > 0
+                && holders.All(holder => _body.DescendantsAndSelf().OfType<IReturnOperation>().Any(returned => returned.ReturnedValue is { } value
                     && value.DescendantsAndSelf().Any(read => ReferencedSymbol(read) is { } symbol && SymbolEqualityComparer.Default.Equals(symbol, holder)))
                     || IsOutputOnlyParameter(holder));
         }
@@ -2703,8 +2711,18 @@ namespace UnnecessaryGuardGuard.Guards
                 return null;
             }
 
-            // Every write of the flag (but the declaration's initialiser) sits in a branch of a condition that tests the symbol.
-            foreach (var write in _body.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>().Where(w => ValidityTests.StripConversions(w.Target) is ILocalReferenceOperation { Local: var local } && SymbolEqualityComparer.Default.Equals(local, flag)))
+            if (!FlagWritesSitUnderTests(flag, replaced))
+            {
+                return null;
+            }
+
+            return (replacingBranch, replacing);
+        }
+
+        // Every write of the flag (but the declaration's initialiser) sits in a branch of a condition that tests the symbol.
+        private bool FlagWritesSitUnderTests(ILocalSymbol flag, ISymbol replaced)
+        {
+            foreach (var write in _body!.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>().Where(w => ValidityTests.StripConversions(w.Target) is ILocalReferenceOperation { Local: var local } && SymbolEqualityComparer.Default.Equals(local, flag)))
             {
                 var tested = false;
                 for (var up = write.Parent; up is not null; up = up.Parent)
@@ -2718,11 +2736,11 @@ namespace UnnecessaryGuardGuard.Guards
 
                 if (!tested)
                 {
-                    return null;
+                    return false;
                 }
             }
 
-            return (replacingBranch, replacing);
+            return true;
         }
 
         private static bool FailSideIsKnown(IConditionalOperation conditional) => ValidityTests.FailingSide(conditional.Condition) != FailSide.Unknown;

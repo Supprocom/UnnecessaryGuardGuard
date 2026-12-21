@@ -29,7 +29,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         {
             var source = Shape.Replace("REPLACE", replace, System.StringComparison.Ordinal).Replace("RETURN", ret, System.StringComparison.Ordinal);
             var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
-            return all.Where(d => d.Id == "UGG3103" && d.Location.GetLineSpan().StartLinePosition.Line == 13).Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            return all.Where(d => string.Equals(d.Id, "UGG3103", System.StringComparison.Ordinal) && d.Location.GetLineSpan().StartLinePosition.Line == 13).Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).ToArray();
         }
 
         [Fact]
