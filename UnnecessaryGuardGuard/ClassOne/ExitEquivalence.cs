@@ -25,6 +25,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// <summary>The finding for a part whose exit is the same as what the code below does, or null.</summary>
         public static ClassOneFinding? Check(ProofContext context, GuardScope scope, FactState start, FirePart part, IReadOnlyList<FirePart> remaining)
         {
+// UGG override: UGG7001
+// Why: the source of the 1 is the position arithmetic of a statement list: the code below the guard is the next element of the same list, at scope.Index + 1, so the 1 is the distance to the next element.
             if (scope.Site is not { Operation: IConditionalOperation conditional, Node: IfStatementSyntax ifStatement }
                 || scope.List is null
                 || scope.Index < 0

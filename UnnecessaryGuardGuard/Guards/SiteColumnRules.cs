@@ -1256,6 +1256,8 @@ namespace UnnecessaryGuardGuard.Guards
                 .ToList();
 
         // A capital that follows a lower-case letter, or that ends a run of capitals before a lower-case one (ILogger: I, Logger).
+        // UGG override: UGG7001
+        // Why: the source of the 1 is the position arithmetic of a string: index - 1 and index + 1 are the characters just before and just after the one at index, the distance to the neighbouring element of the same sequence.
         private static bool IsWordStart(string name, int index) =>
             char.IsUpper(name[index]) && index > 0 && (char.IsLower(name[index - 1]) || (index + 1 < name.Length && char.IsLower(name[index + 1])));
 

@@ -224,6 +224,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
 
                 IOperation? value = DefinedValue(statement, local);
+// UGG override: UGG7001
+// Why: the source of the 1 is the position arithmetic of a statement list: Skip(index + 1) starts after the statement that defines the local and Take(scope.Index - index - 1) stops before the guard's own statement, so each 1 is the distance to the next or previous element of the same sequence.
                 ImmutableArray<IOperation> between = ImmutableArray.CreateRange(list.Operations.Skip(index + 1).Take(scope.Index - index - 1));
                 return value is null || !between.All(StatementSafety.IsStraightLine) ? null : new ArmSource(statement, value, between);
             }
