@@ -26,6 +26,9 @@ namespace UnnecessaryGuardGuard.Limits
         private HashSet<IPropertySymbol> _limitProperties = new(SymbolEqualityComparer.Default);
         private HashSet<IPropertySymbol> _repeatedRefusalProperties = new(SymbolEqualityComparer.Default);
         private readonly IdentityUse _identityUse;
+        private readonly BoundUse _boundUse;
+        private readonly HashSet<IFieldSymbol> _reportedAtUse = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<IFieldSymbol> _declaredBound = new(SymbolEqualityComparer.Default);
         private HashSet<(IParameterSymbol Parameter, long Value)> _dotNetParameters = new(DotNetMeaning.ParameterValueComparer.Instance);
         private readonly LimitResolver _resolver;
 
@@ -39,10 +42,19 @@ namespace UnnecessaryGuardGuard.Limits
             state.ProvenConfigurationTypes = ConfigurationTypes.Resolve(state.Compilation, store.Loaders, store.GenericCalls, provenOnly: true);
             _resolver = new LimitResolver(state, store, configurationTypes);
             _identityUse = new IdentityUse(state.Compilation, state.GetSemanticModel);
+            _boundUse = new BoundUse(state.Compilation, state.GetSemanticModel);
         }
 
         public void Run()
         {
+            foreach (var declared in _store.DeclaredConstants.Select(site => site.Symbol).OfType<IFieldSymbol>().Where(field => field.IsConst))
+            {
+                if (_boundUse.Of(declared) == BoundKind.Bound)
+                {
+                    _declaredBound.Add(declared.OriginalDefinition);
+                }
+            }
+
             _limitProperties = new HashSet<IPropertySymbol>(_store.ReachedValues.SelectMany(value => _resolver.ReachedBy(value)), SymbolEqualityComparer.Default);
             _dotNetParameters = DotNetMeaning.ResolveDotNetDefinedParameters(_store, _state.Facts.MaxDepth);
             _repeatedRefusalProperties = ResolveRepeatedRefusalProperties();
@@ -90,6 +102,7 @@ namespace UnnecessaryGuardGuard.Limits
             ReportLiteralWrites();
             ReportRefusals();
             ReportUnprovenRefusalLiterals();
+            DeclaredConstants();
         }
 
         private readonly List<(Location At, string Message)> _unprovenRefusalLiterals = new();
@@ -287,11 +300,17 @@ namespace UnnecessaryGuardGuard.Limits
 
             if (!string.Equals(site.Position, "clamp", StringComparison.Ordinal) && NamedConstantExpression(site.Origin) is { Count: > 0 } names)
             {
-                // a bound written only from constants and .NET values: the composite shape, an Info that names the constants.
-                EmitInfo(
-                    DiagnosticIds.LiteralBound,
-                    site.At,
-                    string.Format(CultureInfo.InvariantCulture, "This {0} bound combines the constants {1}; consider writing it from its source, configuration, or an override.", site.Position, string.Join(" and ", names.Select(name => name.Name))));
+                // a bound written only from constants and .NET values: the composite shape, an Info that names the constants. A constant whose
+                // definition is reported as a Warning is reported once, there: a proven finding replaces the unproven one about the same bound.
+                var unreported = names.Where(name => !_declaredBound.Contains(name.OriginalDefinition)).ToList();
+                if (unreported.Count > 0)
+                {
+                    EmitInfo(
+                        DiagnosticIds.LiteralBound,
+                        site.At,
+                        string.Format(CultureInfo.InvariantCulture, "This {0} bound combines the constants {1}; consider writing it from its source, configuration, or an override.", site.Position, string.Join(" and ", unreported.Select(name => name.Name))));
+                }
+
                 return true;
             }
 
@@ -299,6 +318,12 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 // a literal together with a non-literal term in a bound: it has twins that are limits and twins that are not.
                 var combined = string.Format(CultureInfo.InvariantCulture, "This bound combines {0} with {1}; consider writing it from its source, configuration, or an override.", Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields), other.Syntax);
+                // The same constant reported as a Warning at its definition is reported once, there.
+                if (ValidityTests.StripConversions(site.Origin) is IFieldReferenceOperation { Field: { IsConst: true } declaredField } && _declaredBound.Contains(declaredField.OriginalDefinition))
+                {
+                    return true;
+                }
+
                 if (IsFixedAtCompileTime(other))
                 {
                     // The other term is itself a constant, so the bound is a fixed number written in two parts; it may be a limit or a derived value: an Info.
@@ -371,6 +396,32 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        // A static table of numeric literals, and a literal const some use of which bounds or decides something, are reported once, at the declaration.
+        private void DeclaredConstants()
+        {
+            foreach (var site in _store.DeclaredConstants.OrderBy(site => Order(site.At)))
+            {
+                if (site.Symbol is IFieldSymbol { IsConst: true } reported && _reportedAtUse.Contains(reported.OriginalDefinition))
+                {
+                    continue;
+                }
+
+                var kind = site.Symbol is IFieldSymbol { IsConst: true } constant ? _boundUse.Of(constant) : BoundKind.Bound;
+                if (kind == BoundKind.None)
+                {
+                    continue;
+                }
+
+                var isConstant = site.Symbol is IFieldSymbol { IsConst: true };
+                var position = site.Symbol is IFieldSymbol { IsConst: true } positioned ? _boundUse.PositionOf(positioned) : "table";
+                var phrase = isConstant ? "the constant " + site.Symbol.Name + " (" + site.Text + ")" : "the literal " + site.Text;
+                Emit(
+                    UggDescriptors.LiteralBound,
+                    site.At,
+                    string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", position, phrase));
+            }
+        }
+
         private void LiteralBounds(List<(IPropertySymbol Property, Location At, string Text, string How, Location? Guard, IOperation? Origin)> narrowings)
         {
             foreach (var site in _store.LiteralBounds
@@ -398,6 +449,7 @@ namespace UnnecessaryGuardGuard.Limits
                 }
                 else if (site.WrittenProperty is { } written && _limitProperties.Contains(written))
                 {
+                    NoteConstantReportedAtUse(site.Origin);
                     ReportWrittenIntoLimit(site.At, site.Origin, site.Text, written);
                 }
                 else if (LimitOf(site.NarrowedFrom) is { } property)
@@ -411,11 +463,21 @@ namespace UnnecessaryGuardGuard.Limits
                 else
                 {
                     var phrase = Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields);
+                    NoteConstantReportedAtUse(site.Origin);
                     Emit(
                         UggDescriptors.LiteralBound,
                         site.At,
                         LiteralBoundMessage(site, phrase));
                 }
+            }
+        }
+
+        // A bare const bound is a finding at its use: one cause, one finding, so its declaration is not reported again.
+        private void NoteConstantReportedAtUse(IOperation? origin)
+        {
+            if (ValidityTests.StripConversions(origin) is IFieldReferenceOperation { Field: { IsConst: true } usedConstant })
+            {
+                _reportedAtUse.Add(usedConstant.OriginalDefinition);
             }
         }
 
@@ -463,6 +525,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return;
             }
 
+            NoteConstantReportedAtUse(site.Origin);
             Emit(
                 UggDescriptors.LiteralBound,
                 site.At,
@@ -475,7 +538,7 @@ namespace UnnecessaryGuardGuard.Limits
             foreach (var site in _store.ParameterBounds.OrderBy(site => site.Position, StringComparer.Ordinal))
             {
                 var (found, cut) = _resolver.LiteralsPassedTo(site.Value);
-                if (cut)
+                if (cut && !site.Value.Parameters.Any(_boundUse.IsBoundSymbol))
                 {
                     EmitInfo(
                         DiagnosticIds.LiteralBound,
@@ -494,6 +557,11 @@ namespace UnnecessaryGuardGuard.Limits
                     }
 
                     var phrase = Literals.DemonstrativeNounPhrase(literal.Origin, Literals.TextOf(literal.Origin), _store.LiteralFields);
+                    if (ValidityTests.StripConversions(literal.Origin) is IFieldReferenceOperation { Field: { IsConst: true } passedConstant })
+                    {
+                        _reportedAtUse.Add(passedConstant.OriginalDefinition);
+                    }
+
                     Emit(
                         UggDescriptors.LiteralBound,
                         literal.Origin.Syntax.GetLocation(),

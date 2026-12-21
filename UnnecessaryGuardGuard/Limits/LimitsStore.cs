@@ -52,6 +52,9 @@ namespace UnnecessaryGuardGuard.Limits
         /// <summary><c>static readonly</c> fields initialized from a literal, mapped to their formatted initializer value.</summary>
         public ConcurrentDictionary<IFieldSymbol, string> LiteralFields { get; } = new(SymbolEqualityComparer.Default);
 
+        /// <summary>Constants declared in the compilation with a literal value, reported at their declaration unless every use is an identity use.</summary>
+        public ConcurrentBag<DeclaredConstantSite> DeclaredConstants { get; } = new();
+
         /// <summary>Parameters whose meaning for a literal value is defined directly by an overridden or consumed .NET API.</summary>
         public ConcurrentBag<(IParameterSymbol Parameter, long Value)> DotNetDefinedParameters { get; } = new();
 

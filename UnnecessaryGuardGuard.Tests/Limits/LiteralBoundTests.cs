@@ -50,19 +50,19 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             """ + Method(statement));
 
-        // Overwatch 19 Dec: a composite bound that contains a literal-valued constant is an Info at the use, naming the constant; the definition has no row.
+        // Overwatch 21 Dec: a composite bound that contains a literal-valued constant is reported once, at the definition of each such constant (a Warning, L1a); the use has no row.
         [Fact]
-        public Task AQuotientOfAMaxAndAConstantIsAnInfoAtTheUseAsync() => VerifyAsync("""
-            private const int Bytes = 12;
+        public Task AQuotientOfAMaxAndAConstantIsAFindingAtTheDefinitionOnlyAsync() => VerifyAsync("""
+            private const int {|UGG7001:Bytes|} = 12;
 
-            """ + Method("var r = seq.Take(int.MaxValue / {|UGG7001:Bytes|});"));
+            """ + Method("var r = seq.Take(int.MaxValue / Bytes);"));
 
         [Fact]
-        public Task AStackallocSizeOfTwoConstantsIsAnInfoAtTheUseAsync() => VerifyAsync("""
-            private const int Faces = 6;
-            private const int Bytes = 12;
+        public Task AStackallocSizeOfTwoConstantsIsAFindingAtEachDefinitionOnlyAsync() => VerifyAsync("""
+            private const int {|UGG7001:Faces|} = 6;
+            private const int {|UGG7001:Bytes|} = 12;
 
-            """ + Method("Span<byte> r = stackalloc byte[{|UGG7001:Faces * Bytes|}]; var n = r.Length;"));
+            """ + Method("Span<byte> r = stackalloc byte[Faces * Bytes]; var n = r.Length;"));
 
         [Fact]
         public Task AConstantUsedOnlyForIdentityHasNoFindingAsync() => VerifyAsync("""

@@ -173,7 +173,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [Theory]
         [InlineData(8, "UGG7001:Cap")]
         [InlineData(9, "UGG7001:Cap")]
-        [InlineData(10, "UGG7001:x")]
+        [InlineData(10, "UGG7001:Cap")]
         public async Task ALongChainOfCallersIsFlaggedAtTheLiteralOrAtTheBoundAsync(int methods, string expected)
         {
             var found = await LimitsOfAsync(Chain(methods));
@@ -184,12 +184,44 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [Fact]
         public async Task ABoundWhoseCallersCannotAllBeFollowedSaysSoAsync()
         {
-            var all = await RunAsync(Chain(10)).ConfigureAwait(true);
+            var all = await RunAsync(ConfigurationChain(10)).ConfigureAwait(true);
             var diagnostic = Assert.Single(all, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal));
             var message = diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture);
 
             Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Info, diagnostic.Severity);
             Assert.Equal("The source of this loop bound passes through more than 8 callers and could not be resolved; consider verifying that the limit comes from configuration.", message);
+        }
+
+        [Fact]
+        public async Task ABoundWhoseCallersAreWithinTheDepthAndStartAtConfigurationHasNoFindingAsync()
+        {
+            var all = await RunAsync(ConfigurationChain(3)).ConfigureAwait(true);
+            Assert.DoesNotContain(all, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task AChainFromAConstantIsOneWarningWhateverItsLengthAsync()
+        {
+            foreach (var methods in new[] { 3, 10 })
+            {
+                var all = await RunAsync(Chain(methods)).ConfigureAwait(true);
+                var diagnostic = Assert.Single(all, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal));
+                Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Warning, diagnostic.Severity);
+                Assert.Equal("This comparison bound is the constant Cap (100). Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+            }
+        }
+
+        private static string ConfigurationChain(int methods)
+        {
+            var members = new System.Text.StringBuilder();
+            members.Append("private static readonly List<int> Sink = new List<int>();\npublic void Run(Settings s) { M1(s.Max); }\n");
+            for (int i = 1; i < methods; i++)
+            {
+                members.Append(System.Globalization.CultureInfo.InvariantCulture, $"private void M{i}(int x) {{ M{i + 1}(x); }}\n");
+            }
+
+            members.Append(System.Globalization.CultureInfo.InvariantCulture, $"private void M{methods}(int x) {{ for (int i = 0; i < x; i++) {{ Sink.Add(i); }} }}\n");
+            return members.ToString();
         }
 
         [Fact]
