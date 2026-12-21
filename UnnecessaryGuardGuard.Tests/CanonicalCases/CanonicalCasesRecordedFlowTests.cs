@@ -419,5 +419,42 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source1520);
+
+        // CC-1521: a const combining named enum members holds no literal and is not a UGG7001 site (Overwatch 21 Dec, verdict row 15)
+        private const string Source1521 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1521
+            {
+                [Flags]
+                internal enum PartMask
+                {
+                    None = 0,
+                    First = 1,
+                    Second = 2,
+                }
+
+                internal sealed class Holder
+                {
+                    private PartMask _mask;
+            // BEGIN_CITED
+                    private const PartMask Combined = PartMask.First | PartMask.Second;   // <- MUST-NOT-FIRE here
+            // END_CITED
+
+                    internal void Apply() => _mask = Combined;
+
+                    internal bool IncludesFirst() => (_mask & PartMask.First) != 0;
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1521")]
+        public Task CC1521Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1521",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoFindingAtAnySeverity,
+                Source1521);
     }
 }

@@ -1988,6 +1988,7 @@ namespace UnnecessaryGuardGuard.Limits
                     && Literals.IsQuantityType(constant.Type)
                     && context.SemanticModel.GetOperation(constInitializer.Value, context.CancellationToken) is { } constOperation
                     && !Literals.IsZero(constOperation)
+                    && ContainsLiteral(constOperation)
                     && IsLiteralInitializer(constOperation))
                 {
                     var constText = ConstantReads.DisplayOfOperationConstant(constOperation) ?? constInitializer.Value.ToString();
@@ -2045,6 +2046,9 @@ namespace UnnecessaryGuardGuard.Limits
                 _store.DeclaredConstants.Add(new DeclaredConstantSite(symbol.OriginalDefinition, at, value.ToString(), operation));
             }
         }
+
+        private static bool ContainsLiteral(IOperation operation) =>
+            operation.DescendantsAndSelf().Any(node => node is ILiteralOperation);
 
         private bool IsLiteralInitializer(IOperation operation, bool dotNetNamedClears = true)
         {

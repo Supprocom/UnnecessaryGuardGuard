@@ -472,12 +472,37 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        // A bare const bound is a finding at its use: one cause, one finding, so its declaration is not reported again.
-        private void NoteConstantReportedAtUse(IOperation? origin)
+        // A bare const bound is a finding at its use: one cause, one finding, so its declaration (and any const it copies) is not reported again.
+        private void NoteConstantReportedAtUse(IOperation? origin) =>
+            NoteConstantReportedAtUse(origin, visited: null);
+
+        private void NoteConstantReportedAtUse(IOperation? origin, HashSet<IFieldSymbol>? visited)
         {
-            if (ValidityTests.StripConversions(origin) is IFieldReferenceOperation { Field: { IsConst: true } usedConstant })
+            if (origin is null)
             {
-                _reportedAtUse.Add(usedConstant.OriginalDefinition);
+                return;
+            }
+
+            foreach (var fieldRef in origin.DescendantsAndSelf().OfType<IFieldReferenceOperation>())
+            {
+                var field = fieldRef.Field.OriginalDefinition;
+                if (!field.IsConst && !Literals.IsStaticReadonly(field))
+                {
+                    continue;
+                }
+
+                if (field.IsConst)
+                {
+                    _reportedAtUse.Add(field);
+                }
+
+                visited ??= new HashSet<IFieldSymbol>(SymbolEqualityComparer.Default);
+                if (visited.Add(field)
+                    && field.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: { } initValue }
+                    && _state.Compilation.ContainsSyntaxTree(initValue.SyntaxTree))
+                {
+                    NoteConstantReportedAtUse(_state.GetSemanticModel(initValue.SyntaxTree).GetOperation(initValue), visited);
+                }
             }
         }
 

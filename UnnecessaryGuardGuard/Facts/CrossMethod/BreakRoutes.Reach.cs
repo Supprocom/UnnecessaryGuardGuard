@@ -211,9 +211,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 };
 
             // A route that cannot tell which member it reaches reaches every parameter and every field and property of the types it may work on.
-
-            // UGG override: UGG7001
-            // Why: the source of Everything is the two ReachMask members it combines (Parameters and Members), the kinds of reach a break walk starts with; no number is chosen.
             private const ReachMask Everything = ReachMask.Parameters | ReachMask.Members;
 
             private HashSet<INamedTypeSymbol> ScopeOf(IEnumerable<INamedTypeSymbol> types)
