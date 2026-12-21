@@ -309,6 +309,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                     if (count == {|UGG7001:5|}) throw new InvalidOperationException();
                     count--;
                 }
+
+                Use();
             }
             """);
 
@@ -432,6 +434,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                     {|UGG2001:ArgumentNullException.ThrowIfNull(s)|};
                     var y = {|UGG2001:{|UGG3104:Math.Clamp(p, 0, hi)|}|};
                 }
+
+                Use();
             }
             """);
 
@@ -560,5 +564,32 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 "'i < 0' gives the same answer on every pass: it reads only i, and the loop never writes it. Move it before the loop at line " + innerLoopLine.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".",
                 finding.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
         }
+
+        // G1 (owner 15 Dec): the guard of the two tests above, without the `Use()` after the loop, drops nothing: for n <= 0 the loop runs zero times.
+        [Fact]
+        public Task AReturnBeforeALoopThatRunsZeroTimesIsCoveredByTheCodeBelowAsync() => VerifyAsync("""
+            internal void M(string? s, int p, [UnnecessaryGuardGuard.InRange(1, 10)] int hi, int n)
+            {
+                if ({|UGG1002:n <= 0|}) return;
+                for (int i = 0; i < n; i++)
+                {
+                    {|UGG2001:ArgumentNullException.ThrowIfNull(s)|};
+                    var y = {|UGG2001:{|UGG3104:Math.Clamp(p, 0, hi)|}|};
+                }
+            }
+            """);
+
+        [Fact]
+        public Task AReturnBeforeAWhileLoopThatRunsZeroTimesIsCoveredByTheCodeBelowAsync() => VerifyAsync("""
+            public void M(int count)
+            {
+                if ({|UGG1002:count <= 0|}) return;
+                while (count > 0)
+                {
+                    if (count == {|UGG7001:5|}) throw new InvalidOperationException();
+                    count--;
+                }
+            }
+            """);
     }
 }

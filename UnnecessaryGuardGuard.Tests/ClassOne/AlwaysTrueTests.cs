@@ -1,0 +1,71 @@
+using System;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+using UnnecessaryGuardGuard.Tests.Harness;
+using Xunit;
+using static UnnecessaryGuardGuard.Tests.Guards.GuardTestSupport;
+
+namespace UnnecessaryGuardGuard.Tests.ClassOne
+{
+    /// <summary>
+    /// UGG1005 (R3, Overwatch ruling 18:33Z, 20 Dec): a part true in every reachable state. It replaces the guard's Class 3 Info and its UGG7001,
+    /// which come back when the UGG1005 is overridden, as with UGG1002 (ruling-2026-12-20-alwaystrue.md).
+    /// </summary>
+    [Trait("Area", "AlwaysTrue")]
+    public sealed class AlwaysTrueTests
+    {
+        private static async Task<string> ReportAsync(string members)
+        {
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(members)).ConfigureAwait(true);
+            return string.Join("\n", all
+                .Where(d => !string.Equals(d.Id, "UGG0001", StringComparison.Ordinal))
+                .OrderBy(d => d.Location.SourceSpan.Start)
+                .Select(d => d.Id + " " + d.Severity + " " + d.GetMessage(CultureInfo.InvariantCulture)));
+        }
+
+        private const string SkipBranch = """
+            public int M(int[] items)
+            {
+                var n = items.Length & 0;
+                OVERRIDE
+                if (n <= 7) return -1;
+                return items[0];
+            }
+            """;
+
+        private const string WorkBranch = """
+            public int M(int[] items)
+            {
+                var n = items.Length & 0;
+                var total = 0;
+                OVERRIDE
+                if (n <= 7) { total = items.Length + 1; Use(); }
+                else return -1;
+                return total;
+            }
+            """;
+
+        [Theory]
+        [InlineData("skip")]
+        [InlineData("work")]
+        public async Task AnAlwaysTrueGuardIsUgg1005AndHasNeitherAnInfoNorAUgg7001Async(string shape)
+        {
+            string report = await ReportAsync((string.Equals(shape, "skip", StringComparison.Ordinal) ? SkipBranch : WorkBranch).Replace("OVERRIDE", string.Empty, StringComparison.Ordinal)).ConfigureAwait(true);
+            Assert.Contains("UGG1005 Error 'n <= 7' is always true here", report, StringComparison.Ordinal);
+            Assert.DoesNotContain("UGG7001", report, StringComparison.Ordinal);
+            Assert.DoesNotContain("UGG31", report, StringComparison.Ordinal);
+        }
+
+        [Theory]
+        [InlineData("skip")]
+        [InlineData("work")]
+        public async Task AnOverriddenUgg1005GivesTheInfoAndTheUgg7001BackAsync(string shape)
+        {
+            string source = (string.Equals(shape, "skip", StringComparison.Ordinal) ? SkipBranch : WorkBranch).Replace("OVERRIDE", "// UGG override: UGG1005\n        // Why: the stub makes it constant here; the real value comes from outside.", StringComparison.Ordinal);
+            string report = await ReportAsync(source).ConfigureAwait(true);
+            Assert.DoesNotContain("UGG1005", report, StringComparison.Ordinal);
+            Assert.Contains("UGG7001", report, StringComparison.Ordinal);
+        }
+    }
+}

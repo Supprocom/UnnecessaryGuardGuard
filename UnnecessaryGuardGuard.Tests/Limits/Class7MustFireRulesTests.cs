@@ -216,7 +216,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                         }
 
                         bool small = count <= MaxBatch;
-                        return small && parts.Where(p => p.Length > 1).Any();
+                        return !small || parts.Where(p => p.Length > 1).Any();
                     }
                 }
                 """;
@@ -353,6 +353,47 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 }
                 """;
             Assert.Empty(await LimitFindingsAsync(mustNotFire).ConfigureAwait(true));
+        }
+
+        private const string GuardCoveredByTheCodeBelow = """
+            using System.Collections.Generic;
+            using System.Linq;
+
+            public static class Gates
+            {
+                private const int MaxBatch = 256;
+
+                public static bool WithinBatch(int count, IEnumerable<string> parts)
+                {
+                    OVERRIDE
+                    if (count > 4096)
+                    {
+                        return false;
+                    }
+
+                    bool small = count <= MaxBatch;
+                    return small && parts.Where(p => p.Length > 1).Any();
+                }
+            }
+            """;
+
+        // Overwatch ruling 20 Dec (ruling-2026-12-20-1002vs7001.md): a guard proven unnecessary (UGG1002: for count > 4096 the code below returns false too)
+        // gets no separate UGG7001 on its literal; the same literal is a live limit again when that UGG1002 is overridden.
+        [Fact]
+        public async Task AGuardTheCodeBelowCoversIsUgg1002AndItsLiteralHasNoUgg7001Async()
+        {
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), GuardCoveredByTheCodeBelow.Replace("OVERRIDE", string.Empty, StringComparison.Ordinal)).ConfigureAwait(true);
+            Assert.Contains(all, d => string.Equals(d.Id, "UGG1002", StringComparison.Ordinal) && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("count > 4096", StringComparison.Ordinal));
+            Assert.DoesNotContain(all, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal) && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("4096", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task AnOverriddenUgg1002LeavesItsLiteralALiveLimitAsync()
+        {
+            string source = GuardCoveredByTheCodeBelow.Replace("OVERRIDE", "// UGG override: UGG1002\n        // Why: the check stays next to the limit it documents.", StringComparison.Ordinal);
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
+            Assert.DoesNotContain(all, d => string.Equals(d.Id, "UGG1002", StringComparison.Ordinal));
+            Assert.Contains(all, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal) && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("4096", StringComparison.Ordinal));
         }
     }
 }

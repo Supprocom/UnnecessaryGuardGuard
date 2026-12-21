@@ -1831,11 +1831,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    public static int Name2(double value13) { return default!; }
-                    public static uint Name3(double value14) { return default!; }
-                    public static double Name10(double value15) { return default!; }
-                    public static double Name6() { return default!; }
-                    public static double Name9(double value16) { return default!; }
+                    public static int Name2(double value13) { return (int)(BitConverter.DoubleToInt64Bits(value13) >> 32); }
+                    public static uint Name3(double value14) { return (uint)BitConverter.DoubleToInt64Bits(value14); }
+                    public static double Name10(double value15) { return BitConverter.Int64BitsToDouble(BitConverter.DoubleToInt64Bits(value15) & unchecked((long)0xffff_ffff_0000_0000UL)); }
+                    public static double Name6() { return BitConverter.UInt64BitsToDouble(0x7ff8_0000_0000_0000UL); }
+                    public static double Name9(double value16) { return Math.Sqrt(value16); }
                 }
                 internal static unsafe partial class Name12
                 {
@@ -1878,7 +1878,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     internal const double Name7 = 1.5707963267948966d;
                     internal const double Name5 = 6.123233995736766E-17d;
                     internal const double Name4 = 3.141592653589793d;
-                    private static double Name8(double value17) { return default!; }
+                    private const double Name13 = 1.66666666666666657415e-01, Name14 = -3.25565818622400915405e-01, Name15 = 2.01212532134862925881e-01, Name16 = -4.00555345006794114027e-02, Name17 = 7.91534994289814532176e-04, Name18 = 3.47933107596021167570e-05;
+                    private const double Name19 = -2.40339491173441421878e+00, Name20 = 2.02094576023350569471e+00, Name21 = -6.88283971605453293030e-01, Name22 = 7.70381505559019352791e-02;
+                    private static double Name8(double value17)
+                    {
+                        var value18 = value17 * (Name13 + value17 * (Name14 + value17 * (Name15 + value17 * (Name16 + value17 * (Name17 + value17 * Name18)))));
+                        var value19 = 1.0 + value17 * (Name19 + value17 * (Name20 + value17 * (Name21 + value17 * Name22)));
+                        return value18 / value19;
+                    }
                 }
             }
 

@@ -3384,13 +3384,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             if (value1 <= 0 || value1 > value2)
                 throw new ArgumentOutOfRangeException(nameof(value1));
             // END_CITED
-                        { throw new InvalidDataException("…"); }
             // BEGIN_CITED
 
             if (!double.IsFinite(value3) || value3 <= 0.0 || value3 > 0.5)   // <- MUST-FIRE here
                 throw new ArgumentOutOfRangeException(nameof(value3));
             // END_CITED
-                        { throw new InvalidDataException("…"); }
                     }
                 }
             }

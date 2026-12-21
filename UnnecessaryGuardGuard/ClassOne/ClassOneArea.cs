@@ -68,6 +68,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             // judged as if every guard reported before it, in the same function, were already deleted: the facts of its
             // function are made with those checks taken out. It is reported only if it is still unnecessary then.
             var removed = new Dictionary<IOperation, List<TextSpan>>();
+
             foreach (GuardSite guard in guards)
             {
                 IOperation function = EnclosingFunction(guard.Operation) ?? top;
@@ -76,20 +77,14 @@ namespace UnnecessaryGuardGuard.ClassOne
                     continue;
                 }
 
-                removed.TryGetValue(function, out List<TextSpan>? removedSpans);
-                var key = new EngineKey(function, removedSpans?.Count ?? 0);
-                if (!engines.TryGetValue(key, out MethodFacts? facts))
-                {
-                    facts = CreateFacts(function, context.OwningSymbol, state, state.ProofMode, removedSpans);
-                    engines[key] = facts;
-                }
-
+                MethodFacts? facts = StrictFactsOf(engines, function, removed, context, state, out EngineKey key, out List<TextSpan>? removedSpans);
                 if (facts is null)
                 {
                     continue;
                 }
 
                 ImmutableArray<ClassOneFinding> findings = AnalyzeParts(facts, guard, parts, statementGuards);
+
                 int reportedCount = ReportFindings(findings, guard, state, context.ReportDiagnostic);
 
                 if (findings.IsEmpty && state.ProofMode == RouteMode.Strict)
@@ -104,7 +99,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
                 if (reportedCount > 0)
                 {
-                    NoteRemoved(removed, function, guard);
+                    NoteRemovedUnlessAlwaysTrue(removed, function, guard, findings);
                     if (reportedCount == parts.Length)
                     {
                         state.MarkClassOneGuard(guard.Location);
@@ -188,8 +183,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             string routes = string.Join(", and ", sites.Select(site => site.DescribeUnresolved()).Distinct(System.StringComparer.Ordinal));
             foreach (ClassOneFinding finding in assumed)
             {
-                string text = "Guard " + finding.Part.Text + " here is considered potentially necessary because " + routes
-                    + " and may be unnecessary; consider if " + routes + " is intended.";
+                string text = PotentiallyText(finding, routes);
                 state.Sink.Report(Diagnostic.Create(UggDescriptors.PotentiallyNecessary, finding.Syntax.GetLocation(), text), context.ReportDiagnostic);
             }
 
@@ -232,11 +226,18 @@ namespace UnnecessaryGuardGuard.ClassOne
             string entries = string.Join(", and ", reasons);
             foreach (ClassOneFinding finding in closed)
             {
-                string text = "Guard " + finding.Part.Text + " here is considered potentially necessary because " + entries
-                    + " and may be unnecessary; consider if " + entries + " is intended.";
+                string text = PotentiallyText(finding, entries);
                 state.Sink.Report(Diagnostic.Create(UggDescriptors.PotentiallyNecessary, finding.Syntax.GetLocation(), text), context.ReportDiagnostic);
             }
         }
+
+        // The Info text of a proof that rests on routes that cannot be resolved. An always-true condition never advises removing the check.
+        private static string PotentiallyText(ClassOneFinding finding, string routes) =>
+            string.Equals(finding.Id, DiagnosticIds.AlwaysTrue, System.StringComparison.Ordinal)
+                ? "Guard " + finding.Part.Text + " here may be always true, and is considered potentially necessary because " + routes
+                    + "; consider if " + routes + " is intended. [draft text, for the owner round]"
+                : "Guard " + finding.Part.Text + " here is considered potentially necessary because " + routes
+                    + " and may be unnecessary; consider if " + routes + " is intended.";
 
         private static bool CanAnalyzeGuard(GuardSite guard, out ImmutableArray<FirePart> parts)
         {
@@ -269,7 +270,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 foreach (IOperation node in part.Source.DescendantsAndSelf().Where(node => !(isHelperCall && ReferenceEquals(node, part.Source))))
                 {
                     bool writes = node is IAssignmentOperation or IIncrementOrDecrementOperation or IDeconstructionAssignmentOperation or IAwaitOperation
-                        || node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out };
+                        || (node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument && !WritesNothingVisible(argument, part.Source));
                     // UGG override: UGG7001
                     // Why: the source of the 1 is the meaning of "another part": a killing call (one that writes state) only matters to a part when the fire has a second part to be hurt by it, so the number is the first part itself; the count is parts.Length of this fire, and no symbol or API gives that fact.
                     if (writes || (parts.Length > 1 && FactCalls.IsKillingCall(node)))
@@ -280,6 +281,25 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             return true;
+        }
+
+        // A ref or out argument writes nothing the rest of the code can see when it is a local made inside the part itself (`out var x`),
+        // which nothing read before the part.
+        private static bool WritesNothingVisible(IArgumentOperation argument, IOperation part)
+        {
+            if (argument.Parameter is { RefKind: RefKind.Out } && argument.Value is IDeclarationExpressionOperation { Expression: ILocalReferenceOperation })
+            {
+                return true;
+            }
+
+            if (argument.Parameter is { RefKind: RefKind.Out }
+                && argument.Value is ILocalReferenceOperation { Local: var local }
+                && local.DeclaringSyntaxReferences.Any(reference => part.Syntax.Span.Contains(reference.Span)))
+            {
+                return true;
+            }
+
+            return false;
         }
 
         private static IOperation? EnclosingFunction(IOperation operation)
@@ -299,6 +319,36 @@ namespace UnnecessaryGuardGuard.ClassOne
         // whole expression of a coalesce, a conditional or a call.
         private static TextSpan RemovedConditionSpan(GuardSite guard) =>
             guard.Node is IfStatementSyntax ifStatement ? ifStatement.Condition.Span : guard.Node.Span;
+
+        // An always-true condition is not deleted by its fix (the branch becomes unconditional and the code after it goes), so what
+        // follows stays judged in the facts that guard made.
+        private static MethodFacts? StrictFactsOf(
+            Dictionary<EngineKey, MethodFacts?> engines,
+            IOperation function,
+            Dictionary<IOperation, List<TextSpan>> removed,
+            OperationBlockAnalysisContext context,
+            UggCompilationState state,
+            out EngineKey key,
+            out List<TextSpan>? removedSpans)
+        {
+            removed.TryGetValue(function, out removedSpans);
+            key = new EngineKey(function, removedSpans?.Count ?? 0);
+            if (!engines.TryGetValue(key, out MethodFacts? facts))
+            {
+                facts = CreateFacts(function, context.OwningSymbol, state, state.ProofMode, removedSpans);
+                engines[key] = facts;
+            }
+
+            return facts;
+        }
+
+        private static void NoteRemovedUnlessAlwaysTrue(Dictionary<IOperation, List<TextSpan>> removed, IOperation function, GuardSite guard, ImmutableArray<ClassOneFinding> findings)
+        {
+            if (findings.Any(finding => !string.Equals(finding.Id, DiagnosticIds.AlwaysTrue, System.StringComparison.Ordinal)))
+            {
+                NoteRemoved(removed, function, guard);
+            }
+        }
 
         private static void NoteRemoved(Dictionary<IOperation, List<TextSpan>> removed, IOperation function, GuardSite guard)
         {
@@ -341,6 +391,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 DiagnosticIds.NeverFires => UggDescriptors.NeverFires,
                 DiagnosticIds.CoveredByLaterCheck => UggDescriptors.CoveredByLaterCheck,
                 DiagnosticIds.CoveredInSomeCases => UggDescriptors.CoveredInSomeCases,
+                DiagnosticIds.AlwaysTrue => UggDescriptors.AlwaysTrue,
                 _ => throw new System.Diagnostics.UnreachableException(),
             };
             return Diagnostic.Create(descriptor, finding.Syntax.GetLocation(), finding.Properties, finding.Message);

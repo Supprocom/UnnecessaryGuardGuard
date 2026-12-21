@@ -151,7 +151,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                             ? "'" + part.Text + "' is never true here: " + typeLimit + "."
                             : "'" + part.Text + "' is never true here: " + ProofText.Describe(start, context.Facts, new[] { part }) + ". Delete this check.");
                 case ProofStatus.Needed:
-                    return ExitEquivalence.Check(context, scope, start, part, remaining) ?? ArmAnalysis.Check(context, scope, part, remaining);
+                    return AlwaysTrue(context, start, part) ?? ExitEquivalence.Check(context, scope, start, part, remaining) ?? ArmAnalysis.Check(context, scope, part, remaining);
                 case ProofStatus.CoveredByParts:
                 case ProofStatus.CoveredByGuard:
                     return new ClassOneFinding(DiagnosticIds.CoveredByLaterCheck, part, CoveredMessage(part, result, scope.Parts, context.Facts.Context));
@@ -163,6 +163,22 @@ namespace UnnecessaryGuardGuard.ClassOne
                 default:
                     throw new System.Diagnostics.UnreachableException("A ProofStatus member has no branch here.");
             }
+        }
+
+        // The mirror of "never true": the part is true in every state that reaches it, so as a check it decides nothing and the code after the
+        // guard never runs. The text never advises deleting the guard: removing an always-true `if (...) return` would run the dead code.
+        private static ClassOneFinding? AlwaysTrue(ProofContext context, FactState start, FirePart part)
+        {
+            if (start.IsBottom || !part.Assume(context, start, truth: false).IsBottom)
+            {
+                return null;
+            }
+
+            return new ClassOneFinding(
+                DiagnosticIds.AlwaysTrue,
+                part,
+                "'" + part.Text + "' is always true here: " + ProofText.Describe(start, context.Facts, new[] { part }, observed: false)
+                    + ". The code after it never runs. Make the branch unconditional and delete the code after it. [draft text, for the owner round]");
         }
 
         /// <summary>The message of a part covered by another check.</summary>

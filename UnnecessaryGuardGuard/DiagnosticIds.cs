@@ -9,6 +9,9 @@ namespace UnnecessaryGuardGuard
         public const string CoveredByLaterCheck = "UGG1002";
         public const string CoveredInSomeCases = "UGG1003";
 
+        /// <summary>A part of a guard's fire condition that is true in every state that reaches it (the mirror of UGG1001).</summary>
+        public const string AlwaysTrue = "UGG1005";
+
         /// <summary>The Info where only a route whose target cannot be resolved keeps a guard from being proven unnecessary.</summary>
         public const string PotentiallyNecessary = "UGG1004";
 
@@ -52,7 +55,7 @@ namespace UnnecessaryGuardGuard
         /// <summary>The shape of every diagnostic ID: the prefix and four digits.</summary>
         private const string IdFormat = "UGG0000";
 
-        /// <summary>True for Class 1 and Class 2 (UGG1001-UGG1003, UGG2001-UGG2003): errors whatever a project asks (spec 5a). UGG1004 is an Info a project may raise, never lower.</summary>
+        /// <summary>True for Class 1 and Class 2 (UGG1001-UGG1003, UGG1005, UGG2001-UGG2003): errors whatever a project asks (spec 5a). UGG1004 is an Info a project may raise, never lower.</summary>
         public static bool IsAlwaysError(string id) =>
             id.Length == IdFormat.Length && id.StartsWith("UGG", System.StringComparison.Ordinal) && (id[3] == '1' || id[3] == '2')
             && !string.Equals(id, PotentiallyNecessary, System.StringComparison.Ordinal);

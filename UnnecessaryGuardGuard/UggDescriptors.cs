@@ -58,6 +58,8 @@ namespace UnnecessaryGuardGuard
         public static readonly DiagnosticDescriptor CoveredByLaterCheck = Error(DiagnosticIds.CoveredByLaterCheck, "A part of this guard is covered by a later check", "{0}");
         public static readonly DiagnosticDescriptor CoveredInSomeCases = Error(DiagnosticIds.CoveredInSomeCases, "A part of this guard is covered in some cases only", "{0}");
 
+        public static readonly DiagnosticDescriptor AlwaysTrue = Error(DiagnosticIds.AlwaysTrue, "A part of this guard is always true", "{0}");
+
         /// <summary>
         /// Info by default, in category <see cref="UncertaintyCategory"/>. The message is the owner's approved wording, built by
         /// the Class 1 proof: "Guard X here is considered potentially necessary because Y and may be unnecessary; consider if Y is intended."

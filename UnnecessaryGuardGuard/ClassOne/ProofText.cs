@@ -59,7 +59,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// in [2, 3]"). The tracked values the part reads are named only for a part its operands' facts do not decide by
         /// themselves (a proof that needs a relation between two values).
         /// </summary>
-        public static string Describe(FactState state, MethodFacts facts, IEnumerable<FirePart> parts)
+        public static string Describe(FactState state, MethodFacts facts, IEnumerable<FirePart> parts, bool observed = true)
         {
             var clauses = new List<string>();
             var seen = new HashSet<TrackedValue>();
@@ -97,7 +97,10 @@ namespace UnnecessaryGuardGuard.ClassOne
                     }
                 }
 
-                facts.Context.SymbolFacts.ProofObserver?.Invoke(new ProofReason(part, state, facts, decidedByOperands, named));
+                if (observed)
+                {
+                    facts.Context.SymbolFacts.ProofObserver?.Invoke(new ProofReason(part, state, facts, decidedByOperands, named));
+                }
             }
 
             return clauses.Count == 0
