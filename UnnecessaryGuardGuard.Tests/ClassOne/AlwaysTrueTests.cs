@@ -151,5 +151,42 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.Contains("UGG1001 Error 'x < 0' is never true here: x is at least 0", report, StringComparison.Ordinal);
             Assert.DoesNotContain("never reached", report, StringComparison.Ordinal);
         }
+
+        // The approved texts (Overwatch, 21 Dec; b784bb775), word for word: no draft marker.
+        [Fact]
+        public async Task TheErrorOnCc1480HasTheApprovedTextAsync()
+        {
+            string report = await ReportAsync("""
+                public static int Name1(int value1)
+                {
+                    var value2 = value1 & 0;
+                    if (value2 <= value1 * 0 + 5)
+                        return 1;
+                    return value1;
+                }
+                """).ConfigureAwait(true);
+            Assert.Contains(
+                "UGG1005 Error 'value2 <= value1 * 0 + 5' is always true here: value2 is 0; value1 * 0 + 5 is 5. The code after it never runs. Make the branch unconditional and delete the code after it.",
+                report.Split('\n'),
+                StringComparer.Ordinal);
+        }
+
+        [Fact]
+        public async Task TheInfoOfARouteDependentAlwaysTrueGuardHasTheApprovedTextAsync()
+        {
+            string report = await ReportAsync("""
+                private static int Part(int x) { if (x >= 0) return 1; return 2; }
+                public static int Run(string name)
+                {
+                    Part(3);
+                    return (int)typeof(C).GetMethod(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.Invoke(null, new object?[] { -1 })!;
+                }
+                """).ConfigureAwait(true);
+            string[] lines = report.Split('\n');
+            string info = Assert.Single(lines, line => line.StartsWith("UGG1004 ", StringComparison.Ordinal) || line.Contains("may be always true", StringComparison.Ordinal));
+            Assert.Equal(
+                "UGG1004 Info Guard x >= 0 here may be always true, and is considered potentially necessary because reflection at File0.cs:12 whose target cannot be resolved; consider if reflection at File0.cs:12 whose target cannot be resolved is intended.",
+                info);
+        }
     }
 }

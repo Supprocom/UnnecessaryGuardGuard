@@ -526,7 +526,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static string PotentiallyText(ClassOneFinding finding, string routes) =>
             string.Equals(finding.Id, DiagnosticIds.AlwaysTrue, System.StringComparison.Ordinal)
                 ? "Guard " + finding.Part.Text + " here may be always true, and is considered potentially necessary because " + routes
-                    + "; consider if " + routes + " is intended. [draft text, for the owner round]"
+                    + "; consider if " + routes + " is intended."
                 : "Guard " + finding.Part.Text + " here is considered potentially necessary because " + routes
                     + " and may be unnecessary; consider if " + routes + " is intended.";
 
