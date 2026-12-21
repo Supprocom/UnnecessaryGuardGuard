@@ -136,7 +136,10 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
-            return block.Statements.SkipWhile(other => other != statement).Skip(1).FirstOrDefault();
+            int index = block.Statements.IndexOf(statement);
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the position arithmetic of a statement list: the statement a break leaves to is the next element of the loop's own block, at index + 1.
+            return index >= 0 && index + 1 < block.Statements.Count ? block.Statements[index + 1] : null;
         }
 
         // True when the loop ends whatever its guard does: a for loop that counts one local up by one against a bound nothing in the loop
@@ -144,10 +147,12 @@ namespace UnnecessaryGuardGuard.ClassOne
         // type (so the counter never wraps).
         private static bool LoopTerminates(ILoopOperation loop, MethodFacts facts, FactState seed)
         {
-            if (loop is not IForLoopOperation { Condition: { } condition, AtLoopBottom: [var step] } forLoop
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the shape being recognised: a counting for loop has exactly one step, the counter's increment (IForLoopOperation.AtLoopBottom lists the step expressions).
+            if (loop is not IForLoopOperation { Condition: { } condition, AtLoopBottom: { Length: 1 } bottom } forLoop
                 || FactContext.Unwrap(condition) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual } comparison
                 || FactContext.Unwrap(comparison.LeftOperand) is not ILocalReferenceOperation counter
-                || step is not IExpressionStatementOperation { Operation: IIncrementOrDecrementOperation { Kind: OperationKind.Increment, Target: ILocalReferenceOperation incremented } }
+                || bottom[0] is not IExpressionStatementOperation { Operation: IIncrementOrDecrementOperation { Kind: OperationKind.Increment, Target: ILocalReferenceOperation incremented } }
                 || !SymbolEqualityComparer.Default.Equals(counter.Local, incremented.Local)
                 || !FactTypes.TryGetRange(counter.Local.Type, out Interval typeRange)
                 || typeRange.Hi is not { } largest)
@@ -155,7 +160,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return false;
             }
 
-            if (!TryCollectWrites(forLoop, step, counter.Local, out HashSet<ISymbol>? written))
+            if (!TryCollectWrites(forLoop, bottom[0], counter.Local, out HashSet<ISymbol>? written))
             {
                 return false;
             }
@@ -183,8 +188,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static bool TryCollectWrites(IForLoopOperation loop, IOperation step, ILocalSymbol counter, out HashSet<ISymbol> written)
         {
             written = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-            bool counterWritten = false;
-            bool counterWrittenAgain = false;
+            var countedWrites = 0;
             foreach (IOperation node in loop.Body.DescendantsAndSelf().Concat(step.DescendantsAndSelf()))
             {
                 ILocalSymbol? target = node switch
@@ -204,13 +208,14 @@ namespace UnnecessaryGuardGuard.ClassOne
                     written.Add(target);
                     if (SymbolEqualityComparer.Default.Equals(target, counter))
                     {
-                        counterWrittenAgain |= counterWritten;
-                        counterWritten = true;
+                        countedWrites++;
                     }
                 }
             }
 
-            return counterWritten && !counterWrittenAgain;
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the rule being checked: a counting loop writes its counter once, by its own increment.
+            return countedWrites == 1;
         }
 
         private static bool Equivalent(MethodFacts facts, MethodFacts.ForwardRun run, Exit exit, IfStatementSyntax guard, int seedBlock, KnownTypes? known, ILoopOperation? loop, FactState seed)
@@ -236,7 +241,9 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (exit.Kind == ExitKind.Break)
             {
-                return loop is not null && run.Stopped is [var arrival] && BreakStateMatches(facts, run, seed, loop, arrival);
+                // UGG override: UGG7001
+                // Why: the source of the 1 is the run being judged: the run must arrive at the code after the loop in one block (the stop block), so one arrival is counted.
+                return loop is not null && run.Stopped.Count == 1 && BreakStateMatches(facts, run, seed, loop, run.Stopped[0]);
             }
 
             return exit.Kind != ExitKind.Continue || run.Stopped.Count > 0;
