@@ -96,6 +96,12 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             "'len > 0' is covered when v9 is false and v12 is true, and needed when v9 is true.")]
         [InlineData("public void M(bool v9, bool v12, int a, bool flag, ref int hits) { int len = v12 ? 0 : v9 ? a : throw new ArgumentException(); if (len > 0 || flag) hits++; }",
             "'len > 0' is covered when v12 is true, and needed when v12 is false and v9 is true.")]
+        // The same for the arms of a switch expression: a later pattern is reached only where the earlier arms did not match (the proof narrows
+        // by the same patterns), so "x is > 3" alone would name x = 7, which the first arm takes. Different constants cannot overlap and stay as written.
+        [InlineData("public void M(int x, int n, bool flag, ref int hits) { int rows = x switch { > 5 => n, > 3 => 0, _ => throw new ArgumentException() }; if (rows > 0 || flag) hits++; }",
+            "'rows > 0' is covered when x is not > 5 and > 3, and needed when x is > 5.")]
+        [InlineData("public void M(int x, int n, bool flag, ref int hits) { int rows = x switch { 1 => 0, 2 => n, _ => throw new ArgumentException() }; if (rows > 0 || flag) hits++; }",
+            "'rows > 0' is covered when x is 1, and needed when x is 2.")]
         public async Task ThePartiallyCoveredCasesOfALaterArmNameTheEarlierTestsThatFailedAsync(string members, string expected)
         {
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(members)).ConfigureAwait(true);

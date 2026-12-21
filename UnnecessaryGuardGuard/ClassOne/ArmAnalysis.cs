@@ -288,7 +288,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
                 int index = position;
                 bool discard = current.Pattern is IDiscardPatternOperation;
-                string pattern = discard ? "any other value" : ProofText.Normalize(current.Pattern.Syntax);
+                string pattern = discard ? "any other value" : PatternOfSwitchArm(all, position);
                 arms.Add(new Arm(
                     pattern,
                     discard ? null : "(" + ProofText.Normalize(expression.Value.Syntax) + " is " + pattern + ")",
@@ -297,6 +297,29 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             return arms.Count == 0 ? null : new ArmSet(ProofText.Normalize(expression.Value.Syntax), arms);
+        }
+
+        /// <summary>
+        /// The case of a switch arm: the arm is reached where every earlier arm without a "when" did not match, and the case says it
+        /// ("not &gt; 5 and &gt; 3"), because the proof narrows the arm by the same patterns. Two different constants cannot both match, so
+        /// an earlier constant says nothing about a later constant.
+        /// </summary>
+        private static string PatternOfSwitchArm(ImmutableArray<ISwitchExpressionArmOperation> all, int position)
+        {
+            ISwitchExpressionArmOperation current = all[position];
+            var parts = new List<string>();
+            for (int earlier = 0; earlier < position; earlier++)
+            {
+                IPatternOperation before = all[earlier].Pattern;
+                bool disjoint = before is IConstantPatternOperation && current.Pattern is IConstantPatternOperation;
+                if (all[earlier].Guard is null && !disjoint && before is not IDiscardPatternOperation)
+                {
+                    parts.Add("not " + ProofText.Normalize(before.Syntax));
+                }
+            }
+
+            parts.Add(ProofText.Normalize(current.Pattern.Syntax));
+            return string.Join(" and ", parts);
         }
 
         private static FactState NarrowSwitch(ProofContext context, FactState state, ISwitchExpressionOperation expression, int index)
