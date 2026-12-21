@@ -51,27 +51,39 @@ namespace UnnecessaryGuardGuard.Limits
 
         private readonly Compilation _compilation;
         private readonly Func<SyntaxTree, SemanticModel> _modelOf;
-        private readonly int _maxDepth;
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<IFieldSymbol, bool> _constants = new(SymbolEqualityComparer.Default);
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<ISymbol, BoundKind> _memo = new(SymbolEqualityComparer.Default);
 
-        public BoundUse(Compilation compilation, Func<SyntaxTree, SemanticModel> modelOf, int maxDepth)
+        public BoundUse(Compilation compilation, Func<SyntaxTree, SemanticModel> modelOf)
         {
             _compilation = compilation;
             _modelOf = modelOf;
-            _maxDepth = maxDepth;
         }
 
-        /// <summary>True when some use of the constant in the compilation bounds or decides something.</summary>
-        public bool IsBound(IFieldSymbol constant) =>
-            _constants.GetOrAdd(constant.OriginalDefinition, field => HasBoundUse(field, 0, new HashSet<ISymbol>(SymbolEqualityComparer.Default)));
-
-        private bool HasBoundUse(ISymbol symbol, int depth, HashSet<ISymbol> visiting)
+        /// <summary>What the uses of the constant do: bound or decide something, leave the analysed code unproven, or nothing.</summary>
+        public BoundKind Of(IFieldSymbol constant)
         {
-            if (depth > _maxDepth || !visiting.Add(symbol))
+            var cuts = 0;
+            return Evaluate(constant.OriginalDefinition, new HashSet<ISymbol>(SymbolEqualityComparer.Default), ref cuts);
+        }
+
+        // Every use is followed through the callee's body, memoised and cycle-safe (as H2 follows a callee to its end). A result reached
+        // while a cycle was cut is not memoised unless it is a Bound, which no cut can change.
+        private BoundKind Evaluate(ISymbol symbol, HashSet<ISymbol> visiting, ref int cuts)
+        {
+            symbol = symbol.OriginalDefinition;
+            if (_memo.TryGetValue(symbol, out var known))
             {
-                return false;
+                return known;
             }
 
+            if (!visiting.Add(symbol))
+            {
+                cuts++;
+                return BoundKind.None;
+            }
+
+            var cutsBefore = cuts;
+            var result = BoundKind.None;
             foreach (var scope in ScopesOf(symbol))
             {
                 SemanticModel? model = null;
@@ -83,14 +95,36 @@ namespace UnnecessaryGuardGuard.Limits
                     }
 
                     model ??= _modelOf(scope.SyntaxTree);
-                    if (SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, symbol.OriginalDefinition) && IsBoundContext(name, model, depth, visiting))
+                    if (!SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, symbol))
                     {
-                        return true;
+                        continue;
                     }
+
+                    var kind = Classify(name, model, visiting, ref cuts);
+                    if (kind > result)
+                    {
+                        result = kind;
+                    }
+
+                    if (result == BoundKind.Bound)
+                    {
+                        break;
+                    }
+                }
+
+                if (result == BoundKind.Bound)
+                {
+                    break;
                 }
             }
 
-            return false;
+            visiting.Remove(symbol);
+            if (result == BoundKind.Bound || cuts == cutsBefore)
+            {
+                _memo[symbol] = result;
+            }
+
+            return result;
         }
 
         // Where to look for the uses: a local or a parameter is used inside its member; a field or a constant anywhere in the compilation.
@@ -116,7 +150,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private bool IsBoundContext(ExpressionSyntax use, SemanticModel model, int depth, HashSet<ISymbol> visiting)
+        private BoundKind Classify(ExpressionSyntax use, SemanticModel model, HashSet<ISymbol> visiting, ref int cuts, bool direct = true)
         {
             SyntaxNode node = use;
             while (true)
@@ -142,43 +176,101 @@ namespace UnnecessaryGuardGuard.Limits
                     if (binary.IsKind(SyntaxKind.LessThanExpression) || binary.IsKind(SyntaxKind.LessThanOrEqualExpression)
                         || binary.IsKind(SyntaxKind.GreaterThanExpression) || binary.IsKind(SyntaxKind.GreaterThanOrEqualExpression))
                     {
-                        return true;
+                        return BoundKind.Bound;
                     }
 
                     if (binary.IsKind(SyntaxKind.CoalesceExpression))
                     {
-                        return ReferenceEquals(binary.Right, node);
+                        return ReferenceEquals(binary.Right, node) ? BoundKind.Bound : BoundKind.None;
                     }
 
-                    return IsArithmetic(binary) && IsBoundContext(binary, model, depth, visiting);
+                    return IsArithmetic(binary) ? Classify(binary, model, visiting, ref cuts, direct: false) : BoundKind.None;
                 case ArrayRankSpecifierSyntax:
-                    return true;
+                    return BoundKind.Bound;
                 case ArgumentSyntax { Parent: BracketedArgumentListSyntax }:
-                    return true;
+                    return BoundKind.Bound;
                 case ArgumentSyntax argument:
-                    return ArgumentIsBound(argument, model, depth, visiting);
+                    return ClassifyArgument(argument, model, visiting, ref cuts);
                 case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }:
-                    return model.GetDeclaredSymbol(declarator) is { } declared && FollowTarget(declared, depth, visiting);
+                    return model.GetDeclaredSymbol(declarator) is { } declared ? FollowTarget(declared, visiting, ref cuts, direct) : BoundKind.None;
                 case AssignmentExpressionSyntax assignment when ReferenceEquals(assignment.Right, node):
-                    return model.GetSymbolInfo(assignment.Left).Symbol is { } target && FollowTarget(target, depth, visiting);
+                    return model.GetSymbolInfo(assignment.Left).Symbol is { } target ? FollowTarget(target, visiting, ref cuts, direct) : BoundKind.None;
                 case AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression):
-                    return true;
+                    return BoundKind.Bound;
                 default:
-                    return false;
+                    return BoundKind.None;
             }
         }
 
-        // Storing into a target sets its value, a default. A target that code outside the analysed code can read is a default; a private one is as bounding as its own uses.
-        private bool FollowTarget(ISymbol target, int depth, HashSet<ISymbol> visiting) =>
-            target is IFieldSymbol { DeclaredAccessibility: not Accessibility.Private } or IPropertySymbol { DeclaredAccessibility: not Accessibility.Private }
-            || HasBoundUse(target, depth + 1, visiting);
+        // Storing into a target sets its value, a default (Overwatch 20 Dec, L1a ruling 2). It is a tag store, and no site, only when every read of
+        // the target is itself an identity use, checked the same way down the chain. Code outside the analysed code can read a non-private
+        // target, so that store cannot be proven identity-only and stays a default.
+        private BoundKind FollowTarget(ISymbol target, HashSet<ISymbol> visiting, ref int cuts, bool direct)
+        {
+            if (!direct)
+            {
+                // The result of arithmetic stored somewhere bounds what its own uses bound.
+                return Evaluate(target, visiting, ref cuts);
+            }
+
+            if (target is IFieldSymbol { DeclaredAccessibility: not Accessibility.Private } or IPropertySymbol { DeclaredAccessibility: not Accessibility.Private })
+            {
+                return BoundKind.Bound;
+            }
+
+            var own = Evaluate(target, visiting, ref cuts);
+            return own == BoundKind.Bound || HasNonIdentityRead(target) ? BoundKind.Bound : BoundKind.None;
+        }
+
+        // A read of the symbol that is neither the target of a plain assignment nor an identity use (== or !=, a constant pattern, a case label).
+        private bool HasNonIdentityRead(ISymbol symbol)
+        {
+            foreach (var scope in ScopesOf(symbol))
+            {
+                SemanticModel? model = null;
+                foreach (var name in scope.DescendantNodes().OfType<IdentifierNameSyntax>())
+                {
+                    if (!string.Equals(name.Identifier.ValueText, symbol.Name, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    model ??= _modelOf(scope.SyntaxTree);
+                    if (!SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, symbol.OriginalDefinition))
+                    {
+                        continue;
+                    }
+
+                    SyntaxNode node = name;
+                    if (node.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, node))
+                    {
+                        node = access;
+                    }
+
+                    var isIdentity = node.Parent switch
+                    {
+                        AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) => ReferenceEquals(assignment.Left, node),
+                        BinaryExpressionSyntax binary => binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression),
+                        ConstantPatternSyntax or CaseSwitchLabelSyntax => true,
+                        SwitchStatementSyntax or SwitchExpressionSyntax => true,
+                        _ => false,
+                    };
+                    if (!isIdentity)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
 
         private static bool IsArithmetic(BinaryExpressionSyntax binary) =>
             binary.IsKind(SyntaxKind.AddExpression) || binary.IsKind(SyntaxKind.SubtractExpression) || binary.IsKind(SyntaxKind.MultiplyExpression)
             || binary.IsKind(SyntaxKind.DivideExpression) || binary.IsKind(SyntaxKind.ModuloExpression)
             || binary.IsKind(SyntaxKind.LeftShiftExpression) || binary.IsKind(SyntaxKind.RightShiftExpression);
 
-        private bool ArgumentIsBound(ArgumentSyntax argument, SemanticModel model, int depth, HashSet<ISymbol> visiting)
+        private BoundKind ClassifyArgument(ArgumentSyntax argument, SemanticModel model, HashSet<ISymbol> visiting, ref int cuts)
         {
             var passed = model.GetOperation(argument.Expression)?.Parent;
             while (passed is IConversionOperation or IParenthesizedOperation)
@@ -186,23 +278,29 @@ namespace UnnecessaryGuardGuard.Limits
                 passed = passed.Parent;
             }
 
-            if (passed is not IArgumentOperation { Parameter: { } parameter })
+            if (passed is not IArgumentOperation { Parameter: { } parameter } || parameter.ContainingSymbol is not IMethodSymbol method)
             {
-                return false;
-            }
-
-            var method = parameter.ContainingSymbol as IMethodSymbol;
-            if (method is null)
-            {
-                return false;
+                return BoundKind.None;
             }
 
             if (method.DeclaringSyntaxReferences.IsEmpty)
             {
-                return BoundingApis.Contains(LimitNames.QualifiedName(method.ContainingType) + "." + method.Name);
+                if (BoundingApis.Contains(LimitNames.QualifiedName(method.ContainingType) + "." + method.Name))
+                {
+                    return BoundKind.Bound;
+                }
+
+                // Interlocked and Volatile store a tag; they bound nothing.
+                if (LimitNames.QualifiedName(method.ContainingType) is "System.Threading.Interlocked" or "System.Threading.Volatile")
+                {
+                    return BoundKind.None;
+                }
+
+                // An opaque callee outside the analysed code: unproven when it takes a number, nothing when it takes an object (a hash, a format).
+                return Literals.IsQuantityType(parameter.Type) ? BoundKind.Unproven : BoundKind.None;
             }
 
-            return HasBoundUse(parameter.OriginalDefinition, depth + 1, visiting);
+            return Evaluate(parameter, visiting, ref cuts);
         }
     }
 }

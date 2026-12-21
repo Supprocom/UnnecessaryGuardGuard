@@ -27,6 +27,7 @@ namespace UnnecessaryGuardGuard.Limits
         private HashSet<IPropertySymbol> _repeatedRefusalProperties = new(SymbolEqualityComparer.Default);
         private readonly IdentityUse _identityUse;
         private readonly BoundUse _boundUse;
+        private readonly HashSet<IFieldSymbol> _reportedAtUse = new(SymbolEqualityComparer.Default);
         private HashSet<(IParameterSymbol Parameter, long Value)> _dotNetParameters = new(DotNetMeaning.ParameterValueComparer.Instance);
         private readonly LimitResolver _resolver;
 
@@ -40,7 +41,7 @@ namespace UnnecessaryGuardGuard.Limits
             state.ProvenConfigurationTypes = ConfigurationTypes.Resolve(state.Compilation, store.Loaders, store.GenericCalls, provenOnly: true);
             _resolver = new LimitResolver(state, store, configurationTypes);
             _identityUse = new IdentityUse(state.Compilation, state.GetSemanticModel);
-            _boundUse = new BoundUse(state.Compilation, state.GetSemanticModel, state.Facts.MaxDepth);
+            _boundUse = new BoundUse(state.Compilation, state.GetSemanticModel);
         }
 
         public void Run()
@@ -53,7 +54,6 @@ namespace UnnecessaryGuardGuard.Limits
             RecursionDepthBounds();
             MemberDepthBounds();
             LiteralBounds(narrowings);
-            DeclaredConstants();
             LiteralsPassedThroughParameters();
             foreach (var site in _store.Narrowings.Where(site => Resolved(site.PendingFields)))
             {
@@ -93,6 +93,7 @@ namespace UnnecessaryGuardGuard.Limits
             ReportLiteralWrites();
             ReportRefusals();
             ReportUnprovenRefusalLiterals();
+            DeclaredConstants();
         }
 
         private readonly List<(Location At, string Message)> _unprovenRefusalLiterals = new();
@@ -379,8 +380,23 @@ namespace UnnecessaryGuardGuard.Limits
         {
             foreach (var site in _store.DeclaredConstants.OrderBy(site => Order(site.At)))
             {
-                if (site.Symbol is IFieldSymbol { IsConst: true } constant && !_boundUse.IsBound(constant))
+                if (site.Symbol is IFieldSymbol { IsConst: true } reported && _reportedAtUse.Contains(reported.OriginalDefinition))
                 {
+                    continue;
+                }
+
+                var kind = site.Symbol is IFieldSymbol { IsConst: true } constant ? _boundUse.Of(constant) : BoundKind.Bound;
+                if (kind == BoundKind.None)
+                {
+                    continue;
+                }
+
+                if (kind == BoundKind.Unproven)
+                {
+                    EmitInfo(
+                        DiagnosticIds.LiteralBound,
+                        site.At,
+                        string.Format(CultureInfo.InvariantCulture, "This constant {0} ({1}) is stored or passed where UGG can't see what it bounds; consider whether it is a limit (configuration).", site.Symbol.Name, site.Text));
                     continue;
                 }
 
@@ -411,6 +427,12 @@ namespace UnnecessaryGuardGuard.Limits
                 if (ReportInfoOnlyBound(site))
                 {
                     continue;
+                }
+
+                if (ValidityTests.StripConversions(site.Origin) is IFieldReferenceOperation { Field: { IsConst: true } usedConstant })
+                {
+                    // A bare const bound is a finding at its use: one cause, one finding (the declaration is not reported again).
+                    _reportedAtUse.Add(usedConstant.OriginalDefinition);
                 }
 
                 if (site.IsRefusal)
@@ -523,6 +545,11 @@ namespace UnnecessaryGuardGuard.Limits
                     }
 
                     var phrase = Literals.DemonstrativeNounPhrase(literal.Origin, Literals.TextOf(literal.Origin), _store.LiteralFields);
+                    if (ValidityTests.StripConversions(literal.Origin) is IFieldReferenceOperation { Field: { IsConst: true } passedConstant })
+                    {
+                        _reportedAtUse.Add(passedConstant.OriginalDefinition);
+                    }
+
                     if (site.IsNameAssumption)
                     {
                         EmitInfo(
