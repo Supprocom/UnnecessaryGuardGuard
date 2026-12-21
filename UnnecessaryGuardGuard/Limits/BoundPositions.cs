@@ -45,8 +45,6 @@ namespace UnnecessaryGuardGuard.Limits
             "System.ArraySegment",
         };
 
-        private static readonly string[] RetryMethods = { "Retry", "RetryAsync", "WaitAndRetry", "WaitAndRetryAsync" };
-
         /// <summary>The values in bound positions B1 to B4 that this one operation is or holds directly.</summary>
         public static IReadOnlyList<BoundCandidate> Of(IOperation operation, IOperation root, ValueFlow flow)
         {
@@ -257,10 +255,6 @@ namespace UnnecessaryGuardGuard.Limits
             else if (string.Equals(owner, "System.Threading.Timer", StringComparison.Ordinal) && string.Equals(method.Name, "Change", StringComparison.Ordinal))
             {
                 OfTimer(invocation.Arguments, found);
-            }
-            else if (method.ContainingNamespace?.ToDisplayString().StartsWith("Polly", StringComparison.Ordinal) == true && RetryMethods.Contains(method.Name, StringComparer.Ordinal))
-            {
-                Add(found, ArgumentNamed(invocation, "retryCount"), "retry count");
             }
 
             foreach (var argument in invocation.Arguments)
