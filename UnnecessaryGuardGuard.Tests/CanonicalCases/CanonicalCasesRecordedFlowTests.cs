@@ -265,5 +265,51 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoErrorOrWarning,
                 Source1510);
+
+        // CC-1516: a literal loop step is a literal limit (owner, 15 Dec 12:02:10Z: "a size that isn't a guard (a loop step, a launch size) ... a Warning until it comes from configuration or is written as its source"; Overwatch ruling-2026-12-21-class7step).
+        private const string Source1516 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1516
+            {
+                internal static class Shapes
+                {
+                    internal static int Count(int n)
+                    {
+                        var total = 0;
+            // BEGIN_CITED
+                        for (var i = 0; i < n; i += 4)   // <- MUST-FIRE here
+            // END_CITED
+                        {
+                            total++;
+                        }
+
+                        return total;
+                    }
+
+                    internal static int Grow(ulong limit)
+                    {
+                        var scale = 1UL;
+                        while (scale <= limit)
+                        {
+            // BEGIN_CITED
+                            scale *= 4;   // <- MUST-FIRE here
+            // END_CITED
+                        }
+
+                        return (int)scale;
+                    }
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1516")]
+        public Task CC1516Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1516",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source1516);
     }
 }

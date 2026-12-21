@@ -215,3 +215,5 @@ CC-0292
 # Owner, 18 Dec 12:30:38Z: a MUST-FIRE keeps its verdict until the rule is settled; until then it is a recorded miss.
 CC-0082
 CC-1512
+# CC-1516: no literal step site yet (b5 declaration/step site); `i += 4` and `scale *= 4` get no UGG7001 today (b9 scratch run, 21 Dec).
+CC-1516
