@@ -14,7 +14,6 @@ namespace UnnecessaryGuardGuard.Limits
     /// <param name="NarrowedFrom">For the bound of a guard (B5), the properties the guarded value is read from.</param>
     /// <param name="GuardLocation">For the bound of a guard (B5), the guard's UGG3101-UGG3106 location, which the limits error replaces.</param>
     /// <param name="WrittenProperty">For a literal assigned to a property, that property.</param>
-    /// <param name="IsNameAssumption">True when the bound position was matched only by a member or parameter name on a non-BCL type.</param>
     /// <param name="IsRefusal">True when the literal sits in a check that throws (spec 20.2 rule (a)).</param>
     /// <param name="ContainingType">For a refusal check, the enclosing type so load-time checks inside a configuration type stay exempt.</param>
     /// <param name="Origin">The underlying literal or constant operation for message formatting.</param>
@@ -30,7 +29,6 @@ namespace UnnecessaryGuardGuard.Limits
         Provenance NarrowedFrom,
         Location? GuardLocation,
         IPropertySymbol? WrittenProperty,
-        bool IsNameAssumption = false,
         bool IsRefusal = false,
         INamedTypeSymbol? ContainingType = null,
         IOperation? Origin = null,

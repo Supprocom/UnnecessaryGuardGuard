@@ -343,7 +343,6 @@ namespace UnnecessaryGuardGuard.Limits
                     valueProvenance,
                     guardLocation,
                     WrittenProperty: null,
-                    IsNameAssumption: false,
                     IsRefusal: false,
                     ContainingType: containingType,
                     Origin: origin,
@@ -730,7 +729,7 @@ namespace UnnecessaryGuardGuard.Limits
             var provenance = flow.Classify(candidate.Value);
             if (!provenance.Parameters.IsEmpty)
             {
-                _store.ParameterBounds.Add(new ParameterBoundSite(provenance, candidate.Position, candidate.Value.Syntax.GetLocation(), candidate.IsNameAssumption));
+                _store.ParameterBounds.Add(new ParameterBoundSite(provenance, candidate.Position, candidate.Value.Syntax.GetLocation()));
             }
 
             if (ZeroTimeSpanBound(candidate) is { } zeroTimeSpan)
@@ -741,7 +740,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             if (provenance.DefaultOf is { } parameter)
             {
-                _store.ParameterDefaults.Add(new ParameterDefaultSite(parameter, candidate.Position, candidate.IsNameAssumption));
+                _store.ParameterDefaults.Add(new ParameterDefaultSite(parameter, candidate.Position));
                 AddReached(provenance);
             }
             else if (provenance.IsLiteral && provenance.Origin is { } origin)
@@ -763,7 +762,6 @@ namespace UnnecessaryGuardGuard.Limits
                     Provenance.Unknown,
                     GuardLocation: null,
                     candidate.WrittenProperty,
-                    candidate.IsNameAssumption,
                     Origin: origin));
             }
             else
@@ -779,8 +777,7 @@ namespace UnnecessaryGuardGuard.Limits
                         Provenance.Unknown,
                         GuardLocation: null,
                         candidate.WrittenProperty,
-                        candidate.IsNameAssumption,
-                        Origin: subOrigin));
+                            Origin: subOrigin));
                 }
             }
         }
@@ -807,7 +804,6 @@ namespace UnnecessaryGuardGuard.Limits
                 Provenance.Unknown,
                 GuardLocation: null,
                 candidate.WrittenProperty,
-                candidate.IsNameAssumption,
                 Origin: origin));
 
         private void SteppedClampWindow(IInvocationOperation invocation, ValueFlow flow)
@@ -1064,7 +1060,7 @@ namespace UnnecessaryGuardGuard.Limits
         private void LiteralWrite(ISimpleAssignmentOperation assignment, ValueFlow flow)
         {
             if (ValidityTests.StripConversions(assignment.Target) is IPropertyReferenceOperation { Property.IsIndexer: false } target
-                && !LimitNames.HasWordPart(target.Property.Name, "timeout")
+                && !BoundPositions.IsTimeoutProperty(target.Property, _state.Compilation)
                 && IsNumberLike(assignment.Value)
                 && flow.Classify(assignment.Value) is { IsLiteral: true, Origin: { } origin } provenance)
             {
@@ -1794,7 +1790,6 @@ namespace UnnecessaryGuardGuard.Limits
                     valueProvenance,
                     guardLocation,
                     WrittenProperty: null,
-                    IsNameAssumption: false,
                     IsRefusal: true,
                     ContainingType: containingType,
                     Origin: origin,

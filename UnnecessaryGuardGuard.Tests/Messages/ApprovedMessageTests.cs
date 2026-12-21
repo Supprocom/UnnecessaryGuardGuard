@@ -127,9 +127,6 @@ namespace UnnecessaryGuardGuard.Tests.Messages
         public Task LiteralOrdering() => PinAsync("UGG7001", "using System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing System.Threading.Tasks;\nusing System.Runtime.CompilerServices;\n\npublic sealed class Order { }\n\npublic static class C\n{\npublic static bool M(int kind) => kind > 7;\n}\n", "Warning This comparison bound is the literal 7. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.");
 
         [Fact]
-        public Task LiteralToParameter() => PinAsync("UGG7001", "using System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing System.Threading.Tasks;\nusing System.Runtime.CompilerServices;\n\npublic sealed class Order { }\n\npublic static class C\n{\npublic static void Wait(int timeoutSeconds) { }\n\npublic static void M() => Wait(30);\n}\n", "Info This timeout argument is the literal 30 and may act as a bound by its name; consider moving it to configuration if it is a limit.");
-
-        [Fact]
         public Task ParameterDefault() => PinAsync("UGG7002", "using System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing System.Threading.Tasks;\nusing System.Runtime.CompilerServices;\n\npublic sealed class Order { }\n\npublic static class C\n{\npublic static IEnumerable<int> M(IEnumerable<int> seq, int count = 25) => seq.Take(count);\n}\n", "Warning The default value of 'count' is used as a Take bound. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7002' and Why:.");
 
         [Fact]

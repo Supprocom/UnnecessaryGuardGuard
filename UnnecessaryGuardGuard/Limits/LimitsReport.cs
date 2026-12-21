@@ -408,14 +408,6 @@ namespace UnnecessaryGuardGuard.Limits
                         narrowings.Add((property, site.At, site.Text, site.Position, subsumedGuard, site.Origin));
                     }
                 }
-                else if (site.IsNameAssumption)
-                {
-                    var phrase = Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields);
-                    EmitInfo(
-                        DiagnosticIds.LiteralBound,
-                        site.At,
-                        string.Format(CultureInfo.InvariantCulture, "This {0} argument is {1} and may act as a bound by its name; consider moving it to configuration if it is a limit.", site.Position, phrase));
-                }
                 else
                 {
                     var phrase = Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields);
@@ -502,20 +494,10 @@ namespace UnnecessaryGuardGuard.Limits
                     }
 
                     var phrase = Literals.DemonstrativeNounPhrase(literal.Origin, Literals.TextOf(literal.Origin), _store.LiteralFields);
-                    if (site.IsNameAssumption)
-                    {
-                        EmitInfo(
-                            DiagnosticIds.LiteralBound,
-                            literal.Origin.Syntax.GetLocation(),
-                            string.Format(CultureInfo.InvariantCulture, "{0} is passed to a parameter that may act as a {1} bound by its name; consider moving it to configuration if it is a limit.", phrase, site.Position));
-                    }
-                    else
-                    {
-                        Emit(
-                            UggDescriptors.LiteralBound,
-                            literal.Origin.Syntax.GetLocation(),
-                            string.Format(CultureInfo.InvariantCulture, "{0} is passed to a parameter that is a {1} bound. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", phrase, site.Position));
-                    }
+                    Emit(
+                        UggDescriptors.LiteralBound,
+                        literal.Origin.Syntax.GetLocation(),
+                        string.Format(CultureInfo.InvariantCulture, "{0} is passed to a parameter that is a {1} bound. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", phrase, site.Position));
                 }
             }
         }
@@ -581,19 +563,12 @@ namespace UnnecessaryGuardGuard.Limits
                         continue;
                     }
 
-                    if (!site.IsNameAssumption && IsUnproven(site.Parameter.ContainingSymbol))
+                    if (IsUnproven(site.Parameter.ContainingSymbol))
                     {
                         EmitInfo(
                             DiagnosticIds.LiteralParameterDefaultBound,
                             value.GetLocation(),
                             string.Format(CultureInfo.InvariantCulture, "The default value of '{0}' may be used as a {1} bound; {2}", site.Parameter.Name, site.Position, UnprovenNote(site.Parameter.ContainingSymbol)));
-                    }
-                    else if (site.IsNameAssumption)
-                    {
-                        EmitInfo(
-                            DiagnosticIds.LiteralParameterDefaultBound,
-                            value.GetLocation(),
-                            string.Format(CultureInfo.InvariantCulture, "The default value of '{0}' may act as a {1} bound by its name; consider moving it to configuration if it is a limit.", site.Parameter.Name, site.Position));
                     }
                     else
                     {

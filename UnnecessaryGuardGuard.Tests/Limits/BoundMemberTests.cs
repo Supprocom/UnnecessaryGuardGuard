@@ -62,13 +62,25 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("var r = new CancellationTokenSource(#B#);", "5000", "o.Max")]
         [InlineData("var r = t.WaitAsync(#B#);", "TimeSpan.FromSeconds(30)", "o.Wait")]
         [InlineData("p.WaitForExit(#B#);", "5000", "o.Max")]
-        [InlineData("Net.Fetch(#B#);", "5000", "o.Max")]
         [InlineData("Net.Fetch(#B#);", "TimeSpan.FromSeconds(30)", "o.Wait")]
-        [InlineData("var r = new Client { ConnectTimeoutSeconds = #B# };", "30", "o.Max")]
-        [InlineData("client.ConnectTimeoutSeconds = #B#;", "30", "o.Max")]
         [InlineData("var r = Task.WhenAny(t, Task.Delay(#B#));", "5000", "o.Max")]
-        [InlineData("pb.Retry(#B#);", "5", "o.Max")]
         public Task TimeLimitsAndRetriesAsync(string statement, string literal, string configured) => RowAsync(statement, literal, configured);
+
+        // Correction (Overwatch rulings b434cc0b7 items 1 and 2, 21 Dec 2026; the owner's rule of 20 Dec: "No rulings can ever be based on a name"): these four rows used
+        // to be bound positions only because a parameter, a property or a method was named timeout/Retry (an int timeoutMs of the analysed code, a
+        // ConnectTimeoutSeconds property of an analysed type, a Polly Retry). A name makes nothing a bound, so none of them is a UGG7001 now:
+        // a timeout is a TimeSpan by its type, or a parameter of a member of an assembly that ships with the SDK.
+        [Theory]
+        [InlineData("Net.Fetch(5000);")]
+        [InlineData("var r = new Client { ConnectTimeoutSeconds = 30 };")]
+        [InlineData("client.ConnectTimeoutSeconds = 30;")]
+        [InlineData("pb.Retry(5);")]
+        public async Task ANameAloneMakesNoTimeoutOrRetryBoundAsync(string statement)
+        {
+            var diagnostics = await RunAsync(Method(statement)).ConfigureAwait(true);
+
+            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, DiagnosticIds.LiteralBound, System.StringComparison.Ordinal));
+        }
 
         [Fact]
         public Task RetryLoopBoundIsAPositionAsync() => VerifyAsync(Method("""
