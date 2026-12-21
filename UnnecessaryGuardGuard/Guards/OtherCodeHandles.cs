@@ -249,10 +249,10 @@ namespace UnnecessaryGuardGuard.Guards
             return kinds;
         }
 
-        // Reached from the type's entry points: a public, protected or override member, or one some member of the type calls.
+        // Reached from the type's entry points: a public, protected, internal or override member, or one some member of the type calls.
         private static bool IsReached(Compilation compilation, INamedTypeSymbol type, IMethodSymbol method)
         {
-            if (method.DeclaredAccessibility is Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal || method.IsOverride)
+            if (method.DeclaredAccessibility is Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal or Accessibility.Internal || method.IsOverride)
             {
                 return true;
             }
