@@ -21,7 +21,7 @@ namespace UnnecessaryGuardGuard.Guards
             "IsSubnormal",
         };
 
-        private static readonly HashSet<string> NumericTypeNames = new(StringComparer.Ordinal)
+        private static readonly string[] NumericTypeNames =
         {
             "System.Half",
             "System.Int128",
@@ -61,7 +61,11 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         private static bool IsTryCall(IInvocationOperation invocation) =>
-            invocation.TargetMethod.Name.StartsWith("Try", StringComparison.Ordinal) && invocation.TargetMethod.ReturnType.SpecialType == SpecialType.System_Boolean;
+            IsTryPattern(invocation.TargetMethod);
+
+        // The shape of a try-call, what it does and not what it is called: a method that answers bool and hands its result back through an out parameter.
+        private static bool IsTryPattern(IMethodSymbol method) =>
+            method.ReturnType.SpecialType == SpecialType.System_Boolean && method.Parameters.Any(static parameter => parameter.RefKind == RefKind.Out);
 
         /// <summary>True when the condition part itself (possibly negated or in parentheses) is a validity test.</summary>
         public static bool IsValidityTest(IOperation? part)
@@ -137,7 +141,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static FailSide SideOfInvocation(IInvocationOperation invocation)
         {
             var name = invocation.TargetMethod.Name;
-            var isTry = name.StartsWith("Try", StringComparison.Ordinal);
+            var isTry = IsTryPattern(invocation.TargetMethod);
             var passesOnTrue = isTry || name is "IsFinite" or "IsNormal" or "IsDefined";
             return IsValidityInvocation(invocation) ? (passesOnTrue ? FailSide.WhenFalse : FailSide.WhenTrue) : FailSide.Unknown;
         }
@@ -241,18 +245,26 @@ namespace UnnecessaryGuardGuard.Guards
                 return parameter.ConstraintTypes.Any(constraint => IsNumberInterface(constraint) || constraint.AllInterfaces.Any(IsNumberInterface));
             }
 
-            return NumericTypeNames.Contains(current.ToDisplayString());
+            return UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(current, NumericTypeNames);
         }
 
         /// <summary>True for the generic-math interfaces (INumber, INumberBase, IFloatingPoint and the like).</summary>
         public static bool IsNumberInterface(ITypeSymbol? type) =>
             type is INamedTypeSymbol { TypeKind: TypeKind.Interface } named
-            && string.Equals(named.ContainingNamespace?.ToDisplayString(), "System.Numerics", StringComparison.Ordinal)
-            && (named.Name.StartsWith("INumber", StringComparison.Ordinal)
-                || named.Name.StartsWith("IFloatingPoint", StringComparison.Ordinal)
-                || named.Name.StartsWith("IBinaryInteger", StringComparison.Ordinal)
-                || named.Name.StartsWith("ISignedNumber", StringComparison.Ordinal)
-                || named.Name.StartsWith("IUnsignedNumber", StringComparison.Ordinal));
+            && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(named, NumberInterfaces);
+
+        // The generic-math interfaces of System.Numerics, each the type its own assembly resolves the metadata name to.
+        private static readonly string[] NumberInterfaces =
+        {
+            "System.Numerics.INumber`1",
+            "System.Numerics.INumberBase`1",
+            "System.Numerics.IFloatingPoint`1",
+            "System.Numerics.IFloatingPointIeee754`1",
+            "System.Numerics.IFloatingPointConstants`1",
+            "System.Numerics.IBinaryInteger`1",
+            "System.Numerics.ISignedNumber`1",
+            "System.Numerics.IUnsignedNumber`1",
+        };
 
         private static bool IsLogical(IBinaryOperation binary) =>
             binary.OperatorKind is BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr
@@ -307,7 +319,9 @@ namespace UnnecessaryGuardGuard.Guards
         private static ITypeSymbol? TypeOf(IOperation? operation) => operation?.Type;
 
         private static bool IsLengthOrCount(IOperation? operation) =>
-            operation is IPropertyReferenceOperation { Property.Name: "Length" or "Count" or "LongLength" };
+            operation is IPropertyReferenceOperation property
+            && (UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsMeasure(property.Property, property.Instance?.Type, UnnecessaryGuardGuard.Facts.Engine.WellKnown.CompilationOf(property))
+                || (property.Property is { Name: "LongLength", ContainingType.SpecialType: SpecialType.System_Array }));
 
         private static bool IsPatternValidityTest(IPatternOperation pattern)
         {
@@ -332,9 +346,8 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         private static bool IsValidityProperty(IPropertySymbol property) =>
-            string.Equals(property.Name, "IsEmpty", StringComparison.Ordinal)
-            || (string.Equals(property.Name, "HasValue", StringComparison.Ordinal)
-                && property.ContainingType?.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T);
+            UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsEmptiness(property, null)
+            || UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsNullableProperty(property, "HasValue");
 
         /// <summary>
         /// True when the invocation is a stateless, side-effect-free BCL validity predicate (never a name-based <c>Try*</c> assumption).
@@ -356,7 +369,7 @@ namespace UnnecessaryGuardGuard.Guards
                     || string.Equals(name, "IsNullOrWhiteSpace", StringComparison.Ordinal);
             }
 
-            if (string.Equals(name, "IsDefined", StringComparison.Ordinal) && string.Equals(owner.ToDisplayString(), "System.Enum", StringComparison.Ordinal))
+            if (string.Equals(name, "IsDefined", StringComparison.Ordinal) && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(owner, "System.Enum"))
             {
                 // The overload being matched is Enum.IsDefined<TEnum>(TEnum value): its one parameter has the method's own type parameter as its type.
                 return method.IsGenericMethod && method.Parameters is [{ Type: ITypeParameterSymbol }];
@@ -365,7 +378,7 @@ namespace UnnecessaryGuardGuard.Guards
             if (FloatClassMethods.Contains(name))
             {
                 return owner.SpecialType is SpecialType.System_Double or SpecialType.System_Single
-                    || string.Equals(owner.ToDisplayString(), "System.Half", StringComparison.Ordinal);
+                    || UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(owner, "System.Half");
             }
 
             return string.Equals(name, "ReferenceEquals", StringComparison.Ordinal) && owner.SpecialType == SpecialType.System_Object;
@@ -375,7 +388,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var method = invocation.TargetMethod;
             var name = method.Name;
-            if (name.StartsWith("Try", StringComparison.Ordinal) && method.ReturnType.SpecialType == SpecialType.System_Boolean)
+            if (IsTryPattern(method))
             {
                 return true;
             }
@@ -393,7 +406,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (string.Equals(name, "IsDefined", StringComparison.Ordinal))
             {
-                return string.Equals(owner.ToDisplayString(), "System.Enum", StringComparison.Ordinal);
+                return UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(owner, "System.Enum");
             }
 
             if (FloatClassMethods.Contains(name))
@@ -411,7 +424,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsFloatClassOwner(INamedTypeSymbol owner) =>
             owner.SpecialType is SpecialType.System_Double or SpecialType.System_Single
-            || string.Equals(owner.ToDisplayString(), "System.Half", StringComparison.Ordinal)
+            || UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(owner, "System.Half")
             || IsNumberInterface(owner);
     }
 }

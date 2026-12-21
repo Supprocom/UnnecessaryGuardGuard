@@ -133,8 +133,7 @@ namespace UnnecessaryGuardGuard.Guards
         // System.Span<T>.IsEmpty and System.ReadOnlySpan<T>.IsEmpty, by their full symbols.
         private static bool IsSpanIsEmpty(IPropertySymbol property, INamedTypeSymbol owner) =>
             string.Equals(property.Name, "IsEmpty", StringComparison.Ordinal)
-            && (string.Equals(owner.ToDisplayString(), "System.Span<T>", StringComparison.Ordinal)
-                || string.Equals(owner.ToDisplayString(), "System.ReadOnlySpan<T>", StringComparison.Ordinal));
+            && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(owner, "System.Span`1", "System.ReadOnlySpan`1");
 
         // System.IntPtr.Zero and System.UIntPtr.Zero, by their full symbols.
         private static bool IsNativeIntZero(IFieldSymbol field) =>

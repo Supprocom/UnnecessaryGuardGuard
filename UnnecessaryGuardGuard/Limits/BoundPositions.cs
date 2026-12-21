@@ -18,6 +18,8 @@ namespace UnnecessaryGuardGuard.Limits
     {
         private static readonly string[] LinqOwners = { "System.Linq.Enumerable", "System.Linq.Queryable", "System.Linq.AsyncEnumerable" };
 
+        private static bool IsOwner(ITypeSymbol? type, params string[] metadataNames) => WellKnown.IsLibraryType(type, metadataNames);
+
         private static readonly string[] IndexedPredicates = { "Where", "TakeWhile", "SkipWhile", "Select" };
 
         // Owners (metadata names, resolved from the compilation's references), method, parameter. B3: truncation. Each one is a member of the exact .NET type
@@ -39,11 +41,11 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static readonly string[] SpanLikeTypes =
         {
-            "System.Span",
-            "System.ReadOnlySpan",
-            "System.Memory",
-            "System.ReadOnlyMemory",
-            "System.ArraySegment",
+            "System.Span`1",
+            "System.ReadOnlySpan`1",
+            "System.Memory`1",
+            "System.ReadOnlyMemory`1",
+            "System.ArraySegment`1",
         };
 
         /// <summary>The values in bound positions B1 to B4 that this one operation is or holds directly.</summary>
@@ -112,7 +114,7 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         private static bool IsTimeSpanType(ITypeSymbol? type) =>
-            type is not null && string.Equals(LimitNames.QualifiedName(type), "System.TimeSpan", StringComparison.Ordinal);
+            IsOwner(type, "System.TimeSpan");
 
         // A timeout is a TimeSpan by its type, or a parameter of a member of an assembly that ships with the SDK whose documentation calls it the timeout
         // (the parameter's name is part of that member's public signature). A name on a type of the analysed code or of a package makes nothing a timeout.
@@ -127,7 +129,7 @@ namespace UnnecessaryGuardGuard.Limits
         private static void OfInvocation(IInvocationOperation invocation, IOperation root, ValueFlow flow, List<BoundCandidate> found)
         {
             var method = invocation.TargetMethod;
-            var owner = LimitNames.QualifiedName(method.ContainingType);
+            var owner = method.ContainingType;
             var name = method.Name;
             var walked = invocation.Instance ?? invocation.Arguments.FirstOrDefault()?.Value;
 
@@ -142,7 +144,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return;
             }
 
-            if (LinqOwners.Contains(owner, StringComparer.Ordinal))
+            if (IsOwner(owner, LinqOwners))
             {
                 if (name is "Take" or "TakeLast" or "Skip" or "SkipLast")
                 {
@@ -161,11 +163,11 @@ namespace UnnecessaryGuardGuard.Limits
                     Add(found, ArgumentNamed(invocation, "count"), "Enumerable.Range");
                 }
             }
-            else if (string.Equals(owner, "System.Collections.Generic.List", StringComparison.Ordinal) && name is "GetRange" or "RemoveRange")
+            else if (IsOwner(owner, "System.Collections.Generic.List`1") && name is "GetRange" or "RemoveRange")
             {
                 Add(found, ArgumentNamed(invocation, "count"), name);
             }
-            else if (string.Equals(owner, "System.Runtime.InteropServices.CollectionsMarshal", StringComparison.Ordinal) && string.Equals(name, "SetCount", StringComparison.Ordinal))
+            else if (IsOwner(owner, "System.Runtime.InteropServices.CollectionsMarshal") && string.Equals(name, "SetCount", StringComparison.Ordinal))
             {
                 Add(found, ArgumentNamed(invocation, "count"), name);
             }
@@ -240,23 +242,23 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private static void OfTimeLimit(IInvocationOperation invocation, string owner, IOperation root, Compilation? compilation, List<BoundCandidate> found)
+        private static void OfTimeLimit(IInvocationOperation invocation, ITypeSymbol? owner, IOperation root, Compilation? compilation, List<BoundCandidate> found)
         {
             var method = invocation.TargetMethod;
-            if (string.Equals(owner, "System.Threading.CancellationTokenSource", StringComparison.Ordinal) && string.Equals(method.Name, "CancelAfter", StringComparison.Ordinal))
+            if (IsOwner(owner, "System.Threading.CancellationTokenSource") && string.Equals(method.Name, "CancelAfter", StringComparison.Ordinal))
             {
                 Add(found, invocation.Arguments.FirstOrDefault()?.Value, "CancelAfter");
             }
-            else if (string.Equals(owner, "System.Diagnostics.Process", StringComparison.Ordinal) && string.Equals(method.Name, "WaitForExit", StringComparison.Ordinal) && invocation.Arguments is [var waitArgument])
+            else if (IsOwner(owner, "System.Diagnostics.Process") && string.Equals(method.Name, "WaitForExit", StringComparison.Ordinal) && invocation.Arguments is [var waitArgument])
             {
                 Add(found, waitArgument.Value, "WaitForExit");
             }
-            else if (string.Equals(owner, "System.Threading.Tasks.Task", StringComparison.Ordinal) && string.Equals(method.Name, "Delay", StringComparison.Ordinal))
+            else if (IsOwner(owner, "System.Threading.Tasks.Task") && string.Equals(method.Name, "Delay", StringComparison.Ordinal))
             {
                 var delayPosition = IsOperandOfWhenAny(invocation, root) ? "Task.Delay in WhenAny" : "Task.Delay";
                 Add(found, invocation.Arguments.FirstOrDefault()?.Value, delayPosition);
             }
-            else if (string.Equals(owner, "System.Threading.Timer", StringComparison.Ordinal) && string.Equals(method.Name, "Change", StringComparison.Ordinal))
+            else if (IsOwner(owner, "System.Threading.Timer") && string.Equals(method.Name, "Change", StringComparison.Ordinal))
             {
                 OfTimer(invocation.Arguments, found);
             }
@@ -293,12 +295,12 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static bool IsWhenAny(IInvocationOperation call) =>
             string.Equals(call.TargetMethod.Name, "WhenAny", StringComparison.Ordinal)
-            && string.Equals(LimitNames.QualifiedName(call.TargetMethod.ContainingType), "System.Threading.Tasks.Task", StringComparison.Ordinal);
+            && IsOwner(call.TargetMethod.ContainingType, "System.Threading.Tasks.Task");
 
-        private static void OfParallelAndRange(IInvocationOperation invocation, string owner, List<BoundCandidate> found)
+        private static void OfParallelAndRange(IInvocationOperation invocation, ITypeSymbol? owner, List<BoundCandidate> found)
         {
             var method = invocation.TargetMethod;
-            if (string.Equals(owner, "System.Threading.Tasks.Parallel", StringComparison.Ordinal))
+            if (IsOwner(owner, "System.Threading.Tasks.Parallel"))
             {
                 if (string.Equals(method.Name, "For", StringComparison.Ordinal))
                 {
@@ -316,22 +318,22 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static bool IsEnumerableRange(IInvocationOperation invocation) =>
             string.Equals(invocation.TargetMethod.Name, "Range", StringComparison.Ordinal)
-            && string.Equals(LimitNames.QualifiedName(invocation.TargetMethod.ContainingType), "System.Linq.Enumerable", StringComparison.Ordinal);
+            && IsOwner(invocation.TargetMethod.ContainingType, "System.Linq.Enumerable");
 
         private static void OfCreation(IObjectCreationOperation creation, Compilation? compilation, List<BoundCandidate> found)
         {
-            var type = LimitNames.QualifiedName(creation.Type);
-            if (SpanLikeTypes.Contains(type, StringComparer.Ordinal) && creation.Constructor?.Parameters.FirstOrDefault()?.Type is IArrayTypeSymbol)
+            var type = creation.Type;
+            if (IsOwner(type, SpanLikeTypes) && creation.Constructor?.Parameters.FirstOrDefault()?.Type is IArrayTypeSymbol)
             {
-                var parameter = string.Equals(type, "System.ArraySegment", StringComparison.Ordinal) ? "count" : "length";
+                var parameter = IsOwner(type, "System.ArraySegment`1") ? "count" : "length";
                 var value = creation.Arguments.FirstOrDefault(argument => string.Equals(argument.Parameter?.Name, parameter, StringComparison.Ordinal))?.Value;
                 Add(found, value, "new " + creation.Type?.Name);
             }
-            else if (string.Equals(type, "System.Threading.CancellationTokenSource", StringComparison.Ordinal) && creation.Arguments is [var millisecondsArgument])
+            else if (IsOwner(type, "System.Threading.CancellationTokenSource") && creation.Arguments is [var millisecondsArgument])
             {
                 Add(found, millisecondsArgument.Value, "new CancellationTokenSource");
             }
-            else if (string.Equals(type, "System.Threading.Timer", StringComparison.Ordinal))
+            else if (IsOwner(type, "System.Threading.Timer"))
             {
                 OfTimer(creation.Arguments, found);
             }
@@ -406,7 +408,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             return current.Parent is IArgumentOperation { Parent: IInvocationOperation call }
                 && string.Equals(call.TargetMethod.Name, "ForEach", StringComparison.Ordinal)
-                && string.Equals(LimitNames.QualifiedName(call.TargetMethod.ContainingType), "System.Threading.Tasks.Parallel", StringComparison.Ordinal);
+                && IsOwner(call.TargetMethod.ContainingType, "System.Threading.Tasks.Parallel");
         }
 
         private static void OfAssignment(ISimpleAssignmentOperation assignment, Compilation? compilation, List<BoundCandidate> found)
@@ -418,7 +420,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             var property = target.Property;
             if (string.Equals(property.Name, "Length", StringComparison.Ordinal)
-                && string.Equals(LimitNames.QualifiedName(property.ContainingType), "System.Text.StringBuilder", StringComparison.Ordinal))
+                && IsOwner(property.ContainingType, "System.Text.StringBuilder"))
             {
                 Add(found, assignment.Value, "StringBuilder.Length");
             }

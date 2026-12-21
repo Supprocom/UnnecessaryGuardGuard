@@ -148,12 +148,15 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
         }
 
+        private static bool IsStringContentThrowHelper(IMethodSymbol method) =>
+            method.Name is "ThrowIfNullOrEmpty" or "ThrowIfNullOrWhiteSpace"
+            && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(method.ContainingType, "System.ArgumentException");
+
         private static bool AppendRefuseAction(StringBuilder text, GuardSite guard, Func<ISymbol, string?> name)
         {
             if (guard.Operation is IInvocationOperation call)
             {
-                if (string.Equals(call.TargetMethod.Name, "ThrowIfNullOrEmpty", StringComparison.Ordinal)
-                    || string.Equals(call.TargetMethod.Name, "ThrowIfNullOrWhiteSpace", StringComparison.Ordinal))
+                if (IsStringContentThrowHelper(call.TargetMethod))
                 {
                     return false;
                 }

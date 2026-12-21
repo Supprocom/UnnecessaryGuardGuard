@@ -81,7 +81,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             private void VisitInterop(IOperation call, IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments, string ns, IMethodSymbol? function)
             {
                 bool isExtern = target.IsExtern && !IsUnsafeAccessor(target);
-                if (!Under(ns, "System.Runtime.InteropServices") && !isExtern)
+                if (!UnderSdk(target.ContainingType, "System.Runtime.InteropServices") && !isExtern)
                 {
                     return;
                 }
@@ -111,7 +111,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
             }
 
-            private static bool IsUnsafeAccessor(IMethodSymbol method) =>
+            private bool IsUnsafeAccessor(IMethodSymbol method) =>
                 method.GetAttributes().Any(attribute => attribute.AttributeClass is { } cls && IsNamed(cls, "System.Runtime.CompilerServices.UnsafeAccessorAttribute"));
 
             // The fields the call can write: the field passed by ref, out, in or pointer; a struct passed that way (its fields); the type argument's fields.
@@ -274,7 +274,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             // The values a by-name expression node gets: Expression.Assign(node, Expression.Constant(c)) writes c; Expression.Call(..., Expression.Constant(c)) passes c.
-            private static Values ExpressionValues(IOperation call, IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments, IMethodSymbol? function, IOperation? root)
+            private Values ExpressionValues(IOperation call, IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments, IMethodSymbol? function, IOperation? root)
             {
                 if (string.Equals(target.Name, "Call", StringComparison.Ordinal))
                 {
@@ -304,7 +304,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             // Expression.Constant(c) is the value c; anything else is no value known.
-            private static IOperation? ConstantOf(IOperation node)
+            private IOperation? ConstantOf(IOperation node)
             {
                 IOperation value = Strip(node);
                 return value is IInvocationOperation { TargetMethod: { Name: "Constant" } method } constant

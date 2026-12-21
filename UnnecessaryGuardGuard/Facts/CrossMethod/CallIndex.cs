@@ -181,7 +181,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 _creations.Add(new CreationSite(loaded is ITypeParameterSymbol ? null : loaded, function, isConstructorCall: false, isLoader: true));
             }
             else if (string.Equals(method.Name, "CreateInstance", System.StringComparison.Ordinal)
-                && string.Equals(method.ContainingType.ToDisplayString(), "System.Activator", System.StringComparison.Ordinal))
+                && Engine.WellKnown.IsLibraryType(method.ContainingType, "System.Activator"))
             {
                 _creations.Add(new CreationSite(null, function, isConstructorCall: false));
             }

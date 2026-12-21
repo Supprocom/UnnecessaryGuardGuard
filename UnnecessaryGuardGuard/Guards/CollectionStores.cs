@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -36,16 +37,16 @@ namespace UnnecessaryGuardGuard.Guards
             call.SemanticModel?.Compilation is { } compilation
             && string.Equals(call.TargetMethod.Name, "TryGetValue", StringComparison.Ordinal)
             && call.TargetMethod.ContainingType is { } owner
-            && (ReferencedTypes.Is(compilation, owner, "System.Collections.Generic.IDictionary`2")
-                || ReferencedTypes.Is(compilation, owner, "System.Collections.Generic.IReadOnlyDictionary`2")
-                || owner.AllInterfaces.Any(@interface => ReferencedTypes.Is(compilation, @interface, "System.Collections.Generic.IDictionary`2")
-                    || ReferencedTypes.Is(compilation, @interface, "System.Collections.Generic.IReadOnlyDictionary`2")));
+            && (WellKnown.IsSdkType(compilation, owner, "System.Collections.Generic.IDictionary`2")
+                || WellKnown.IsSdkType(compilation, owner, "System.Collections.Generic.IReadOnlyDictionary`2")
+                || owner.AllInterfaces.Any(@interface => WellKnown.IsSdkType(compilation, @interface, "System.Collections.Generic.IDictionary`2")
+                    || WellKnown.IsSdkType(compilation, @interface, "System.Collections.Generic.IReadOnlyDictionary`2")));
 
         private static bool IsCollectionType(Compilation compilation, INamedTypeSymbol owner)
         {
             foreach (string name in Owners)
             {
-                if (ReferencedTypes.Is(compilation, owner, name) || owner.AllInterfaces.Any(@interface => ReferencedTypes.Is(compilation, @interface, name)))
+                if (WellKnown.IsSdkType(compilation, owner, name) || owner.AllInterfaces.Any(@interface => WellKnown.IsSdkType(compilation, @interface, name)))
                 {
                     return true;
                 }

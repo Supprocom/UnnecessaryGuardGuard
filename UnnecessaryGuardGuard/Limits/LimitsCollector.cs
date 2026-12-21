@@ -116,7 +116,7 @@ namespace UnnecessaryGuardGuard.Limits
         private static IOperation? TryGetLinqQuantifierBody(IInvocationOperation invocation)
         {
             if (invocation.TargetMethod.Name is not ("Any" or "All")
-                || LimitNames.QualifiedName(invocation.TargetMethod.ContainingType) is not ("System.Linq.Enumerable" or "System.Linq.Queryable"))
+                || !UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(invocation.TargetMethod.ContainingType, "System.Linq.Enumerable", "System.Linq.Queryable"))
             {
                 return null;
             }
@@ -200,7 +200,7 @@ namespace UnnecessaryGuardGuard.Limits
         // ArgumentOutOfRangeException.ThrowIfGreaterThan(value, other) and its kin refuse a value against another. The one-argument
         // ThrowIfNegative, ThrowIfZero and ThrowIfNegativeOrZero compare with zero, which E3 leaves out.
         private static bool IsComparingThrowHelper(IMethodSymbol method) =>
-            string.Equals(LimitNames.QualifiedName(method.ContainingType), "System.ArgumentOutOfRangeException", StringComparison.Ordinal)
+            UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(method.ContainingType, "System.ArgumentOutOfRangeException")
             && method.Name is "ThrowIfGreaterThan" or "ThrowIfGreaterThanOrEqual" or "ThrowIfLessThan" or "ThrowIfLessThanOrEqual" or "ThrowIfEqual" or "ThrowIfNotEqual";
 
         private void Visit(IOperation operation, IOperation root, ImmutableArray<IOperation> memberBlocks, ValueFlow flow, ISymbol owner, HashSet<SyntaxNode> guardNodes)
@@ -378,8 +378,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return false;
             }
 
-            return LimitNames.QualifiedName(GuardWalker.ThrownType(thrown)) is not
-                ("System.Diagnostics.UnreachableException" or "System.Runtime.CompilerServices.SwitchExpressionException");
+            return !UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(GuardWalker.ThrownType(thrown), "System.Diagnostics.UnreachableException", "System.Runtime.CompilerServices.SwitchExpressionException");
         }
 
         // B6, recursion depth: a parameter, field or property compared with a literal or a constant. Whether it is a depth (the method
@@ -703,7 +702,7 @@ namespace UnnecessaryGuardGuard.Limits
             // GetValue<T>(key, K): a literal default passed to a configuration read.
             var method = invocation.TargetMethod;
             if (string.Equals(method.Name, "GetValue", StringComparison.Ordinal)
-                && string.Equals(LimitNames.QualifiedName(method.ContainingType), "Microsoft.Extensions.Configuration.ConfigurationBinder", StringComparison.Ordinal)
+                && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsType(method.ContainingType, invocation.SemanticModel?.Compilation, "Microsoft.Extensions.Configuration.ConfigurationBinder")
                 && invocation.Arguments.FirstOrDefault(argument => string.Equals(argument.Parameter?.Name, "defaultValue", StringComparison.Ordinal))?.Value is { } defaultValue
                 && IsNumberLike(defaultValue)
                 && flow.Classify(defaultValue) is { IsLiteral: true, Origin: { } origin } literal)
@@ -811,7 +810,7 @@ namespace UnnecessaryGuardGuard.Limits
             var method = invocation.TargetMethod;
             if (!method.IsStatic
                 || method.Name is not ("Min" or "Max" or "Clamp")
-                || !IsMathClampOwner(LimitNames.QualifiedName(method.ContainingType))
+                || !UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(method.ContainingType, MathClampOwners)
                 || invocation.Arguments.Any(arg => flow.Classify(arg.Value).IsLiteral))
             {
                 return;
@@ -845,9 +844,10 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private static bool IsMathClampOwner(string qualifiedOwner) =>
-            qualifiedOwner is "System.Math" or "System.MathF" or "System.Int32" or "System.Int64"
-                or "System.UInt32" or "System.UInt64" or "System.Single" or "System.Double";
+        private static readonly string[] MathClampOwners =
+        {
+            "System.Math", "System.MathF", "System.Int32", "System.Int64", "System.UInt32", "System.UInt64", "System.Single", "System.Double",
+        };
 
         private static bool IsNamedConstSymbolOrigin(IOperation origin) =>
             ValidityTests.StripConversions(origin) is IFieldReferenceOperation { Field.IsConst: true }
@@ -1871,7 +1871,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static bool IsNumericOrTimeSpan(ITypeSymbol? type) =>
             type is not null
-            && (ValidityTests.IsNumeric(type) || string.Equals(LimitNames.QualifiedName(type), "System.TimeSpan", StringComparison.Ordinal));
+            && (ValidityTests.IsNumeric(type) || UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(type, "System.TimeSpan"));
 
         private static ITypeSymbol? UnwrapNullableType(ITypeSymbol? type) =>
             type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var underlyingType] }
@@ -1896,7 +1896,7 @@ namespace UnnecessaryGuardGuard.Limits
                     or SpecialType.System_Int32 or SpecialType.System_UInt32
                     or SpecialType.System_Int64 or SpecialType.System_UInt64
                     or SpecialType.System_IntPtr or SpecialType.System_UIntPtr
-                || LimitNames.QualifiedName(type) is "System.Int128" or "System.UInt128");
+                || UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(type, "System.Int128", "System.UInt128"));
 
         private static bool IsDeclaredNullableBoolNotEqualsLiteral(IBinaryOperation binary, out IOperation literalSite)
         {

@@ -13,6 +13,16 @@ namespace UnnecessaryGuardGuard.Tests.Targets
     internal static class MsBuildRegistration
     {
         private static readonly System.Threading.Lock Gate = new();
+        private static string? _sdkDirectory;
+
+        public static string SdkDirectory
+        {
+            get
+            {
+                EnsureRegistered();
+                return _sdkDirectory!;
+            }
+        }
 
         public static void EnsureRegistered()
         {
@@ -20,7 +30,16 @@ namespace UnnecessaryGuardGuard.Tests.Targets
             {
                 if (!MSBuildLocator.IsRegistered)
                 {
-                    MSBuildLocator.RegisterDefaults();
+                    VisualStudioInstance instance = MSBuildLocator.RegisterDefaults();
+                    _sdkDirectory = instance.MSBuildPath;
+                }
+                else if (_sdkDirectory is null)
+                {
+                    VisualStudioInstance instance = MSBuildLocator.QueryVisualStudioInstances()
+                        .OrderByDescending(static candidate => candidate.Version)
+                        .ThenBy(static candidate => candidate.MSBuildPath, StringComparer.Ordinal)
+                        .First();
+                    _sdkDirectory = instance.MSBuildPath;
                 }
             }
         }

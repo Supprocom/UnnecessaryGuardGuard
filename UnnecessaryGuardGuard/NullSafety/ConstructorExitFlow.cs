@@ -271,8 +271,7 @@ namespace UnnecessaryGuardGuard.NullSafety
         {
             foreach (var attribute in method.GetAttributes())
             {
-                var name = attribute.AttributeClass?.ToDisplayString();
-                if (!string.Equals(name, MemberNotNull, StringComparison.Ordinal))
+                if (!UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(attribute.AttributeClass, MemberNotNull))
                 {
                     continue;
                 }

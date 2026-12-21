@@ -67,7 +67,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             foreach (AttributeData attribute in parameter.GetAttributes())
             {
-                if (string.Equals(attribute.AttributeClass?.ToDisplayString(), CallerArgumentAttributeName, StringComparison.Ordinal)
+                if (WellKnown.IsLibraryType(attribute.AttributeClass, CallerArgumentAttributeName)
                     && attribute.ConstructorArguments is [var argument]
                     && ConstantReads.StringOf(argument) is { } targetParamName)
                 {
@@ -194,7 +194,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             if (ctor.Parameters is [{ Name: "paramName" }]
-                && string.Equals(ctor.ContainingType.ToDisplayString(), "System.ArgumentNullException", StringComparison.Ordinal)
+                && WellKnown.IsLibraryType(ctor.ContainingType, "System.ArgumentNullException")
                 && creation.Arguments.Length == 1
                 && creation.Arguments[0].Value.ConstantValue is { HasValue: true, Value: string nullParamName })
             {

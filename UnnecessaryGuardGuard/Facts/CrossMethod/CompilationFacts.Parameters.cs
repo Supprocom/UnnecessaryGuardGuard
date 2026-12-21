@@ -113,7 +113,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             for (var type = method.ContainingType; type is not null; type = type.BaseType)
             {
-                if (string.Equals(type.ToDisplayString(), "System.Attribute", System.StringComparison.Ordinal))
+                if (WellKnown.IsLibraryType(type, "System.Attribute"))
                 {
                     return true;
                 }

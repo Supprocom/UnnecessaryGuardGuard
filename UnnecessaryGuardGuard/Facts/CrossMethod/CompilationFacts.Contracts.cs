@@ -242,7 +242,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private static bool HasMarker(IAssemblySymbol assembly) =>
             assembly.GetAttributes().Any(attribute =>
-                string.Equals(attribute.AttributeClass?.ToDisplayString(), "System.Reflection.AssemblyMetadataAttribute", System.StringComparison.Ordinal)
+                Engine.WellKnown.IsLibraryType(attribute.AttributeClass, "System.Reflection.AssemblyMetadataAttribute")
                 && attribute.ConstructorArguments.Length > 0
                 && string.Equals(ConstantReads.StringOf(attribute.ConstructorArguments[0]), AnalyzedMarkerKey, System.StringComparison.Ordinal));
     }

@@ -158,7 +158,7 @@ namespace UnnecessaryGuardGuard.NullSafety
         {
             foreach (var attribute in method.GetReturnTypeAttributes())
             {
-                if (attribute.AttributeClass is { } type && string.Equals(type.ToDisplayString(), fullName, StringComparison.Ordinal))
+                if (WellKnown.IsLibraryType(attribute.AttributeClass, fullName))
                 {
                     return true;
                 }

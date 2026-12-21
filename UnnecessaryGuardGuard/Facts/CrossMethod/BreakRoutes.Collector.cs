@@ -41,7 +41,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return outer.Length == 0 ? type.Name : outer + "." + type.Name;
         }
 
-        private static bool IsNamed(INamedTypeSymbol? type, string fullName) => type is not null && string.Equals(FullName(type), fullName, StringComparison.Ordinal);
 
         // What ConfigureAwait returns: the configured awaitable of a task, a value task, an async enumerable or an async disposable.
         private static bool IsConfiguredAwaitable(ITypeSymbol returnType, Compilation? compilation) =>
@@ -277,10 +276,18 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             private static bool TakesDelegate(IArgumentOperation argument) =>
                 argument.Parameter?.Type is { TypeKind: TypeKind.Delegate or TypeKind.FunctionPointer };
 
+            // The type is the named type of an assembly that ships with the SDK (a lookalike of the same full name in the analysed code or a package is not it).
+            private bool IsNamed(INamedTypeSymbol? type, string fullName) =>
+                type is not null && ShipsWithSdk(type) && Engine.WellKnown.IsLibraryType(type, fullName);
+
+            // The symbol is declared in an assembly that ships with the SDK, in a namespace at or under one of the roots.
+            private bool UnderSdk(ISymbol? symbol, params string[] roots) =>
+                symbol is not null && ShipsWithSdk(symbol) && UnderAny(NamespaceOf(symbol), roots);
+
             // A delegate handed to code outside the compilation runs on that code's thread. LINQ and the collection types run it during the call.
             private void VisitCallbacks(IOperation call, IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments, INamedTypeSymbol? owner, string ns)
             {
-                if (!IsOutside(target) || owner is null || Under(ns, "System.Collections") || IsNamed(owner, "System.Linq.Enumerable") || IsNamed(owner, "System.Linq.Queryable"))
+                if (!IsOutside(target) || owner is null || UnderSdk(owner, "System.Collections") || IsNamed(owner, "System.Linq.Enumerable") || IsNamed(owner, "System.Linq.Queryable"))
                 {
                     return;
                 }
@@ -298,7 +305,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             // argument starts the delegate; a task-returning call that is not awaited on the spot starts its callee; so does an async void call.
             private void VisitStart(IOperation call, IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments, INamedTypeSymbol owner, string ns)
             {
-                if (UnderAny(ns, StartNamespaces) || IsNamed(owner, "System.Linq.ParallelEnumerable"))
+                if (UnderSdk(owner, StartNamespaces) || IsNamed(owner, "System.Linq.ParallelEnumerable"))
                 {
                     foreach (IArgumentOperation argument in arguments.Where(TakesDelegate))
                     {
@@ -323,8 +330,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             private static bool IsAwaitable(ITypeSymbol type) =>
                 type is INamedTypeSymbol named
-                && string.Equals(NamespaceOf(named), "System.Threading.Tasks", StringComparison.Ordinal)
-                && named.Name is "Task" or "ValueTask";
+                && Engine.WellKnown.IsLibraryType(named, "System.Threading.Tasks.Task", "System.Threading.Tasks.Task`1", "System.Threading.Tasks.ValueTask", "System.Threading.Tasks.ValueTask`1");
 
             // The result is the operand of an await on the spot (through ConfigureAwait), or handed to the caller by a return.
             private static bool IsAwaitedOrReturned(IInvocationOperation invocation)

@@ -6,6 +6,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -259,7 +260,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 var method = call.TargetMethod;
-                if (ReferencedTypes.Is(_compilation, method.ReturnType, "Microsoft.CodeAnalysis.Diagnostic"))
+                if (WellKnown.IsSdkType(_compilation, method.ReturnType, "Microsoft.CodeAnalysis.Diagnostic"))
                 {
                     // The arguments of a diagnostic are its message: what reports the diagnostic reports them.
                     return Value(call, depth + 1);
@@ -305,14 +306,21 @@ namespace UnnecessaryGuardGuard.Guards
 
             private static bool IsSameElementsConversion(IMethodSymbol method) =>
                 method.Name is "ToHashSet" or "ToList" or "ToArray" or "ToImmutableArray" or "ToImmutableList" or "ToImmutableHashSet"
-                && method.ContainingType is { Name: "Enumerable" or "ImmutableArray" or "ImmutableList" or "ImmutableHashSet" or "ImmutableHashSetExtensions" or "ImmutableArrayExtensions" or "ImmutableListExtensions", ContainingNamespace: { } ns }
-                && ns.ToDisplayString() is "System.Linq" or "System.Collections.Immutable";
+                && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(
+                    method.ContainingType,
+                    "System.Linq.Enumerable",
+                    "System.Collections.Immutable.ImmutableArray",
+                    "System.Collections.Immutable.ImmutableList",
+                    "System.Collections.Immutable.ImmutableHashSet",
+                    "System.Collections.Immutable.ImmutableHashSetExtensions",
+                    "System.Collections.Immutable.ImmutableArrayExtensions",
+                    "System.Collections.Immutable.ImmutableListExtensions");
 
             // A parameter that another parameter takes the expression text of ([CallerArgumentExpression]) is only tested: the message carries the text, not the value.
             private bool IsOnlyTested(IParameterSymbol parameter) =>
                 parameter.ContainingSymbol is IMethodSymbol method
                 && method.Parameters.Any(other => other.GetAttributes().Any(attribute =>
-                    ReferencedTypes.Is(_compilation, attribute.AttributeClass, "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute")
+                    WellKnown.IsSdkType(_compilation, attribute.AttributeClass, "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute")
                     && attribute.ConstructorArguments.Any(argument => string.Equals(Convert.ToString(argument.Value, CultureInfo.InvariantCulture), parameter.Name, StringComparison.Ordinal))));
 
             private Flow Creation(IArgumentOperation argument, IObjectCreationOperation creation, int depth)
@@ -346,7 +354,7 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 for (var current = type; current is not null; current = current.BaseType)
                 {
-                    if (ReferencedTypes.Is(_compilation, current, "System.Exception"))
+                    if (WellKnown.IsSdkType(_compilation, current, "System.Exception"))
                     {
                         return true;
                     }

@@ -17,7 +17,7 @@ namespace UnnecessaryGuardGuard.Analysis
         {
             foreach (var attribute in method.GetAttributes())
             {
-                if (attribute.AttributeClass is { } type && string.Equals(type.ToDisplayString(), AttributeFullName, StringComparison.Ordinal))
+                if (attribute.AttributeClass is { } type && type.ContainingAssembly?.GetTypeByMetadataName(AttributeFullName) is { } known && SymbolEqualityComparer.Default.Equals(type, known))
                 {
                     return true;
                 }

@@ -33,7 +33,7 @@ namespace UnnecessaryGuardGuard.Limits
         {
             for (var current = type; current is not null; current = current.BaseType)
             {
-                if (string.Equals(QualifiedName(current), qualifiedName, StringComparison.Ordinal))
+                if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(current, qualifiedName))
                 {
                     return true;
                 }

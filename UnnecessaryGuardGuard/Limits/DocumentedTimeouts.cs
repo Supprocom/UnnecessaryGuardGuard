@@ -52,8 +52,8 @@ namespace UnnecessaryGuardGuard.Limits
             new("System.Threading.CountdownEvent", "Wait", "timeout", MinusOne: true, Zero: false),
             // https://learn.microsoft.com/en-us/dotnet/api/system.collections.concurrent.blockingcollection-1.trytake
             //   "a TimeSpan that represents -1 milliseconds to wait indefinitely" (timeout); "or Infinite (-1) to wait indefinitely" (millisecondsTimeout); no sentence for zero
-            new("System.Collections.Concurrent.BlockingCollection<T>", "TryTake", "timeout", MinusOne: true, Zero: false),
-            new("System.Collections.Concurrent.BlockingCollection<T>", "TryTake", "millisecondsTimeout", MinusOne: true, Zero: false),
+            new("System.Collections.Concurrent.BlockingCollection`1", "TryTake", "timeout", MinusOne: true, Zero: false),
+            new("System.Collections.Concurrent.BlockingCollection`1", "TryTake", "millisecondsTimeout", MinusOne: true, Zero: false),
             // https://learn.microsoft.com/en-us/dotnet/api/system.threading.timer.-ctor and .../timer.change
             //   dueTime: "Specify InfiniteTimeSpan to prevent the timer from starting. Specify Zero to start the timer immediately."; period: "Specify InfiniteTimeSpan to disable periodic signaling."
             // Process.WaitForExit(TimeSpan timeout): https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.process.waitforexit
@@ -109,17 +109,16 @@ namespace UnnecessaryGuardGuard.Limits
         public static bool Defines(IParameterSymbol parameter, long value)
         {
             // A TimeSpan parameter is asked with its value in milliseconds (computed by the caller from the constants: Literals.TimeSpanMilliseconds), 0 or -1.
-            var isTimeSpan = string.Equals(LimitNames.QualifiedName(parameter.Type), "System.TimeSpan", StringComparison.Ordinal);
+            var isTimeSpan = UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(parameter.Type, "System.TimeSpan");
             if (!(parameter.Type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64 || isTimeSpan)
                 || parameter.ContainingSymbol is not IMethodSymbol { ContainingType: { } owner } method)
             {
                 return false;
             }
 
-            var ownerName = LimitNames.QualifiedName(owner);
             foreach (var entry in Entries)
             {
-                if (string.Equals(entry.Type, ownerName, StringComparison.Ordinal)
+                if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(owner, entry.Type)
                     && string.Equals(entry.Method, method.Name, StringComparison.Ordinal)
                     && string.Equals(entry.Parameter, parameter.Name, StringComparison.Ordinal)
                     && (value == 0 ? (isTimeSpan ? entry.TimeSpanZero ?? entry.Zero : entry.Zero) : value == Infinite && entry.MinusOne))

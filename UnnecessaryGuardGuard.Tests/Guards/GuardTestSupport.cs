@@ -39,8 +39,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         private static readonly System.Lazy<Microsoft.CodeAnalysis.MetadataReference> SdkRoslyn = new(() =>
         {
-            string root = System.IO.Path.GetFullPath(System.IO.Path.Combine(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", "..", "sdk"));
-            string path = System.IO.Directory.EnumerateFiles(root, "Microsoft.CodeAnalysis.dll", System.IO.SearchOption.AllDirectories).First(file => file.Contains("Roslyn", System.StringComparison.Ordinal));
+            string path = System.IO.Path.Combine(Targets.MsBuildRegistration.SdkDirectory, "Roslyn", "bincore", "Microsoft.CodeAnalysis.dll");
             return Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(path);
         });
 

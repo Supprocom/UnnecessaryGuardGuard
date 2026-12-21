@@ -120,7 +120,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             foreach (AttributeData attribute in compilation.Assembly.GetAttributes())
             {
-                if (string.Equals(attribute.AttributeClass?.ToDisplayString(), "System.Runtime.CompilerServices.InternalsVisibleToAttribute", StringComparison.Ordinal))
+                if (Engine.WellKnown.IsLibraryType(attribute.AttributeClass, "System.Runtime.CompilerServices.InternalsVisibleToAttribute"))
                 {
                     return true;
                 }

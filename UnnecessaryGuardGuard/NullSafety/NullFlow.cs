@@ -56,7 +56,7 @@ namespace UnnecessaryGuardGuard.NullSafety
 
             foreach (var attribute in symbol.GetAttributes())
             {
-                if (attribute.AttributeClass is { } type && string.Equals(type.ToDisplayString(), fullName, StringComparison.Ordinal))
+                if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(attribute.AttributeClass, fullName))
                 {
                     return true;
                 }

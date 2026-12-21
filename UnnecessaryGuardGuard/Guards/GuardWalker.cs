@@ -46,7 +46,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             if (type is INamedTypeSymbol { IsGenericType: true, TypeArguments: [var resultType] } named)
             {
-                if (ReferencedTypes.Is(compilation, named, "System.Threading.Tasks.Task`1") || ReferencedTypes.Is(compilation, named, "System.Threading.Tasks.ValueTask`1"))
+                if (WellKnown.IsSdkType(compilation, named, "System.Threading.Tasks.Task`1") || WellKnown.IsSdkType(compilation, named, "System.Threading.Tasks.ValueTask`1"))
                 {
                     return resultType;
                 }
@@ -80,11 +80,11 @@ namespace UnnecessaryGuardGuard.Guards
             call.SemanticModel?.Compilation is { } compilation && IsDoesNotReturn(compilation, call);
 
         internal static bool IsDoesNotReturn(Compilation compilation, IInvocationOperation call) =>
-            ReferencedTypes.HasAttribute(compilation, call.TargetMethod, "System.Diagnostics.CodeAnalysis.DoesNotReturnAttribute");
+            WellKnown.HasSdkAttribute(compilation, call.TargetMethod, "System.Diagnostics.CodeAnalysis.DoesNotReturnAttribute");
 
         private static bool HasDoesNotReturnIf(IInvocationOperation call) =>
             call.SemanticModel?.Compilation is { } compilation
-            && call.TargetMethod.Parameters.Any(parameter => ReferencedTypes.HasAttribute(compilation, parameter, "System.Diagnostics.CodeAnalysis.DoesNotReturnIfAttribute"));
+            && call.TargetMethod.Parameters.Any(parameter => WellKnown.HasSdkAttribute(compilation, parameter, "System.Diagnostics.CodeAnalysis.DoesNotReturnIfAttribute"));
 
         // The BCL's own throw helpers: the referenced type with that metadata name, and the member. A user helper is not here: what it does is read
         // from its body (ThrowHelperSummary).
@@ -112,7 +112,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var method = call.TargetMethod;
             return method.IsStatic
-                && BclThrowHelpers.Any(helper => Array.IndexOf(helper.Members, method.Name) >= 0 && ReferencedTypes.Is(compilation, method.ContainingType, helper.Type));
+                && BclThrowHelpers.Any(helper => Array.IndexOf(helper.Members, method.Name) >= 0 && WellKnown.IsSdkType(compilation, method.ContainingType, helper.Type));
         }
 
         // object.Equals (overridden, or the method itself), or the member that implements IEquatable<T>.Equals or IEqualityComparer<T>.Equals.
@@ -126,11 +126,11 @@ namespace UnnecessaryGuardGuard.Guards
                 }
             }
 
-            return ReferencedTypes.Implements(compilation, method, "System.IEquatable`1", "System.Collections.Generic.IEqualityComparer`1");
+            return WellKnown.ImplementsSdkInterface(compilation, method, "System.IEquatable`1", "System.Collections.Generic.IEqualityComparer`1");
         }
 
         private static bool IsDebugAssert(IInvocationOperation call) =>
-            ReferencedTypes.Is(call, call.TargetMethod.ContainingType, "System.Diagnostics.Debug");
+            WellKnown.IsSdkType(call, call.TargetMethod.ContainingType, "System.Diagnostics.Debug");
 
         private static bool IsClamp(IInvocationOperation invocation)
         {
@@ -446,7 +446,7 @@ namespace UnnecessaryGuardGuard.Guards
                     {
                         case IVariableDeclarationGroupOperation:
                             continue;
-                        case IExpressionStatementOperation { Operation: IInvocationOperation { Instance: { } instance } call } when call.TargetMethod.Name is "Add" or "AddRange" or "Append" or "Enqueue" or "Push":
+                        case IExpressionStatementOperation { Operation: IInvocationOperation { Instance: { } instance } call } when CollectionStores.IsStore(call):
                             if (ReferencedSymbol(ValidityTests.StripConversions(instance) ?? instance) is not { } added)
                             {
                                 return false;
@@ -487,7 +487,7 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 var fills = reference.Parent switch
                 {
-                    IInvocationOperation call => ReferenceEquals(call.Instance, reference) && call.TargetMethod.Name is "Add" or "AddRange" or "Append" or "Enqueue" or "Push",
+                    IInvocationOperation call => ReferenceEquals(call.Instance, reference) && CollectionStores.IsStore(call),
                     IArrayElementReferenceOperation element => ReferenceEquals(element.ArrayReference, reference) && element.Parent is ISimpleAssignmentOperation assignment && ReferenceEquals(assignment.Target, element),
                     ISimpleAssignmentOperation assignment => parameter.RefKind == RefKind.Out && ReferenceEquals(assignment.Target, reference),
                     _ => false,
@@ -1815,8 +1815,8 @@ namespace UnnecessaryGuardGuard.Guards
         {
             for (var current = type; current is not null; current = current.BaseType)
             {
-                if (ReferencedTypes.Is(compilation, current, "System.Diagnostics.UnreachableException")
-                    || ReferencedTypes.Is(compilation, current, "System.Runtime.CompilerServices.SwitchExpressionException"))
+                if (WellKnown.IsSdkType(compilation, current, "System.Diagnostics.UnreachableException")
+                    || WellKnown.IsSdkType(compilation, current, "System.Runtime.CompilerServices.SwitchExpressionException"))
                 {
                     return true;
                 }
@@ -2792,7 +2792,7 @@ namespace UnnecessaryGuardGuard.Guards
             if (_body is null
                 || _containing is not IMethodSymbol { ReturnsVoid: false } method
                 || method.ReturnType.SpecialType != SpecialType.System_Int32
-                || !(ReferencedTypes.Implements(_model.Compilation, method, "System.IComparable`1", "System.IComparable", "System.Collections.Generic.IComparer`1", "System.Collections.IComparer")
+                || !(WellKnown.ImplementsSdkInterface(_model.Compilation, method, "System.IComparable`1", "System.IComparable", "System.Collections.Generic.IComparer`1", "System.Collections.IComparer")
                     || (method.Parameters is [var left, var right] && SymbolEqualityComparer.Default.Equals(left.Type, right.Type))))
             {
                 return false;
@@ -2871,7 +2871,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             for (var current = owner; current is not null; current = current.BaseType)
             {
-                if (ReferencedTypes.Is(context, current, "System.IO.Stream") || ReferencedTypes.Is(context, current, "System.IO.TextReader"))
+                if (WellKnown.IsSdkType(context, current, "System.IO.Stream") || WellKnown.IsSdkType(context, current, "System.IO.TextReader"))
                 {
                     return true;
                 }
@@ -2883,7 +2883,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsFloatingPointType(IOperation context, ITypeSymbol? type) =>
             type is not null
             && (type.SpecialType is SpecialType.System_Single or SpecialType.System_Double
-                || ReferencedTypes.Is(context, type, "System.Half"));
+                || WellKnown.IsSdkType(context, type, "System.Half"));
 
         private static bool IsExactNumericEqualityCondition(IOperation condition) =>
             ValidityTests.StripConversions(condition) is IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals } eq
@@ -3748,9 +3748,9 @@ namespace UnnecessaryGuardGuard.Guards
             var compilation = operation.SemanticModel?.Compilation;
             return compilation is not null
                 && (param.Type is IArrayTypeSymbol or IPointerTypeSymbol
-                || ReferencedTypes.Is(compilation, param.Type, "System.Span`1")
-                || ReferencedTypes.Is(compilation, param.Type, "System.Memory`1")
-                || param.Type.AllInterfaces.Any(contract => ReferencedTypes.Is(compilation, contract, "System.Collections.Generic.ICollection`1")
+                || WellKnown.IsSdkType(compilation, param.Type, "System.Span`1")
+                || WellKnown.IsSdkType(compilation, param.Type, "System.Memory`1")
+                || param.Type.AllInterfaces.Any(contract => WellKnown.IsSdkType(compilation, contract, "System.Collections.Generic.ICollection`1")
                     && (param.Type.TypeKind == TypeKind.Interface
                         || contract.GetMembers("Add").OfType<IMethodSymbol>().Any(member => param.Type.FindImplementationForInterfaceMember(member) is IMethodSymbol { ExplicitInterfaceImplementations.Length: 0 }))));
         }

@@ -351,8 +351,22 @@ namespace UnnecessaryGuardGuard.Typing
             }
 
             var method = invocation.TargetMethod;
-            return method.Parameters.IsEmpty
-                && (string.Equals(method.Name, "GetType", StringComparison.Ordinal) || string.Equals(method.Name, "ToString", StringComparison.Ordinal));
+            return method.Parameters.IsEmpty && IsObjectGetTypeOrToString(method);
+        }
+
+        // object.GetType() or object.ToString() itself, or an override that reaches it: the member of System.Object by symbol, not any method of that name.
+        private static bool IsObjectGetTypeOrToString(IMethodSymbol method)
+        {
+            for (var current = method.OriginalDefinition; current is not null; current = current.OverriddenMethod?.OriginalDefinition)
+            {
+                if (current.ContainingType?.SpecialType == SpecialType.System_Object
+                    && (string.Equals(current.Name, "GetType", StringComparison.Ordinal) || string.Equals(current.Name, "ToString", StringComparison.Ordinal)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private bool IsObjectLike(IOperation? value)

@@ -186,6 +186,69 @@ namespace UnnecessaryGuardGuard.ClassOne
             binary.OperatorKind is BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder
             && FactTypes.FamilyOf(binary.Type) == FactFamily.Integer;
 
+        private static readonly string[] QuietFloatMathMembers =
+        {
+            "Abs",
+            "Acos",
+            "Acosh",
+            "Asin",
+            "Asinh",
+            "Atan",
+            "Atan2",
+            "Atanh",
+            "BitDecrement",
+            "BitIncrement",
+            "Cbrt",
+            "Ceiling",
+            "CopySign",
+            "Cos",
+            "Cosh",
+            "Exp",
+            "Floor",
+            "FusedMultiplyAdd",
+            "IEEERemainder",
+            "Log",
+            "Log10",
+            "Log2",
+            "Max",
+            "MaxMagnitude",
+            "MaxMagnitudeNumber",
+            "MaxNumber",
+            "Min",
+            "MinMagnitude",
+            "MinMagnitudeNumber",
+            "MinNumber",
+            "Pow",
+            "ReciprocalEstimate",
+            "ReciprocalSqrtEstimate",
+            "ScaleB",
+            "Sin",
+            "Sinh",
+            "Sqrt",
+            "Tan",
+            "Tanh",
+            "Truncate",
+        };
+
+        private static readonly string[] QuietFloatPredicates =
+        {
+            "IsEvenInteger",
+            "IsFinite",
+            "IsInfinity",
+            "IsInteger",
+            "IsNaN",
+            "IsNegative",
+            "IsNegativeInfinity",
+            "IsNormal",
+            "IsOddInteger",
+            "IsPositive",
+            "IsPositiveInfinity",
+            "IsPow2",
+            "IsRealNumber",
+            "IsSubnormal",
+            "IsZero",
+        };
+
         private static bool IsQuietCall(IInvocationOperation invocation)
         {
             IMethodSymbol method = invocation.TargetMethod;
@@ -195,24 +258,62 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             INamedTypeSymbol type = method.ContainingType;
-            if (FactCalls.IsMathType(type))
+            if (FactCalls.IsMathType(type) && (WellKnown.CompilationOf(invocation) is not { } compilation || DotNetAssemblies.ShipsWithSdk(compilation, type)))
             {
-                return FactTypes.FamilyOf(method.ReturnType) == FactFamily.Float;
+                return IsQuietFloatMathMethod(method);
             }
 
             if (type.SpecialType is SpecialType.System_Single or SpecialType.System_Double)
             {
-                // Parse and CreateChecked of float and double throw on text or a value that does not fit.
-                return !method.Name.Equals("Parse", System.StringComparison.Ordinal)
-                    && !method.Name.Equals("CreateChecked", System.StringComparison.Ordinal)
-                    && !(string.Equals(method.Name, "CompareTo", System.StringComparison.Ordinal)
-                        && method.Parameters is [{ Type.SpecialType: SpecialType.System_Object }]);
+                return IsQuietFloatTypeMethod(method, type.SpecialType);
             }
 
             return type.SpecialType == SpecialType.System_String
                 && method.IsStatic
                 && (string.Equals(method.Name, "IsNullOrEmpty", System.StringComparison.Ordinal)
                     || string.Equals(method.Name, "IsNullOrWhiteSpace", System.StringComparison.Ordinal));
+        }
+
+        private static bool IsQuietFloatMathMethod(IMethodSymbol method)
+        {
+            if (FactTypes.FamilyOf(method.ReturnType) != FactFamily.Float)
+            {
+                return false;
+            }
+
+            if (string.Equals(method.Name, "Round", System.StringComparison.Ordinal))
+            {
+                return !method.Parameters.IsEmpty && method.Parameters.All(static parameter => FactTypes.FamilyOf(parameter.Type) == FactFamily.Float);
+            }
+
+            return System.Array.IndexOf(QuietFloatMathMembers, method.Name) >= 0;
+        }
+
+        private static bool IsQuietFloatTypeMethod(IMethodSymbol method, SpecialType ownerSpecialType)
+        {
+            if (System.Array.IndexOf(QuietFloatPredicates, method.Name) >= 0)
+            {
+                return method.ReturnType.SpecialType == SpecialType.System_Boolean
+                    && !method.Parameters.IsEmpty
+                    && method.Parameters.All(parameter => parameter.Type.SpecialType == ownerSpecialType);
+            }
+
+            if (string.Equals(method.Name, "Equals", System.StringComparison.Ordinal))
+            {
+                return !method.IsStatic && method.ReturnType.SpecialType == SpecialType.System_Boolean;
+            }
+
+            if (string.Equals(method.Name, "GetHashCode", System.StringComparison.Ordinal) || string.Equals(method.Name, "ToString", System.StringComparison.Ordinal))
+            {
+                return !method.IsStatic && method.Parameters.IsEmpty;
+            }
+
+            if (string.Equals(method.Name, "CompareTo", System.StringComparison.Ordinal))
+            {
+                return !method.IsStatic && !method.Parameters.IsEmpty && method.Parameters.All(parameter => parameter.Type.SpecialType == ownerSpecialType);
+            }
+
+            return IsQuietFloatMathMethod(method);
         }
 
         private static bool IsPureNode(IOperation node) =>

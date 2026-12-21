@@ -1,4 +1,7 @@
+using System;
+using System.Collections.Concurrent;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
@@ -6,6 +9,54 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     /// <summary>One specific .NET API, resolved from the compilation's references and compared as a symbol (never by a name).</summary>
     internal static class WellKnown
     {
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<string, INamedTypeSymbol?>> SdkCache = new();
+
+        /// <summary>Resolves a metadata name from the compilation's references only when the declaring assembly ships with the .NET SDK.</summary>
+        public static INamedTypeSymbol? ResolveSdkType(Compilation compilation, string metadataName) =>
+            SdkCache.GetValue(compilation, static _ => new ConcurrentDictionary<string, INamedTypeSymbol?>(StringComparer.Ordinal))
+                .GetOrAdd(metadataName, name => compilation.GetTypeByMetadataName(name) is { } found && DotNetAssemblies.ShipsWithSdk(compilation, found.ContainingAssembly) ? found : null);
+
+        /// <summary>True when the type (or its generic definition) is the SDK-shipped referenced type with that metadata name.</summary>
+        public static bool IsSdkType(Compilation compilation, ITypeSymbol? type, string metadataName) =>
+            type is not null && ResolveSdkType(compilation, metadataName) is { } known && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, known);
+
+        /// <summary>The same, resolved in the compilation the operation was bound in.</summary>
+        public static bool IsSdkType(IOperation operation, ITypeSymbol? type, string metadataName) =>
+            operation.SemanticModel?.Compilation is { } compilation && IsSdkType(compilation, type, metadataName);
+
+        /// <summary>True when the symbol carries an attribute whose type is the SDK-shipped referenced attribute type with that metadata name.</summary>
+        public static bool HasSdkAttribute(Compilation compilation, ISymbol symbol, string metadataName) =>
+            symbol.GetAttributes().Any(attribute => IsSdkType(compilation, attribute.AttributeClass, metadataName));
+
+        /// <summary>True when the method implements a member of one of the SDK-shipped referenced interfaces with those metadata names.</summary>
+        public static bool ImplementsSdkInterface(Compilation compilation, IMethodSymbol method, params string[] interfaceNames)
+        {
+            if (method.ContainingType is not { } owner)
+            {
+                return false;
+            }
+
+            IMethodSymbol definition = method.OriginalDefinition;
+            foreach (INamedTypeSymbol contract in owner.TypeKind == TypeKind.Interface ? owner.AllInterfaces.Add(owner) : owner.AllInterfaces)
+            {
+                if (!interfaceNames.Any(name => IsSdkType(compilation, contract, name)))
+                {
+                    continue;
+                }
+
+                foreach (IMethodSymbol member in contract.GetMembers().OfType<IMethodSymbol>())
+                {
+                    ISymbol? implementation = owner.TypeKind == TypeKind.Interface ? member : owner.FindImplementationForInterfaceMember(member);
+                    if (SymbolEqualityComparer.Default.Equals(implementation?.OriginalDefinition, definition))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>
         /// True when the type is, by symbol identity, one of the named metadata types (a generic one by its definition): resolved from the
         /// compilation's references when one is at hand, else from the assembly that declares the type.

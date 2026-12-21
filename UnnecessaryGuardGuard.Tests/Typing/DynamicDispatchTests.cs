@@ -100,6 +100,29 @@ namespace UnnecessaryGuardGuard.Tests.Typing
                 """).ConfigureAwait(true);
         }
 
+        // A namespace System.Reflection.Emit the code declares itself is not the framework's: nothing in it is flagged (twin of ReflectionEmitIsFlagged).
+        [Fact]
+        public async Task UserDeclaredReflectionEmitLookalikeIsNotFlagged()
+        {
+            await CheckAsync("""
+                class EmitLookalike
+                {
+                    static void Run(System.Reflection.Emit.Generator generator)
+                    {
+                        generator.Emit(1);
+                    }
+                }
+
+                namespace System.Reflection.Emit
+                {
+                    public sealed class Generator
+                    {
+                        public void Emit(int code) { }
+                    }
+                }
+                """).ConfigureAwait(true);
+        }
+
         [Fact]
         public async Task TypedReflectionIsNotFlagged()
         {

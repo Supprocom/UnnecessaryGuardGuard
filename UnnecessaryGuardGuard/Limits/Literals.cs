@@ -33,7 +33,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         /// <summary>True for a constructor of <c>TimeSpan</c>.</summary>
         public static bool IsTimeSpanConstructor(IMethodSymbol constructor) =>
-            string.Equals(LimitNames.QualifiedName(constructor.ContainingType), TimeSpanName, StringComparison.Ordinal);
+            UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(constructor.ContainingType, TimeSpanName);
 
         /// <summary>True for a number, an enum or a <c>TimeSpan</c>: the kinds of value a bound can be.</summary>
         public static bool IsQuantityType(ITypeSymbol? type)
@@ -45,7 +45,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             return ValidityTests.IsNumeric(type)
                 || type.TypeKind == TypeKind.Enum
-                || string.Equals(LimitNames.QualifiedName(type), TimeSpanName, StringComparison.Ordinal);
+                || UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(type, TimeSpanName);
         }
 
         /// <summary>
@@ -61,7 +61,7 @@ namespace UnnecessaryGuardGuard.Limits
                     return null;
                 case IDefaultValueOperation:
                     return 0;
-                case IFieldReferenceOperation { Field: { IsStatic: true } field } when string.Equals(LimitNames.QualifiedName(field.ContainingType), TimeSpanName, StringComparison.Ordinal):
+                case IFieldReferenceOperation { Field: { IsStatic: true } field } when UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(field.ContainingType, TimeSpanName):
                     return field.Name switch
                     {
                         "Zero" => 0,
@@ -70,7 +70,7 @@ namespace UnnecessaryGuardGuard.Limits
                         _ => null,
                     };
                 case IFieldReferenceOperation { Field: { IsStatic: true, Name: "InfiniteTimeSpan" } infinite }
-                    when string.Equals(LimitNames.QualifiedName(infinite.ContainingType), "System.Threading.Timeout", StringComparison.Ordinal):
+                    when UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(infinite.ContainingType, "System.Threading.Timeout"):
                     return -1;
                 case IInvocationOperation { Arguments: [{ Value.ConstantValue: { HasValue: true, Value: { } amount } }] } factory when IsTimeSpanFactory(factory.TargetMethod)
                     && ConstantReads.DoubleOfValue(amount) is { } number:
@@ -111,8 +111,8 @@ namespace UnnecessaryGuardGuard.Limits
             operation switch
             {
                 IFieldReferenceOperation { Field: { IsStatic: true, IsReadOnly: true, Name: "Zero" } field } =>
-                    string.Equals(LimitNames.QualifiedName(field.ContainingType), TimeSpanName, StringComparison.Ordinal),
-                IDefaultValueOperation { Type: { } type } => string.Equals(LimitNames.QualifiedName(type), TimeSpanName, StringComparison.Ordinal),
+                    UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(field.ContainingType, TimeSpanName),
+                IDefaultValueOperation { Type: { } type } => UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(type, TimeSpanName),
                 _ => false,
             };
 
@@ -238,7 +238,7 @@ namespace UnnecessaryGuardGuard.Limits
                         || ConfigurationTypes.IsMemberOf(property.Property, ConfigurationTypes.Of(compilation))
                         || (property.Property.IsStatic && PropertyExpressionHasNamedSource(property.Property, compilation, modelProvider, ref visitedSymbols, dotNetNamedClears: true));
                 case IInvocationOperation { TargetMethod: { Name: "Count" or "LongCount", ContainingType: { } owner } }:
-                    return LimitNames.QualifiedName(owner) is "System.Linq.Enumerable" or "System.Linq.Queryable";
+                    return UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(owner, "System.Linq.Enumerable", "System.Linq.Queryable");
                 case IFieldReferenceOperation { Field: { } field }:
                     return ConfigurationTypes.IsMemberOf(field, ConfigurationTypes.Of(compilation))
                         || (field.IsConst && IdentityUse.For(compilation).IsIdentityOnlyConstant(operand))
@@ -265,8 +265,8 @@ namespace UnnecessaryGuardGuard.Limits
             && (field.IsConst || field.IsReadOnly)
             && field.ContainingType is { } owner
             && owner.Locations.All(location => location.IsInMetadata)
-            && (string.Equals(LimitNames.QualifiedName(owner), "System", StringComparison.Ordinal)
-                || LimitNames.QualifiedName(owner).StartsWith("System.", StringComparison.Ordinal));
+            && node.SemanticModel?.Compilation is { } compilation
+            && UnnecessaryGuardGuard.Facts.Engine.DotNetAssemblies.ShipsWithSdk(compilation, owner);
 
         private static bool IsArrayMaxLengthProperty(IOperation node) =>
             ValidityTests.StripConversions(node) is IPropertyReferenceOperation
@@ -279,12 +279,13 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 Property: { IsStatic: true, Name: "Count", ContainingType: { } owner },
             }
-            && LimitNames.QualifiedName(owner) is
-                "System.Numerics.Vector"
-                or "System.Runtime.Intrinsics.Vector64"
-                or "System.Runtime.Intrinsics.Vector128"
-                or "System.Runtime.Intrinsics.Vector256"
-                or "System.Runtime.Intrinsics.Vector512";
+            && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(
+                owner,
+                "System.Numerics.Vector",
+                "System.Runtime.Intrinsics.Vector64",
+                "System.Runtime.Intrinsics.Vector128",
+                "System.Runtime.Intrinsics.Vector256",
+                "System.Runtime.Intrinsics.Vector512");
 
         internal static bool IsSizeOfCall(IMethodSymbol method, Compilation? compilation) =>
             method.IsStatic
@@ -369,7 +370,7 @@ namespace UnnecessaryGuardGuard.Limits
                     or SpecialType.System_Single or SpecialType.System_Double
                     or SpecialType.System_Decimal or SpecialType.System_Char
                     or SpecialType.System_IntPtr or SpecialType.System_UIntPtr
-                || LimitNames.QualifiedName(owner) is "System.Int128" or "System.UInt128" or "System.Half" or TimeSpanName);
+                || UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(owner, "System.Int128", "System.UInt128", "System.Half", TimeSpanName));
 
         /// <summary>
         /// E4 (spec 20.3): true when the constant is an extreme of <paramref name="type"/> itself: <c>T.MinValue</c> or

@@ -9,6 +9,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -261,7 +262,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var owner = call.TargetMethod.ContainingType;
-            if ((ReferencedTypes.Is(call, owner, "System.Threading.Interlocked") || ReferencedTypes.Is(call, owner, "System.Threading.Volatile"))
+            if ((WellKnown.IsSdkType(call, owner, "System.Threading.Interlocked") || WellKnown.IsSdkType(call, owner, "System.Threading.Volatile"))
                 && string.Equals(call.TargetMethod.Name, "Read", StringComparison.Ordinal))
             {
                 return true;
@@ -710,7 +711,7 @@ namespace UnnecessaryGuardGuard.Guards
             && list.Arguments[0] == argument
             && list.Parent is InvocationExpressionSyntax { Parent: ExpressionStatementSyntax, Expression: MemberAccessExpressionSyntax member }
             && compilation.GetSemanticModel(member.SyntaxTree).GetSymbolInfo(member).Symbol is IMethodSymbol mutation
-                && ReferencedTypes.Is(compilation, mutation.ContainingType, "System.Threading.Interlocked")
+                && WellKnown.IsSdkType(compilation, mutation.ContainingType, "System.Threading.Interlocked")
                 && mutation.Name is "Increment" or "Decrement" or "Add" or "Exchange" or "CompareExchange";
     }
 }

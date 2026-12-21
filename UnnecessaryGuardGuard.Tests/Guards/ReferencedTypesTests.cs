@@ -28,12 +28,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public void TheReferencedMathIsMathAndAUserSystemMathIsNot()
         {
             var compilation = Compile("namespace Mine { public class Holder { } }\n");
-            Assert.True(ReferencedTypes.Is(compilation, compilation.GetSpecialType(SpecialType.System_Object), "System.Object"));
-            Assert.True(ReferencedTypes.Is(compilation, TypeOf(compilation, "System.Math"), "System.Math"));
+            Assert.True(UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsSdkType(compilation, compilation.GetSpecialType(SpecialType.System_Object), "System.Object"));
+            Assert.True(UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsSdkType(compilation, TypeOf(compilation, "System.Math"), "System.Math"));
 
             var shadowed = Compile("namespace System { public static class Math { public static int Clamp(int v, int lo, int hi) => v; } }\n");
             var source = shadowed.SourceModule.GlobalNamespace.GetNamespaceMembers().First(n => string.Equals(n.Name, "System", StringComparison.Ordinal)).GetTypeMembers("Math").Single();
-            Assert.False(ReferencedTypes.Is(shadowed, source, "System.Math"));
+            Assert.False(UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsSdkType(shadowed, source, "System.Math"));
             Assert.False(UnnecessaryGuardGuard.Facts.Engine.DotNetAssemblies.ShipsWithSdk(shadowed, source.ContainingAssembly));
         }
 
@@ -90,6 +90,48 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.True(UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(calls[0].TargetMethod, "Min", "Max"));
             Assert.False(UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(calls[1].TargetMethod, "Min", "Max"));
             Assert.False(UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(calls[2].TargetMethod, "Min"));
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task ThrowingMathRoundWithDigitsAndDoubleSignBlockGuardCoveringWhileSingleArgRoundAllowsItAsync()
+        {
+            // Math.Round(x, digits) throws ArgumentOutOfRangeException on out-of-range digits, and double.Sign(x) throws ArithmeticException on NaN,
+            // so moving a later guard above them would change which exception is thrown; single-argument Math.Round(x) never throws.
+            const string Source = """
+                using System;
+
+                public static class Sample
+                {
+                    public static double GuardBlockedByRoundDigits(double x, int digits)
+                    {
+                        if (x < 0.0) throw new ArgumentOutOfRangeException(nameof(x));
+                        double y = Math.Round(x, digits);
+                        if (x < 0.0 || x > 10.0) throw new ArgumentOutOfRangeException(nameof(x));
+                        return y;
+                    }
+
+                    public static double GuardBlockedByDoubleSign(double x)
+                    {
+                        if (x < 0.0) throw new ArgumentOutOfRangeException(nameof(x));
+                        int s = double.Sign(x);
+                        if (x < 0.0 || x > 10.0) throw new ArgumentOutOfRangeException(nameof(x));
+                        return s;
+                    }
+
+                    public static double GuardCoveredAcrossSingleArgRound(double x)
+                    {
+                        if (x < 0.0) throw new ArgumentOutOfRangeException(nameof(x));
+                        double y = Math.Round(x);
+                        if (x < 0.0 || x > 10.0) throw new ArgumentOutOfRangeException(nameof(x));
+                        return y;
+                    }
+                }
+                """;
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Source).ConfigureAwait(true);
+            var covered = diagnostics.Where(d => string.Equals(d.Id, "UGG1002", StringComparison.Ordinal)).ToList();
+            var single = Assert.Single(covered);
+            int line = single.Location.GetLineSpan().StartLinePosition.Line + 1;
+            Assert.Equal(23, line);
         }
     }
 }

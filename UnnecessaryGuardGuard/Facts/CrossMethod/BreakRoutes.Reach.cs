@@ -231,7 +231,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             // The binding flags: whether instance members, static members and inherited members count. No flags, or flags that are not constant, count all.
-            private static (bool Instance, bool Static, bool Inherited) FlagsOf(ImmutableArray<IArgumentOperation> arguments)
+            private (bool Instance, bool Static, bool Inherited) FlagsOf(ImmutableArray<IArgumentOperation> arguments)
             {
                 foreach (IArgumentOperation argument in arguments)
                 {
@@ -298,11 +298,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 IMethodSymbol? function,
                 IOperation? root)
             {
-                string typeName = FullName(owner);
-                bool isType = string.Equals(typeName, "System.Type", StringComparison.Ordinal);
-                bool isActivator = string.Equals(typeName, "System.Activator", StringComparison.Ordinal);
-                bool isCreateDelegate = string.Equals(typeName, "System.Delegate", StringComparison.Ordinal) && string.Equals(target.Name, "CreateDelegate", StringComparison.Ordinal);
-                bool inReflection = Under(ns, "System.Reflection");
+                bool isType = IsNamed(owner, "System.Type");
+                bool isActivator = IsNamed(owner, "System.Activator");
+                bool isCreateDelegate = IsNamed(owner, "System.Delegate") && string.Equals(target.Name, "CreateDelegate", StringComparison.Ordinal);
+                bool inReflection = UnderSdk(owner, "System.Reflection");
                 if (!isType && !isActivator && !isCreateDelegate && !inReflection)
                 {
                     return;
@@ -331,10 +330,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
             }
 
-            private static bool IsValueCall(IMethodSymbol target) =>
-                Under(NamespaceOf(target.ContainingType), "System.Reflection") && target.Name is "Invoke" or "SetValue";
+            private bool IsValueCall(IMethodSymbol target) =>
+                UnderSdk(target.ContainingType, "System.Reflection") && target.Name is "Invoke" or "SetValue";
 
-            private static IInvocationOperation? OriginOf(IOperation? instance)
+            private IInvocationOperation? OriginOf(IOperation? instance)
             {
                 if (instance is null)
                 {
@@ -344,7 +343,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return Strip(instance) is IInvocationOperation { TargetMethod.ContainingType: { } owner } origin && IsNamed(owner, "System.Type") ? origin : null;
             }
 
-            private static bool IsReceiverOfValueCall(IOperation call)
+            private bool IsReceiverOfValueCall(IOperation call)
             {
                 IOperation child = call;
                 IOperation? parent = call.Parent;
@@ -360,9 +359,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             // The route of a call on a Type (or Activator, or Delegate.CreateDelegate): every member it can reach, with the values it gives them.
             private void AddTypeCall(RouteSite site, IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments, IOperation? instance, Values values)
             {
-                string typeName = FullName(target.ContainingType);
-                bool isActivator = string.Equals(typeName, "System.Activator", StringComparison.Ordinal);
-                bool isCreateDelegate = string.Equals(typeName, "System.Delegate", StringComparison.Ordinal);
+                bool isActivator = IsNamed(target.ContainingType, "System.Activator");
+                bool isCreateDelegate = IsNamed(target.ContainingType, "System.Delegate");
                 (MemberKinds kinds, bool plural) = isActivator ? (MemberKinds.Constructor, false) : isCreateDelegate ? (MemberKinds.Method, false) : ApiOf(target.Name);
                 if (kinds == MemberKinds.None)
                 {

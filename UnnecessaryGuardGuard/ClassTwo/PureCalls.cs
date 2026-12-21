@@ -54,8 +54,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 return false;
             }
 
-            return string.Equals(owner.ToDisplayString(), "System.Math", StringComparison.Ordinal)
-                || string.Equals(owner.ToDisplayString(), "System.MathF", StringComparison.Ordinal)
+            return FactCalls.IsMathType(owner)
                 || (owner.TypeKind != TypeKind.Interface && ValidityTests.IsNumeric(owner));
         }
 

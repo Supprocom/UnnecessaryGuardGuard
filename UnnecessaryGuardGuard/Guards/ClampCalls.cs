@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -17,8 +18,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         public static bool IsClampOwner(IOperation context, INamedTypeSymbol? owner) =>
             owner is not null
-            && (ReferencedTypes.Is(context, owner, "System.Math")
-                || ReferencedTypes.Is(context, owner, "System.MathF")
+            && (WellKnown.IsSdkType(context, owner, "System.Math")
+                || WellKnown.IsSdkType(context, owner, "System.MathF")
                 || ValidityTests.IsNumeric(owner)
                 || ValidityTests.IsNumberInterface(owner));
     }

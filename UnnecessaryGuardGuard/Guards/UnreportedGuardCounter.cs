@@ -103,7 +103,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsWhere(SemanticModel model, InvocationExpressionSyntax invocation)
         {
-            // The name is checked first, so the semantic model is asked only about calls that could be Where.
+            // The written name only narrows which calls the semantic model is asked about; what decides is the symbol, below.
             var name = invocation.Expression switch
             {
                 MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
@@ -117,7 +117,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return model.GetSymbolInfo(invocation).Symbol is IMethodSymbol method
-                && (method.ReducedFrom ?? method).ContainingType is { Name: "Enumerable" or "Queryable", ContainingNamespace: { Name: "Linq", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
+                && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType((method.ReducedFrom ?? method).ContainingType, "System.Linq.Enumerable", "System.Linq.Queryable");
         }
     }
 }

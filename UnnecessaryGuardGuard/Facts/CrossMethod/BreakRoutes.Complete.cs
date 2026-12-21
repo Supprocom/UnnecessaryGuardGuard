@@ -64,9 +64,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
             }
 
-            private static bool IsDeserializerAttribute(AttributeData attribute) =>
+            private bool IsDeserializerAttribute(AttributeData attribute) =>
                 attribute.AttributeClass is { } cls
-                && (UnderAny(NamespaceOf(cls), DeserializerNamespaces) || string.Equals(FullName(cls), "System.SerializableAttribute", StringComparison.Ordinal));
+                && (UnderSdk(cls, DeserializerNamespaces) || IsNamed(cls, "System.SerializableAttribute"));
 
             private void AddNamedByAttribute(AttributeData attribute, RouteSite site)
             {
@@ -536,13 +536,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
-            private static bool IsHostAttributed(IMethodSymbol method) =>
+            private bool IsHostAttributed(IMethodSymbol method) =>
                 method.ContainingType.BaseType is { } baseType
                 && !SymbolEqualityComparer.Default.Equals(baseType.ContainingAssembly, method.ContainingAssembly)
                 && method.GetAttributes().Any(IsHostAttribute);
 
-            private static bool IsHostAttribute(AttributeData attribute) =>
-                attribute.AttributeClass is { } cls && (Under(NamespaceOf(cls), "Microsoft.AspNetCore") || Under(NamespaceOf(cls), "System.Web"));
+            private bool IsHostAttribute(AttributeData attribute) =>
+                attribute.AttributeClass is { } cls && UnderSdk(cls, "Microsoft.AspNetCore", "System.Web");
         }
     }
 }

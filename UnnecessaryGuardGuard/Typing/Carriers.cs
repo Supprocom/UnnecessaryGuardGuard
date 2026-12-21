@@ -8,7 +8,7 @@ namespace UnnecessaryGuardGuard.Typing
     /// <summary>The fixed list of untyped carriers of spec section 6, matched by full metadata name.</summary>
     internal sealed class Carriers
     {
-        private static readonly HashSet<string> ObjectLikeNames = new(StringComparer.Ordinal)
+        private static readonly string[] ObjectLikeNames =
         {
             "System.Object",
             "System.ValueType",
@@ -23,7 +23,7 @@ namespace UnnecessaryGuardGuard.Typing
             "System.Collections.IDictionary",
         };
 
-        private static readonly HashSet<string> DocumentNames = new(StringComparer.Ordinal)
+        private static readonly string[] DocumentNames =
         {
             "System.Text.Json.JsonElement",
             "System.Text.Json.JsonDocument",
@@ -31,7 +31,7 @@ namespace UnnecessaryGuardGuard.Typing
         };
 
         /// <summary>Document carriers that count with all their subtypes.</summary>
-        private static readonly HashSet<string> DocumentBaseNames = new(StringComparer.Ordinal)
+        private static readonly string[] DocumentBaseNames =
         {
             "System.Text.Json.Nodes.JsonNode",
             "System.Xml.XmlNode",
@@ -71,37 +71,26 @@ namespace UnnecessaryGuardGuard.Typing
                 return CarrierKind.None;
             }
 
-            var name = FullName(named);
-            if (ObjectLikeNames.Contains(name))
+            // Each is the type its own assembly resolves the metadata name to: a type of the same full name declared in the analysed code is none of them.
+            if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(named, ObjectLikeNames))
             {
                 return CarrierKind.ObjectLike;
             }
 
-            if (DocumentNames.Contains(name))
+            if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(named, DocumentNames))
             {
                 return CarrierKind.Document;
             }
 
             for (var current = named; current is not null; current = current.BaseType)
             {
-                if (DocumentBaseNames.Contains(FullName(current)))
+                if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(current, DocumentBaseNames))
                 {
                     return CarrierKind.Document;
                 }
             }
 
             return CarrierKind.None;
-        }
-
-        private static string FullName(INamedTypeSymbol type)
-        {
-            if (type.ContainingType is { } outer)
-            {
-                return FullName(outer) + "+" + type.MetadataName;
-            }
-
-            var ns = type.ContainingNamespace;
-            return ns is null || ns.IsGlobalNamespace ? type.MetadataName : ns.ToDisplayString() + "." + type.MetadataName;
         }
     }
 }

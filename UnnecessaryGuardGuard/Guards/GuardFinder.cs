@@ -90,9 +90,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             for (var current = type; current is not null; current = current.BaseType)
             {
-                var name = current.ToDisplayString();
-                if (string.Equals(name, "System.ArgumentException", StringComparison.Ordinal)
-                    || string.Equals(name, "System.ObjectDisposedException", StringComparison.Ordinal))
+                if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(current, "System.ArgumentException", "System.ObjectDisposedException"))
                 {
                     return true;
                 }

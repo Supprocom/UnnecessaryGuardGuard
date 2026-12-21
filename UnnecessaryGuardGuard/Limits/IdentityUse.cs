@@ -193,7 +193,7 @@ namespace UnnecessaryGuardGuard.Limits
                 case IPropertyReferenceOperation property:
                     return PropertyFact(property.Property, property.Instance?.Type, model.Compilation);
                 case IInvocationOperation { TargetMethod: { Name: "Count" or "LongCount", ContainingType: { } owner } }
-                    when LimitNames.QualifiedName(owner) is "System.Linq.Enumerable" or "System.Linq.Queryable":
+                    when UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(owner, "System.Linq.Enumerable", "System.Linq.Queryable"):
                     return "linq-count";
                 case IBinaryOperation binary when IsArithmetic(binary.OperatorKind):
                     return "arithmetic";
@@ -398,8 +398,7 @@ namespace UnnecessaryGuardGuard.Limits
                 case ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax invocation } }:
                     // Interlocked and Volatile by symbol, resolved from the compilation's references, not by name text.
                     return model.GetSymbolInfo(invocation).Symbol is IMethodSymbol { ContainingType: { } owner }
-                        && (SymbolEqualityComparer.Default.Equals(owner.OriginalDefinition, model.Compilation.GetTypeByMetadataName("System.Threading.Interlocked"))
-                            || SymbolEqualityComparer.Default.Equals(owner.OriginalDefinition, model.Compilation.GetTypeByMetadataName("System.Threading.Volatile")));
+                        && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(owner, "System.Threading.Interlocked", "System.Threading.Volatile");
                 default:
                     return false;
             }

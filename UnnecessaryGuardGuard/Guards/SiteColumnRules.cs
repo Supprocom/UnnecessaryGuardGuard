@@ -9,6 +9,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -165,14 +166,14 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var method = call.TargetMethod;
             var owner = method.ContainingType;
-            var isEnumerable = ReferencedTypes.Is(call, owner, "System.Linq.Enumerable");
+            var isEnumerable = WellKnown.IsSdkType(call, owner, "System.Linq.Enumerable");
             if (isEnumerable && string.Equals(method.Name, "Range", StringComparison.Ordinal))
             {
                 return call.Arguments.All(arg => ValidityTests.StripConversions(arg.Value) is { ConstantValue.HasValue: true });
             }
 
             if ((isEnumerable && method.Name is "ToArray" or "ToList")
-                || (ReferencedTypes.Is(call, owner, "System.Array") && string.Equals(method.Name, "AsReadOnly", StringComparison.Ordinal)))
+                || (WellKnown.IsSdkType(call, owner, "System.Array") && string.Equals(method.Name, "AsReadOnly", StringComparison.Ordinal)))
             {
                 var inner = call.Instance ?? call.Arguments.FirstOrDefault()?.Value;
                 return inner is not null && IsConstantCollectionOrRange(ValidityTests.StripConversions(inner) ?? inner);
@@ -275,9 +276,11 @@ namespace UnnecessaryGuardGuard.Guards
                 return clampLow.Value.Syntax.ToString() + " to " + clampHigh.Value.Syntax.ToString();
             }
 
-            bool outerIsMin = string.Equals(method.Name, "Min", StringComparison.Ordinal);
-            if (!method.IsStatic || !ClampCalls.IsClampOwner(invocation, method.ContainingType)
-                || (!outerIsMin && !string.Equals(method.Name, "Max", StringComparison.Ordinal)) || arguments is not [var firstArgument, var secondArgument])
+            // The member is System.Math or System.MathF Min or Max by the compilation's symbols (FactCalls.IsMathMember), as in OneSidedClamp: a lookalike gives no range.
+            bool outerIsMin = UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(method, "Min");
+            if (!method.IsStatic
+                || (!outerIsMin && !UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(method, "Max"))
+                || arguments is not [var firstArgument, var secondArgument])
             {
                 return null;
             }
@@ -285,7 +288,7 @@ namespace UnnecessaryGuardGuard.Guards
             foreach (var (inner, outer) in new[] { (firstArgument, secondArgument), (secondArgument, firstArgument) })
             {
                 if (ValidityTests.StripConversions(inner.Value) is IInvocationOperation { Arguments: [var nestedFirst, var nestedSecond] } nested
-                    && string.Equals(nested.TargetMethod.Name, outerIsMin ? "Max" : "Min", StringComparison.Ordinal)
+                    && UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(nested.TargetMethod, outerIsMin ? "Max" : "Min")
                     && SymbolEqualityComparer.Default.Equals(nested.TargetMethod.ContainingType, method.ContainingType))
                 {
                     var outerBound = outer.Value;
@@ -811,7 +814,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static LoudSinkOutcome InterlockedOutcome(Compilation compilation, IInvocationOperation call)
         {
-            if (!ReferencedTypes.Is(compilation, call.TargetMethod.ContainingType, "System.Threading.Interlocked")
+            if (!WellKnown.IsSdkType(compilation, call.TargetMethod.ContainingType, "System.Threading.Interlocked")
                 || call.Arguments.IsEmpty
                 || SymbolOfTarget(ValidityTests.StripConversions(call.Arguments[0].Value)) is not { } symbol)
             {
@@ -856,7 +859,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsRoslynReport(Compilation compilation, IMethodSymbol method) =>
             string.Equals(method.Name, "ReportDiagnostic", StringComparison.Ordinal)
-            && AnalysisContexts.Any(context => ReferencedTypes.Is(compilation, method.ContainingType, context));
+            && AnalysisContexts.Any(context => WellKnown.IsSdkType(compilation, method.ContainingType, context));
 
         // The same walk with no kept verdict: the helper is read once on the path, and a cycle cuts the verdicts above it.
         private static bool FollowedOnceUnkept(IMethodSymbol method, Func<bool> read)
@@ -882,14 +885,14 @@ namespace UnnecessaryGuardGuard.Guards
         private static IOperation? FindDescriptorArgument(Compilation compilation, IInvocationOperation call) =>
             call.Arguments
                 .Select(arg => ValidityTests.StripConversions(arg.Value))
-                .FirstOrDefault(val => ReferencedTypes.Is(compilation, val?.Type, "Microsoft.CodeAnalysis.DiagnosticDescriptor"));
+                .FirstOrDefault(val => WellKnown.IsSdkType(compilation, val?.Type, "Microsoft.CodeAnalysis.DiagnosticDescriptor"));
 
         private static bool IsHiddenDiagnosticReport(Compilation compilation, IInvocationOperation reportCall, IOperation? outerDescriptor)
         {
             IOperation? descriptorOp = null;
             if (!reportCall.Arguments.IsEmpty
                 && ValidityTests.StripConversions(reportCall.Arguments[0].Value) is IInvocationOperation createCall
-                && ReferencedTypes.Is(compilation, createCall.TargetMethod.ContainingType, "Microsoft.CodeAnalysis.Diagnostic")
+                && WellKnown.IsSdkType(compilation, createCall.TargetMethod.ContainingType, "Microsoft.CodeAnalysis.Diagnostic")
                 && string.Equals(createCall.TargetMethod.Name, "Create", StringComparison.Ordinal)
                 && !createCall.Arguments.IsEmpty)
             {
@@ -944,7 +947,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsHiddenDescriptorCreation(Compilation compilation, IObjectCreationOperation creation)
         {
-            var arg = creation.Arguments.FirstOrDefault(a => ReferencedTypes.Is(compilation, a.Parameter?.Type, "Microsoft.CodeAnalysis.DiagnosticSeverity"));
+            var arg = creation.Arguments.FirstOrDefault(a => WellKnown.IsSdkType(compilation, a.Parameter?.Type, "Microsoft.CodeAnalysis.DiagnosticSeverity"));
             if (arg is null)
             {
                 return false;
@@ -1198,7 +1201,7 @@ namespace UnnecessaryGuardGuard.Guards
             var defined = false;
             foreach (var attribute in call.TargetMethod.GetAttributes())
             {
-                if (!ReferencedTypes.Is(compilation, attribute.AttributeClass, "System.Diagnostics.ConditionalAttribute"))
+                if (!WellKnown.IsSdkType(compilation, attribute.AttributeClass, "System.Diagnostics.ConditionalAttribute"))
                 {
                     continue;
                 }
@@ -1312,13 +1315,13 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsEmptyFactory(IOperation context, IMethodSymbol method) =>
             string.Equals(method.Name, "Empty", StringComparison.Ordinal)
-            && (ReferencedTypes.Is(context, method.ContainingType, "System.Array") || ReferencedTypes.Is(context, method.ContainingType, "System.Linq.Enumerable"));
+            && (WellKnown.IsSdkType(context, method.ContainingType, "System.Array") || WellKnown.IsSdkType(context, method.ContainingType, "System.Linq.Enumerable"));
 
         private static bool IsEmptyField(IOperation context, IFieldSymbol field) =>
             string.Equals(field.Name, "Empty", StringComparison.Ordinal)
             && (field.ContainingType?.SpecialType == SpecialType.System_String
-                || ReferencedTypes.Is(context, field.ContainingType, "System.Collections.Immutable.ImmutableArray`1")
-                || ReferencedTypes.Is(context, field.ContainingType, "System.Collections.Immutable.ImmutableList`1"));
+                || WellKnown.IsSdkType(context, field.ContainingType, "System.Collections.Immutable.ImmutableArray`1")
+                || WellKnown.IsSdkType(context, field.ContainingType, "System.Collections.Immutable.ImmutableList`1"));
 
         // new T() of a collection, with no arguments and no initializer.
         private static bool IsEmptyCollection(IObjectCreationOperation creation) =>

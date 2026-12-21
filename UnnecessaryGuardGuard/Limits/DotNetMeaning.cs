@@ -74,7 +74,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             if (current.Parent is IArgumentOperation { Parameter: { } timeSpanParameter }
-                && string.Equals(LimitNames.QualifiedName(timeSpanParameter.Type), "System.TimeSpan", StringComparison.Ordinal))
+                && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(timeSpanParameter.Type, "System.TimeSpan"))
             {
                 // A TimeSpan is matched by its value in milliseconds, computed from constants (FromSeconds(0) is 0, FromMilliseconds(-1) is -1); anything else is a limit.
                 return Literals.TimeSpanMilliseconds(candidateValue) is { } milliseconds
@@ -182,9 +182,9 @@ namespace UnnecessaryGuardGuard.Limits
         //   DataflowBlockOptions.BoundedCapacity and MaxMessagesPerTask: "The default is -1, which indicates an unlimited number of messages."
         private static bool IsDocumentedUnlimitedProperty(IPropertySymbol property) =>
             property.ContainingType is { } owner
-            && ((string.Equals(LimitNames.QualifiedName(owner), "System.Threading.Tasks.ParallelOptions", StringComparison.Ordinal)
+            && ((UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(owner, "System.Threading.Tasks.ParallelOptions")
                     && string.Equals(property.Name, "MaxDegreeOfParallelism", StringComparison.Ordinal))
-                || (string.Equals(LimitNames.QualifiedName(owner), "System.Threading.Tasks.Dataflow.DataflowBlockOptions", StringComparison.Ordinal)
+                || (UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(owner, "System.Threading.Tasks.Dataflow.DataflowBlockOptions")
                     && property.Name is "BoundedCapacity" or "MaxMessagesPerTask"));
 
         private static bool DefinesReturnLiteral(IMethodSymbol method, long literalValue, Compilation compilation) =>
@@ -315,24 +315,15 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        // A member of the .NET API: declared in an assembly that ships with the SDK, in a System namespace (inside such an assembly the namespace is
+        // the framework's own, not a name any package can use), and not the analysed code.
         private static bool IsDotNetSymbol(ISymbol? symbol, Compilation compilation) =>
             symbol is not null
             && symbol is not IMethodSymbol { IsExtern: true }
             && symbol.ContainingAssembly is { } assembly
             && !SymbolEqualityComparer.Default.Equals(assembly, compilation.Assembly)
-            && IsSystemType(symbol.ContainingType);
-
-        private static bool IsSystemType(INamedTypeSymbol? type)
-        {
-            if (type is null)
-            {
-                return false;
-            }
-
-            var qualified = LimitNames.QualifiedName(type);
-            return string.Equals(qualified, "System", StringComparison.Ordinal)
-                || qualified.StartsWith("System.", StringComparison.Ordinal);
-        }
+            && UnnecessaryGuardGuard.Facts.Engine.DotNetAssemblies.ShipsWithSdk(compilation, assembly)
+            && symbol.ContainingType is not null;
 
         private static IEnumerable<IMethodSymbol> EnumerateSelfAndBaseMethods(IMethodSymbol method)
         {

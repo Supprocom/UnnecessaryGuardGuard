@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
 using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.Limits
@@ -33,15 +34,15 @@ namespace UnnecessaryGuardGuard.Limits
         {
             deserializer = false;
             var method = invocation.TargetMethod;
-            var owner = LimitNames.QualifiedName(method.ContainingType);
+            var owner = method.ContainingType;
+            var compilation = invocation.SemanticModel?.Compilation;
             var name = method.Name;
-            if (string.Equals(owner, "Microsoft.Extensions.Configuration.ConfigurationBinder", StringComparison.Ordinal) && BinderLoaders.Contains(name, StringComparer.Ordinal))
+            if (WellKnown.IsType(owner, compilation, "Microsoft.Extensions.Configuration.ConfigurationBinder") && BinderLoaders.Contains(name, StringComparer.Ordinal))
             {
                 return string.Equals(name, "Bind", StringComparison.Ordinal) ? BoundInstanceType(invocation) : GenericArgument(method);
             }
 
-            if ((string.Equals(owner, "Microsoft.Extensions.DependencyInjection.OptionsServiceCollectionExtensions", StringComparison.Ordinal)
-                    || string.Equals(owner, "Microsoft.Extensions.DependencyInjection.OptionsConfigurationServiceCollectionExtensions", StringComparison.Ordinal))
+            if (WellKnown.IsType(owner, compilation, "Microsoft.Extensions.DependencyInjection.OptionsServiceCollectionExtensions", "Microsoft.Extensions.DependencyInjection.OptionsConfigurationServiceCollectionExtensions")
                 && string.Equals(name, "Configure", StringComparison.Ordinal))
             {
                 return GenericArgument(method);
@@ -52,9 +53,9 @@ namespace UnnecessaryGuardGuard.Limits
                 return builderType;
             }
 
-            var isYaml = owner is "YamlDotNet.Serialization.IDeserializer" or "YamlDotNet.Serialization.Deserializer" && string.Equals(name, "Deserialize", StringComparison.Ordinal);
-            var isJson = string.Equals(owner, "System.Text.Json.JsonSerializer", StringComparison.Ordinal) && string.Equals(name, "Deserialize", StringComparison.Ordinal);
-            var isNewtonsoft = string.Equals(owner, "Newtonsoft.Json.JsonConvert", StringComparison.Ordinal) && string.Equals(name, "DeserializeObject", StringComparison.Ordinal);
+            var isYaml = WellKnown.IsType(owner, compilation, "YamlDotNet.Serialization.IDeserializer", "YamlDotNet.Serialization.Deserializer") && string.Equals(name, "Deserialize", StringComparison.Ordinal);
+            var isJson = WellKnown.IsType(owner, compilation, "System.Text.Json.JsonSerializer") && string.Equals(name, "Deserialize", StringComparison.Ordinal);
+            var isNewtonsoft = WellKnown.IsType(owner, compilation, "Newtonsoft.Json.JsonConvert") && string.Equals(name, "DeserializeObject", StringComparison.Ordinal);
             deserializer = isYaml || isJson || isNewtonsoft;
             return deserializer ? GenericArgument(method) ?? TypeOfArgument(invocation) : null;
         }
@@ -101,7 +102,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
             while (changed);
 
-            VisitMarked(compilation.GlobalNamespace, result);
+            VisitMarked(compilation.GlobalNamespace, result, compilation);
             return result.ToImmutableHashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         }
 
@@ -208,7 +209,7 @@ namespace UnnecessaryGuardGuard.Limits
             foreach (var candidate in new[] { first, method.ContainingType })
             {
                 if (candidate is { TypeArguments: [var optionsType] }
-                    && string.Equals(LimitNames.QualifiedName(candidate), "Microsoft.Extensions.Options.OptionsBuilder", StringComparison.Ordinal))
+                    && WellKnown.IsType(candidate, invocation.SemanticModel?.Compilation, "Microsoft.Extensions.Options.OptionsBuilder`1"))
                 {
                     return optionsType;
                 }
@@ -256,31 +257,31 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static bool IsDeclaredHere(INamedTypeSymbol type) => type.Locations.Any(location => location.IsInSource);
 
-        private static void VisitMarked(INamespaceSymbol ns, HashSet<INamedTypeSymbol> result)
+        private static void VisitMarked(INamespaceSymbol ns, HashSet<INamedTypeSymbol> result, Compilation compilation)
         {
             foreach (var member in ns.GetMembers())
             {
                 if (member is INamespaceSymbol child)
                 {
-                    VisitMarked(child, result);
+                    VisitMarked(child, result, compilation);
                 }
                 else if (member is INamedTypeSymbol type)
                 {
-                    VisitMarkedType(type, result);
+                    VisitMarkedType(type, result, compilation);
                 }
             }
         }
 
-        private static void VisitMarkedType(INamedTypeSymbol type, HashSet<INamedTypeSymbol> result)
+        private static void VisitMarkedType(INamedTypeSymbol type, HashSet<INamedTypeSymbol> result, Compilation compilation)
         {
-            if (type.GetAttributes().Any(attribute => string.Equals(attribute.AttributeClass?.ToDisplayString(), MarkerAttributeName, StringComparison.Ordinal)))
+            if (type.GetAttributes().Any(attribute => WellKnown.IsType(attribute.AttributeClass, compilation, MarkerAttributeName)))
             {
                 Visit(type, result);
             }
 
             foreach (var nested in type.GetTypeMembers())
             {
-                VisitMarkedType(nested, result);
+                VisitMarkedType(nested, result, compilation);
             }
         }
 

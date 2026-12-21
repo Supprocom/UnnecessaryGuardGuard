@@ -133,10 +133,13 @@ namespace UnnecessaryGuardGuard.Typing
                 ? "uses a dynamic object (ExpandoObject or another IDynamicMetaObjectProvider)"
                 : null;
 
-        private static bool IsReflectionEmit(ITypeSymbol? type)
+        // The type is declared in an assembly that ships with the SDK (a type of the same namespace in the analysed code or a package is not Reflection.Emit).
+        private bool IsReflectionEmit(ITypeSymbol? type)
         {
             var ns = type?.ContainingNamespace;
             return ns is not null
+                && type is not null
+                && UnnecessaryGuardGuard.Facts.Engine.DotNetAssemblies.ShipsWithSdk(_state.Compilation, type)
                 && string.Equals(ns.Name, "Emit", StringComparison.Ordinal)
                 && ns.ContainingNamespace is { } reflection
                 && string.Equals(reflection.Name, "Reflection", StringComparison.Ordinal)

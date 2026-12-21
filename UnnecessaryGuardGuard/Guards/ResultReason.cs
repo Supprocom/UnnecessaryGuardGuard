@@ -6,6 +6,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -87,7 +88,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             for (var current = read.Property; current is not null; current = current.OverriddenProperty)
             {
-                if (string.Equals(current.Name, "Message", StringComparison.Ordinal) && ReferencedTypes.Is(read, current.ContainingType, "System.Exception"))
+                if (string.Equals(current.Name, "Message", StringComparison.Ordinal) && WellKnown.IsSdkType(read, current.ContainingType, "System.Exception"))
                 {
                     return true;
                 }
@@ -437,10 +438,10 @@ namespace UnnecessaryGuardGuard.Guards
         // The call is ConfigureAwait of Task, Task<T>, ValueTask or ValueTask<T>.
         private static bool IsConfigureAwait(Compilation compilation, InvocationExpressionSyntax invocation) =>
             compilation.GetSemanticModel(invocation.SyntaxTree).GetSymbolInfo(invocation).Symbol is IMethodSymbol { Name: "ConfigureAwait" } method
-            && (ReferencedTypes.Is(compilation, method.ContainingType, "System.Threading.Tasks.Task")
-                || ReferencedTypes.Is(compilation, method.ContainingType, "System.Threading.Tasks.Task`1")
-                || ReferencedTypes.Is(compilation, method.ContainingType, "System.Threading.Tasks.ValueTask")
-                || ReferencedTypes.Is(compilation, method.ContainingType, "System.Threading.Tasks.ValueTask`1"));
+            && (WellKnown.IsSdkType(compilation, method.ContainingType, "System.Threading.Tasks.Task")
+                || WellKnown.IsSdkType(compilation, method.ContainingType, "System.Threading.Tasks.Task`1")
+                || WellKnown.IsSdkType(compilation, method.ContainingType, "System.Threading.Tasks.ValueTask")
+                || WellKnown.IsSdkType(compilation, method.ContainingType, "System.Threading.Tasks.ValueTask`1"));
 
         private readonly record struct ElementRead(string Name, LoudSinkOutcome Outcome, bool NameKnown = true)
         {
