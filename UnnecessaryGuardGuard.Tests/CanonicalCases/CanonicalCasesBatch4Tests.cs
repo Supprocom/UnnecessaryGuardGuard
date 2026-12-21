@@ -1619,7 +1619,6 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             if (value1.Name1 && (value1.Name2 < 0.0 || value1.Name2 > 1.0))   // <- MUST-FIRE here
                 throw new InvalidDataException("…");
             // END_CITED
-                        { throw new InvalidDataException("…"); }
                     }
                     internal static void M1(VInt value1)
                     {
@@ -1628,7 +1627,6 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             if (value1.Name1 && (value1.Name2 < 0 || value1.Name2 > 1))   // <- MUST-FIRE here
                 throw new InvalidDataException("…");
             // END_CITED
-                        { throw new InvalidDataException("…"); }
                     }
                 }
             }
@@ -1780,7 +1778,6 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 if (value1.Any(value => value > Name1))   // <- MUST-NOT-FIRE here
                     throw new ArgumentException("…", nameof(value1));
             // END_CITED
-                        { throw new InvalidDataException("…"); }
                     }
                 }
             }

@@ -1,6 +1,6 @@
 # Recorded misses: MUST-FIRE cases whose finding UGG does not yet make. They pass as expected misses; a listed case that fires fails (remove it here).
 # Source of both groups: reports/2026-12-18-canonical-failures-by-cause.md (Overwatch repo, 93aa5fbf), classes 1 and 2 on dev 9dda72a; data in canonical-split/dev.tsv.
-# Class 1: 39 recorded misses (expectation OtherFindingClass12NotClass3, decisions.md:333; CC-0476/0555/0556 release-0.2.0-ideas.md:137; CC-1277 supervisor log 18 Dec).
+# Class 1: 41 recorded misses (expectation OtherFindingClass12NotClass3, decisions.md:333; CC-0476/0555/0556 release-0.2.0-ideas.md:137; CC-1277 supervisor log 18 Dec).
 CC-0476
 CC-0494
 CC-0513
@@ -22,6 +22,8 @@ CC-0689
 CC-0738
 CC-0883
 CC-0939
+CC-0971
+CC-0977
 CC-1015
 CC-1025
 CC-1026

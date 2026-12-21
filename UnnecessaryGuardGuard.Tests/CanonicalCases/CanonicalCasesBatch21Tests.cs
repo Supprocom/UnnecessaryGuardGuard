@@ -9473,7 +9473,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                     private static readonly bool[] Name12 = default!;
                     private static global::System.Runtime.Intrinsics.Vector128<ushort> Name19(global::System.ReadOnlySpan<ushort> value102, global::System.ReadOnlySpan<ushort> value103, int value104, global::System.Runtime.Intrinsics.Vector128<ushort> value105) { return default!; }
-                    private static uint Name20(global::System.Runtime.Intrinsics.Vector128<ushort> value106, global::System.Runtime.Intrinsics.Vector128<ushort> value107) { return default!; }
+                    private static uint Name20(global::System.Runtime.Intrinsics.Vector128<ushort> value106, global::System.Runtime.Intrinsics.Vector128<ushort> value107) =>
+                            global::System.Runtime.Intrinsics.Vector128.ExtractMostSignificantBits(value106)
+                            | (global::System.Runtime.Intrinsics.Vector128.ExtractMostSignificantBits(value107) << global::System.Runtime.Intrinsics.Vector128<ushort>.Count);
                     private static global::System.Runtime.Intrinsics.Vector128<ushort> Name21(global::System.Runtime.Intrinsics.Vector128<ushort> value108) { return default!; }
                     private static int Name45(Name3 value109) { return default!; }
                     private static int Name46(Name3 value110) { return default!; }
@@ -11134,7 +11136,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
             // END_CITED
                     private static readonly bool[] Name6 = default!;
-                    private static uint Name12(global::System.Runtime.Intrinsics.Vector128<ushort> value42, global::System.Runtime.Intrinsics.Vector128<ushort> value43, int value44) { return default!; }
+                    private static uint Name12(global::System.Runtime.Intrinsics.Vector128<ushort> value42, global::System.Runtime.Intrinsics.Vector128<ushort> value43, int value44)
+                    {
+                        global::System.Runtime.Intrinsics.Vector128<ushort> id = global::System.Runtime.Intrinsics.Vector128.Create((ushort)value44);
+                        return global::System.Runtime.Intrinsics.Vector128.ExtractMostSignificantBits(global::System.Runtime.Intrinsics.Vector128.Equals(value42, id))
+                            | (global::System.Runtime.Intrinsics.Vector128.ExtractMostSignificantBits(global::System.Runtime.Intrinsics.Vector128.Equals(value43, id))
+                                << global::System.Runtime.Intrinsics.Vector128<ushort>.Count);
+                    }
                         
                 
                 [MethodImpl(MethodImplOptions.AggressiveInlining)]
