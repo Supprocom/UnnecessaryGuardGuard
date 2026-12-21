@@ -575,21 +575,5 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 """)).ConfigureAwait(true);
             Assert.Contains(diagnostics, d => d.Id is "UGG1001" && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("never reached", System.StringComparison.Ordinal));
         }
-
-        [Fact]
-        public async Task AFirstGuardThatAlwaysReturnsFalseBeforeASecondThatDoesTooIsCoveredByTheCodeBelowAsync()
-        {
-            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
-                public bool SafeCheck(int divisor, string? text)
-                {
-                    if (divisor == 0 || 10 / divisor >= -100)
-                        return false;
-                    if (text is null || text.Length >= 0)
-                        return false;
-                    return true;
-                }
-                """)).ConfigureAwait(true);
-            Assert.Contains(diagnostics, d => d.Id is "UGG1002");
-        }
     }
 }

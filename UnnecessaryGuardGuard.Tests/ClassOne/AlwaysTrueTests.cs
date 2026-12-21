@@ -47,24 +47,25 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             """;
 
         [Theory]
-        [InlineData("skip")]
-        [InlineData("work")]
-        public async Task AnAlwaysTrueGuardIsUgg1005AndHasNeitherAnInfoNorAUgg7001Async(string shape)
+        [InlineData("skip", "UGG1005", "UGG1005 Error 'n <= 7' is always true here")]
+        [InlineData("work", "UGG1001", "UGG1001 Error '!(n <= 7)' is never true here")]
+        public async Task AnAlwaysTrueConditionHasNeitherAnInfoNorAUgg7001Async(string shape, string id, string text)
         {
             string report = await ReportAsync((string.Equals(shape, "skip", StringComparison.Ordinal) ? SkipBranch : WorkBranch).Replace("OVERRIDE", string.Empty, StringComparison.Ordinal)).ConfigureAwait(true);
-            Assert.Contains("UGG1005 Error 'n <= 7' is always true here", report, StringComparison.Ordinal);
+            Assert.Contains(text, report, StringComparison.Ordinal);
             Assert.DoesNotContain("UGG7001", report, StringComparison.Ordinal);
             Assert.DoesNotContain("UGG31", report, StringComparison.Ordinal);
         }
 
         [Theory]
-        [InlineData("skip")]
-        [InlineData("work")]
-        public async Task AnOverriddenUgg1005GivesTheInfoAndTheUgg7001BackAsync(string shape)
+        [InlineData("skip", "UGG1005")]
+        [InlineData("work", "UGG1001")]
+        public async Task AnOverriddenFindingGivesTheInfoAndTheUgg7001BackAsync(string shape, string id)
         {
-            string source = (string.Equals(shape, "skip", StringComparison.Ordinal) ? SkipBranch : WorkBranch).Replace("OVERRIDE", "// UGG override: UGG1005\n        // Why: the stub makes it constant here; the real value comes from outside.", StringComparison.Ordinal);
+            string source = (string.Equals(shape, "skip", StringComparison.Ordinal) ? SkipBranch : WorkBranch)
+                .Replace("OVERRIDE", "// UGG override: " + id + "\n        // Why: the stub makes it constant here; the real value comes from outside.", StringComparison.Ordinal);
             string report = await ReportAsync(source).ConfigureAwait(true);
-            Assert.DoesNotContain("UGG1005", report, StringComparison.Ordinal);
+            Assert.DoesNotContain(id + " Error", report, StringComparison.Ordinal);
             Assert.Contains("UGG7001", report, StringComparison.Ordinal);
         }
     }
