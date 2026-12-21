@@ -2671,13 +2671,12 @@ namespace UnnecessaryGuardGuard.Guards
             var writes = conditional.WhenTrue.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>().ToList();
             if (writes.Count == 0
                 || !HoldsOnlyWrites(conditional.WhenTrue)
-                || writes.Any(w => ValidityTests.StripConversions(w.Target) is not ILocalReferenceOperation { Local.Type.SpecialType: SpecialType.System_Boolean })
-                || writes.Select(w => ((ILocalReferenceOperation)ValidityTests.StripConversions(w.Target)!).Local).Distinct(SymbolEqualityComparer.Default).Count() != 1)
+                || ValidityTests.StripConversions(writes[0].Target) is not ILocalReferenceOperation { Local: { Type.SpecialType: SpecialType.System_Boolean } flag }
+                || writes.Any(w => ValidityTests.StripConversions(w.Target) is not ILocalReferenceOperation { Local: var other } || !SymbolEqualityComparer.Default.Equals(other, flag)))
             {
                 return null;
             }
 
-            var flag = ((ILocalReferenceOperation)ValidityTests.StripConversions(writes[0].Target)!).Local;
             ISymbol? replaced = null;
             IOperation? replacingBranch = null;
             ISimpleAssignmentOperation? replacing = null;
@@ -2712,7 +2711,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return null;
             }
 
-            if (!FlagWritesSitUnderTests(flag, replaced))
+            if (!FlagWritesSitUnderTests(_body, flag, replaced))
             {
                 return null;
             }
@@ -2721,9 +2720,9 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         // Every write of the flag (but the declaration's initialiser) sits in a branch of a condition that tests the symbol.
-        private bool FlagWritesSitUnderTests(ILocalSymbol flag, ISymbol replaced)
+        private static bool FlagWritesSitUnderTests(IOperation body, ILocalSymbol flag, ISymbol replaced)
         {
-            foreach (var write in _body!.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>().Where(w => ValidityTests.StripConversions(w.Target) is ILocalReferenceOperation { Local: var local } && SymbolEqualityComparer.Default.Equals(local, flag)))
+            foreach (var write in body.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>().Where(w => ValidityTests.StripConversions(w.Target) is ILocalReferenceOperation { Local: var local } && SymbolEqualityComparer.Default.Equals(local, flag)))
             {
                 var tested = false;
                 for (var up = write.Parent; up is not null; up = up.Parent)
