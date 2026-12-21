@@ -5953,7 +5953,35 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                     }
             // END_CITED
-                        private readonly global::System.Collections.Generic.HashSet<int> Name1 = default!;
+                        // NativeAllocationAnalyzer.cs:347 (initialiser) at NAM 9349e57; the writer is BuildOwnershipRelevantBlocks :966-980 with OperationRequiresOwnershipVisit :981-991.
+                        // The four role tests are _symbols.HasRole(type, role) (:7241-7244), a table built from the compilation: a value from outside the analysed code.
+                        private readonly global::System.Collections.Generic.HashSet<int> Name1 = [];
+                        private static extern bool Name7(global::Microsoft.CodeAnalysis.ITypeSymbol? value10, int value11);
+                        private void Name8(global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph value12)
+                        {
+                            Name1.Clear();
+                            foreach (BasicBlock value13 in value12.Blocks)
+                            {
+                                bool value14 = value13.Operations.Any(Name9)
+                                    || value13.BranchValue is not null
+                                        && Name9(value13.BranchValue);
+                                if (value14)
+                                {
+                                    Name1.Add(value13.Ordinal);
+                                }
+                            }
+                        }
+                        private bool Name9(global::Microsoft.CodeAnalysis.IOperation value15)
+                        {
+                            return value15.DescendantsAndSelf().Any(value16 =>
+                                Name7(value16.Type, 0)
+                                || Name7(value16.Type, 1)
+                                || Name7(value16.Type, 2)
+                                || Name7(value16.Type, 3)
+                                || value16 is IAwaitOperation
+                                || value16 is IReturnOperation
+                                || value16 is IThrowOperation);
+                        }
                         private void Name2(global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock value4, global::Microsoft.CodeAnalysis.IOperation value5) { }
                         private void Name3(global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock value6, global::Microsoft.CodeAnalysis.IOperation value7) { }
                     }
