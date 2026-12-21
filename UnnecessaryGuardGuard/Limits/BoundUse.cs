@@ -17,37 +17,46 @@ namespace UnnecessaryGuardGuard.Limits
     /// </summary>
     internal sealed class BoundUse
     {
-        // .NET APIs whose integer argument is a length, capacity, count or size, or a clamp or check against a bound, by full symbol.
-        private static readonly HashSet<string> BoundingApis = new(StringComparer.Ordinal)
+        // .NET APIs whose integer argument is a length, capacity, count or size, or a clamp or check against a bound: the type by its metadata
+        // name resolved from the compilation's references, and the members of that type. Never matched by name text alone.
+        private static readonly (string Type, string[] Members)[] BoundingApis =
         {
-            "System.Collections.Generic.List..ctor",
-            "System.Collections.Generic.Dictionary..ctor",
-            "System.Collections.Generic.HashSet..ctor",
-            "System.Collections.Generic.Queue..ctor",
-            "System.Collections.Generic.Stack..ctor",
-            "System.Text.StringBuilder..ctor",
-            "System.Buffers.ArrayPool.Rent",
-            "System.Array.Resize",
-            "System.Span.Slice",
-            "System.ReadOnlySpan.Slice",
-            "System.Memory.Slice",
-            "System.ReadOnlyMemory.Slice",
-            "System.Linq.Enumerable.Take",
-            "System.Linq.Enumerable.Skip",
-            "System.Linq.Enumerable.TakeLast",
-            "System.Linq.Enumerable.SkipLast",
-            "System.Linq.Enumerable.Range",
-            "System.Linq.Enumerable.Repeat",
-            "System.Math.Min",
-            "System.Math.Max",
-            "System.Math.Clamp",
-            "System.ArgumentOutOfRangeException.ThrowIfLessThan",
-            "System.ArgumentOutOfRangeException.ThrowIfLessThanOrEqual",
-            "System.ArgumentOutOfRangeException.ThrowIfGreaterThan",
-            "System.ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual",
-            "System.Threading.Tasks.Task.Delay",
-            "System.Threading.CancellationTokenSource.CancelAfter",
+            ("System.Collections.Generic.List`1", new[] { ".ctor" }),
+            ("System.Collections.Generic.Dictionary`2", new[] { ".ctor" }),
+            ("System.Collections.Generic.HashSet`1", new[] { ".ctor" }),
+            ("System.Collections.Generic.Queue`1", new[] { ".ctor" }),
+            ("System.Collections.Generic.Stack`1", new[] { ".ctor" }),
+            ("System.Text.StringBuilder", new[] { ".ctor" }),
+            ("System.Buffers.ArrayPool`1", new[] { "Rent" }),
+            ("System.Array", new[] { "Resize" }),
+            ("System.Span`1", new[] { "Slice" }),
+            ("System.ReadOnlySpan`1", new[] { "Slice" }),
+            ("System.Memory`1", new[] { "Slice" }),
+            ("System.ReadOnlyMemory`1", new[] { "Slice" }),
+            ("System.Linq.Enumerable", new[] { "Take", "Skip", "TakeLast", "SkipLast", "Range", "Repeat" }),
+            ("System.Math", new[] { "Min", "Max", "Clamp" }),
+            ("System.ArgumentOutOfRangeException", new[] { "ThrowIfLessThan", "ThrowIfLessThanOrEqual", "ThrowIfGreaterThan", "ThrowIfGreaterThanOrEqual" }),
+            ("System.Threading.Tasks.Task", new[] { "Delay" }),
+            ("System.Threading.CancellationTokenSource", new[] { "CancelAfter" }),
         };
+
+        // Tag stores: the same identity judgement IdentityUse makes for Interlocked and Volatile arguments (IdentityUse.IsIdentityUse), by symbol.
+        private static readonly string[] TagStoreTypes = { "System.Threading.Interlocked", "System.Threading.Volatile" };
+
+        private bool IsApi(IMethodSymbol method, IEnumerable<(string Type, string[] Members)> apis)
+        {
+            foreach (var (type, members) in apis)
+            {
+                if (_compilation.GetTypeByMetadataName(type) is { } known
+                    && SymbolEqualityComparer.Default.Equals(method.ContainingType.OriginalDefinition, known)
+                    && members.Contains(method.Name, StringComparer.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         private readonly Compilation _compilation;
         private readonly Func<SyntaxTree, SemanticModel> _modelOf;
@@ -285,13 +294,12 @@ namespace UnnecessaryGuardGuard.Limits
 
             if (method.DeclaringSyntaxReferences.IsEmpty)
             {
-                if (BoundingApis.Contains(LimitNames.QualifiedName(method.ContainingType) + "." + method.Name))
+                if (IsApi(method, BoundingApis))
                 {
                     return BoundKind.Bound;
                 }
 
-                // Interlocked and Volatile store a tag; they bound nothing.
-                if (LimitNames.QualifiedName(method.ContainingType) is "System.Threading.Interlocked" or "System.Threading.Volatile")
+                if (IsApi(method, TagStoreTypes.Select(name => (name, new[] { "Write", "Exchange", "CompareExchange" }))))
                 {
                     return BoundKind.None;
                 }

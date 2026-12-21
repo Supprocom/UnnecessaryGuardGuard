@@ -429,12 +429,6 @@ namespace UnnecessaryGuardGuard.Limits
                     continue;
                 }
 
-                if (ValidityTests.StripConversions(site.Origin) is IFieldReferenceOperation { Field: { IsConst: true } usedConstant })
-                {
-                    // A bare const bound is a finding at its use: one cause, one finding (the declaration is not reported again).
-                    _reportedAtUse.Add(usedConstant.OriginalDefinition);
-                }
-
                 if (site.IsRefusal)
                 {
                     ReportRefusalLiteralBound(site);
@@ -462,11 +456,21 @@ namespace UnnecessaryGuardGuard.Limits
                 else
                 {
                     var phrase = Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields);
+                    NoteConstantReportedAtUse(site.Origin);
                     Emit(
                         UggDescriptors.LiteralBound,
                         site.At,
                         LiteralBoundMessage(site, phrase));
                 }
+            }
+        }
+
+        // A bare const bound is a finding at its use: one cause, one finding, so its declaration is not reported again.
+        private void NoteConstantReportedAtUse(IOperation? origin)
+        {
+            if (ValidityTests.StripConversions(origin) is IFieldReferenceOperation { Field: { IsConst: true } usedConstant })
+            {
+                _reportedAtUse.Add(usedConstant.OriginalDefinition);
             }
         }
 

@@ -42,7 +42,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     var n = 0;
                     for (var i = 0; i < total; i += Step) { n++; }
                     var scale = total;
-                    while (scale > 1) { scale /= Divisor; n++; }
+                    while (scale > n) { scale /= Divisor; n++; }
                     return n;
                 }
                 """).ConfigureAwait(true);

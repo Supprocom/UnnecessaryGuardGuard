@@ -50,17 +50,17 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             """ + Method(statement));
 
-        // Overwatch 19 Dec: a composite bound that contains a literal-valued constant is an Info at the use, naming the constant; the definition has no row.
+        // Overwatch 19 Dec: a composite bound that contains a literal-valued constant is an Info at the use, naming the constant; the definition of each such constant that a use bounds is the Warning (L1a ruling, 20 Dec).
         [Fact]
         public Task AQuotientOfAMaxAndAConstantIsAnInfoAtTheUseAsync() => VerifyAsync("""
-            private const int Bytes = 12;
+            private const int {|UGG7001:Bytes|} = 12;
 
             """ + Method("var r = seq.Take(int.MaxValue / {|UGG7001:Bytes|});"));
 
         [Fact]
         public Task AStackallocSizeOfTwoConstantsIsAnInfoAtTheUseAsync() => VerifyAsync("""
-            private const int Faces = 6;
-            private const int Bytes = 12;
+            private const int {|UGG7001:Faces|} = 6;
+            private const int {|UGG7001:Bytes|} = 12;
 
             """ + Method("Span<byte> r = stackalloc byte[{|UGG7001:Faces * Bytes|}]; var n = r.Length;"));
 
