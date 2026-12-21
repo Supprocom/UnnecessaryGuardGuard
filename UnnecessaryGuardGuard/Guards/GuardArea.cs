@@ -212,8 +212,6 @@ namespace UnnecessaryGuardGuard.Guards
                     return "[silent narrowing] When this check fails, " + phrase + " takes the tested value's place and nothing records it. Make the failure visible: " + FixList + "." + Override("this branch really can't do any of these");
                 case GuardKind.Clamp when phrase is not null:
                     return "[silent narrowing] A value outside " + phrase + " is clamped and nothing records it. Read the limit from configuration, or make the clamp visible: " + FixList + "." + Override("it really can't");
-                case GuardKind.Clamp:
-                    return "[silent narrowing] The amount beyond this limit is cut off and nothing records it. Read the limit from configuration, or make the clamp visible: " + FixList + "." + Override("it really can't");
                 case GuardKind.Skip:
                     return "[silent narrowing] When this check fails, the input is passed over and nothing records it. Make it visible: " + FixList + "." + Override("this branch really can't do any of these");
                 case GuardKind.Swallow:

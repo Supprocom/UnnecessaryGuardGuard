@@ -416,7 +416,12 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var applied = ApplyOwnMeaningGuardRules(TraceRule.Apply(columns, kind, shape, testsInput), kind, operation, firesWhenConditionFalse);
-            var unprovenMaybe = applied.Reported && (columns.TraceUnproven is not null || !IsCheckedLoss(kind, operation, firesWhenConditionFalse));
+            // A clamp with no range phrase (a one-sided Math.Min or Math.Max, a ternary) has no Warning text yet (the owner's wording is awaited, UGG3104 one-sided):
+            // it stays an Info whatever the proof of loss says, so no input reaches WarningText with a clamp it has no words for.
+            var unprovenMaybe = applied.Reported
+                && (columns.TraceUnproven is not null
+                    || !IsCheckedLoss(kind, operation, firesWhenConditionFalse)
+                    || (kind == GuardKind.Clamp && columns.Phrase is null));
             var site = new GuardSite(
                 node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false,
                 applied with { CapReached = capReached && applied.Reported, UnprovenMaybe = unprovenMaybe, Root = kind == GuardKind.Replace && operation is ICoalesceOperation rooted ? CoalesceLeftRoot(rooted).Description : null }, helper);
