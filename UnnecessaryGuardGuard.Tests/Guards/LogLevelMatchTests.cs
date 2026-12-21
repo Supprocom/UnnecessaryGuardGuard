@@ -8,8 +8,9 @@ using Xunit;
 namespace UnnecessaryGuardGuard.Tests.Guards
 {
     /// <summary>
-    /// A log call below Information leaves no record, but only for Microsoft.Extensions.Logging.LogLevel, found by its full name. A user enum that
-    /// is also called LogLevel, whose 0 is the most severe level, is not that enum.
+    /// A log call below Information leaves no record, but only for Microsoft.Extensions.Logging.LogLevel, resolved as a symbol from the compilation. A user enum that
+    /// is also called LogLevel, whose 0 is the most severe level, is not that enum. The logger is the ILogger symbol (a stub of it in source), called through the
+    /// interface: the namespace of a type no longer makes a call a log (owner rule of 20 Dec, Overwatch 19:06Z).
     /// </summary>
     public sealed class LogLevelMatchTests
     {
@@ -17,11 +18,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         {
             var source = "using System;\n"
                 + "namespace Microsoft.Extensions.Logging { public enum LogLevel { Trace = 0, Debug = 1, Information = 2, Warning = 3, Error = 4, Critical = 5, None = 6 }\n"
-                + "    public sealed class Logger { public void Log(" + levelType + " level, string message) { } } }\n"
+                + "    public interface ILogger { void Log(" + levelType + " level, string message); }\n"
+                + "    public sealed class Logger : ILogger { public void Log(" + levelType + " level, string message) { } } }\n"
                 + "namespace Mine { public enum LogLevel { Critical = 0, Error = 1, Information = 2 } }\n"
                 + "namespace App\n{\n"
                 + "    public sealed class C\n    {\n"
-                + "        private readonly Microsoft.Extensions.Logging.Logger _logger = new Microsoft.Extensions.Logging.Logger();\n"
+                + "        private readonly Microsoft.Extensions.Logging.ILogger _logger = new Microsoft.Extensions.Logging.Logger();\n"
                 + "        public int M(object? o) { if (o == null) { _logger.Log(" + level + ", \"none\"); return 0; } return 1; }\n"
                 + "    }\n}\n";
             var narrowings = new System.Collections.Concurrent.ConcurrentQueue<NarrowingSite>();
