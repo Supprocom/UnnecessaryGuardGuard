@@ -418,7 +418,13 @@ namespace UnnecessaryGuardGuard.Limits
                 Emit(
                     UggDescriptors.LiteralBound,
                     site.At,
-                    string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", position, phrase));
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        string.Equals(position, "loop step", StringComparison.Ordinal)
+                            ? "This {0} is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:."
+                            : "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.",
+                        position,
+                        phrase));
             }
         }
 

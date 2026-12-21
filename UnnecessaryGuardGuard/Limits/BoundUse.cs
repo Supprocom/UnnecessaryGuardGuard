@@ -120,19 +120,20 @@ namespace UnnecessaryGuardGuard.Limits
             return result;
         }
 
+        private static IPropertySymbol? RecordPropertyOf(ISymbol symbol) =>
+            symbol is IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.Constructor, ContainingType: { IsRecord: true } recordType } } recordParam
+                ? recordType.GetMembers(recordParam.Name).OfType<IPropertySymbol>().FirstOrDefault()
+                : null;
+
         private BoundKind ClassifyUses(ISymbol symbol, HashSet<ISymbol> visiting, ref int cuts)
         {
-            var result = BoundKind.None;
-            if (symbol is IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.Constructor, ContainingType: { IsRecord: true } recordType } } recordParam
-                && recordType.GetMembers(recordParam.Name).OfType<IPropertySymbol>().FirstOrDefault() is { } recordProperty)
+            var result = RecordPropertyOf(symbol) is { } recordProperty ? FollowTarget(recordProperty, visiting, ref cuts, direct: true) : BoundKind.None;
+            if (result == BoundKind.Bound)
             {
-                result = FollowTarget(recordProperty, visiting, ref cuts, direct: true);
-                if (result == BoundKind.Bound)
-                {
-                    return result;
-                }
+                return result;
             }
 
+            string? firstPosition = null;
             foreach (var scope in ScopesOf(symbol))
             {
                 SemanticModel? model = null;
@@ -155,6 +156,20 @@ namespace UnnecessaryGuardGuard.Limits
                         result = kind;
                     }
 
+                    if (kind == BoundKind.Bound && symbol is IFieldSymbol { IsConst: true })
+                    {
+                        // The role of a constant's declaration is the use that makes it a site: a use as a loop step (ruling-2026-12-21-class7step) wins
+                        // over a bound that applies the same constant, so the scan goes on past the first bounding use to look for a step.
+                        firstPosition ??= _lastPosition;
+                        if (IsLoopStep(name))
+                        {
+                            _lastPosition = "loop step";
+                            return BoundKind.Bound;
+                        }
+
+                        continue;
+                    }
+
                     if (result == BoundKind.Bound)
                     {
                         return result;
@@ -162,7 +177,45 @@ namespace UnnecessaryGuardGuard.Limits
                 }
             }
 
+            if (firstPosition is not null)
+            {
+                _lastPosition = firstPosition;
+            }
+
             return result;
+        }
+
+        // The value is applied to a variable by a compound assignment (`scale *= Divisor`, `i += Divisor`) inside a loop: the loop's step.
+        private static bool IsLoopStep(ExpressionSyntax use)
+        {
+            SyntaxNode node = use;
+            while (node.Parent is ParenthesizedExpressionSyntax or CheckedExpressionSyntax or CastExpressionSyntax)
+            {
+                node = node.Parent;
+            }
+
+            if (node.Parent is not AssignmentExpressionSyntax assignment || !ReferenceEquals(assignment.Right, node)
+                || !(assignment.IsKind(SyntaxKind.AddAssignmentExpression) || assignment.IsKind(SyntaxKind.SubtractAssignmentExpression)
+                    || assignment.IsKind(SyntaxKind.MultiplyAssignmentExpression) || assignment.IsKind(SyntaxKind.DivideAssignmentExpression)
+                    || assignment.IsKind(SyntaxKind.LeftShiftAssignmentExpression) || assignment.IsKind(SyntaxKind.RightShiftAssignmentExpression)))
+            {
+                return false;
+            }
+
+            foreach (var ancestor in assignment.Ancestors())
+            {
+                if (ancestor is MemberDeclarationSyntax or LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax)
+                {
+                    return false;
+                }
+
+                if (ancestor is ForStatementSyntax or WhileStatementSyntax or DoStatementSyntax or ForEachStatementSyntax)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         // Where to look for the uses: a local or a parameter is used inside its member; a field or a constant anywhere in the compilation.

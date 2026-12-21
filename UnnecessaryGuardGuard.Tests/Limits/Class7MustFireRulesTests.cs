@@ -22,6 +22,9 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 .ToArray();
         }
 
+        // The owner-approved role word of a loop step (Overwatch 16253d0fe): the declaration of a constant used as a loop step; the rest is the approved text of the other roles.
+        private const string StepText = "This loop step is the constant Divisor (4). Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.";
+
         // Correction (Overwatch ruling-2026-12-21-class7step): the old Assert.Single predates the step rule. The `limit / Divisor` bound has the same constant that
         // `scale *= Divisor` applies to the compared variable, so the bound has no finding of its own and the constant is reported once, at its declaration (line 5):
         // a loop step is a literal limit (owner, 15 Dec 12:02:10Z). Two Warnings: the 4096 and Divisor's declaration.
@@ -59,6 +62,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             Assert.Equal(2, hits.Length);
             Assert.Contains(hits, h => h.Location.GetLineSpan().StartLinePosition.Line + 1 == 5);
             Assert.DoesNotContain(hits, h => h.Location.GetLineSpan().StartLinePosition.Line + 1 == 18);
+            Assert.Equal(StepText, hits.Single(h => h.Location.GetLineSpan().StartLinePosition.Line + 1 == 5).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
 
             const string zeroAndBitWidth = """
                 using System.Collections.Generic;
@@ -223,6 +227,34 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             Assert.Equal(2, lines.Length);
             Assert.Equal(3, lines[0]);
             Assert.Equal(8, lines[1]);
+            Assert.Equal(StepText, hits.Single(h => h.Location.GetLineSpan().StartLinePosition.Line + 1 == 3).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(
+                "This bound combines the literal 8 with limit; consider writing it from its source, configuration, or an override.",
+                hits.Single(h => h.Location.GetLineSpan().StartLinePosition.Line + 1 == 8).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        [Fact]
+        public async Task AConstantUsedOnlyAsALoopStepIsReportedAtItsDeclarationWithTheStepRoleAsync()
+        {
+            const string stepOnly = """
+                public static class Doubling
+                {
+                    private const int Divisor = 4;
+
+                    public static int Grow(ulong limit, int rounds)
+                    {
+                        var scale = 1UL;
+                        for (var round = 0; round < rounds; round++)
+                        {
+                            scale *= Divisor;
+                        }
+
+                        return (int)scale;
+                    }
+                }
+                """;
+            var hits = await LimitFindingsAsync(stepOnly).ConfigureAwait(true);
+            Assert.Equal(StepText, hits.Single(h => h.Location.GetLineSpan().StartLinePosition.Line + 1 == 3).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
         }
 
         [Fact]
