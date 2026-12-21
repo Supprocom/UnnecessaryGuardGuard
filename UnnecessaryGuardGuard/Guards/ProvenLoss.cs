@@ -292,11 +292,9 @@ namespace UnnecessaryGuardGuard.Guards
             return false;
         }
 
-        // The exact APIs System.Math.Min and System.Math.Max, by their full symbols.
+        // System.Math.Min and System.Math.Max (or the MathF ones) as the compilation resolves them, compared by symbol, never by name.
         private static bool IsSystemMathMinOrMax(IMethodSymbol method) =>
-            method.ContainingType is { } owner
-            && string.Equals(owner.ToDisplayString(), "System.Math", StringComparison.Ordinal)
-            && (string.Equals(method.Name, "Min", StringComparison.Ordinal) || string.Equals(method.Name, "Max", StringComparison.Ordinal));
+            UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(method, "Min", "Max");
 
         /// <summary>
         /// "x > T.MaxValue ? T.MaxValue : (T)x", also with the lower bound and nested: the value is clamped to the range of the type it
@@ -406,7 +404,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            var isMax = string.Equals(invocation.TargetMethod.Name, "Max", StringComparison.Ordinal);
+            var isMax = UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(invocation.TargetMethod, "Max");
             for (var statement = FindStatement(invocation); statement is not null; statement = FindStatement(statement.Parent))
             {
                 if (statement.Parent is not IBlockOperation block)

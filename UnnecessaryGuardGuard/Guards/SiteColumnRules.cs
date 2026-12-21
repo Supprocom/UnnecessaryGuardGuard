@@ -235,20 +235,15 @@ namespace UnnecessaryGuardGuard.Guards
         /// <summary>
         /// The one bound of a clamp that has no range, as the Warning words it: "above 6" for System.Math.Min(x, 6) or System.MathF.Min and for a ternary
         /// that stops a value above its limit, "below 1" for Max(1, x) and for a ternary that stops a value below its limit. The limit is written as it is in
-        /// the code. Null when the clamp has no bound that is a constant. The method is the exact System.Math or System.MathF member, never a name.
+        /// the code. Null when the clamp has no bound that is a constant. The method is the System.Math or System.MathF member the compilation resolves (FactCalls.IsMathMember), never a name.
         /// </summary>
         public static string? OneSidedClamp(IOperation clamp)
         {
             switch (clamp)
             {
-                case IInvocationOperation { TargetMethod: { IsStatic: true, ContainingType: { } owner } method, Arguments: [var first, var second] }
-                    when string.Equals(owner.ToDisplayString(), "System.Math", StringComparison.Ordinal) || string.Equals(owner.ToDisplayString(), "System.MathF", StringComparison.Ordinal):
-                    var isMin = string.Equals(method.Name, "Min", StringComparison.Ordinal);
-                    if (!isMin && !string.Equals(method.Name, "Max", StringComparison.Ordinal))
-                    {
-                        return null;
-                    }
-
+                case IInvocationOperation { TargetMethod: { IsStatic: true } method, Arguments: [var first, var second] }
+                    when UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(method, "Min", "Max"):
+                    var isMin = UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(method, "Min");
                     var bound = first.Value.ConstantValue.HasValue ? first.Value : second.Value.ConstantValue.HasValue ? second.Value : null;
                     return bound is null ? null : (isMin ? "above " : "below ") + bound.Syntax.ToString();
                 case IConditionalOperation conditional when ValidityTests.StripConversions(conditional.Condition) is IBinaryOperation comparison:
