@@ -61,9 +61,9 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            var literal = (firstIsLiteral ? firstValue : secondValue)!;
+            var literal = firstIsLiteral ? firstValue : secondValue;
             var data = firstIsLiteral ? secondValue : firstValue;
-            return !IsZero(literal.ConstantValue.Value) && data is not null && IsMemberRead(data);
+            return literal is not null && !IsZero(literal.ConstantValue.Value) && data is not null && IsMemberRead(data);
         }
 
         /// <summary>
@@ -118,7 +118,7 @@ namespace UnnecessaryGuardGuard.Guards
             (IsByValueParameter(operation)
                 || operation is IFieldReferenceOperation { Instance: var fieldOwner } && IsByValueParameter(ValidityTests.StripConversions(fieldOwner))
                 || operation is IPropertyReferenceOperation { Property.IsIndexer: false, Instance: var propertyOwner } && IsByValueParameter(ValidityTests.StripConversions(propertyOwner)))
-            && operation!.Type is { SpecialType: SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16
+            && operation?.Type is { SpecialType: SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16
                 or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64
                 or SpecialType.System_IntPtr or SpecialType.System_UIntPtr };
 
@@ -189,6 +189,8 @@ namespace UnnecessaryGuardGuard.Guards
                     IIncrementOrDecrementOperation step => step.Target,
                     _ => null,
                 };
+                // UGG override: UGG1003
+                // Why: With this test (and the target above it) deleted, CanonicalCasesBatch21Tests CC-0964 fails: its bypassed code only assigns a field (`Name2 = value2;`), so the skip stops being a Warning. A field or property write outlives the call; the target of any other write (a local) does not.
                 if (target is IFieldReferenceOperation or IPropertyReferenceOperation)
                 {
                     return true;
@@ -312,10 +314,12 @@ namespace UnnecessaryGuardGuard.Guards
             var left = ValidityTests.StripConversions(comparison.LeftOperand);
             var right = ValidityTests.StripConversions(comparison.RightOperand);
             var operand = left is not null && right is not null && right.ConstantValue.HasValue ? left : right is not null && left is not null && left.ConstantValue.HasValue ? right : null;
-            if (operand is null || operand.Type is not { } operandType)
+            if (operand is null)
             {
                 return false;
             }
+
+            var operandType = operand.Type;
 
             foreach (var (clamped, other) in new[] { (conditional.WhenTrue, conditional.WhenFalse), (conditional.WhenFalse, conditional.WhenTrue) })
             {
@@ -355,12 +359,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsRangeEnd(object? value, ITypeSymbol? type)
         {
-            if (value is null || type is null)
-            {
-                return false;
-            }
-
-            (object Min, object Max)? range = type.SpecialType switch
+            (object Min, object Max)? range = type?.SpecialType switch
             {
                 SpecialType.System_Byte => (byte.MinValue, byte.MaxValue),
                 SpecialType.System_SByte => (sbyte.MinValue, sbyte.MaxValue),
@@ -394,10 +393,12 @@ namespace UnnecessaryGuardGuard.Guards
             var secondValue = ValidityTests.StripConversions(second.Value);
             var firstIsConstant = firstValue is not null && firstValue.ConstantValue.HasValue;
             var secondIsConstant = secondValue is not null && secondValue.ConstantValue.HasValue;
+            var constantOperand = firstIsConstant ? firstValue : secondValue;
             if (firstIsConstant == secondIsConstant
                 || (firstIsConstant ? secondValue : firstValue) is not IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } parameter }
                 || !IsIntegralType(parameter.Type)
-                || ToLong((firstIsConstant ? firstValue : secondValue)!.ConstantValue.Value) is not { } constant
+                || constantOperand is null
+                || ToLong(constantOperand.ConstantValue.Value) is not { } constant
                 || WritesParameter(methodBody, parameter))
             {
                 return false;
@@ -525,15 +526,22 @@ namespace UnnecessaryGuardGuard.Guards
             type.SpecialType is SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_Int32 or SpecialType.System_Int64
                 or SpecialType.System_Byte or SpecialType.System_UInt16 or SpecialType.System_UInt32;
 
-        private static long? ToLong(object? value) =>
-            value switch
+        private static long? ToLong(object? value)
+        {
+            // UGG override: UGG4002
+            // Why: Roslyn's IOperation.ConstantValue is typed object by the API. The switch names each integral type it converts; any other type, and null, takes the default arm and the caller treats the constant as unknown (no proof), so nothing is read unchecked.
+            return value switch
             {
                 sbyte or short or int or long or byte or ushort or uint => Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture),
                 _ => null,
             };
+        }
 
-        private static bool IsZero(object? value) =>
-            value switch
+        private static bool IsZero(object? value)
+        {
+            // UGG override: UGG4002
+            // Why: Roslyn's IOperation.ConstantValue is typed object by the API. The switch names each numeric type and tests it as that type; null and every other type are "not zero", which only withholds a finding.
+            return value switch
             {
                 null => false,
                 byte or sbyte or short or ushort or int or uint or long or ulong => Convert.ToDecimal(value, System.Globalization.CultureInfo.InvariantCulture) == 0m,
@@ -542,6 +550,7 @@ namespace UnnecessaryGuardGuard.Guards
                 decimal m => m == 0m,
                 _ => false,
             };
+        }
 
         // The value itself is read from a field or property of an object: directly, through "?." or "??", or as the result of a
         // nested System.Math.Min or System.Math.Max that has such a read as an argument. A computed value (arithmetic, a call's
