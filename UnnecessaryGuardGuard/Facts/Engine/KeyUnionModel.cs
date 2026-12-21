@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
@@ -47,12 +48,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         // Rule OfType: Enumerable.OfType<T>(Select(...)) keeps the non-null elements that are a T (the others, and the nulls, are dropped); the
         // elements of Select are the values of the map, of type T.
-        private static bool OfTypeKeepsNonNull(IInvocationOperation ofType, out IInvocationOperation select, out ITypeSymbol kept)
+        private static bool OfTypeKeepsNonNull(IInvocationOperation ofType, out IInvocationOperation select, [NotNullWhen(true)] out ITypeSymbol? kept)
         {
             select = ofType;
-            // UGG override: UGG4003
-            // Why: the out value is read only when the method returned true: its one caller (MinimumLength) tests the result in the same `||` chain and returns on false, so the null on the refusal path is never read; without the `!` the out parameter would have to be typed nullable and every later read warns (build red).
-            kept = null!;
+            kept = null;
             if (!FrameworkApi.Is(ofType.TargetMethod, "System.Linq.Enumerable.OfType<TResult>(System.Collections.IEnumerable)")
                 || ofType.TargetMethod.TypeArguments is not [var typeArgument]
                 || ofType.Arguments is not [{ Value: var selectValue }]
@@ -67,12 +66,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         // Rule Select: Enumerable.Select<S,R>(source, Func<S,R>) gives one result for each element of the source, in order.
-        private static bool SelectKeepsCount(IInvocationOperation select, out IOperation source, out IAnonymousFunctionOperation lambda)
+        private static bool SelectKeepsCount(IInvocationOperation select, out IOperation source, [NotNullWhen(true)] out IAnonymousFunctionOperation? lambda)
         {
             source = select;
-            // UGG override: UGG4003
-            // Why: the out value is read only when the method returned true: its one caller (MinimumLength) tests the result in the same `||` chain and returns on false, so the null on the refusal path is never read; without the `!` the out parameter would have to be typed nullable and every later read warns (build red).
-            lambda = null!;
+            lambda = null;
             // UGG override: UGG7001
             // Why: the source of the 1 is the .NET signature: the selector of Enumerable.Select is a Func<TSource, TResult>, which takes one parameter; the count is of the lambda's parameters.
             if (!FrameworkApi.Is(select.TargetMethod, "System.Linq.Enumerable.Select<TSource, TResult>(System.Collections.Generic.IEnumerable<TSource>, System.Func<TSource, TResult>)")
@@ -93,20 +90,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static bool LambdaYieldsFoundValueOrNull(
             IAnonymousFunctionOperation lambda,
             out IParameterSymbol element,
-            out IPropertySymbol map,
-            out ILocalSymbol key,
-            out ITypeSymbol valueType)
+            [NotNullWhen(true)] out IPropertySymbol? map,
+            [NotNullWhen(true)] out ILocalSymbol? key,
+            [NotNullWhen(true)] out ITypeSymbol? valueType)
         {
             element = lambda.Symbol.Parameters[0];
-            // UGG override: UGG4003
-            // Why: the out value is read only when the method returned true: its one caller (MinimumLength) tests the result in the same `||` chain and returns on false, so the null on the refusal path is never read; without the `!` the out parameter would have to be typed nullable and every later read warns (build red).
-            map = null!;
-            // UGG override: UGG4003
-            // Why: the out value is read only when the method returned true: its one caller (MinimumLength) tests the result in the same `||` chain and returns on false, so the null on the refusal path is never read; without the `!` the out parameter would have to be typed nullable and every later read warns (build red).
-            key = null!;
-            // UGG override: UGG4003
-            // Why: the out value is read only when the method returned true: its one caller (MinimumLength) tests the result in the same `||` chain and returns on false, so the null on the refusal path is never read; without the `!` the out parameter would have to be typed nullable and every later read warns (build red).
-            valueType = null!;
+            map = null;
+            key = null;
+            valueType = null;
             // UGG override: UGG7001
             // Why: the source of the 2 is the .NET signature: Dictionary<TKey, TValue> has two type arguments; the count is of the property type's arguments.
             if (lambda.Body.Operations is not [IReturnOperation { ReturnedValue: { } returned }]
