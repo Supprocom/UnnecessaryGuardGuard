@@ -342,7 +342,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                             }
                         }
 
-                        return 0;
+                        return -1;
                     }
 
                     public static int RequireSlot(int[] items, int target)
@@ -360,6 +360,46 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
             Assert.Single(diagnostics, d => string.Equals(d.Id, DiagnosticIds.LiteralBound, StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task MinusOneComparedWithAReturnThatIsNeverMinusOneIsNeverTrueAsync()
+        {
+            const string source = """
+                using System;
+
+                public static class OwnSentinel
+                {
+                    private static int FindSlot(int[] items, int target)
+                    {
+                        for (int i = 0; i < items.Length; i++)
+                        {
+                            if (items[i] == target)
+                            {
+                                return i;
+                            }
+                        }
+
+                        return 0;
+                    }
+
+                    public static int RequireSlot(int[] items, int target)
+                    {
+                        int slot = FindSlot(items, target);
+                        if (slot == -1)
+                        {
+                            throw new InvalidOperationException("Not found.");
+                        }
+
+                        return slot;
+                    }
+                }
+                """;
+
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
+            // The return fact of a method with a parameter (FindSlot returns an index or 0, never -1): the comparison is never true, and no Class 7 report is made on a part Class 1 reports.
+            Assert.Contains(diagnostics, d => string.Equals(d.Id, DiagnosticIds.NeverFires, StringComparison.Ordinal));
+            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, DiagnosticIds.LiteralBound, StringComparison.Ordinal));
         }
 
         [Fact]

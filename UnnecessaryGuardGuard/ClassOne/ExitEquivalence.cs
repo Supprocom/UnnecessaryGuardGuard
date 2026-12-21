@@ -460,7 +460,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     or IDefaultValueOperation or IVariableDeclaratorOperation or IVariableDeclarationOperation or IVariableDeclarationGroupOperation
                     or IExpressionStatementOperation or IFlowCaptureOperation or IFlowCaptureReferenceOperation or IDiscardOperation
                     or IPatternOperation or IIsPatternOperation or IParenthesizedOperation or IUnaryOperation { IsChecked: false } or ITupleOperation
-                    or IConstantPatternOperation or ISymbolInitializerOperation or ITypeOfOperation:
+                    or IConstantPatternOperation or ISymbolInitializerOperation or ITypeOfOperation or IIsTypeOperation:
                     return true;
                 case IAssignmentOperation assignment:
                     return assignment is not ISimpleAssignmentOperation { IsRef: true } && IsWritableLocal(assignment.Target, writable);
