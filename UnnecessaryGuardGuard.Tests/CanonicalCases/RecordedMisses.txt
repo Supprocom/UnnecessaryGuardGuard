@@ -217,3 +217,6 @@ CC-0082
 CC-1512
 # CC-1516: no literal step site yet (b5 declaration/step site); `i += 4` and `scale *= 4` get no UGG7001 today (b9 scratch run, 21 Dec).
 CC-1516
+# A list pattern with named elements is not reported as a count yet (b9 probe, 21 Dec: only the discard forms [_] and [_, _] are); Overwatch ruling-2026-12-21-listpattern.
+CC-1517
+CC-1519

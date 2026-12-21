@@ -311,5 +311,113 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source1516);
+
+        // CC-1517: a list pattern tests a count exactly as Length == 1 does, so [var only] reports UGG7001 as [_] does (Overwatch ruling-2026-12-21-listpattern)
+        private const string Source1517 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1517
+            {
+                internal static class Shapes
+                {
+                    internal static bool Check(int[] values)
+                    {
+            // BEGIN_CITED
+                        return values is [var only];   // <- MUST-FIRE here
+            // END_CITED
+                    }
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1517")]
+        public Task CC1517Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1517",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source1517);
+
+        // CC-1518: the twin of the one-element list pattern with a named element: the discard form already reports UGG7001
+        private const string Source1518 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1518
+            {
+                internal static class Shapes
+                {
+                    internal static bool Check(int[] values)
+                    {
+            // BEGIN_CITED
+                        return values is [_];   // <- MUST-FIRE here
+            // END_CITED
+                    }
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1518")]
+        public Task CC1518Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1518",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source1518);
+
+        // CC-1519: a list pattern tests a count exactly as Length == 2 does, so [var first, var second] reports UGG7001 as [_, _] does (Overwatch ruling-2026-12-21-listpattern)
+        private const string Source1519 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1519
+            {
+                internal static class Shapes
+                {
+                    internal static bool Check(int[] values)
+                    {
+            // BEGIN_CITED
+                        return values is [var first, var second];   // <- MUST-FIRE here
+            // END_CITED
+                    }
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1519")]
+        public Task CC1519Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1519",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source1519);
+
+        // CC-1520: the twin of the two-element list pattern with named elements: the discard form already reports UGG7001
+        private const string Source1520 =
+            """"
+            using System;
+
+            namespace CanonicalCase_1520
+            {
+                internal static class Shapes
+                {
+                    internal static bool Check(int[] values)
+                    {
+            // BEGIN_CITED
+                        return values is [_, _];   // <- MUST-FIRE here
+            // END_CITED
+                    }
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1520")]
+        public Task CC1520Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1520",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source1520);
     }
 }
