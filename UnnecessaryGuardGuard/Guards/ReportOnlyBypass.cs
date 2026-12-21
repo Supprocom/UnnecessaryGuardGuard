@@ -1,0 +1,292 @@
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace UnnecessaryGuardGuard.Guards
+{
+    /// <summary>
+    /// Owner rule (20 Dec, via Overwatch 18:59Z and the 21 Dec ruling on the report helper): inside an analyzer callback, its output is the
+    /// diagnostics it reports through <c>ReportDiagnostic</c> on the context it is given. A skip whose bypassed code only reports (directly or
+    /// through callees followed to their end) is the filter shape, not a narrowing: the element that is passed over reports nothing, and
+    /// nothing else is lost. Only what the bypassed code WRITES matters: its writes go only to ReportDiagnostic on a context, to locals, or to
+    /// private fields whose every reference, read and write, is inside the code that was followed, and which no reflection route in the
+    /// analysed code can reach. Everything is identified by symbol, no name is compared.
+    /// </summary>
+    internal static class ReportOnlyBypass
+    {
+        private static readonly string[] ContextTypes =
+        {
+            "Microsoft.CodeAnalysis.Diagnostics.SymbolAnalysisContext",
+            "Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext",
+            "Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext",
+            "Microsoft.CodeAnalysis.Diagnostics.CodeBlockAnalysisContext",
+            "Microsoft.CodeAnalysis.Diagnostics.SyntaxNodeAnalysisContext",
+            "Microsoft.CodeAnalysis.Diagnostics.SyntaxTreeAnalysisContext",
+            "Microsoft.CodeAnalysis.Diagnostics.SemanticModelAnalysisContext",
+            "Microsoft.CodeAnalysis.Diagnostics.CompilationAnalysisContext",
+            "Microsoft.CodeAnalysis.Diagnostics.AdditionalFileAnalysisContext",
+        };
+
+        /// <summary>True when the code the guard bypasses only reports diagnostics built from the element the guard tests.</summary>
+        internal static bool OnlyReports(IConditionalOperation guard, IReadOnlyList<IOperation> region)
+        {
+            if (region.Count == 0 || guard.SemanticModel?.Compilation is not { } compilation)
+            {
+                return false;
+            }
+
+            var walk = new Walk(compilation);
+            foreach (var root in region)
+            {
+                if (!walk.Visit(root))
+                {
+                    return false;
+                }
+            }
+
+            return walk.Reported && UsesElement(guard, region) && walk.FieldsAreOnlyUsedInside();
+        }
+
+        // The element the skip is about: what the guard's condition reads, and the variables of the loops it sits in.
+        private static bool UsesElement(IConditionalOperation guard, IReadOnlyList<IOperation> region)
+        {
+            var element = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            foreach (var node in guard.Condition.DescendantsAndSelf())
+            {
+                if (SymbolOf(node) is { } symbol)
+                {
+                    element.Add(symbol);
+                }
+            }
+
+            for (var current = guard.Parent; current is not null and not (IAnonymousFunctionOperation or ILocalFunctionOperation); current = current.Parent)
+            {
+                var locals = current switch
+                {
+                    IForEachLoopOperation forEach => forEach.Locals,
+                    IForLoopOperation forLoop => forLoop.Locals,
+                    _ => default,
+                };
+                foreach (var local in locals.IsDefault ? System.Linq.Enumerable.Empty<ILocalSymbol>() : locals)
+                {
+                    element.Add(local);
+                }
+            }
+
+            return region.Any(root => root.DescendantsAndSelf().Any(node => SymbolOf(node) is { } symbol && element.Contains(symbol)));
+        }
+
+        private static ISymbol? SymbolOf(IOperation operation) => operation switch
+        {
+            ILocalReferenceOperation local => local.Local,
+            IParameterReferenceOperation parameter => parameter.Parameter,
+            IFieldReferenceOperation field => field.Field,
+            IPropertyReferenceOperation property => property.Property,
+            _ => null,
+        };
+
+        private sealed class Walk
+        {
+            private readonly Compilation _compilation;
+            private readonly HashSet<IMethodSymbol> _followed = new(SymbolEqualityComparer.Default);
+            private readonly HashSet<IFieldSymbol> _written = new(SymbolEqualityComparer.Default);
+            private readonly List<SyntaxNode> _followedSyntax = new();
+            private bool _inCallee;
+
+            public Walk(Compilation compilation) => _compilation = compilation;
+
+            public bool Reported { get; private set; }
+
+            public bool Visit(IOperation root)
+            {
+                foreach (var node in root.DescendantsAndSelf())
+                {
+                    if (!NodeIsReportOnly(node))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            // Every written field is private, is referenced only inside the code that was followed, and no reflection route reaches it.
+            public bool FieldsAreOnlyUsedInside()
+            {
+                foreach (var field in _written)
+                {
+                    if (field.DeclaredAccessibility != Accessibility.Private || field.ContainingType is not { } owner || ReflectionReaches(owner))
+                    {
+                        return false;
+                    }
+
+                    foreach (var tree in owner.DeclaringSyntaxReferences.Select(reference => reference.SyntaxTree).Distinct())
+                    {
+                        var model = _compilation.GetSemanticModel(tree);
+                        foreach (var reference in tree.GetRoot().DescendantNodes())
+                        {
+                            if (model.GetOperation(reference) is IFieldReferenceOperation use
+                                && SymbolEqualityComparer.Default.Equals(use.Field, field)
+                                && !_followedSyntax.Any(followed => followed.SyntaxTree == reference.SyntaxTree && followed.Span.Contains(reference.Span)))
+                            {
+                                return false;
+                            }
+                        }
+                    }
+                }
+
+                return true;
+            }
+
+            private bool NodeIsReportOnly(IOperation node)
+            {
+                switch (node)
+                {
+                    case IInvocationOperation call:
+                        return CallIsReportOnly(call);
+                    case ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation:
+                        return TargetIsWritable(node is IAssignmentOperation assignment ? assignment.Target : ((IIncrementOrDecrementOperation)node).Target);
+                    case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } byReference:
+                        return TargetIsWritable(byReference.Value);
+                    case IThrowOperation or IAwaitOperation:
+                        return false;
+                    default:
+                        return true;
+                }
+            }
+
+            private bool TargetIsWritable(IOperation target)
+            {
+                var stripped = target;
+                while (stripped is IConversionOperation or IParenthesizedOperation or IArrayElementReferenceOperation)
+                {
+                    stripped = stripped switch
+                    {
+                        IConversionOperation conversion => conversion.Operand,
+                        IParenthesizedOperation parenthesized => parenthesized.Operand,
+                        _ => ((IArrayElementReferenceOperation)stripped).ArrayReference,
+                    };
+                }
+
+                switch (stripped)
+                {
+                    case ILocalReferenceOperation or IDiscardOperation:
+                        return true;
+                    case IFieldReferenceOperation field when _inCallee:
+                        _written.Add(field.Field);
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+
+            private bool CallIsReportOnly(IInvocationOperation call)
+            {
+                var method = call.TargetMethod;
+                if (IsContextReport(method))
+                {
+                    Reported = true;
+                    return true;
+                }
+
+                // A call on a field's value (a set's Add, a list's Add) writes that field.
+                if (call.Instance is { } receiver && StripToField(receiver) is { } field && !method.IsReadOnly && method.ContainingType.IsReferenceType)
+                {
+                    if (!_inCallee)
+                    {
+                        return false;
+                    }
+
+                    _written.Add(field);
+                }
+
+                var declared = method.OriginalDefinition;
+                if (declared.DeclaringSyntaxReferences.IsEmpty)
+                {
+                    // A method of a referenced assembly writes no field of the analysed code, except through a by-reference argument (checked on the argument).
+                    return true;
+                }
+
+                if (!_followed.Add(declared))
+                {
+                    return true;
+                }
+
+                foreach (var reference in declared.DeclaringSyntaxReferences)
+                {
+                    var syntax = reference.GetSyntax();
+                    var model = _compilation.GetSemanticModel(syntax.SyntaxTree);
+                    if (model.GetOperation(syntax) is not { } body)
+                    {
+                        return false;
+                    }
+
+                    _followedSyntax.Add(syntax);
+                    var wasInCallee = _inCallee;
+                    _inCallee = true;
+                    foreach (var node in body.DescendantsAndSelf())
+                    {
+                        if (!NodeIsReportOnly(node))
+                        {
+                            _inCallee = wasInCallee;
+                            return false;
+                        }
+                    }
+
+                    _inCallee = wasInCallee;
+                }
+
+                return true;
+            }
+
+            private static IFieldSymbol? StripToField(IOperation operation)
+            {
+                var current = operation;
+                while (current is IConversionOperation or IParenthesizedOperation)
+                {
+                    current = current is IConversionOperation conversion ? conversion.Operand : ((IParenthesizedOperation)current).Operand;
+                }
+
+                return current is IFieldReferenceOperation reference ? reference.Field : null;
+            }
+
+            private bool IsContextReport(IMethodSymbol method)
+            {
+                var original = method.OriginalDefinition;
+                foreach (var typeName in ContextTypes)
+                {
+                    if (_compilation.GetTypeByMetadataName(typeName) is { } type
+                        && type.GetMembers(nameof(Microsoft.CodeAnalysis.Diagnostics.SymbolAnalysisContext.ReportDiagnostic)).OfType<IMethodSymbol>().Any(member => SymbolEqualityComparer.Default.Equals(member, original)))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            // The type's code looks a field up by reflection: a call of a method of System.Type or of a type of System.Reflection.
+            private bool ReflectionReaches(INamedTypeSymbol owner)
+            {
+                var reflection = _compilation.GetTypeByMetadataName("System.Reflection.FieldInfo")?.ContainingNamespace;
+                var systemType = _compilation.GetTypeByMetadataName("System.Type");
+                foreach (var tree in owner.DeclaringSyntaxReferences.Select(reference => reference.SyntaxTree).Distinct())
+                {
+                    var model = _compilation.GetSemanticModel(tree);
+                    foreach (var syntax in tree.GetRoot().DescendantNodes())
+                    {
+                        if (model.GetOperation(syntax) is IInvocationOperation call
+                            && (SymbolEqualityComparer.Default.Equals(call.TargetMethod.ContainingType, systemType)
+                                || (reflection is not null && SymbolEqualityComparer.Default.Equals(call.TargetMethod.ContainingType.ContainingNamespace, reflection))))
+                        {
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
+            }
+        }
+    }
+}

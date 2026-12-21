@@ -412,6 +412,13 @@ namespace UnnecessaryGuardGuard.Guards
                 return applied;
             }
 
+            // The bypassed code only reports diagnostics built from the element (owner rule, 21 Dec): the filter shape of an analyzer callback.
+            if (operation is IConditionalOperation { Syntax: IfStatementSyntax } reporting
+                && ReportOnlyBypass.OnlyReports(reporting, BypassedRegionOf(reporting)))
+            {
+                return applied with { Rule = TraceRule.OwnMeaningPrefix + "reports-only", Reported = false };
+            }
+
             if (IsComputedOutParameterReturn(operation, firesWhenConditionFalse))
             {
                 return applied with { Rule = TraceRule.OwnMeaningPrefix + "computed-out-return", Reported = false };
