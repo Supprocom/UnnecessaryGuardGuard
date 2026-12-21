@@ -3764,12 +3764,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
             // END_CITED
                         private readonly Name6 Name5;
-                        private readonly Name18.Name24 Name2 = default!;
-                        private readonly Name18.Name25 Name10 = default!;
+                        // PooledPerformanceRegression.cs:621 and :872 at NAM 9349e57: _workload = workload, the workload comes in through the constructor from outside the analysed code.
+                        private readonly Name18.Name24 Name2;
+                        private readonly Name18.Name25 Name10;
+                        public Name23(Name6 value30, Name18.Name24 value31, Name18.Name25 value32) { Name5 = value30; Name2 = value31; Name10 = value32; }
                         public void Dispose() { }
                     }
                     private unsafe partial class Name24
                     {
+                        internal Name24(ulong[] value33) { Name3 = value33; }
                         internal ulong[] Name3 { get; }
                     }
                     private unsafe partial class Name25
@@ -3934,12 +3937,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
             // END_CITED
                         private readonly Name6 Name5;
-                        private readonly Name18.Name24 Name2 = default!;
-                        private readonly Name18.Name25 Name10 = default!;
+                        // PooledPerformanceRegression.cs:621 and :872 at NAM 9349e57: _workload = workload, the workload comes in through the constructor from outside the analysed code.
+                        private readonly Name18.Name24 Name2;
+                        private readonly Name18.Name25 Name10;
+                        public Name23(Name6 value30, Name18.Name24 value31, Name18.Name25 value32) { Name5 = value30; Name2 = value31; Name10 = value32; }
                         public void Dispose() { }
                     }
                     private unsafe partial class Name24
                     {
+                        internal Name24(ushort[] value33) { Name3 = value33; }
                         internal ushort[] Name3 { get; }
                     }
                     private unsafe partial class Name25

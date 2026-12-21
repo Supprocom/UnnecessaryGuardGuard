@@ -3199,17 +3199,123 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 public unsafe readonly partial record struct Name2
                 {
-                    public Name2(int value10, int value11, float value12) { }
+                    public Name2(int value10, int value11, float value12) { Name20 = value10; Name21 = value11; Name6 = value12; }
+                    public int Name20 { get; init; }
+                    public int Name21 { get; init; }
                     public float Name6 { get; init; }
                 }
                 public static unsafe partial class Name4
                 {
-                    internal static global::System.Collections.Generic.List<Name2> Name5(int value13, global::System.Collections.Generic.IReadOnlyList<Name2> value14) { return default!; }
+                    // MinimumSpanningEdges, GraphMinimumSpanningForestV1Block.Cpu.cs:14-47 at MB 2b123eac; Find is GraphMathBlocks.cs:19-26.
+                    internal static global::System.Collections.Generic.List<Name2> Name5(int value13, global::System.Collections.Generic.IReadOnlyList<Name2> value14)
+                    {
+                        var value15 = Name7.Name10(value13);
+                        var value16 = new byte[value13];
+                        var value17 = new global::System.Collections.Generic.List<Name2>();
+                        var value18 = Name7.Name11(
+                            value14,
+                            (value19, value20) =>
+                            {
+                                if (value19.Name6 < value20.Name6)
+                                    return -1;
+                                if (value19.Name6 > value20.Name6)
+                                    return 1;
+                                if (value19.Name20 != value20.Name20)
+                                    return value19.Name20.CompareTo(value20.Name20);
+                                return value19.Name21.CompareTo(value20.Name21);
+                            });
+                        for (var value21 = 0; value21 < value18.Length; value21++)
+                        {
+                            var value22 = value18[value21];
+                            var value23 = Name12(value15, value22.Name20);
+                            var value24 = Name12(value15, value22.Name21);
+                            if (value23 == value24)
+                                continue;
+                            if (value16[value23] < value16[value24])
+                                value15[value23] = value24;
+                            else if (value16[value23] > value16[value24])
+                                value15[value24] = value23;
+                            else
+                            {
+                                value15[value24] = value23;
+                                value16[value23]++;
+                            }
+
+                            value17.Add(value22);
+                        }
+
+                        return value17;
+                    }
+                    private static int Name12(int[] value25, int value26)
+                    {
+                        while (value25[value26] != value26)
+                        {
+                            value25[value26] = value25[value25[value26]];
+                            value26 = value25[value26];
+                        }
+                        return value26;
+                    }
                 }
                 internal static unsafe partial class Name7
                 {
-                    public static int Name9(float value15, float value16) { return default!; }
-                    public static void Name8<TParam1>(TParam1[] value17, global::System.Comparison<TParam1> value18) { }
+                    public static int Name9(float value15, float value16) { return value15 < value16 ? -1 : value15 > value16 ? 1 : 0; }
+                    // MathBlockCollectionPrimitives.cs:88-93 (Range), :114-119 (SortedCopy), :12-17 (Copy), :163-203 (StableMergeSort) at MB 2b123eac.
+                    public static int[] Name10(int value30)
+                    {
+                        var value31 = new int[value30];
+                        for (var value32 = 0; value32 < value30; value32++)
+                            value31[value32] = value32;
+                        return value31;
+                    }
+                    public static TParam2[] Name11<TParam2>(global::System.Collections.Generic.IReadOnlyList<TParam2> value33, global::System.Comparison<TParam2> value34)
+                    {
+                        var value35 = new TParam2[value33.Count];
+                        for (var value36 = 0; value36 < value33.Count; value36++)
+                            value35[value36] = value33[value36];
+                        Name8(value35, value34);
+                        return value35;
+                    }
+                    public static void Name8<TParam1>(TParam1[] value17, global::System.Comparison<TParam1> value18)
+                    {
+                        if (value17.Length < 2)
+                            return;
+                        Name13(value17.AsSpan(), new TParam1[value17.Length].AsSpan(), value18);
+                    }
+                    internal static void Name13<TParam3>(global::System.Span<TParam3> value40, global::System.Span<TParam3> value41, global::System.Comparison<TParam3> value42)
+                    {
+                        if (value40.Length < 2)
+                            return;
+                        var value43 = 1;
+                        while (true)
+                        {
+                            var value44 = 0;
+                            while (value44 < value40.Length)
+                            {
+                                var value45 = value40.Length - value44;
+                                var value46 = value43 < value45 ? value44 + value43 : value40.Length;
+                                var value47 = value43 > int.MaxValue - value43 ? int.MaxValue : value43 + value43;
+                                var value48 = value47 < value45 ? value44 + value47 : value40.Length;
+                                var value49 = value44;
+                                var value50 = value46;
+                                var value51 = value44;
+                                while (value49 < value46 && value50 < value48)
+                                    value41[value51++] = value42(value40[value49], value40[value50]) <= 0
+                                        ? value40[value49++]
+                                        : value40[value50++];
+                                while (value49 < value46)
+                                    value41[value51++] = value40[value49++];
+                                while (value50 < value48)
+                                    value41[value51++] = value40[value50++];
+                                for (var value52 = value44; value52 < value48; value52++)
+                                    value40[value52] = value41[value52];
+                                value44 = value48;
+                            }
+
+                            if (value43 >= value40.Length - value43)
+                                return;
+                            value43 += value43;
+                        }
+                    }
                 }
             }
 

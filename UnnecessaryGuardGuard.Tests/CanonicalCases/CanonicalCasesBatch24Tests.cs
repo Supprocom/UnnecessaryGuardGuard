@@ -8297,6 +8297,21 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                     }
             // END_CITED
+                    // The only caller of the method above (NativeAllocationAnalyzer.cs:4620-4627 at NAM 9349e57, the loop body of ReportTransferViewEscapes).
+                    private void Name14(IInvocationOperation value17)
+                    {
+                        foreach (IArgumentOperation value18 in value17.Arguments)
+                        {
+                            AnonymousFunctionExpressionSyntax[] value19 = value18.Value.Syntax
+                                .DescendantNodesAndSelf()
+                                .OfType<AnonymousFunctionExpressionSyntax>()
+                                .ToArray();
+                            if (value19.Length != 0)
+                            {
+                                Name4(value19[0]);
+                            }
+                        }
+                    }
                         private readonly Name11.Name13 Name9 = default!;
                         private readonly global::System.Collections.Generic.HashSet<string> Name8 = default!;
                         private bool Name7;

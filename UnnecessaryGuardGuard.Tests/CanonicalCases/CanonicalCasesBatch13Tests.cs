@@ -3270,12 +3270,36 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     return value5;
                 }
             // END_CITED
-                    internal static long Name5(int value9, long value10) { return default!; }
+                    // WindowCudaBlockCatalog.cs:171-181 at MB 2b123eac (ScratchDoubles), :19 (FirstMaskedSource), :183-197 (MaskedScratchDoubles, SeriesCount :178).
+                    // The table of masked sources (MaskedSources, :151) is computed from the catalog at run time: a value from outside the analysed code.
+                    internal static class OpaqueStub { internal static extern T Value<T>(); }
+                    internal static readonly int[] Name20 = OpaqueStub.Value<int[]>();
+                    internal const int Name12 = 59;
+                    internal static long Name5(int value9, long value10) => value9 switch
+                    {
+                        >= Name12 => Name13(value9 - Name12, value10),
+                        44 or 47 or 48 => value10,
+                        2 or 3 or 4 or 8 or 21 => value10 * 2,
+                        22 => value10 * (value10 - 1),
+                        15 => value10 * (value10 + 1),
+                        53 or 54 => 118,
+                        55 or 56 or 57 or 58 => 236,
+                        _ => 0
+                    };
+                    internal static int Name14(int value21) => value21 is 2 or 4 or 5 or 6 or 7 or 9 or 10 or 18 or 21 or 22 or 23 or 24 ? 2 : 1;
+                    internal static long Name13(int value22, long value10)
+                    {
+                        var value23 = Name20[value22];
+                        var value24 = value23 == 25 ? 0 : Name14(value23);
+                        var value25 = value23 == 25 ? 2 : 1;
+                        return Name5(value23, value10) + ((value24 + value25) * value10);
+                    }
                 }
                 internal unsafe readonly partial struct Name2
                 {
-                    internal static Name2 Name8 { get; }
-                    internal static Name2 Name10 { get; }
+                    private Name2(int value26) { Name4 = value26; }
+                    internal static Name2 Name8 { get; } = new(sizeof(float));
+                    internal static Name2 Name10 { get; } = new(sizeof(double));
                     internal int Name4 { get; }
                         internal static Name2 Name3(Name1 value8) => value8 switch
                 {
@@ -4523,8 +4547,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    internal static global::System.Span<float> Name2(int value15) { return default!; }
-                    internal static global::System.Span<float> Name5(int value16) { return default!; }
+                    internal static global::System.Span<float> Name2(int value15) { return new float[value15]; }
+                    internal static global::System.Span<float> Name5(int value16) { return new float[value16]; }
                 }
                 internal unsafe partial class Name12 : Name13
                 {
@@ -4568,7 +4592,29 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal abstract unsafe partial class Name13 : Name14
                 {
                     protected abstract float Name11(global::System.ReadOnlySpan<float> value17, global::System.ReadOnlySpan<float> value18);
-                    internal override void Name16(object? value19, global::System.Collections.Generic.IReadOnlyList<Name15> value20, int value21, int value22, float value23, global::System.Span<float> value24, global::System.Span<bool> value25) { }
+                    internal sealed override void Name16(object? value19, global::System.Collections.Generic.IReadOnlyList<Name15> value20, int value21, int value22, float value23, global::System.Span<float> value24, global::System.Span<bool> value25)
+                    {
+                        var value42 = value20[0].Name18().Span;
+                        var value43 = value20[1].Name18().Span;
+                        for (var value44 = 0; value44 < value22 - 1; value44++)
+                        {
+                            if (!value24.IsEmpty)
+                                value24[value44] = value23;
+                            if (!value25.IsEmpty)
+                                value25[value44] = false;
+                        }
+
+                        for (var value45 = value22 - 1; value45 < value21; value45++)
+                        {
+                            var value46 = value45 - value22 + 1;
+                            var value47 = Name11(value42.Slice(value46, value22), value43.Slice(value46, value22));
+                            var value48 = float.IsFinite(value47);
+                            if (!value24.IsEmpty)
+                                value24[value45] = value48 ? value47 : value23;
+                            if (!value25.IsEmpty)
+                                value25[value45] = value48;
+                        }
+                    }
                 }
                 internal abstract unsafe partial class Name14
                 {
@@ -4576,15 +4622,18 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 public unsafe readonly partial struct Name15
                 {
+                    private readonly float[] Name17;
+                    public Name15(float[] value41) { Name17 = value41; }
+                    public ReadOnlyMemory<float> Name18() { return Name17; }
                 }
                 internal static unsafe partial class Name3
                 {
-                    public static bool Name4(float value33) { return default!; }
+                    public static bool Name4(float value33) { return float.IsFinite(value33); }
                 }
                 internal static unsafe partial class Name6
                 {
-                    public static int Name8(float value34, float value35) { return default!; }
-                    internal static void Name7<TParam1>(global::System.Span<TParam1> value36, global::System.Span<TParam1> value37, global::System.Comparison<TParam1> value38) { }
+                    public static int Name8(float value34, float value35) { return value34.CompareTo(value35); }
+                    internal static void Name7<TParam1>(global::System.Span<TParam1> value36, global::System.Span<TParam1> value37, global::System.Comparison<TParam1> value38) { MemoryExtensions.Sort(value36, value38); }
                 }
                 public static unsafe partial class Name9
                 {
