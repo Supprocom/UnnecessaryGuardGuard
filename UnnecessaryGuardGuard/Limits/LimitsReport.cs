@@ -318,6 +318,12 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 // a literal together with a non-literal term in a bound: it has twins that are limits and twins that are not.
                 var combined = string.Format(CultureInfo.InvariantCulture, "This bound combines {0} with {1}; consider writing it from its source, configuration, or an override.", Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields), other.Syntax);
+                // The same constant reported as a Warning at its definition is reported once, there.
+                if (ValidityTests.StripConversions(site.Origin) is IFieldReferenceOperation { Field: { IsConst: true } declaredField } && _declaredBound.Contains(declaredField.OriginalDefinition))
+                {
+                    return true;
+                }
+
                 if (IsFixedAtCompileTime(other))
                 {
                     // The other term is itself a constant, so the bound is a fixed number written in two parts; it may be a limit or a derived value: an Info.
@@ -419,7 +425,7 @@ namespace UnnecessaryGuardGuard.Limits
                 Emit(
                     UggDescriptors.LiteralBound,
                     site.At,
-                    string.Format(CultureInfo.InvariantCulture, "This {0} {1} ({2}) is made of literals that bound or decide something. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", what, site.Symbol.Name, site.Text));
+                    string.Format(CultureInfo.InvariantCulture, "This {0} {1} ({2}) is a bound. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", what, site.Symbol.Name, site.Text));
             }
         }
 
