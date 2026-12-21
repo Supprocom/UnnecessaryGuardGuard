@@ -68,5 +68,66 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.DoesNotContain(id + " Error", report, StringComparison.Ordinal);
             Assert.Contains("UGG7001", report, StringComparison.Ordinal);
         }
+
+        // Overwatch conditions for the UGG1005 text: it fires only when the part makes the whole condition always true, only when the branch always
+        // leaves, and never advises "make the branch unconditional" over operands that have an effect.
+        [Fact]
+        public async Task AnAlwaysTrueOperandOfAnAndDoesNotMakeTheConditionAlwaysTrueAsync()
+        {
+            string report = await ReportAsync("""
+                public int M(int[] items, bool b)
+                {
+                    var n = items.Length & 0;
+                    if (n <= 7 && b) return -1;
+                    return items[0];
+                }
+                """).ConfigureAwait(true);
+            Assert.DoesNotContain("UGG1005", report, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task AnAlwaysTrueConditionWhoseBranchDoesNotLeaveIsNotUgg1005Async()
+        {
+            string report = await ReportAsync("""
+                public int M(int[] items)
+                {
+                    var n = items.Length & 0;
+                    var x = 0;
+                    if (n <= 7) { x = 1; }
+                    return x + items[0];
+                }
+                """).ConfigureAwait(true);
+            Assert.DoesNotContain("UGG1005", report, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task AnAlwaysTrueOperandAfterAnOperandWithAnEffectIsNotUgg1005Async()
+        {
+            string report = await ReportAsync("""
+                private int _calls;
+                private bool Next() { _calls++; return _calls > 3; }
+                public int M(int[] items)
+                {
+                    var n = items.Length & 0;
+                    if (Next() || n <= 7) return -1;
+                    return items[0];
+                }
+                """).ConfigureAwait(true);
+            Assert.DoesNotContain("UGG1005", report, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task AnAlwaysTrueOperandAfterAPureOperandIsUgg1005Async()
+        {
+            string report = await ReportAsync("""
+                public int M(int[] items, bool b)
+                {
+                    var n = items.Length & 0;
+                    if (b || n <= 7) return -1;
+                    return items[0];
+                }
+                """).ConfigureAwait(true);
+            Assert.Contains("UGG1005 Error 'n <= 7' is always true here", report, StringComparison.Ordinal);
+        }
     }
 }
