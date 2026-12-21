@@ -48,29 +48,92 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         }
 
         // Row 2 (GuardProof.cs:364 scope.Parts.Take(before + 1)):
-        // In `if (s == null || s.Length == 0) throw ...; if (s.Length <= 5) throw ...;`, when testing part 0 (`s == null`, before == 0),
-        // `s.Length` has NOT run yet. With Take(before + 1), `s == null` stays needed (removing it throws NullReferenceException on null) and only
-        // `s.Length == 0` is reported covered; with Take(before + 2), `s.Length` is falsely treated as already run and `s == null` is falsely flagged.
+        // In `if (s == null || s.Length == 0 || s == null) throw ...;`, when testing part 0 (`s == null`, before == 0),
+        // `s.Length` (part 1) has NOT run yet, so part 0 is needed to prevent NullReferenceException in part 1 and only part 2 (`s == null`) is covered.
+        // With Take(before + 2), `s.Length` is falsely treated as already evaluated and part 0 is falsely reported as covered too.
         [Fact]
         public async Task RanOperationsIncludesOnlyPartsUpToTheCurrentPartAsync()
         {
             const string members = """
                 public void M(string? s)
                 {
-                    if (s == null || s.Length == 0) throw new ArgumentException("bad");
-                    if (s.Length <= 5) throw new ArgumentException("bad");
+                    if (s == null || s.Length == 0 || s == null) throw new ArgumentException("bad");
                 }
                 """;
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(members)).ConfigureAwait(true);
             var covered = diagnostics.Where(d => d.Id is "UGG1002" or "UGG1003").ToList();
             Diagnostic only = Assert.Single(covered);
-            Assert.Contains("'s.Length == 0'", only.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
-            Assert.DoesNotContain("'s == null'", only.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            int part2Start = Wrap(members).LastIndexOf("s == null", StringComparison.Ordinal);
+            Assert.Equal(part2Start, only.Location.SourceSpan.Start);
+        }
+
+        // Row 5 (ProvenLoss.cs:30 `block.Operations.Length == 1 && OnlyLeaves(block.Operations[0])`):
+        // A single-statement catch handler `{ return; }` in a void method is a proven leaf swallow (UGG3106 Warning).
+        [Fact]
+        public async Task SingleStatementCatchBlockIsProvenLeafSwallowAsync()
+        {
+            const string source = """
+                using System;
+                public static class C
+                {
+                    public static void RunOrIgnore(Action action)
+                    {
+                        try
+                        {
+                            action();
+                        }
+                        catch (InvalidOperationException)
+                        {
+                            return;
+                        }
+                    }
+                }
+                """;
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
+            Assert.Contains(diagnostics, d => string.Equals(d.Id, "UGG3106", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Warning);
+        }
+
+        // Row 24 fresh-local (KeyUnionModel.cs:422 `declarations == 1`):
+        // Mutating a fresh local dictionary created by `new()` inside the method does not invalidate the element maps.
+        [Fact]
+        public async Task MutatingAFreshLocalDictionaryStillAllowsKeyUnionProofAsync()
+        {
+            const string source = """
+                using System;
+                using System.Collections.Generic;
+                using System.Linq;
+                public sealed class Item { public int V; }
+                public sealed class Box { public Dictionary<string, Item> Map { get; } = new(); }
+                public static class C
+                {
+                    public static int M(IReadOnlyList<Box> boxes)
+                    {
+                        HashSet<string> Union<T>(Func<Box, Dictionary<string, T>> sel)
+                        {
+                            HashSet<string> set = new();
+                            foreach (Box b in boxes) { set.UnionWith(sel(b).Keys); }
+                            return set;
+                        }
+                        Dictionary<string, Item> scratch = new();
+                        scratch.Remove("a");
+                        int total = 0;
+                        foreach (string k in Union(static b => b.Map))
+                        {
+                            Item[] found = Enumerable.ToArray(Enumerable.OfType<Item>(Enumerable.Select(boxes, b => b.Map.TryGetValue(k, out Item? v) ? v : null)));
+                            if (found.Length == 0) { continue; }
+                            total += found[0].V;
+                        }
+                        return total;
+                    }
+                }
+                """;
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
+            Assert.Contains(diagnostics, d => string.Equals(d.Id, "UGG1001", StringComparison.Ordinal));
         }
 
         // Row 24 (DotNetAssemblies.cs:37 `for (int i = 0; i + 1 < parts.Length; i++)`):
-        // A path under `shared/Microsoft.NETCore.App/<ver>/Lib.dll` or `sdk/<ver>/Roslyn/Lib.dll` ships with the SDK, while a path whose last segment
-        // is `Microsoft.NETCore.App` (no version/file following it) or `sdk/<ver>` (no file following version) does not and never throws IndexOutOfRangeException.
+        // A path ending in `shared/Microsoft.NETCore.App/ProbeLib.dll` has its framework directory at index `parts.Length - 2`,
+        // which requires `i + 1 < parts.Length` (breaks under `i + 2 < parts.Length`), while `shared/Microsoft.NETCore.App` (trailing) is false.
         [Fact]
         public void DotNetAssembliesRequiresTrailingSegmentsWithoutOutOfRangeAccess()
         {
@@ -79,17 +142,68 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.True(dummyLib.Emit(peStream, cancellationToken: TestContext.Current.CancellationToken).Success);
             byte[] image = peStream.ToArray();
 
-            var sdkRef = MetadataReference.CreateFromImage(image, filePath: Path.Combine(Path.GetTempPath(), "dotnet", "sdk", "10.0.100", "ProbeLib.dll"));
+            var directSharedRef = MetadataReference.CreateFromImage(image, filePath: Path.Combine(Path.GetTempPath(), "shared", "Microsoft.NETCore.App", "ProbeLib.dll"));
             var truncatedSdkRef = MetadataReference.CreateFromImage(image, filePath: Path.Combine(Path.GetTempPath(), "dotnet", "sdk", "ProbeLib.dll"));
             var trailingFrameworkRef = MetadataReference.CreateFromImage(image, filePath: Path.Combine(Path.GetTempPath(), "shared", "Microsoft.NETCore.App"));
 
-            var compSdk = CSharpCompilation.Create("App1", Array.Empty<SyntaxTree>(), new[] { sdkRef });
+            var compShared = CSharpCompilation.Create("App1", Array.Empty<SyntaxTree>(), new[] { directSharedRef });
             var compTruncated = CSharpCompilation.Create("App2", Array.Empty<SyntaxTree>(), new[] { truncatedSdkRef });
             var compTrailing = CSharpCompilation.Create("App3", Array.Empty<SyntaxTree>(), new[] { trailingFrameworkRef });
 
-            Assert.True(DotNetAssemblies.ShipsWithSdk(compSdk, (IAssemblySymbol)compSdk.GetAssemblyOrModuleSymbol(sdkRef)!));
+            Assert.True(DotNetAssemblies.ShipsWithSdk(compShared, (IAssemblySymbol)compShared.GetAssemblyOrModuleSymbol(directSharedRef)!));
             Assert.False(DotNetAssemblies.ShipsWithSdk(compTruncated, (IAssemblySymbol)compTruncated.GetAssemblyOrModuleSymbol(truncatedSdkRef)!));
             Assert.False(DotNetAssemblies.ShipsWithSdk(compTrailing, (IAssemblySymbol)compTrailing.GetAssemblyOrModuleSymbol(trailingFrameworkRef)!));
+        }
+
+        // Row 24 sequence-slice (ExitModels.cs:64 `argumentCount == 1`):
+        // `_seq = _seq.Slice(count)` (1-argument ReadOnlySequence<T>.Slice(long)) is a self-slice no-op when `count == 0`, so `if (count == 0) return;` is exit-equivalent.
+        [Fact]
+        public async Task SingleArgumentReadOnlySequenceSliceFromZeroIsSelfSliceNoOpAsync()
+        {
+            const string source = """
+                using System.Buffers;
+                public sealed class ReaderBox
+                {
+                    private ReadOnlySequence<byte> _seq;
+                    public void Advance(long count)
+                    {
+                        if (count == 0)
+                        {
+                            return;
+                        }
+                        _seq = _seq.Slice(count);
+                    }
+                }
+                """;
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
+            Assert.Contains(diagnostics, d => d.Id is "UGG1001" or "UGG1002");
+        }
+
+        // Row 29 ToLong & IsZero (ProvenLoss.cs:531, 542):
+        // ToLong drives IsClampInsideAcceptedRange (UGG3104 Warning on Math.Min(n, 50) after 0..100 check);
+        // IsZero distinguishes Math.Max(Value, 0) (sign split: Info, not Warning) from Math.Max(Value, 5) (data clamp: Warning).
+        [Fact]
+        public async Task ProvenLossToLongAndIsZeroDistinguishClampInsideAcceptedRangeAndZeroFloorAsync()
+        {
+            const string source = """
+                using System;
+                public sealed class C
+                {
+                    public int Value;
+                    public static int ClampAccepted(int n)
+                    {
+                        if (n < 0 || n > 100)
+                        {
+                            throw new ArgumentOutOfRangeException(nameof(n));
+                        }
+                        return Math.Min(n, 50);
+                    }
+                    public int ZeroFloor() => Math.Max(Value, 0);
+                }
+                """;
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
+            Assert.Contains(diagnostics, d => string.Equals(d.Id, "UGG3104", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Warning && d.Location.GetLineSpan().StartLinePosition.Line == 10);
+            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, "UGG3104", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Warning && d.Location.GetLineSpan().StartLinePosition.Line == 12);
         }
     }
 }
