@@ -195,5 +195,32 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         // A call in the loop that the pure-method fact proves changes nothing: the model still applies.
         [Fact]
         public Task APureCallInTheLoopStillReportsTheCheckAsync() => VerifyAsync(Method("Quiet(boxes[0]);\n" + Chain, Guard));
+
+        // A call of a package (not the SDK) with the box as an argument: it can clear the map, so the model declines.
+        [Fact]
+        public async Task APackageCallTakingTheBoxKeepsTheCheckAsync()
+        {
+            var library = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
+                "PackageLib",
+                new[] { Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("public static class Lib { public static void Touch(object o) { } }", cancellationToken: TestContext.Current.CancellationToken) },
+                AnalyzerHarness.Compile(HarnessOptions.Default, "class X {}").References,
+                new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
+            using var stream = new System.IO.MemoryStream();
+            Assert.True(library.Emit(stream, cancellationToken: TestContext.Current.CancellationToken).Success);
+            var reference = Microsoft.CodeAnalysis.MetadataReference.CreateFromImage(stream.ToArray());
+            var options = HarnessOptions.Default with { ExtraReferences = new[] { reference } };
+            var diagnostics = await AnalyzerHarness.RunAsync(options, null, Wrap(Method("Lib.Touch(boxes[0]);\n" + Chain, PlainGuard))).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003");
+            var control = await AnalyzerHarness.RunAsync(options, null, Wrap(Method(Chain, PlainGuard))).ConfigureAwait(true);
+            Assert.Contains(control, d => string.Equals(d.Id, "UGG1001", StringComparison.Ordinal));
+        }
+
+        // A call of the SDK that is given the map as an argument: any method taking the dictionary may change it, so the model declines.
+        [Fact]
+        public Task AnSdkCallTakingTheMapKeepsTheCheckAsync() => AssertKeptAsync(Method("var count = System.Linq.Enumerable.Count(boxes[0].Map);\n" + Chain, PlainGuard));
+
+        // A call of the SDK that takes neither the box nor the map: the model still applies.
+        [Fact]
+        public Task AnSdkCallTakingNeitherStillReportsTheCheckAsync() => VerifyAsync(Method("var text = string.Concat(\"a\", \"b\");\n" + Chain, Guard));
     }
 }

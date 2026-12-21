@@ -21,7 +21,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     internal static class KeyUnionModel
     {
         /// <summary>1 when the invocation is a <c>ToArray()</c> of the chain above, so that it holds at least one element; null otherwise.</summary>
-        public static long? MinimumLength(IInvocationOperation invocation, IOperation? root, ISymbolFacts symbolFacts)
+        public static long? MinimumLength(IInvocationOperation invocation, IOperation? root, ISymbolFacts symbolFacts, Compilation? compilation)
         {
             if (!FrameworkApi.Is(invocation.TargetMethod, "System.Linq.Enumerable.ToArray<TSource>(System.Collections.Generic.IEnumerable<TSource>)")
                 || root is null
@@ -38,7 +38,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
-            return KeyIsMemberOfUnion(toArray, key, source, element, map, symbolFacts) ? 1 : null;
+            return KeyIsMemberOfUnion(toArray, key, source, element, map, symbolFacts, compilation, new[] { toArray.Syntax, ofType.Syntax, select.Syntax }) ? 1 : null;
         }
 
         // The control flow graph holds copies of the operations without their parents: the same call in the body's own tree, where its loop and function are.
@@ -120,7 +120,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         // Rule UnionWith: set.UnionWith(sel(e).Keys) for every e of S, on a set made empty and given nothing else, adds every key of sel(e) to
         // the set, and nothing but those keys. The loop variable `key` runs over that set, and the map of `sel` is the map of the lambda.
-        private static bool KeyIsMemberOfUnion(IInvocationOperation toArray, ILocalSymbol key, IOperation select, IParameterSymbol element, IPropertySymbol map, ISymbolFacts symbolFacts)
+        private static bool KeyIsMemberOfUnion(IInvocationOperation toArray, ILocalSymbol key, IOperation select, IParameterSymbol element, IPropertySymbol map, ISymbolFacts symbolFacts, Compilation? compilation, SyntaxNode[] chain)
         {
             for (IOperation? parent = toArray.Parent; parent is not null; parent = parent.Parent)
             {
@@ -135,7 +135,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
                 return UnionBuiltFromMap(union, select, element, map)
                     && NoDictionaryIsChangedElsewhere(toArray, map)
-                    && NoCallOfUnprovenEffect(loop, symbolFacts);
+                    && NoCallOfUnprovenEffect(loop, symbolFacts, compilation, new[] { element.Type, map.Type }, chain);
             }
 
             return false;
@@ -238,17 +238,28 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         // Nothing in the loop (every pass of it runs between the union and a use of it) may run code of the program whose effects are not
         // proven: such a call could clear or fill a map, or change the sequence, and then "at least one element" would be false. A call is
-        // proven when it is of the operation table, of the framework, or of a method the pure-method fact proves; a property is proven when
-        // it is a library property or a plain auto-property (the facts of FactCalls); a method group is proven as a call is.
-        private static bool NoCallOfUnprovenEffect(IForEachLoopOperation loop, ISymbolFacts symbolFacts)
+        // proven when it is of the operation table; of a method the pure-method fact proves; of an assembly that ships with the SDK
+        // (DotNetAssemblies.ShipsWithSdk, never a package) none of whose receiver and arguments can hold the box or the map (their types are, or
+        // reach, those types), except the read-only members of the map's type and the calls of the chain itself; a property is proven when it
+        // is a library property or a plain auto-property (the facts of FactCalls).
+        private static bool NoCallOfUnprovenEffect(IForEachLoopOperation loop, ISymbolFacts symbolFacts, Compilation? compilation, ITypeSymbol[] reached, SyntaxNode[] chain)
         {
+            IOperation root = loop;
+            while (root.Parent is { } parent)
+            {
+                root = parent;
+            }
+
             foreach (IOperation node in loop.Body.DescendantsAndSelf())
             {
                 bool proven = node switch
                 {
-                    IInvocationOperation call => CallIsProven(call.TargetMethod, symbolFacts),
-                    IMethodReferenceOperation reference => CallIsProven(reference.Method, symbolFacts),
-                    IObjectCreationOperation creation => creation.Constructor is null || WellKnown.IsDeclaredInMetadata(creation.Constructor) || FactCalls.IsOperationTable(creation.Constructor),
+                    IInvocationOperation call => chain.Any(link => ReferenceEquals(link, call.Syntax))
+                        || FrameworkApi.IsAny(call.TargetMethod, ReadOnlyDictionaryApis)
+                        || (CallIsProven(call.TargetMethod, symbolFacts, compilation) && NoReachingOperand(call, reached, root)),
+                    IMethodReferenceOperation reference => CallIsProven(reference.Method, symbolFacts, compilation),
+                    IObjectCreationOperation creation => creation.Constructor is null || FactCalls.IsOperationTable(creation.Constructor)
+                        || (creation.Constructor.Locations.Any(static location => location.IsInSource) ? symbolFacts.IsPure(creation.Constructor) : CallIsProven(creation.Constructor, symbolFacts, compilation) && creation.Arguments.All(argument => !Reaches(argument.Value.Type, reached, 0))),
                     _ => !FactCalls.IsKillingCall(node),
                 };
                 if (!proven)
@@ -260,10 +271,73 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return true;
         }
 
-        private static bool CallIsProven(IMethodSymbol method, ISymbolFacts symbolFacts) =>
-            method.MethodKind == MethodKind.DelegateInvoke
-                ? false
-                : FactCalls.IsOperationTable(method) || WellKnown.IsDeclaredInMetadata(method) || symbolFacts.IsPure(method.OriginalDefinition);
+        private static bool CallIsProven(IMethodSymbol method, ISymbolFacts symbolFacts, Compilation? compilation)
+        {
+            if (method.MethodKind == MethodKind.DelegateInvoke)
+            {
+                return false;
+            }
+
+            if (FactCalls.IsOperationTable(method))
+            {
+                return true;
+            }
+
+            return method.Locations.Any(static location => location.IsInSource)
+                ? symbolFacts.IsPure(method.OriginalDefinition)
+                : compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, method);
+        }
+
+        // A framework call cannot change the map or the box unless one of them, or a value that reaches one, is its receiver or an argument. A
+        // call of the program's own pure method needs no such check (it writes nothing).
+        private static bool NoReachingOperand(IInvocationOperation call, ITypeSymbol[] reached, IOperation root)
+        {
+            if (FactCalls.IsOperationTable(call.TargetMethod) || call.TargetMethod.Locations.Any(static location => location.IsInSource))
+            {
+                return true;
+            }
+
+            if (call.Instance is { } instance && !IsFreshLocal(Strip(instance), root) && Reaches(instance.Type, reached, 0))
+            {
+                return false;
+            }
+
+            return call.Arguments.All(argument => IsFreshLocal(Strip(argument.Value), root) || !Reaches(argument.Value.Type, reached, 0));
+        }
+
+        // True when a value of the type can hold one of the types (it is one, a base or interface of one, or holds one in an array or a type argument).
+        private static bool Reaches(ITypeSymbol? type, ITypeSymbol[] targets, int depth)
+        {
+            if (type is null || depth > 4 || type is ITypeParameterSymbol or IDynamicTypeSymbol)
+            {
+                return true;
+            }
+
+            foreach (ITypeSymbol target in targets)
+            {
+                if (SymbolEqualityComparer.Default.Equals(type, target)
+                    || target.AllInterfaces.Any(candidate => SymbolEqualityComparer.Default.Equals(type, candidate))
+                    || BaseTypesOf(target).Any(candidate => SymbolEqualityComparer.Default.Equals(type, candidate)))
+                {
+                    return true;
+                }
+            }
+
+            return type switch
+            {
+                IArrayTypeSymbol array => Reaches(array.ElementType, targets, depth + 1),
+                INamedTypeSymbol named => named.TypeArguments.Any(argument => Reaches(argument, targets, depth + 1)),
+                _ => false,
+            };
+        }
+
+        private static IEnumerable<ITypeSymbol> BaseTypesOf(ITypeSymbol type)
+        {
+            for (ITypeSymbol? current = type.BaseType; current is not null; current = current.BaseType)
+            {
+                yield return current;
+            }
+        }
 
         // No dictionary of the map's type is added to, removed from or cleared in the method, but a local made by `new` in it: that one is no
         // element's map.
