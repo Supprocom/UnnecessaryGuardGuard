@@ -47,9 +47,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             """;
 
         [Theory]
-        [InlineData("skip", "UGG1005", "UGG1005 Error 'n <= 7' is always true here")]
-        [InlineData("work", "UGG1001", "UGG1001 Error '!(n <= 7)' is never true here")]
-        public async Task AnAlwaysTrueConditionHasNeitherAnInfoNorAUgg7001Async(string shape, string id, string text)
+        [InlineData("skip", "UGG1005 Error 'n <= 7' is always true here")]
+        [InlineData("work", "UGG1001 Error '!(n <= 7)' is never true here")]
+        public async Task AnAlwaysTrueConditionHasNeitherAnInfoNorAUgg7001Async(string shape, string text)
         {
             string report = await ReportAsync((string.Equals(shape, "skip", StringComparison.Ordinal) ? SkipBranch : WorkBranch).Replace("OVERRIDE", string.Empty, StringComparison.Ordinal)).ConfigureAwait(true);
             Assert.Contains(text, report, StringComparison.Ordinal);
