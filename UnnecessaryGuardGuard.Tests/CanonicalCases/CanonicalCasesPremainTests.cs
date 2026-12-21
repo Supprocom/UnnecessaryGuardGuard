@@ -143,6 +143,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        // Why (owner, 20 Dec, via Overwatch 18:59Z: no branching paths, no narrowing): the skip bypasses code that only puts the element, or a projection of it, into the method's result.
         private const string Source1376 =
             """"
             using System;
@@ -173,6 +174,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        // Why (owner, 20 Dec, via Overwatch 18:59Z: no branching paths, no narrowing): the skip bypasses code that only puts the element, or a projection of it, into the method's result.
         private const string Source1390 =
             """"
             using System.Collections.Generic;
@@ -187,7 +189,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         var value2 = new List<int>();
                         foreach (var value3 in value1)
                         {
-                            if (!int.TryParse(value3, out var value4))   // <- MUST-FIRE here
+                            if (!int.TryParse(value3, out var value4))   // <- MUST-NOT-FIRE here
                             {
                                 continue;
                             }
@@ -202,6 +204,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        // Why (owner, 20 Dec, via Overwatch 18:59Z: no branching paths, no narrowing): the skip bypasses code that only puts the element, or a projection of it, into the method's result.
         private const string Source1391 =
             """"
             namespace CanonicalCase_1391
@@ -221,7 +224,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         var value3 = 0;
                         foreach (var value4 in value1)
                         {
-                            if (value4.Name2)   // <- MUST-FIRE here
+                            if (value4.Name2)   // <- MUST-NOT-FIRE here
                             {
                                 continue;
                             }
@@ -236,6 +239,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        // Why (Overwatch ruling 20 Dec 19:40Z): Name4 puts the element into a collection the caller passes in and the method does other work with it, so the elements after a flagged one are processed without the guard and lost with it: the input 1,2(flagged),3,4 gives 1,3,4 without the guard and 1 with it (OutputOnlySkipTests.AFlaggedElementFollowedByUnflaggedOnesIsLostWithTheGuard).
         private const string Source1392 =
             """"
             using System.Collections.Generic;
@@ -249,10 +253,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
                 internal static class Name3
                 {
-                    private static void Name4(Name1 value1) { _ = value1; }
+                    private static void Name4(Name1 value1, List<Name1> value2) { value2.Add(value1); }
 
             // BEGIN_CITED
-                    internal static void Name5(IEnumerable<Name1> value1)
+                    internal static void Name5(IEnumerable<Name1> value1, List<Name1> value3)
                     {
                         foreach (var value2 in value1)
                         {
@@ -261,7 +265,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                                 return;
                             }
 
-                            Name4(value2);
+                            Name4(value2, value3);
                         }
                     }
             // END_CITED
@@ -406,16 +410,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1390Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1390",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoFindingAtAnySeverity,
                 Source1390);
 
         [Fact(DisplayName = "CC-1391")]
         public Task CC1391Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1391",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.Class3Narrowing,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoFindingAtAnySeverity,
                 Source1391);
 
         [Fact(DisplayName = "CC-1392")]

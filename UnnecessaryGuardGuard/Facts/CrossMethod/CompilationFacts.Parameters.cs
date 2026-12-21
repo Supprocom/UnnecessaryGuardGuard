@@ -99,9 +99,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return true;
         }
 
-        // The runtime calls the entry point.
-        private static bool IsEntryPoint(IMethodSymbol method) =>
-            method.IsStatic && method.MethodKind == MethodKind.Ordinary && string.Equals(method.Name, "Main", System.StringComparison.Ordinal);
+        // The runtime calls the entry point: the method the compilation itself names as its entry point.
+        private bool IsEntryPoint(IMethodSymbol method) =>
+            SymbolEqualityComparer.Default.Equals(_compilation.GetEntryPoint(default), method);
 
         // Attribute arguments are not operations of any body.
         private static bool IsAttributeConstructor(IMethodSymbol method)

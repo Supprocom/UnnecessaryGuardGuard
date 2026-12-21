@@ -31,7 +31,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return ValueFact.Top;
             }
 
-            var facts = MethodFactsOf(request, method, body.Root);
+            // A method with parameters is read with nothing known about them from its callers. Asking the callers asks this method's own
+            // return back (they evaluate its calls): the request meets itself, the answer is cut to the contract, and a method with a
+            // parameter would have no return fact at all. What the body returns for any argument is true for every caller's.
+            var facts = method.Parameters.IsEmpty
+                ? MethodFactsOf(request, method, body.Root)
+                : Charged(request, MethodFacts.Create(method, body.Root, _isPackable, new OpenParameterFacts(this, method)));
             if (facts is null)
             {
                 return ValueFact.Top;

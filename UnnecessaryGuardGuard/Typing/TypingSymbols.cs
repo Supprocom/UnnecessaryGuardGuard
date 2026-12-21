@@ -2,7 +2,9 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
 using System.Linq;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Typing
 {
@@ -16,6 +18,7 @@ namespace UnnecessaryGuardGuard.Typing
         private readonly INamedTypeSymbol? _memoryMarshal;
         private readonly INamedTypeSymbol? _unsafe;
         private readonly INamedTypeSymbol? _bitConverter;
+        private readonly HashSet<ISymbol> _getBytes = new(SymbolEqualityComparer.Default);
         private readonly INamedTypeSymbol? _binaryPrimitives;
         private readonly INamedTypeSymbol? _binaryReader;
         private readonly INamedTypeSymbol? _marshal;
@@ -28,6 +31,12 @@ namespace UnnecessaryGuardGuard.Typing
             _memoryMarshal = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.MemoryMarshal");
             _unsafe = compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.Unsafe");
             _bitConverter = compilation.GetTypeByMetadataName("System.BitConverter");
+            // The overloads of System.BitConverter.GetBytes, identified as symbols.
+            foreach (var member in _bitConverter?.GetMembers("GetBytes") ?? System.Collections.Immutable.ImmutableArray<ISymbol>.Empty)
+            {
+                _getBytes.Add(member);
+            }
+
             _binaryPrimitives = compilation.GetTypeByMetadataName("System.Buffers.Binary.BinaryPrimitives");
             _binaryReader = compilation.GetTypeByMetadataName("System.IO.BinaryReader");
             _marshal = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.Marshal");
@@ -116,13 +125,15 @@ namespace UnnecessaryGuardGuard.Typing
 
             if (Same(owner, _bitConverter))
             {
-                // BitConverter.ToString renders bytes as text; it does not read them as a structured value.
-                return name.StartsWith("To", StringComparison.Ordinal) && !string.Equals(name, "ToString", StringComparison.Ordinal);
+                // The members of BitConverter that turn bytes into a number, a character or a boolean. ToString renders them as text and is not one.
+                return BitConverterReads.Contains(name);
             }
 
             if (Same(owner, _binaryPrimitives))
             {
-                return name.StartsWith("Read", StringComparison.Ordinal) || name.StartsWith("TryRead", StringComparison.Ordinal);
+                // The members that read a value out of a ReadOnlySpan<byte> given first: Read*, TryRead*. The Write members take a Span<byte> and ReverseEndianness a value.
+                return method.Parameters is [{ Type: INamedTypeSymbol { TypeArguments: [{ SpecialType: SpecialType.System_Byte }] } source }, ..]
+                    && Same(source.OriginalDefinition, _readOnlySpan);
             }
 
             if (Same(owner, _binaryReader))
@@ -132,6 +143,47 @@ namespace UnnecessaryGuardGuard.Typing
 
             return Same(owner, _marshal) && string.Equals(name, "PtrToStructure", StringComparison.Ordinal);
         }
+
+        /// <summary>
+        /// True for a <c>BitConverter.To*</c> read whose bytes are made on the spot from a typed value of the same width by <c>BitConverter.GetBytes</c>,
+        /// read from the start: <c>BitConverter.ToInt32(BitConverter.GetBytes(aFloat), 0)</c>. The bytes are no outside input (UGG4002 flags a read
+        /// of bytes that came from outside), and every bit pattern of that width is a value of the type read, so there is nothing to check.
+        /// </summary>
+        public bool IsRereadOfOwnBytes(IInvocationOperation read)
+        {
+            var bytes = read.Arguments.FirstOrDefault();
+            if (read.TargetMethod.ContainingType is not { } reader
+                || !Same(reader.OriginalDefinition, _bitConverter)
+                || Guards.ValidityTests.StripConversions(bytes?.Value) is not IInvocationOperation source
+                || !_getBytes.Contains(source.TargetMethod.OriginalDefinition)
+                || !read.Arguments.Where(argument => !ReferenceEquals(argument, bytes)).All(argument => ConstantReads.IsZero(argument.Value))
+                || source.Arguments is not [{ Parameter: { } written }])
+            {
+                return false;
+            }
+
+            var width = WidthOf(written.Type);
+            return width is not null && width == WidthOf(read.TargetMethod.ReturnType);
+        }
+
+        private enum Width
+        {
+            Byte,
+            Short,
+            Int,
+            Long,
+        }
+
+        // The size classes of the types BitConverter.GetBytes takes and the To* methods return; any other type has none.
+        private static Width? WidthOf(ITypeSymbol? type) =>
+            type?.SpecialType switch
+            {
+                SpecialType.System_Boolean => Width.Byte,
+                SpecialType.System_Char or SpecialType.System_Int16 or SpecialType.System_UInt16 => Width.Short,
+                SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Single => Width.Int,
+                SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Double => Width.Long,
+                _ => null,
+            };
 
         /// <summary>True for a Span or ReadOnlySpan constructor that takes a pointer (<c>new Span&lt;T&gt;(void*, n)</c>).</summary>
         public bool IsSpanFromPointer(IMethodSymbol? constructor)
@@ -178,7 +230,9 @@ namespace UnnecessaryGuardGuard.Typing
             {
                 // As<T>(object) reads an object as T; As<TFrom, TTo> between different types.
 
-                return method.TypeArguments is [_]
+                // UGG override: UGG7001
+                // Why: the source of the 1 is the .NET signatures: Unsafe.As<T>(object) has one type argument and Unsafe.As<TFrom, TTo>(ref TFrom) has two, the arities that tell the overloads apart.
+                return method.TypeArguments.Length == 1
                     || (method.TypeArguments is [var fromType, var toType] && !SymbolEqualityComparer.Default.Equals(fromType, toType));
             }
 
@@ -188,9 +242,8 @@ namespace UnnecessaryGuardGuard.Typing
 
         private static bool IsBinaryReaderRead(IMethodSymbol method, string name)
         {
-            if (!name.StartsWith("Read", StringComparison.Ordinal)
-                || string.Equals(name, "ReadByte", StringComparison.Ordinal)
-                || string.Equals(name, "ReadBytes", StringComparison.Ordinal))
+            // The members of BinaryReader that read a structured value; ReadByte and ReadBytes read raw bytes, and the rest read no value.
+            if (!BinaryReaderReads.Contains(name))
             {
                 return false;
             }
@@ -203,6 +256,17 @@ namespace UnnecessaryGuardGuard.Typing
             // Read(byte[], int, int) and Read(Span<byte>) read bytes; Read() reads a character.
             return !method.Parameters.Any(parameter => IsByteSequence(parameter.Type));
         }
+
+        private static readonly HashSet<string> BitConverterReads = new(StringComparer.Ordinal)
+        {
+            "ToBoolean", "ToChar", "ToDouble", "ToHalf", "ToInt16", "ToInt32", "ToInt64", "ToInt128", "ToSingle", "ToUInt16", "ToUInt32", "ToUInt64", "ToUInt128",
+        };
+
+        private static readonly HashSet<string> BinaryReaderReads = new(StringComparer.Ordinal)
+        {
+            "Read", "Read7BitEncodedInt", "Read7BitEncodedInt64", "ReadBoolean", "ReadChar", "ReadChars", "ReadDecimal", "ReadDouble", "ReadHalf", "ReadInt16",
+            "ReadInt32", "ReadInt64", "ReadSByte", "ReadSingle", "ReadString", "ReadUInt16", "ReadUInt32", "ReadUInt64",
+        };
 
         private static bool IsByteSequence(ITypeSymbol type) =>
             type switch

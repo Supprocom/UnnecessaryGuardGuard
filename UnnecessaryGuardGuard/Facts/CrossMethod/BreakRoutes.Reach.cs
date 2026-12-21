@@ -211,6 +211,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 };
 
             // A route that cannot tell which member it reaches reaches every parameter and every field and property of the types it may work on.
+
+            // UGG override: UGG7001
+            // Why: the source of Everything is the two ReachMask members it combines (Parameters and Members), the kinds of reach a break walk starts with; no number is chosen.
             private const ReachMask Everything = ReachMask.Parameters | ReachMask.Members;
 
             private HashSet<INamedTypeSymbol> ScopeOf(IEnumerable<INamedTypeSymbol> types)
@@ -511,8 +514,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             // Deserialization: a call or creation in the deserializer namespaces fills a type with any value.
             private void VisitDeserialization(IOperation call, IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments, IOperation? instance, INamedTypeSymbol owner, string ns)
             {
-                bool deserializing = UnderAny(ns, DeserializerNamespaces)
-                    || (string.Equals(FullName(owner), "System.Runtime.CompilerServices.RuntimeHelpers", StringComparison.Ordinal)
+                bool deserializing = (ShipsWithSdk(target) && UnderAny(ns, DeserializerNamespaces))
+                    || (Engine.WellKnown.IsType(owner, _compilation, "System.Runtime.CompilerServices.RuntimeHelpers")
                         && string.Equals(target.Name, "GetUninitializedObject", StringComparison.Ordinal));
                 if (!deserializing)
                 {
@@ -534,14 +537,18 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
             }
 
+            // The symbol is declared in an assembly that ships with the .NET SDK (the shared frameworks, Roslyn, MSBuild): only there is a namespace such as System.* an identity of the framework and not a name any package can use.
+            private bool ShipsWithSdk(ISymbol symbol) => DotNetAssemblies.ShipsWithSdk(_compilation, symbol.ContainingAssembly);
+
             // A call into code this analysis cannot see (not this compilation, not the framework) may create or fill an instance by reflection: the types it is given count as deserialized.
             private void VisitUnknownLibrary(IOperation call, IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments, string ns)
             {
                 if (call is not IInvocationOperation
                     || target.Locations.Any(location => location.IsInSource)
-                    || string.Equals(ns, "System", StringComparison.Ordinal)
-                    || ns.StartsWith("System.", StringComparison.Ordinal)
-                    || UnderAny(ns, DeserializerNamespaces))
+                    || (ShipsWithSdk(target)
+                        && (string.Equals(ns, "System", StringComparison.Ordinal)
+                            || ns.StartsWith("System.", StringComparison.Ordinal)
+                            || UnderAny(ns, DeserializerNamespaces))))
                 {
                     return;
                 }

@@ -1,0 +1,244 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using UnnecessaryGuardGuard.Tests.Harness;
+using Xunit;
+using static UnnecessaryGuardGuard.Tests.Guards.GuardTestSupport;
+
+namespace UnnecessaryGuardGuard.Tests.ClassOne
+{
+    /// <summary>A part whose exit does what the code below it does is reported (owner, 15 Dec: a guard that drops nothing is unnecessary).</summary>
+    [Trait("Area", "ExitEquivalence")]
+    public sealed class ExitEquivalenceTests
+    {
+        [Fact]
+        public Task AReturnWhoseBypassedLoopRunsZeroTimesIsReportedAsync() => VerifyAsync("""
+            public void M(int n) { if ({|UGG1002:n == 0|}) return; for (int i = 0; i < n; i++) { } }
+            """);
+
+        [Fact]
+        public Task AReturnedConstantThatTheCodeBelowGivesToIsReportedAsync() => VerifyAsync("""
+            public int M(int n) { int s = 0; if ({|UGG1002:n < 1|}) return 0; for (int i = 0; i < n; i++) { s += i; } return s; }
+            """);
+
+        [Fact]
+        public async Task AReturnWhoseBypassedCodeWritesAFieldIsKeptAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+            private int _f;
+            public void M(int n) { if (n == 0) return; _f = n; }
+            """)).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003");
+        }
+
+        [Fact]
+        public async Task AReturnedConstantTheCodeBelowDoesNotGiveIsKeptAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+            public int M(int n) { if (n < 1) return 0; return n + 1; }
+            """)).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003");
+        }
+
+        [Fact]
+        public async Task AReturnWhoseBypassedCodeWouldDivideByZeroIsKeptAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+            public int M(int n) { if (n == 0) return 0; return 10 / n; }
+            """)).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003");
+        }
+
+        [Fact]
+        public async Task AReturnWhoseBypassedCodeCallsSomethingUnknownIsKeptAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+            public void M(int n) { if (n == 0) return; Use(n); }
+            private static void Use(int n) { System.Console.WriteLine(n); }
+            """)).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003");
+        }
+
+        [Fact]
+        public Task AContinueWhoseBypassedCodeWritesOnlyLoopLocalsIsReportedAsync() => VerifyAsync("""
+            public int M(int[] items)
+            {
+                var total = 0;
+                foreach (var item in items) { if ({|UGG1002:item == 0|}) continue; var t = item * 0; var u = t; }
+                return total;
+            }
+            """);
+
+        [Fact]
+        public async Task AContinueWhoseBypassedCodeWritesAnOuterLocalIsKeptAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+            public int M(int[] items)
+            {
+                var total = 0;
+                foreach (var item in items) { if (item == 0) continue; total += item; }
+                return total;
+            }
+            """)).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003");
+        }
+
+        private static async Task<bool> ReportsAsync(string members)
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(members)).ConfigureAwait(false);
+            return diagnostics.Any(d => string.Equals(d.Id, "UGG1002", System.StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task AContinueOnTypesTheLaterTestOfAnUnrelatedClassNeverSeesIsReportedAsync() =>
+            Assert.True(await ReportsAsync("""
+            public bool M(object[] items)
+            {
+                foreach (var o in items) { if (o is System.IO.Stream or System.Text.StringBuilder) continue; if (o is System.Exception) return true; }
+                return false;
+            }
+            """).ConfigureAwait(true));
+
+        [Fact]
+        public async Task AContinueOnTypesWhoseLaterTestIsOfADerivedClassIsKeptAsync() =>
+            Assert.False(await ReportsAsync("""
+            public bool M(object[] items)
+            {
+                foreach (var o in items) { if (o is System.IO.Stream or System.Text.StringBuilder) continue; if (o is System.IO.MemoryStream) return true; }
+                return false;
+            }
+            """).ConfigureAwait(true));
+
+        [Fact]
+        public async Task AContinueOnTypesWhoseLaterTestIsOfAnInterfaceIsKeptAsync() =>
+            Assert.False(await ReportsAsync("""
+            public bool M(object[] items)
+            {
+                foreach (var o in items) { if (o is System.IO.Stream or System.Text.StringBuilder) continue; if (o is System.IDisposable) return true; }
+                return false;
+            }
+            """).ConfigureAwait(true));
+
+        [Fact]
+        public async Task AContinueOnTypesWhoseValueIsReassignedBeforeTheLaterTestIsKeptAsync() =>
+            Assert.False(await ReportsAsync("""
+            public bool M(object[] items)
+            {
+                foreach (var o0 in items) { var o = o0; if (o is System.IO.Stream or System.Text.StringBuilder) continue; o = items[0]; if (o is System.Exception) return true; }
+                return false;
+            }
+            """).ConfigureAwait(true));
+
+        private const string BinomialWide = """
+            internal static float Wide(long n, int k)
+            {
+                if (k < 0 || k > n) return 0f;
+                k = (int)Math.Min(k, n - k);
+                if (k >= LIMIT) return float.PositiveInfinity;
+                var r = 1f;
+                for (var i = 1; i <= k; i++)
+                {
+                    r = r * (float)(n - k + i) / i;
+                    if (float.IsInfinity(r)) break;
+                }
+
+                if (float.IsPositiveInfinity(r)) return Slow(n, k);
+                return r;
+            }
+
+            private static float Slow(long n, int k)
+            {
+                var r = 1f;
+                for (var i = 1; i <= k; i++) r = r * ((float)(n - k + i) / i);
+                return r;
+            }
+            """;
+
+        private static async Task<bool> ReportsAsync(string members, string lineText)
+        {
+            var source = Wrap(members);
+            var line = Array.FindIndex(source.Split('\n'), text => text.Contains(lineText, StringComparison.Ordinal));
+            Assert.True(line >= 0, lineText);
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
+            return diagnostics.Any(d => string.Equals(d.Id, "UGG1002", StringComparison.Ordinal) && d.Location.GetLineSpan().StartLinePosition.Line == line);
+        }
+
+        [Fact]
+        public async Task AReturnedInfinityIsKeptWhenTheCodeBelowNeedsAHelperRunAsync()
+        {
+            // The guard at 600 is kept: the helper below it loops to k, which reaches int.MaxValue, where the counter wraps and the loop never ends
+            // (CC-0513, Overwatch 21 Dec: removing the guard changes what the code does at k = int.MaxValue).
+            Assert.False(await ReportsAsync(BinomialWide.Replace("LIMIT", "600", StringComparison.Ordinal), "if (k >= 600)").ConfigureAwait(true));
+        }
+
+        [Fact]
+        public async Task AReturnedInfinityIsKeptWhenTheProductBelowDoesNotOverflowAsync()
+        {
+            // k = 5, n = 10 gives 252: the guard at 5 changes the result.
+            Assert.False(await ReportsAsync(BinomialWide.Replace("LIMIT", "5", StringComparison.Ordinal), "if (k >= 5)").ConfigureAwait(true));
+        }
+
+        [Fact]
+        public async Task AReturnedInfinityIsKeptWhenTheMinIsNotTheOneTheGuardReadsAsync()
+        {
+            // Without k = Min(k, n - k) nothing says n - k >= k: with n = k the product is 1.
+            var members = BinomialWide.Replace("LIMIT", "600", StringComparison.Ordinal).Replace("k = (int)Math.Min(k, n - k);", string.Empty, StringComparison.Ordinal);
+            Assert.False(await ReportsAsync(members, "if (k >= 600)").ConfigureAwait(true));
+        }
+
+        [Fact]
+        public async Task ABreakAtInfinityWhoseLoopKeepsInfinityIsReportedAsync()
+        {
+            var members = BinomialWide.Replace("LIMIT", "600", StringComparison.Ordinal);
+            Assert.True(await ReportsAsync(members, "if (float.IsInfinity(r)) break;").ConfigureAwait(true));
+        }
+
+        [Fact]
+        public async Task ABreakOutOfACountingLoopWhoseBoundReachesTheCounterTypeMaximumIsKeptAsync()
+        {
+            // Without `if (k >= 600) return`, k reaches int.MaxValue and `i <= k` never ends (CC-0513 shape): no proof that the loop ends.
+            var members = BinomialWide.Replace("if (k >= LIMIT) return float.PositiveInfinity;", string.Empty, StringComparison.Ordinal);
+            Assert.False(await ReportsAsync(members, "if (float.IsInfinity(r)) break;").ConfigureAwait(true));
+        }
+
+        [Fact]
+        public async Task ABreakAfterAFloatMinIsKeptAsync()
+        {
+            // The Min over floats rounds above 2^24: no relation between k and n - k, so the break is not shown to change nothing.
+            var members = BinomialWide.Replace("LIMIT", "600", StringComparison.Ordinal).Replace("Math.Min(k, n - k)", "MathF.Min(k, n - k)", StringComparison.Ordinal);
+            Assert.False(await ReportsAsync(members, "if (float.IsInfinity(r)) break;").ConfigureAwait(true));
+        }
+
+        [Fact]
+        public async Task ABreakOutOfACountingLoopWhoseCounterIsWrittenAgainIsKeptAsync()
+        {
+            var members = BinomialWide.Replace("LIMIT", "600", StringComparison.Ordinal).Replace("r = r * (float)(n - k + i) / i;", "r = r * (float)(n - k + i) / i; i = i + 0;", StringComparison.Ordinal);
+            Assert.False(await ReportsAsync(members, "if (float.IsInfinity(r)) break;").ConfigureAwait(true));
+        }
+
+        [Fact]
+        public async Task ABreakWhoseLoopWouldChangeTheValueIsKeptAsync()
+        {
+            Assert.False(await ReportsAsync("""
+                internal static float M(int k)
+                {
+                    var r = 1f;
+                    for (var i = 1; i <= k; i++)
+                    {
+                        r = -r * 2f;
+                        if (float.IsInfinity(r)) break;
+                    }
+
+                    return r;
+                }
+                """, "if (float.IsInfinity(r)) break;").ConfigureAwait(true));
+        }
+
+        [Fact]
+        public async Task ABreakOutOfALoopThatMayNotEndIsKeptAsync()
+        {
+            var members = BinomialWide.Replace("LIMIT", "600", StringComparison.Ordinal).Replace("i <= k; i++", "i <= k; ", StringComparison.Ordinal).Replace("if (float.IsInfinity(r)) break;", "i++; if (float.IsInfinity(r)) break;", StringComparison.Ordinal);
+            Assert.False(await ReportsAsync(members, "if (float.IsInfinity(r)) break;").ConfigureAwait(true));
+        }
+    }
+}

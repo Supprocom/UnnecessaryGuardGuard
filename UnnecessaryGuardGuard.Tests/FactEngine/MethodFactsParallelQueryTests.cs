@@ -130,6 +130,8 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             public bool PropagatesNonFinite(IParameterSymbol parameter) => false;
 
             public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => null;
+
+            public Microsoft.CodeAnalysis.IOperation? ForwardedReturnOf(IMethodSymbol method) => null;
         }
     }
 }

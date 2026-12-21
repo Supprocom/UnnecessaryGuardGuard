@@ -25,13 +25,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly FactState?[] _inStates;
         private readonly int[] _visits;
         private readonly int[] _backVisits;
-        private readonly Dictionary<SyntaxNode, BlockPosition> _positions = new();
+        private readonly Dictionary<SyntaxNode, BlockPosition> _positions;
         private readonly SortedSet<int> _pending = new();
         private readonly int? _stepLimit;
+        private readonly IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> _removedConditions;
 
-        private MethodFacts(ControlFlowGraph graph, FactContext context, RecordedSymbolFacts recordedFacts, int? stepLimit)
+        private MethodFacts(ControlFlowGraph graph, FactContext context, RecordedSymbolFacts recordedFacts, int? stepLimit, IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> removedConditions)
         {
             _stepLimit = stepLimit;
+            _removedConditions = removedConditions;
             _graph = graph;
             _context = context;
             _recordedFacts = recordedFacts;
@@ -41,7 +43,28 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _inStates = new FactState?[graph.Blocks.Length];
             _visits = new int[graph.Blocks.Length];
             _backVisits = new int[graph.Blocks.Length];
+            _positions = new Dictionary<SyntaxNode, BlockPosition>();
         }
+
+        // A second run over the same graph, with the same engines and its own states: see RunForward.
+        private MethodFacts(MethodFacts source, HashSet<int> stops)
+        {
+            _stepLimit = source._stepLimit;
+            _removedConditions = source._removedConditions;
+            _graph = source._graph;
+            _context = source._context;
+            _recordedFacts = source._recordedFacts;
+            _evaluator = source._evaluator;
+            _assumer = source._assumer;
+            _transfer = source._transfer;
+            _inStates = new FactState?[_graph.Blocks.Length];
+            _visits = new int[_graph.Blocks.Length];
+            _backVisits = new int[_graph.Blocks.Length];
+            _positions = source._positions;
+            _stops = stops;
+        }
+
+        private readonly HashSet<int>? _stops;
 
         /// <summary>
         /// False when the iteration ran out of steps. The result is then no knowledge at all: every query answers with
@@ -78,6 +101,130 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return true;
         }
 
+
+        /// <summary>A basic block the forward run reached, with the state at its start.</summary>
+        internal sealed record ForwardBlock(BasicBlock Block, FactState In);
+
+        /// <summary>What a forward run reached: false when it did not converge.</summary>
+        internal sealed record ForwardRun(bool Converged, IReadOnlyList<ForwardBlock> Reached, IReadOnlyList<ForwardBlock> Stopped);
+
+        /// <summary>
+        /// The two places the condition of a guard leads to: <paramref name="seed"/> is the block that starts <paramref name="afterSyntax"/>
+        /// (the code that follows the guard), <paramref name="fire"/> is the other place the condition's branches leave to (the
+        /// guard's own way out). False when the condition does not lead to exactly these two places.
+        /// </summary>
+        public bool TryFindExits(Microsoft.CodeAnalysis.Text.TextSpan condition, SyntaxNode afterSyntax, out int seed, out int fire)
+        {
+            seed = -1;
+            fire = -1;
+            int seedBlock;
+            if (Locate(afterSyntax) is not { Index: 0 } position)
+            {
+                return false;
+            }
+
+            var inside = new HashSet<int>();
+            foreach (BasicBlock block in _graph.Blocks)
+            {
+                if (block.BranchValue is { } branchValue && block.ConditionKind != ControlFlowConditionKind.None && condition.Contains(branchValue.Syntax.Span))
+                {
+                    inside.Add(block.Ordinal);
+                }
+            }
+
+            var outside = new HashSet<int>();
+            foreach (int ordinal in inside)
+            {
+                foreach (ControlFlowBranch? branch in new[] { _graph.Blocks[ordinal].ConditionalSuccessor, _graph.Blocks[ordinal].FallThroughSuccessor })
+                {
+                    if (branch?.Destination is { } destination && !inside.Contains(destination.Ordinal))
+                    {
+                        outside.Add(destination.Ordinal);
+                    }
+                }
+            }
+
+            // UGG override: UGG7001
+            // Why: the two is the two places the summary of this method names, the seed block and the guard's own way out; it counts places in the graph and is no bound that could be set differently.
+            if (outside.Count != 2 || !outside.Contains(position.Block))
+            {
+                return false;
+            }
+
+            seedBlock = position.Block;
+            seed = seedBlock;
+            fire = outside.Single(ordinal => ordinal != seedBlock);
+            return true;
+        }
+
+        /// <summary>
+        /// As <see cref="TryFindExits"/>, with the code at <paramref name="fireSyntax"/> as the guard's own way out (a <c>break</c> leaves to the
+        /// statement after the loop), and the other place the condition leads to as the code that follows the guard.
+        /// </summary>
+        public bool TryFindExitsByFire(Microsoft.CodeAnalysis.Text.TextSpan condition, SyntaxNode fireSyntax, out int seed, out int fire)
+        {
+            seed = -1;
+            fire = -1;
+            if (!TryFindExits(condition, fireSyntax, out int other, out int rest))
+            {
+                return false;
+            }
+
+            fire = other;
+            seed = rest;
+            return true;
+        }
+
+        /// <summary>True when the block lies in a catch handler, a filter or a try that has one: what runs there is not the plain flow of the body.</summary>
+        public bool IsInCatch(int ordinal) => IsInCatch(_graph.Root, ordinal);
+
+        private static bool IsInCatch(ControlFlowRegion region, int ordinal) =>
+            region.FirstBlockOrdinal <= ordinal && ordinal <= region.LastBlockOrdinal
+            && (region.Kind is ControlFlowRegionKind.Catch or ControlFlowRegionKind.Filter or ControlFlowRegionKind.TryAndCatch
+                || region.NestedRegions.Any(nested => IsInCatch(nested, ordinal)));
+
+        /// <summary>
+        /// Runs the body again from the start of block <paramref name="seed"/> with <paramref name="state"/> there, and nothing else
+        /// reaching it: the blocks the code that follows a guard can reach when the guard's condition holds. The run does not go
+        /// on from block <paramref name="stop"/>.
+        /// </summary>
+        public ForwardRun? RunForward(int seed, FactState state, int stop)
+        {
+            if (!Converged)
+            {
+                return null;
+            }
+
+            var run = new MethodFacts(this, new HashSet<int> { stop });
+            run._inStates[seed] = state;
+            run._pending.Add(seed);
+            var limits = AnalysisLimits.Current;
+            int steps = _stepLimit ?? Math.Max(limits.MinimumSteps, _graph.Blocks.Length * limits.StepsPerBlock);
+            while (run._pending.Count > 0)
+            {
+                if (--steps < 0)
+                {
+                    return new ForwardRun(false, Array.Empty<ForwardBlock>(), Array.Empty<ForwardBlock>());
+                }
+
+                int ordinal = run._pending.Min;
+                run._pending.Remove(ordinal);
+                run.Process(_graph.Blocks[ordinal]);
+            }
+
+            var reached = new List<ForwardBlock>();
+            var stopped = new List<ForwardBlock>();
+            foreach (BasicBlock block in _graph.Blocks)
+            {
+                if (run._inStates[block.Ordinal] is { IsBottom: false } incoming)
+                {
+                    (block.Ordinal == stop ? stopped : reached).Add(new ForwardBlock(block, incoming));
+                }
+            }
+
+            return new ForwardRun(true, reached, stopped);
+        }
+
         /// <summary>The state at the start of the method.</summary>
         public FactState EntryState => FactState.Entry(_context);
 
@@ -91,7 +238,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             Create(method, root, isPackable, NoSymbolFacts.Instance);
 
         /// <summary>As <see cref="Create(IMethodSymbol, IOperation, bool)"/>, with facts from outside the method.</summary>
-        public static MethodFacts? Create(IMethodSymbol method, IOperation root, bool isPackable, ISymbolFacts symbolFacts, int? stepLimit = null)
+        public static MethodFacts? Create(IMethodSymbol method, IOperation root, bool isPackable, ISymbolFacts symbolFacts, int? stepLimit = null) =>
+            Create(method, root, isPackable, symbolFacts, stepLimit, removedConditions: null);
+
+        /// <summary>
+        /// As above, with the checks whose conditions lie in <paramref name="removedConditions"/> taken out of the body: the
+        /// branch on such a condition tests nothing, so neither way out of it narrows anything. That is the state of a body
+        /// from which the check was deleted, or more (an exit it had is still analysed, with the state before the check).
+        /// </summary>
+        public static MethodFacts? Create(IMethodSymbol method, IOperation root, bool isPackable, ISymbolFacts symbolFacts, int? stepLimit, IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan>? removedConditions)
         {
             ControlFlowGraph? graph = CreateGraph(root);
             if (graph is null)
@@ -100,9 +255,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             var recordedFacts = new RecordedSymbolFacts(symbolFacts);
-            var context = new FactContext(method, recordedFacts, UntrackedScanner.Scan(root));
+            var context = new FactContext(method, recordedFacts, UntrackedScanner.Scan(root), root.SemanticModel?.Compilation) { Root = root };
             RegisterThisCaptures(graph, context);
-            var facts = new MethodFacts(graph, context, recordedFacts, stepLimit);
+            var facts = new MethodFacts(graph, context, recordedFacts, stepLimit, removedConditions ?? Array.Empty<Microsoft.CodeAnalysis.Text.TextSpan>());
             facts.IndexOperations();
             facts.Solve();
             return facts;
@@ -167,7 +322,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// </summary>
         public FactState? FactsBefore(IOperation operation)
         {
-            BlockPosition? position = Locate(operation.Syntax);
+            // An `if` or a `?:` is reached where its condition is evaluated, and a `??` where its value is. The graph may number the block of a
+            // branch (a throw) below the block of the condition, so the earliest block among the parts of the statement is not the place it is reached.
+            SyntaxNode reachedAt = operation switch
+            {
+                IConditionalOperation { Condition: { } condition } => condition.Syntax,
+                ICoalesceOperation { Value: { } value } => value.Syntax,
+                _ => operation.Syntax,
+            };
+            BlockPosition? position = Locate(reachedAt);
             if (position is null)
             {
                 return null;
@@ -233,6 +396,19 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return joined;
         }
 
+        private bool IsRemoved(IOperation branchValue)
+        {
+            foreach (Microsoft.CodeAnalysis.Text.TextSpan span in _removedConditions)
+            {
+                if (span.Contains(branchValue.Syntax.Span))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private FactState? OutgoingEdgeState(BasicBlock source, ControlFlowBranch branch)
         {
             FactState? incoming = _inStates[source.Ordinal];
@@ -250,7 +426,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             IOperation? branchValue = source.BranchValue;
             FactState afterOperations = branchValue is null ? state : _transfer.Apply(state, branchValue);
             FactState edge = afterOperations;
-            if (branchValue is not null && source.ConditionKind != ControlFlowConditionKind.None)
+            if (branchValue is not null && source.ConditionKind != ControlFlowConditionKind.None && !IsRemoved(branchValue))
             {
                 bool whenTrue = source.ConditionKind == ControlFlowConditionKind.WhenTrue;
                 bool isConditional = ReferenceEquals(branch, source.ConditionalSuccessor);
@@ -524,6 +700,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             FactState afterOperations = branchValue is null ? state : _transfer.Apply(state, branchValue);
             if (branchValue is not null && block.ConditionKind != ControlFlowConditionKind.None)
             {
+                if (IsRemoved(branchValue))
+                {
+                    Propagate(block, block.ConditionalSuccessor, afterOperations);
+                    Propagate(block, block.FallThroughSuccessor, afterOperations);
+                    return;
+                }
+
                 bool whenTrue = block.ConditionKind == ControlFlowConditionKind.WhenTrue;
                 Propagate(block, block.ConditionalSuccessor, _assumer.Assume(afterOperations, branchValue, whenTrue));
                 Propagate(block, block.FallThroughSuccessor, _assumer.Assume(afterOperations, branchValue, !whenTrue));
@@ -559,7 +742,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     _backVisits[ordinal]++;
                 }
 
-                _pending.Add(ordinal);
+                if (_stops is null || !_stops.Contains(ordinal))
+                {
+                    _pending.Add(ordinal);
+                }
             }
         }
 
@@ -670,6 +856,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
 
             public CrossMethod.ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => _inner.ThrowHelperOf(method);
+
+            public IOperation? ForwardedReturnOf(IMethodSymbol method) => _inner.ForwardedReturnOf(method);
         }
     }
 }

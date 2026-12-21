@@ -1118,7 +1118,35 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    public static float Name2(float value9, float value10) { return default!; }
+                    // MathBlockPrimitives.Min(float, float), Primitives/MathBlockPrimitives.cs:48-53 at 2b123eac; the CPU choice table (MinSingle, IsNaNSingle) is opaque.
+                    public static float Name2(float value9, float value10)
+                    {
+                        if (OpaqueStub.Value<bool>())
+                            return Name23(value9) || Name23(value10) ? Name24(0x7fc0_0000u) : MathF.Min(value9, value10);
+                        return Name22(value9, value10);
+                    }
+                    
+                    // MathBlockPrimitives.IsNaN, MathBlockPrimitives.cs:138-140.
+                    public static bool Name23(float value) => OpaqueStub.Value<bool>() ? float.IsNaN(value) : Name25(value);
+                    
+                    // MathBlockBits32.Min, Core/Bits/MathBlockBits32.cs:88-93.
+                    public static float Name22(float value9, float value10)
+                    {
+                        if (Name25(value9) || Name25(value10))
+                            return Name24(0x7fc0_0000u);
+                        return Name26(value9) <= Name26(value10) ? value9 : value10;
+                    }
+                    
+                    // MathBlockBits32.IsNaN (:28), FromBits (:24), TotalOrderKey (:60-64).
+                    public static bool Name25(float value) => ((uint)System.BitConverter.SingleToInt32Bits(value) & 0x7fff_ffffu) > 0x7f80_0000u;
+                    public static float Name24(uint bits) => System.BitConverter.Int32BitsToSingle((int)bits);
+                    public static int Name26(float value)
+                    {
+                        var bits = System.BitConverter.SingleToInt32Bits(value);
+                        return bits >= 0 ? bits : bits ^ 0x7fff_ffff;
+                    }
+                    
+                    internal static class OpaqueStub { internal static extern T Value<T>(); }
                 }
                 public static unsafe partial class Name5
                 {

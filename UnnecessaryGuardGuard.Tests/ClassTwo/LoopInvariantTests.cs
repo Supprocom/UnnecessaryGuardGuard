@@ -309,6 +309,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                     if (count == {|UGG7001:5|}) throw new InvalidOperationException();
                     count--;
                 }
+
+                Use();
             }
             """);
 
@@ -347,6 +349,104 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             """);
 
         [Fact]
+        // Overwatch ruling 20 Dec (UGG2001 soundness): a break before the guard means the guard may never run, so moving it up changes behaviour; seed 2885332523, P58 shape.
+        public Task GuardInAProvenNonEmptyForLoopAfterABreakIsNotFlaggedAsync() => VerifyAsync("""
+            public string M(float x, int n, int op)
+            {
+                {|UGG3103:if (n <= 0)|} return "empty";
+                for (int j = 0; j < n; j++)
+                {
+                    {|UGG3105:if ((op & 4) != 0)|} break;
+                    {|UGG3103:if (!float.IsFinite(x))|} return "nan";
+                    Use();
+                }
+                return "done";
+            }
+            """);
+
+        [Fact]
+        // Overwatch ruling 20 Dec: seed 2885332523, P483 shape (a do-while whose break comes before the guard).
+        public Task GuardInADoWhileAfterABreakIsNotFlaggedAsync() => VerifyAsync("""
+            public void M(int n, int op)
+            {
+                do
+                {
+                    {|UGG3105:if ((op & 4) != 0)|} break;
+                    if (op < 0) throw new InvalidOperationException();
+                    Use();
+                    n--;
+                }
+                while (n > 0);
+            }
+            """);
+
+        [Fact]
+        // Overwatch ruling 20 Dec: the code before the guard has an effect (a field write and a call), and moving a throwing guard up skips it.
+        public Task GuardInADoWhileAfterAnObservableEffectIsNotFlaggedAsync() => VerifyAsync("""
+            private int _count;
+
+            public void M(int n, int op)
+            {
+                do
+                {
+                    _count++;
+                    Use();
+                    if (op < 0) throw new InvalidOperationException();
+                    n--;
+                }
+                while (n > 0);
+            }
+            """);
+
+        [Fact]
+        // Overwatch ruling 20 Dec: continue and return before the guard bypass it as well.
+        public Task GuardInADoWhileAfterAContinueOrReturnIsNotFlaggedAsync() => VerifyAsync("""
+            public void A(int n, int op)
+            {
+                do
+                {
+                    n--;
+                    {|UGG3105:if (n == op)|} continue;
+                    if (op < 0) throw new InvalidOperationException();
+                }
+                while (n > 0);
+            }
+
+            public void B(int n, int op)
+            {
+                do
+                {
+                    {|UGG3105:if (n == op)|} return;
+                    if (op < 0) throw new InvalidOperationException();
+                    n--;
+                }
+                while (n > 0);
+            }
+            """);
+
+        [Fact]
+        // Overwatch ruling 21 Dec (zero-trip): the hoisted condition is evaluated where the original never evaluated it, so it must be proven not to throw there; a[0] throws when a is empty, s.Length throws when s is null.
+        public Task GuardWhoseConditionCouldThrowOnTheZeroTripPathIsNotFlaggedAsync() => VerifyAsync("""
+            public void A(int n, float[] a)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    if (a[0] == 0 && n > 0) throw new InvalidOperationException();
+                    Use();
+                }
+            }
+
+            public void B(int n, string? s)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    if ({|UGG4003:s!|}.Length == 0 && n > 0) throw new InvalidOperationException();
+                    Use();
+                }
+            }
+            """);
+
+        [Fact]
         public Task ThrowHelperAndClampWithInvariantArgumentsAreFlaggedAsync() => VerifyAsync("""
             internal void M(string? s, int p, [UnnecessaryGuardGuard.InRange(1, 10)] int hi, int n)
             {
@@ -356,6 +456,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                     {|UGG2001:ArgumentNullException.ThrowIfNull(s)|};
                     var y = {|UGG2001:{|UGG3104:Math.Clamp(p, 0, hi)|}|};
                 }
+
+                Use();
             }
             """);
 
@@ -484,5 +586,32 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 "'i < 0' gives the same answer on every pass: it reads only i, and the loop never writes it. Move it before the loop at line " + innerLoopLine.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".",
                 finding.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
         }
+
+        // G1 (owner 15 Dec): the guard of the two tests above, without the `Use()` after the loop, drops nothing: for n <= 0 the loop runs zero times.
+        [Fact]
+        public Task AReturnBeforeALoopThatRunsZeroTimesIsCoveredByTheCodeBelowAsync() => VerifyAsync("""
+            internal void M(string? s, int p, [UnnecessaryGuardGuard.InRange(1, 10)] int hi, int n)
+            {
+                if ({|UGG1002:n <= 0|}) return;
+                for (int i = 0; i < n; i++)
+                {
+                    {|UGG2001:ArgumentNullException.ThrowIfNull(s)|};
+                    var y = {|UGG2001:{|UGG3104:Math.Clamp(p, 0, hi)|}|};
+                }
+            }
+            """);
+
+        [Fact]
+        public Task AReturnBeforeAWhileLoopThatRunsZeroTimesIsCoveredByTheCodeBelowAsync() => VerifyAsync("""
+            public void M(int count)
+            {
+                if ({|UGG1002:count <= 0|}) return;
+                while (count > 0)
+                {
+                    if (count == {|UGG7001:5|}) throw new InvalidOperationException();
+                    count--;
+                }
+            }
+            """);
     }
 }

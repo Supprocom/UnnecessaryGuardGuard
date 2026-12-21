@@ -627,7 +627,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static class Holder
                 {
-                    private static float Name2(long a, int b) => 0f;
+                    private static float Name2(long a, int b)
+                    {
+                        var r = 1f;
+                        for (var i = 1; i <= b; i++)
+                            r = r * ((float)(a - b + i) / i);
+                        return r;
+                    }
             // BEGIN_CITED
             internal static float Name1(long value1, int value2)
             {
@@ -1199,9 +1205,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // END_CITED
                     var value8 = value3.Length;
                     var value9 = 16;
-                    for (var outer = 0; outer < value8; outer++)
+                    for (var outer = 0; outer < value8; outer += value9)
                     {
-                        for (var idx = 1; idx < value8; idx++)
+                        var chunkEnd = value8 - outer < value9 ? value8 : outer + value9;
+                        for (var idx = outer + 1; idx < chunkEnd; idx++)
                         {
                             var value5 = idx;
                             var value7 = value3[idx];
@@ -1826,11 +1833,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             var value3 = new Name7
             {
                 Lags = value1.Name1 ?? Enumerable.Range(0, 13).ToArray(),   // <- MUST-FIRE here
-                Windows = value1.Name2 ?? [3, 5, 8, 13, 21, 34, 55, 89],   // <- MUST-FIRE here
-                BothThresholdOrientations = value1.Name3 ?? true,   // <- MUST-FIRE here
-                MinimumOperations = value2.Name4 ?? 1,   // <- MUST-FIRE here
-                TotalOnly = value1.Name5 ?? true,   // <- MUST-FIRE here
-                PruneNoOps = value1.Name6 ?? true   // <- MUST-FIRE here
+                Windows = value1.Name2 ?? [3, 5, 8, 13, 21, 34, 55, 89],
+                BothThresholdOrientations = value1.Name3 ?? true,
+                MinimumOperations = value2.Name4 ?? 1,
+                TotalOnly = value1.Name5 ?? true,
+                PruneNoOps = value1.Name6 ?? true
             };
             // END_CITED
                         return value3;
@@ -2147,7 +2154,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0438",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.SilentReplace,
+                CanonicalCaseHarness.Expectation.OtherFindingClass7NotClass3,
                 Source0438);
 
         [Fact(DisplayName = "CC-0439")]

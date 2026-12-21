@@ -53,7 +53,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
             public void A(float x, int k, string t)
             {
                 {|UGG1001:Exact({|UGG6001:k|})|};
-                Finite({|UGG6001:x|});
+                {|UGG1001:Finite({|UGG6001:x|})|};
                 Text({|UGG6001:t|});
             }
             """);

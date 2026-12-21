@@ -191,7 +191,7 @@ namespace UnnecessaryGuardGuard.Limits
             literalValue == Minus1Sentinel
             && method.ReturnType.SpecialType == SpecialType.System_Int32
             && EnumerateSelfAndBaseMethods(method)
-                .Any(candidate => IsDotNetSymbol(candidate, compilation) && IsMinusOneReturnMethod(candidate));
+                .Any(candidate => IsDotNetSymbol(candidate, compilation) && IsMinusOneReturnMethod(candidate, compilation));
 
         // The -1 each of these methods returns, and the sentence of its documentation that defines it (Microsoft Learn, read 19 Dec 2026):
         //   Stream.ReadByte   https://learn.microsoft.com/en-us/dotnet/api/system.io.stream.readbyte
@@ -228,13 +228,16 @@ namespace UnnecessaryGuardGuard.Limits
         //                     "A value of -1 returns a memory pool set to the default size for the pool."
         // No entry, because the documentation has no sentence that gives the value a meaning: CancelAfter (its documentation says only that a delay below -1 throws), so
         // CancelAfter(-1) and CancelAfter(0) are findings.
-        private static bool IsMinusOneReturnMethod(IMethodSymbol method) =>
-            method.Name is "ReadByte" or "Peek" or "FindIndex" or "FindLastIndex"
-            || (string.Equals(method.Name, "Read", StringComparison.Ordinal) && method.Parameters.Length == 0)
-            || method.Name.StartsWith("IndexOf", StringComparison.Ordinal)
-            || method.Name.StartsWith("LastIndexOf", StringComparison.Ordinal)
+        // Each one is a member of the exact type the documentation names, resolved from the compilation's references.
+        private static bool IsMinusOneReturnMethod(IMethodSymbol method, Compilation compilation) =>
+            (string.Equals(method.Name, "ReadByte", StringComparison.Ordinal) && IdentityUse.IsMetadataType(method.ContainingType, compilation, "System.IO.Stream"))
+            || (method.Name is "Peek" && IdentityUse.IsMetadataType(method.ContainingType, compilation, "System.IO.TextReader"))
+            || (string.Equals(method.Name, "Read", StringComparison.Ordinal) && method.Parameters.Length == 0
+                && IdentityUse.IsMetadataType(method.ContainingType, compilation, "System.IO.TextReader"))
+            || (method.Name is "FindIndex" or "FindLastIndex" or "IndexOf" or "LastIndexOf" && IdentityUse.IsMetadataType(method.ContainingType, compilation, "System.Array"))
+            || (method.Name is "IndexOf" or "LastIndexOf" && method.ContainingType.SpecialType == SpecialType.System_String)
             || (string.Equals(method.Name, "WaitAny", StringComparison.Ordinal)
-                && string.Equals(LimitNames.QualifiedName(method.ContainingType), "System.Threading.Tasks.Task", StringComparison.Ordinal));
+                && IdentityUse.IsMetadataType(method.ContainingType, compilation, "System.Threading.Tasks.Task"));
 
         private static bool ComesFromDotNetReturn(
             IOperation? valueOperation,

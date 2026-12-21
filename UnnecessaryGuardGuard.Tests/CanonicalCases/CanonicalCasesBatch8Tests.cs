@@ -444,22 +444,58 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             namespace CanonicalCase_0362
             {
                 internal static class Name1 { public static readonly object Name2 = new(); }
-                internal struct InputSlot { }
+                // MathBlockValue as TryVector / TryScalar read it (MathBlockSpanKernels.cs:77-100 at MB 4eb24e7).
+                internal struct InputSlot
+                {
+                    internal bool Name20;
+                    internal int Name21;
+                    internal bool Name22;
+                    internal float[]? Name23;
+                    internal float Name24;
+                }
                 internal static class Holder
                 {
+                    // TryArgument, MathBlockSpanKernels.cs:448-454 at MB 4eb24e7.
                     private static bool Name3(in InputSlot slot, out ReadOnlySpan<float> span, out float scalar, out bool isVec)
                     {
                         span = default;
                         scalar = 0f;
-                        isVec = false;
-                        return true;
+                        isVec = Name6(in slot, out span);
+                        return isVec || Name7(in slot, out scalar);
+                    }
+                    private static bool Name6(in InputSlot slot, out ReadOnlySpan<float> span)
+                    {
+                        if (slot.Name20 && slot.Name21 == 1 && slot.Name22)
+                        {
+                            span = slot.Name23;
+                            return true;
+                        }
+
+                        span = default;
+                        return false;
+                    }
+                    private static bool Name7(in InputSlot slot, out float scalar)
+                    {
+                        if (slot.Name20 && slot.Name21 == 0 && slot.Name22)
+                        {
+                            scalar = slot.Name24;
+                            return true;
+                        }
+
+                        scalar = 0f;
+                        return false;
                     }
                     private static bool Name4(in InputSlot slot, out float scalar)
                     {
-                        scalar = 0f;
-                        return true;
+                        return Name7(in slot, out scalar);
                     }
-                    private static void Name5(Span<float> dst, int n) { }
+                    private static void Name5(Span<float> dst, int n)
+                    {
+                        if (dst.Length < n)
+                        {
+                            throw new ArgumentException("The output span needs " + n + " elements; it has " + dst.Length + ".", nameof(dst));
+                        }
+                    }
                     internal static bool Run(
                         ReadOnlySpan<InputSlot> value3,
                         int value4,

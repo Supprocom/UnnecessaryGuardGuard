@@ -37,12 +37,28 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         public async Task ReportedPartsCanBeRemovedWithoutChangingTheBehaviourAsync()
         {
             int programs = ReadNumber("UGG_SOUNDNESS_PROGRAMS", DefaultPrograms);
-            ulong seed = SeedFrom(Environment.GetEnvironmentVariable("UGG_SOUNDNESS_SEED"), HeadCommit());
-            TestContext.Current.SendDiagnosticMessage(string.Create(CultureInfo.InvariantCulture, $"Soundness lane: seed {seed}, {programs} programs (UGG_SOUNDNESS_PROGRAMS; the gate default is {DefaultPrograms}, the full lane is 6000)."));
-            var tally = await RunLaneAsync(programs, seed, CheckBatchAsync).ConfigureAwait(true);
-            string summary = Summary(seed, tally);
-            TestContext.Current.SendDiagnosticMessage(summary);
-            TestContext.Current.TestOutputHelper?.WriteLine(summary);
+            ulong headSeed = SeedFrom(Environment.GetEnvironmentVariable("UGG_SOUNDNESS_SEED"), HeadCommit());
+            var summaries = new List<string>();
+            var failureTexts = new List<string>();
+            var problems = new List<string>();
+            var reports = new List<string>();
+            foreach (ulong seed in SeedsToRun(headSeed))
+            {
+                TestContext.Current.SendDiagnosticMessage(string.Create(CultureInfo.InvariantCulture, $"Soundness lane: seed {seed}, {programs} programs (UGG_SOUNDNESS_PROGRAMS; the gate default is {DefaultPrograms}, the full lane is 6000)."));
+                var tally = await RunLaneAsync(programs, seed, CheckBatchAsync).ConfigureAwait(true);
+                string summary = Summary(seed, tally);
+                TestContext.Current.SendDiagnosticMessage(summary);
+                TestContext.Current.TestOutputHelper?.WriteLine(summary);
+                summaries.Add(summary);
+                failureTexts.AddRange(tally.Failures);
+                reports.AddRange(tally.Reports);
+                if (Verdict(tally, programs) is { } seedProblem)
+                {
+                    problems.Add("seed " + seed.ToString(CultureInfo.InvariantCulture) + ": " + seedProblem + "\n\n" + string.Join("\n\n----\n\n", tally.Failures.Take(3)));
+                }
+            }
+
+            string allSummaries = string.Join("\n\n", summaries);
             // The summary is always written: to UGG_SOUNDNESS_SUMMARY_FILE, or to TestResults/soundness-summary.txt of the repository, so a passing gate can quote what it checked.
             string? summaryFile = Environment.GetEnvironmentVariable("UGG_SOUNDNESS_SUMMARY_FILE");
             if (string.IsNullOrEmpty(summaryFile))
@@ -51,19 +67,27 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(summaryFile) ?? ".");
             }
 
-            await System.IO.File.WriteAllTextAsync(summaryFile, summary + "\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
-            await System.IO.File.WriteAllTextAsync(summaryFile + ".failures", string.Join("\n\n----\n\n", tally.Failures), TestContext.Current.CancellationToken).ConfigureAwait(true);
+            await System.IO.File.WriteAllTextAsync(summaryFile, allSummaries + "\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
+            await System.IO.File.WriteAllTextAsync(summaryFile + ".failures", string.Join("\n\n----\n\n", failureTexts), TestContext.Current.CancellationToken).ConfigureAwait(true);
 
             string? reportsFile = Environment.GetEnvironmentVariable("UGG_SOUNDNESS_REPORTS_FILE");
             if (!string.IsNullOrEmpty(reportsFile))
             {
-                tally.Reports.Sort(StringComparer.Ordinal);
-                await System.IO.File.WriteAllLinesAsync(reportsFile, tally.Reports, TestContext.Current.CancellationToken).ConfigureAwait(true);
+                reports.Sort(StringComparer.Ordinal);
+                await System.IO.File.WriteAllLinesAsync(reportsFile, reports, TestContext.Current.CancellationToken).ConfigureAwait(true);
             }
 
-            string? problem = Verdict(tally, programs);
-            Assert.True(problem is null, problem + "\n\n" + summary + "\n\n" + string.Join("\n\n----\n\n", tally.Failures.Take(3)));
+            Assert.True(problems.Count == 0, string.Join("\n\n=====\n\n", problems) + "\n\n" + allSummaries);
         }
+
+        /// <summary>
+        /// Seeds that once exposed a defect: every run checks them in addition to the seed drawn from the commit, so a found defect
+        /// cannot hide behind a change of hash. 2885332523 and 1951452023 are the UGG2001 hoists past a break or an effect (Overwatch ruling, 20 Dec).
+        /// </summary>
+        internal static readonly ulong[] RegressionSeeds = { 2885332523UL, 1951452023UL };
+
+        /// <summary>The seed of this run first, then each regression seed it does not already include.</summary>
+        internal static IReadOnlyList<ulong> SeedsToRun(ulong headSeed) => new[] { headSeed }.Concat(RegressionSeeds).Distinct().ToList();
 
         /// <summary>Generates and checks <paramref name="programs"/> programs in batches with <paramref name="checkBatch"/>.</summary>
         internal static async Task<LaneTally> RunLaneAsync(int programs, ulong seed, Func<List<ProgramSpec>, SoundnessRandom, LaneTally, Task> checkBatch)

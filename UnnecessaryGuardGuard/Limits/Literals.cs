@@ -28,8 +28,8 @@ namespace UnnecessaryGuardGuard.Limits
         /// <summary>True for <c>TimeSpan.FromSeconds</c> and the other <c>TimeSpan.From*</c> factories.</summary>
         public static bool IsTimeSpanFactory(IMethodSymbol method) =>
             method.IsStatic
-            && method.Name.StartsWith("From", StringComparison.Ordinal)
-            && string.Equals(LimitNames.QualifiedName(method.ContainingType), TimeSpanName, StringComparison.Ordinal);
+            && method.Name is "FromMilliseconds" or "FromSeconds" or "FromMinutes" or "FromHours" or "FromDays" or "FromTicks" or "FromMicroseconds"
+            && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(method.ContainingType, TimeSpanName);
 
         /// <summary>True for a constructor of <c>TimeSpan</c>.</summary>
         public static bool IsTimeSpanConstructor(IMethodSymbol constructor) =>
@@ -254,7 +254,7 @@ namespace UnnecessaryGuardGuard.Limits
             || IsTypeExtremeField(node)
             || IsArrayMaxLengthProperty(node)
             || IsSimdVectorCountProperty(node)
-            || (node is IInvocationOperation invocation && IsSizeOfCall(invocation.TargetMethod));
+            || (node is IInvocationOperation invocation && IsSizeOfCall(invocation.TargetMethod, invocation.SemanticModel?.Compilation));
 
         /// <summary>
         /// True for a constant or static readonly field that a <c>System</c> type declares, written by name (<c>SHA256.HashSizeInBytes</c>,
@@ -286,12 +286,10 @@ namespace UnnecessaryGuardGuard.Limits
                 or "System.Runtime.Intrinsics.Vector256"
                 or "System.Runtime.Intrinsics.Vector512";
 
-        private static bool IsSizeOfCall(IMethodSymbol method) =>
+        internal static bool IsSizeOfCall(IMethodSymbol method, Compilation? compilation) =>
             method.IsStatic
             && string.Equals(method.Name, "SizeOf", StringComparison.Ordinal)
-            && LimitNames.QualifiedName(method.ContainingType) is
-                "System.Runtime.CompilerServices.Unsafe"
-                or "System.Runtime.InteropServices.Marshal";
+            && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsType(method.ContainingType, compilation, "System.Runtime.CompilerServices.Unsafe", "System.Runtime.InteropServices.Marshal");
 
         private static bool FieldInitializerHasNamedSource(
             IFieldSymbol constField,
@@ -407,6 +405,58 @@ namespace UnnecessaryGuardGuard.Limits
         /// <summary>The integer value of a constant, when it is one.</summary>
         public static long? IntegerValue(IOperation operation) => ConstantReads.IntegerOf(operation);
 
+        /// <summary>
+        /// The element count a list pattern of discards states, judged as the comparison it equals: <c>[_]</c> is <c>Length == 1</c>, <c>[_, _, ..]</c> is
+        /// <c>Length &gt;= 2</c>. <c>[_, ..]</c> is <c>Length &gt; 0</c> and <c>[]</c> is <c>Length == 0</c>: a zero bound, not a count (null).
+        /// </summary>
+        public static (int Count, bool IsEquality)? CountOfListPattern(IOperation? operation)
+        {
+            if (operation is not IListPatternOperation list)
+            {
+                return null;
+            }
+
+            var count = 0;
+            var slices = 0;
+            foreach (var pattern in list.Patterns)
+            {
+                switch (pattern)
+                {
+                    case IDiscardPatternOperation:
+                        count++;
+                        break;
+                    case ISlicePatternOperation { Pattern: null }:
+                        slices++;
+                        break;
+                    default:
+                        return null;
+                }
+            }
+
+            // UGG override: UGG7001
+            // Why: the numbers are the shapes of a list pattern, as Roslyn defines them: [_] is one element and no slice, [_, _, ..] is two or more elements and one slice, [_, ..] is one element (a zero bound) and one slice; the counts are of this pattern's elements and slices.
+            return slices switch
+            {
+                0 when count > 0 => (count, true),
+                1 when count > 1 => (count, false),
+                _ => null,
+            };
+        }
+
+        /// <summary>True for a list pattern that states an element count (<see cref="CountOfListPattern"/>).</summary>
+        public static bool IsCountListPattern(IOperation? operation) => CountOfListPattern(operation) is not null;
+
+        /// <summary>
+        /// True for <c>x.GetValueOrDefault()</c> on a nullable value: judged as <c>x ?? 0</c>. The method is identified by its symbol, not by a name: the one
+        /// instance method of <c>System.Nullable&lt;T&gt;</c> (found by its special type) that takes nothing and returns T, which is the type's own parameter.
+        /// The other members of the type are the properties, <c>Equals</c>, <c>GetHashCode</c>, <c>ToString</c> and the one-parameter overload.
+        /// </summary>
+        public static bool IsParameterlessGetValueOrDefault(IOperation? operation) =>
+            operation is IInvocationOperation { Instance: not null, TargetMethod.OriginalDefinition: { MethodKind: MethodKind.Ordinary, IsStatic: false, Parameters.Length: 0 } method }
+            && method.ContainingType.SpecialType == SpecialType.System_Nullable_T
+            && method.ReturnType is ITypeParameterSymbol returned
+            && SymbolEqualityComparer.Default.Equals(returned, method.ContainingType.TypeParameters[0]);
+
         /// <summary>The source text of the expression, for messages.</summary>
         public static string TextOf(IOperation operation) => operation.Syntax.ToString();
 
@@ -426,6 +476,16 @@ namespace UnnecessaryGuardGuard.Limits
                 return (capitalize ? "The constant " : "the constant ") + nameText + " (" + valueText + ")";
             }
 
+            if (CountOfListPattern(origin) is { } count)
+            {
+                return (capitalize ? "The count " : "the count ") + count.Count.ToString(CultureInfo.InvariantCulture) + " of the list pattern " + fallbackText;
+            }
+
+            if (IsParameterlessGetValueOrDefault(origin))
+            {
+                return (capitalize ? "The zero " : "the zero ") + "that GetValueOrDefault() gives";
+            }
+
             return (capitalize ? "The literal " : "the literal ") + fallbackText;
         }
 
@@ -436,7 +496,9 @@ namespace UnnecessaryGuardGuard.Limits
             IReadOnlyDictionary<IFieldSymbol, string>? literalFields = null) =>
             TryNamedConstantDisplay(origin, literalFields, out var nameText, out var valueText)
                 ? "This constant " + nameText + " (" + valueText + ")"
-                : "This literal " + fallbackText;
+                : CountOfListPattern(origin) is { } count
+                    ? "This count " + count.Count.ToString(CultureInfo.InvariantCulture) + " of the list pattern " + fallbackText
+                    : "This literal " + fallbackText;
 
         private static bool TryNamedConstantDisplay(
             IOperation? origin,

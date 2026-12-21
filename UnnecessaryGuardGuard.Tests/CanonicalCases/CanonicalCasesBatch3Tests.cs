@@ -2255,6 +2255,20 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             internal static readonly IReadOnlyList<double> Name1 =
                 Array.AsReadOnly(new[] { 0.01, 0.02, 0.03, 0.04, 0.05 });   // <- MUST-FIRE here
             // END_CITED
+                    internal static int Models()
+                    {
+                        var count = 0;
+                        foreach (var index in Enumerable.Range(0, Name1.Count))
+                            count += index >= 0 ? 1 : 0;
+                        return count;
+                    }
+
+                    internal static double Threshold(int index)
+                    {
+                        if ((uint)index >= (uint)Name1.Count)
+                            throw new ArgumentOutOfRangeException(nameof(index));
+                        return Name1[index];
+                    }
                 }
             }
             """";
@@ -3620,7 +3634,27 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static implicit operator string(GenItem g) => "";
                     public static implicit operator bool(GenItem g) => false;
                 }
-                internal class Name1 : GenItem { public Name1(params object?[] args) : base(args) { }  }
+                internal sealed class Name1
+                {
+                    private readonly int _minRows;
+                    private readonly int _minActive;
+                    private readonly int _minInactive;
+                    private readonly int _minPeriods;
+                    private readonly double _minScore;
+                    private readonly double _minBound;
+                    internal Name1(string id, int minRows, int minActive, int minInactive, int minPeriods, double minScore, double minBound = 0.0)
+                    {
+                        _minRows = minRows;
+                        _minActive = minActive;
+                        _minInactive = minInactive;
+                        _minPeriods = minPeriods;
+                        _minScore = minScore;
+                        _minBound = minBound;
+                    }
+
+                    internal bool Passes(int rows, int active, int inactive, int periods, double score, double bound) =>
+                        rows >= _minRows && active >= _minActive && inactive >= _minInactive && periods >= _minPeriods && score > _minScore && bound > _minBound;
+                }
                 internal unsafe class SharedContext
                 {
                     protected static readonly List<int> _loopSink = new();
@@ -3760,6 +3794,25 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static implicit operator string(GenItem g) => "";
                     public static implicit operator bool(GenItem g) => false;
                 }
+                internal sealed class Gate
+                {
+                    private readonly int _minRows;
+                    private readonly int _minGroups;
+                    private readonly int _minPeriods;
+                    private readonly double _minScore;
+                    private readonly double _minBound;
+                    internal Gate(string id, int minRows, int minGroups, int minPeriods, double minScore, double minBound)
+                    {
+                        _minRows = minRows;
+                        _minGroups = minGroups;
+                        _minPeriods = minPeriods;
+                        _minScore = minScore;
+                        _minBound = minBound;
+                    }
+
+                    internal bool Passes(int rows, int groups, int periods, double score, double bound) =>
+                        rows >= _minRows && groups >= _minGroups && periods >= _minPeriods && score > _minScore && bound > _minBound;
+                }
                 internal unsafe class SharedContext
                 {
                     protected static readonly List<int> _loopSink = new();
@@ -3770,7 +3823,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     public object? RunPart0(ulong swU, int swI, string swS)
                     {
-                        Accept(
+                        var gate = new Gate(
             // BEGIN_CITED
             "…",
             2,   // <- MUST-FIRE here
@@ -3778,7 +3831,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             1,
             0.0,
             // END_CITED
-                        0);
+                        0.0);
                         return null;
                     }
                 }
@@ -4283,6 +4336,21 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static implicit operator string(GenItem g) => "";
                     public static implicit operator bool(GenItem g) => false;
                 }
+                internal sealed class Gate
+                {
+                    private readonly int _minPeriods;
+                    private readonly double _minScore;
+                    private readonly double _minBound;
+                    internal Gate(string id, int minPeriods, double minScore, double minBound)
+                    {
+                        _minPeriods = minPeriods;
+                        _minScore = minScore;
+                        _minBound = minBound;
+                    }
+
+                    internal bool Passes(int periods, double score, double bound) =>
+                        periods >= _minPeriods && score > _minScore && bound > _minBound;
+                }
                 internal unsafe class SharedContext
                 {
                     protected static readonly List<int> _loopSink = new();
@@ -4293,12 +4361,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     public object? RunPart0(ulong swU, int swI, string swS)
                     {
-                        Accept(
+                        var gate = new Gate(
+                        "…",
             // BEGIN_CITED
             1,   // <- MUST-FIRE here
-            0.0,
+            0.0,   // <- MUST-FIRE here
+            0.0);   // <- MUST-FIRE here
             // END_CITED
-                        0);
                         return null;
                     }
                 }

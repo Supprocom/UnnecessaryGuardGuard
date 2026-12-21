@@ -172,7 +172,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IConversionOperation conversion:
                     return conversion.IsChecked || (!conversion.Conversion.IsImplicit && !conversion.Conversion.IsNumeric && !conversion.Conversion.IsIdentity);
                 case IInvocationOperation invocation:
-                    return !IsQuietCall(invocation.TargetMethod);
+                    return !IsQuietCall(invocation);
                 case IFieldReferenceOperation field:
                     return field.Instance is not null and not IInstanceReferenceOperation;
                 case IPropertyReferenceOperation property:
@@ -186,9 +186,10 @@ namespace UnnecessaryGuardGuard.ClassOne
             binary.OperatorKind is BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder
             && FactTypes.FamilyOf(binary.Type) == FactFamily.Integer;
 
-        private static bool IsQuietCall(IMethodSymbol method)
+        private static bool IsQuietCall(IInvocationOperation invocation)
         {
-            if (Guards.ClampCalls.IsClamp(method))
+            IMethodSymbol method = invocation.TargetMethod;
+            if (Guards.ClampCalls.IsClamp(invocation))
             {
                 return false;
             }
@@ -201,15 +202,17 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (type.SpecialType is SpecialType.System_Single or SpecialType.System_Double)
             {
-                return !method.Name.StartsWith("Parse", System.StringComparison.Ordinal)
-                    && !method.Name.StartsWith("CreateChecked", System.StringComparison.Ordinal)
+                // Parse and CreateChecked of float and double throw on text or a value that does not fit.
+                return !method.Name.Equals("Parse", System.StringComparison.Ordinal)
+                    && !method.Name.Equals("CreateChecked", System.StringComparison.Ordinal)
                     && !(string.Equals(method.Name, "CompareTo", System.StringComparison.Ordinal)
                         && method.Parameters is [{ Type.SpecialType: SpecialType.System_Object }]);
             }
 
             return type.SpecialType == SpecialType.System_String
                 && method.IsStatic
-                && method.Name.StartsWith("IsNullOr", System.StringComparison.Ordinal);
+                && (string.Equals(method.Name, "IsNullOrEmpty", System.StringComparison.Ordinal)
+                    || string.Equals(method.Name, "IsNullOrWhiteSpace", System.StringComparison.Ordinal));
         }
 
         private static bool IsPureNode(IOperation node) =>
@@ -309,6 +312,27 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
         }
 
+        /// <summary>True when the operation might raise an exception in the state: a division by zero, a checked overflow, a cast that can fail, a call outside the quiet ones.</summary>
+        public static bool MayThrowInState(IOperation node, MethodFacts facts, FactState state) =>
+            node is IArrayElementReferenceOperation element ? !IndexIsInRange(element, facts, state) : CanThrowInState(node, facts, state);
+
+        /// <summary>True when the array is known not to be null and every index is within the length the facts guarantee.</summary>
+        public static bool IndexIsInRange(IArrayElementReferenceOperation element, MethodFacts facts, FactState state)
+        {
+            ValueFact array = facts.Evaluate(state, element.ArrayReference);
+            if (array.Nullness != NullState.NotNull || array.Length.Lo is not { } minLength || minLength <= 0)
+            {
+                return false;
+            }
+
+            Interval valid = Interval.Range(0, minLength - 1);
+            return element.Indices.All(index =>
+            {
+                Interval range = facts.Evaluate(state, index).Range;
+                return !range.IsEmpty && range.Lo is { } lo && range.Hi is { } hi && valid.Contains(lo) && valid.Contains(hi);
+            });
+        }
+
         private static bool CanIntegerBinaryThrow(IBinaryOperation binary, MethodFacts facts, FactState state)
         {
             Interval a = facts.Evaluate(state, binary.LeftOperand).Range;
@@ -340,19 +364,18 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static bool IsQuietCallInState(IInvocationOperation invocation, MethodFacts facts, FactState state)
         {
             IMethodSymbol method = invocation.TargetMethod;
-            if (IsQuietCall(method))
+            if (IsQuietCall(invocation))
             {
                 return true;
             }
 
             INamedTypeSymbol type = method.ContainingType;
-            if (FactCalls.IsMathType(type) && method.Name is "Min" or "Max")
+            if (FactCalls.IsMathMember(method, "Min", "Max"))
             {
                 return true;
             }
 
-            if (FactCalls.IsMathType(type)
-                && string.Equals(method.Name, "Abs", System.StringComparison.Ordinal)
+            if (FactCalls.IsMathMember(method, "Abs")
                 && invocation.Arguments is [var absArgument]
                 && FactTypes.FamilyOf(method.ReturnType) == FactFamily.Integer
                 && FactTypes.TryGetRange(method.ReturnType, out Interval tr))
@@ -364,8 +387,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                 && method.IsStatic
                 && string.Equals(method.Name, "Equals", System.StringComparison.Ordinal))
             {
-                return invocation.Arguments is [_, _]
-                    || (invocation.Arguments is [_, _, { Value.ConstantValue: { HasValue: true, Value: int cmp } }]
+                // UGG override: UGG7001
+                // Why: the source of the 2 and the 3 is the .NET signatures: string.Equals(a, b) takes two arguments and string.Equals(a, b, comparison) takes three.
+                return invocation.Arguments.Length == 2
+                    || (invocation.Arguments.Length == 3
+                        && invocation.Arguments[2].Value.ConstantValue is { HasValue: true, Value: int cmp }
                         && cmp is >= 0 and <= (int)StringComparison.OrdinalIgnoreCase);
             }
 

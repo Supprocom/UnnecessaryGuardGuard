@@ -70,23 +70,19 @@ namespace UnnecessaryGuardGuard.Cli
             var targetFile = ResolveTargetFile(path);
             var isProject = targetFile.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
             var injectFile = inject ? WriteInjectTargetsFile() : null;
-            var priorSkip = Environment.GetEnvironmentVariable(ChildExecSkipVariable);
             try
             {
                 var properties = CreateWorkspaceProperties(treatWarningsAsErrorsFalse: true, injectFile);
                 var openProperties = new Dictionary<string, string>(properties, StringComparer.Ordinal) { [ChildExecSkipVariable] = "0" };
-                Environment.SetEnvironmentVariable(ChildExecSkipVariable, "1");
                 using var workspace = MSBuildWorkspace.Create(openProperties);
                 var solution = isProject
                     ? (await workspace.OpenProjectAsync(targetFile, progress: null, cancellationToken).ConfigureAwait(false)).Solution
                     : await workspace.OpenSolutionAsync(targetFile, progress: null, cancellationToken).ConfigureAwait(false);
-                Environment.SetEnvironmentVariable(ChildExecSkipVariable, priorSkip);
                 await WorkspaceLoadCheck.EnsureLoadedAsync(workspace.Diagnostics, error).ConfigureAwait(false);
                 return await AnalyzeSolutionAsync(solution, targetFile, isProject, inject, properties, reachedCompilations, reachedProjects, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
-                Environment.SetEnvironmentVariable(ChildExecSkipVariable, priorSkip);
                 DeleteIfExists(injectFile);
             }
         }
@@ -156,7 +152,7 @@ namespace UnnecessaryGuardGuard.Cli
             var perFileCount = ordered.Select(p => p.FilePath)
                 .OfType<string>()
                 .GroupBy(p => p, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => g.ToList() is [_, _, ..], StringComparer.Ordinal);
+                .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
             var compilations = new Dictionary<ProjectId, Compilation>();
             var findings = new List<ReportFinding>();
             var analyzedProjects = new SortedSet<string>(StringComparer.Ordinal);
@@ -170,7 +166,9 @@ namespace UnnecessaryGuardGuard.Cli
                     continue;
                 }
 
-                var multiTargeted = perFileCount.TryGetValue(projectFile, out var listsSeveralTargets) && listsSeveralTargets;
+                // UGG override: UGG7001
+                // Why: the source of the 1 is the definition of multi-targeted: tfmCount is how many target frameworks this project file lists (perFileCount), and a project is multi-targeted exactly when it lists more than one, so 1 is the boundary between one framework and several by the definition of the term, not a limit; no symbol or API reports the multi-targeted fact, which is why the count is compared.
+                var multiTargeted = perFileCount.TryGetValue(projectFile, out var tfmCount) && tfmCount > 1;
                 var prepared = await PrepareProjectAsync(project, solution, compilations, workspaceProperties, forceTargets: inject, needTfm: multiTargeted, cancellationToken).ConfigureAwait(false);
                 if (prepared is not { } ready)
                 {
@@ -341,19 +339,8 @@ namespace UnnecessaryGuardGuard.Cli
             }
 
             builder[BuildProperties.ProjectReferenceAssembliesKey] = MergeProjectReferences(project, solution, baseGlobal);
-            if (!baseGlobal.ContainsKey(BuildProperties.PackageReferencesKey) && PackageIdsOf(project) is { Length: > 0 } packageIds)
-            {
-                builder[BuildProperties.PackageReferencesKey] = packageIds;
-            }
-
             return (builder.ToImmutable(), tfm);
         }
-
-        // The targets file passes the package ids in a real build; without it, they come from the project file.
-        // The project file is read from disk here, and its XML is read by PackageReferenceIds.Parse.
-        [GuardBoundary]
-        private static string PackageIdsOf(Project project) =>
-            project.FilePath is { } path && File.Exists(path) ? string.Join(';', PackageReferenceIds.Parse(File.ReadAllText(path))) : string.Empty;
 
         private static void CopyProperty(ImmutableDictionary<string, string> source, string msbuildName, string configKey, ImmutableDictionary<string, string>.Builder target)
         {

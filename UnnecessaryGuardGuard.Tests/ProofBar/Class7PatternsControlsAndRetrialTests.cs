@@ -141,14 +141,8 @@ namespace UnnecessaryGuardGuard.Tests.ProofBar
             Assert.Contains(50, limitLines);
             Assert.Contains(59, limitLines);
 
-            // Line 42, `k < pages * 256`: a literal together with a non-literal term in a bound is an Info (Overwatch 19 Dec, by the owner's twin rule of 18 Dec 12:18:24Z);
-            // its canonical twin CC-1352 keeps the Warning verdict as a recorded miss.
-            var infoLines = diagnostics
-                .Where(d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Info)
-                .Select(d => d.Location.GetLineSpan().StartLinePosition.Line + 1)
-                .ToHashSet();
-            Assert.Contains(42, infoLines);
-            Assert.DoesNotContain(42, limitLines);
+            // Line 42, `k < pages * 256`: a literal together with a run-time term in a bound is a Warning (CC-1400, the L2 ruling; the 19 Dec Info was interim until a fact separated the twins; Overwatch ruling-2026-12-21-l42).
+            Assert.Contains(42, limitLines);
         }
 
         [Fact]

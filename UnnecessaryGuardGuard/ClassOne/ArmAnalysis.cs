@@ -224,6 +224,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
 
                 IOperation? value = DefinedValue(statement, local);
+// UGG override: UGG7001
+// Why: the source of the 1 is the position arithmetic of a statement list: Skip(index + 1) starts after the statement that defines the local and Take(scope.Index - index - 1) stops before the guard's own statement, so each 1 is the distance to the next or previous element of the same sequence.
                 ImmutableArray<IOperation> between = ImmutableArray.CreateRange(list.Operations.Skip(index + 1).Take(scope.Index - index - 1));
                 return value is null || !between.All(StatementSafety.IsStraightLine) ? null : new ArmSource(statement, value, between);
             }
@@ -288,7 +290,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
                 int index = position;
                 bool discard = current.Pattern is IDiscardPatternOperation;
-                string pattern = discard ? "any other value" : ProofText.Normalize(current.Pattern.Syntax);
+                string pattern = discard ? "any other value" : PatternOfSwitchArm(all, position);
                 arms.Add(new Arm(
                     pattern,
                     discard ? null : "(" + ProofText.Normalize(expression.Value.Syntax) + " is " + pattern + ")",
@@ -297,6 +299,29 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             return arms.Count == 0 ? null : new ArmSet(ProofText.Normalize(expression.Value.Syntax), arms);
+        }
+
+        /// <summary>
+        /// The case of a switch arm: the arm is reached where every earlier arm without a "when" did not match, and the case says it
+        /// ("not &gt; 5 and &gt; 3"), because the proof narrows the arm by the same patterns. Two different constants cannot both match, so
+        /// an earlier constant says nothing about a later constant.
+        /// </summary>
+        private static string PatternOfSwitchArm(ImmutableArray<ISwitchExpressionArmOperation> all, int position)
+        {
+            ISwitchExpressionArmOperation current = all[position];
+            var parts = new List<string>();
+            for (int earlier = 0; earlier < position; earlier++)
+            {
+                IPatternOperation before = all[earlier].Pattern;
+                bool disjoint = before is IConstantPatternOperation && current.Pattern is IConstantPatternOperation;
+                if (all[earlier].Guard is null && !disjoint && before is not IDiscardPatternOperation)
+                {
+                    parts.Add("not " + ProofText.Normalize(before.Syntax));
+                }
+            }
+
+            parts.Add(ProofText.Normalize(current.Pattern.Syntax));
+            return string.Join(" and ", parts);
         }
 
         private static FactState NarrowSwitch(ProofContext context, FactState state, ISwitchExpressionOperation expression, int index)
@@ -325,7 +350,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 IOperation test = current.Condition;
                 if (!Throws(current.WhenTrue))
                 {
-                    arms.Add(new Arm(PhraseOf(test, truth: true), "(" + ProofText.Normalize(test.Syntax) + ")", current.WhenTrue, (context, state) => NarrowChain(context, state, before, test)));
+                    arms.Add(new Arm(LabelOfChainArm(before, test), ConditionOfChainArm(before, test), current.WhenTrue, (context, state) => NarrowChain(context, state, before, test)));
                 }
 
                 tests.Add(test);
@@ -356,6 +381,20 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             return null;
         }
+
+        /// <summary>
+        /// The case of a chain arm: the arm is reached where every test before it failed and its own test holds, and the case says all of
+        /// it ("a is false and b is true"), because the proof narrows the arm by the same tests. The words of the own test alone name a
+        /// wider set of inputs than the arm covers.
+        /// </summary>
+        private static string LabelOfChainArm(IOperation[] failed, IOperation test) =>
+            string.Join(" and ", failed.Select(earlier => PhraseOf(earlier, truth: false)).Append(PhraseOf(test, truth: true)));
+
+        /// <summary>The C# condition of a chain arm: the tests before it negated, and its own test.</summary>
+        private static string ConditionOfChainArm(IOperation[] failed, IOperation test) =>
+            failed.Length == 0
+                ? "(" + ProofText.Normalize(test.Syntax) + ")"
+                : "(" + string.Join(" && ", failed.Select(earlier => "!(" + ProofText.Normalize(earlier.Syntax) + ")")) + " && (" + ProofText.Normalize(test.Syntax) + "))";
 
         /// <summary>
         /// A test of a chain said as its case: a comparison with a constant is "x is C" or "x is not C" (the operand and the constant

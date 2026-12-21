@@ -542,6 +542,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             namespace CanonicalCase_0315
             {
                 internal sealed class Settings { public int GridsRemeasured { get; init; } }
+                // Where the setting comes from: the configuration text, parsed as it is (a configured 0 stays 0 until Run turns it into 1).
+                internal static class Loader
+                {
+                    internal static Settings Load(System.Collections.Generic.IReadOnlyDictionary<string, string> configuration) =>
+                        new Settings { GridsRemeasured = int.Parse(configuration["grids.remeasured"], System.Globalization.CultureInfo.InvariantCulture) };
+                }
                 internal static class Holder
                 {
                     internal static int Run(Settings settings)
@@ -559,6 +565,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             """"
             using System;
             using System.Collections.Generic;
+            using System.Linq;
             namespace CanonicalCase_0316
             {
                 public sealed class EntryItem { public int Group; public string[] Parts = []; }
@@ -571,6 +578,20 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             var list = buckets[entry.Group][Math.Min(entry.Parts.Length, settings.JoinParts) - 1];   // <- MUST-FIRE here
             // END_CITED
                         return list;
+                    }
+
+                    // The join: one part is added to an entry taken from a list that has no part-count bound (the associated formulas), so the joined entry can have
+                    // more parts than JoinParts. It is then filed with Run: the clamp puts a 3-part entry (JoinParts 2) in the 2-part bucket; without it the index is 2.
+                    public static EntryItem Join(EntryItem fromUnboundedList, string partner) =>
+                        new EntryItem { Group = fromUnboundedList.Group, Parts = [.. fromUnboundedList.Parts, partner] };
+
+                    public static void JoinAndFile(List<EntryItem>[][] buckets, List<EntryItem> unbounded, string partner, JoinSettings settings)
+                    {
+                        foreach (var chosen in unbounded.ToArray())
+                        {
+                            var joined = Join(chosen, partner);
+                            Run(buckets, joined, settings).Add(joined);
+                        }
                     }
                 }
             }

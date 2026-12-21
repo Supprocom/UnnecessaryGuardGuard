@@ -70,6 +70,15 @@ namespace UnnecessaryGuardGuard.Analysis
                 _ => null,
             };
 
+        /// <summary>The integer value of a constant of an integer type, a bool or a char counting as its number; null for any other value (a ulong above the largest long too). The compiler gives the value as an untyped object (IOperation.ConstantValue), and this is where it is read.</summary>
+        [GuardBoundary]
+        public static long? IntegerOfConstant(object? value) =>
+            value switch
+            {
+                bool or char => Convert.ToInt64(value, CultureInfo.InvariantCulture),
+                _ => IntegerOfValue(value),
+            };
+
         // The value is the untyped object the compiler gives for a constant or a parameter default, and this is where its integer type is read.
         [GuardBoundary]
         private static long? IntegerOfValue(object? value) =>
@@ -125,16 +134,6 @@ namespace UnnecessaryGuardGuard.Analysis
                     T typed => typed,
                     _ => throw new UnreachableException("The compiler checked the attribute argument against its parameter type, so only that type can arrive."),
                 };
-
-        /// <summary>A key that the caller knows is a <typeparamref name="T"/>; <paramref name="why"/> says why only that can arrive.</summary>
-        [GuardBoundary]
-        public static T OnlyOf<T>(object key, string why)
-            where T : class =>
-            key switch
-            {
-                T typed => typed,
-                _ => throw new UnreachableException(why),
-            };
 
         /// <summary>The boolean value of an attribute argument, when it is one. An attribute argument's TypedConstant.Value is an untyped object, and this is where it is read.</summary>
         [GuardBoundary]

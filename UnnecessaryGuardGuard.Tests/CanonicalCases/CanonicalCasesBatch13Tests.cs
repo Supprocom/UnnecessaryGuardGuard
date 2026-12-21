@@ -41,7 +41,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    public static double Name2(double value3) { return default!; }
+                    public const ulong Name20 = 0x7fff_ffff_ffff_fffful;
+                    public static ulong Name21(double value6) => (ulong)System.BitConverter.DoubleToInt64Bits(value6);
+                    public static double Name22(ulong value7) => System.BitConverter.Int64BitsToDouble((long)value7);
+                    public static double Name2(double value3) => Name22(Name21(value3) & Name20);
                     public static double Name4(double value4) { return default!; }
                     public static double Name5(double value5) { return default!; }
                 }
@@ -466,7 +469,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    public static int Name2(double value9) { return default!; }
+                    public static ulong Name20(double value12) => (ulong)System.BitConverter.DoubleToInt64Bits(value12);
+                    public static int Name2(double value9) => (int)(Name20(value9) >> 32);
                     public static double Name10(int value10, uint value11) { return default!; }
                 }
                 internal static unsafe partial class Name12
@@ -730,6 +734,19 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private const double Name2 = 5.960464477539063E-08d;
                     private static int Name1(int value31) { return default!; }
                     private static double Name7(int value32) { return default!; }
+            // 20 Dec 2026 (Overwatch ruling, b8): the one caller, carried in from the real code (MathBlocks 2b123eac, RemPio2 line 584): e0 = (ix >> 20) - 1046 with ix >= 0x413921fc.
+            internal static int Name10(int value40, out double value41, out double value42)
+            {
+                value41 = 0;
+                value42 = 0;
+                int value43 = 0;
+                if (value40 >= 0x413921fc)
+                {
+                    value43 = Name9.Name8(1.0, 2.0, 3.0, 3, (value40 >> 20) - 1046, out value41, out value42);
+                }
+
+                return value43;
+            }
                 }
             }
 
@@ -1818,11 +1835,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    public static int Name2(double value13) { return default!; }
-                    public static uint Name3(double value14) { return default!; }
-                    public static double Name10(double value15) { return default!; }
-                    public static double Name6() { return default!; }
-                    public static double Name9(double value16) { return default!; }
+                    public static int Name2(double value13) { return (int)(BitConverter.DoubleToInt64Bits(value13) >> 32); }
+                    public static uint Name3(double value14) { return (uint)BitConverter.DoubleToInt64Bits(value14); }
+                    public static double Name10(double value15) { return BitConverter.Int64BitsToDouble(BitConverter.DoubleToInt64Bits(value15) & unchecked((long)0xffff_ffff_0000_0000UL)); }
+                    public static double Name6() { return BitConverter.UInt64BitsToDouble(0x7ff8_0000_0000_0000UL); }
+                    public static double Name9(double value16) { return Math.Sqrt(value16); }
                 }
                 internal static unsafe partial class Name12
                 {
@@ -1865,7 +1882,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     internal const double Name7 = 1.5707963267948966d;
                     internal const double Name5 = 6.123233995736766E-17d;
                     internal const double Name4 = 3.141592653589793d;
-                    private static double Name8(double value17) { return default!; }
+                    private const double Name13 = 1.66666666666666657415e-01, Name14 = -3.25565818622400915405e-01, Name15 = 2.01212532134862925881e-01, Name16 = -4.00555345006794114027e-02, Name17 = 7.91534994289814532176e-04, Name18 = 3.47933107596021167570e-05;
+                    private const double Name19 = -2.40339491173441421878e+00, Name20 = 2.02094576023350569471e+00, Name21 = -6.88283971605453293030e-01, Name22 = 7.70381505559019352791e-02;
+                    private static double Name8(double value17)
+                    {
+                        var value18 = value17 * (Name13 + value17 * (Name14 + value17 * (Name15 + value17 * (Name16 + value17 * (Name17 + value17 * Name18)))));
+                        var value19 = 1.0 + value17 * (Name19 + value17 * (Name20 + value17 * (Name21 + value17 * Name22)));
+                        return value18 / value19;
+                    }
                 }
             }
 
@@ -1904,11 +1928,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_0553
             {
+                internal static class OpaqueStub { internal static extern T Value<T>(); }
                 internal static unsafe partial class Name1
                 {
-                    public static int Name2(double value12) { return default!; }
-                    public static uint Name3(double value13) { return default!; }
-                    public static double Name6() { return default!; }
+                    public static int Name2(double value12) { return (int)(BitConverter.DoubleToInt64Bits(value12) >> 32); } // MathBlockDoubleWords.cs:8 at MB 2b123eac
+                    public static uint Name3(double value13) { return (uint)BitConverter.DoubleToInt64Bits(value13); } // MathBlockDoubleWords.cs:11
+                    public static double Name6() { return BitConverter.UInt64BitsToDouble(0x7ff8_0000_0000_0000UL); } // QuietNaN, MathBlockDoubleWords.cs:28 with MathBlockBits64.cs:20
                 }
                 internal static unsafe partial class Name17
                 {
@@ -1976,15 +2001,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     internal const double Name10 = 0.7853981633974483d;
                     internal const double Name8 = 3.141592653589793d;
                     internal const double Name11 = 1.2246467991473532E-16d;
-                    public static double Name7(double value14) { return default!; }
+                    public static double Name7(double value14) { return OpaqueStub.Value<double>(); } // ArcTangent, a large function whose result does not decide the marked guard
                 }
                 internal static unsafe partial class Name4
                 {
                     public const ulong Name15 = 9223372036854775808UL;
-                    public static ulong Name14(double value15) { return default!; }
-                    public static double Name13(ulong value16) { return default!; }
-                    public static bool Name5(double value17) { return default!; }
-                    public static double Name12(double value18) { return default!; }
+                    public static ulong Name14(double value15) { return BitConverter.DoubleToUInt64Bits(value15); }
+                    public static double Name13(ulong value16) { return BitConverter.UInt64BitsToDouble(value16); }
+                    public static bool Name5(double value17) { return double.IsNaN(value17); }
+                    public static double Name12(double value18) { return Math.Abs(value18); }
                 }
             }
 
@@ -2023,11 +2048,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_0554
             {
+                internal static class OpaqueStub { internal static extern T Value<T>(); }
                 internal static unsafe partial class Name1
                 {
-                    public static int Name2(double value12) { return default!; }
-                    public static uint Name3(double value13) { return default!; }
-                    public static double Name6() { return default!; }
+                    public static int Name2(double value12) { return (int)(BitConverter.DoubleToInt64Bits(value12) >> 32); } // MathBlockDoubleWords.cs:8 at MB 2b123eac
+                    public static uint Name3(double value13) { return (uint)BitConverter.DoubleToInt64Bits(value13); } // MathBlockDoubleWords.cs:11
+                    public static double Name6() { return BitConverter.UInt64BitsToDouble(0x7ff8_0000_0000_0000UL); } // QuietNaN, MathBlockDoubleWords.cs:28 with MathBlockBits64.cs:20
                 }
                 internal static unsafe partial class Name17
                 {
@@ -2095,15 +2121,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     internal const double Name10 = 0.7853981633974483d;
                     internal const double Name8 = 3.141592653589793d;
                     internal const double Name11 = 1.2246467991473532E-16d;
-                    public static double Name7(double value14) { return default!; }
+                    public static double Name7(double value14) { return OpaqueStub.Value<double>(); } // ArcTangent, a large function whose result does not decide the marked guard
                 }
                 internal static unsafe partial class Name4
                 {
                     public const ulong Name15 = 9223372036854775808UL;
-                    public static ulong Name14(double value15) { return default!; }
-                    public static double Name13(ulong value16) { return default!; }
-                    public static bool Name5(double value17) { return default!; }
-                    public static double Name12(double value18) { return default!; }
+                    public static ulong Name14(double value15) { return BitConverter.DoubleToUInt64Bits(value15); }
+                    public static double Name13(ulong value16) { return BitConverter.UInt64BitsToDouble(value16); }
+                    public static bool Name5(double value17) { return double.IsNaN(value17); }
+                    public static double Name12(double value18) { return Math.Abs(value18); }
                 }
             }
 
@@ -2185,7 +2211,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             return value9 == 2 ? 3.0 * Name10 : -3.0 * Name10;
                         }
 
-                        if (value9 == 0)   // <- MUST-FIRE here
+                        if (value9 == 0)   // <- MUST-NOT-FIRE here
                             return 0.0;
                         if (value9 == 1)
                             return -0.0;
@@ -2307,7 +2333,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
                         if (value9 == 0)
                             return 0.0;
-                        if (value9 == 1)   // <- MUST-FIRE here
+                        if (value9 == 1)   // <- MUST-NOT-FIRE here
                             return -0.0;
                         return value9 == 2 ? Name8 : -Name8;
                     }
@@ -2397,8 +2423,36 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
             // END_CITED
                     public const ulong Name1 = 9223372036854775808UL;
-                    public static int Name2(ulong value6) { return default!; }
-                    public static ulong Name3(ulong value7, int value8, ulong value9) { return default!; }
+                    public const ulong Name6 = 9218868437227405312UL;
+                    public static int Name2(ulong value6)
+                    {
+                        int value10 = 0;
+                        if ((value6 >> 32) == 0UL) { value10 += 32; value6 <<= 32; }
+                        if ((value6 >> 48) == 0UL) { value10 += 16; value6 <<= 16; }
+                        if ((value6 >> 56) == 0UL) { value10 += 8; value6 <<= 8; }
+                        if ((value6 >> 60) == 0UL) { value10 += 4; value6 <<= 4; }
+                        if ((value6 >> 62) == 0UL) { value10 += 2; value6 <<= 2; }
+                        if ((value6 >> 63) == 0UL) { value10 += 1; }
+                        return value10;
+                    }
+                    public static ulong Name3(ulong value7, int value8, ulong value9)
+                    {
+                        if (value8 >= 2047) return value7 | Name6;
+                        bool value11 = value8 <= 0;
+                        if (value11) { value9 = Name7(value9, 1 - value8); }
+                        ulong value12 = value9 & 1023UL;
+                        value9 = (value9 + 512UL) >> 10;
+                        if (value12 == 512UL) value9 &= ~1UL;
+                        if (value11) return value7 | value9;
+                        return value7 | (((ulong)(value8 - 1) << 52) + value9);
+                    }
+                    public static ulong Name7(ulong value13, int value14)
+                    {
+                        if (value14 <= 0) return value13;
+                        if (value14 >= 63) return value13 != 0UL ? 1UL : 0UL;
+                        ulong value15 = value13 & ((1UL << value14) - 1UL);
+                        return (value13 >> value14) | (value15 != 0UL ? 1UL : 0UL);
+                    }
                 }
             }
 
@@ -2718,10 +2772,39 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // END_CITED
                     public const ulong Name3 = 9221120237041090560UL;
                     public const ulong Name1 = 9223372036854775808UL;
-                    public static int Name5(ulong value17) { return default!; }
-                    public static ulong Name4(ulong value18, int value19) { return default!; }
-                    public static bool Name2(ulong value20) { return default!; }
-                    public static ulong Name6(ulong value21, int value22, ulong value23) { return default!; }
+                    public static int Name5(ulong value17)
+                    {
+                        // Clz64, MathBlockSoftDouble.cs:31-41 at MB 2b123eac.
+                        int value60 = 0;
+                        if ((value17 >> 32) == 0UL) { value60 += 32; value17 <<= 32; }
+                        if ((value17 >> 48) == 0UL) { value60 += 16; value17 <<= 16; }
+                        if ((value17 >> 56) == 0UL) { value60 += 8; value17 <<= 8; }
+                        if ((value17 >> 60) == 0UL) { value60 += 4; value17 <<= 4; }
+                        if ((value17 >> 62) == 0UL) { value60 += 2; value17 <<= 2; }
+                        if ((value17 >> 63) == 0UL) { value60 += 1; }
+                        return value60;
+                    }
+                    // ShiftRightJam, MathBlockSoftDouble.cs:44-50.
+                    public static ulong Name4(ulong value18, int value19)
+                    {
+                        if (value19 <= 0) return value18;
+                        if (value19 >= 63) return value18 != 0UL ? 1UL : 0UL;
+                        ulong value61 = value18 & ((1UL << value19) - 1UL);
+                        return (value18 >> value19) | (value61 != 0UL ? 1UL : 0UL);
+                    }
+                    public static bool Name2(ulong value20) { return (value20 & 0x7FFFFFFFFFFFFFFFUL) > 0x7FF0000000000000UL; } // IsNaN, MathBlockSoftDouble.cs:97
+                    // RoundPack, MathBlockSoftDouble.cs:100-110.
+                    public static ulong Name6(ulong value21, int value22, ulong value23)
+                    {
+                        if (value22 >= 0x7FF) return value21 | 0x7FF0000000000000UL;
+                        bool value62 = value22 <= 0;
+                        if (value62) { value23 = Name4(value23, 1 - value22); }
+                        ulong value63 = value23 & 0x3FFUL;
+                        value23 = (value23 + 0x200UL) >> 10;
+                        if (value63 == 0x200UL) value23 &= ~1UL;
+                        if (value62) return value21 | value23;
+                        return value21 | (((ulong)(value22 - 1) << 52) + value23);
+                    }
                 }
             }
 
@@ -3183,12 +3266,73 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public const ulong Name2 = 9221120237041090560UL;
                     public const ulong Name4 = 9218868437227405312UL;
                     public const ulong Name3 = 9223372036854775808UL;
-                    public static int Name5(ulong value40) { return default!; }
-                    private static void Name8(ulong value41, ulong value42, int value43, scoped out ulong value44, scoped out ulong value45) { value44 = default!; value45 = default!; }
-                    public static ulong Name7(ulong value46, ulong value47, scoped out ulong value48) { value48 = default!; return default!; }
-                    public static ulong Name6(ulong value49, ulong value50, scoped out ulong value51) { value51 = default!; return default!; }
-                    public static bool Name1(ulong value52) { return default!; }
-                    public static ulong Name9(ulong value53, int value54, ulong value55) { return default!; }
+                    public static int Name5(ulong value40)
+                    {
+                        // Clz64, MathBlockSoftDouble.cs:31-41 at MB 2b123eac.
+                        int value60 = 0;
+                        if ((value40 >> 32) == 0UL) { value60 += 32; value40 <<= 32; }
+                        if ((value40 >> 48) == 0UL) { value60 += 16; value40 <<= 16; }
+                        if ((value40 >> 56) == 0UL) { value60 += 8; value40 <<= 8; }
+                        if ((value40 >> 60) == 0UL) { value60 += 4; value40 <<= 4; }
+                        if ((value40 >> 62) == 0UL) { value60 += 2; value40 <<= 2; }
+                        if ((value40 >> 63) == 0UL) { value60 += 1; }
+                        return value60;
+                    }
+                    // ShiftRightJam128, MathBlockSoftDouble.cs:53-70.
+                    private static void Name8(ulong value41, ulong value42, int value43, scoped out ulong value44, scoped out ulong value45)
+                    {
+                        if (value43 <= 0) { value44 = value41; value45 = value42; return; }
+                        if (value43 >= 128) { value44 = 0UL; value45 = (value41 | value42) != 0UL ? 1UL : 0UL; return; }
+                        if (value43 >= 64)
+                        {
+                            int value64 = value43 - 64;
+                            ulong value65 = value42 | (value41 & ((1UL << value64) - 1UL));
+                            value44 = 0UL;
+                            value45 = (value41 >> value64) | (value65 != 0UL ? 1UL : 0UL);
+                            return;
+                        }
+                        ulong value66 = value42 & ((1UL << value43) - 1UL);
+                        value44 = value41 >> value43;
+                        value45 = (value42 >> value43) | (value41 << (64 - value43)) | (value66 != 0UL ? 1UL : 0UL);
+                    }
+                    // MulHi (MathBlockSoftDouble.cs:73-85): the high word of a 64x64 product and its low word.
+                    public static ulong Name7(ulong value46, ulong value47, scoped out ulong value48)
+                    {
+                        value48 = value46 * value47;
+                        ulong value67 = value46 & 0xFFFFFFFFUL, value68 = value46 >> 32, value69 = value47 & 0xFFFFFFFFUL, value70 = value47 >> 32;
+                        ulong value71 = value67 * value69, value72 = value67 * value70, value73 = value68 * value69, value74 = value68 * value70;
+                        ulong value75 = (value71 >> 32) + (value72 & 0xFFFFFFFFUL) + (value73 & 0xFFFFFFFFUL);
+                        return value74 + (value72 >> 32) + (value73 >> 32) + (value75 >> 32);
+                    }
+                    // MulHiWords (MathBlockSoftDouble.cs:88-96): the same product from 32-bit words.
+                    public static ulong Name6(ulong value49, ulong value50, scoped out ulong value51)
+                    {
+                        uint value76 = (uint)value49, value77 = (uint)(value49 >> 32), value78 = (uint)value50, value79 = (uint)(value50 >> 32);
+                        ulong value80 = (ulong)value76 * value78, value81 = (ulong)value76 * value79, value82 = (ulong)value77 * value78, value83 = (ulong)value77 * value79;
+                        ulong value84 = (value80 >> 32) + (uint)value81 + (uint)value82;
+                        value51 = (value84 << 32) | (uint)value80;
+                        return value83 + (value81 >> 32) + (value82 >> 32) + (value84 >> 32);
+                    }
+                    public static bool Name1(ulong value52) { return (value52 & 0x7FFFFFFFFFFFFFFFUL) > 0x7FF0000000000000UL; } // IsNaN, MathBlockSoftDouble.cs:97
+                    // RoundPack, MathBlockSoftDouble.cs:100-110.
+                    public static ulong Name9(ulong value53, int value54, ulong value55)
+                    {
+                        if (value54 >= 0x7FF) return value53 | 0x7FF0000000000000UL;
+                        bool value85 = value54 <= 0;
+                        if (value85) { value55 = Name4X(value55, 1 - value54); }
+                        ulong value86 = value55 & 0x3FFUL;
+                        value55 = (value55 + 0x200UL) >> 10;
+                        if (value86 == 0x200UL) value55 &= ~1UL;
+                        if (value85) return value53 | value55;
+                        return value53 | (((ulong)(value54 - 1) << 52) + value55);
+                    }
+                    private static ulong Name4X(ulong value87, int value88)
+                    {
+                        if (value88 <= 0) return value87;
+                        if (value88 >= 63) return value87 != 0UL ? 1UL : 0UL;
+                        ulong value89 = value87 & ((1UL << value88) - 1UL);
+                        return (value87 >> value88) | (value89 != 0UL ? 1UL : 0UL);
+                    }
                 }
             }
 
@@ -3257,12 +3401,36 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     return value5;
                 }
             // END_CITED
-                    internal static long Name5(int value9, long value10) { return default!; }
+                    // WindowCudaBlockCatalog.cs:171-181 at MB 2b123eac (ScratchDoubles), :19 (FirstMaskedSource), :183-197 (MaskedScratchDoubles, SeriesCount :178).
+                    // The table of masked sources (MaskedSources, :151) is computed from the catalog at run time: a value from outside the analysed code.
+                    internal static class OpaqueStub { internal static extern T Value<T>(); }
+                    internal static readonly int[] Name20 = OpaqueStub.Value<int[]>();
+                    internal const int Name12 = 59;
+                    internal static long Name5(int value9, long value10) => value9 switch
+                    {
+                        >= Name12 => Name13(value9 - Name12, value10),
+                        44 or 47 or 48 => value10,
+                        2 or 3 or 4 or 8 or 21 => value10 * 2,
+                        22 => value10 * (value10 - 1),
+                        15 => value10 * (value10 + 1),
+                        53 or 54 => 118,
+                        55 or 56 or 57 or 58 => 236,
+                        _ => 0
+                    };
+                    internal static int Name14(int value21) => value21 is 2 or 4 or 5 or 6 or 7 or 9 or 10 or 18 or 21 or 22 or 23 or 24 ? 2 : 1;
+                    internal static long Name13(int value22, long value10)
+                    {
+                        var value23 = Name20[value22];
+                        var value24 = value23 == 25 ? 0 : Name14(value23);
+                        var value25 = value23 == 25 ? 2 : 1;
+                        return Name5(value23, value10) + ((value24 + value25) * value10);
+                    }
                 }
                 internal unsafe readonly partial struct Name2
                 {
-                    internal static Name2 Name8 { get; }
-                    internal static Name2 Name10 { get; }
+                    private Name2(int value26) { Name4 = value26; }
+                    internal static Name2 Name8 { get; } = new(sizeof(float));
+                    internal static Name2 Name10 { get; } = new(sizeof(double));
                     internal int Name4 { get; }
                         internal static Name2 Name3(Name1 value8) => value8 switch
                 {
@@ -3619,16 +3787,143 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_0574
             {
-                public unsafe partial class Name1
+                internal static unsafe partial class Name131
                 {
+                    private static readonly global::System.Collections.Generic.Dictionary<string, Name133> Name134 = OpaqueStub.Value<global::System.Collections.Generic.Dictionary<string, Name133>>();
+                    internal static readonly Name133 Name135 = Name136("…1", "…2");
+                    internal static Name133 Name136(string value180, string value181) =>
+                        Name134.TryGetValue(value180 + "…3" + value181, out var value182) ? value182 : Name133.Name137;
+                    internal static float Name132(float value183)
+                    {
+                        if (Name135 == Name133.Name138)
+                            return Name139(value183) ? value183 : MathF.Truncate(value183);
+                        return Name140(value183);
+                    }
+                    private static bool Name139(float value184) => (Name130.Name26(value184) & 0x7fff_ffffu) > 0x7f80_0000u;
+                    private static float Name140(float value185)
+                    {
+                        var value186 = Name130.Name26(value185);
+                        var value187 = (int)((value186 >> 23) & 0xffu) - 127;
+                        if (value187 < 0)
+                            return System.BitConverter.Int32BitsToSingle((int)(value186 & 0x8000_0000u));
+                        if (value187 >= 23)
+                            return value185;
+                        var value188 = (1u << (23 - value187)) - 1u;
+                        return System.BitConverter.Int32BitsToSingle((int)(value186 & ~value188));
+                    }
+                }
+                internal enum Name133
+                {
+                    Name137,
+                    Name141,
+                    Name142,
+                    Name138,
+                    Name143
+                }
+                internal static class OpaqueStub { internal static extern T Value<T>(); }
+                internal static unsafe partial class Name130
+                {
+                    public static uint Name26(float value70) => (uint)System.BitConverter.SingleToInt32Bits(value70);
+                    public static bool Name29(float value73) => (Name26(value73) & 0x7f80_0000u) != 0x7f80_0000u;
+                }
+                public sealed unsafe partial class Name1
+                {
+                    internal Name1(int value60, Name65 value61)
+                    {
+                        Name66 = value60;
+                        Name5 = (Name6)value61.Name67;
+                        Name17 = value61.Name17;
+                        Name68 = value61.Name68;
+                        Name69 = value61.Name69;
+                        Name10 = value61.Name70?.Name71;
+                        Name16 = Array.AsReadOnly(Name72.Name73(value61.Name16));
+                    }
+                    public int Name66 { get; }
                     public Name6 Name5 { get; }
                     public Name15 Name17 { get; }
+                    public string? Name68 { get; }
+                    public Name44 Name69 { get; }
                     public string? Name10 { get; }
                     public global::System.Collections.Generic.IReadOnlyList<int> Name16 { get; }
+                }
+                internal enum Name64
+                {
+                    Name74,
+                    Name75,
+                    Name76
+                }
+                internal sealed unsafe partial class Name61
+                {
+                    private Name61(
+                        Name64 value62,
+                        Name15 value63,
+                        string? value64 = null,
+                        Name44 value65 = default,
+                        Name63? value66 = null,
+                        int[]? value67 = null)
+                    {
+                        Name67 = value62;
+                        Name17 = value63;
+                        Name68 = value64;
+                        Name69 = value65;
+                        Name70 = value66;
+                        Name16 = value67 ?? [];
+                    }
+                    public Name64 Name67 { get; }
+                    public Name15 Name17 { get; }
+                    public string? Name68 { get; }
+                    public Name44 Name69 { get; }
+                    public Name63? Name70 { get; }
+                    public int[] Name16 { get; }
+                    public static Name61 Name77(string value68, Name15 value69) => new(Name64.Name74, value69, value68);
+                    public static Name61 Name78(Name44 value70) => new(Name64.Name75, value70.Name22, value65: value70);
+                    public static Name61 Name79(Name63 value71, int[] value72, Name15 value73) =>
+                        new(Name64.Name76, value73, value66: value71, value67: Name72.Name80(value72));
+                }
+                internal sealed unsafe partial class Name65
+                {
+                    public Name65(Name61 value74)
+                    {
+                        Name67 = value74.Name67;
+                        Name17 = value74.Name17;
+                        Name68 = value74.Name68;
+                        Name69 = value74.Name69;
+                        Name70 = value74.Name70;
+                        Name16 = Name72.Name80(value74.Name16);
+                    }
+                    public Name64 Name67 { get; }
+                    public Name15 Name17 { get; }
+                    public string? Name68 { get; }
+                    public Name44 Name69 { get; }
+                    public Name63? Name70 { get; }
+                    public int[] Name16 { get; }
+                }
+                public sealed unsafe partial class Name63
+                {
+                    public Name63(string value75, int value76)
+                    {
+                        Name81 = value75;
+                        Name82 = value76;
+                    }
+                    public string Name81 { get; }
+                    public int Name82 { get; }
+                    public string Name71 => $"{Name81}@{Name82}";
+                }
+                internal static unsafe partial class Name72
+                {
+                    public static T[] Name80<T>(global::System.Collections.Generic.IReadOnlyList<T> value77)
+                    {
+                        var value78 = new T[value77.Count];
+                        for (var value79 = 0; value79 < value77.Count; value79++)
+                            value78[value79] = value77[value79];
+                        return value78;
+                    }
+                    public static T[] Name73<T>(T[] value80) => Name80<T>(value80);
                 }
                 public unsafe readonly partial record struct Name15
                 {
                     public Name24 Name23 { get; init; }
+                    public static Name15 Name83() => new Name15 { Name23 = Name24.Name25 };
                 }
                 internal unsafe readonly partial record struct Name2
                 {
@@ -3636,6 +3931,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public int[] Name19 { get; init; }
                     public int[] Name20 { get; init; }
                     public Name44?[] Name21 { get; init; }
+                    public Name15[] Name84 { get; init; }
+                    public bool[] Name85 { get; init; }
                 }
                 public enum Name24
                 {
@@ -3651,11 +3948,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     Name52 = 10,
                     Name53 = 11,
                 }
-                internal static unsafe partial class Name27
-                {
-                    public static float Name28(float value39) { return default!; }
-                }
-                public unsafe partial class Name3
+                    public unsafe partial class Name3
                 {
                 }
                 public static unsafe partial class Name32
@@ -3699,7 +3992,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         value13.Name22.Name23 == Name24.Name25)
                     {
                         var value14 = value13.Name26();
-                        if (value14 > 0f && value14 <= int.MaxValue && value14 == Name27.Name28(value14))
+                        if (value14 > 0f && value14 <= int.MaxValue && value14 == Name131.Name132(value14))
                         {
                             var value15 = value3.Name18[value1.Name16[0]];
                             if ((int)value14 == 1)   // <- MUST-FIRE here
@@ -3833,8 +4126,62 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 public unsafe readonly partial struct Name44
                 {
+                    private readonly float value81;
+                    private readonly object? value82;
+                    private Name44(Name15 value83, bool value84, string? value85, float value86 = default, object? value87 = null)
+                    {
+                        Name22 = value83;
+                        Name86 = value84;
+                        Name87 = value85;
+                        value81 = value86;
+                        value82 = value87;
+                    }
                     public Name15 Name22 { get; }
-                    public float Name26() { return default!; }
+                    public bool Name86 { get; }
+                    public string? Name87 { get; }
+                    public Name88 Name89 => value82 is Name90 ? Name88.Name91 : Name88.Name92;
+                    internal sealed class Name90
+                    {
+                        internal Name90(double value88) => Name93 = value88;
+                        internal double Name93 { get; }
+                    }
+                    public static Name44 Name94(Name15 value89, string value90) => new(value89, false, value90);
+                    public static Name44 Name95(float value91) =>
+                        Name130.Name29(value91)
+                            ? new(Name15.Name83(), true, null, value86: value91)
+                            : Name94(Name15.Name83(), "…1");
+                    public float Name26()
+                    {
+                        if (Name86 && Name22.Name23 == Name24.Name25 && value82 is null)
+                            return value81;
+                        Name96(Name88.Name92, "…2");
+                        return Name97<float>(Name24.Name25, value81);
+                    }
+                    private void Name96(Name88 value92, string value93)
+                    {
+                        if (Name89 != value92)
+                        {
+                            throw new InvalidOperationException(
+                                $"…1{Name89}…2{value93}…3");
+                        }
+                    }
+                    private T Name97<T>(Name24 value94, T value95)
+                    {
+                        Name98(value94);
+                        return value95;
+                    }
+                    private void Name98(Name24 value96)
+                    {
+                        if (!Name86)
+                            throw new InvalidOperationException($"…1{Name87}");
+                        if (Name22.Name23 != value96)
+                            throw new InvalidOperationException($"…2{value96}…3{Name22.Name23}…4");
+                    }
+                }
+                public enum Name88
+                {
+                    Name92 = 0,
+                    Name91 = 1
                 }
                 public enum Name6
                 {
@@ -3844,7 +4191,28 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal static unsafe partial class Name8
                 {
-                    internal static bool Name9(string? value57) { return default!; }
+                    internal static readonly Name99[] Name100 =
+                    [
+                        new("…1", Name101.Name102, 0),
+                        new("…2", Name101.Name102, 1),
+                        new("…3", Name101.Name102, 2),
+                        new("…4", Name101.Name102, 3),
+                    ];
+                    private static readonly global::System.Collections.Generic.Dictionary<string, Name99> Name103 = Name104();
+                    internal static bool Name9(string? value57) =>
+                        value57 is not null && Name103.ContainsKey(value57);
+                    private static global::System.Collections.Generic.Dictionary<string, Name99> Name104()
+                    {
+                        var value97 = new global::System.Collections.Generic.Dictionary<string, Name99>(Name100.Length, StringComparer.Ordinal);
+                        foreach (var value98 in Name100)
+                            value97.Add(value98.Name105, value98);
+                        return value97;
+                    }
+                }
+                internal readonly unsafe partial record struct Name99(string Name105, Name101 Name106, int Name107);
+                internal enum Name101
+                {
+                    Name102
                 }
             }
 
@@ -4510,8 +4878,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    internal static global::System.Span<float> Name2(int value15) { return default!; }
-                    internal static global::System.Span<float> Name5(int value16) { return default!; }
+                    internal static global::System.Span<float> Name2(int value15) { return new float[value15]; }
+                    internal static global::System.Span<float> Name5(int value16) { return new float[value16]; }
                 }
                 internal unsafe partial class Name12 : Name13
                 {
@@ -4555,7 +4923,29 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal abstract unsafe partial class Name13 : Name14
                 {
                     protected abstract float Name11(global::System.ReadOnlySpan<float> value17, global::System.ReadOnlySpan<float> value18);
-                    internal override void Name16(object? value19, global::System.Collections.Generic.IReadOnlyList<Name15> value20, int value21, int value22, float value23, global::System.Span<float> value24, global::System.Span<bool> value25) { }
+                    internal sealed override void Name16(object? value19, global::System.Collections.Generic.IReadOnlyList<Name15> value20, int value21, int value22, float value23, global::System.Span<float> value24, global::System.Span<bool> value25)
+                    {
+                        var value42 = value20[0].Name18().Span;
+                        var value43 = value20[1].Name18().Span;
+                        for (var value44 = 0; value44 < value22 - 1; value44++)
+                        {
+                            if (!value24.IsEmpty)
+                                value24[value44] = value23;
+                            if (!value25.IsEmpty)
+                                value25[value44] = false;
+                        }
+
+                        for (var value45 = value22 - 1; value45 < value21; value45++)
+                        {
+                            var value46 = value45 - value22 + 1;
+                            var value47 = Name11(value42.Slice(value46, value22), value43.Slice(value46, value22));
+                            var value48 = float.IsFinite(value47);
+                            if (!value24.IsEmpty)
+                                value24[value45] = value48 ? value47 : value23;
+                            if (!value25.IsEmpty)
+                                value25[value45] = value48;
+                        }
+                    }
                 }
                 internal abstract unsafe partial class Name14
                 {
@@ -4563,15 +4953,18 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 public unsafe readonly partial struct Name15
                 {
+                    private readonly float[] Name17;
+                    public Name15(float[] value41) { Name17 = value41; }
+                    public ReadOnlyMemory<float> Name18() { return Name17; }
                 }
                 internal static unsafe partial class Name3
                 {
-                    public static bool Name4(float value33) { return default!; }
+                    public static bool Name4(float value33) { return float.IsFinite(value33); }
                 }
                 internal static unsafe partial class Name6
                 {
-                    public static int Name8(float value34, float value35) { return default!; }
-                    internal static void Name7<TParam1>(global::System.Span<TParam1> value36, global::System.Span<TParam1> value37, global::System.Comparison<TParam1> value38) { }
+                    public static int Name8(float value34, float value35) { return value34.CompareTo(value35); }
+                    internal static void Name7<TParam1>(global::System.Span<TParam1> value36, global::System.Span<TParam1> value37, global::System.Comparison<TParam1> value38) { MemoryExtensions.Sort(value36, value38); }
                 }
                 public static unsafe partial class Name9
                 {
@@ -4819,8 +5212,66 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal static unsafe partial class Name26
                 {
-                    internal static bool Name27(string value61, scoped out Name25 value62) { value62 = default!; return default!; }
+                    private static readonly global::System.Collections.Generic.HashSet<string> Name147 = new(StringComparer.Ordinal)
+                    {
+                        "…1",
+                        "…2",
+                        "…3"
+                    };
+                    private static readonly Name148[] Name149 =
+                    [
+                        new(() => new Name50("…1", 1, 1, Name150), [true]),
+                        new(() => new Name50("…2", 1, 2, Name150), [true, false]),
+                        new(() => new Name50("…3", 1, 1, Name150), [true]),
+                        new(() => new Name50("…4", 1, 3, Name150), [true, false, false]),
+                    ];
+                    private static readonly Lazy<Name25[]> Name151 = new(Name152);
+                    internal static global::System.Collections.Generic.IReadOnlyList<Name25> Name153 => Name151.Value;
+                    private static Name6 Name150(global::System.Collections.Generic.IReadOnlyList<Name6> value140) { return default!; }
+                    internal static bool Name27(string value61, scoped out Name25 value62)
+                    {
+                        var value141 = Name153;
+                        for (var value142 = 0; value142 < value141.Count; value142++)
+                        {
+                            var value143 = value141[value142].Name4.Name142;
+                            if (value143 is not null &&
+                                (value143 is Name144 || Name147.Contains(value141[value142].Name4.Name141.Name19)) &&
+                                string.Equals(value141[value142].Name10.Name59, value61, StringComparison.Ordinal))
+                            {
+                                value62 = value141[value142];
+                                return true;
+                            }
+                        }
+                        value62 = null!;
+                        return false;
+                    }
+                    private static Name25[] Name152()
+                    {
+                        var value144 = Name149;
+                        var value145 = new Name25[value144.Length];
+                        for (var value146 = 0; value146 < value144.Length; value146++)
+                            value145[value146] = Name154(value144[value146]);
+                        return value145;
+                    }
+                    private static Name25 Name154(Name148 value147)
+                    {
+                        var value148 = value147.Name155();
+                        var value149 = new Name61(value148, value147.Name156, Name157(value148.Name19));
+                        return new Name25
+                        {
+                            Name4 = value149,
+                            Name10 = new Name50($"…1{value148.Name19}", 1, value149.Name143, Name150),
+                        };
+                    }
+                    private static Name140? Name157(string value150) => value150 switch
+                    {
+                        "…1" => new Name145(),
+                        "…2" => new Name146(),
+                        "…3" => new Name144(),
+                        _ => null
+                    };
                 }
+                internal sealed unsafe partial record Name148(global::System.Func<Name50> Name155, bool[] Name156);
                 internal static unsafe partial class Name39
                 {
                     public static TParam1[] Name40<TParam2, TParam1>(global::System.Collections.Generic.IReadOnlyList<TParam2> value63, global::System.Func<TParam2, TParam1> value64) { return default!; }
@@ -4831,11 +5282,23 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 public unsafe partial class Name50
                 {
-                    private readonly Name66 Name54 = default!;
+                    private readonly Name66 Name54;
+                    public Name50(string value130, int value131, int value132, Name66 value133)
+                    {
+                        if (string.IsNullOrWhiteSpace(value130))
+                            throw new ArgumentException("…1", nameof(value130));
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value131);
+                        ArgumentOutOfRangeException.ThrowIfNegative(value132);
+                        ArgumentNullException.ThrowIfNull(value133);
+                        Name19 = value130.Trim();
+                        Name20 = value131;
+                        Name14 = value132;
+                        Name54 = value133;
+                    }
                     public string Name19 { get; }
                     public int Name20 { get; }
                     public int Name14 { get; }
-                    public string Name59 { get; }
+                    public string Name59 => $"{Name19}…1{Name20}";
                     public Name65? Name53 { get; }
                     internal global::System.Func<Name6, global::System.Collections.Generic.IReadOnlyList<Name6>, global::System.Collections.Generic.IReadOnlyList<Name1?>, Name6>? Name43 { get; set; }
                             public Name6 Name42(IReadOnlyList<Name6> value47)
@@ -4933,10 +5396,36 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             $"…1{value23}…2",
                             nameof(value23));
                 }
-                internal unsafe partial class Name61
+                internal sealed unsafe partial class Name61
                 {
-                    internal int Name5 { get; }
+                    private readonly Name50 value134;
+                    private readonly bool[] value135;
+                    private readonly Name140? value136;
+                    internal Name61(Name50 value137, bool[] value138, Name140? value139 = null)
+                    {
+                        if (value138.Length != value137.Name14)
+                            throw new ArgumentException("…1", nameof(value138));
+                        value134 = value137;
+                        value135 = value138;
+                        value136 = value139;
+                    }
+                    internal Name50 Name141 => value134;
+                    internal Name140? Name142 => value136;
+                    internal int Name5 => value134.Name14;
+                    internal int Name143 => value134.Name14 + 2;
                     internal Name62 Name9(global::System.Collections.Generic.IReadOnlyList<Name6> value71) { return default!; }
+                }
+                internal abstract unsafe partial class Name140
+                {
+                }
+                internal sealed unsafe partial class Name144 : Name140
+                {
+                }
+                internal sealed unsafe partial class Name145 : Name140
+                {
+                }
+                internal sealed unsafe partial class Name146 : Name140
+                {
                 }
                 public unsafe readonly partial record struct Name62
                 {
@@ -5072,10 +5561,6 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_0587
             {
-                internal static unsafe partial class Name2
-                {
-                    public static float Name3(float value3, float value4) { return default!; }
-                }
                 public static unsafe partial class Name4
                 {
                     private unsafe partial class Name5 : global::System.IO.Stream
@@ -5085,7 +5570,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
                         if (value1.Length == 0 || Name1.IsEmpty)   // <- MUST-FIRE here
                             return 0;
-                        var value2 = (int)Name2.Name3(value1.Length, Name1.Length);
+                        var value2 = (int)Math.Min(value1.Length, Name1.Length);
                         Name1.Slice(0, value2).CopyTo(value1);
                         Name1 = Name1.Slice(value2);
                         return value2;
@@ -5436,20 +5921,22 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.InfoOnlyClass3,
                 Source0554);
 
+        // Overwatch 20 Dec: removing the single guard sends m=0/m=1 to -Pi (MathBlocks 2b123eac MathBlockDoubleTrigonometric.cs:848-852), so it is not unnecessary.
         [Fact(DisplayName = "CC-0555")]
         public Task CC0555Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0555",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.OtherFindingClass12NotClass3,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source0555);
 
+        // Overwatch 20 Dec: removing the single guard sends m=0/m=1 to -Pi (MathBlocks 2b123eac MathBlockDoubleTrigonometric.cs:848-852), so it is not unnecessary.
         [Fact(DisplayName = "CC-0556")]
         public Task CC0556Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0556",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.OtherFindingClass12NotClass3,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source0556);
 
         [Fact(DisplayName = "CC-0557")]

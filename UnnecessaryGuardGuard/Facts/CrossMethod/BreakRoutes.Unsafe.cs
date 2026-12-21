@@ -293,7 +293,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     parent = parent.Parent;
                 }
 
-                if (parent is IArgumentOperation { Parent: IInvocationOperation { TargetMethod.Name: "Assign" } assign } argument && assign.Arguments.Length == 2 && ReferenceEquals(assign.Arguments[0], argument))
+                if (parent is IArgumentOperation { Parent: IInvocationOperation { TargetMethod: { Name: "Assign" } assignMethod } assign } argument
+                    && Engine.WellKnown.IsType(assignMethod.ContainingType, assign.SemanticModel?.Compilation, "System.Linq.Expressions.Expression") && assign.Arguments.Length == 2 && ReferenceEquals(assign.Arguments[0], argument))
                 {
                     IOperation? written = ConstantOf(assign.Arguments[1].Value);
                     return written is null ? Values.Unknown : new Values(null, written, function, root);

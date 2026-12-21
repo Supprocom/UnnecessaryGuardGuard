@@ -5,6 +5,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
 using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.Limits
@@ -19,21 +20,21 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static readonly string[] IndexedPredicates = { "Where", "TakeWhile", "SkipWhile", "Select" };
 
-        // Owner (null: any), method, parameter, position name. B3: truncation.
-        private static readonly (string? Owner, string Method, string Parameter)[] Truncations =
+        // Owners (metadata names, resolved from the compilation's references), method, parameter. B3: truncation. Each one is a member of the exact .NET type
+        // the documentation names; a method of another type that happens to share the name is not a truncation.
+        private static readonly (string[] Owners, string Method, string Parameter)[] Truncations =
         {
-            (null, "Slice", "length"),
-            ("System.String", "Substring", "length"),
-            ("System.String", "Remove", "startIndex"),
-            (null, "AsSpan", "length"),
-            (null, "AsMemory", "length"),
-            ("System.Array", "Copy", "length"),
-            (null, "CopyTo", "count"),
-            (null, "CopyTo", "length"),
-            ("System.Buffer", "BlockCopy", "count"),
-            ("System.Buffer", "MemoryCopy", "sourceBytesToCopy"),
-            ("System.Text.Encoding", "GetString", "count"),
-            ("System.Array", "Resize", "newSize"),
+            (new[] { "System.Span`1", "System.ReadOnlySpan`1", "System.Memory`1", "System.ReadOnlyMemory`1" }, "Slice", "length"),
+            (new[] { "System.String" }, "Substring", "length"),
+            (new[] { "System.String" }, "Remove", "startIndex"),
+            (new[] { "System.MemoryExtensions" }, "AsSpan", "length"),
+            (new[] { "System.MemoryExtensions" }, "AsMemory", "length"),
+            (new[] { "System.Array" }, "Copy", "length"),
+            (new[] { "System.String", "System.Collections.Generic.List`1", "System.Text.StringBuilder" }, "CopyTo", "count"),
+            (new[] { "System.Buffer" }, "BlockCopy", "count"),
+            (new[] { "System.Buffer" }, "MemoryCopy", "sourceBytesToCopy"),
+            (new[] { "System.Text.Encoding" }, "GetString", "count"),
+            (new[] { "System.Array" }, "Resize", "newSize"),
         };
 
         private static readonly string[] SpanLikeTypes =
@@ -45,8 +46,6 @@ namespace UnnecessaryGuardGuard.Limits
             "System.ArraySegment",
         };
 
-        private static readonly string[] RetryMethods = { "Retry", "RetryAsync", "WaitAndRetry", "WaitAndRetryAsync" };
-
         /// <summary>The values in bound positions B1 to B4 that this one operation is or holds directly.</summary>
         public static IReadOnlyList<BoundCandidate> Of(IOperation operation, IOperation root, ValueFlow flow)
         {
@@ -57,7 +56,7 @@ namespace UnnecessaryGuardGuard.Limits
                     OfInvocation(invocation, root, flow, found);
                     break;
                 case IObjectCreationOperation creation:
-                    OfCreation(creation, found);
+                    OfCreation(creation, flow.Compilation, found);
                     break;
                 case ILoopOperation loop:
                     OfLoop(loop, flow, found);
@@ -66,7 +65,7 @@ namespace UnnecessaryGuardGuard.Limits
                     found.Add(new BoundCandidate(end, "range end", null));
                     break;
                 case ISimpleAssignmentOperation assignment:
-                    OfAssignment(assignment, found);
+                    OfAssignment(assignment, flow.Compilation, found);
                     break;
                 case IArrayCreationOperation { Initializer: null } array:
                     OfArrayCreation(array, found);
@@ -87,19 +86,43 @@ namespace UnnecessaryGuardGuard.Limits
         private static IOperation? ArgumentNamed(IInvocationOperation invocation, string parameter) =>
             invocation.Arguments.FirstOrDefault(argument => string.Equals(argument.Parameter?.Name, parameter, StringComparison.Ordinal))?.Value;
 
-        private static void Add(List<BoundCandidate> found, IOperation? value, string position, bool isNameAssumption = false)
+        private static void Add(List<BoundCandidate> found, IOperation? value, string position)
         {
             if (value is not null && !found.Any(candidate => ReferenceEquals(candidate.Value, value)))
             {
-                found.Add(new BoundCandidate(value, position, null, isNameAssumption));
+                found.Add(new BoundCandidate(value, position, null));
             }
         }
 
-        private static bool IsSystemOwner(string owner) =>
-            string.Equals(owner, "System", StringComparison.Ordinal) || owner.StartsWith("System.", StringComparison.Ordinal);
+        // A P/Invoke (DllImport) or a LibraryImport method. The attribute is the type the compilation's references define (resolved by its metadata name and compared as a symbol); a type of the same full name declared in source is not it.
+        private static bool IsNativeImport(IMethodSymbol method, Compilation? compilation)
+        {
+            if (method.GetDllImportData() is not null)
+            {
+                return true;
+            }
+
+            if (compilation?.GetTypeByMetadataName("System.Runtime.InteropServices.LibraryImportAttribute") is not { } libraryImport
+                || SymbolEqualityComparer.Default.Equals(libraryImport.ContainingAssembly, compilation.Assembly))
+            {
+                return false;
+            }
+
+            return method.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, libraryImport));
+        }
 
         private static bool IsTimeSpanType(ITypeSymbol? type) =>
             type is not null && string.Equals(LimitNames.QualifiedName(type), "System.TimeSpan", StringComparison.Ordinal);
+
+        // A timeout is a TimeSpan by its type, or a parameter of a member of an assembly that ships with the SDK whose documentation calls it the timeout
+        // (the parameter's name is part of that member's public signature). A name on a type of the analysed code or of a package makes nothing a timeout.
+        internal static bool IsTimeoutParameter(IParameterSymbol parameter, Compilation? compilation) =>
+            IsTimeSpanType(parameter.Type)
+            || (compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, parameter.ContainingSymbol) && LimitNames.HasWordPart(parameter.Name, "timeout"));
+
+        internal static bool IsTimeoutProperty(IPropertySymbol property, Compilation? compilation) =>
+            IsTimeSpanType(property.Type)
+            || (compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, property) && LimitNames.HasWordPart(property.Name, "timeout"));
 
         private static void OfInvocation(IInvocationOperation invocation, IOperation root, ValueFlow flow, List<BoundCandidate> found)
         {
@@ -107,6 +130,17 @@ namespace UnnecessaryGuardGuard.Limits
             var owner = LimitNames.QualifiedName(method.ContainingType);
             var name = method.Name;
             var walked = invocation.Instance ?? invocation.Arguments.FirstOrDefault()?.Value;
+
+            if (IsNativeImport(method, flow.Compilation))
+            {
+                // A literal passed to a native function: its meaning (a device ordinal, an attribute id, a flag) comes from a library outside the code, so the developer writes its source, configures it, or overrides it.
+                foreach (var argument in invocation.Arguments)
+                {
+                    Add(found, argument.Value, "extern argument");
+                }
+
+                return;
+            }
 
             if (LinqOwners.Contains(owner, StringComparer.Ordinal))
             {
@@ -136,8 +170,8 @@ namespace UnnecessaryGuardGuard.Limits
                 Add(found, ArgumentNamed(invocation, "count"), name);
             }
 
-            OfTruncation(invocation, owner, found);
-            OfTimeLimit(invocation, owner, root, found);
+            OfTruncation(invocation, flow.Compilation, found);
+            OfTimeLimit(invocation, owner, root, flow.Compilation, found);
             OfParallelAndRange(invocation, owner, found);
         }
 
@@ -151,7 +185,9 @@ namespace UnnecessaryGuardGuard.Limits
                     function = target;
                 }
 
-                if (function is not IAnonymousFunctionOperation { Symbol.Parameters: [_, _] } lambda)
+                // UGG override: UGG7001
+                // Why: the source of the 2 is the delegate shape the call takes: a predicate or comparer lambda (Func<T, T, bool>-like, Comparison<T>) has exactly two parameters.
+                if (function is not IAnonymousFunctionOperation lambda || lambda.Symbol.Parameters.Length != 2)
                 {
                     continue;
                 }
@@ -177,27 +213,25 @@ namespace UnnecessaryGuardGuard.Limits
             binary.OperatorKind is BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan
                 or BinaryOperatorKind.GreaterThanOrEqual or BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals;
 
-        private static void OfTruncation(IInvocationOperation invocation, string owner, List<BoundCandidate> found)
+        private static void OfTruncation(IInvocationOperation invocation, Compilation? compilation, List<BoundCandidate> found)
         {
             var method = invocation.TargetMethod;
-            foreach (var (ruleOwner, ruleMethod, parameter) in Truncations)
+            foreach (var (ruleOwners, ruleMethod, parameter) in Truncations)
             {
                 if (!string.Equals(method.Name, ruleMethod, StringComparison.Ordinal)
-                    || (ruleOwner is not null && !string.Equals(owner, ruleOwner, StringComparison.Ordinal)))
+                    || !WellKnown.IsType(method.ContainingType, compilation, ruleOwners))
                 {
                     continue;
                 }
 
+                // UGG override: UGG7001
+                // Why: the source of the 1 is the .NET signature the rule matches: Remove(item) of List<T> and ICollection<T> takes exactly one parameter; the count is method.Parameters of the candidate.
                 if (string.Equals(ruleMethod, "Remove", StringComparison.Ordinal) && method.Parameters is not [_])
                 {
                     continue;
                 }
 
-                var walkedType = (invocation.Instance ?? invocation.Arguments.FirstOrDefault()?.Value)?.Type;
-                var isBclTruncation = ruleOwner is not null
-                    || IsSystemOwner(owner)
-                    || walkedType is IArrayTypeSymbol or { SpecialType: SpecialType.System_String };
-                Add(found, ArgumentNamed(invocation, parameter), method.Name, isNameAssumption: !isBclTruncation);
+                Add(found, ArgumentNamed(invocation, parameter), method.Name);
             }
 
             if (string.Equals(method.Name, "SetLength", StringComparison.Ordinal) && LimitNames.IsOrDerivesFrom(method.ContainingType, "System.IO.Stream"))
@@ -206,7 +240,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private static void OfTimeLimit(IInvocationOperation invocation, string owner, IOperation root, List<BoundCandidate> found)
+        private static void OfTimeLimit(IInvocationOperation invocation, string owner, IOperation root, Compilation? compilation, List<BoundCandidate> found)
         {
             var method = invocation.TargetMethod;
             if (string.Equals(owner, "System.Threading.CancellationTokenSource", StringComparison.Ordinal) && string.Equals(method.Name, "CancelAfter", StringComparison.Ordinal))
@@ -226,17 +260,12 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 OfTimer(invocation.Arguments, found);
             }
-            else if (method.ContainingNamespace?.ToDisplayString().StartsWith("Polly", StringComparison.Ordinal) == true && RetryMethods.Contains(method.Name, StringComparer.Ordinal))
-            {
-                Add(found, ArgumentNamed(invocation, "retryCount"), "retry count");
-            }
 
             foreach (var argument in invocation.Arguments)
             {
-                if (argument.Parameter is { } parameter && LimitNames.HasWordPart(parameter.Name, "timeout"))
+                if (argument.Parameter is { } parameter && IsTimeoutParameter(parameter, compilation))
                 {
-                    var isProvenTimeout = IsSystemOwner(owner) || IsTimeSpanType(parameter.Type);
-                    Add(found, argument.Value, "timeout", isNameAssumption: !isProvenTimeout);
+                    Add(found, argument.Value, "timeout");
                 }
             }
         }
@@ -289,7 +318,7 @@ namespace UnnecessaryGuardGuard.Limits
             string.Equals(invocation.TargetMethod.Name, "Range", StringComparison.Ordinal)
             && string.Equals(LimitNames.QualifiedName(invocation.TargetMethod.ContainingType), "System.Linq.Enumerable", StringComparison.Ordinal);
 
-        private static void OfCreation(IObjectCreationOperation creation, List<BoundCandidate> found)
+        private static void OfCreation(IObjectCreationOperation creation, Compilation? compilation, List<BoundCandidate> found)
         {
             var type = LimitNames.QualifiedName(creation.Type);
             if (SpanLikeTypes.Contains(type, StringComparer.Ordinal) && creation.Constructor?.Parameters.FirstOrDefault()?.Type is IArrayTypeSymbol)
@@ -309,12 +338,11 @@ namespace UnnecessaryGuardGuard.Limits
 
             foreach (var argument in creation.Arguments)
             {
-                if (argument.Parameter is { } parameter && LimitNames.HasWordPart(parameter.Name, "timeout"))
+                if (argument.Parameter is { } parameter && IsTimeoutParameter(parameter, compilation))
                 {
-                    var isProvenTimeout = IsSystemOwner(type) || IsTimeSpanType(parameter.Type);
-                    Add(found, argument.Value, "timeout", isNameAssumption: !isProvenTimeout);
+                    Add(found, argument.Value, "timeout");
                 }
-                else if (IsSystemOwner(type)
+                else if (creation.Constructor is { } constructor && compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, constructor)
                     && argument.Parameter is { Type.SpecialType: SpecialType.System_Int32, Name: "capacity" or "initialCapacity" or "bufferSize" })
                 {
                     Add(found, argument.Value, "new " + creation.Type?.Name);
@@ -381,7 +409,7 @@ namespace UnnecessaryGuardGuard.Limits
                 && string.Equals(LimitNames.QualifiedName(call.TargetMethod.ContainingType), "System.Threading.Tasks.Parallel", StringComparison.Ordinal);
         }
 
-        private static void OfAssignment(ISimpleAssignmentOperation assignment, List<BoundCandidate> found)
+        private static void OfAssignment(ISimpleAssignmentOperation assignment, Compilation? compilation, List<BoundCandidate> found)
         {
             if (ValidityTests.StripConversions(assignment.Target) is not IPropertyReferenceOperation { Property.IsIndexer: false } target)
             {
@@ -394,11 +422,9 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 Add(found, assignment.Value, "StringBuilder.Length");
             }
-            else if (LimitNames.HasWordPart(property.Name, "timeout") && !found.Any(candidate => ReferenceEquals(candidate.Value, assignment.Value)))
+            else if (IsTimeoutProperty(property, compilation) && !found.Any(candidate => ReferenceEquals(candidate.Value, assignment.Value)))
             {
-                var ownerName = LimitNames.QualifiedName(property.ContainingType);
-                var isProvenTimeout = IsSystemOwner(ownerName) || IsTimeSpanType(property.Type);
-                found.Add(new BoundCandidate(assignment.Value, "timeout", property.OriginalDefinition, IsNameAssumption: !isProvenTimeout));
+                found.Add(new BoundCandidate(assignment.Value, "timeout", property.OriginalDefinition));
             }
         }
 
@@ -541,7 +567,9 @@ namespace UnnecessaryGuardGuard.Limits
             };
 
         private static bool IsCollectionSizeRead(IOperation? operation) =>
-            operation is IPropertyReferenceOperation { Property.Name: "Count" or "Length" or "LongLength" };
+            operation is IPropertyReferenceOperation property
+            && property.SemanticModel?.Compilation is { } compilation
+            && IdentityUse.PropertyFact(property.Property, property.Instance?.Type, compilation) is not null;
 
         private static IEnumerable<IOperation> LogicalParts(IOperation condition)
         {
@@ -599,10 +627,6 @@ namespace UnnecessaryGuardGuard.Limits
             bound = comparison;
             return false;
         }
-
-        private static bool IsAddition(string name) =>
-            name is "Add" or "AddRange" or "AddFirst" or "AddLast" or "Enqueue" or "Push" or "Append" or "AppendLine" or "Insert" or "TryAdd" or "TryEnqueue"
-            || name.StartsWith("Write", StringComparison.Ordinal);
 
         // A remainder that feeds floating-point arithmetic is an operand of that arithmetic: it cannot be an index, a size or a bound.
         private static bool IsOnlyAnOperand(IOperation remainder)

@@ -1072,6 +1072,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         private readonly Name1 Name2 = default!;
                         private readonly global::System.Threading.Thread? Name4 = default!;
                         private void Name5() { }
+                        internal void Name13()
+                        {
+                            if (Name2 is Name3 queued)
+                            {
+                                queued.Dispose();
+                                return;
+                            }
+                        
+                            Name4!.Start();
+                        }
                         public void Dispose() { }
                     }
                 }
@@ -1817,7 +1827,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private static void Name16(ref Name18.Name1 value14) { }
                     private void Name13(Name18.Name2* value15, Name14 value16 = (Name14)3) { }
                     private readonly Name19 Name7;
-                    private static Name18.Name2* Name3(Name18.Name1 value17) { return default!; }
+                    private static Name18.Name2* Name3(Name18.Name1 value17) { return value17.Name12; }
                     private unsafe partial struct Name1
                     {
                         internal Name18.Name2* Name4;
@@ -3214,7 +3224,27 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    internal static void Name2(nuint value3, nuint value2) { }
+                    internal static bool Name20 { get; set; }
+                    internal static void Name27(bool value8) { Name20 = value8; }
+                    private static readonly Name21 Name22 = new Name21();
+                    private static void Name23(Name21 value5, ref long value6, long value7) { value6 += value7; }
+                    internal static void Name2(nuint value3, nuint value2)
+                    {
+                        if (!Name20)
+                        {
+                            return;
+                        }
+
+                        Name23(Name22, ref Name22.Name24, 1);
+                        Name23(Name22, ref Name22.Name25, checked((long)value3));
+                        Name23(Name22, ref Name22.Name26, checked((long)value2));
+                    }
+                    private sealed class Name21
+                    {
+                        internal long Name24;
+                        internal long Name25;
+                        internal long Name26;
+                    }
                 }
                 internal unsafe partial class Name4 : Name5<byte>
                 {
@@ -3948,7 +3978,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
                     return (int)value4;
                 }
-                    private void Name5(int value5, string value6) { }
+                    private void Name5(int value5, string value6) { Name3 = value5; }
                     private void Name1(string value7) { }
                 }
             }
@@ -4286,7 +4316,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private ulong Name5;
                     private int Name2;
                     public void Dispose() { }
-                    private void Name10(string value2) { }
+                    private void Name10(string value2) { if (Name1 == 0) { throw new InvalidOperationException(value2); } }
                 }
                 internal unsafe partial class Name13
                 {
@@ -5813,9 +5843,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    internal static bool Name4 { get; }
-                    private static Name1.Name5 Name6() { return default!; }
-                    private static void Name7(Name1.Name5 value6, ref long value7, long value8) { }
+                    internal static bool Name4 { get; set; }
+                    internal static void Name15(bool value9) { Name4 = value9; }
+                    private static readonly Name1.Name5 Name14 = new Name1.Name5();
+                    private static Name1.Name5 Name6() { return Name14; }
+                    private static void Name7(Name1.Name5 value6, ref long value7, long value8) { value7 += value8; }
                         [MethodImpl(MethodImplOptions.AggressiveInlining)]
                 internal static void Name2(
                     nuint value3,
@@ -5989,7 +6021,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     internal const byte Name1 = 1;
                     internal const byte Name4 = 2;
                     internal const byte Name7 = 3;
-                    private static void Name10<TParam2>(object? value5, ref TParam2 value6, ulong value7, byte value8) where TParam2 : unmanaged { }
+                    private static void Name10<TParam2>(object? value5, ref TParam2 value6, ulong value7, byte value8) where TParam2 : unmanaged { if (value8 == 0) { throw new InvalidOperationException(); } }
                 }
                 internal unsafe partial class Name2
                 {
@@ -6487,8 +6519,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private Name23? Name22 = default!;
                     private int Name26(int value23, nuint value24, string value25, bool value8, int value9, nuint value10, bool value11 = false, nuint value26 = 0U) { return default!; }
                     public void Dispose() { }
-                    private bool Name20(Name5 value27) { return default!; }
-                    private bool Name21(Name5 value28, Name2 value29) { return default!; }
+                    private int Name30;
+                    private bool Name20(Name5 value27) { Name30 = 1; return true; }
+                    private bool Name21(Name5 value28, Name2 value29) { Name30 = 2; return true; }
                     private void Name27() { }
                         [MethodImpl(MethodImplOptions.AggressiveInlining)]
                 private static nuint Name25(int value17)
@@ -6688,7 +6721,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     internal const uint Name4 = 2147483648U;
                     private int Name1;
                     private static uint* Name3(nint value4) { return default!; }
-                    private void Name5(nint value5, uint value6, string value7) { }
+                    private void Name5(nint value5, uint value6, string value7) { if (value6 == 0) { throw new InvalidOperationException(value7); } }
                     public void Dispose() { }
                 }
             }
@@ -6762,9 +6795,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0998")]
         public Task CC0998Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 20 Dec 2026 (Overwatch ruling, b8): the equivalence of the early return needs the segment list to be acyclic, and its links live in unsafe
+                // memory any pointer write can reach, so it is not proven: the Info is the answer. The stub source `return default!` is a list source now.
                 "CC-0998",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.OtherFindingClass12NotClass3,
+                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
                 Source0998);
 
         [Fact(DisplayName = "CC-0999")]

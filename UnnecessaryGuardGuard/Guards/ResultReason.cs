@@ -15,14 +15,7 @@ namespace UnnecessaryGuardGuard.Guards
     /// </summary>
     internal static class ResultReason
     {
-        private static readonly HashSet<string> ReasonWords = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "reason", "error", "message", "failure", "why", "detail", "details", "problem",
-        };
-
-        private static readonly HashSet<string> RecordingNames = new(StringComparer.Ordinal) { "Add", "Record", "Fail", "Report", "Mark", "Note" };
-
-        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<IParameterSymbol, ImmutableArray<ISymbol>>> StoredCache = new();
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<IParameterSymbol, StoredMembers>> StoredCache = new();
 
         /// <summary>True when one of the replacement <paramref name="values"/> leaves a reason that reaches a loud sink.</summary>
         public static bool Holds(Compilation compilation, IEnumerable<IOperation> values) =>
@@ -44,30 +37,36 @@ namespace UnnecessaryGuardGuard.Guards
             return best;
         }
 
-        /// <summary>The fields and properties a parameter ends up stored in.</summary>
-        internal static ImmutableArray<ISymbol> StoredMembersOfParameter(Compilation compilation, IParameterSymbol parameter)
+        /// <summary>The fields and properties a parameter ends up stored in, and whether some use of it is not followed.</summary>
+        internal static StoredMembers StoredMembersOfParameter(Compilation compilation, IParameterSymbol parameter)
         {
-            var map = StoredCache.GetValue(compilation, _ => new System.Collections.Concurrent.ConcurrentDictionary<IParameterSymbol, ImmutableArray<ISymbol>>(SymbolEqualityComparer.Default));
+            var map = StoredCache.GetValue(compilation, _ => new System.Collections.Concurrent.ConcurrentDictionary<IParameterSymbol, StoredMembers>(SymbolEqualityComparer.Default));
             return map.GetOrAdd(
                 parameter.OriginalDefinition,
-                key => StoredMembers(compilation, key, new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default) { key }).Distinct(SymbolEqualityComparer.Default).ToImmutableArray());
-        }
-
-        private static bool HasReasonName(string? name) =>
-            name is not null && SiteColumnRules.WordsOf(name).Any(word => ReasonWords.Contains(word));
-
-        private static bool IsException(ITypeSymbol? type)
-        {
-            for (var current = type; current is not null; current = current.BaseType)
-            {
-                if (string.Equals(current.ToDisplayString(), "System.Exception", StringComparison.Ordinal))
+                key =>
                 {
-                    return true;
-                }
-            }
-
-            return false;
+                    var into = new Stores();
+                    CollectStored(compilation, key, new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default) { key }, returnedTo: null, into);
+                    return new StoredMembers(into.Members.Distinct(SymbolEqualityComparer.Default).ToImmutableArray(), into.Unknown);
+                });
         }
+
+        /// <summary>The members a parameter is stored in; <c>Unknown</c> when it is used in a way that is not followed (so more members may hold it).</summary>
+        internal readonly record struct StoredMembers(ImmutableArray<ISymbol> Members, bool Unknown)
+        {
+            public bool IsEmpty => Members.IsEmpty;
+        }
+
+        private sealed class Stores
+        {
+            public List<ISymbol> Members { get; } = new();
+
+            public bool Unknown { get; set; }
+        }
+
+        // A text, or any other value of type string: what is handed on is followed to where it is printed, logged or thrown on.
+        private static bool IsTextValue(IOperation? operation) =>
+            IsText(operation) || ValidityTests.StripConversions(operation)?.Type?.SpecialType == SpecialType.System_String;
 
         // A non-empty string constant or literal, an interpolated string, a concatenation holding one, or <exception>.Message.
         private static bool IsText(IOperation? operation)
@@ -78,9 +77,23 @@ namespace UnnecessaryGuardGuard.Guards
                 null => false,
                 IInterpolatedStringOperation => true,
                 IBinaryOperation { OperatorKind: BinaryOperatorKind.Add } sum => IsText(sum.LeftOperand) || IsText(sum.RightOperand),
-                IPropertyReferenceOperation { Property.Name: "Message", Instance: { } owner } => IsException(owner.Type),
+                IPropertyReferenceOperation { Instance: not null } message when IsExceptionMessage(message) => true,
                 _ => StringConstantOf(stripped) is { Length: > 0 },
             };
+        }
+
+        // The property is System.Exception.Message (the referenced type) or overrides it.
+        private static bool IsExceptionMessage(IPropertyReferenceOperation read)
+        {
+            for (var current = read.Property; current is not null; current = current.OverriddenProperty)
+            {
+                if (string.Equals(current.Name, "Message", StringComparison.Ordinal) && ReferencedTypes.Is(read, current.ContainingType, "System.Exception"))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         // The constant of a string-typed operation as a typed value: the one place an untyped constant is read.
@@ -110,17 +123,25 @@ namespace UnnecessaryGuardGuard.Guards
             var statement = WritingStatement(raw);
             var value = ValidityTests.StripConversions(raw) ?? raw;
 
-            // UGG override: UGG3103
-            // Why: answers "no reason carried" for any other value shape; every value shape not listed is a value without a reason.
+            // A value that holds a reason is followed; a constant holds none; any other value (a local, a parameter, a field, a conditional) may carry one that is not followed here, so it is unproven.
             return value switch
             {
                 ITupleOperation tuple => TupleReasonOutcome(compilation, raw, tuple),
                 IObjectCreationOperation creation => SymbolReads.Max(ArgumentsOutcome(compilation, creation.Arguments, statement), InitializersOutcome(compilation, creation.Initializer, statement)),
                 IWithOperation with => InitializersOutcome(compilation, with.Initializer, statement),
                 IInvocationOperation call => ArgumentsOutcome(compilation, call.Arguments, statement),
-                _ => LoudSinkOutcome.ProvenSilent,
+                _ when IsConstantValue(compilation, value) => LoudSinkOutcome.ProvenSilent,
+                _ => ElementRead.Opaque.Outcome,
             };
         }
+
+        // A literal, a default, an empty collection expression, or anything the compiler folds to a constant (a const, an enum member): it holds no reason.
+        // A read of a static readonly field or get-only property that nothing changes after its initialiser is one too (FixedMembers).
+        private static bool IsConstantValue(Compilation compilation, IOperation value) =>
+            value is ILiteralOperation or IDefaultValueOperation or ICollectionExpressionOperation { Elements.IsEmpty: true }
+            || value.ConstantValue.HasValue
+            || value is IFieldReferenceOperation { Field: var field } && FixedMembers.IsFixed(compilation, field)
+            || value is IPropertyReferenceOperation { Property: var property } && FixedMembers.IsFixed(compilation, property);
 
         private static LoudSinkOutcome InitializersOutcome(Compilation compilation, IObjectOrCollectionInitializerOperation? initializer, SyntaxNode statement)
         {
@@ -133,7 +154,7 @@ namespace UnnecessaryGuardGuard.Guards
             foreach (var assignment in initializer.Initializers.OfType<ISimpleAssignmentOperation>())
             {
                 if (assignment.Target is IMemberReferenceOperation { Member: IFieldSymbol or IPropertySymbol } target
-                    && (HasReasonName(target.Member.Name) || IsText(assignment.Value)))
+                    && IsTextValue(assignment.Value))
                 {
                     best = SymbolReads.Max(best, SymbolReads.EvaluateLoudSink(compilation, target.Member, statement));
                 }
@@ -149,7 +170,7 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 if (argument.ArgumentKind != ArgumentKind.Explicit
                     || argument.Parameter is not { } parameter
-                    || !(HasReasonName(parameter.Name) || HasReasonName((argument.Syntax as ArgumentSyntax)?.NameColon?.Name.Identifier.ValueText) || IsText(argument.Value)))
+                    || !IsTextValue(argument.Value))
                 {
                     continue;
                 }
@@ -161,9 +182,15 @@ namespace UnnecessaryGuardGuard.Guards
                     continue;
                 }
 
-                foreach (var member in StoredMembersOfParameter(compilation, parameter))
+                var stored = StoredMembersOfParameter(compilation, parameter);
+                foreach (var member in stored.Members)
                 {
                     best = SymbolReads.Max(best, SymbolReads.EvaluateLoudSink(compilation, member, statement));
+                }
+
+                if (stored.Unknown)
+                {
+                    best = SymbolReads.Max(best, ElementRead.Opaque.Outcome);
                 }
             }
 
@@ -177,18 +204,136 @@ namespace UnnecessaryGuardGuard.Guards
             return !references.IsEmpty && !references.Any(reference => compilation.ContainsSyntaxTree(reference.SyntaxTree));
         }
 
-        // The fields and properties a parameter ends up in: assigned, initialized, or passed on to a parameter that is.
-        private static IEnumerable<ISymbol> StoredMembers(Compilation compilation, IParameterSymbol parameter, HashSet<IParameterSymbol> visited)
+        // The fields and properties a parameter ends up in: assigned, initialized, kept in a local that is stored, passed to a parameter that is, or returned by a call whose result is.
+        private static void CollectStored(Compilation compilation, IParameterSymbol parameter, HashSet<IParameterSymbol> visited, IOperation? returnedTo, Stores into)
         {
-            var positional = parameter.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.Constructor, ContainingType.IsRecord: true } constructor
-                && parameter.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax().Parent?.Parent is RecordDeclarationSyntax)
-                    ? constructor.ContainingType.GetMembers(parameter.Name).OfType<IPropertySymbol>().Cast<ISymbol>()
-                    : Enumerable.Empty<ISymbol>();
-            var uses = ScanRoots(compilation, parameter)
-                .SelectMany(root => root.DescendantsAndSelf())
-                .OfType<IParameterReferenceOperation>()
-                .Where(use => SymbolEqualityComparer.Default.Equals(use.Parameter.OriginalDefinition, parameter));
-            return positional.Concat(uses.SelectMany(use => StoresOf(compilation, use, visited)));
+            if (parameter.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.Constructor, ContainingType.IsRecord: true } constructor
+                && parameter.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax().Parent?.Parent is RecordDeclarationSyntax))
+            {
+                into.Members.AddRange(constructor.ContainingType.GetMembers(parameter.Name).OfType<IPropertySymbol>());
+            }
+
+            var roots = ScanRoots(compilation, parameter).ToList();
+            if (roots.Count == 0)
+            {
+                // No source of the method in this compilation (a framework or foreign method): what it does with the argument is not known.
+                into.Unknown = true;
+                return;
+            }
+
+            var locals = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+            foreach (var use in roots.SelectMany(root => root.DescendantsAndSelf()).OfType<IParameterReferenceOperation>().Where(use => SymbolEqualityComparer.Default.Equals(use.Parameter.OriginalDefinition, parameter)))
+            {
+                CollectStoresOf(compilation, use, visited, locals, returnedTo, into);
+            }
+        }
+
+        private static void CollectStoresOf(Compilation compilation, IOperation use, HashSet<IParameterSymbol> visited, HashSet<ILocalSymbol> locals, IOperation? returnedTo, Stores into)
+        {
+            var current = use;
+            while (current.Parent is IConversionOperation or IParenthesizedOperation)
+            {
+                current = current.Parent;
+            }
+
+            switch (current.Parent)
+            {
+                case ISimpleAssignmentOperation assignment:
+                    CollectFromAssignment(compilation, use, assignment, current, visited, locals, returnedTo, into);
+                    break;
+                case IVariableInitializerOperation { Parent: IVariableDeclaratorOperation { Symbol: { } declared } }:
+                    FollowLocal(compilation, use, declared, visited, locals, returnedTo, into);
+                    break;
+                case IFieldInitializerOperation field:
+                    into.Members.AddRange(field.InitializedFields);
+                    break;
+                case IPropertyInitializerOperation property:
+                    into.Members.AddRange(property.InitializedProperties);
+                    break;
+                case IArgumentOperation { Parameter: { } passed } argument:
+                    if (visited.Add(passed.OriginalDefinition))
+                    {
+                        // What the callee stores, and what it returns to this call.
+                        CollectStored(compilation, passed.OriginalDefinition, visited, argument.Parent, into);
+                    }
+
+                    break;
+                case IArgumentOperation:
+                    into.Unknown = true;
+                    break;
+                case IReturnOperation when returnedTo is not null:
+                    CollectStoresOf(compilation, returnedTo, visited, locals, returnedTo: null, into);
+                    break;
+                case IInvocationOperation call when ReferenceEquals(call.Instance, current):
+                    // A member called on the parameter: its result is derived from it, and the parameter itself is not stored by the call.
+                    if (!call.TargetMethod.ReturnsVoid)
+                    {
+                        CollectStoresOf(compilation, call, visited, locals, returnedTo, into);
+                    }
+
+                    break;
+                case { } parent when IsOneOfTheValues(parent, current):
+                    // The parameter is one of the values the whole expression can take.
+                    CollectStoresOf(compilation, parent, visited, locals, returnedTo, into);
+                    break;
+                case { } parent when IsReadOnlyUse(parent):
+                    // Read, compared, tested, thrown or returned out of this method: not stored here.
+                    break;
+                default:
+                    into.Unknown = true;
+                    break;
+            }
+        }
+
+        private static void CollectFromAssignment(Compilation compilation, IOperation use, ISimpleAssignmentOperation assignment, IOperation current, HashSet<IParameterSymbol> visited, HashSet<ILocalSymbol> locals, IOperation? returnedTo, Stores into)
+        {
+            if (!ReferenceEquals(assignment.Value, current))
+            {
+                // The parameter itself is overwritten.
+                return;
+            }
+
+            switch (assignment.Target)
+            {
+                case IMemberReferenceOperation { Member: IFieldSymbol or IPropertySymbol } target:
+                    into.Members.Add(target.Member);
+                    break;
+                case ILocalReferenceOperation kept:
+                    FollowLocal(compilation, use, kept.Local, visited, locals, returnedTo, into);
+                    break;
+                default:
+                    // An array element, a ref or another target the parameter is written to.
+                    into.Unknown = true;
+                    break;
+            }
+        }
+
+        private static bool IsOneOfTheValues(IOperation parent, IOperation current) =>
+            parent is ICoalesceOperation or ISwitchExpressionArmOperation or ITupleOperation
+            || parent is IConditionalOperation conditional && !ReferenceEquals(conditional.Condition, current);
+
+        private static bool IsReadOnlyUse(IOperation parent) =>
+            parent is IReturnOperation or IMemberReferenceOperation or IArrayElementReferenceOperation or IBinaryOperation or IUnaryOperation
+                or IIsPatternOperation or IIsTypeOperation or IConditionalOperation or ISwitchExpressionOperation or IExpressionStatementOperation
+                or IThrowOperation or IInterpolationOperation;
+
+        private static void FollowLocal(Compilation compilation, IOperation use, ILocalSymbol local, HashSet<IParameterSymbol> visited, HashSet<ILocalSymbol> locals, IOperation? returnedTo, Stores into)
+        {
+            if (!locals.Add(local))
+            {
+                return;
+            }
+
+            var root = use;
+            while (root.Parent is not null)
+            {
+                root = root.Parent;
+            }
+
+            foreach (var reference in root.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Where(reference => SymbolEqualityComparer.Default.Equals(reference.Local, local)))
+            {
+                CollectStoresOf(compilation, reference, visited, locals, returnedTo, into);
+            }
         }
 
         private static IEnumerable<IOperation> ScanRoots(Compilation compilation, IParameterSymbol parameter) =>
@@ -203,26 +348,6 @@ namespace UnnecessaryGuardGuard.Guards
                     : Enumerable.Empty<SyntaxNode>();
                 return initializers.Append(syntax).Select(node => model.GetOperation(node)).OfType<IOperation>();
             });
-
-        private static IEnumerable<ISymbol> StoresOf(Compilation compilation, IOperation use, HashSet<IParameterSymbol> visited)
-        {
-            var current = use;
-            while (current.Parent is IConversionOperation conversion)
-            {
-                current = conversion;
-            }
-
-            // UGG override: UGG3103
-            // Why: answers "not stored" for a use of the parameter that is not an assignment, an initializer or a pass-on argument; any other use (a read of a property, a concatenation) stores nothing.
-            return current.Parent switch
-            {
-                ISimpleAssignmentOperation { Target: IMemberReferenceOperation { Member: IFieldSymbol or IPropertySymbol } target } assignment when assignment.Value == current => new[] { target.Member },
-                IFieldInitializerOperation field => field.InitializedFields.Cast<ISymbol>(),
-                IPropertyInitializerOperation property => property.InitializedProperties.Cast<ISymbol>(),
-                IArgumentOperation { Parameter: { } passed } when visited.Add(passed.OriginalDefinition) => StoredMembers(compilation, passed.OriginalDefinition, visited),
-                _ => Enumerable.Empty<ISymbol>(),
-            };
-        }
 
         // R1 for a tuple returned from a method: an element that holds a reason, followed through every caller to a loud sink.
         private static LoudSinkOutcome TupleReasonOutcome(Compilation compilation, IOperation raw, ITupleOperation tuple)
@@ -242,7 +367,7 @@ namespace UnnecessaryGuardGuard.Guards
             var bestElement = LoudSinkOutcome.ProvenSilent;
             for (var index = 0; index < tuple.Elements.Length; index++)
             {
-                var own = TupleNames(raw, tuple, index).Any(HasReasonName) || IsText(tuple.Elements[index]);
+                var own = IsTextValue(tuple.Elements[index]);
                 bestElement = SymbolReads.Max(bestElement, ElementOutcomeAcrossCallers(compilation, callers, index, own));
             }
 
@@ -261,7 +386,7 @@ namespace UnnecessaryGuardGuard.Guards
                 var inCaller = LoudSinkOutcome.ProvenSilent;
                 foreach (var read in ElementReadsOf(compilation, call, index))
                 {
-                    if (ownReason || HasReasonName(read.Name))
+                    if (ownReason || !read.NameKnown)
                     {
                         inCaller = SymbolReads.Max(inCaller, read.Outcome);
                     }
@@ -277,14 +402,6 @@ namespace UnnecessaryGuardGuard.Guards
             return acrossCallers;
         }
 
-        private static IEnumerable<string> TupleNames(IOperation raw, ITupleOperation tuple, int index)
-        {
-            var written = (tuple.Syntax as TupleExpressionSyntax)?.Arguments[index].NameColon?.Name.Identifier.ValueText;
-            var natural = tuple.NaturalType is INamedTypeSymbol { IsTupleType: true } natureType && index < natureType.TupleElements.Length ? natureType.TupleElements[index].Name : null;
-            var converted = raw.Type is INamedTypeSymbol { IsTupleType: true } convertedType && index < convertedType.TupleElements.Length ? convertedType.TupleElements[index].Name : null;
-            return new[] { written, natural, converted }.OfType<string>();
-        }
-
         // Whether the value leaves its method: a return, an expression body, or an arm or branch of either.
         private static bool FlowsOut(SyntaxNode syntax)
         {
@@ -297,7 +414,7 @@ namespace UnnecessaryGuardGuard.Guards
             return current is ReturnStatementSyntax or ArrowExpressionClauseSyntax;
         }
 
-        private static SyntaxNode Consumed(SyntaxNode call)
+        private static SyntaxNode Consumed(Compilation compilation, SyntaxNode call)
         {
             var current = call;
             while (true)
@@ -306,7 +423,7 @@ namespace UnnecessaryGuardGuard.Guards
                 {
                     current = current.Parent;
                 }
-                else if (current.Parent is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ConfigureAwait" } configure && configure.Parent is InvocationExpressionSyntax configured)
+                else if (current.Parent is MemberAccessExpressionSyntax configure && configure.Parent is InvocationExpressionSyntax configured && IsConfigureAwait(compilation, configured))
                 {
                     current = configured;
                 }
@@ -317,16 +434,26 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
-        private readonly record struct ElementRead(string Name, LoudSinkOutcome Outcome);
+        // The call is ConfigureAwait of Task, Task<T>, ValueTask or ValueTask<T>.
+        private static bool IsConfigureAwait(Compilation compilation, InvocationExpressionSyntax invocation) =>
+            compilation.GetSemanticModel(invocation.SyntaxTree).GetSymbolInfo(invocation).Symbol is IMethodSymbol { Name: "ConfigureAwait" } method
+            && (ReferencedTypes.Is(compilation, method.ContainingType, "System.Threading.Tasks.Task")
+                || ReferencedTypes.Is(compilation, method.ContainingType, "System.Threading.Tasks.Task`1")
+                || ReferencedTypes.Is(compilation, method.ContainingType, "System.Threading.Tasks.ValueTask")
+                || ReferencedTypes.Is(compilation, method.ContainingType, "System.Threading.Tasks.ValueTask`1"));
+
+        private readonly record struct ElementRead(string Name, LoudSinkOutcome Outcome, bool NameKnown = true)
+        {
+            // An element read that is not followed (the tuple is handed on, the target is no variable): nothing is known of it, so it is unproven whatever it is called.
+            public static ElementRead Opaque => new(string.Empty, new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, Kind: UnprovenKind.Reason), NameKnown: false);
+        }
 
         // How a caller reads element index of the call's tuple: by deconstruction, by member access, or through a local it keeps.
         private static IEnumerable<ElementRead> ElementReadsOf(Compilation compilation, SyntaxNode call, int index)
         {
-            var consumed = Consumed(call);
+            var consumed = Consumed(compilation, call);
             var model = compilation.GetSemanticModel(consumed.SyntaxTree);
 
-            // UGG override: UGG3103
-            // Why: reads no element of a call that is used in any way other than deconstructed, read through a member or kept in a local; passing the tuple on (an argument, a return) leaves no element this rule can follow to a reader.
             switch (consumed.Parent)
             {
                 case AssignmentExpressionSyntax assignment when assignment.Right == consumed && model.GetOperation(assignment) is IDeconstructionAssignmentOperation deconstruction:
@@ -341,8 +468,12 @@ namespace UnnecessaryGuardGuard.Guards
                         .OfType<MemberAccessExpressionSyntax>()
                         .Where(access => access.Expression is IdentifierNameSyntax && IsTupleElement(compilation.GetSemanticModel(access.SyntaxTree), access.Name, index))
                         .Select(access => new ElementRead(access.Name.Identifier.ValueText, SymbolReads.EvaluateExpressionLoudSink(compilation, access)));
-                default:
+                case ExpressionStatementSyntax:
+                    // The tuple is discarded: nothing reads it.
                     return Array.Empty<ElementRead>();
+                default:
+                    // Handed on (an argument, a return, a conditional): the elements are read where it goes, and that is not followed.
+                    return new[] { ElementRead.Opaque };
             }
         }
 
@@ -358,11 +489,12 @@ namespace UnnecessaryGuardGuard.Guards
             var targets = TargetsOf(deconstruction.Target);
             var symbol = SymbolOfTarget(targets[index]);
 
-            // UGG override: UGG3103
-            // Why: a discarded element, or a target that is no variable, has nothing that can be read; a discard has no variable to read.
             if (symbol is null)
             {
-                return Array.Empty<ElementRead>();
+                // A discard has no variable to read; a nested tuple, an array element or an indexer is read somewhere that is not followed.
+                return targets[index] is IDiscardOperation or IDeclarationExpressionOperation { Expression: IDiscardOperation }
+                    ? Array.Empty<ElementRead>()
+                    : new[] { ElementRead.Opaque };
             }
 
             var statement = WritingStatement(deconstruction);
@@ -406,8 +538,9 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static LoudSinkOutcome EvaluateRecordingCall(Compilation compilation, IInvocationOperation call)
         {
-            if (!RecordingNames.Contains(call.TargetMethod.Name)
-                || !call.Arguments.Any(argument => IsText(argument.Value))
+            // A call that is handed a text on a receiver the code keeps: whether it records it is decided by what is then done with the receiver
+            // (printed, logged or thrown on), which is followed below.
+            if (!call.Arguments.Any(argument => IsText(argument.Value))
                 || ReceiverSymbols(call.Instance) is not { Count: > 0 } receivers)
             {
                 return LoudSinkOutcome.ProvenSilent;

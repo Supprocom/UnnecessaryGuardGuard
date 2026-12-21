@@ -125,8 +125,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 (context, state, truth) => context.AssumeAgainst(state, operand, kind, zero, truth));
         }
 
+        // The type is the named library type of the assembly that declares it (never a type of the same name in the analysed code).
         private static bool IsType(INamedTypeSymbol type, string fullName) =>
-            string.Equals(type.ToDisplayString(), fullName, StringComparison.Ordinal);
+            Facts.Engine.WellKnown.IsLibraryType(type, fullName);
 
         private static bool IsName(IMethodSymbol method, string name) => string.Equals(method.Name, name, StringComparison.Ordinal);
 
@@ -151,9 +152,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return;
             }
 
-            if (GuardWalker.IsThrowHelper(method) || HasDoesNotReturnIf(method))
+            if (GuardWalker.IsThrowHelper(invocation) || HasDoesNotReturnIf(method))
             {
-                AddOtherHelperParts(method, arguments, parts);
+                AddOtherHelperParts(invocation, arguments, parts);
                 return;
             }
 
@@ -260,8 +261,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             foreach (AttributeData attribute in parameter.GetAttributes())
             {
-                if (attribute.AttributeClass is { } type
-                    && string.Equals(type.ToDisplayString(), "System.Diagnostics.CodeAnalysis.DoesNotReturnIfAttribute", StringComparison.Ordinal)
+                if (Facts.Engine.WellKnown.IsLibraryType(attribute.AttributeClass, "System.Diagnostics.CodeAnalysis.DoesNotReturnIfAttribute")
                     && attribute.ConstructorArguments is [var argument]
                     && ConstantReads.BoolOf(argument) is { } value)
                 {
@@ -272,7 +272,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             return null;
         }
 
-        private static void AddOtherHelperParts(IMethodSymbol method, ImmutableArray<IArgumentOperation> arguments, ImmutableArray<FirePart>.Builder parts)
+        private static void AddOtherHelperParts(IInvocationOperation invocation, ImmutableArray<IArgumentOperation> arguments, ImmutableArray<FirePart>.Builder parts)
         {
             foreach (IArgumentOperation argument in arguments)
             {
@@ -283,7 +283,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
-            if (!GuardWalker.IsThrowHelper(method))
+            if (!GuardWalker.IsThrowHelper(invocation))
             {
                 return;
             }
@@ -300,7 +300,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             IMethodSymbol method = invocation.TargetMethod;
             ImmutableArray<IArgumentOperation> arguments = invocation.Arguments;
             SyntaxNode syntax = invocation.Syntax;
-            if (!method.IsStatic || method.ContainingType is not { } owner || !Guards.ClampCalls.IsClampOwner(owner))
+            if (!method.IsStatic || method.ContainingType is not { } owner || !Guards.ClampCalls.IsClampOwner(invocation, owner))
             {
                 return;
             }
@@ -313,6 +313,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             bool isMin = IsName(method, "Min");
+            // UGG override: UGG7001
+            // Why: the source of the 2 is the .NET signature: Math.Min(a, b) and Math.Max(a, b) take two arguments; the count is of the call's arguments.
             if (!(isMin || IsName(method, "Max")) || arguments is not [_, _])
             {
                 return;

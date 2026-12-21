@@ -19,22 +19,27 @@ namespace UnnecessaryGuardGuard.Guards
     /// </summary>
     internal static class RecordedFlow
     {
-        private static readonly HashSet<string> Stores = new(StringComparer.Ordinal) { "Add", "TryAdd", "Insert", "Enqueue", "Push", "Append", "AppendLine" };
-
         /// <summary>Follows the value of <paramref name="coalesce"/> from where it is produced to where it ends.</summary>
-        public static Flow Of(Compilation compilation, ICoalesceOperation coalesce) => new Walk(compilation, LeftOf(coalesce), ConstantFold.Folded.OfConstant(coalesce.WhenNull.Type, coalesce.WhenNull.ConstantValue)).Value(coalesce, depth: 0);
+        public static Flow Of(Compilation compilation, ICoalesceOperation coalesce) => Of(compilation, coalesce, coalesce.Value, ConstantFold.Folded.OfConstant(coalesce.WhenNull.Type, coalesce.WhenNull.ConstantValue));
 
-        private static SyntaxNode LeftOf(ICoalesceOperation coalesce) => (ValidityTests.StripConversions(coalesce.Value) ?? coalesce.Value).Syntax;
+        /// <summary>The same for <c>x.GetValueOrDefault()</c> (<paramref name="node"/> is the call, <paramref name="value"/> is x): it is <c>x ?? 0</c>, whose fallback is <paramref name="fallback"/>.</summary>
+        public static Flow Of(Compilation compilation, IOperation node, IOperation value, ConstantFold.Folded fallback) => new Walk(compilation, LeftOf(value), fallback).Value(node, depth: 0);
+
+        private static SyntaxNode LeftOf(IOperation value) => (ValidityTests.StripConversions(value) ?? value).Syntax;
 
         /// <summary>
         /// The left operand of a coalesce read again and carried, as it is, into a call or creation argument (or thrown): each such passing on
         /// is followed. Null when the operand is not passed on. Silent when one passing on is a proven drop, Loud when every one reaches a
         /// sink, otherwise unfollowable.
         /// </summary>
-        public static Flow? PassedOn(Compilation compilation, ICoalesceOperation coalesce)
+        public static Flow? PassedOn(Compilation compilation, ICoalesceOperation coalesce) =>
+            PassedOn(compilation, coalesce, coalesce.Value, ConstantFold.Folded.OfConstant(coalesce.WhenNull.Type, coalesce.WhenNull.ConstantValue));
+
+        /// <summary>The same for <c>x.GetValueOrDefault()</c>: x read again and carried on, as it is.</summary>
+        public static Flow? PassedOn(Compilation compilation, IOperation node, IOperation value, ConstantFold.Folded fallback)
         {
-            var left = ValidityTests.StripConversions(coalesce.Value) ?? coalesce.Value;
-            IOperation root = coalesce;
+            var left = ValidityTests.StripConversions(value) ?? value;
+            IOperation root = node;
             while (root.Parent is { } up)
             {
                 root = up;
@@ -43,7 +48,7 @@ namespace UnnecessaryGuardGuard.Guards
             var flows = new List<Flow>();
             foreach (var other in root.DescendantsAndSelf())
             {
-                if (ReferenceEquals(other, left) || other.Kind != left.Kind || !other.Syntax.IsEquivalentTo(left.Syntax, topLevel: false) || IsInside(other, coalesce))
+                if (ReferenceEquals(other, left) || other.Kind != left.Kind || !other.Syntax.IsEquivalentTo(left.Syntax, topLevel: false) || IsInside(other, node))
                 {
                     continue;
                 }
@@ -56,7 +61,7 @@ namespace UnnecessaryGuardGuard.Guards
 
                 if (top.Parent is IArgumentOperation or IThrowOperation)
                 {
-                    flows.Add(new Walk(compilation, LeftOf(coalesce), ConstantFold.Folded.OfConstant(coalesce.WhenNull.Type, coalesce.WhenNull.ConstantValue)).Value(other, depth: 0));
+                    flows.Add(new Walk(compilation, LeftOf(value), fallback).Value(other, depth: 0));
                 }
             }
 
@@ -254,14 +259,14 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 var method = call.TargetMethod;
-                if (string.Equals(method.ReturnType.Name, "Diagnostic", StringComparison.Ordinal))
+                if (ReferencedTypes.Is(_compilation, method.ReturnType, "Microsoft.CodeAnalysis.Diagnostic"))
                 {
                     // The arguments of a diagnostic are its message: what reports the diagnostic reports them.
                     return Value(call, depth + 1);
                 }
 
                 // A call removed from this build (Debug.WriteLine without DEBUG) never runs: the value is dropped there, a proven drop.
-                if (SiteColumnRules.IsCompiledOut(call))
+                if (SiteColumnRules.IsCompiledOut(_compilation, call))
                 {
                     return new Flow(FlowEnd.Silent);
                 }
@@ -276,26 +281,38 @@ namespace UnnecessaryGuardGuard.Guards
                     return IsOnlyTested(parameter) ? new Flow(FlowEnd.Silent) : parameter.Type.SpecialType == SpecialType.System_String ? Loud("throw", call.Syntax) : new Flow(FlowEnd.Silent);
                 }
 
-                if (Stores.Contains(method.Name) && SiteColumnRules.SymbolOfCollection(call.Instance) is { } collection)
+                if (CollectionStores.IsStore(_compilation, method) && SiteColumnRules.SymbolOfCollection(call.Instance) is { } collection)
                 {
                     return Through(Symbol(collection, call.Syntax, depth + 1), collection.Name);
                 }
 
-                if (method.ContainingType?.SpecialType == SpecialType.System_String && method.Name is "Format" or "Concat" or "Join")
+                // A framework conversion that keeps the same elements in a new collection (ToHashSet, ToList, ToArray ...): the value goes on in
+                // the result, which is followed to where it ends.
+                if (IsSameElementsConversion(method) && ReferenceEquals(method.IsExtensionMethod ? call.Arguments.FirstOrDefault() : null, argument))
                 {
-                    // The text may hold the value or may not: it counts only when its own path is seen to end in a sink.
-                    var text = Value(call, depth + 1);
-                    return text.End == FlowEnd.Loud ? text : Stopped(method, call.Syntax);
+                    return Through(Value(call, depth + 1), method.Name + "(" + parameter.Name + ")");
                 }
 
-                return Stopped(method, call.Syntax);
+                return method.ContainingType?.SpecialType == SpecialType.System_String && method.Name is "Format" or "Concat" or "Join" ? TextCall(call, method, depth) : Stopped(method, call.Syntax);
             }
 
+            // The text may hold the value or may not: it counts only when its own path is seen to end in a sink.
+            private Flow TextCall(IInvocationOperation call, IMethodSymbol method, int depth)
+            {
+                var text = Value(call, depth + 1);
+                return text.End == FlowEnd.Loud ? text : Stopped(method, call.Syntax);
+            }
+
+            private static bool IsSameElementsConversion(IMethodSymbol method) =>
+                method.Name is "ToHashSet" or "ToList" or "ToArray" or "ToImmutableArray" or "ToImmutableList" or "ToImmutableHashSet"
+                && method.ContainingType is { Name: "Enumerable" or "ImmutableArray" or "ImmutableList" or "ImmutableHashSet" or "ImmutableHashSetExtensions" or "ImmutableArrayExtensions" or "ImmutableListExtensions", ContainingNamespace: { } ns }
+                && ns.ToDisplayString() is "System.Linq" or "System.Collections.Immutable";
+
             // A parameter that another parameter takes the expression text of ([CallerArgumentExpression]) is only tested: the message carries the text, not the value.
-            private static bool IsOnlyTested(IParameterSymbol parameter) =>
+            private bool IsOnlyTested(IParameterSymbol parameter) =>
                 parameter.ContainingSymbol is IMethodSymbol method
                 && method.Parameters.Any(other => other.GetAttributes().Any(attribute =>
-                    string.Equals(attribute.AttributeClass?.Name, "CallerArgumentExpressionAttribute", StringComparison.Ordinal)
+                    ReferencedTypes.Is(_compilation, attribute.AttributeClass, "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute")
                     && attribute.ConstructorArguments.Any(argument => string.Equals(Convert.ToString(argument.Value, CultureInfo.InvariantCulture), parameter.Name, StringComparison.Ordinal))));
 
             private Flow Creation(IArgumentOperation argument, IObjectCreationOperation creation, int depth)
@@ -319,17 +336,17 @@ namespace UnnecessaryGuardGuard.Guards
                 var stored = ResultReason.StoredMembersOfParameter(_compilation, parameter.OriginalDefinition);
                 if (!stored.IsEmpty)
                 {
-                    return Through(EveryPath(stored.Select(member => Symbol(member, creation.Syntax, depth + 1)).ToList()), creation.Type?.Name + "(" + parameter.Name + ")");
+                    return Through(EveryPath(stored.Members.Select(member => Symbol(member, creation.Syntax, depth + 1)).ToList()), creation.Type?.Name + "(" + parameter.Name + ")");
                 }
 
                 return creation.Constructor is { } external ? Stopped(external, creation.Syntax) : Unnamed("a creation with no constructor", creation.Syntax);
             }
 
-            private static bool IsException(ITypeSymbol? type)
+            private bool IsException(ITypeSymbol? type)
             {
                 for (var current = type; current is not null; current = current.BaseType)
                 {
-                    if (string.Equals(current.ToDisplayString(), "System.Exception", StringComparison.Ordinal))
+                    if (ReferencedTypes.Is(_compilation, current, "System.Exception"))
                     {
                         return true;
                     }

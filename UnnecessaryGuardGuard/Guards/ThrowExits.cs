@@ -14,7 +14,7 @@ namespace UnnecessaryGuardGuard.Guards
                 IThrowOperation => true,
                 IBlockOperation block => EndsInThrow(block.Operations.LastOrDefault()),
                 IExpressionStatementOperation { Operation: IThrowOperation } => true,
-                IExpressionStatementOperation { Operation: IInvocationOperation call } => GuardWalker.IsDoesNotReturn(call.TargetMethod),
+                IExpressionStatementOperation { Operation: IInvocationOperation call } => GuardWalker.IsDoesNotReturn(call),
                 _ => false,
             };
     }

@@ -136,7 +136,7 @@ namespace UnnecessaryGuardGuard.Typing
                 return ReadTrace.Traced;
             }
 
-            return failing is not null && SiteColumnRules.Nodes(failing).Any(node => SiteColumnRules.ThrowsOnSomePathsHelper(compilation, node)?.Counted() is not null)
+            return failing is not null && SiteColumnRules.Nodes(failing).Any(node => SiteColumnRules.ThrowsOnSomePathsHelper(compilation, node) is not null)
                 ? ReadTrace.Unproven
                 : ReadTrace.None;
         }
@@ -149,8 +149,8 @@ namespace UnnecessaryGuardGuard.Typing
             }
 
             if (!(read is IIsPatternOperation or IIsTypeOperation
-                || read is IInvocationOperation { TargetMethod.Name: var name } tried
-                    && name.StartsWith("Try", StringComparison.Ordinal)
+                || read is IInvocationOperation { TargetMethod: { ReturnType.SpecialType: SpecialType.System_Boolean } tryMethod } tried
+                    && tryMethod.Parameters.Any(parameter => parameter.RefKind == RefKind.Out)
                     && _carriers.Classify(Unwrap(tried.Instance)?.Type) == CarrierKind.Document))
             {
                 return (false, null);
@@ -190,7 +190,7 @@ namespace UnnecessaryGuardGuard.Typing
                 return (false, null);
             }
 
-            var returnType = GuardWalker.EffectiveReturnType((containing as IMethodSymbol)?.ReturnType);
+            var returnType = GuardWalker.EffectiveReturnType(compilation, (containing as IMethodSymbol)?.ReturnType);
             var returnedValue = ValidityTests.StripConversions(SiteColumnRules.ReturnedValueOf(failing));
             var failingKind = returnedValue is not null
                 && ((returnType?.SpecialType == SpecialType.System_Boolean && ConstantReads.IsFalse(returnedValue))
@@ -219,9 +219,9 @@ namespace UnnecessaryGuardGuard.Typing
                 case IThrowOperation:
                     return true;
                 case IExpressionStatementOperation { Operation: IInvocationOperation call }:
-                    return GuardWalker.IsThrowHelper(call.TargetMethod) || GuardWalker.IsDoesNotReturn(call.TargetMethod);
+                    return GuardWalker.IsThrowHelper(call) || GuardWalker.IsDoesNotReturn(call);
                 case IInvocationOperation invocation:
-                    return GuardWalker.IsThrowHelper(invocation.TargetMethod) || GuardWalker.IsDoesNotReturn(invocation.TargetMethod);
+                    return GuardWalker.IsThrowHelper(invocation) || GuardWalker.IsDoesNotReturn(invocation);
                 case IBlockOperation block:
                     return block.Operations.Any(ThrowsDirectly);
                 case IConditionalOperation { WhenFalse: { } whenFalse } conditional:
@@ -279,7 +279,7 @@ namespace UnnecessaryGuardGuard.Typing
                 return (false, null);
             }
 
-            var returnType = GuardWalker.EffectiveReturnType((containing as IMethodSymbol)?.ReturnType);
+            var returnType = GuardWalker.EffectiveReturnType(compilation, (containing as IMethodSymbol)?.ReturnType);
             var trace = SiteColumnRules.TraceOf(compilation, GuardKind.Skip, SiteColumnRules.Branch(coalesce.WhenNull), returnType, branchIsValue: true);
             return (IsDirectTrace(trace, coalesce.WhenNull), coalesce.WhenNull);
         }
@@ -300,6 +300,8 @@ namespace UnnecessaryGuardGuard.Typing
             }
 
             var index = block.Operations.IndexOf(statement);
+            // UGG override: UGG7001
+            // Why: the source of the 1 is position arithmetic: the statement after the one at index is at index + 1, and the length bounds the block's operations.
             return index >= 0 && index + 1 < block.Operations.Length ? block.Operations[index + 1] : null;
         }
 
@@ -332,7 +334,7 @@ namespace UnnecessaryGuardGuard.Typing
         {
             if (_symbols.IsByteRead(invocation.TargetMethod))
             {
-                return true;
+                return !_symbols.IsRereadOfOwnBytes(invocation);
             }
 
             var instance = Unwrap(invocation.Instance);

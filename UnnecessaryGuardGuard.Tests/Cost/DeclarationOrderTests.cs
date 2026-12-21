@@ -13,9 +13,8 @@ namespace UnnecessaryGuardGuard.Tests.Cost
 {
     /// <summary>
     /// The three shapes where one callee is fed by Short() and Long1(), which both reach K, whose chain of J methods is one, two and three
-    /// long at depth 4, 5 and 6: the order the methods are declared in changes no finding and no dial-hit row. (The order of the two calls
-    /// inside Caller does change which guards are judged: once a guard of a body has a finding, no later guard of that body gets one, so
-    /// the later call's argument is not walked; its findings are the same in both orders.)
+    /// long at depth 4, 5 and 6: the order the methods are declared in changes no finding and no dial-hit row, and neither does the order of
+    /// the two calls inside Caller (a finding blocks no later guard: G6, ruling 68b0e5ef7).
     /// </summary>
     public sealed class DeclarationOrderTests
     {
@@ -102,6 +101,20 @@ namespace UnnecessaryGuardGuard.Tests.Cost
 
             Assert.NotEmpty(shortFirst);
             Assert.Equal(shortFirst, longFirst);
+        }
+
+        [Theory]
+        [InlineData(4, 1)]
+        [InlineData(5, 2)]
+        [InlineData(6, 3)]
+        public async Task TheOrderOfTheTwoCallsChangesNeitherAFindingNorADialHitRowAsync(int depth, int chain)
+        {
+            var (shortFirst, shortRows) = await RunAsync(depth, "using System;\nclass C\n{\n" + string.Concat(Members(chain, shortFirst: true)) + "}\n").ConfigureAwait(true);
+            var (longFirst, longRows) = await RunAsync(depth, "using System;\nclass C\n{\n" + string.Concat(Members(chain, shortFirst: false)) + "}\n").ConfigureAwait(true);
+
+            Assert.NotEmpty(shortRows);
+            Assert.Equal(shortFirst, longFirst);
+            Assert.Equal(shortRows, longRows);
         }
     }
 }

@@ -188,6 +188,10 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         }
 
         /// <summary>True when the facts the reason names decide the part: its operands', or the tracked values it names, alone.</summary>
+        // Overwatch ruling 21 Dec (ruling-2026-12-21-probe-0165.md): a part that only a relation between values decides says the general text and names no
+        // fact; a text that names facts which do not decide the part by themselves still fails here.
+        private const string GeneralText = "the facts at this point leave it no way to be true";
+
         private static bool DecidesByItself(ProofReason reason)
         {
             if (reason.DecidedByOperands)
@@ -232,7 +236,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                     }
                 }
 
-                if (!DecidesByItself(reason))
+                if (!DecidesByItself(reason) && !(reason.NamedKeys.Count == 0 && string.Equals(after, GeneralText, StringComparison.Ordinal)))
                 {
                     undecided.Add(Explain(reason, after));
                     string category = reason.Part.Source.Kind + "/" + (reason.NamedKeys.Count > 0 ? "named keys" : "no key");

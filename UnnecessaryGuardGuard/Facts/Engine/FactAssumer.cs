@@ -617,17 +617,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private FactState AssumeProperty(FactState state, IPropertyReferenceOperation reference, bool truth)
         {
             IPropertySymbol property = reference.Property;
-            if (reference.Instance is not { } instance || !FactTypes.IsInSystemNamespace(property))
+            if (reference.Instance is not { } instance)
             {
                 return state;
             }
 
-            if (FactCalls.NameIs(property.Name, "HasValue") && FactTypes.IsNullableValue(instance.Type))
+            if (WellKnown.IsNullableProperty(property, "HasValue") && FactTypes.IsNullableValue(instance.Type))
             {
                 return AssumeNull(state, instance, wantNull: !truth);
             }
 
-            if (!FactCalls.NameIs(property.Name, "IsEmpty"))
+            if (!WellKnown.IsEmptiness(property, _context.Compilation))
             {
                 return state;
             }

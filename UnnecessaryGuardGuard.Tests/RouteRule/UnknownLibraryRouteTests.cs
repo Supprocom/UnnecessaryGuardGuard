@@ -65,6 +65,22 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
         public async Task ATypeNeverGivenToALibraryStillProvesTheGuardAsync() =>
             Assert.True(await ReportsClassOneAsync("Console.WriteLine(text);").ConfigureAwait(true));
 
+        // The exemption of the framework is the assembly shipping with the SDK, not the namespace: a package that declares namespace System.Fake gets none (Overwatch ruling b434cc0b7, item 3).
+        [Fact]
+        public async Task APackageThatDeclaresASystemNamespaceIsStillAnUnknownLibraryAsync()
+        {
+            const string systemNamed = """
+                namespace System.Fake
+                {
+                    public static class Binder { public static void Bind(object o) { } }
+                }
+                """;
+            var options = new HarnessOptions { ExtraReferences = new[] { InMemoryLibrary.Build("ThirdParty.Yaml", Library), InMemoryLibrary.Build("Fake.System", systemNamed) } };
+            var diagnostics = await AnalyzerHarness.RunAsync(options, null, Code("System.Fake.Binder.Bind(s);")).ConfigureAwait(true);
+
+            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, "UGG1001", StringComparison.Ordinal));
+        }
+
         [Fact]
         public async Task AFrameworkGenericCallIsNotARouteAsync() =>
             Assert.True(await ReportsClassOneAsync("new List<Settings>().Add(s); Enumerable.Empty<Settings>();").ConfigureAwait(true));

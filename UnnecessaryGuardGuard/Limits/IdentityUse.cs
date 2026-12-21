@@ -241,7 +241,7 @@ namespace UnnecessaryGuardGuard.Limits
         internal static bool IsMetadataType(ITypeSymbol type, Compilation compilation, params string[] metadataNames) =>
             metadataNames.Any(name => compilation.GetTypeByMetadataName(name) is { } known && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, known));
 
-        private static bool ImplementsCollectionCount(IPropertySymbol property, ITypeSymbol type, Compilation compilation)
+        internal static bool ImplementsCollectionCount(IPropertySymbol property, ITypeSymbol type, Compilation compilation)
         {
             var candidates = type.TypeKind == TypeKind.Interface ? type.AllInterfaces.Add((INamedTypeSymbol)type) : type.AllInterfaces;
             foreach (var contract in candidates)
@@ -396,8 +396,10 @@ namespace UnnecessaryGuardGuard.Limits
                 case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }:
                     return model.GetDeclaredSymbol(declarator) is IFieldSymbol { IsConst: false } or ILocalSymbol { IsConst: false };
                 case ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax invocation } }:
+                    // Interlocked and Volatile by symbol, resolved from the compilation's references, not by name text.
                     return model.GetSymbolInfo(invocation).Symbol is IMethodSymbol { ContainingType: { } owner }
-                        && LimitNames.QualifiedName(owner) is "System.Threading.Interlocked" or "System.Threading.Volatile";
+                        && (SymbolEqualityComparer.Default.Equals(owner.OriginalDefinition, model.Compilation.GetTypeByMetadataName("System.Threading.Interlocked"))
+                            || SymbolEqualityComparer.Default.Equals(owner.OriginalDefinition, model.Compilation.GetTypeByMetadataName("System.Threading.Volatile")));
                 default:
                     return false;
             }

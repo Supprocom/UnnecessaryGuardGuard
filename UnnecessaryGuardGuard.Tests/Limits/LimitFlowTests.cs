@@ -61,8 +61,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             """);
 
         [Fact]
-        public Task LiteralPassedThroughALocalAndAConstantIsFlaggedAtTheCallerAsync() => VerifyAsync("""
-            private const int Large = 4096;
+        public Task LiteralPassedThroughALocalIsFlaggedAtTheCallerAndAConstantAtItsDefinitionAsync() => VerifyAsync("""
+            private const int {|UGG7001:Large|} = 4096;
 
             private void Cut(IEnumerable<int> seq, int n)
             {
@@ -73,7 +73,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             {
                 var k = {|UGG7001:8|};
                 Cut(seq, k);
-                Cut(seq, {|UGG7001:Large|});
+                Cut(seq, Large);
             }
             """);
 

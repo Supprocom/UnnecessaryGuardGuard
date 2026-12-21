@@ -70,11 +70,14 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.True(string.Equals("'flag' is covered when name is null, and needed when name is not null.", message, StringComparison.Ordinal), message);
         }
 
+        // Corrected 21 Dec: the second case said "needed when firstIsVector is true", the same false claim as UGG1003 on the carried CC-0362 ("covered when
+        // v12 is true" where v9 and v12 both true make the part needed): the arm of firstIsVector is reached only where secondIsVector is false, so the
+        // case says both. Overwatch ruling-2026-12-21-0362label.
         [Theory]
         [InlineData("public void M(int family, int n, bool flag, ref int hits) { int rows = family == 1 ? n : 0; if (rows > 0 || flag) hits++; }",
             "'rows > 0' is covered when family is not 1, and needed when family is 1.")]
         [InlineData("public void M(bool firstIsVector, bool secondIsVector, int n, bool flag, ref int hits) { int rows = secondIsVector ? 0 : firstIsVector ? n : throw new ArgumentException(); if (rows > 0 || flag) hits++; }",
-            "'rows > 0' is covered when secondIsVector is true, and needed when firstIsVector is true.")]
+            "'rows > 0' is covered when secondIsVector is true, and needed when secondIsVector is false and firstIsVector is true.")]
         public async Task PartiallyCoveredMessageOfAChainSaysEachTestAsACaseAsync(string members, string expected)
         {
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(members)).ConfigureAwait(true);
@@ -84,9 +87,32 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.DoesNotContain("draft", message, StringComparison.Ordinal);
         }
 
+        // The arm of a later test is reached only where the earlier tests failed: its case says so. A case that drops them says "covered
+        // when v12 is true" where v9 and v12 both true make the part needed (the carried CC-0362 shape: TryArgument on two vector slots).
+        [Theory]
+        [InlineData("public void M(bool v9, bool v12, int a, int b, ref int hits) { int len = v9 ? a : v12 ? b : -1; if (len <= 0 || (v9 && v12 && a != b)) hits++; }",
+            "'v9 && v12 && a != b' is covered when v9 is false and v12 is true, and needed when v9 is true.")]
+        [InlineData("public void M(bool v9, bool v12, int a, bool flag, ref int hits) { int len = v9 ? a : v12 ? 0 : throw new ArgumentException(); if (len > 0 || flag) hits++; }",
+            "'len > 0' is covered when v9 is false and v12 is true, and needed when v9 is true.")]
+        [InlineData("public void M(bool v9, bool v12, int a, bool flag, ref int hits) { int len = v12 ? 0 : v9 ? a : throw new ArgumentException(); if (len > 0 || flag) hits++; }",
+            "'len > 0' is covered when v12 is true, and needed when v12 is false and v9 is true.")]
+        // The same for the arms of a switch expression: a later pattern is reached only where the earlier arms did not match (the proof narrows
+        // by the same patterns), so "x is > 3" alone would name x = 7, which the first arm takes. Different constants cannot overlap and stay as written.
+        [InlineData("public void M(int x, int n, bool flag, ref int hits) { int rows = x switch { > 5 => n, > 3 => 0, _ => throw new ArgumentException() }; if (rows > 0 || flag) hits++; }",
+            "'rows > 0' is covered when x is not > 5 and > 3, and needed when x is > 5.")]
+        [InlineData("public void M(int x, int n, bool flag, ref int hits) { int rows = x switch { 1 => 0, 2 => n, _ => throw new ArgumentException() }; if (rows > 0 || flag) hits++; }",
+            "'rows > 0' is covered when x is 1, and needed when x is 2.")]
+        public async Task ThePartiallyCoveredCasesOfALaterArmNameTheEarlierTestsThatFailedAsync(string members, string expected)
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(members)).ConfigureAwait(true);
+            var report = diagnostics.Single(d => string.Equals(d.Id, "UGG1003", StringComparison.Ordinal));
+            string message = report.GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+            Assert.True(string.Equals(expected, message, StringComparison.Ordinal), message);
+        }
+
         [Theory]
         [InlineData("public void M(int family, int n, bool flag, ref int hits) { int rows = family == 1 ? n : 0; if (rows > 0 || flag) hits++; }", "!((family == 1))", "(family == 1)")]
-        [InlineData("public void M(bool firstIsVector, bool secondIsVector, int n, bool flag, ref int hits) { int rows = secondIsVector ? 0 : firstIsVector ? n : throw new ArgumentException(); if (rows > 0 || flag) hits++; }", "(secondIsVector)", "(firstIsVector)")]
+        [InlineData("public void M(bool firstIsVector, bool secondIsVector, int n, bool flag, ref int hits) { int rows = secondIsVector ? 0 : firstIsVector ? n : throw new ArgumentException(); if (rows > 0 || flag) hits++; }", "(secondIsVector)", "(!(secondIsVector) && (firstIsVector))")]
         [InlineData("public void M(int op, int n, bool flag, ref int hits) { int rows = op switch { 1 => n, 2 => 0, _ => 0 }; if (rows > 0 || flag) hits++; }", "!((op is 1))", "(op is 1)")]
         public async Task PartiallyCoveredReportCarriesTheConditionsOfItsArmsAsync(string members, string covered, string needed)
         {
@@ -191,7 +217,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             {
                 if (x > {|UGG7001:10|}) throw new ArgumentException();
                 if ({|UGG1001:x > 10|}) throw new ArgumentException();
-                if (x > {|UGG7001:10|}) throw new ArgumentException();
+                if ({|UGG1001:x > 10|}) throw new ArgumentException();
             }
             """);
 
@@ -523,14 +549,31 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
                 public bool SafeCheck(int divisor, string? text)
                 {
-                    if (divisor == 0 || 10 / divisor >= -100)
+                    if (divisor == 0 || 10 / divisor >= 5)
                         return false;
-                    if (text is null || text.Length >= 0)
+                    if (text is null || text.Length >= 3)
                         return false;
                     return true;
                 }
                 """)).ConfigureAwait(true);
             Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003");
+        }
+
+        // G5 (ruling 68b0e5ef7): a guard after one that always returns is never reached. 10 / divisor is in [-10, 10] for every non-zero int, so
+        // the first guard of the original input always returns; with the exit-equivalence proof (G1) its parts are also covered by the code below
+        // (the second guard always returns false too), and the second guard is then judged with the first one removed.
+        [Fact]
+        public async Task AGuardAfterAGuardThatAlwaysReturnsIsNeverReachedAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+                public int M(int[] items)
+                {
+                    if (items.Length >= 0) return 1;
+                    if (items.Length < 0) return 2;
+                    return 3;
+                }
+                """)).ConfigureAwait(true);
+            Assert.Contains(diagnostics, d => d.Id is "UGG1001" && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("never reached", System.StringComparison.Ordinal));
         }
     }
 }

@@ -369,7 +369,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
             }
 
-            if (clampOperation is IInvocationOperation call && Guards.ClampCalls.IsClamp(call.TargetMethod))
+            if (clampOperation is IInvocationOperation call && Guards.ClampCalls.IsClamp(call))
             {
                 IOperation? minOp = call.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == ClampMinOrdinal)?.Value;
                 IOperation? maxOp = call.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == ClampMaxOrdinal)?.Value;
@@ -424,9 +424,71 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     return GuardRunsUnconditionallyFirstInStatement(guard, statement, LazyBodyState);
                 }
 
+                if (!StatementBeforeGuardIsInert(statement, loop, LazyBodyState, symbolFacts))
+                {
+                    return false;
+                }
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// A statement of the loop body that runs before the guard's statement may not exit the loop body (break, continue, return, throw,
+        /// goto, yield), may not throw, and may have no effect another reader could see: moving the guard up would skip the exit
+        /// or run the guard ahead of the effect. It may write only locals declared inside the loop, and call only pure methods.
+        /// </summary>
+        private static bool StatementBeforeGuardIsInert(
+            IOperation statement,
+            ILoopOperation loop,
+            Func<(MethodFacts? Facts, FactState? State)> stateProvider,
+            ISymbolFacts? symbolFacts)
+        {
+            foreach (IOperation node in statement.DescendantsAndSelf())
+            {
+                switch (node)
+                {
+                    case IVariableDeclaratorOperation or IVariableDeclarationOperation or IVariableDeclarationGroupOperation
+                        or IExpressionStatementOperation or IBlockOperation or IEmptyOperation or IConditionalOperation:
+                        break;
+                    case IAssignmentOperation assignment:
+                        if (SymbolOf(assignment.Target) is not ILocalSymbol assigned || !LoopDeclares(loop, assigned))
+                        {
+                            return false;
+                        }
+
+                        break;
+                    case IIncrementOrDecrementOperation increment:
+                        if (SymbolOf(increment.Target) is not ILocalSymbol incremented || !LoopDeclares(loop, incremented))
+                        {
+                            return false;
+                        }
+
+                        break;
+                    case IInvocationOperation call:
+                        if (!PureCalls.IsAllowed(call, symbolFacts) || NodeCanThrow(call, stateProvider))
+                        {
+                            return false;
+                        }
+
+                        break;
+                    case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out }:
+                    case IObjectCreationOperation or IAnonymousFunctionOperation or ILocalFunctionOperation or ILoopOperation
+                        or ITryOperation or ILockOperation or IUsingOperation or ISwitchOperation or IAwaitOperation
+                        or IThrowOperation or IReturnOperation or IBranchOperation or ILabeledOperation or IDynamicInvocationOperation
+                        or IDynamicObjectCreationOperation:
+                        return false;
+                    default:
+                        if (NodeCanThrow(node, stateProvider) || node is IFieldReferenceOperation { Field.IsVolatile: true })
+                        {
+                            return false;
+                        }
+
+                        break;
+                }
+            }
+
+            return true;
         }
 
         private static bool GuardRunsUnconditionallyFirstInStatement(
@@ -494,15 +556,19 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 return true;
             }
 
+            // The hoisted condition runs where the original never ran it: on the zero-trip path it must be proven not to throw and to have no effect.
             foreach (IOperation partOp in guard.FireConditionParts)
             {
                 foreach (IOperation node in partOp.DescendantsAndSelf())
                 {
-                    if (ReferenceEquals(node, guard.Operation) && node is IInvocationOperation)
+                    if (NodeCanThrow(node, () => (facts, zeroTrip))
+                        || (node is IInvocationOperation call && !PureCalls.IsAllowed(call))
+                        || node is IAssignmentOperation or IIncrementOrDecrementOperation or IAwaitOperation or IObjectCreationOperation
+                        || node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out }
+                        || node is IFieldReferenceOperation { Field.IsVolatile: true })
                     {
-                        continue;
+                        return false;
                     }
-
                 }
             }
 
@@ -551,7 +617,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             collectionType is not null
             && (collectionType is IArrayTypeSymbol
                 || collectionType.SpecialType == SpecialType.System_String
-                || (collectionType.TypeKind != TypeKind.Interface && FactTypes.IsInSystemNamespace(collectionType)));
+                || (collectionType.TypeKind != TypeKind.Interface && WellKnown.IsDeclaredInMetadata(collectionType)));
 
         private static FactState? ZeroTripForEachState(IForEachLoopOperation forEach, MethodFacts facts)
         {
@@ -672,9 +738,11 @@ namespace UnnecessaryGuardGuard.ClassTwo
         {
             var line = loop.Syntax.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
             var names = ReadNames(guard);
+            // UGG override: UGG7001
+            // Why: the source of the 1 and the 2 is English grammar in the approved message text: "it" for one name, "them" for several, " and " between exactly two; the count is names.Count of this loop's reads.
             var reads = names.Count == 0
                 ? "the loop never writes the values it reads"
-                : "it reads only " + string.Join(names is [_, _] ? " and " : ", ", names) + ", and the loop never writes " + (names is [_] ? "it" : "them");
+                : "it reads only " + string.Join(names.Count == 2 ? " and " : ", ", names) + ", and the loop never writes " + (names.Count == 1 ? "it" : "them");
             return Diagnostic.Create(
                 UggDescriptors.LoopInvariant,
                 guard.Location,

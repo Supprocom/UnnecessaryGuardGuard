@@ -34,6 +34,22 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         /// <summary>The full source for a set of members of class <c>C</c>.</summary>
         public static string Wrap(string members) => Header + "public class C\n{\n" + members + "\n}\n" + Footer;
 
+        /// <summary>Options that reference the Roslyn assembly the .NET SDK ships (sdk/&lt;version&gt;/Roslyn/bincore), so Microsoft.CodeAnalysis types in a fixture are the SDK's own.</summary>
+        public static HarnessOptions RoslynOptions => HarnessOptions.Default with { ExtraReferences = new[] { SdkRoslyn.Value } };
+
+        private static readonly System.Lazy<Microsoft.CodeAnalysis.MetadataReference> SdkRoslyn = new(() =>
+        {
+            string root = System.IO.Path.GetFullPath(System.IO.Path.Combine(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", "..", "sdk"));
+            string path = System.IO.Directory.EnumerateFiles(root, "Microsoft.CodeAnalysis.dll", System.IO.SearchOption.AllDirectories).First(file => file.Contains("Roslyn", System.StringComparison.Ordinal));
+            return Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(path);
+        });
+
+        /// <summary>A fixture written with the short names of the diagnostic types, made to name the SDK's Roslyn types.</summary>
+        public static string Real(string source) =>
+            source
+                .Replace("AnalysisContext ctx", "Microsoft.CodeAnalysis.Diagnostics.SyntaxNodeAnalysisContext ctx", System.StringComparison.Ordinal)
+                .Replace("Diagnostic.Create(", "Microsoft.CodeAnalysis.Diagnostic.Create(", System.StringComparison.Ordinal);
+
         /// <summary>Checks the diagnostics of the members; marks are <c>{|UGG3101-UGG3106:text|}</c>.</summary>
         public static Task VerifyAsync(string members, HarnessOptions? options = null) =>
             AnalyzerHarness.VerifyAsync(Wrap(members), options);

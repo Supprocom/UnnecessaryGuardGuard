@@ -22,6 +22,17 @@ namespace UnnecessaryGuardGuard.Tests.Messages
         }
 
         [Fact]
+        public void AOneSidedClampNamesItsLimit()
+        {
+            Assert.Equal(
+                "[silent narrowing] A value above 6 is clamped and nothing records it. Read the limit from configuration, or make the clamp visible: throw; or log it; or count it or store the reason, and print, log or throw on that. Only if it really can't, explain it with '// UGG override: UGG3104' and Why:.",
+                GuardArea.WarningText(GuardKind.Clamp, switchForm: false, phrase: null, "UGG3104", oneSided: "above 6"));
+            Assert.Equal(
+                "[silent narrowing] A value below 1 is clamped and nothing records it. Read the limit from configuration, or make the clamp visible: throw; or log it; or count it or store the reason, and print, log or throw on that. Only if it really can't, explain it with '// UGG override: UGG3104' and Why:.",
+                GuardArea.WarningText(GuardKind.Clamp, switchForm: false, phrase: null, "UGG3104", oneSided: "below 1"));
+        }
+
+        [Fact]
         public void ACatchThatEndsNormallyOffersRethrowing()
         {
             Assert.Equal(

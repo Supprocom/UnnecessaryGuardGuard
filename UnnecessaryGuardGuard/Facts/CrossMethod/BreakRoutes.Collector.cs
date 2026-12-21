@@ -17,7 +17,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             "System.Text.Json",
             "System.Runtime.Serialization",
             "System.Xml.Serialization",
-            "Newtonsoft.Json",
         };
 
         /// <summary>The namespaces of the starts: a call into them with a delegate argument starts that delegate.</summary>
@@ -43,6 +42,18 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         private static bool IsNamed(INamedTypeSymbol? type, string fullName) => type is not null && string.Equals(FullName(type), fullName, StringComparison.Ordinal);
+
+        // What ConfigureAwait returns: the configured awaitable of a task, a value task, an async enumerable or an async disposable.
+        private static bool IsConfiguredAwaitable(ITypeSymbol returnType, Compilation? compilation) =>
+            Engine.WellKnown.IsType(
+                returnType,
+                compilation,
+                "System.Runtime.CompilerServices.ConfiguredTaskAwaitable",
+                "System.Runtime.CompilerServices.ConfiguredTaskAwaitable`1",
+                "System.Runtime.CompilerServices.ConfiguredValueTaskAwaitable",
+                "System.Runtime.CompilerServices.ConfiguredValueTaskAwaitable`1",
+                "System.Runtime.CompilerServices.ConfiguredCancelableAsyncEnumerable`1",
+                "System.Runtime.CompilerServices.ConfiguredAsyncDisposable");
 
         private static IOperation Strip(IOperation operation)
         {
@@ -328,7 +339,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         parent = parent.Parent;
                     }
 
-                    if (parent is IInvocationOperation { TargetMethod.Name: "ConfigureAwait" } configure && ReferenceEquals(Strip(configure.Instance ?? configure), Strip(current)))
+                    if (parent is IInvocationOperation { TargetMethod: { Name: "ConfigureAwait" } configureMethod } configure
+                        && IsConfiguredAwaitable(configureMethod.ReturnType, configure.SemanticModel?.Compilation)
+                        && ReferenceEquals(Strip(configure.Instance ?? configure), Strip(current)))
                     {
                         current = configure;
                         continue;

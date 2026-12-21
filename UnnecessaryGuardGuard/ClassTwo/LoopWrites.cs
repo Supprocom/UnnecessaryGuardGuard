@@ -14,7 +14,8 @@ namespace UnnecessaryGuardGuard.ClassTwo
     {
         private readonly UnnecessaryGuardGuard.Facts.Engine.ISymbolFacts? _symbolFacts;
         private readonly HashSet<ISymbol> _symbols = new(SymbolEqualityComparer.Default);
-        private readonly HashSet<string> _memberNames = new(System.StringComparer.Ordinal);
+        private readonly List<IPropertySymbol> _writtenProperties = new();
+        private bool _writesIndexer;
         private readonly HashSet<ITypeSymbol> _arrayElementTypes = new(SymbolEqualityComparer.Default);
 
         private LoopWrites(UnnecessaryGuardGuard.Facts.Engine.ISymbolFacts? symbolFacts)
@@ -34,19 +35,47 @@ namespace UnnecessaryGuardGuard.ClassTwo
         }
 
         /// <summary>
-        /// True when the loop writes the local, parameter or field (generic types by their definition), or writes any
-        /// property with the property's name, or any indexer when the symbol is an indexer: a write through an interface or
-        /// an overriding member is a write of every member of that name.
+        /// True when the loop writes the local, parameter or field (generic types by their definition), or writes the
+        /// property itself, a member it overrides or is overridden by, or one it implements or that implements it, or any
+        /// indexer when the symbol is an indexer: a write through an interface or an overriding member is a write of the
+        /// member it stands for.
         /// </summary>
         public bool Writes(ISymbol symbol) =>
-            symbol is IPropertySymbol property ? _memberNames.Contains(PropertyKey(property)) : _symbols.Contains(Normalize(symbol));
+            symbol is IPropertySymbol property ? WritesProperty(property) : _symbols.Contains(Normalize(symbol));
 
         /// <summary>True when the loop writes an element of an array of this element type (arrays may alias, so only the type counts).</summary>
         public bool WritesArrayElementOf(ITypeSymbol elementType) => _arrayElementTypes.Contains(elementType);
 
         private static ISymbol Normalize(ISymbol symbol) => symbol is IFieldSymbol ? symbol.OriginalDefinition : symbol;
 
-        private static string PropertyKey(IPropertySymbol property) => property.IsIndexer ? "this[]" : property.Name;
+        private bool WritesProperty(IPropertySymbol property) =>
+            property.IsIndexer ? _writesIndexer : _writtenProperties.Exists(written => !written.IsIndexer && SameMember(written, property));
+
+        // The same property, or one overrides the other, or one implements the other (an interface member and its implementation).
+        private static bool SameMember(IPropertySymbol first, IPropertySymbol second) =>
+            SymbolEqualityComparer.Default.Equals(first.OriginalDefinition, second.OriginalDefinition)
+            || OverridesChain(first, second)
+            || OverridesChain(second, first)
+            || Implements(first, second)
+            || Implements(second, first);
+
+        private static bool OverridesChain(IPropertySymbol member, IPropertySymbol target)
+        {
+            for (var current = member.OverriddenProperty; current is not null; current = current.OverriddenProperty)
+            {
+                if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, target.OriginalDefinition))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool Implements(IPropertySymbol implementation, IPropertySymbol contract) =>
+            contract.ContainingType is { TypeKind: TypeKind.Interface }
+            && implementation.ContainingType is { TypeKind: not TypeKind.Interface } owner
+            && SymbolEqualityComparer.Default.Equals(owner.FindImplementationForInterfaceMember(contract)?.OriginalDefinition, implementation.OriginalDefinition);
 
         private void Visit(IOperation operation, bool insideThrow)
         {
@@ -154,7 +183,15 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     AddValueTypeInstance(field.Instance);
                     break;
                 case IPropertyReferenceOperation property:
-                    _memberNames.Add(PropertyKey(property.Property));
+                    if (property.Property.IsIndexer)
+                    {
+                        _writesIndexer = true;
+                    }
+                    else
+                    {
+                        _writtenProperties.Add(property.Property);
+                    }
+
                     AddValueTypeInstance(property.Instance);
                     break;
                 case IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol array }:

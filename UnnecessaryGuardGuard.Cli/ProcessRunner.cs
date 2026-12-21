@@ -9,8 +9,11 @@ namespace UnnecessaryGuardGuard.Cli
     /// <summary>Runs a child process and collects its standard output and standard error into one writer.</summary>
     internal static class ProcessRunner
     {
-        /// <summary>Runs the process to the end and returns its exit code. Output and error lines go to <paramref name="output"/> in arrival order.</summary>
-        public static async Task<int> RunAsync(string fileName, IEnumerable<string> arguments, TextWriter output, CancellationToken cancellationToken)
+        /// <summary>
+        /// Runs the process to the end and returns its exit code. Output and error lines go to <paramref name="output"/> in arrival order.
+        /// <paramref name="environment"/> is set for the child alone; the environment of this process is never changed (a build running beside it would inherit the change).
+        /// </summary>
+        public static async Task<int> RunAsync(string fileName, IEnumerable<string> arguments, TextWriter output, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? environment = null)
         {
             var info = new ProcessStartInfo(fileName)
             {
@@ -21,6 +24,14 @@ namespace UnnecessaryGuardGuard.Cli
             foreach (var argument in arguments)
             {
                 info.ArgumentList.Add(argument);
+            }
+
+            if (environment is not null)
+            {
+                foreach (var variable in environment)
+                {
+                    info.Environment[variable.Key] = variable.Value;
+                }
             }
 
             var synchronized = TextWriter.Synchronized(output);

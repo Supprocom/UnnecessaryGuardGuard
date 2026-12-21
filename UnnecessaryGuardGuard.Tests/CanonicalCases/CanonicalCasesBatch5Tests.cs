@@ -374,6 +374,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Name8 = 0,
             // END_CITED
                 }
+                internal static class Layout
+                {
+                    internal static void Require(int documentOffset, int lengthOffset, string lengthType)
+                    {
+                        if (documentOffset < lengthOffset + Holder.M0(lengthType))
+                            throw new InvalidDataException("…");
+                    }
+                }
                 internal static class Holder
                 {
                     private const string value2 = "other";
@@ -3370,6 +3378,23 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public GenItem Name2(params object?[] args) => this;
                     public GenItem Name5(params object?[] args) => this;
                 }
+                internal static class Cli
+                {
+                    internal static readonly Dictionary<string, string> Options = new();
+                    internal static readonly List<(string, double)> Terms = new();
+                    internal static int ReadInt(Dictionary<string, string> options, string key, int defaultValue) =>
+                        !options.TryGetValue(key, out var text)
+                            ? defaultValue
+                            : int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+                                ? value
+                                : throw new ArgumentException("…");
+
+                    internal static string Report(IEnumerable<(string, double)> terms, int top)
+                    {
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(top);
+                        return string.Join(",", terms.OrderByDescending(pair => pair.Item2).Take(top).Select(pair => pair.Item1));
+                    }
+                }
                 internal unsafe class SharedContext
                 {
                     protected static readonly List<int> _loopSink = new();
@@ -3388,7 +3413,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public object? RunPart0(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
-            var value4 = Name4.Name5(value1, value2, Name1.Name2(value3, "…", 15), CancellationToken.None);   // <- MUST-FIRE here
+            var value4 = Cli.Report(Cli.Terms, Cli.ReadInt(Cli.Options, "…", 15));   // <- MUST-FIRE here
             // END_CITED
                         return null;
                     }
@@ -4196,7 +4221,32 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static implicit operator string(GenItem g) => "";
                     public static implicit operator bool(GenItem g) => false;
                 }
-                internal class Name1 : GenItem { public Name1(params object?[] args) : base(args) { }  }
+                internal sealed class Name1
+                {
+                    internal const ulong Reserve = 256UL << 20;
+                    internal const ulong Margin = 64UL << 20;
+                    internal Name1(ulong total, ulong free, int multiprocessors, int sharedPerBlock, int sharedPerMultiprocessor, int sharedOptin)
+                    {
+                        if (total == 0 || free == 0 || free > total)
+                            throw new ArgumentOutOfRangeException(nameof(free));
+                        Free = free;
+                    }
+
+                    internal ulong Free { get; }
+
+                    internal ulong Budget()
+                    {
+                        if (Free <= Reserve + Margin)
+                            throw new InvalidOperationException("…");
+                        return Free - Reserve - Margin;
+                    }
+
+                    internal static void RequireFits(ulong resident, ulong budget)
+                    {
+                        if (resident == 0 || resident > budget)
+                            throw new InvalidOperationException("…");
+                    }
+                }
                 internal unsafe class SharedContext
                 {
                     protected static readonly List<int> _loopSink = new();

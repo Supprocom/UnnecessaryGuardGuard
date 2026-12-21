@@ -23,7 +23,7 @@ namespace UnnecessaryGuardGuard
 
         /// <summary>
         /// Category of every Info about uncertainty (a route or a smell): one editorconfig line,
-        /// <c>dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.Uncertainty.severity = error</c>, raises them all. [draft name]
+        /// <c>dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.Uncertainty.severity = error</c>, raises them all.
         /// </summary>
         public const string UncertaintyCategory = "UnnecessaryGuardGuard.Uncertainty";
 
@@ -57,6 +57,8 @@ namespace UnnecessaryGuardGuard
         public static readonly DiagnosticDescriptor NeverFires = Error(DiagnosticIds.NeverFires, "A part of this guard never fires", "{0}");
         public static readonly DiagnosticDescriptor CoveredByLaterCheck = Error(DiagnosticIds.CoveredByLaterCheck, "A part of this guard is covered by a later check", "{0}");
         public static readonly DiagnosticDescriptor CoveredInSomeCases = Error(DiagnosticIds.CoveredInSomeCases, "A part of this guard is covered in some cases only", "{0}");
+
+        public static readonly DiagnosticDescriptor AlwaysTrue = Error(DiagnosticIds.AlwaysTrue, "A part of this guard is always true", "{0}");
 
         /// <summary>
         /// Info by default, in category <see cref="UncertaintyCategory"/>. The message is the owner's approved wording, built by

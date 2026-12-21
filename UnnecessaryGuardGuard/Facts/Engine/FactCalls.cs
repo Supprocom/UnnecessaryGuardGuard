@@ -53,12 +53,47 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return IsMathType(type);
         }
 
+        /// <summary>
+        /// The bit width of the argument when the call is System.Numerics.BitOperations.Log2 of an unsigned 32 or 64 bit value (the API
+        /// resolved from the compilation's references, not by name), else null.
+        /// </summary>
+        public static int? Log2Width(IInvocationOperation invocation)
+        {
+            IMethodSymbol method = invocation.TargetMethod;
+
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the .NET signature of System.Numerics.BitOperations.Log2: it takes exactly one argument (the value whose bit width is read); the count is of the method's parameters.
+            if (invocation.SemanticModel?.Compilation.GetTypeByMetadataName("System.Numerics.BitOperations") is not { } bitOperations
+                || !SymbolEqualityComparer.Default.Equals(method.ContainingType, bitOperations)
+                || method.Parameters.Length != 1)
+            {
+                return null;
+            }
+
+            int? width = method.Parameters[0].Type.SpecialType switch
+            {
+                SpecialType.System_UInt32 => 32,
+                SpecialType.System_UInt64 => 64,
+                _ => null,
+            };
+            return width is not null && bitOperations.GetMembers(method.Name).Contains(method.OriginalDefinition, SymbolEqualityComparer.Default) ? width : null;
+        }
+
         /// <summary>Ordinal equality of two names.</summary>
         public static bool NameIs(string actual, string expected) => string.Equals(actual, expected, System.StringComparison.Ordinal);
 
+        /// <summary>
+        /// True when the method is one of the named members of System.Math or System.MathF: the same symbol as the member the resolved type declares
+        /// (an overload of it, constructed or not), never a method of that name on another type.
+        /// </summary>
+        public static bool IsMathMember(IMethodSymbol method, params string[] names) =>
+            method.ContainingType is { } owner
+            && IsMathType(owner)
+            && names.Any(name => owner.OriginalDefinition.GetMembers(name).OfType<IMethodSymbol>().Any(member => SymbolEqualityComparer.Default.Equals(member, method.OriginalDefinition)));
+
         /// <summary>True for System.Math and System.MathF.</summary>
         public static bool IsMathType(INamedTypeSymbol type) =>
-            FactTypes.IsInSystemNamespace(type) && type.Name is "Math" or "MathF";
+            WellKnown.IsLibraryType(type, "System.Math", "System.MathF");
 
         /// <summary>
         /// True for an auto-property that no subclass can replace: its accessors are generated and only read or write
@@ -71,15 +106,44 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             && property.ExplicitInterfaceImplementations.IsEmpty
             && property.ContainingType.GetMembers().OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
 
-        /// <summary>True for a stateless property of a library type in a System namespace, such as Array.Length.</summary>
+        /// <summary>True for a stateless property of a library type (declared in a referenced assembly, not in the analysed code) other than the few that read changing state, such as Array.Length.</summary>
         public static bool IsLibraryProperty(IPropertySymbol property) =>
-            FactTypes.IsInSystemNamespace(property)
+            WellKnown.IsDeclaredInMetadata(property.ContainingType)
             && !property.Locations.Any(static location => location.IsInSource)
             && !IsImpureLibraryProperty(property);
 
         private static bool IsImpureLibraryProperty(IPropertySymbol property) =>
-            (NameIs(property.Name, "Value") && NameIs(property.ContainingType.Name, "Lazy"))
-            || (NameIs(property.Name, "Result") && property.ContainingType.Name is "Task" or "ValueTask")
-            || (NameIs(property.Name, "Current") && property.ContainingType.Name.IndexOf("Enumerator", System.StringComparison.Ordinal) >= 0);
+            (NameIs(property.Name, "Value") && WellKnown.IsLibraryType(property.ContainingType, "System.Lazy`1"))
+            || (NameIs(property.Name, "Result") && WellKnown.IsLibraryType(property.ContainingType, "System.Threading.Tasks.Task`1", "System.Threading.Tasks.ValueTask`1"))
+            || IsEnumeratorCurrent(property);
+
+        // The property is, or implements, the Current of IEnumerator, IEnumerator<T> or IAsyncEnumerator<T>.
+        private static bool IsEnumeratorCurrent(IPropertySymbol property)
+        {
+            if (!NameIs(property.Name, "Current") || property.ContainingType is not { } owner)
+            {
+                return false;
+            }
+
+            foreach (INamedTypeSymbol contract in owner.TypeKind == TypeKind.Interface ? owner.AllInterfaces.Add(owner) : owner.AllInterfaces)
+            {
+                if (contract.SpecialType is not (SpecialType.System_Collections_IEnumerator or SpecialType.System_Collections_Generic_IEnumerator_T)
+                    && !WellKnown.IsLibraryType(contract, "System.Collections.Generic.IAsyncEnumerator`1"))
+                {
+                    continue;
+                }
+
+                foreach (IPropertySymbol member in contract.GetMembers("Current").OfType<IPropertySymbol>())
+                {
+                    ISymbol? implementation = owner.TypeKind == TypeKind.Interface ? member : owner.FindImplementationForInterfaceMember(member);
+                    if (SymbolEqualityComparer.Default.Equals(implementation?.OriginalDefinition, property.OriginalDefinition))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
     }
 }

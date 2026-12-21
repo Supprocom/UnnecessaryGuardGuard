@@ -58,7 +58,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             if (fromFamily == FactFamily.Float && toFamily == FactFamily.Integer && FactTypes.TryGetRange(to, out Interval targetRange))
             {
-                return typed.WithRange(FloatOps.CastToInteger(source.Floats, targetRange));
+                return typed.WithRange(CastFloatToInteger(source, targetRange));
             }
 
             if (fromFamily == FactFamily.Float && toFamily == FactFamily.Float)
@@ -69,6 +69,30 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return typed;
+        }
+
+        /// <summary>
+        /// The integers a float can convert to. A float that is not NaN and lies strictly between the one below the type's smallest value and
+        /// the one above its largest converts by truncation toward zero (the conversion is monotone), so the range of the truncated ends holds
+        /// it; any other float converts to an unspecified integer, and the whole range of the type is kept.
+        /// </summary>
+        public static Interval CastFloatToInteger(ValueFact source, Interval targetRange)
+        {
+            Interval whole = FloatOps.CastToInteger(source.Floats, targetRange);
+            FloatInterval range = source.FloatRange;
+            if (whole.IsEmpty
+                || !source.Floats.Intersect(FloatClass.NaN).IsEmpty
+                || range.IsEmpty
+                || targetRange.Lo is not { } smallest
+                || targetRange.Hi is not { } largest
+                || !(range.Lo > (double)smallest - 1.0)
+                || !(range.Hi < (double)largest + 1.0))
+            {
+                return whole;
+            }
+
+            // Both ends are inside (smallest - 1, largest + 1), so their truncations are integers of the type.
+            return Interval.Range((long)Math.Truncate(range.Lo), (long)Math.Truncate(range.Hi)).Meet(targetRange);
         }
 
         /// <summary>The float classes of the integers in a range.</summary>

@@ -3764,12 +3764,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
             // END_CITED
                         private readonly Name6 Name5;
-                        private readonly Name18.Name24 Name2 = default!;
-                        private readonly Name18.Name25 Name10 = default!;
+                        // PooledPerformanceRegression.cs:621 and :872 at NAM 9349e57: _workload = workload, the workload comes in through the constructor from outside the analysed code.
+                        private readonly Name18.Name24 Name2;
+                        private readonly Name18.Name25 Name10;
+                        public Name23(Name6 value30, Name18.Name24 value31, Name18.Name25 value32) { Name5 = value30; Name2 = value31; Name10 = value32; }
                         public void Dispose() { }
                     }
                     private unsafe partial class Name24
                     {
+                        internal Name24(ulong[] value33) { Name3 = value33; }
                         internal ulong[] Name3 { get; }
                     }
                     private unsafe partial class Name25
@@ -3934,12 +3937,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
             // END_CITED
                         private readonly Name6 Name5;
-                        private readonly Name18.Name24 Name2 = default!;
-                        private readonly Name18.Name25 Name10 = default!;
+                        // PooledPerformanceRegression.cs:621 and :872 at NAM 9349e57: _workload = workload, the workload comes in through the constructor from outside the analysed code.
+                        private readonly Name18.Name24 Name2;
+                        private readonly Name18.Name25 Name10;
+                        public Name23(Name6 value30, Name18.Name24 value31, Name18.Name25 value32) { Name5 = value30; Name2 = value31; Name10 = value32; }
                         public void Dispose() { }
                     }
                     private unsafe partial class Name24
                     {
+                        internal Name24(ushort[] value33) { Name3 = value33; }
                         internal ushort[] Name3 { get; }
                     }
                     private unsafe partial class Name25
@@ -4561,6 +4567,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_1224
             {
+                internal static class OpaqueStub { internal static extern T Value<T>(); }
                 internal static unsafe partial class Name21
                 {
             // BEGIN_CITED
@@ -4670,7 +4677,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                     private static void Name18(Name21.Name1 value38, int value39, int value40, bool value41, int value42) { }
                     private static Name21.Name22 Name19(int value43) { return default!; }
-                    private static string? Name4(string[] value44, string value45) { return default!; }
+                    private static string? Name4(string[] value44, string value45) => OpaqueStub.Value<string?>();
                     private static string Name6() { return default!; }
                     private enum Name1
                     {
@@ -4737,6 +4744,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_1225
             {
+                internal static class OpaqueStub { internal static extern T Value<T>(); }
                 internal static unsafe partial class Name21
                 {
             // BEGIN_CITED
@@ -4846,7 +4854,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                     private static void Name18(Name21.Name1 value38, int value39, int value40, bool value41, int value42) { }
                     private static Name21.Name22 Name19(int value43) { return default!; }
-                    private static string? Name4(string[] value44, string value45) { return default!; }
+                    private static string? Name4(string[] value44, string value45) => OpaqueStub.Value<string?>();
                     private static string Name6() { return default!; }
                     private enum Name1
                     {
@@ -4913,6 +4921,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_1226
             {
+                internal static class OpaqueStub { internal static extern T Value<T>(); }
                 internal static unsafe partial class Name21
                 {
             // BEGIN_CITED
@@ -5022,7 +5031,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                     private static void Name18(Name21.Name1 value38, int value39, int value40, bool value41, int value42) { }
                     private static Name21.Name22 Name19(int value43) { return default!; }
-                    private static string? Name4(string[] value44, string value45) { return default!; }
+                    private static string? Name4(string[] value44, string value45) => OpaqueStub.Value<string?>();
                     private static string Name6() { return default!; }
                     private enum Name1
                     {

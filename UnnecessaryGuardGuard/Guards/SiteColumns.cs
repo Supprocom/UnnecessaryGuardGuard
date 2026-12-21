@@ -14,9 +14,10 @@ namespace UnnecessaryGuardGuard.Guards
     /// <param name="TraceUnproven">When the trace could not be proven: why, the callee and whether a count or a reason went there; null when the trace was proven or has none to prove.</param>
     /// <param name="Root">For a replace by <c>??</c>, the root of the left operand (kind:name@declaration); null for any other site.</param>
     /// <param name="TraceVia">For a replace by <c>??</c>: how its value was followed (traced to a sink, dropped, unfollowable, exposed) and where it ended; null for any other site.</param>
+    /// <param name="OneSided">For a clamp with one bound (a Math.Min or Math.Max against a limit, a one-sided ternary): "above" or "below" and the limit as written, e.g. "above 6"; null otherwise.</param>
     /// <param name="Phrase">For a replace, the words naming what takes the tested value's place; for a clamp, the range as written; null when the site has none.</param>
     /// <param name="Chain">For a site traced by a call, the chain to the logging call: <c>callee path:line &gt; sink path:line</c>, one hop per callee, the callee first; empty otherwise.</param>
-    internal sealed record SiteColumns(string Failing, string Trace, string Value, string Rule = "", bool Reported = false, bool CapReached = false, bool UnprovenMaybe = false, LoudSinkOutcome? TraceUnproven = null, string? Phrase = null, string? Root = null, string? TraceVia = null, string Chain = "")
+    internal sealed record SiteColumns(string Failing, string Trace, string Value, string Rule = "", bool Reported = false, bool CapReached = false, bool UnprovenMaybe = false, LoudSinkOutcome? TraceUnproven = null, string? Phrase = null, string? Root = null, string? TraceVia = null, string Chain = "", string? OneSided = null)
     {
         /// <summary>The failing column of a site that has no condition to read (a clamp).</summary>
         public const string NotApplicable = "n/a";

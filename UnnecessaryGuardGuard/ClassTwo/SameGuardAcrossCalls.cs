@@ -125,7 +125,9 @@ namespace UnnecessaryGuardGuard.ClassTwo
         // Two or more callees get the same unwritten value outside any try handler, and every path of the caller calls one of them.
         private static bool Qualifies(ISymbol value, List<(GuardSite Guard, IMethodSymbol Callee, IInvocationOperation Call)> uses, CallIndex index)
         {
-            if (uses.Select(use => use.Callee).Distinct(SymbolEqualityComparer.Default).ToList() is not [_, _, ..])
+            // UGG override: UGG7001
+            // Why: the source of the 2 is the meaning of "same guard across calls": a guard repeats across at least two distinct callees; the count is of the distinct callees of this guard's uses.
+            if (uses.Select(use => use.Callee).Distinct(SymbolEqualityComparer.Default).Count() < 2)
             {
                 return false;
             }

@@ -13,14 +13,9 @@ namespace UnnecessaryGuardGuard.Tests.Guards
     public sealed class ReportedReplaceTraceTests
     {
         private const string Stubs =
-            "public enum DiagnosticSeverity { Hidden = 0, Info = 1, Warning = 2, Error = 3 }\n"
-            + "public sealed class Location { }\n"
-            + "public sealed class DiagnosticDescriptor { public DiagnosticDescriptor(string id, DiagnosticSeverity defaultSeverity) { DefaultSeverity = defaultSeverity; } public DiagnosticSeverity DefaultSeverity { get; } }\n"
-            + "public sealed class Diagnostic { public static Diagnostic Create(DiagnosticDescriptor d, Location l, params object?[] args) => new Diagnostic(); }\n"
-            + "public sealed class AnalysisContext { public void ReportDiagnostic(Diagnostic d) { } }\n"
-            + "private static readonly DiagnosticDescriptor Rule = new DiagnosticDescriptor(\"X0001\", DiagnosticSeverity.Warning);\n"
+            "private static readonly Microsoft.CodeAnalysis.DiagnosticDescriptor Rule = new Microsoft.CodeAnalysis.DiagnosticDescriptor(\"X0001\", \"t\", \"m\", \"c\", Microsoft.CodeAnalysis.DiagnosticSeverity.Warning, true);\n"
             + "private static string? First(string[] xs) => xs.Length > 0 ? xs[0] : null;\n"
-            + "private static readonly Location Where = new Location();\n";
+            + "private static readonly Microsoft.CodeAnalysis.Location Where = Microsoft.CodeAnalysis.Location.None;\n";
 
         [Theory]
         [InlineData("public void M(AnalysisContext ctx, string[] xs) { var r = First(xs) ?? \"none\"; ctx.ReportDiagnostic(Diagnostic.Create(Rule, Where, r)); }")]
@@ -29,7 +24,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("public void M(AnalysisContext ctx, string[] xs, bool locked) { var message = string.Format(\"Override of {0}: {1}\", 1, Reason(xs)); var d = locked ? Diagnostic.Create(Rule, Where, message) : Diagnostic.Create(Rule, Where, message + \"!\"); ctx.ReportDiagnostic(d); }\nprivate static string Reason(string[] xs) { return First(xs) ?? \"none\"; }")]
         public async Task AReplaceThatFlowsIntoAReportedDiagnosticIsTracedAsync(string member)
         {
-            var diagnostics = await GuardDiagnosticsAsync(Stubs + member).ConfigureAwait(true);
+            var diagnostics = await GuardDiagnosticsAsync(Real(Stubs + member), RoslynOptions).ConfigureAwait(true);
             Assert.Empty(diagnostics.Where(d => string.Equals(d.Id, "UGG3103", StringComparison.Ordinal)));
         }
 
@@ -39,7 +34,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("public void M(AnalysisContext ctx, string? p) { ctx.ReportDiagnostic(Diagnostic.Create(Rule, Where, Reason(p))); var dropped = Reason(p); Use(); }\nprivate static string Reason(string? p) { return p ?? \"none\"; }", "UGG3103", Microsoft.CodeAnalysis.DiagnosticSeverity.Warning)]
         public async Task AReplaceThatIsNotRecordedByEveryCallerIsNotTracedAsync(string member, string id, Microsoft.CodeAnalysis.DiagnosticSeverity severity)
         {
-            var diagnostics = await GuardDiagnosticsAsync(Stubs + member).ConfigureAwait(true);
+            var diagnostics = await GuardDiagnosticsAsync(Real(Stubs + member), RoslynOptions).ConfigureAwait(true);
             var found = Assert.Single(diagnostics, d => string.Equals(d.Id, id, StringComparison.Ordinal));
             Assert.Equal(severity, found.Severity);
         }

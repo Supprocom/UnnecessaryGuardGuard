@@ -22,6 +22,9 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 .ToArray();
         }
 
+        // Correction (Overwatch ruling-2026-12-21-class7step): the old Assert.Single predates the step rule. The `limit / Divisor` bound has the same constant that
+        // `scale *= Divisor` applies to the compared variable, so the bound has no finding of its own and the constant is reported once, at its declaration (line 5):
+        // a loop step is a literal limit (owner, 15 Dec 12:02:10Z). Two Warnings: the 4096 and Divisor's declaration.
         [Fact]
         public async Task LoopBoundWithoutIndexingCompositeDivideLoopBoundAndBitWidthReportUgg7001WhileZeroDoesNotAsync()
         {
@@ -53,7 +56,9 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 }
                 """;
             var hits = await LimitFindingsAsync(mustFire).ConfigureAwait(true);
-            Assert.Single(hits);   // the `limit / Divisor` loop bound has a literal-valued constant beside a non-literal term: an Info now (Overwatch 19 Dec)
+            Assert.Equal(2, hits.Length);
+            Assert.Contains(hits, h => h.Location.GetLineSpan().StartLinePosition.Line + 1 == 5);
+            Assert.DoesNotContain(hits, h => h.Location.GetLineSpan().StartLinePosition.Line + 1 == 18);
 
             const string zeroAndBitWidth = """
                 using System.Collections.Generic;
@@ -192,6 +197,35 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
+        public async Task ABoundWhoseConstantDiffersFromTheStepKeepsItsOwnWarningAndTheStepConstantIsReportedAtItsDeclarationAsync()
+        {
+            // Overwatch ruling-2026-12-21-class7step: `scale <= limit / 8` with `scale *= Divisor` (Divisor = 4): the 8 is a real cap, so the bound Warning of 24e8aea stands,
+            // and the step constant gets its Warning at the declaration.
+            const string twin = """
+                public static class Doubling
+                {
+                    private const int Divisor = 4;
+
+                    public static int Grow(ulong limit)
+                    {
+                        var scale = 1UL;
+                        while (scale <= limit / 8)
+                        {
+                            scale *= Divisor;
+                        }
+
+                        return (int)scale;
+                    }
+                }
+                """;
+            var hits = await LimitFindingsAsync(twin).ConfigureAwait(true);
+            var lines = hits.Select(h => h.Location.GetLineSpan().StartLinePosition.Line + 1).OrderBy(line => line).ToArray();
+            Assert.Equal(2, lines.Length);
+            Assert.Equal(3, lines[0]);
+            Assert.Equal(8, lines[1]);
+        }
+
+        [Fact]
         public async Task OrderingComparisonsInSkipRelationalSwitchLinqWhereAndShiftWidthReportUgg7001Async()
         {
             const string mustFire = """
@@ -216,7 +250,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                         }
 
                         bool small = count <= MaxBatch;
-                        return small && parts.Where(p => p.Length > 1).Any();
+                        return !small || parts.Where(p => p.Length > 1).Any();
                     }
                 }
                 """;
@@ -353,6 +387,47 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 }
                 """;
             Assert.Empty(await LimitFindingsAsync(mustNotFire).ConfigureAwait(true));
+        }
+
+        private const string GuardCoveredByTheCodeBelow = """
+            using System.Collections.Generic;
+            using System.Linq;
+
+            public static class Gates
+            {
+                private const int MaxBatch = 256;
+
+                public static bool WithinBatch(int count, IEnumerable<string> parts)
+                {
+                    OVERRIDE
+                    if (count > 4096)
+                    {
+                        return false;
+                    }
+
+                    bool small = count <= MaxBatch;
+                    return small && parts.Where(p => p.Length > 1).Any();
+                }
+            }
+            """;
+
+        // Overwatch ruling 20 Dec (ruling-2026-12-20-1002vs7001.md): a guard proven unnecessary (UGG1002: for count > 4096 the code below returns false too)
+        // gets no separate UGG7001 on its literal; the same literal is a live limit again when that UGG1002 is overridden.
+        [Fact]
+        public async Task AGuardTheCodeBelowCoversIsUgg1002AndItsLiteralHasNoUgg7001Async()
+        {
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), GuardCoveredByTheCodeBelow.Replace("OVERRIDE", string.Empty, StringComparison.Ordinal)).ConfigureAwait(true);
+            Assert.Contains(all, d => string.Equals(d.Id, "UGG1002", StringComparison.Ordinal) && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("count > 4096", StringComparison.Ordinal));
+            Assert.DoesNotContain(all, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal) && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("4096", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task AnOverriddenUgg1002LeavesItsLiteralALiveLimitAsync()
+        {
+            string source = GuardCoveredByTheCodeBelow.Replace("OVERRIDE", "// UGG override: UGG1002\n        // Why: the check stays next to the limit it documents.", StringComparison.Ordinal);
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
+            Assert.DoesNotContain(all, d => string.Equals(d.Id, "UGG1002", StringComparison.Ordinal));
+            Assert.Contains(all, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal) && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("4096", StringComparison.Ordinal));
         }
     }
 }

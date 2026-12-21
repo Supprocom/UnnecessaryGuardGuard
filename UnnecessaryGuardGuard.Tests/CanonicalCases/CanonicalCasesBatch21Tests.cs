@@ -2107,7 +2107,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
                 private static double Name1(ReadOnlySpan<double> value1, double value2)
                 {
-                    int value3 = Math.Clamp((int)Math.Ceiling(value2 * value1.Length) - 1, 0, value1.Length - 1);   // <- MUST-FIRE here
+                    int value3 = Math.Clamp((int)Math.Ceiling(value2 * value1.Length) - 1, 0, value1.Length - 1);   // <- MUST-NOT-FIRE here
                     return value1[value3];
                 }
             // END_CITED
@@ -8012,6 +8012,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_0966
             {
+                // A value from outside the analysed code (the approved opaque form, as in CC-1224 to CC-1226).
+                internal static class OpaqueStub { internal static extern T Value<T>(); }
                 public static unsafe partial class Name4
                 {
             // BEGIN_CITED
@@ -8072,8 +8074,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     return value11 ? null : value9;
                 }
             // END_CITED
-                    private static bool Name1(string value21) { return default!; }
-                    private static string? Name2(string value22) { return default!; }
+                    private static bool Name1(string value21) => OpaqueStub.Value<bool>();
+                    private static string? Name2(string value22) => OpaqueStub.Value<string?>();
                 }
             }
 
@@ -9473,7 +9475,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                     private static readonly bool[] Name12 = default!;
                     private static global::System.Runtime.Intrinsics.Vector128<ushort> Name19(global::System.ReadOnlySpan<ushort> value102, global::System.ReadOnlySpan<ushort> value103, int value104, global::System.Runtime.Intrinsics.Vector128<ushort> value105) { return default!; }
-                    private static uint Name20(global::System.Runtime.Intrinsics.Vector128<ushort> value106, global::System.Runtime.Intrinsics.Vector128<ushort> value107) { return default!; }
+                    private static uint Name20(global::System.Runtime.Intrinsics.Vector128<ushort> value106, global::System.Runtime.Intrinsics.Vector128<ushort> value107) =>
+                            global::System.Runtime.Intrinsics.Vector128.ExtractMostSignificantBits(value106)
+                            | (global::System.Runtime.Intrinsics.Vector128.ExtractMostSignificantBits(value107) << global::System.Runtime.Intrinsics.Vector128<ushort>.Count);
                     private static global::System.Runtime.Intrinsics.Vector128<ushort> Name21(global::System.Runtime.Intrinsics.Vector128<ushort> value108) { return default!; }
                     private static int Name45(Name3 value109) { return default!; }
                     private static int Name46(Name3 value110) { return default!; }
@@ -11134,7 +11138,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
             // END_CITED
                     private static readonly bool[] Name6 = default!;
-                    private static uint Name12(global::System.Runtime.Intrinsics.Vector128<ushort> value42, global::System.Runtime.Intrinsics.Vector128<ushort> value43, int value44) { return default!; }
+                    private static uint Name12(global::System.Runtime.Intrinsics.Vector128<ushort> value42, global::System.Runtime.Intrinsics.Vector128<ushort> value43, int value44)
+                    {
+                        global::System.Runtime.Intrinsics.Vector128<ushort> id = global::System.Runtime.Intrinsics.Vector128.Create((ushort)value44);
+                        return global::System.Runtime.Intrinsics.Vector128.ExtractMostSignificantBits(global::System.Runtime.Intrinsics.Vector128.Equals(value42, id))
+                            | (global::System.Runtime.Intrinsics.Vector128.ExtractMostSignificantBits(global::System.Runtime.Intrinsics.Vector128.Equals(value43, id))
+                                << global::System.Runtime.Intrinsics.Vector128<ushort>.Count);
+                    }
                         
                 
                 [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -13050,9 +13060,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0951")]
         public Task CC0951Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 20 Dec 2026 correction (Overwatch ruling, b8): the claim "the clamp never acts" is false. In the real code n = int.Parse(args[4])
+                // (SharedRingBenchmark.cs:92 at 9349e57) can be 0, and then Ceiling(p * 0) - 1 = -1 < 0. The case is a MUST-NOT-FIRE for Class 1/2.
                 "CC-0951",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.OtherFindingClass12NotClass3,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source0951);
 
         [Fact(DisplayName = "CC-0952")]

@@ -35,6 +35,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     or IArrayElementReferenceOperation or IFlowCaptureReferenceOperation => EvaluateReference(state, operation),
                 IInstanceReferenceOperation => NotNullOf(operation.Type),
                 IConversionOperation conversion => EvaluateConversion(state, conversion),
+                IParenthesizedOperation parenthesized => Evaluate(state, parenthesized.Operand),
                 IBinaryOperation binary => EvaluateBinary(state, binary),
                 IUnaryOperation unary => EvaluateUnary(state, unary),
                 IInvocationOperation invocation => EvaluateInvocation(state, invocation),
@@ -43,6 +44,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     or IInterpolatedStringOperation or ITypeOfOperation => NotNullOf(operation.Type),
                 IArrayCreationOperation array => EvaluateArrayCreation(state, array),
                 IConditionalOperation conditional => EvaluateConditional(state, conditional),
+                ISwitchExpressionOperation switchExpression => EvaluateSwitchExpression(state, switchExpression),
                 ISimpleAssignmentOperation assignment => ValueOfTarget(state, assignment.Target, operation.Type),
                 ICompoundAssignmentOperation compound => ValueOfTarget(state, compound.Target, operation.Type),
                 IIncrementOrDecrementOperation { IsPostfix: false } increment => ValueOfTarget(state, increment.Target, operation.Type),
@@ -160,7 +162,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             ValueFact left = Evaluate(state, binary.LeftOperand);
             ValueFact right = Evaluate(state, binary.RightOperand);
-            return FactArithmetic.Binary(binary.OperatorKind, left, right, binary.Type, binary.IsChecked);
+            ValueFact result = FactArithmetic.Binary(binary.OperatorKind, left, right, binary.Type, binary.IsChecked);
+            if (binary.OperatorKind == BinaryOperatorKind.Subtract && HalfRelation.DifferenceFloor(_context, this, state, binary) is { } floor)
+            {
+                return result.WithRange(result.Range.Meet(floor));
+            }
+
+            return binary.OperatorKind == BinaryOperatorKind.Add && HalfRelation.SumRange(_context, this, state, binary) is { } sumRange
+                ? result.WithRange(result.Range.Meet(sumRange))
+                : result;
         }
 
         private static bool IsLogical(BinaryOperatorKind kind) =>
@@ -190,6 +200,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private ValueFact EvaluateInvocation(FactState state, IInvocationOperation invocation)
         {
             IMethodSymbol method = invocation.TargetMethod;
+            if (KeyUnionModel.MinimumLength(invocation, _context.Root, _context.SymbolFacts, _context.Compilation) is { } minimumLength)
+            {
+                return NotNullOf(invocation.Type).WithLength(Interval.AtLeast(minimumLength));
+            }
+
             if (invocation.Type?.SpecialType == SpecialType.System_Boolean)
             {
                 return EvaluateBool(state, invocation);
@@ -198,6 +213,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (FactCalls.IsMathType(method.ContainingType))
             {
                 return EvaluateMath(state, invocation);
+            }
+
+            if (FactCalls.Log2Width(invocation) is { } log2Width)
+            {
+                // System.Numerics.BitOperations.Log2: the index of the highest set bit, 0 for 0 (documented), so 0 to width - 1.
+                return FactTypes.TopOfExpression(invocation.Type).WithRange(Interval.Range(0, log2Width - 1));
             }
 
             ValueFact result = FactTypes.TopOfExpression(invocation.Type).Meet(_context.SymbolFacts.FactOf(method));
@@ -339,7 +360,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             ValueFact typed = FactTypes.TopOfExpression(property.Type);
-            if (property.Type.SpecialType == SpecialType.System_Boolean && property.Name is "HasValue" or "IsEmpty")
+            if (property.Type.SpecialType == SpecialType.System_Boolean
+                && (WellKnown.IsNullableProperty(property, "HasValue") || WellKnown.IsEmptiness(property, _context.Compilation)))
             {
                 return EvaluateBool(state, reference);
             }
@@ -349,14 +371,19 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return typed;
             }
 
-            if (property.Name is "Length" or "Count"
-                && property.Type.SpecialType == SpecialType.System_Int32
-                && FactTypes.IsInSystemNamespace(property))
+            // The length of a sequence of buffers is the sum of the lengths of its segments: never negative.
+            if (FrameworkApi.Is(property, "System.Buffers.ReadOnlySequence<T>.Length"))
+            {
+                return typed.WithRange(typed.Range.Meet(Interval.AtLeast(0)));
+            }
+
+            if (property.Type.SpecialType == SpecialType.System_Int32
+                && WellKnown.IsMeasure(property, instance.Type, _context.Compilation))
             {
                 return typed.WithRange(Evaluate(state, instance).Length.Meet(LengthRange));
             }
 
-            if (FactCalls.NameIs(property.Name, "Value") && FactTypes.IsNullableValue(instance.Type))
+            if (WellKnown.IsNullableProperty(property, "Value") && FactTypes.IsNullableValue(instance.Type))
             {
                 return Evaluate(state, instance).WithNullness(NullState.NotNull);
             }
@@ -374,6 +401,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return result.WithLength(Evaluate(state, onlySize).Range.Meet(LengthRange));
+        }
+
+        // The join of the values of the arms, each read in the state before the switch (a weaker state than the arm's own, so the answer is
+        // never narrower than the truth); a switch no arm matches throws, so no other value comes out.
+        private ValueFact EvaluateSwitchExpression(FactState state, ISwitchExpressionOperation switchExpression)
+        {
+            ValueFact? joined = null;
+            foreach (ISwitchExpressionArmOperation arm in switchExpression.Arms)
+            {
+                ValueFact value = Evaluate(state, arm.Value);
+                joined = joined is null ? value : joined.Join(value);
+            }
+
+            return joined ?? FactTypes.TopOfExpression(switchExpression.Type);
         }
 
         private ValueFact EvaluateConditional(FactState state, IConditionalOperation conditional)

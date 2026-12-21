@@ -145,10 +145,13 @@ namespace UnnecessaryGuardGuard.Contracts
                     return;
                 }
 
-                var owner = method.ContainingType?.Name;
+                var owner = method.ContainingType;
                 var other = helper.Arguments is [_, var second, ..] ? second.Value.ConstantValue : default;
                 var limit = other.HasValue ? ConstantReads.DoubleOfValue(other.Value) : null;
-                switch (owner + "." + method.Name)
+                string? helperName = WellKnown.IsLibraryType(owner, "System.ArgumentOutOfRangeException") ? "ArgumentOutOfRangeException." + method.Name
+                    : WellKnown.IsLibraryType(owner, "System.ArgumentException") ? "ArgumentException." + method.Name
+                    : null;
+                switch (helperName)
                 {
                     case "ArgumentOutOfRangeException.ThrowIfNegative":
                         AddBound(BinaryOperatorKind.LessThan, 0);
@@ -180,7 +183,8 @@ namespace UnnecessaryGuardGuard.Contracts
             private void AddCall(IInvocationOperation call, bool refusesWhenTrue, IParameterSymbol parameter)
             {
                 var argument = call.Arguments.FirstOrDefault()?.Value ?? call.Instance;
-                if (IsParameter(argument, parameter) && refusesWhenTrue && string.Equals(call.TargetMethod.Name, "IsNullOrWhiteSpace", StringComparison.Ordinal))
+                if (IsParameter(argument, parameter) && refusesWhenTrue && call.TargetMethod is { IsStatic: true, ContainingType.SpecialType: SpecialType.System_String }
+                    && string.Equals(call.TargetMethod.Name, "IsNullOrWhiteSpace", StringComparison.Ordinal))
                 {
                     _empty = true;
                 }
@@ -256,7 +260,9 @@ namespace UnnecessaryGuardGuard.Contracts
                 IsParameter(operation, parameter) || IsMeasureOf(operation, parameter);
 
             private static bool IsMeasureOf(IOperation operation, IParameterSymbol parameter) =>
-                operation is IPropertyReferenceOperation { Property.Name: "Length" or "Count" } property && IsParameter(property.Instance, parameter);
+                operation is IPropertyReferenceOperation property
+                && IsParameter(property.Instance, parameter)
+                && WellKnown.IsMeasure(property.Property, property.Instance?.Type, WellKnown.CompilationOf(operation));
 
             private static BinaryOperatorKind Mirror(BinaryOperatorKind kind) => kind switch
             {

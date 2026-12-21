@@ -34,8 +34,5 @@ namespace UnnecessaryGuardGuard.Analysis
             DialHits.Current?.AddNonConvergence();
             DialHits.Note(DialKind.NonConvergence, at);
         }
-
-        /// <summary>Counts a helper chain whose read stopped at the helper-body depth, once for each distinct site (a depth cut is listed and counted, not "unfinished").</summary>
-        public static void CountHelperBodyDepth(Microsoft.CodeAnalysis.SyntaxNode? at = null) => DialHits.Note(DialKind.HelperBodyDepth, at);
     }
 }

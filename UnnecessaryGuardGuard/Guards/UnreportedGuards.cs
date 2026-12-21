@@ -9,7 +9,7 @@ namespace UnnecessaryGuardGuard.Guards
     /// <param name="WhereCalls">A call of <c>Enumerable.Where</c> or <c>Queryable.Where</c> (kind skip).</param>
     /// <param name="LazyInits">An <c>if (x == null) x = ...;</c>, the shape of <c>??=</c> (kind replace).</param>
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
-    internal readonly record struct UnreportedGuards(int CoalesceDefaults, int ConditionalAccesses, int WhereCalls, int LazyInits = default)
+    internal readonly record struct UnreportedGuards(int CoalesceDefaults, int ConditionalAccesses, int WhereCalls, int LazyInits)
     {
         public static UnreportedGuards None => default;
 

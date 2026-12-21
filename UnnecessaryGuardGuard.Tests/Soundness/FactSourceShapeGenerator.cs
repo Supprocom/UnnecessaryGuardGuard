@@ -167,7 +167,10 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         {
             string holder = name + "_Chain";
             string mix = name + "_Mix";
+            // The clamp of the helper is a guard of the scaffold, not a generated part: it is called from a public member too, so a value this program does
+            // not pass can reach it and no report on it is a finding about the program's own guards.
             string members = "    private static int " + mix + "(int x) => x < 0 ? 0 : x;\n\n"
+                + "    public static int " + mix + "Open(int x) => " + mix + "(x);\n\n"
                 + "    public sealed class " + holder + "\n    {\n"
                 + "        public static readonly int S;\n        public readonly int F;\n        public int G { get; }\n\n"
                 + "        static " + holder + "() { S = " + _random.Pick(StaticValues).Replace("MIX", mix, StringComparison.Ordinal) + "; }\n\n"

@@ -59,12 +59,13 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// in [2, 3]"). The tracked values the part reads are named only for a part its operands' facts do not decide by
         /// themselves (a proof that needs a relation between two values).
         /// </summary>
-        public static string Describe(FactState state, MethodFacts facts, IEnumerable<FirePart> parts)
+        public static string Describe(FactState state, MethodFacts facts, IEnumerable<FirePart> parts, bool observed = true)
         {
             var clauses = new List<string>();
             var seen = new HashSet<TrackedValue>();
             foreach (FirePart part in parts)
             {
+                int clausesBefore = clauses.Count;
                 var named = new List<TrackedValue>();
                 IEnumerable<IOperation>? deciding = part.Deciding(facts, state);
                 foreach (IOperation operand in (deciding ?? part.Operands).Where(operand => !operand.ConstantValue.HasValue))
@@ -97,12 +98,29 @@ namespace UnnecessaryGuardGuard.ClassOne
                     }
                 }
 
-                facts.Context.SymbolFacts.ProofObserver?.Invoke(new ProofReason(part, state, facts, decidedByOperands, named));
+                // The facts named above must decide the part by themselves; when only a relation between values (a definition, a bound
+                // another value carries) decides it, they name nothing and the text is the general one.
+                if (observed && named.Count > 0 && !decidedByOperands && !NamedFactsDecide(state, facts, part, named))
+                {
+                    clauses.RemoveRange(clausesBefore, clauses.Count - clausesBefore);
+                    named.Clear();
+                }
+
+                if (observed)
+                {
+                    facts.Context.SymbolFacts.ProofObserver?.Invoke(new ProofReason(part, state, facts, decidedByOperands, named));
+                }
             }
 
             return clauses.Count == 0
                 ? "the facts at this point leave it no way to be true"
                 : string.Join("; ", clauses.Take(UnnecessaryGuardGuard.Analysis.AnalysisLimits.Current.ValuesShown + 1));
+        }
+
+        private static bool NamedFactsDecide(FactState state, MethodFacts facts, FirePart part, List<TrackedValue> named)
+        {
+            FactState only = named.Aggregate(FactState.Entry(facts.Context), (current, key) => current.With(key, state.Get(key)));
+            return part.Assume(new ProofContext(facts), only, truth: true).IsBottom;
         }
 
         /// <summary>

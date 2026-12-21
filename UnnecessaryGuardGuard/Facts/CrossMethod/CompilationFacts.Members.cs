@@ -205,6 +205,44 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
         }
 
+        /// <summary>The outside facts of a method body read for what it returns: nothing is known about its own parameters, everything else comes from the compilation.</summary>
+        private sealed class OpenParameterFacts : ISymbolFacts
+        {
+            private readonly CompilationFacts _inner;
+            private readonly IMethodSymbol _method;
+
+            public OpenParameterFacts(CompilationFacts inner, IMethodSymbol method)
+            {
+                _inner = inner;
+                _method = method;
+            }
+
+            public System.Action<ClassOne.ProofReason>? ProofObserver => _inner.ProofObserver;
+
+            public ValueFact FactOf(ISymbol symbol) => IsOwnParameter(symbol) ? ValueFact.Top : _inner.FactOf(symbol);
+
+            public UnnecessaryGuardGuard.Analysis.DialCuts CutsOfFact(ISymbol symbol) =>
+                IsOwnParameter(symbol) ? UnnecessaryGuardGuard.Analysis.DialCuts.None : _inner.CutsOfFact(symbol);
+
+            public bool IsPure(IMethodSymbol method) => _inner.IsPure(method);
+
+            public UnnecessaryGuardGuard.Analysis.DialCuts CutsOfPure(IMethodSymbol method) => _inner.CutsOfPure(method);
+
+            public ValueFact ElementFactOf(ISymbol symbol) => IsOwnParameter(symbol) ? ValueFact.Top : _inner.ElementFactOf(symbol);
+
+            public bool IsShared(IFieldSymbol field) => _inner.IsShared(field);
+
+            public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
+
+            public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => _inner.ThrowHelperOf(method);
+
+            public IOperation? ForwardedReturnOf(IMethodSymbol method) => _inner.ForwardedReturnOf(method);
+
+            private bool IsOwnParameter(ISymbol symbol) =>
+                symbol.OriginalDefinition is IParameterSymbol { ContainingSymbol: IMethodSymbol owner }
+                && SymbolEqualityComparer.Default.Equals(owner.OriginalDefinition, _method.OriginalDefinition);
+        }
+
         /// <summary>
         /// The outside facts of a constructor body: its own readonly fields start at the seed (their initial value, or what
         /// the chained constructor left), everything else comes from the compilation.
@@ -263,6 +301,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
 
             public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => _inner.ThrowHelperOf(method);
+
+            public IOperation? ForwardedReturnOf(IMethodSymbol method) => _inner.ForwardedReturnOf(method);
 
             private static bool IsWriteOnce(IFieldSymbol field) =>
                 (field.IsReadOnly && !field.IsConst) || field.AssociatedSymbol is IPropertySymbol { SetMethod: null or { IsInitOnly: true } };

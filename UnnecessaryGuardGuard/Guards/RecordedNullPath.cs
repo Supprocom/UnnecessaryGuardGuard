@@ -26,14 +26,17 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         /// <summary>True when every path on which <paramref name="coalesce"/> may take its default has recorded it before the value is used.</summary>
-        public static bool Holds(Compilation compilation, ICoalesceOperation coalesce)
+        public static bool Holds(Compilation compilation, ICoalesceOperation coalesce) => Holds(compilation, coalesce, coalesce.Value);
+
+        /// <summary>The same for <c>x.GetValueOrDefault()</c> (<paramref name="node"/> is the call, <paramref name="value"/> is x): it is <c>x ?? 0</c>.</summary>
+        public static bool Holds(Compilation compilation, IOperation node, IOperation value)
         {
-            if (RootVariable(coalesce) is not { } variable)
+            if (RootVariable(value) is not { } variable)
             {
                 return false;
             }
 
-            IOperation root = coalesce;
+            IOperation root = node;
             while (root.Parent is { } up)
             {
                 root = up;
@@ -41,7 +44,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             var graph = Graphs.GetValue(root, GraphOf);
             return graph is not null
-                && Propagate(compilation, graph, variable, ResultLocal(coalesce), (ValidityTests.StripConversions(coalesce.Value) ?? coalesce.Value).Syntax);
+                && Propagate(compilation, graph, variable, ResultLocal(node), (ValidityTests.StripConversions(value) ?? value).Syntax);
         }
 
         // Every path from the entry, with the null state of the variable and whether a record has run: false when one reaches a use unrecorded.
@@ -104,9 +107,9 @@ namespace UnnecessaryGuardGuard.Guards
             };
 
         // The parameter or local the left operand starts from, through "?." and parentheses.
-        private static ISymbol? RootVariable(ICoalesceOperation coalesce)
+        private static ISymbol? RootVariable(IOperation value)
         {
-            var root = ValidityTests.StripConversions(coalesce.Value);
+            var root = ValidityTests.StripConversions(value);
             while (root is not null)
             {
                 switch (root)
@@ -130,9 +133,9 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         // The local that receives the value of the coalesce (var v = p ?? 0; v = p ?? 0;), or null when it is used where it is produced.
-        private static ILocalSymbol? ResultLocal(ICoalesceOperation coalesce)
+        private static ILocalSymbol? ResultLocal(IOperation node)
         {
-            IOperation current = coalesce;
+            IOperation current = node;
             while (current.Parent is IConversionOperation or IParenthesizedOperation)
             {
                 current = current.Parent;

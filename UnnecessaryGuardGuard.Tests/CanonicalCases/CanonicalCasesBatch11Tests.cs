@@ -5638,14 +5638,17 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     return value8;
                 }
             // END_CITED
-                    private readonly Name24 Name2 = default!;
+                    // MathBlockElementwiseForm.cs:10-17 at MB 2b123eac: `source` is a readonly field assigned in the constructor from outside the analysed code.
+                    private readonly Name24 Name2;
+                    internal Name23(Name24 value40) { Name2 = value40; }
                 }
                 public unsafe partial class Name24
                 {
-                    private readonly Name27 Name17 = default!;
+                    private readonly Name27 Name17;
                     public int Name3 { get; }
                     public string Name22 { get; }
                     public Name26? Name16 { get; }
+                    internal Name24(int value41, string value42, Name26? value43, Name27 value44) { Name3 = value41; Name22 = value42; Name16 = value43; Name17 = value44; }
                             public Name1 Name10(IReadOnlyList<Name1> value9)
                 {
                     ArgumentNullException.ThrowIfNull(value9);

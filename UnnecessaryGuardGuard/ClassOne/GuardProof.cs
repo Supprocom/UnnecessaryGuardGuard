@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts;
 using UnnecessaryGuardGuard.Facts.Engine;
@@ -145,11 +146,13 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return new ClassOneFinding(
                         DiagnosticIds.NeverFires,
                         part,
-                        ProofText.TypeLimitReason(part) is { } typeLimit
+                        start.IsBottom
+                            ? "'" + part.Text + "' is never reached: the facts before it leave no way to get here. Delete this check."
+                            : ProofText.TypeLimitReason(part) is { } typeLimit
                             ? "'" + part.Text + "' is never true here: " + typeLimit + "."
                             : "'" + part.Text + "' is never true here: " + ProofText.Describe(start, context.Facts, new[] { part }) + ". Delete this check.");
                 case ProofStatus.Needed:
-                    return ArmAnalysis.Check(context, scope, part, remaining);
+                    return AlwaysTrue(context, scope, start, part) ?? ExitEquivalence.Check(context, scope, start, part, remaining) ?? ArmAnalysis.Check(context, scope, part, remaining);
                 case ProofStatus.CoveredByParts:
                 case ProofStatus.CoveredByGuard:
                     return new ClassOneFinding(DiagnosticIds.CoveredByLaterCheck, part, CoveredMessage(part, result, scope.Parts, context.Facts.Context));
@@ -161,6 +164,44 @@ namespace UnnecessaryGuardGuard.ClassOne
                 default:
                     throw new System.Diagnostics.UnreachableException("A ProofStatus member has no branch here.");
             }
+        }
+
+        // True when the branch the guard takes ends in a jump (return, throw, break, continue, goto) or the guard is a throw helper or a `?? throw`: only
+        // then "the code after it never runs" is said of an always-true part.
+        private static bool Leaves(GuardSite site) =>
+            site.Operation switch
+            {
+                IConditionalOperation conditional when site.Node is IfStatementSyntax => EndsInJump(site.FiresWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue),
+                ICoalesceOperation coalesce => coalesce.WhenNull is IThrowOperation,
+                IInvocationOperation => site.Kind == GuardKind.Refuse,
+                _ => false,
+            };
+
+        private static bool EndsInJump(IOperation? branch)
+        {
+            IOperation? last = branch is IBlockOperation { Operations: { Length: > 0 } statements } ? statements[statements.Length - 1] : branch;
+            return last switch
+            {
+                IReturnOperation or IThrowOperation or IBranchOperation => true,
+                IExpressionStatementOperation { Operation: IThrowOperation } => true,
+                _ => false,
+            };
+        }
+
+        // The mirror of "never true": the part is true in every state that reaches it, so as a check it decides nothing and the code after the
+        // guard never runs. The text never advises deleting the guard: removing an always-true `if (...) return` would run the dead code.
+        private static ClassOneFinding? AlwaysTrue(ProofContext context, GuardScope scope, FactState start, FirePart part)
+        {
+            if (!Leaves(scope.Site) || start.IsBottom || !part.Assume(context, start, truth: false).IsBottom)
+            {
+                return null;
+            }
+
+            return new ClassOneFinding(
+                DiagnosticIds.AlwaysTrue,
+                part,
+                "'" + part.Text + "' is always true here: " + ProofText.Describe(start, context.Facts, new[] { part }, observed: false)
+                    + ". The code after it never runs. Make the branch unconditional and delete the code after it. [draft text, for the owner round]");
         }
 
         /// <summary>The message of a part covered by another check.</summary>
@@ -318,6 +359,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static List<IOperation> RanOperations(GuardScope scope, FirePart part)
         {
             int before = scope.Parts.TakeWhile(earlier => !ReferenceEquals(earlier, part)).Count();
+// UGG override: UGG7001
+// Why: the source of the 1 is the position arithmetic of a list: `before` counts the parts ahead of this one, so Take(before + 1) keeps them and this part itself; the 1 is the part at the current position.
             return scope.Parts.Take(before + 1).SelectMany(earlier => earlier.Source.DescendantsAndSelf()).ToList();
         }
 
@@ -553,9 +596,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             StatementSafety.SymbolOf(FactContext.Unwrap(operand)) is { } actual && SymbolEqualityComparer.Default.Equals(actual, expected);
 
         private static bool IsLengthOf(IOperation operand, ISymbol containerSymbol) =>
-            FactContext.Unwrap(operand) is IPropertyReferenceOperation { Property.Name: "Length", Instance: { } inst }
-            && (inst.Type ?? operand.Type) is { } ownerType
-            && FactTypes.IsInSystemNamespace(ownerType)
+            FactContext.Unwrap(operand) is IPropertyReferenceOperation { Instance: { } inst } lengthProperty
+            && WellKnown.IsMeasure(lengthProperty.Property, inst.Type ?? operand.Type, WellKnown.CompilationOf(operand), countToo: false)
             && IsSymbolRef(inst, containerSymbol);
 
         private static bool EveryPartImpliesMaskValue(
