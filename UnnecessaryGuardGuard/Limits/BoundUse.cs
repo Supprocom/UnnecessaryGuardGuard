@@ -105,6 +105,23 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             var cutsBefore = cuts;
+            var result = ClassifyUses(symbol, visiting, ref cuts);
+            visiting.Remove(symbol);
+            if (result == BoundKind.Bound)
+            {
+                _positions[symbol] = _lastPosition;
+            }
+
+            if (result == BoundKind.Bound || cuts == cutsBefore)
+            {
+                _memo[symbol] = result;
+            }
+
+            return result;
+        }
+
+        private BoundKind ClassifyUses(ISymbol symbol, HashSet<ISymbol> visiting, ref int cuts)
+        {
             var result = BoundKind.None;
             foreach (var scope in ScopesOf(symbol))
             {
@@ -130,25 +147,9 @@ namespace UnnecessaryGuardGuard.Limits
 
                     if (result == BoundKind.Bound)
                     {
-                        break;
+                        return result;
                     }
                 }
-
-                if (result == BoundKind.Bound)
-                {
-                    break;
-                }
-            }
-
-            visiting.Remove(symbol);
-            if (result == BoundKind.Bound)
-            {
-                _positions[symbol] = _lastPosition;
-            }
-
-            if (result == BoundKind.Bound || cuts == cutsBefore)
-            {
-                _memo[symbol] = result;
             }
 
             return result;
