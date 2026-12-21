@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
 using static UnnecessaryGuardGuard.Tests.Guards.GuardTestSupport;
@@ -59,5 +60,20 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 return {|UGG3104:Math.Clamp(i, 0, Hi)|} == i;
             }
             """);
+
+        [Fact]
+        public void IsSaturatingNarrowingReturnsFalseWithoutThrowingWhenNeitherComparisonSideIsConstant()
+        {
+            var compilation = UnnecessaryGuardGuard.Tests.Harness.AnalyzerHarness.Compile(
+                UnnecessaryGuardGuard.Tests.Harness.HarnessOptions.Default,
+                "public static class Sample { public static int M(int a, int b) => a < b ? a : b; }");
+            var tree = compilation.SyntaxTrees[0];
+            var model = compilation.GetSemanticModel(tree);
+            var conditionalSyntax = System.Linq.Enumerable.Single(
+                tree.GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ConditionalExpressionSyntax>());
+            var conditionalOp = Assert.IsAssignableFrom<Microsoft.CodeAnalysis.Operations.IConditionalOperation>(model.GetOperation(conditionalSyntax, TestContext.Current.CancellationToken));
+
+            Assert.False(UnnecessaryGuardGuard.Guards.ProvenLoss.IsSaturatingNarrowing(conditionalOp));
+        }
     }
 }

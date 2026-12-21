@@ -183,15 +183,8 @@ namespace UnnecessaryGuardGuard.Guards
                     return true;
                 }
 
-                var target = node switch
-                {
-                    IAssignmentOperation assignment => assignment.Target,
-                    IIncrementOrDecrementOperation step => step.Target,
-                    _ => null,
-                };
-                // UGG override: UGG1003
-                // Why: With this test (and the target above it) deleted, CanonicalCasesBatch21Tests CC-0964 fails: its bypassed code only assigns a field (`Name2 = value2;`), so the skip stops being a Warning. A field or property write outlives the call; the target of any other write (a local) does not.
-                if (target is IFieldReferenceOperation or IPropertyReferenceOperation)
+                if (node is IAssignmentOperation { Target: IFieldReferenceOperation or IPropertyReferenceOperation }
+                    or IIncrementOrDecrementOperation { Target: IFieldReferenceOperation or IPropertyReferenceOperation })
                 {
                     return true;
                 }
@@ -311,10 +304,16 @@ namespace UnnecessaryGuardGuard.Guards
 
             var left = ValidityTests.StripConversions(comparison.LeftOperand);
             var right = ValidityTests.StripConversions(comparison.RightOperand);
-            var operand = left is not null && right is not null && right.ConstantValue.HasValue ? left : right is not null && left is not null && left.ConstantValue.HasValue ? right : null;
-            // UGG override: UGG1003
-            // Why: removing this check fails the build (CS8602: operand.Type on a possibly null operand), and the null is real: a comparison with no constant side, such as `a < b ? a : b`, leaves operand null, so the check is the only thing between that input and a NullReferenceException.
-            if (operand is null)
+            IOperation operand;
+            if (left is not null && right is { ConstantValue.HasValue: true })
+            {
+                operand = left;
+            }
+            else if (right is not null && left is { ConstantValue.HasValue: true })
+            {
+                operand = right;
+            }
+            else
             {
                 return false;
             }
