@@ -72,6 +72,9 @@ namespace UnnecessaryGuardGuard.Limits
             _modelOf = modelOf;
         }
 
+        /// <summary>True when the symbol (a parameter, local or field) was reached by a constant's bounding use: the source of what it bounds is resolved.</summary>
+        public bool IsBoundSymbol(ISymbol symbol) => _memo.TryGetValue(symbol.OriginalDefinition, out var kind) && kind == BoundKind.Bound;
+
         /// <summary>What the uses of the constant do: bound or decide something, leave the analysed code unproven, or nothing.</summary>
         public BoundKind Of(IFieldSymbol constant)
         {

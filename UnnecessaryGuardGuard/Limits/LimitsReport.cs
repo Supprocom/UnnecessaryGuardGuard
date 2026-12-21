@@ -28,6 +28,7 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly IdentityUse _identityUse;
         private readonly BoundUse _boundUse;
         private readonly HashSet<IFieldSymbol> _reportedAtUse = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<IFieldSymbol> _declaredBound = new(SymbolEqualityComparer.Default);
         private HashSet<(IParameterSymbol Parameter, long Value)> _dotNetParameters = new(DotNetMeaning.ParameterValueComparer.Instance);
         private readonly LimitResolver _resolver;
 
@@ -46,6 +47,14 @@ namespace UnnecessaryGuardGuard.Limits
 
         public void Run()
         {
+            foreach (var declared in _store.DeclaredConstants.Select(site => site.Symbol).OfType<IFieldSymbol>().Where(field => field.IsConst))
+            {
+                if (_boundUse.Of(declared) == BoundKind.Bound)
+                {
+                    _declaredBound.Add(declared.OriginalDefinition);
+                }
+            }
+
             _limitProperties = new HashSet<IPropertySymbol>(_store.ReachedValues.SelectMany(value => _resolver.ReachedBy(value)), SymbolEqualityComparer.Default);
             _dotNetParameters = DotNetMeaning.ResolveDotNetDefinedParameters(_store, _state.Facts.MaxDepth);
             _repeatedRefusalProperties = ResolveRepeatedRefusalProperties();
@@ -291,11 +300,17 @@ namespace UnnecessaryGuardGuard.Limits
 
             if (!string.Equals(site.Position, "clamp", StringComparison.Ordinal) && NamedConstantExpression(site.Origin) is { Count: > 0 } names)
             {
-                // a bound written only from constants and .NET values: the composite shape, an Info that names the constants.
-                EmitInfo(
-                    DiagnosticIds.LiteralBound,
-                    site.At,
-                    string.Format(CultureInfo.InvariantCulture, "This {0} bound combines the constants {1}; consider writing it from its source, configuration, or an override.", site.Position, string.Join(" and ", names.Select(name => name.Name))));
+                // a bound written only from constants and .NET values: the composite shape, an Info that names the constants. A constant whose
+                // definition is reported as a Warning is reported once, there: a proven finding replaces the unproven one about the same bound.
+                var unreported = names.Where(name => !_declaredBound.Contains(name.OriginalDefinition)).ToList();
+                if (unreported.Count > 0)
+                {
+                    EmitInfo(
+                        DiagnosticIds.LiteralBound,
+                        site.At,
+                        string.Format(CultureInfo.InvariantCulture, "This {0} bound combines the constants {1}; consider writing it from its source, configuration, or an override.", site.Position, string.Join(" and ", unreported.Select(name => name.Name))));
+                }
+
                 return true;
             }
 
@@ -435,6 +450,7 @@ namespace UnnecessaryGuardGuard.Limits
                 }
                 else if (site.WrittenProperty is { } written && _limitProperties.Contains(written))
                 {
+                    NoteConstantReportedAtUse(site.Origin);
                     ReportWrittenIntoLimit(site.At, site.Origin, site.Text, written);
                 }
                 else if (LimitOf(site.NarrowedFrom) is { } property)
@@ -518,6 +534,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return;
             }
 
+            NoteConstantReportedAtUse(site.Origin);
             Emit(
                 UggDescriptors.LiteralBound,
                 site.At,
@@ -530,7 +547,7 @@ namespace UnnecessaryGuardGuard.Limits
             foreach (var site in _store.ParameterBounds.OrderBy(site => site.Position, StringComparer.Ordinal))
             {
                 var (found, cut) = _resolver.LiteralsPassedTo(site.Value);
-                if (cut)
+                if (cut && !site.Value.Parameters.Any(_boundUse.IsBoundSymbol))
                 {
                     EmitInfo(
                         DiagnosticIds.LiteralBound,

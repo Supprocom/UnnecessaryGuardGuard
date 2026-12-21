@@ -322,8 +322,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
         [Theory]
         [InlineData(8, "UGG7001:Cap")]
-        [InlineData(10, "UGG7001:x")]
-        public async Task TheCrossMethodDepthTakesEffectAChainThatIsLongerThanItIsCut(int methods, string expectedAtDefault)
+        [InlineData(10, "UGG7001:Cap")]
+        public async Task AConstantThroughAChainIsReportedAtItsDefinitionWhateverTheCrossMethodDepth(int methods, string expectedAtDefault)
         {
             var members = new System.Text.StringBuilder();
             members.Append("private const int Cap = 100;\nprivate static readonly List<int> Sink = new List<int>();\npublic void Run() { M1(Cap); }\n");
@@ -345,7 +345,33 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             }
 
             Assert.Equal(expectedAtDefault, await FoundAsync(limits: null));
-            Assert.Equal("UGG7001:x", await FoundAsync(AnalysisLimits.Defaults with { CrossMethodDepth = 1 }));
+            Assert.Equal("UGG7001:Cap", await FoundAsync(AnalysisLimits.Defaults with { CrossMethodDepth = 1 }));
+        }
+
+        [Theory]
+        [InlineData(3, false)]
+        [InlineData(10, true)]
+        public async Task TheCrossMethodDepthTakesEffectForAChainWhoseTopIsAConfigurationRead(int methods, bool expectedInfoAtDefault)
+        {
+            var members = new System.Text.StringBuilder();
+            members.Append("private static readonly List<int> Sink = new List<int>();\npublic void Run(Settings s) { M1(s.Max); }\n");
+            for (var i = 1; i < methods; i++)
+            {
+                members.Append(CultureInfo.InvariantCulture, $"private void M{i}(int x) {{ M{i + 1}(x); }}\n");
+            }
+
+            members.Append(CultureInfo.InvariantCulture, $"private void M{methods}(int x) {{ for (int i = 0; i < x; i++) {{ Sink.Add(i); }} }}\n");
+            var source = LimitsTestSupport.Wrap(members.ToString());
+
+            async Task<int> InfosAsync(AnalysisLimits? limits)
+            {
+                DiagnosticAnalyzer analyzer = limits is null ? new UggAnalyzer() : new UggAnalyzer(limits);
+                var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, analyzer, source).ConfigureAwait(true);
+                return all.Count(d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal));
+            }
+
+            Assert.Equal(expectedInfoAtDefault ? 1 : 0, await InfosAsync(limits: null));
+            Assert.Equal(1, await InfosAsync(AnalysisLimits.Defaults with { CrossMethodDepth = 1 }));
         }
     }
 }
