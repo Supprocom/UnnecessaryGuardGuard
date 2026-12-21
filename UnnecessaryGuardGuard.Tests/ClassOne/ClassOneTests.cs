@@ -74,7 +74,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [InlineData("public void M(int family, int n, bool flag, ref int hits) { int rows = family == 1 ? n : 0; if (rows > 0 || flag) hits++; }",
             "'rows > 0' is covered when family is not 1, and needed when family is 1.")]
         [InlineData("public void M(bool firstIsVector, bool secondIsVector, int n, bool flag, ref int hits) { int rows = secondIsVector ? 0 : firstIsVector ? n : throw new ArgumentException(); if (rows > 0 || flag) hits++; }",
-            "'rows > 0' is covered when secondIsVector is true, and needed when firstIsVector is true.")]
+            "'rows > 0' is covered when secondIsVector is true, and needed when secondIsVector is false and firstIsVector is true.")]
         public async Task PartiallyCoveredMessageOfAChainSaysEachTestAsACaseAsync(string members, string expected)
         {
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(members)).ConfigureAwait(true);
@@ -84,9 +84,26 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.DoesNotContain("draft", message, StringComparison.Ordinal);
         }
 
+        // The arm of a later test is reached only where the earlier tests failed: its case says so. A case that drops them says "covered
+        // when v12 is true" where v9 and v12 both true make the part needed (the carried CC-0362 shape: TryArgument on two vector slots).
+        [Theory]
+        [InlineData("public void M(bool v9, bool v12, int a, int b, ref int hits) { int len = v9 ? a : v12 ? b : -1; if (len <= 0 || (v9 && v12 && a != b)) hits++; }",
+            "'v9 && v12 && a != b' is covered when v9 is false and v12 is true, and needed when v9 is true.")]
+        [InlineData("public void M(bool v9, bool v12, int a, bool flag, ref int hits) { int len = v9 ? a : v12 ? 0 : throw new ArgumentException(); if (len > 0 || flag) hits++; }",
+            "'len > 0' is covered when v9 is false and v12 is true, and needed when v9 is true.")]
+        [InlineData("public void M(bool v9, bool v12, int a, bool flag, ref int hits) { int len = v12 ? 0 : v9 ? a : throw new ArgumentException(); if (len > 0 || flag) hits++; }",
+            "'len > 0' is covered when v12 is true, and needed when v12 is false and v9 is true.")]
+        public async Task ThePartiallyCoveredCasesOfALaterArmNameTheEarlierTestsThatFailedAsync(string members, string expected)
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(members)).ConfigureAwait(true);
+            var report = diagnostics.Single(d => string.Equals(d.Id, "UGG1003", StringComparison.Ordinal));
+            string message = report.GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+            Assert.True(string.Equals(expected, message, StringComparison.Ordinal), message);
+        }
+
         [Theory]
         [InlineData("public void M(int family, int n, bool flag, ref int hits) { int rows = family == 1 ? n : 0; if (rows > 0 || flag) hits++; }", "!((family == 1))", "(family == 1)")]
-        [InlineData("public void M(bool firstIsVector, bool secondIsVector, int n, bool flag, ref int hits) { int rows = secondIsVector ? 0 : firstIsVector ? n : throw new ArgumentException(); if (rows > 0 || flag) hits++; }", "(secondIsVector)", "(firstIsVector)")]
+        [InlineData("public void M(bool firstIsVector, bool secondIsVector, int n, bool flag, ref int hits) { int rows = secondIsVector ? 0 : firstIsVector ? n : throw new ArgumentException(); if (rows > 0 || flag) hits++; }", "(secondIsVector)", "(!(secondIsVector) && (firstIsVector))")]
         [InlineData("public void M(int op, int n, bool flag, ref int hits) { int rows = op switch { 1 => n, 2 => 0, _ => 0 }; if (rows > 0 || flag) hits++; }", "!((op is 1))", "(op is 1)")]
         public async Task PartiallyCoveredReportCarriesTheConditionsOfItsArmsAsync(string members, string covered, string needed)
         {

@@ -325,7 +325,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 IOperation test = current.Condition;
                 if (!Throws(current.WhenTrue))
                 {
-                    arms.Add(new Arm(PhraseOf(test, truth: true), "(" + ProofText.Normalize(test.Syntax) + ")", current.WhenTrue, (context, state) => NarrowChain(context, state, before, test)));
+                    arms.Add(new Arm(LabelOfChainArm(before, test), ConditionOfChainArm(before, test), current.WhenTrue, (context, state) => NarrowChain(context, state, before, test)));
                 }
 
                 tests.Add(test);
@@ -356,6 +356,20 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             return null;
         }
+
+        /// <summary>
+        /// The case of a chain arm: the arm is reached where every test before it failed and its own test holds, and the case says all of
+        /// it ("a is false and b is true"), because the proof narrows the arm by the same tests. The words of the own test alone name a
+        /// wider set of inputs than the arm covers.
+        /// </summary>
+        private static string LabelOfChainArm(IOperation[] failed, IOperation test) =>
+            string.Join(" and ", failed.Select(earlier => PhraseOf(earlier, truth: false)).Append(PhraseOf(test, truth: true)));
+
+        /// <summary>The C# condition of a chain arm: the tests before it negated, and its own test.</summary>
+        private static string ConditionOfChainArm(IOperation[] failed, IOperation test) =>
+            failed.Length == 0
+                ? "(" + ProofText.Normalize(test.Syntax) + ")"
+                : "(" + string.Join(" && ", failed.Select(earlier => "!(" + ProofText.Normalize(earlier.Syntax) + ")")) + " && (" + ProofText.Normalize(test.Syntax) + "))";
 
         /// <summary>
         /// A test of a chain said as its case: a comparison with a constant is "x is C" or "x is not C" (the operand and the constant
