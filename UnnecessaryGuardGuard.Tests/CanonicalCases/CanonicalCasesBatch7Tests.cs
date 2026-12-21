@@ -542,6 +542,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             namespace CanonicalCase_0315
             {
                 internal sealed class Settings { public int GridsRemeasured { get; init; } }
+                // Where the setting comes from: the configuration text, parsed as it is (a configured 0 stays 0 until Run turns it into 1).
+                internal static class Loader
+                {
+                    internal static Settings Load(System.Collections.Generic.IReadOnlyDictionary<string, string> configuration) =>
+                        new Settings { GridsRemeasured = int.Parse(configuration["grids.remeasured"], System.Globalization.CultureInfo.InvariantCulture) };
+                }
                 internal static class Holder
                 {
                     internal static int Run(Settings settings)
