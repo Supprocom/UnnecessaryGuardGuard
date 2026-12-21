@@ -2880,6 +2880,38 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // END_CITED
                         return null;
                     }
+
+                    // The archive that capacity sizes: a candidate that no kept one dominates is kept while there is room; when the archive is full it replaces the
+                    // worst kept one, or is dropped, and nothing records which (the insertion of the real device archive, generically).
+                    public int Keep(int[] archive, int[] candidates)
+                    {
+                        int capacity = value1?.Name1 ?? Math.Min(32, value2);
+                        int count = 0;
+                        foreach (int candidate in candidates)
+                        {
+                            if (count < capacity)
+                            {
+                                archive[count++] = candidate;
+                                continue;
+                            }
+
+                            int worst = 0;
+                            for (int i = 1; i < count; i++)
+                            {
+                                if (archive[worst] < archive[i])
+                                {
+                                    worst = i;
+                                }
+                            }
+
+                            if (candidate < archive[worst])
+                            {
+                                archive[worst] = candidate;
+                            }
+                        }
+
+                        return count;
+                    }
                 }
             }
             """";
