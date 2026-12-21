@@ -35,5 +35,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         /// <summary>Another method of the same type tests the same predicate the condition calls and handles it there (reports, throws, logs or writes).</summary>
         AnotherMethodHandlesTheKind,
+
+        /// <summary>The method is only called from the analysed code, and every caller has already passed the same input to other calls before it calls this one.</summary>
+        EveryCallerProcessedItFirst,
     }
 }

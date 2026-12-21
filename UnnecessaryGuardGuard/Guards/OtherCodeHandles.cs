@@ -67,7 +67,12 @@ namespace UnnecessaryGuardGuard.Guards
                 return HandledBy.EntriesWrittenExplicitly;
             }
 
-            return AnotherMethodHandlesTheKind(compilation, conditional) ? HandledBy.AnotherMethodHandlesTheKind : HandledBy.None;
+            if (AnotherMethodHandlesTheKind(compilation, conditional))
+            {
+                return HandledBy.AnotherMethodHandlesTheKind;
+            }
+
+            return CallerProcessing.EveryCallerProcessedItFirst(compilation, conditional) ? HandledBy.EveryCallerProcessedItFirst : HandledBy.None;
         }
 
         // `mask & bit`, `(mask >> n) & 1` in the condition, and `mask | bit` or `mask |= bit` elsewhere in the method.
