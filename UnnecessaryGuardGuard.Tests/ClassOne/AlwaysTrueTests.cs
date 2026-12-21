@@ -129,5 +129,27 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 """).ConfigureAwait(true);
             Assert.Contains("UGG1005 Error 'n <= 7' is always true here", report, StringComparison.Ordinal);
         }
+
+        // The start state of a guard is the state where its condition is evaluated. In the default arm of a switch the graph numbers the block
+        // of the throw below the block of the condition; the state was then the one inside the throw branch (x is at most -1) and the guard
+        // was said to be always true (PlacementTests.SwitchArmsWithTheSameGuardAreFlaggedAsync).
+        [Theory]
+        [InlineData("default")]
+        [InlineData("case 1")]
+        public async Task AGuardInTheArmOfASwitchStartsWhereItsConditionIsEvaluatedAsync(string label)
+        {
+            string report = await ReportAsync("public void M(int k, int x)\n{\n    switch (k)\n    {\n        case 0:\n            break;\n        " + label + ":\n            if (x < 0) throw new InvalidOperationException();\n            break;\n    }\n}\n").ConfigureAwait(true);
+            Assert.DoesNotContain("UGG1005", report, StringComparison.Ordinal);
+            Assert.DoesNotContain("UGG1001", report, StringComparison.Ordinal);
+        }
+
+        // The same facts decide UGG1001: after `if (x < 0) throw` the default arm's `x < 0` is never true, and the text names that fact.
+        [Fact]
+        public async Task ANeverTrueGuardInTheDefaultArmSaysWhyItIsNeverTrueAsync()
+        {
+            string report = await ReportAsync("public void M(int k, int x)\n{\n    if (x < 0) throw new InvalidOperationException();\n    switch (k)\n    {\n        case 0:\n            break;\n        default:\n            if (x < 0) throw new InvalidOperationException();\n            break;\n    }\n}\n").ConfigureAwait(true);
+            Assert.Contains("UGG1001 Error 'x < 0' is never true here: x is at least 0", report, StringComparison.Ordinal);
+            Assert.DoesNotContain("never reached", report, StringComparison.Ordinal);
+        }
     }
 }

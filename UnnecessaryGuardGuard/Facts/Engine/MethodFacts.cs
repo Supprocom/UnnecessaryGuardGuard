@@ -320,7 +320,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// </summary>
         public FactState? FactsBefore(IOperation operation)
         {
-            BlockPosition? position = Locate(operation.Syntax);
+            // An `if` or a `?:` is reached where its condition is evaluated, and a `??` where its value is. The graph may number the block of a
+            // branch (a throw) below the block of the condition, so the earliest block among the parts of the statement is not the place it is reached.
+            SyntaxNode reachedAt = operation switch
+            {
+                IConditionalOperation { Condition: { } condition } => condition.Syntax,
+                ICoalesceOperation { Value: { } value } => value.Syntax,
+                _ => operation.Syntax,
+            };
+            BlockPosition? position = Locate(reachedAt);
             if (position is null)
             {
                 return null;
