@@ -192,7 +192,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private ValueFact EvaluateInvocation(FactState state, IInvocationOperation invocation)
         {
             IMethodSymbol method = invocation.TargetMethod;
-            if (KeyUnionModel.MinimumLength(invocation) is { } minimumLength)
+            if (KeyUnionModel.MinimumLength(invocation, _context.Root) is { } minimumLength)
             {
                 return NotNullOf(invocation.Type).WithLength(Interval.AtLeast(minimumLength));
             }
@@ -361,6 +361,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (reference.Instance is not { } instance)
             {
                 return typed;
+            }
+
+            // The length of a sequence of buffers is the sum of the lengths of its segments: never negative.
+            if (FrameworkApi.Is(property, "System.Buffers.ReadOnlySequence<T>.Length"))
+            {
+                return typed.WithRange(typed.Range.Meet(Interval.AtLeast(0)));
             }
 
             if (property.Type.SpecialType == SpecialType.System_Int32

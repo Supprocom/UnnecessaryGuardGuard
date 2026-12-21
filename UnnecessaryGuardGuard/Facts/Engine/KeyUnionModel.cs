@@ -21,9 +21,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     internal static class KeyUnionModel
     {
         /// <summary>1 when the invocation is a <c>ToArray()</c> of the chain above, so that it holds at least one element; null otherwise.</summary>
-        public static long? MinimumLength(IInvocationOperation toArray)
+        public static long? MinimumLength(IInvocationOperation invocation, IOperation? root)
         {
-            if (!FrameworkApi.Is(toArray.TargetMethod, "System.Linq.Enumerable.ToArray<TSource>(System.Collections.Generic.IEnumerable<TSource>)")
+            if (!FrameworkApi.Is(invocation.TargetMethod, "System.Linq.Enumerable.ToArray<TSource>(System.Collections.Generic.IEnumerable<TSource>)")
+                || root is null
+                || OriginalOf(invocation, root) is not { } toArray
                 || toArray.Arguments is not [{ Value: var ofTypeValue }]
                 || Strip(ofTypeValue) is not IInvocationOperation ofType
                 || !OfTypeKeepsNonNull(ofType, out IInvocationOperation? select, out ITypeSymbol? kept)
@@ -38,6 +40,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             return KeyIsMemberOfUnion(toArray, key, source, element, map) ? 1 : null;
         }
+
+        // The control flow graph holds copies of the operations without their parents: the same call in the body's own tree, where its loop and function are.
+        private static IInvocationOperation? OriginalOf(IInvocationOperation copy, IOperation root) =>
+            root.DescendantsAndSelf().OfType<IInvocationOperation>().FirstOrDefault(original => ReferenceEquals(original.Syntax, copy.Syntax));
 
         // Rule OfType: Enumerable.OfType<T>(Select(...)) keeps the non-null elements that are a T (the others, and the nulls, are dropped); the
         // elements of Select are the values of the map, of type T.
@@ -144,16 +150,26 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 || !SymbolEqualityComparer.Default.Equals(selectorElement.Parameter, selector.Symbol.Parameters[0])
                 || !SymbolEqualityComparer.Default.Equals(selected.Property, map)
                 || !SymbolEqualityComparer.Default.Equals(selector.Symbol.Parameters[0].Type, element.Type)
-                || union.TargetMethod.OriginalDefinition.DeclaringSyntaxReferences is not [var declaration]
-                || declaration.GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.LocalFunctionStatementSyntax localSyntax
-                || union.SemanticModel is not { } model
-                || model.GetOperation(localSyntax) is not ILocalFunctionOperation { Body: { } body } function
+                || FindLocalFunction(union) is not { Body: { } body } function
                 || function.Symbol.Parameters.Length != 1)
             {
                 return false;
             }
 
             return LocalFunctionBuildsUnion(body, function.Symbol.Parameters[0], selectSource);
+        }
+
+        // The local function the call invokes, declared in the same body as the call.
+        private static ILocalFunctionOperation? FindLocalFunction(IInvocationOperation call)
+        {
+            IOperation root = call;
+            while (root.Parent is { } parent)
+            {
+                root = parent;
+            }
+
+            return root.DescendantsAndSelf().OfType<ILocalFunctionOperation>()
+                .FirstOrDefault(function => SymbolEqualityComparer.Default.Equals(function.Symbol, call.TargetMethod.OriginalDefinition));
         }
 
         // The body is exactly `HashSet<K> set = new(...); foreach (E e in S) set.UnionWith(selector(e).Keys); return set;` with S the source of the Select.

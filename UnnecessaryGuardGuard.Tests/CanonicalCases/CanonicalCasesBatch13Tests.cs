@@ -2410,8 +2410,36 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
             // END_CITED
                     public const ulong Name1 = 9223372036854775808UL;
-                    public static int Name2(ulong value6) { return default!; }
-                    public static ulong Name3(ulong value7, int value8, ulong value9) { return default!; }
+                    public const ulong Name6 = 9218868437227405312UL;
+                    public static int Name2(ulong value6)
+                    {
+                        int value10 = 0;
+                        if ((value6 >> 32) == 0UL) { value10 += 32; value6 <<= 32; }
+                        if ((value6 >> 48) == 0UL) { value10 += 16; value6 <<= 16; }
+                        if ((value6 >> 56) == 0UL) { value10 += 8; value6 <<= 8; }
+                        if ((value6 >> 60) == 0UL) { value10 += 4; value6 <<= 4; }
+                        if ((value6 >> 62) == 0UL) { value10 += 2; value6 <<= 2; }
+                        if ((value6 >> 63) == 0UL) { value10 += 1; }
+                        return value10;
+                    }
+                    public static ulong Name3(ulong value7, int value8, ulong value9)
+                    {
+                        if (value8 >= 2047) return value7 | Name6;
+                        bool value11 = value8 <= 0;
+                        if (value11) { value9 = Name7(value9, 1 - value8); }
+                        ulong value12 = value9 & 1023UL;
+                        value9 = (value9 + 512UL) >> 10;
+                        if (value12 == 512UL) value9 &= ~1UL;
+                        if (value11) return value7 | value9;
+                        return value7 | (((ulong)(value8 - 1) << 52) + value9);
+                    }
+                    public static ulong Name7(ulong value13, int value14)
+                    {
+                        if (value14 <= 0) return value13;
+                        if (value14 >= 63) return value13 != 0UL ? 1UL : 0UL;
+                        ulong value15 = value13 & ((1UL << value14) - 1UL);
+                        return (value13 >> value14) | (value15 != 0UL ? 1UL : 0UL);
+                    }
                 }
             }
 
@@ -5134,10 +5162,6 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_0587
             {
-                internal static unsafe partial class Name2
-                {
-                    public static float Name3(float value3, float value4) { return default!; }
-                }
                 public static unsafe partial class Name4
                 {
                     private unsafe partial class Name5 : global::System.IO.Stream
@@ -5147,7 +5171,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
                         if (value1.Length == 0 || Name1.IsEmpty)   // <- MUST-FIRE here
                             return 0;
-                        var value2 = (int)Name2.Name3(value1.Length, Name1.Length);
+                        var value2 = (int)Math.Min(value1.Length, Name1.Length);
                         Name1.Slice(0, value2).CopyTo(value1);
                         Name1 = Name1.Slice(value2);
                         return value2;

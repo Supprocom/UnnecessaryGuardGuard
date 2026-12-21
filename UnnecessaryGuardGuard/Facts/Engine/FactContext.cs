@@ -31,6 +31,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The compilation of the body, to resolve the .NET APIs by symbol; null when the body has no semantic model.</summary>
         public Compilation? Compilation { get; }
 
+        /// <summary>The operation tree of the body the graph was made from, with the parents the graph's own operations lack.</summary>
+        public IOperation? Root { get; init; }
+
         /// <summary>The method (or local function or lambda) whose body is analysed.</summary>
         public IMethodSymbol Method { get; }
 

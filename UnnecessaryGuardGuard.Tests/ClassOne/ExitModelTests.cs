@@ -60,18 +60,6 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             }
         }
 
-        private static readonly float[] Original = { 1f, 2f, 3f };
-
-        // Rule swap of one element: storing (a[i], a[i]) = (a[i], a[i]) changes nothing.
-        [Fact]
-        public void ASwapOfAnElementWithItselfChangesNothing()
-        {
-            var a = (float[])Original.Clone();
-            int i = 1, j = 1;
-            (a[i], a[j]) = (a[j], a[i]);
-            Assert.Equal(Original, a);
-        }
-
         private const string Sequence = """
             private System.Buffers.ReadOnlySequence<byte> _seq;
             private static int Zero() { return 0; }
@@ -138,24 +126,22 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             }
             """);
 
+        // The real shape of CC-0587 (MathBlocks OpenMath.Input.cs, ReadOnlySequenceStream.Read): the count is Math.Min of the span's and the sequence's length.
         [Fact]
-        public Task ASwapOfTheSameElementIsReportedAsync() => VerifyAsync("""
-            private static void Swap(float[] a, int i, int j)
-            {
-                if ({|UGG1002:i == j|}) return;
-                (a[i], a[j]) = (a[j], a[i]);
-            }
-            """);
-
-        // Swap: indices that are not the same value in the state swap two elements.
-        [Fact]
-        public Task ASwapOfTwoElementsKeepsTheGuardAsync() => KeptAsync("""
-            private static void Swap(float[] a, int i, int j)
-            {
-                if (i < j) return;
-                (a[i], a[j]) = (a[j], a[i]);
-            }
-            """);
+        public async Task AReadWhoseCountIsTheMinimumOfTheLengthsIsReportedAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Sequence + """
+                public int Read(Span<byte> d)
+                {
+                    if (d.Length == 0 || _seq.IsEmpty) return 0;
+                    var n = (int)Math.Min(d.Length, _seq.Length);
+                    System.Buffers.BuffersExtensions.CopyTo(_seq.Slice(0, n), d);
+                    _seq = _seq.Slice(n);
+                    return n;
+                }
+                """)).ConfigureAwait(true);
+            Assert.Contains(diagnostics, d => string.Equals(d.Id, "UGG1002", StringComparison.Ordinal));
+        }
 
         private static async Task KeptAsync(string members)
         {

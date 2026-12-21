@@ -235,7 +235,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             var recordedFacts = new RecordedSymbolFacts(symbolFacts);
-            var context = new FactContext(method, recordedFacts, UntrackedScanner.Scan(root), root.SemanticModel?.Compilation);
+            var context = new FactContext(method, recordedFacts, UntrackedScanner.Scan(root), root.SemanticModel?.Compilation) { Root = root };
             RegisterThisCaptures(graph, context);
             var facts = new MethodFacts(graph, context, recordedFacts, stepLimit, removedConditions ?? Array.Empty<Microsoft.CodeAnalysis.Text.TextSpan>());
             facts.IndexOperations();

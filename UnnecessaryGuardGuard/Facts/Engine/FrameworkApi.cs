@@ -10,7 +10,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     internal static class FrameworkApi
     {
         /// <summary>The full symbol text of the symbol's original definition.</summary>
-        public static string FullSymbol(ISymbol symbol) => symbol.OriginalDefinition.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
+        public static string FullSymbol(ISymbol symbol) =>
+            ((symbol as IMethodSymbol)?.ReducedFrom ?? symbol).OriginalDefinition.ToDisplayString(Format);
+
+        // Namespace, containing types, member, type parameters and parameter types (with in, ref and out); no return type, no `this`, keywords for the special types.
+        private static readonly SymbolDisplayFormat Format = new(
+            globalNamespaceStyle: SymbolDisplayGlobalNamespaceStyle.Omitted,
+            typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces,
+            genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
+            memberOptions: SymbolDisplayMemberOptions.IncludeContainingType | SymbolDisplayMemberOptions.IncludeParameters,
+            parameterOptions: SymbolDisplayParameterOptions.IncludeType | SymbolDisplayParameterOptions.IncludeParamsRefOut,
+            miscellaneousOptions: SymbolDisplayMiscellaneousOptions.UseSpecialTypes);
 
         /// <summary>True when the symbol is the framework API with exactly this full symbol.</summary>
         public static bool Is(ISymbol symbol, string fullSymbol) =>
