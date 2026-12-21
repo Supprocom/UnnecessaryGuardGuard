@@ -76,9 +76,10 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static bool IsReturnOfTrivialValue(IInvocationOperation invocation)
         {
             IMethodSymbol method = invocation.TargetMethod.OriginalDefinition;
+            bool canBeOverridden = (method.IsVirtual || method.IsOverride) && !method.IsSealed && !method.ContainingType.IsSealed;
             if (method.MethodKind != MethodKind.Ordinary
                 || invocation.Instance is not (null or IInstanceReferenceOperation)
-                || method.IsAbstract || method.IsVirtual || method.IsOverride || method.IsExtern || method.IsAsync
+                || method.IsAbstract || canBeOverridden || method.IsExtern || method.IsAsync
                 || method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None)
                 || method.DeclaringSyntaxReferences is not [var declaration]
                 || declaration.GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax syntax)
