@@ -76,7 +76,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             string? referencingProjectSource = null,
             bool externAlias = false,
             bool isPackable = false,
-            bool roslynReferences = false)
+            bool roslynReferences = false,
+            bool eitherMarkedLine = false)
         {
             var extraRefs = new List<MetadataReference>();
             if (externAlias)
@@ -108,7 +109,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 .Where(d => !string.Equals(d.Id, DiagnosticIds.Summary, StringComparison.Ordinal))
                 .ToImmutableArray();
 
-            Conclude(caseId, verdict, expectation, diagnostics, source, RecordedMissIds.Value);
+            Conclude(caseId, verdict, expectation, diagnostics, source, RecordedMissIds.Value, eitherMarkedLine);
         }
 
         /// <summary>Case IDs that fired as expected misses in this run (a listed MUST-FIRE case whose finding is absent).</summary>
@@ -137,10 +138,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             Expectation expectation,
             ImmutableArray<Diagnostic> diagnostics,
             string source,
-            IReadOnlySet<string> recordedMisses)
+            IReadOnlySet<string> recordedMisses,
+            bool eitherMarkedLine = false)
         {
             var (citedLines, mustFireLines, mustNotFireLines) = ParseLines(source);
-            var failureReason = Evaluate(verdict, expectation, diagnostics, citedLines, mustFireLines, mustNotFireLines);
+            var failureReason = EvaluateMarked(verdict, expectation, diagnostics, citedLines, mustFireLines, mustNotFireLines, eitherMarkedLine);
             bool listed = recordedMisses.Contains(caseId);
             if (failureReason is null)
             {
@@ -244,18 +246,61 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             Assert.Fail(report.ToString());
         }
 
+        /// <summary>
+        /// A MUST-FIRE case with marked lines passes only if its expectation holds at EACH marked line on its own; a finding on an unmarked
+        /// cited line never counts. <paramref name="eitherMarkedLine"/> (declared on the case, set only where its recorded verdict says
+        /// "at either marked line") lets one marked line that satisfies the expectation be enough. MUST-NOT-FIRE is judged as before.
+        /// </summary>
+        internal static string? EvaluateMarked(
+            Verdict verdict,
+            Expectation expectation,
+            ImmutableArray<Diagnostic> diagnostics,
+            HashSet<int> citedLines,
+            HashSet<int> mustFireLines,
+            HashSet<int> mustNotFireLines,
+            bool eitherMarkedLine)
+        {
+            if (verdict != Verdict.MustFire || mustFireLines.Count == 0)
+            {
+                return Evaluate(verdict, expectation, diagnostics, citedLines, mustFireLines, mustNotFireLines, null);
+            }
+
+            string? firstFailure = null;
+            foreach (var line in mustFireLines.OrderBy(x => x))
+            {
+                var failure = Evaluate(verdict, expectation, diagnostics, citedLines, mustFireLines, mustNotFireLines, new HashSet<int> { line });
+                if (failure is null)
+                {
+                    if (eitherMarkedLine)
+                    {
+                        return null;
+                    }
+
+                    continue;
+                }
+
+                if (!eitherMarkedLine)
+                {
+                    return string.Create(CultureInfo.InvariantCulture, $"{failure} (at marked line {line})");
+                }
+
+                firstFailure ??= failure;
+            }
+
+            return eitherMarkedLine ? firstFailure : null;
+        }
+
         private static string? Evaluate(
             Verdict verdict,
             Expectation expectation,
             ImmutableArray<Diagnostic> diagnostics,
             HashSet<int> citedLines,
             HashSet<int> mustFireLines,
-            HashSet<int> mustNotFireLines)
+            HashSet<int> mustNotFireLines,
+            HashSet<int>? onlyMarkedLine)
         {
-            var fireRegion = mustNotFireLines.Count > 0 && mustFireLines.Count > 0
-                ? mustFireLines
-                : citedLines;
-            var exactFireLines = mustFireLines.Count > 0 ? mustFireLines : citedLines;
+            var fireRegion = onlyMarkedLine ?? (mustNotFireLines.Count > 0 && mustFireLines.Count > 0 ? mustFireLines : citedLines);
+            var exactFireLines = onlyMarkedLine ?? (mustFireLines.Count > 0 ? mustFireLines : citedLines);
             var forbidLines = mustNotFireLines.Count > 0 ? mustNotFireLines : citedLines;
 
             bool includeIfBody = verdict == Verdict.MustFire && mustNotFireLines.Count == 0;
