@@ -27,8 +27,7 @@ namespace UnnecessaryGuardGuard.Limits
         private HashSet<IPropertySymbol> _repeatedRefusalProperties = new(SymbolEqualityComparer.Default);
         private readonly IdentityUse _identityUse;
         private readonly BoundUse _boundUse;
-        private readonly HashSet<IFieldSymbol> _reportedAtUse = new(SymbolEqualityComparer.Default);
-        private readonly HashSet<IFieldSymbol> _declaredBound = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<ISymbol> _declaredBound = new(SymbolEqualityComparer.Default);
         private HashSet<(IParameterSymbol Parameter, long Value)> _dotNetParameters = new(DotNetMeaning.ParameterValueComparer.Instance);
         private readonly LimitResolver _resolver;
 
@@ -42,14 +41,38 @@ namespace UnnecessaryGuardGuard.Limits
             state.ProvenConfigurationTypes = ConfigurationTypes.Resolve(state.Compilation, store.Loaders, store.GenericCalls, provenOnly: true);
             _resolver = new LimitResolver(state, store, configurationTypes);
             _identityUse = new IdentityUse(state.Compilation, state.GetSemanticModel);
-            _boundUse = new BoundUse(state.Compilation, state.GetSemanticModel);
+            _boundUse = new BoundUse(state.Compilation, state.GetSemanticModel, IsInsideClassOneFinding);
+        }
+
+        private bool IsInsideClassOneFinding(Location location)
+        {
+            if (_state.IsInsideClassOnePart(location))
+            {
+                return true;
+            }
+
+            if (location.SourceTree is { } tree)
+            {
+                var enclosingIf = tree.GetRoot().FindNode(location.SourceSpan).AncestorsAndSelf().OfType<IfStatementSyntax>().FirstOrDefault();
+                if (enclosingIf is not null && enclosingIf.Condition.Span.Contains(location.SourceSpan))
+                {
+                    var headerSpan = Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(enclosingIf.IfKeyword.SpanStart, enclosingIf.CloseParenToken.Span.End);
+                    if (_state.IsClassOneGuard(Location.Create(tree, headerSpan)))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         public void Run()
         {
-            foreach (var declared in _store.DeclaredConstants.Select(site => site.Symbol).OfType<IFieldSymbol>().Where(field => field.IsConst))
+            foreach (var declared in _store.DeclaredConstants.Select(site => site.Symbol))
             {
-                if (_boundUse.Of(declared) == BoundKind.Bound)
+                if (declared is IFieldSymbol { IsConst: true } or ILocalSymbol { IsConst: true }
+                    && _boundUse.Of(declared) == BoundKind.Bound)
                 {
                     _declaredBound.Add(declared.OriginalDefinition);
                 }
@@ -72,6 +95,7 @@ namespace UnnecessaryGuardGuard.Limits
                 }
                 else if (string.Equals(site.How, "?? fallback", StringComparison.Ordinal)
                     && site.Origin is { } fallbackOrigin
+                    && !IsReportedAtDeclaration(fallbackOrigin)
                     && !(Literals.IsZero(fallbackOrigin) && ValidityTests.StripConversions(fallbackOrigin) is IFieldReferenceOperation)
                     && !Literals.ContainsNamedSource(fallbackOrigin, _state.Compilation))
                 {
@@ -319,7 +343,7 @@ namespace UnnecessaryGuardGuard.Limits
                 // a literal together with a non-literal term in a bound: it has twins that are limits and twins that are not.
                 var combined = string.Format(CultureInfo.InvariantCulture, "This bound combines {0} with {1}; consider writing it from its source, configuration, or an override.", Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields), other.Syntax);
                 // The same constant reported as a Warning at its definition is reported once, there.
-                if (ValidityTests.StripConversions(site.Origin) is IFieldReferenceOperation { Field: { IsConst: true } declaredField } && _declaredBound.Contains(declaredField.OriginalDefinition))
+                if (IsReportedAtDeclaration(site.Origin))
                 {
                     return true;
                 }
@@ -401,19 +425,14 @@ namespace UnnecessaryGuardGuard.Limits
         {
             foreach (var site in _store.DeclaredConstants.OrderBy(site => Order(site.At)))
             {
-                if (site.Symbol is IFieldSymbol { IsConst: true } reported && _reportedAtUse.Contains(reported.OriginalDefinition))
-                {
-                    continue;
-                }
-
-                var kind = site.Symbol is IFieldSymbol { IsConst: true } constant ? _boundUse.Of(constant) : BoundKind.Bound;
+                var isConstant = site.Symbol is IFieldSymbol { IsConst: true } or ILocalSymbol { IsConst: true };
+                var kind = isConstant ? _boundUse.Of(site.Symbol) : BoundKind.Bound;
                 if (kind == BoundKind.None)
                 {
                     continue;
                 }
 
-                var isConstant = site.Symbol is IFieldSymbol { IsConst: true };
-                var position = site.Symbol is IFieldSymbol { IsConst: true } positioned ? _boundUse.PositionOf(positioned) : "table";
+                var position = isConstant ? _boundUse.PositionOf(site.Symbol) : "table";
                 var phrase = isConstant ? "the constant " + site.Symbol.Name + " (" + site.Text + ")" : "the literal " + site.Text;
                 Emit(
                     UggDescriptors.LiteralBound,
@@ -455,7 +474,6 @@ namespace UnnecessaryGuardGuard.Limits
                 }
                 else if (site.WrittenProperty is { } written && _limitProperties.Contains(written))
                 {
-                    NoteConstantReportedAtUse(site.Origin);
                     ReportWrittenIntoLimit(site.At, site.Origin, site.Text, written);
                 }
                 else if (LimitOf(site.NarrowedFrom) is { } property)
@@ -466,10 +484,9 @@ namespace UnnecessaryGuardGuard.Limits
                         narrowings.Add((property, site.At, site.Text, site.Position, subsumedGuard, site.Origin));
                     }
                 }
-                else
+                else if (!IsReportedAtDeclaration(site.Origin))
                 {
                     var phrase = Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields);
-                    NoteConstantReportedAtUse(site.Origin);
                     Emit(
                         UggDescriptors.LiteralBound,
                         site.At,
@@ -478,37 +495,55 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        // A bare const bound is a finding at its use: one cause, one finding, so its declaration (and any const it copies) is not reported again.
-        private void NoteConstantReportedAtUse(IOperation? origin) =>
-            NoteConstantReportedAtUse(origin, visited: null);
+        // Overwatch Ruling A (21 Dec, e83504740): a bounding constant declared in the analysed source is reported once at its declaration,
+        // and nothing more at a use line whose only bounding term is that constant (or a literal-free const alias of one).
+        private bool IsReportedAtDeclaration(IOperation? origin) =>
+            IsReportedAtDeclaration(origin, visited: null);
 
-        private void NoteConstantReportedAtUse(IOperation? origin, HashSet<IFieldSymbol>? visited)
+        private bool IsReportedAtDeclaration(IOperation? origin, HashSet<ISymbol>? visited)
         {
-            if (origin is null)
+            var current = ValidityTests.StripConversions(origin);
+            while (current is IParenthesizedOperation parenthesized)
             {
-                return;
+                current = ValidityTests.StripConversions(parenthesized.Operand);
             }
 
-            foreach (var fieldRef in origin.DescendantsAndSelf().OfType<IFieldReferenceOperation>())
+            switch (current)
             {
-                var field = fieldRef.Field.OriginalDefinition;
-                if (!field.IsConst && !Literals.IsStaticReadonly(field))
-                {
-                    continue;
-                }
+                case null:
+                    return false;
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Plus or UnaryOperatorKind.Minus } unary:
+                    return IsReportedAtDeclaration(unary.Operand, visited);
+                case ILocalReferenceOperation { Local: { IsConst: true } local }:
+                    return _declaredBound.Contains(local.OriginalDefinition);
+                case IFieldReferenceOperation { Field: var field } when field.IsConst || (field.IsStatic && field.IsReadOnly):
+                    var def = field.OriginalDefinition;
+                    if (_declaredBound.Contains(def))
+                    {
+                        return true;
+                    }
 
-                if (field.IsConst)
-                {
-                    _reportedAtUse.Add(field);
-                }
+                    if (!def.DeclaringSyntaxReferences.IsEmpty
+                        && def.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: { } initValue }
+                        && _state.IsAnalyzed(initValue.SyntaxTree))
+                    {
+                        visited ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+                        if (!visited.Add(def))
+                        {
+                            return false;
+                        }
 
-                visited ??= new HashSet<IFieldSymbol>(SymbolEqualityComparer.Default);
-                if (visited.Add(field)
-                    && field.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: { } initValue }
-                    && _state.Compilation.ContainsSyntaxTree(initValue.SyntaxTree))
-                {
-                    NoteConstantReportedAtUse(_state.GetSemanticModel(initValue.SyntaxTree).GetOperation(initValue), visited);
-                }
+                        var initOp = _state.GetSemanticModel(initValue.SyntaxTree).GetOperation(initValue);
+                        if (initOp is not null && !initOp.DescendantsAndSelf().Any(node => node is ILiteralOperation))
+                        {
+                            var refs = initOp.DescendantsAndSelf().OfType<IFieldReferenceOperation>().ToList();
+                            return refs.Count > 0 && refs.All(r => IsReportedAtDeclaration(r, visited));
+                        }
+                    }
+
+                    return false;
+                default:
+                    return false;
             }
         }
 
@@ -523,6 +558,11 @@ namespace UnnecessaryGuardGuard.Limits
             if (site.IsEquality && string.Equals(site.Position, "comparison", StringComparison.Ordinal))
             {
                 return string.Format(CultureInfo.InvariantCulture, "This comparison is with {0}.{1}", phrase, Naming);
+            }
+
+            if (string.Equals(site.Position, "loop step", StringComparison.Ordinal))
+            {
+                return string.Format(CultureInfo.InvariantCulture, "This loop step is {0}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", phrase);
             }
 
             return string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", site.Position, phrase);
@@ -556,7 +596,11 @@ namespace UnnecessaryGuardGuard.Limits
                 return;
             }
 
-            NoteConstantReportedAtUse(site.Origin);
+            if (IsReportedAtDeclaration(site.Origin))
+            {
+                return;
+            }
+
             Emit(
                 UggDescriptors.LiteralBound,
                 site.At,
@@ -587,8 +631,7 @@ namespace UnnecessaryGuardGuard.Limits
                         continue;
                     }
 
-                    if (ValidityTests.StripConversions(literal.Origin) is IFieldReferenceOperation { Field: { IsConst: true } passedConstant }
-                        && _declaredBound.Contains(passedConstant.OriginalDefinition))
+                    if (IsReportedAtDeclaration(literal.Origin))
                     {
                         // The constant's definition is the finding, at every chain length: one constant, one finding.
                         continue;

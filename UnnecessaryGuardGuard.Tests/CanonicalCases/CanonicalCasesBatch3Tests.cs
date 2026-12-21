@@ -1081,12 +1081,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
             // BEGIN_CITED
             internal static bool Name7(int value3) =>
-                value3 >= Name1 && value3 < Name6;   // <- MUST-FIRE here
+                value3 >= Name1 && value3 < Name6;
             // END_CITED
             // BEGIN_CITED
             internal static int Name8(ReadOnlySpan<ulong> value1, int value2, out ulong value4)
             {
-                for (var value3 = 0; value3 < Name1; value3++)   // <- MUST-FIRE here
+                for (var value3 = 0; value3 < Name1; value3++)
                 {
                     if (Name9(value1, value2, value3) == 0UL)
                     {
@@ -1139,8 +1139,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static void Check(List<Item> Name4, List<Item> Name6, int value2, Ctx value4, int value6, Outer7 value7)
                     {
             // BEGIN_CITED
-            if (Name4.Count > Name5.Name1 ||   // <- MUST-FIRE here
-                Name6.Count > Name5.Name1 ||   // <- MUST-FIRE here
+            if (Name4.Count > Name5.Name1 ||
+                Name6.Count > Name5.Name1 ||
                 Name4.Concat(Name6).Any(value =>
                 {
                     value.Validate();
@@ -1317,6 +1317,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 ((Name8 + Name5 + sizeof(ulong) - 1) / sizeof(ulong)) * sizeof(ulong);
             internal const int Name9 = Name4 * Name7;
             // END_CITED
+                    internal static bool Fits(long used, long budget) => used + Name9 <= budget;
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
@@ -1458,6 +1459,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             internal const int Name2 = 1;   // <- MUST-FIRE here
             // END_CITED
+                    internal const int QualityGeneCount = Name2;
+                    internal static bool OutOfRange(int locus, int perGene) => locus >= QualityGeneCount * perGene;
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
@@ -2057,7 +2060,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 })
                 .OrderBy(value => value.Distance)
                 .ThenBy(value => value.Value.Name17, StringComparer.Ordinal)
-                .Take(Name4.Name1)   // <- MUST-FIRE here
+                .Take(Name4.Name1)
                 .ToArray();
             if (value3.Length == 0)
                 throw new InvalidDataException("…");
@@ -2858,11 +2861,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     internal static bool Check(int value2, int value3)
                     {
             // BEGIN_CITED
-            var value1 = value2 >= Name1;   // <- MUST-FIRE here
+            var value1 = value2 >= Name1;
             // END_CITED
                         if (
             // BEGIN_CITED
-            value3 < Name1   // <- MUST-FIRE here
+            value3 < Name1
             // END_CITED
                             ) { throw new InvalidDataException("…"); }
                         return value1;
@@ -3056,8 +3059,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 throw new ArgumentOutOfRangeException(nameof(value1));
             // END_CITED
             // BEGIN_CITED
-            var value4 = value2.Name4 >= Name1;   // <- MUST-FIRE here
-            return value3 >= Name1;   // <- MUST-FIRE here
+            var value4 = value2.Name4 >= Name1;
+            return value3 >= Name1;
             // END_CITED
                     }
                 }
@@ -3321,7 +3324,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
             // BEGIN_CITED
 
-            if (value1 <= Name1)   // <- MUST-FIRE here
+            if (value1 <= Name1)
                 return Math.Max(value2, 0.0);
             // END_CITED
                         return null;
@@ -3334,7 +3337,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
 
             for (var value3 = 0;
-                 value3 < Name3.Name2;   // <- MUST-FIRE here
+                 value3 < Name3.Name2;
                  value3++)
             {
             }
@@ -4534,7 +4537,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
             // BEGIN_CITED
 
-            if (value1 is >= Name1 and <= Name2)   // <- MUST-FIRE here
+            if (value1 is >= Name1 and <= Name2)
                 throw new InvalidDataException("…");
             // END_CITED
                         { throw new InvalidDataException("…"); }
@@ -4819,6 +4822,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
             internal const int Name1 = 1_000_000;   // <- MUST-FIRE here
             // END_CITED
+                    internal int Window { get; init; } = Name1;
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
@@ -4918,6 +4922,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0111")]
         public Task CC0111Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 21 Dec 2026 (Overwatch Ruling A, e83504740): L1a reports a bounding const once at its declaration; pure const-reference use mark(s) dropped.
                 "CC-0111",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
@@ -4926,6 +4931,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0112")]
         public Task CC0112Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 21 Dec 2026 (Overwatch Ruling A, e83504740): L1a reports a bounding const once at its declaration; pure const-reference use mark(s) dropped.
                 "CC-0112",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
@@ -4990,6 +4996,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0120")]
         public Task CC0120Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 21 Dec 2026 (Overwatch Ruling A, e83504740): L1a reports a bounding const once at its declaration; pure const-reference use mark(s) dropped.
                 "CC-0120",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
@@ -5070,6 +5077,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0130")]
         public Task CC0130Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 21 Dec 2026 (Overwatch Ruling A, e83504740): L1a reports a bounding const once at its declaration; pure const-reference use mark(s) dropped.
                 "CC-0130",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
@@ -5086,6 +5094,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0132")]
         public Task CC0132Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 21 Dec 2026 (Overwatch Ruling A, e83504740): L1a reports a bounding const once at its declaration; pure const-reference use mark(s) dropped.
                 "CC-0132",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
@@ -5126,6 +5135,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0137")]
         public Task CC0137Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 21 Dec 2026 (Overwatch Ruling A, e83504740): L1a reports a bounding const once at its declaration; pure const-reference use mark(s) dropped.
                 "CC-0137",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrClamp,
@@ -5206,6 +5216,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0147")]
         public Task CC0147Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 21 Dec 2026 (Overwatch Ruling A, e83504740): L1a reports a bounding const once at its declaration; pure const-reference use mark(s) dropped.
                 "CC-0147",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,

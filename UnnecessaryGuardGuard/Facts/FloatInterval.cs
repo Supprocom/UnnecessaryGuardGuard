@@ -212,6 +212,8 @@ namespace UnnecessaryGuardGuard.Facts
             ulong magnitude = value < 0 ? unchecked((ulong)(-value)) : (ulong)value;
             while ((magnitude & 1UL) == 0)
             {
+                // UGG override: UGG7001
+                // Why: the source of the 1 is binary representation: each iteration strips one trailing zero bit from the significand.
                 magnitude >>= 1;
             }
 
@@ -336,6 +338,8 @@ namespace UnnecessaryGuardGuard.Facts
             var gap = 1.0;
             while (1.0 + (gap / 2.0) != 1.0)
             {
+                // UGG override: UGG7001
+                // Why: the source of the 2.0 is IEEE-754 binary radix 2: each iteration halves the candidate ULP gap.
                 gap /= 2.0;
             }
 

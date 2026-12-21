@@ -57,6 +57,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private readonly Compilation _compilation;
         private readonly Func<SyntaxTree, SemanticModel> _modelOf;
+        private readonly Func<Location, bool>? _isClassOneLocation;
         private readonly System.Collections.Concurrent.ConcurrentDictionary<ISymbol, BoundKind> _memo = new(SymbolEqualityComparer.Default);
         private readonly System.Collections.Concurrent.ConcurrentDictionary<ISymbol, string> _positions = new(SymbolEqualityComparer.Default);
         private string _lastPosition = "default";
@@ -69,20 +70,21 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         /// <summary>The position word of the first bounding use found for the constant ("comparison", "size", "default", the API name).</summary>
-        public string PositionOf(IFieldSymbol constant) => _positions.TryGetValue(constant.OriginalDefinition, out var position) ? position : "default";
+        public string PositionOf(ISymbol constant) => _positions.TryGetValue(constant.OriginalDefinition, out var position) ? position : "default";
 
 
-        public BoundUse(Compilation compilation, Func<SyntaxTree, SemanticModel> modelOf)
+        public BoundUse(Compilation compilation, Func<SyntaxTree, SemanticModel> modelOf, Func<Location, bool>? isClassOneLocation = null)
         {
             _compilation = compilation;
             _modelOf = modelOf;
+            _isClassOneLocation = isClassOneLocation;
         }
 
         /// <summary>True when the symbol (a parameter, local or field) was reached by a constant's bounding use: the source of what it bounds is resolved.</summary>
         public bool IsBoundSymbol(ISymbol symbol) => _memo.TryGetValue(symbol.OriginalDefinition, out var kind) && kind == BoundKind.Bound;
 
         /// <summary>Whether some use of the constant bounds or decides something.</summary>
-        public BoundKind Of(IFieldSymbol constant)
+        public BoundKind Of(ISymbol constant)
         {
             var cuts = 0;
             return Evaluate(constant.OriginalDefinition, new HashSet<ISymbol>(SymbolEqualityComparer.Default), ref cuts);
@@ -145,7 +147,8 @@ namespace UnnecessaryGuardGuard.Limits
                     }
 
                     model ??= _modelOf(scope.SyntaxTree);
-                    if (!SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, symbol))
+                    if (!SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, symbol)
+                        || (_isClassOneLocation is not null && _isClassOneLocation(name.GetLocation())))
                     {
                         continue;
                     }
@@ -156,7 +159,7 @@ namespace UnnecessaryGuardGuard.Limits
                         result = kind;
                     }
 
-                    if (kind == BoundKind.Bound && symbol is IFieldSymbol { IsConst: true })
+                    if (kind == BoundKind.Bound && symbol is IFieldSymbol { IsConst: true } or ILocalSymbol { IsConst: true })
                     {
                         // The role of a constant's declaration is the use that makes it a site: a use as a loop step (ruling-2026-12-21-class7step) wins
                         // over a bound that applies the same constant, so the scan goes on past the first bounding use to look for a step.
@@ -241,7 +244,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private BoundKind Classify(ExpressionSyntax use, SemanticModel model, HashSet<ISymbol> visiting, ref int cuts, bool direct = true)
+        private static SyntaxNode UnwrapUseExpression(ExpressionSyntax use)
         {
             SyntaxNode node = use;
             while (true)
@@ -251,47 +254,69 @@ namespace UnnecessaryGuardGuard.Limits
                 {
                     node = access;
                 }
+                else if (parent is InvocationExpressionSyntax invocation && ReferenceEquals(invocation.Expression, node))
+                {
+                    node = invocation;
+                }
                 else if (parent is ParenthesizedExpressionSyntax or CheckedExpressionSyntax or CastExpressionSyntax or PrefixUnaryExpressionSyntax)
                 {
                     node = parent;
                 }
                 else
                 {
-                    break;
+                    return node;
                 }
             }
+        }
+
+        private BoundKind Classify(ExpressionSyntax use, SemanticModel model, HashSet<ISymbol> visiting, ref int cuts, bool direct = true)
+        {
+            SyntaxNode node = UnwrapUseExpression(use);
 
             switch (node.Parent)
             {
                 case BinaryExpressionSyntax binary:
-                    if (binary.IsKind(SyntaxKind.LessThanExpression) || binary.IsKind(SyntaxKind.LessThanOrEqualExpression)
-                        || binary.IsKind(SyntaxKind.GreaterThanExpression) || binary.IsKind(SyntaxKind.GreaterThanOrEqualExpression))
-                    {
-                        return Bound("comparison");
-                    }
-
-                    if (binary.IsKind(SyntaxKind.CoalesceExpression))
-                    {
-                        return ReferenceEquals(binary.Right, node) ? Bound("default") : BoundKind.None;
-                    }
-
-                    return IsArithmetic(binary) ? Classify(binary, model, visiting, ref cuts, direct: false) : BoundKind.None;
+                    return ClassifyBinary(binary, node, model, visiting, ref cuts, direct);
+                case RelationalPatternSyntax pattern:
+                    return Bound(ComparisonPosition(pattern));
+                case ForStatementSyntax forStmt when ReferenceEquals(forStmt.Condition, node):
+                    return Bound("loop");
                 case ArrayRankSpecifierSyntax:
+                case StackAllocArrayCreationExpressionSyntax:
                     return Bound("size");
                 case ArgumentSyntax { Parent: BracketedArgumentListSyntax }:
                     return Bound("index");
+                case ArgumentSyntax { Parent: TupleExpressionSyntax tuple }:
+                    return Classify(tuple, model, visiting, ref cuts, direct);
                 case ArgumentSyntax argument:
                     return ClassifyArgument(argument, model, visiting, ref cuts);
+                case ConditionalExpressionSyntax conditional when ReferenceEquals(conditional.WhenTrue, node) || ReferenceEquals(conditional.WhenFalse, node):
+                    return Classify(conditional, model, visiting, ref cuts, direct);
+                case SwitchExpressionArmSyntax arm when ReferenceEquals(arm.Expression, node) && arm.Parent is SwitchExpressionSyntax switchExpr:
+                    return Classify(switchExpr, model, visiting, ref cuts, direct);
+                case EqualsValueClauseSyntax { Parent: ParameterSyntax }:
+                    return Bound("default");
                 case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }:
                     return model.GetDeclaredSymbol(declarator) is { } declared ? FollowTarget(declared, visiting, ref cuts, direct) : BoundKind.None;
                 case EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax property }:
                     return model.GetDeclaredSymbol(property) is { } declaredProperty ? FollowTarget(declaredProperty, visiting, ref cuts, direct) : BoundKind.None;
                 case ArrowExpressionClauseSyntax { Parent: PropertyDeclarationSyntax arrowProperty }:
                     return model.GetDeclaredSymbol(arrowProperty) is { } bodyProperty ? FollowTarget(bodyProperty, visiting, ref cuts, direct) : BoundKind.None;
+                case ReturnStatementSyntax:
+                case ArrowExpressionClauseSyntax { Parent: MethodDeclarationSyntax or LocalFunctionStatementSyntax }:
+                    return model.GetEnclosingSymbol(node.SpanStart) is IMethodSymbol returningMethod ? Evaluate(returningMethod, visiting, ref cuts) : BoundKind.None;
                 case AssignmentExpressionSyntax assignment when ReferenceEquals(assignment.Right, node):
+                    if (node is ExpressionSyntax stepExpr && IsLoopStep(stepExpr))
+                    {
+                        return Bound("loop step");
+                    }
+
+                    if (assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression))
+                    {
+                        return Bound("default");
+                    }
+
                     return model.GetSymbolInfo(assignment.Left).Symbol is { } target ? FollowTarget(target, visiting, ref cuts, direct) : BoundKind.None;
-                case AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression):
-                    return Bound("default");
                 default:
                     return BoundKind.None;
             }
@@ -322,12 +347,60 @@ namespace UnnecessaryGuardGuard.Limits
             return own == BoundKind.Bound ? own : HasNonIdentityRead(target) ? Bound("default") : BoundKind.None;
         }
 
+        private BoundKind ClassifyBinary(BinaryExpressionSyntax binary, SyntaxNode node, SemanticModel model, HashSet<ISymbol> visiting, ref int cuts, bool direct)
+        {
+            if (binary.IsKind(SyntaxKind.LessThanExpression) || binary.IsKind(SyntaxKind.LessThanOrEqualExpression)
+                || binary.IsKind(SyntaxKind.GreaterThanExpression) || binary.IsKind(SyntaxKind.GreaterThanOrEqualExpression)
+                || (!direct && (binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression))))
+            {
+                return Bound(ComparisonPosition(binary));
+            }
+
+            if (binary.IsKind(SyntaxKind.CoalesceExpression))
+            {
+                return ReferenceEquals(binary.Right, node) ? Bound("default") : BoundKind.None;
+            }
+
+            return IsArithmetic(binary) ? Classify(binary, model, visiting, ref cuts, direct: false) : BoundKind.None;
+        }
+
+        private static string ComparisonPosition(SyntaxNode comparisonNode)
+        {
+            foreach (var ancestor in comparisonNode.Ancestors())
+            {
+                if (ancestor is ForStatementSyntax forStmt && forStmt.Condition is not null && forStmt.Condition.Span.Contains(comparisonNode.Span))
+                {
+                    return "loop";
+                }
+
+                if (ancestor is IfStatementSyntax ifStmt && ifStmt.Condition.Span.Contains(comparisonNode.Span) && ThrowsOnTrueBranch(ifStmt.Statement))
+                {
+                    return "refusal";
+                }
+
+                if (ancestor is StatementSyntax or MemberDeclarationSyntax or AnonymousFunctionExpressionSyntax)
+                {
+                    break;
+                }
+            }
+
+            return "comparison";
+        }
+
+        private static bool ThrowsOnTrueBranch(StatementSyntax statement) =>
+            statement switch
+            {
+                ThrowStatementSyntax => true,
+                BlockSyntax { Statements.Count: > 0 } block => block.Statements[^1] is ThrowStatementSyntax,
+                _ => false,
+            };
+
         private static bool CannotBeSetLater(ISymbol target) =>
             target switch
             {
                 IFieldSymbol field => field.IsConst || field.IsReadOnly,
                 ILocalSymbol local => local.IsConst,
-                IPropertySymbol property => property.SetMethod is null || property.SetMethod.IsInitOnly,
+                IPropertySymbol property => property.SetMethod is null,
                 _ => false,
             };
 
@@ -335,7 +408,7 @@ namespace UnnecessaryGuardGuard.Limits
             target switch
             {
                 IFieldSymbol field => !field.IsConst && !field.IsReadOnly && !IsEffectivelyPrivate(field),
-                IPropertySymbol { SetMethod: { IsInitOnly: false } setter } property => !IsEffectivelyPrivate(property) && !IsEffectivelyPrivate(setter),
+                IPropertySymbol { SetMethod: { } setter } property => !IsEffectivelyPrivate(property) && !IsEffectivelyPrivate(setter),
                 _ => false,
             };
 
@@ -417,6 +490,11 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if (IsApi(method, BoundingApis))
                 {
+                    if (method.Name.StartsWith("ThrowIf", StringComparison.Ordinal))
+                    {
+                        return Bound("refusal");
+                    }
+
                     return Bound(method.MethodKind == MethodKind.Constructor ? method.ContainingType.Name : method.Name);
                 }
 

@@ -242,6 +242,15 @@ namespace UnnecessaryGuardGuard.Limits
                 case IConditionalOperation { Syntax: IfStatementSyntax ifSyntax } ifOperation when !guardNodes.Contains(ifSyntax):
                     VisitNonGuardIf(ifOperation, ifSyntax, memberBlocks, flow, owner);
                     break;
+                case IVariableDeclaratorOperation { Symbol: { IsConst: true } localConst, Initializer.Value: { } localConstInit } declarator
+                    when Literals.IsQuantityType(localConst.Type)
+                        && !Literals.IsZero(localConstInit)
+                        && ContainsLiteral(localConstInit)
+                        && IsLiteralInitializer(localConstInit):
+                    var localConstText = ConstantReads.DisplayOfOperationConstant(localConstInit) ?? localConstInit.Syntax.ToString();
+                    var localAt = declarator.Syntax is VariableDeclaratorSyntax varDecl ? varDecl.Identifier.GetLocation() : declarator.Syntax.GetLocation();
+                    _store.DeclaredConstants.Add(new DeclaredConstantSite(localConst.OriginalDefinition, localAt, localConstText, localConstInit));
+                    break;
                 default:
                     VisitMutation(operation, flow, owner);
                     break;

@@ -107,7 +107,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             Assert.Equal(4, ugg7001.Length);
             Assert.Contains(
                 ugg7001,
-                d => d.GetMessage(CultureInfo.InvariantCulture).Contains("the constant ExecutionOptions.MaximumCharacters (65536)", StringComparison.Ordinal));
+                d => d.GetMessage(CultureInfo.InvariantCulture).Contains("This refusal bound is the constant MaximumCharacters (65536)", StringComparison.Ordinal));
         }
 
         [Fact]

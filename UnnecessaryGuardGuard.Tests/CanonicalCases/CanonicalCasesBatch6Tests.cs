@@ -448,7 +448,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static ulong Run(ulong value2, ulong value3)
                     {
             // BEGIN_CITED
-            var value1 = Math.Min(value2 + (ulong)Name1, value3);   // <- MUST-FIRE here
+            var value1 = Math.Min(value2 + (ulong)Name1, value3);
             // END_CITED
                         return value1;
                     }
@@ -484,11 +484,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     internal static void Run(object? value1, int value2, int value3, int value4)
                     {
             // BEGIN_CITED
-            if (value1 is null || value2 < value3 || value2 - value3 >= Name1)   // <- MUST-FIRE here
+            if (value1 is null || value2 < value3 || value2 - value3 >= Name1)
             // END_CITED
                         { throw new InvalidDataException("…"); }
             // BEGIN_CITED
-            if (value4 % Name1 == 0)   // <- MUST-FIRE here
+            if (value4 % Name1 == 0)
             // END_CITED
                         { throw new InvalidDataException("…"); }
                     }
@@ -665,7 +665,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             var value1 = Math.Max(1, (int)Math.Ceiling(value2.Count / (double)Name1));   // <- MUST-FIRE here
             // END_CITED
             // BEGIN_CITED
-            if (value3.Count == 0 || value3[^1].Count >= value1 && value3.Count < Name1)   // <- MUST-FIRE here
+            if (value3.Count == 0 || value3[^1].Count >= value1 && value3.Count < Name1)   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at declaration.
             // END_CITED
                         { throw new InvalidDataException("…"); }
                     }
@@ -703,11 +703,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // END_CITED
                         ulong extra =
             // BEGIN_CITED
-            (ulong)(byte)value3 << Name1 |   // <- MUST-FIRE here
+            (ulong)(byte)value3 << Name1 |
             // END_CITED
                             0UL;
             // BEGIN_CITED
-            var value5 = (int)((value1 >> Name1) & byte.MaxValue);   // <- MUST-FIRE here
+            var value5 = (int)((value1 >> Name1) & byte.MaxValue);
             // END_CITED
                         return value1 + extra + (ulong)value5;
                     }
@@ -897,7 +897,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static string Format(double value4, int value5)
                     {
             // BEGIN_CITED
-            var value9 = value4 <= 0 ? "…" : value5 == 0 && value4 >= Name1 ? "…" : "…";   // <- MUST-FIRE here
+            var value9 = value4 <= 0 ? "…" : value5 == 0 && value4 >= Name1 ? "…" : "…";
             // END_CITED
                         return value9;
                     }
@@ -1667,7 +1667,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
             foreach (var value5 in value6)
             {
-                if (value2 < Name1 || (value2 == Name1 && value3 < Name2))   // <- MUST-FIRE here
+                if (value2 < Name1 || (value2 == Name1 && value3 < Name2))
                 {
                     value4.Add("…");
                     continue;
@@ -2043,7 +2043,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
-            internal const int Name10 = 3;
+            internal const int Name10 = 3;   // <- MUST-FIRE here (Corrected 2026-12-21, Overwatch e83504740: moved from const-only use to declaration)
             // END_CITED
                 }
                 internal unsafe partial class CaseHolder : SharedContext
@@ -2053,7 +2053,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             private static bool Name20(Name15 value1, Name23 value2)
             {
                 if (value1.Name1 || value1.Name2 != Name3.Name4 || value2.Name5 ||
-                    value2.Name6 == Name7.Name8 || value1.Name9.Count > Name10 ||   // <- MUST-FIRE here
+                    value2.Name6 == Name7.Name8 || value1.Name9.Count > Name10 ||   // Corrected 2026-12-21 (Overwatch e83504740): MUST-FIRE moved to const declaration.
                     value1.Name9.Count != value2.Name11)
                 {
                     return false;
@@ -3589,6 +3589,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0256")]
         public Task CC0256Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 21 Dec 2026 (Overwatch Ruling A, e83504740): L1a reports a bounding const once at its declaration; pure const-reference use mark(s) dropped.
                 "CC-0256",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
@@ -3597,6 +3598,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0257")]
         public Task CC0257Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 21 Dec 2026 (Overwatch Ruling A, e83504740): L1a reports a bounding const once at its declaration; pure const-reference use mark(s) dropped.
                 "CC-0257",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
@@ -3621,6 +3623,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0260")]
         public Task CC0260Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 21 Dec 2026 (Overwatch Ruling A, e83504740): L1a reports a bounding const once at its declaration; pure const-reference use mark(s) dropped.
                 "CC-0260",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
@@ -3637,6 +3640,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0262")]
         public Task CC0262Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 21 Dec 2026 (Overwatch Ruling A, e83504740): L1a reports a bounding const once at its declaration; pure const-reference use mark(s) dropped.
                 "CC-0262",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
@@ -3733,6 +3737,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0274")]
         public Task CC0274Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 21 Dec 2026 (Overwatch Ruling A, e83504740): L1a reports a bounding const once at its declaration; pure const-reference use mark(s) dropped.
                 "CC-0274",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,

@@ -456,6 +456,7 @@ namespace UnnecessaryGuardGuard.Limits
             var counters = CountersOf(loop);
             var memberCounters = MemberCountersOf(loop);
             CollectLoopModulusBounds(loop, counters, found);
+            CollectLoopStepBounds(loop, condition, found);
             var retry = loop.Body.DescendantsAndSelf().OfType<ITryOperation>().Any(tryOperation => !tryOperation.Catches.IsEmpty);
             foreach (var part in LogicalParts(condition))
             {
@@ -671,6 +672,82 @@ namespace UnnecessaryGuardGuard.Limits
                     Add(found, remainder.RightOperand, "loop modulus");
                 }
             }
+        }
+
+        private static void CollectLoopStepBounds(ILoopOperation loop, IOperation condition, List<BoundCandidate> found)
+        {
+            var testedSymbols = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            foreach (var node in condition.DescendantsAndSelf())
+            {
+                switch (node)
+                {
+                    case ILocalReferenceOperation local:
+                        testedSymbols.Add(local.Local);
+                        break;
+                    case IFieldReferenceOperation field:
+                        testedSymbols.Add(field.Field.OriginalDefinition);
+                        break;
+                    case IPropertyReferenceOperation { Property.IsIndexer: false } property:
+                        testedSymbols.Add(property.Property.OriginalDefinition);
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            if (loop is IForLoopOperation forLoop)
+            {
+                foreach (var step in forLoop.AtLoopBottom.SelectMany(op => op.DescendantsAndSelf()).OfType<ICompoundAssignmentOperation>())
+                {
+                    if (IsStepOperator(step.OperatorKind) && !Literals.IsZero(step.Value))
+                    {
+                        Add(found, step.Value, "loop step");
+                    }
+                }
+            }
+
+            foreach (var step in loop.Body.DescendantsAndSelf().OfType<ICompoundAssignmentOperation>())
+            {
+                if (!IsStepOperator(step.OperatorKind) || Literals.IsZero(step.Value) || EnclosingLoop(step) != loop)
+                {
+                    continue;
+                }
+
+                var targetSym = ValidityTests.StripConversions(step.Target) switch
+                {
+                    ILocalReferenceOperation local => (ISymbol?)local.Local,
+                    IFieldReferenceOperation field => field.Field.OriginalDefinition,
+                    IPropertyReferenceOperation { Property.IsIndexer: false } property => property.Property.OriginalDefinition,
+                    _ => null,
+                };
+                if (targetSym is not null && testedSymbols.Contains(targetSym))
+                {
+                    Add(found, step.Value, "loop step");
+                }
+            }
+        }
+
+        private static bool IsStepOperator(BinaryOperatorKind kind) =>
+            kind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract
+                or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide
+                or BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift;
+
+        private static ILoopOperation? EnclosingLoop(IOperation operation)
+        {
+            for (var current = operation.Parent; current is not null; current = current.Parent)
+            {
+                if (current is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    return null;
+                }
+
+                if (current is ILoopOperation loop)
+                {
+                    return loop;
+                }
+            }
+
+            return null;
         }
     }
 }

@@ -322,7 +322,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
             internal static int Name1(double value1, double value2, double value3, int value4, int value5, out double value6, out double value7)
             {
-                const int value8 = 4;
+                const int value8 = 4;   // <- MUST-FIRE here (Corrected 2026-12-21, Overwatch e83504740: moved from const-only use to declaration)
                 var value9 = new double[3];
                 value9[0] = value1;
                 value9[1] = value2;
@@ -342,7 +342,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 for (value19 = 0; value19 <= value18; value19++, value17++)
                     value11[value19] = value17 < 0 ? 0.0 : Name2(value17);
                 double value20;
-                for (value19 = 0; value19 <= value8; value19++)   // <- MUST-FIRE here
+                for (value19 = 0; value19 <= value8; value19++)   // Corrected 2026-12-21 (Overwatch e83504740): MUST-FIRE moved to const declaration.
                 {
                     value20 = 0.0;
                     for (value17 = 0; value17 <= value14; value17++)
@@ -390,7 +390,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
             internal static int Name1(double value1, double value2, double value3, int value4, int value5, out double value6, out double value7)
             {
-                const int value8 = 4;
+                const int value8 = 4;   // <- MUST-FIRE here (Corrected 2026-12-21, Overwatch e83504740: moved from const-only use to declaration)
                 var value9 = new double[3];
                 value9[0] = value1;
                 value9[1] = value2;
@@ -420,7 +420,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     if (value13 == 0.0)
                     {
                         value16 = 0;
-                        for (value17 = value11 - 1; value17 >= value8; value17--)   // <- MUST-FIRE here
+                        for (value17 = value11 - 1; value17 >= value8; value17--)   // Corrected 2026-12-21 (Overwatch e83504740): MUST-FIRE moved to const declaration.
                             value16 |= value10[value17];
                         if (value16 == 0)
                         {
@@ -462,7 +462,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
             internal static int Name1(double value1, double value2, double value3, int value4, int value5, out double value6, out double value7)
             {
-                const int value8 = 4;
+                const int value8 = 4;   // <- MUST-FIRE here (Corrected 2026-12-21, Overwatch e83504740: moved from const-only use to declaration)
                 var value9 = new double[3];
                 value9[0] = value1;
                 value9[1] = value2;
@@ -491,7 +491,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 for (value15 = value11; value15 >= 0; value15--)
                 {
                     value13 = 0.0;
-                    for (var value17 = 0; value17 <= value8 && value17 <= value11 - value15; value17++)   // <- MUST-FIRE here
+                    for (var value17 = 0; value17 <= value8 && value17 <= value11 - value15; value17++)   // Corrected 2026-12-21 (Overwatch e83504740): MUST-FIRE moved to const declaration.
                         value13 += Name5(value17) * value16[value15 + value17];
                     value18[value11 - value15] = value13;
                 }
@@ -958,7 +958,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         if (value9 is not null)
                             value16.CopyTo(value9.AsSpan(value13));
                         if (value10 is not null)
-                            value10.AsSpan(value13, Name4.Name5).Fill(true);   // <- MUST-FIRE here
+                            value10.AsSpan(value13, Name4.Name5).Fill(true);
                     }
                     else
                     {
@@ -1881,6 +1881,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0384")]
         public Task CC0384Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 21 Dec 2026 (Overwatch Ruling A, e83504740): L1a reports a bounding const once at its declaration; pure const-reference use mark(s) dropped.
                 "CC-0384",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,

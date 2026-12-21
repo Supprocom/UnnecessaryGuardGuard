@@ -12,7 +12,6 @@ namespace UnnecessaryGuardGuard.Tests.Limits
     {
         [Theory]
         [InlineData("var r = seq.Take({|UGG7001:512 * 1024|});")]
-        [InlineData("var r = seq.Take({|UGG7001:Kb|});")]
         [InlineData("var r = seq.Take({|UGG7001:1 << 20|});")]
         [InlineData("var r = seq.Take((int){|UGG7001:Sizes.Big|});")]
         [InlineData("var r = seq.Take({|UGG7001:Cap|});")]
@@ -24,11 +23,16 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("var k = {|UGG7001:16|}; k = 32; var r = seq.Take(k);")]
         [InlineData("var k = 16; var j = {|UGG7001:k * 2|}; var r = seq.Take(j);")]
         public Task LiteralFormsAreFlaggedAsync(string statement) => VerifyAsync("""
-            private const int Kb = 4;
             private static readonly int Cap = 8;
             private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
             """ + Method(statement));
+
+        [Fact]
+        public Task AConstantPassedToTakeIsAFindingAtTheDefinitionOnlyAsync() => VerifyAsync("""
+            private const int {|UGG7001:Kb|} = 4;
+
+            """ + Method("var r = seq.Take(Kb);"));
 
         [Theory]
         [InlineData("var r = seq.Take(seq.Count() / {|UGG7001:2|});")]

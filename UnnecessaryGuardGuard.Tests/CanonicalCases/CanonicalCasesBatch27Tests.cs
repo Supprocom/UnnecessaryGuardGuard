@@ -2911,19 +2911,19 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static unsafe partial class Name3
                 {
             // BEGIN_CITED
+                private const byte Name1 = 7;   // <- MUST-FIRE here (Corrected 2026-12-21, Overwatch e83504740: moved from const-only use to declaration)
                 internal static long Name2(scoped ReadOnlySpan<byte> value1)
                 {
                     long value2 = 0;
                     foreach (ref readonly byte value3 in value1)
                     {
-                        if (value3 != Name1) throw new InvalidDataException("…1");   // <- MUST-FIRE here
+                        if (value3 != Name1) throw new InvalidDataException("…1");   // Corrected 2026-12-21 (Overwatch e83504740): MUST-FIRE moved to const declaration.
                         value2 += value3;
                     }
                     return value2;
                 }
             // END_CITED
                     internal static bool Name4(long value4, long value5) => value4 == Name1 * value5;
-                    private const byte Name1 = 7;
                 }
             }
 
