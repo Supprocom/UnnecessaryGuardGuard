@@ -22,6 +22,9 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 .ToArray();
         }
 
+        // Correction (Overwatch ruling-2026-12-21-class7step): the old Assert.Single predates the step rule. The `limit / Divisor` bound has the same constant that
+        // `scale *= Divisor` applies to the compared variable, so the bound has no finding of its own and the constant is reported once, at its declaration (line 5):
+        // a loop step is a literal limit (owner, 15 Dec 12:02:10Z). Two Warnings: the 4096 and Divisor's declaration.
         [Fact]
         public async Task LoopBoundWithoutIndexingCompositeDivideLoopBoundAndBitWidthReportUgg7001WhileZeroDoesNotAsync()
         {
@@ -53,7 +56,9 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 }
                 """;
             var hits = await LimitFindingsAsync(mustFire).ConfigureAwait(true);
-            Assert.Single(hits);   // the `limit / Divisor` loop bound has a literal-valued constant beside a non-literal term: an Info now (Overwatch 19 Dec)
+            Assert.Equal(2, hits.Length);
+            Assert.Contains(hits, h => h.Location.GetLineSpan().StartLinePosition.Line + 1 == 5);
+            Assert.DoesNotContain(hits, h => h.Location.GetLineSpan().StartLinePosition.Line + 1 == 18);
 
             const string zeroAndBitWidth = """
                 using System.Collections.Generic;
@@ -189,6 +194,35 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 """;
             var hits = await LimitFindingsAsync(mustFire).ConfigureAwait(true);
             Assert.Single(hits);
+        }
+
+        [Fact]
+        public async Task ABoundWhoseConstantDiffersFromTheStepKeepsItsOwnWarningAndTheStepConstantIsReportedAtItsDeclarationAsync()
+        {
+            // Overwatch ruling-2026-12-21-class7step: `scale <= limit / 8` with `scale *= Divisor` (Divisor = 4): the 8 is a real cap, so the bound Warning of 24e8aea stands,
+            // and the step constant gets its Warning at the declaration.
+            const string twin = """
+                public static class Doubling
+                {
+                    private const int Divisor = 4;
+
+                    public static int Grow(ulong limit)
+                    {
+                        var scale = 1UL;
+                        while (scale <= limit / 8)
+                        {
+                            scale *= Divisor;
+                        }
+
+                        return (int)scale;
+                    }
+                }
+                """;
+            var hits = await LimitFindingsAsync(twin).ConfigureAwait(true);
+            var lines = hits.Select(h => h.Location.GetLineSpan().StartLinePosition.Line + 1).OrderBy(line => line).ToArray();
+            Assert.Equal(2, lines.Length);
+            Assert.Equal(3, lines[0]);
+            Assert.Equal(8, lines[1]);
         }
 
         [Fact]
