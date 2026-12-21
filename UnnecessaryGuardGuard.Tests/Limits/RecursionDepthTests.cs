@@ -207,7 +207,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 var all = await RunAsync(Chain(methods)).ConfigureAwait(true);
                 var diagnostic = Assert.Single(all, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal));
                 Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Warning, diagnostic.Severity);
-                Assert.StartsWith("This constant Cap (100) is ", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+                Assert.Equal("This comparison bound is the constant Cap (100). Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
             }
         }
 

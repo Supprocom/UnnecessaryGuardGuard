@@ -65,6 +65,19 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly Compilation _compilation;
         private readonly Func<SyntaxTree, SemanticModel> _modelOf;
         private readonly System.Collections.Concurrent.ConcurrentDictionary<ISymbol, BoundKind> _memo = new(SymbolEqualityComparer.Default);
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<ISymbol, string> _positions = new(SymbolEqualityComparer.Default);
+        private string _lastPosition = "default";
+
+        // The word the finding names for this bound ("comparison", "size", "default", or the .NET API it bounds), as the approved UGG7001 text does.
+        private BoundKind Bound(string position)
+        {
+            _lastPosition = position;
+            return BoundKind.Bound;
+        }
+
+        /// <summary>The position word of the first bounding use found for the constant ("comparison", "size", "default", the API name).</summary>
+        public string PositionOf(IFieldSymbol constant) => _positions.TryGetValue(constant.OriginalDefinition, out var position) ? position : "default";
+
 
         public BoundUse(Compilation compilation, Func<SyntaxTree, SemanticModel> modelOf)
         {
@@ -135,6 +148,11 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             visiting.Remove(symbol);
+            if (result == BoundKind.Bound)
+            {
+                _positions[symbol] = _lastPosition;
+            }
+
             if (result == BoundKind.Bound || cuts == cutsBefore)
             {
                 _memo[symbol] = result;
@@ -192,19 +210,19 @@ namespace UnnecessaryGuardGuard.Limits
                     if (binary.IsKind(SyntaxKind.LessThanExpression) || binary.IsKind(SyntaxKind.LessThanOrEqualExpression)
                         || binary.IsKind(SyntaxKind.GreaterThanExpression) || binary.IsKind(SyntaxKind.GreaterThanOrEqualExpression))
                     {
-                        return BoundKind.Bound;
+                        return Bound("comparison");
                     }
 
                     if (binary.IsKind(SyntaxKind.CoalesceExpression))
                     {
-                        return ReferenceEquals(binary.Right, node) ? BoundKind.Bound : BoundKind.None;
+                        return ReferenceEquals(binary.Right, node) ? Bound("default") : BoundKind.None;
                     }
 
                     return IsArithmetic(binary) ? Classify(binary, model, visiting, ref cuts, direct: false) : BoundKind.None;
                 case ArrayRankSpecifierSyntax:
-                    return BoundKind.Bound;
+                    return Bound("size");
                 case ArgumentSyntax { Parent: BracketedArgumentListSyntax }:
-                    return BoundKind.Bound;
+                    return Bound("index");
                 case ArgumentSyntax argument:
                     return ClassifyArgument(argument, model, visiting, ref cuts);
                 case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }:
@@ -212,7 +230,7 @@ namespace UnnecessaryGuardGuard.Limits
                 case AssignmentExpressionSyntax assignment when ReferenceEquals(assignment.Right, node):
                     return model.GetSymbolInfo(assignment.Left).Symbol is { } target ? FollowTarget(target, visiting, ref cuts, direct) : BoundKind.None;
                 case AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression):
-                    return BoundKind.Bound;
+                    return Bound("default");
                 default:
                     return BoundKind.None;
             }
@@ -225,7 +243,7 @@ namespace UnnecessaryGuardGuard.Limits
         {
             if (target is IFieldSymbol { DeclaredAccessibility: not Accessibility.Private } or IPropertySymbol { DeclaredAccessibility: not Accessibility.Private })
             {
-                return BoundKind.Bound;
+                return Bound("default");
             }
 
             if (!direct)
@@ -235,7 +253,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             var own = Evaluate(target, visiting, ref cuts);
-            return own == BoundKind.Bound || HasNonIdentityRead(target) ? BoundKind.Bound : BoundKind.None;
+            return own == BoundKind.Bound ? own : HasNonIdentityRead(target) ? Bound("default") : BoundKind.None;
         }
 
         // A read of the symbol that is neither the target of a plain assignment nor an identity use (== or !=, a constant pattern, a case label).
@@ -303,7 +321,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if (IsApi(method, BoundingApis))
                 {
-                    return BoundKind.Bound;
+                    return Bound(method.MethodKind == MethodKind.Constructor ? method.ContainingType.Name : method.Name);
                 }
 
                 if (IsApi(method, TagStoreApis))

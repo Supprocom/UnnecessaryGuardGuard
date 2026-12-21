@@ -421,11 +421,13 @@ namespace UnnecessaryGuardGuard.Limits
                     continue;
                 }
 
-                var what = site.Symbol is IFieldSymbol { IsConst: true } ? "constant" : "table";
+                var isConstant = site.Symbol is IFieldSymbol { IsConst: true };
+                var position = site.Symbol is IFieldSymbol { IsConst: true } positioned ? _boundUse.PositionOf(positioned) : "table";
+                var phrase = isConstant ? "the constant " + site.Symbol.Name + " (" + site.Text + ")" : "the literal " + site.Text;
                 Emit(
                     UggDescriptors.LiteralBound,
                     site.At,
-                    string.Format(CultureInfo.InvariantCulture, "This {0} {1} ({2}) is a bound. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", what, site.Symbol.Name, site.Text));
+                    string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", position, phrase));
             }
         }
 
