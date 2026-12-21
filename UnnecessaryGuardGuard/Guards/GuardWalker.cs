@@ -1347,7 +1347,7 @@ namespace UnnecessaryGuardGuard.Guards
                 firing = side == FailSide.WhenTrue && !IsFailureExit(elseExit) ? null : elseExit;
                 firesWhenConditionFalse = true;
             }
-            else if (thenExit is null && conditional.WhenFalse is null && side != FailSide.WhenFalse && !IsFieldTeardown(conditional) && !IsUnrelatedBoolFlagWrite(conditional, side) && (HoldsOnlyWrites(conditional.WhenTrue) || SubstitutesTestedValue(conditional)))
+            else if (thenExit is null && conditional.WhenFalse is null && side != FailSide.WhenFalse && !IsFieldTeardown(conditional) && (!IsUnrelatedBoolFlagWrite(conditional, side) || FlagReplacementOf(conditional) is not null) && (HoldsOnlyWrites(conditional.WhenTrue) || SubstitutesTestedValue(conditional)))
             {
                 firing = new ExitInfo(GuardKind.Replace, exceptionType: null);
             }
@@ -1458,6 +1458,12 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var branch = statementAfter ?? (firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue);
             var value = SiteColumnRules.ReturnedValueOf(branch) ?? SubstitutedValue(conditional);
+            if (statementAfter is null && !firesWhenConditionFalse && FlagReplacementOf(conditional) is { } replacement)
+            {
+                // The flag only carries the condition to a later constant replacement: the replacing branch is the code that runs instead, its constant is the value.
+                branch = replacement.Branch;
+                value = replacement.Assignment.Value;
+            }
             return SiteColumnRules.Of(_model.Compilation, SiteColumns.FailingName(ValidityTests.FailingSide(conditional.Condition)), kind, SiteColumnRules.Branch(branch), _returnType, value);
         }
 
@@ -2642,6 +2648,84 @@ namespace UnnecessaryGuardGuard.Guards
         [GuardBoundary]
         private static bool HasEnumMemberConstant(System.Collections.Generic.List<object?> constants, IFieldSymbol member) =>
             constants.Any(constant => SameValue(constant, member.ConstantValue));
+
+        // Overwatch ruling 20 Dec (CC-0486): a flag that only carries a condition to a later constant replacement of the value the condition tests is one Replace
+        // with it. It holds when the flag is a local bool; its writes other than the initialiser sit in branches of conditions that test the symbol; every read of it is
+        // a condition whose branch assigns a constant to that symbol; and it is never returned, stored, passed on or read elsewhere.
+        private (IOperation Branch, ISimpleAssignmentOperation Assignment)? FlagReplacementOf(IConditionalOperation conditional)
+        {
+            if (_body is null || FailSideIsKnown(conditional))
+            {
+                return null;
+            }
+
+            var writes = conditional.WhenTrue.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>().ToList();
+            if (writes.Count == 0
+                || !HoldsOnlyWrites(conditional.WhenTrue)
+                || writes.Any(w => ValidityTests.StripConversions(w.Target) is not ILocalReferenceOperation { Local.Type.SpecialType: SpecialType.System_Boolean })
+                || writes.Select(w => ((ILocalReferenceOperation)ValidityTests.StripConversions(w.Target)!).Local).Distinct(SymbolEqualityComparer.Default).Count() != 1)
+            {
+                return null;
+            }
+
+            var flag = ((ILocalReferenceOperation)ValidityTests.StripConversions(writes[0].Target)!).Local;
+            ISymbol? replaced = null;
+            IOperation? replacingBranch = null;
+            ISimpleAssignmentOperation? replacing = null;
+            foreach (var reference in _body.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Where(r => SymbolEqualityComparer.Default.Equals(r.Local, flag)))
+            {
+                if (reference.Parent is ISimpleAssignmentOperation assignment && ReferenceEquals(assignment.Target, reference))
+                {
+                    // A write: it must sit in the then-branch of a condition that tests the replaced symbol (checked below once the symbol is known).
+                    continue;
+                }
+
+                var read = reference.Parent is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not ? not : (IOperation)reference;
+                if (read.Parent is not IConditionalOperation { Syntax: IfStatementSyntax } reading || !ReferenceEquals(reading.Condition, read))
+                {
+                    return null;
+                }
+
+                var branch = reading.WhenTrue;
+                var constantWrite = branch.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>().FirstOrDefault(w => w.Value.ConstantValue.HasValue && ReferencedSymbol(ValidityTests.StripConversions(w.Target) ?? w.Target) is not null);
+                if (constantWrite is null || ReferencedSymbol(ValidityTests.StripConversions(constantWrite.Target) ?? constantWrite.Target) is not { } target || (replaced is not null && !SymbolEqualityComparer.Default.Equals(replaced, target)))
+                {
+                    return null;
+                }
+
+                replaced = target;
+                replacingBranch = branch;
+                replacing = constantWrite;
+            }
+
+            if (replaced is null || replacing is null || replacingBranch is null)
+            {
+                return null;
+            }
+
+            // Every write of the flag (but the declaration's initialiser) sits in a branch of a condition that tests the symbol.
+            foreach (var write in _body.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>().Where(w => ValidityTests.StripConversions(w.Target) is ILocalReferenceOperation { Local: var local } && SymbolEqualityComparer.Default.Equals(local, flag)))
+            {
+                var tested = false;
+                for (var up = write.Parent; up is not null; up = up.Parent)
+                {
+                    if (up is IConditionalOperation owner && owner.Condition.DescendantsAndSelf().Any(node => ReferencedSymbol(node) is { } s && SymbolEqualityComparer.Default.Equals(s, replaced)))
+                    {
+                        tested = true;
+                        break;
+                    }
+                }
+
+                if (!tested)
+                {
+                    return null;
+                }
+            }
+
+            return (replacingBranch, replacing);
+        }
+
+        private static bool FailSideIsKnown(IConditionalOperation conditional) => ValidityTests.FailingSide(conditional.Condition) != FailSide.Unknown;
 
         private static bool IsUnrelatedBoolFlagWrite(IConditionalOperation conditional, FailSide side)
         {
