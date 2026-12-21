@@ -1687,7 +1687,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
                     private static void Name60(ControlFlowGraph value60, Name18.Name6 value61)
                     {
-                        Dictionary<ISymbol, (ISymbol? Owner, bool Scoped)> value62 = new(SymbolEqualityComparer.Default);
+                        Dictionary<ISymbol, (ISymbol? Owner, bool Scoped)> value62 = Name150(value60, value61);
                         ImmutableArray<BasicBlock> value63 = value60.Blocks;
                         Name18.Name20?[] value64 = new Name18.Name20?[value63.Length];
                         value64[0] = new Name18.Name20();
@@ -1717,6 +1717,58 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                                 }
                             }
                         }
+                    }
+                    private static bool Name153(IMethodSymbol value150) =>
+            value150.Name.IndexOf("…2", StringComparison.Ordinal) >= 0;
+                    private static Dictionary<ISymbol, (ISymbol? Owner, bool Scoped)> Name150(ControlFlowGraph value151, Name18.Name6 value152)
+                    {
+            Dictionary<ISymbol, (ISymbol? Owner, bool Scoped)> value153 = new(SymbolEqualityComparer.Default);
+            foreach (IOperation value154 in value151.Blocks
+                .SelectMany(value155 => value155.Operations)
+                .SelectMany(value156 => value156.DescendantsAndSelf()))
+            {
+                if (value154 is ISimpleAssignmentOperation { Target: ILocalReferenceOperation value157 } value158
+                    && value152.Name3(value157.Local.Type)
+                    && Name11(value158.Value) is IInvocationOperation value159
+                    && value152.Name151(value159.TargetMethod))
+                {
+                    value153[value157.Local] = (
+                        value159.TargetMethod.IsStatic
+                            ? value159.TargetMethod.ContainingType.GetMembers("…3").OfType<IPropertySymbol>().FirstOrDefault()
+                            : Name2(value159.Instance),
+                        Name153(value159.TargetMethod));
+                }
+                else if (value154 is IInvocationOperation value160
+                    && value152.Name151(value160.TargetMethod))
+                {
+                    foreach (IArgumentOperation value161 in value160.Arguments)
+                    {
+                        if (value161.Parameter?.RefKind == RefKind.Out
+                            && Name11(value161.Value) is ILocalReferenceOperation value162
+                            && value152.Name3(value162.Local.Type))
+                        {
+                            value153[value162.Local] = (
+                                Name2(value160.Instance),
+                                Name153(value160.TargetMethod));
+                        }
+                    }
+                }
+                else if (value154 is ISimpleAssignmentOperation { Target: ILocalReferenceOperation value163 } value164
+                    && value152.Name13(value163.Local.Type)
+                    && Name11(value164.Value) is IObjectCreationOperation value165)
+                {
+                    foreach (IArgumentOperation value166 in value165.Arguments)
+                    {
+                        if (value152.Name152(value166.Parameter?.Type) && Name2(value166.Value) is ISymbol value167)
+                        {
+                            value153[value163.Local] = (value167, false);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            return value153;
                     }
                     private static global::Microsoft.CodeAnalysis.IOperation Name11(global::Microsoft.CodeAnalysis.IOperation value26)
                     {
@@ -2038,7 +2090,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             Name62(value36, value110) || Name62(value36, value111) || Name62(value36, value112) || Name62(value36, value113) || Name62(value36, value116);
                         internal bool Name12(global::Microsoft.CodeAnalysis.ITypeSymbol? value37) =>
                             Name62(value37, value114) || Name62(value37, value115) || Name62(value37, value117) || Name62(value37, value122);
-                        private static bool Name62(ITypeSymbol? value141, INamedTypeSymbol? value142) =>
+                        internal bool Name152(ITypeSymbol? value170) => Name62(value170, value118) || Name62(value170, value114) || Name62(value170, value115);
+            internal bool Name151(IMethodSymbol value171) =>
+                value171.Name is "…4" or "…5" or "…6" or "…7" or "…8" or "…9" or "…10"
+                    or "…11" or "…12" or "…13" or "…14" or "…15" or "…16" or "…17" or "…18"
+                && Name3(value171.ReturnType is INamedTypeSymbol { SpecialType: SpecialType.System_Boolean }
+                    ? value171.Parameters.LastOrDefault(value172 => value172.RefKind == RefKind.Out && Name3(value172.Type))?.Type
+                    : value171.ReturnType);
+            private static bool Name62(ITypeSymbol? value141, INamedTypeSymbol? value142) =>
                             value142 is not null
                             && value141 is INamedTypeSymbol value143
                             && SymbolEqualityComparer.Default.Equals(value143.OriginalDefinition, value142);
@@ -2121,7 +2180,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
                     private static void Name60(ControlFlowGraph value60, Name18.Name6 value61)
                     {
-                        Dictionary<ISymbol, (ISymbol? Owner, bool Scoped)> value62 = new(SymbolEqualityComparer.Default);
+                        Dictionary<ISymbol, (ISymbol? Owner, bool Scoped)> value62 = Name150(value60, value61);
                         ImmutableArray<BasicBlock> value63 = value60.Blocks;
                         Name18.Name20?[] value64 = new Name18.Name20?[value63.Length];
                         value64[0] = new Name18.Name20();
@@ -2151,6 +2210,58 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                                 }
                             }
                         }
+                    }
+                    private static bool Name153(IMethodSymbol value150) =>
+            value150.Name.IndexOf("…2", StringComparison.Ordinal) >= 0;
+                    private static Dictionary<ISymbol, (ISymbol? Owner, bool Scoped)> Name150(ControlFlowGraph value151, Name18.Name6 value152)
+                    {
+            Dictionary<ISymbol, (ISymbol? Owner, bool Scoped)> value153 = new(SymbolEqualityComparer.Default);
+            foreach (IOperation value154 in value151.Blocks
+                .SelectMany(value155 => value155.Operations)
+                .SelectMany(value156 => value156.DescendantsAndSelf()))
+            {
+                if (value154 is ISimpleAssignmentOperation { Target: ILocalReferenceOperation value157 } value158
+                    && value152.Name3(value157.Local.Type)
+                    && Name11(value158.Value) is IInvocationOperation value159
+                    && value152.Name151(value159.TargetMethod))
+                {
+                    value153[value157.Local] = (
+                        value159.TargetMethod.IsStatic
+                            ? value159.TargetMethod.ContainingType.GetMembers("…3").OfType<IPropertySymbol>().FirstOrDefault()
+                            : Name2(value159.Instance),
+                        Name153(value159.TargetMethod));
+                }
+                else if (value154 is IInvocationOperation value160
+                    && value152.Name151(value160.TargetMethod))
+                {
+                    foreach (IArgumentOperation value161 in value160.Arguments)
+                    {
+                        if (value161.Parameter?.RefKind == RefKind.Out
+                            && Name11(value161.Value) is ILocalReferenceOperation value162
+                            && value152.Name3(value162.Local.Type))
+                        {
+                            value153[value162.Local] = (
+                                Name2(value160.Instance),
+                                Name153(value160.TargetMethod));
+                        }
+                    }
+                }
+                else if (value154 is ISimpleAssignmentOperation { Target: ILocalReferenceOperation value163 } value164
+                    && value152.Name13(value163.Local.Type)
+                    && Name11(value164.Value) is IObjectCreationOperation value165)
+                {
+                    foreach (IArgumentOperation value166 in value165.Arguments)
+                    {
+                        if (value152.Name152(value166.Parameter?.Type) && Name2(value166.Value) is ISymbol value167)
+                        {
+                            value153[value163.Local] = (value167, false);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            return value153;
                     }
                     private static global::Microsoft.CodeAnalysis.IOperation Name11(global::Microsoft.CodeAnalysis.IOperation value26)
                     {
@@ -2472,7 +2583,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             Name62(value36, value110) || Name62(value36, value111) || Name62(value36, value112) || Name62(value36, value113) || Name62(value36, value116);
                         internal bool Name12(global::Microsoft.CodeAnalysis.ITypeSymbol? value37) =>
                             Name62(value37, value114) || Name62(value37, value115) || Name62(value37, value117) || Name62(value37, value122);
-                        private static bool Name62(ITypeSymbol? value141, INamedTypeSymbol? value142) =>
+                        internal bool Name152(ITypeSymbol? value170) => Name62(value170, value118) || Name62(value170, value114) || Name62(value170, value115);
+            internal bool Name151(IMethodSymbol value171) =>
+                value171.Name is "…4" or "…5" or "…6" or "…7" or "…8" or "…9" or "…10"
+                    or "…11" or "…12" or "…13" or "…14" or "…15" or "…16" or "…17" or "…18"
+                && Name3(value171.ReturnType is INamedTypeSymbol { SpecialType: SpecialType.System_Boolean }
+                    ? value171.Parameters.LastOrDefault(value172 => value172.RefKind == RefKind.Out && Name3(value172.Type))?.Type
+                    : value171.ReturnType);
+            private static bool Name62(ITypeSymbol? value141, INamedTypeSymbol? value142) =>
                             value142 is not null
                             && value141 is INamedTypeSymbol value143
                             && SymbolEqualityComparer.Default.Equals(value143.OriginalDefinition, value142);

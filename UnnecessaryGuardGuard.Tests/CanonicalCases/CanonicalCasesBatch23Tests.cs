@@ -5219,6 +5219,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         private Name1 Name317() =>
                             Name217(new Name1(Name303, Name302, Name304, Name305, Name306));
 
+                        private void Name319(Name1 value420)
+                        {
+                            Name1 value421 = Name217(value420);
+                            Name303 = value421.Name11;
+                            Name302 = value421.Name5;
+                            Name304 = value421.Name28;
+                            Name305 = value421.Name345;
+                            Name306 = value421.Name347;
+                        }
+
                         private void Name212(ControlFlowGraph value313)
                         {
                             Name2.Clear();
@@ -6218,6 +6228,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
                         private Name1 Name317() =>
                             Name217(new Name1(Name303, Name302, Name304, Name305, Name306));
+
+                        private void Name319(Name1 value420)
+                        {
+                            Name1 value421 = Name217(value420);
+                            Name303 = value421.Name11;
+                            Name302 = value421.Name5;
+                            Name304 = value421.Name28;
+                            Name305 = value421.Name345;
+                            Name306 = value421.Name347;
+                        }
 
                         private void Name212(ControlFlowGraph value313)
                         {
