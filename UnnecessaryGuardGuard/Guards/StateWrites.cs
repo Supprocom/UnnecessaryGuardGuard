@@ -108,6 +108,21 @@ namespace UnnecessaryGuardGuard.Guards
             return false;
         }
 
+        /// <summary>The loops around <paramref name="operation"/> inside <paramref name="scope"/>, nearest first.</summary>
+        public static List<ILoopOperation> EnclosingLoops(IOperation operation, IOperation scope)
+        {
+            var loops = new List<ILoopOperation>();
+            for (var current = operation.Parent; current is not null && !ReferenceEquals(current, scope); current = current.Parent)
+            {
+                if (current is ILoopOperation loop)
+                {
+                    loops.Add(loop);
+                }
+            }
+
+            return loops;
+        }
+
         /// <summary>The operation that owns <paramref name="operation"/>: the body of its method, or of the lambda or local function it sits in.</summary>
         public static IOperation ScopeOf(IOperation operation)
         {
@@ -184,8 +199,22 @@ namespace UnnecessaryGuardGuard.Guards
                     }
 
                     break;
+                case IBinaryOperation binary:
+                    foreach (var inner in RootsOf(binary.LeftOperand).Concat(RootsOf(binary.RightOperand)))
+                    {
+                        yield return inner;
+                    }
+
+                    break;
                 case IInvocationOperation call:
                     foreach (var inner in RootsOf(call.Instance).Concat(call.Arguments.SelectMany(argument => RootsOf(argument.Value))))
+                    {
+                        yield return inner;
+                    }
+
+                    break;
+                case { Kind: OperationKind.None }:
+                    foreach (var inner in stripped.ChildOperations.SelectMany(child => RootsOf(child)))
                     {
                         yield return inner;
                     }
@@ -246,6 +275,14 @@ namespace UnnecessaryGuardGuard.Guards
                     break;
                 case IParameterReferenceOperation parameter:
                     result.Add(new StateWrite(parameter.Parameter, node, content));
+                    break;
+                case { Kind: OperationKind.None }:
+                    // A pointer dereference or pointer element access: Roslyn gives it no operation of its own; its children are the pointer and the offset.
+                    foreach (var root in stripped.ChildOperations.SelectMany(child => RootsOf(child)))
+                    {
+                        result.Add(new StateWrite(root, node, true));
+                    }
+
                     break;
                 default:
                     break;

@@ -292,7 +292,7 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         // The symbols the condition reads, followed through the locals it reads to the values written into them.
-        private static HashSet<ISymbol> TestedSymbols(IOperation condition, IOperation scope)
+        internal static HashSet<ISymbol> TestedSymbols(IOperation condition, IOperation scope)
         {
             var result = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
             var queue = new Queue<IOperation>();
@@ -329,19 +329,7 @@ namespace UnnecessaryGuardGuard.Guards
             return result;
         }
 
-        private static List<ILoopOperation> EnclosingLoops(IOperation operation, IOperation scope)
-        {
-            var loops = new List<ILoopOperation>();
-            for (var current = operation.Parent; current is not null && !ReferenceEquals(current, scope); current = current.Parent)
-            {
-                if (current is ILoopOperation loop)
-                {
-                    loops.Add(loop);
-                }
-            }
-
-            return loops;
-        }
+        private static List<ILoopOperation> EnclosingLoops(IOperation operation, IOperation scope) => StateWrites.EnclosingLoops(operation, scope);
 
         // A write that can run before the test: state outside the method (a field, a property, a ref or out parameter, the content of a
         // parameter) any time; a local only when written before the if, or in a loop around it that the local is declared outside of.

@@ -47,9 +47,35 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [MemberData(nameof(Claimed))]
         public void TheClaimedTwinsAreCaught(string id, string handled, string traced)
         {
-            var (actualHandled, actualTraced) = Run(id);
+            var (actualHandled, actualTraced, _) = Run(id);
             Assert.Contains(handled, actualHandled, StringComparison.Ordinal);
             Assert.Equal(traced, actualTraced);
+        }
+
+        public static TheoryData<string, string> RouteClaimed => new()
+        {
+            { "CC-0656", "EnclosingLoopRerunsIt" }, { "CC-0673", "EarlierLoopWritesTheSameOutputs" },
+        };
+
+        [Theory]
+        [MemberData(nameof(RouteClaimed))]
+        public void TheOtherRouteIsShown(string id, string route) => Assert.Equal(route, Run(id).Item3);
+
+        [Theory]
+        [InlineData("CC-1137")]
+        [InlineData("CC-1139")]
+        [InlineData("CC-1141")]
+        [InlineData("CC-1095")]
+        [InlineData("CC-1140")]
+        [InlineData("CC-1161")]
+        [InlineData("CC-1109")]
+        [InlineData("CC-1112")]
+        [InlineData("CC-1168")]
+        [InlineData("CC-1190")]
+        public void ThePositivesShowNoOtherCodeAndNoRoute(string id)
+        {
+            var (handled, traced, route) = Run(id);
+            Assert.Equal(("None", "None", "None"), (handled, traced, route));
         }
 
         [Fact]
@@ -69,8 +95,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             {
                 try
                 {
-                    var (handled, traced) = Run(id);
-                    return id + "\t" + handled + "\t" + traced;
+                    var (handled, traced, route) = Run(id);
+                    return id + "\t" + handled + "\t" + traced + "\t" + route;
                 }
 #pragma warning disable CA1031 // the dump records every failure of a twin as its own row
                 catch (Exception exception)
@@ -102,7 +128,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             return (string)field.GetRawConstantValue()!;
         }
 
-        private static (string, string) Run(string id)
+        private static (string, string, string) Run(string id)
         {
             var references = new List<MetadataReference>
             {
@@ -119,7 +145,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             var conditional = (IConditionalOperation)model.GetOperation(statement)!;
             var exiting = GuardWalker.SkipExitOf(conditional.WhenTrue) is not null || ThrowExits.EndsInThrow(conditional.WhenTrue) ? conditional.WhenTrue : conditional.WhenFalse ?? conditional.WhenTrue;
             var region = GuardWalker.RegionOf(conditional);
-            return (string.Join("+", OtherCodeHandles.All(compilation, conditional, exiting, region)) is { Length: > 0 } all ? all : "None", TracedExit.Find(compilation, conditional, exiting, region).ToString());
+            return (string.Join("+", OtherCodeHandles.All(compilation, conditional, exiting, region)) is { Length: > 0 } all ? all : "None", TracedExit.Find(compilation, conditional, exiting, region).ToString(), OtherRouteToTheElement.Find(compilation, conditional, region).ToString());
         }
     }
 }

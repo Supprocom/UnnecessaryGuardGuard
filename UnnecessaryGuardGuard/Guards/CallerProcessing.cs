@@ -13,13 +13,22 @@ namespace UnnecessaryGuardGuard.Guards
     /// </summary>
     internal static class CallerProcessing
     {
-        public static bool EveryCallerProcessedItFirst(Compilation compilation, IConditionalOperation conditional)
+        public static bool EveryCallerProcessedItFirst(Compilation compilation, IConditionalOperation conditional) =>
+            conditional.SemanticModel?.GetEnclosingSymbol(conditional.Syntax.SpanStart) is IMethodSymbol own
+            && CallersOf(compilation, conditional) is { Count: > 0 } calls
+            && calls.All(call => ProcessedBefore(call.Model, call.Syntax, own));
+
+        /// <summary>
+        /// Every call of the method the conditional sits in, when all of them are known: the method cannot be reached from outside the
+        /// compilation and is never used as anything but a called name. Null when it can be reached some other way.
+        /// </summary>
+        public static List<(SemanticModel Model, InvocationExpressionSyntax Syntax)>? CallersOf(Compilation compilation, IConditionalOperation conditional)
         {
             if (conditional.SemanticModel is not { } model
                 || model.GetEnclosingSymbol(conditional.Syntax.SpanStart) is not IMethodSymbol { } own
                 || !IsReachableOnlyFromTheAnalysedCode(own))
             {
-                return false;
+                return null;
             }
 
             var calls = new List<(SemanticModel Model, InvocationExpressionSyntax Syntax)>();
@@ -37,14 +46,14 @@ namespace UnnecessaryGuardGuard.Guards
                     var invocation = identifier.AncestorsAndSelf().OfType<InvocationExpressionSyntax>().FirstOrDefault(candidate => candidate.Expression == identifier || candidate.Expression.DescendantNodesAndSelf().Contains(identifier));
                     if (invocation is null || !IsTheCalledName(invocation, identifier))
                     {
-                        return false;
+                        return null;
                     }
 
                     calls.Add((treeModel, invocation));
                 }
             }
 
-            return calls.Count > 0 && calls.All(call => ProcessedBefore(call.Model, call.Syntax, own));
+            return calls;
         }
 
         private static bool IsTheCalledName(InvocationExpressionSyntax invocation, IdentifierNameSyntax identifier) =>
