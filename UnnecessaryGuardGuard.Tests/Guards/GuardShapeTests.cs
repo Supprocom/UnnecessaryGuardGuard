@@ -1,4 +1,6 @@
+using System;
 using System.Threading.Tasks;
+using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 using static UnnecessaryGuardGuard.Tests.Guards.GuardTestSupport;
 
@@ -192,7 +194,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Fact]
         public Task GuardInsideALocalFunctionAndALambdaIsFoundOnceAsync() => VerifyAsync("""
-            public void M()
+            public void M(string? arg)
             {
                 void Local(string? s)
                 {
@@ -203,10 +205,33 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 {
                     if (s == null) throw new InvalidOperationException();
                 };
-                Local(null);
-                action(null);
+                Local(arg);
+                action(arg);
             }
             """);
+
+        // The old input of the test above: every call passes null, so each check is true in every state that reaches it (UGG1005, R3).
+        [Fact]
+        public async Task AGuardInALocalFunctionAndALambdaThatEveryCallerPassesNullToIsAlwaysTrueAsync()
+        {
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+                public void M()
+                {
+                    void Local(string? s)
+                    {
+                        if (s == null) throw new InvalidOperationException();
+                    }
+
+                    Action<string?> action = s =>
+                    {
+                        if (s == null) throw new InvalidOperationException();
+                    };
+                    Local(null);
+                    action(null);
+                }
+                """)).ConfigureAwait(true);
+            Assert.Contains(all, d => string.Equals(d.Id, "UGG1005", StringComparison.Ordinal) && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("'s == null' is always true here", StringComparison.Ordinal));
+        }
 
         [Fact]
         public Task ExpressionBodiedPropertyAccessorIsAnalyzedAsync() => VerifyAsync("""

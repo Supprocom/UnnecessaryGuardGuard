@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts;
 using UnnecessaryGuardGuard.Facts.Engine;
@@ -151,7 +152,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                             ? "'" + part.Text + "' is never true here: " + typeLimit + "."
                             : "'" + part.Text + "' is never true here: " + ProofText.Describe(start, context.Facts, new[] { part }) + ". Delete this check.");
                 case ProofStatus.Needed:
-                    return AlwaysTrue(context, start, part) ?? ExitEquivalence.Check(context, scope, start, part, remaining) ?? ArmAnalysis.Check(context, scope, part, remaining);
+                    return AlwaysTrue(context, scope, start, part) ?? ExitEquivalence.Check(context, scope, start, part, remaining) ?? ArmAnalysis.Check(context, scope, part, remaining);
                 case ProofStatus.CoveredByParts:
                 case ProofStatus.CoveredByGuard:
                     return new ClassOneFinding(DiagnosticIds.CoveredByLaterCheck, part, CoveredMessage(part, result, scope.Parts, context.Facts.Context));
@@ -165,11 +166,33 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
         }
 
+        // True when the branch the guard takes ends in a jump (return, throw, break, continue, goto) or the guard is a throw helper or a `?? throw`: only
+        // then "the code after it never runs" is said of an always-true part.
+        private static bool Leaves(GuardSite site) =>
+            site.Operation switch
+            {
+                IConditionalOperation conditional when site.Node is IfStatementSyntax => EndsInJump(site.FiresWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue),
+                ICoalesceOperation coalesce => coalesce.WhenNull is IThrowOperation,
+                IInvocationOperation => site.Kind == GuardKind.Refuse,
+                _ => false,
+            };
+
+        private static bool EndsInJump(IOperation? branch)
+        {
+            IOperation? last = branch is IBlockOperation { Operations: { Length: > 0 } statements } ? statements[statements.Length - 1] : branch;
+            return last switch
+            {
+                IReturnOperation or IThrowOperation or IBranchOperation => true,
+                IExpressionStatementOperation { Operation: IThrowOperation } => true,
+                _ => false,
+            };
+        }
+
         // The mirror of "never true": the part is true in every state that reaches it, so as a check it decides nothing and the code after the
         // guard never runs. The text never advises deleting the guard: removing an always-true `if (...) return` would run the dead code.
-        private static ClassOneFinding? AlwaysTrue(ProofContext context, FactState start, FirePart part)
+        private static ClassOneFinding? AlwaysTrue(ProofContext context, GuardScope scope, FactState start, FirePart part)
         {
-            if (start.IsBottom || !part.Assume(context, start, truth: false).IsBottom)
+            if (!Leaves(scope.Site) || start.IsBottom || !part.Assume(context, start, truth: false).IsBottom)
             {
                 return null;
             }
