@@ -1219,6 +1219,7 @@ namespace UnnecessaryGuardGuard.Guards
             var region = RegionOf(conditional);
             if (dropExit is null || dropBranch is null || IsSearchResultBreak(conditional, divertsWhenFalse, loops)
                 || IsExistenceAnswer(conditional, dropBranch)
+                || ReturnsTheElement(dropBranch, loops)
                 || ReportOnlyBypass.OnlyReports(conditional, region)
                 || (LastBranchOperation(dropBranch) is { BranchKind: BranchKind.Continue } && BypassedOnlyFeedsResult(region)))
             {
@@ -1237,7 +1238,58 @@ namespace UnnecessaryGuardGuard.Guards
                 Flatten(condition),
                 _containing,
                 _insideBoundary,
-                dropColumns with { UnprovenMaybe = unprovenDrop }));
+                dropColumns with { UnprovenMaybe = unprovenDrop },
+                leavesTheMethod: ReturnOf(dropBranch) is not null));
+        }
+
+        // A `for` goes through a collection by index where the test reads the element at the index and the loop's bound, directly or
+        // through a local, reads a property of the same collection (its count or length).
+        private bool GoesThroughByIndex(IOperation condition, LoopContext loop)
+        {
+            if (loop.IsForEach || loop.IsWhileOrDo || loop.Collection is not { } bound)
+            {
+                return false;
+            }
+
+            var collections = condition.DescendantsAndSelf()
+                .Where(operation => ReadsElementOf(operation, loop))
+                .Select(operation => operation switch
+                {
+                    IArrayElementReferenceOperation element => element.ArrayReference,
+                    IPropertyReferenceOperation indexer => indexer.Instance,
+                    _ => null,
+                })
+                .SelectMany(collection => collection is null ? Enumerable.Empty<ISymbol>() : StateWrites.Referenced(collection))
+                .ToList();
+            var bounds = bound.DescendantsAndSelf()
+                .OfType<ILocalReferenceOperation>()
+                .Where(read => !loop.Declares(read.Local))
+                .SelectMany(read => WritesOf(read.Local).Select(write => write.Value))
+                .Append(bound);
+            return bounds.SelectMany(value => value.DescendantsAndSelf())
+                .OfType<IPropertyReferenceOperation>()
+                .Any(property => property is { Property.IsIndexer: false, Instance: { } instance }
+                    && StateWrites.Referenced(instance).Any(symbol => collections.Contains(symbol, SymbolEqualityComparer.Default)));
+        }
+
+        /// <summary>The <c>return</c> the branch ends with, or null when it does not end with one.</summary>
+        internal static IReturnOperation? ReturnOf(IOperation branch) => branch switch
+        {
+            IBlockOperation block => block.Operations.IsEmpty ? null : ReturnOf(block.Operations[block.Operations.Length - 1]),
+            IReturnOperation { Kind: OperationKind.Return } returned => returned,
+            _ => null,
+        };
+
+        // A return that hands back the loop's element, or a member read from it, is the method's answer: a search, which passes nothing over.
+        private static bool ReturnsTheElement(IOperation branch, ImmutableArray<LoopContext> loops)
+        {
+            var value = ValidityTests.StripConversions(ReturnOf(branch)?.ReturnedValue);
+            while (value is IMemberReferenceOperation { Instance: { } instance } && !loops.Any(loop => ReadsElementOf(value, loop)))
+            {
+                value = ValidityTests.StripConversions(instance);
+            }
+
+            return value is not null && loops.Any(loop => ReadsElementOf(value, loop));
         }
 
         // A branch that only exits (a bare return, continue, break or yield break) is a skip whatever its condition tests. It is a
@@ -1787,8 +1839,8 @@ namespace UnnecessaryGuardGuard.Guards
             return IsStoredDefault(chosen) ? chosen : null;
         }
 
-        // The fallback is a value written in the code or held in a member: a non-null constant other than a negative sentinel,
-        // or a field or property read on a stored value. Not counted: null, default and IntPtr.Zero (no value of their own); a negative sentinel
+        // The fallback is a value written in the code or held somewhere: a non-null constant other than a negative sentinel,
+        // or a field, property, indexer or array element read on a stored value. Not counted: null, default and IntPtr.Zero (no value of their own); a negative sentinel
         // (the not-found answer); a parameter (the caller's own default); and anything computed (a call, a creation, an empty
         // collection, an assignment that stores what it computes: the memoization shape, spec 2.1).
         private static bool IsStoredDefault(IOperation fallback)
@@ -1803,7 +1855,10 @@ namespace UnnecessaryGuardGuard.Guards
                 // The only static field of IntPtr and UIntPtr is Zero: a read of it is not a stored default value.
                 IFieldReferenceOperation { Field: { IsStatic: true } field } when IsPointerSized(field.ContainingType) => false,
                 IFieldReferenceOperation field => !ComputesValue(field.Instance),
-                IPropertyReferenceOperation { Property.IsIndexer: false } property => !ComputesValue(property.Instance),
+                IPropertyReferenceOperation property => !ComputesValue(property.Instance),
+                // One element of an array; a range of one is a new array.
+                IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol array } element
+                    when SymbolEqualityComparer.Default.Equals(array.ElementType, element.Type) => !ComputesValue(element.ArrayReference),
                 _ => false,
             };
         }
@@ -2229,19 +2284,21 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (exit.Kind == GuardKind.Skip && !isTypeSwitch && !loops.IsEmpty && ReadsLoopElement(switchStatement.Value, loops))
             {
-                AddSwitchDrop(node, switchStatement, location, text, columns, loops);
+                var leaves = defaultSection is not null
+                    && BodyWithoutClosingBreak(defaultSection, switchStatement).LastOrDefault() is { } last
+                    && ReturnOf(last) is not null;
+                AddSwitchDrop(node, switchStatement, location, text, columns, leaves);
                 return;
             }
 
             AddGuard(node, switchStatement, location, text, exit.Kind, ImmutableArray<IOperation>.Empty, firesWhenConditionFalse: false, exit.ExceptionType, columns);
         }
 
-        private void AddSwitchDrop(SyntaxNode node, ISwitchOperation switchStatement, Location location, string text, SiteColumns columns, ImmutableArray<LoopContext> loops)
+        private void AddSwitchDrop(SyntaxNode node, ISwitchOperation switchStatement, Location location, string text, SiteColumns columns, bool leavesTheMethod)
         {
-            _ = loops;
             var switchDropColumns = TraceRule.ApplyToDrop(columns);
             var unprovenSwitchDrop = switchDropColumns.Reported && !IsExhaustiveEnumSwitchWithoutDefault(switchStatement);
-            _drops.Add(new DropSite(node, switchStatement, location, text, ImmutableArray.Create(switchStatement.Value), _containing, _insideBoundary, switchDropColumns with { UnprovenMaybe = unprovenSwitchDrop }));
+            _drops.Add(new DropSite(node, switchStatement, location, text, ImmutableArray.Create(switchStatement.Value), _containing, _insideBoundary, switchDropColumns with { UnprovenMaybe = unprovenSwitchDrop }, leavesTheMethod));
         }
 
         private static bool IsExhaustiveEnumSwitchWithoutDefault(ISwitchOperation switchStatement) =>
@@ -2550,7 +2607,8 @@ namespace UnnecessaryGuardGuard.Guards
                 Flatten(conditional.Condition),
                 _containing,
                 _insideBoundary,
-                dropColumns with { UnprovenMaybe = dropColumns.Reported }));
+                dropColumns with { UnprovenMaybe = dropColumns.Reported },
+                leavesTheMethod: false));
             return true;
         }
 
@@ -3328,7 +3386,7 @@ namespace UnnecessaryGuardGuard.Guards
             if (dropExit.Kind != GuardKind.Skip
                 || region.Count == 0
                 || !RegionReferencesAnyStateOrInput(region)
-                || !loops.Any(loop => loop.IsForEach)
+                || !loops.Any(loop => loop.IsForEach || (ReturnOf(dropBranch) is not null && GoesThroughByIndex(conditional.Condition, loop)))
                 || IsGeneratorCompletionYieldBreak(conditional, divertsWhenFalse)
                 || IsPartialIdempotentRelaxationContinue(conditional, divertsWhenFalse)
                 || IsAccumulatorOrMultiWriteLoopBreak(conditional, divertsWhenFalse, loops)
