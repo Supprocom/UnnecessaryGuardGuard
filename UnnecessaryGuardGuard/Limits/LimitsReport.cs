@@ -521,7 +521,7 @@ namespace UnnecessaryGuardGuard.Limits
                     Emit(
                         UggDescriptors.LiteralBound,
                         site.At,
-                        LiteralBoundMessage(site, phrase));
+                        LiteralBoundMessage(site, phrase) + ZeroFormOf(site.Origin));
                 }
             }
         }
@@ -635,8 +635,14 @@ namespace UnnecessaryGuardGuard.Limits
             Emit(
                 UggDescriptors.LiteralBound,
                 site.At,
-                string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", site.Position, phrase));
+                string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", site.Position, phrase) + ZeroFormOf(site.Origin));
         }
+
+        // "count < 1" and "count >= 1" test a count against zero: the message names that form. Empty for every other literal.
+        private string ZeroFormOf(IOperation? origin) =>
+            CountAgainstOne.Of(origin, _state.Facts) is var (count, zeroForm)
+                ? string.Format(CultureInfo.InvariantCulture, " {0} is never negative, so this test can also be written `{0} {1}`, with zero.", count, zeroForm)
+                : string.Empty;
 
         // A literal an analyzed caller passes to a parameter that holds a bound is reported at the caller (spec 20.4).
         private void LiteralsPassedThroughParameters()
