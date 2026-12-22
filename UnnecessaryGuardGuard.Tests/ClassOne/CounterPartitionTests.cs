@@ -43,8 +43,11 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [Fact]
         public async Task AGuardOnTheEmptyPartOfAPartitionIsReportedAsync()
         {
-            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Method("rest.Count == 0", string.Empty, string.Empty, string.Empty))).ConfigureAwait(true);
-            Assert.Contains(diagnostics, d => d.Id is "UGG1002");
+            string source = Wrap(Method("rest.Count == 0", string.Empty, string.Empty, string.Empty));
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
+            var found = Assert.Single(diagnostics, d => d.Id is "UGG1002");
+            var span = found.Location.SourceSpan;
+            Assert.Equal("rest.Count == 0", source.Substring(span.Start, span.Length));
         }
 
         // Without the early return the count can be zero, and 0f / 0 is NaN, not 1.

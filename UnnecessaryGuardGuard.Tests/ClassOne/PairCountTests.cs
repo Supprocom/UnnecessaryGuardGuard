@@ -72,9 +72,10 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 + "public float Other(" + Spans + ") { B d = new D(); return d.Core(x, y); }",
 
             // Next writes width between the two cuts, so a can have one element and b none.
-            "public float Run(" + Spans + ", int width) => Core(x.Slice(0, width), y.Slice(Next(ref width), width));\n"
+            "internal static class K\n{\n"
+                + "public static float Run(" + Spans + ", int width) => Core(x.Slice(0, width), y.Slice(Next(ref width), width));\n"
                 + "private static int Next(ref int width) { width = 0; return 0; }\n"
-                + "private static " + Signature + "\n" + Body(),
+                + "private static " + Signature + "\n" + Body() + "\n}",
 
             // Impl has no interface of its own; D gives its Core to I, and the call through I can pass one element and an empty b.
             "internal interface I { " + Signature + "; } internal class Impl { public " + Signature + "\n" + Body() + " }\n"
