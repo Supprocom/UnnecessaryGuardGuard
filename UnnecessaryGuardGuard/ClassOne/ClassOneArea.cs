@@ -2,6 +2,9 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.ExceptionServices;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -44,61 +47,114 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (!ordered.Any(static candidate => candidate.HasRemovable))
             {
-                EmitUnfiltered(ordered, state, context.ReportDiagnostic);
+                EmitUnfiltered(ordered, state, context.ReportDiagnostic, context.CancellationToken);
                 return;
             }
 
-            Dictionary<IOperation, ImmutableArray<TextSpan>> committedByBlock = ResolveCommittedRemovals(ordered, state);
+            Dictionary<IOperation, ImmutableArray<TextSpan>> committedByBlock = ResolveCommittedRemovals(ordered, state, context.CancellationToken);
             state.SetRemovedClassOneConditions(BuildMapExcluding(committedByBlock, excludedBlock: null));
-            EmitWithCommittedRemovals(ordered, committedByBlock, state, context.ReportDiagnostic);
+            EmitWithCommittedRemovals(ordered, committedByBlock, state, context.ReportDiagnostic, context.CancellationToken);
         }
 
-        private static void EmitUnfiltered(List<CandidateBlock> ordered, UggCompilationState state, System.Action<Diagnostic> report)
-        {
-            foreach (CandidateBlock candidate in ordered)
-            {
-                using var limitScope = AnalysisLimits.Enter(state.LimitsFor(candidate.Block.Syntax.SyntaxTree));
-                using var dialScope = state.Dials.Enter();
-                _ = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, candidate.NonPrimary, state, state.Facts, report);
-            }
-        }
+        private static void EmitUnfiltered(
+            List<CandidateBlock> ordered,
+            UggCompilationState state,
+            System.Action<Diagnostic> report,
+            CancellationToken cancellationToken) =>
+            ReportInOrder(
+                ordered,
+                state,
+                report,
+                (candidate, collect) => _ = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, candidate.NonPrimary, state, state.Facts, collect),
+                cancellationToken);
 
         private static void EmitWithCommittedRemovals(
             List<CandidateBlock> ordered,
             Dictionary<IOperation, ImmutableArray<TextSpan>> committedByBlock,
             UggCompilationState state,
-            System.Action<Diagnostic> report)
+            System.Action<Diagnostic> report,
+            CancellationToken cancellationToken) =>
+            ReportInOrder(
+                ordered,
+                state,
+                report,
+                (candidate, collect) =>
+                {
+                    CompilationFacts finalFacts = state.Facts.WithRemovedConditions(BuildMapExcluding(committedByBlock, candidate.Block));
+                    _ = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, candidate.NonPrimary, state, finalFacts, collect);
+                },
+                cancellationToken);
+
+        // The blocks are evaluated in parallel and their findings reported in the order of the blocks.
+        private static void ReportInOrder(
+            List<CandidateBlock> ordered,
+            UggCompilationState state,
+            System.Action<Diagnostic> report,
+            System.Action<CandidateBlock, System.Action<Diagnostic>> evaluate,
+            CancellationToken cancellationToken)
         {
-            foreach (CandidateBlock candidate in ordered)
+            var found = new List<Diagnostic>[ordered.Count];
+            ForEachCandidate(
+                ordered,
+                state,
+                index =>
+                {
+                    var findings = new List<Diagnostic>();
+                    evaluate(ordered[index], findings.Add);
+                    found[index] = findings;
+                },
+                cancellationToken);
+            foreach (Diagnostic diagnostic in found.SelectMany(static findings => findings))
             {
-                using var limitScope = AnalysisLimits.Enter(state.LimitsFor(candidate.Block.Syntax.SyntaxTree));
-                using var dialScope = state.Dials.Enter();
-                CompilationFacts finalFacts = state.Facts.WithRemovedConditions(BuildMapExcluding(committedByBlock, candidate.Block));
-                _ = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, candidate.NonPrimary, state, finalFacts, report);
+                report(diagnostic);
+            }
+        }
+
+        // One task per block, each under the block's limits and dials. A failure is rethrown as it was thrown.
+        private static void ForEachCandidate(
+            List<CandidateBlock> ordered,
+            UggCompilationState state,
+            System.Action<int> work,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                _ = Parallel.ForEach(
+                    Partitioner.Create(Enumerable.Range(0, ordered.Count), EnumerablePartitionerOptions.NoBuffering),
+                    new ParallelOptions { CancellationToken = cancellationToken },
+                    index =>
+                    {
+                        using var limitScope = AnalysisLimits.Enter(state.LimitsFor(ordered[index].Block.Syntax.SyntaxTree));
+                        using var dialScope = state.Dials.Enter();
+                        work(index);
+                    });
+            }
+            catch (System.AggregateException failures)
+            {
+                ExceptionDispatchInfo.Capture(failures.Flatten().InnerExceptions[0]).Throw();
             }
         }
 
         private static Dictionary<IOperation, ImmutableArray<TextSpan>> ResolveCommittedRemovals(
             List<CandidateBlock> ordered,
-            UggCompilationState state)
+            UggCompilationState state,
+            CancellationToken cancellationToken)
         {
             Dictionary<IOperation, ImmutableArray<TextSpan>> tentativeByBlock = ordered.ToDictionary(
                 static candidate => candidate.Block,
                 static candidate => candidate.TentativeRemoved);
+            var resolved = new ImmutableArray<TextSpan>[ordered.Count];
+            ForEachCandidate(
+                ordered,
+                state,
+                index => resolved[index] = ordered[index].HasRemovable
+                    ? Probe(ordered[index], BuildMapExcluding(tentativeByBlock, ordered[index].Block), state).RemovedSpans
+                    : ImmutableArray<TextSpan>.Empty,
+                cancellationToken);
             var committedByBlock = new Dictionary<IOperation, ImmutableArray<TextSpan>>();
-
-            foreach (CandidateBlock candidate in ordered)
+            for (int index = 0; index < ordered.Count; index++)
             {
-                if (!candidate.HasRemovable)
-                {
-                    committedByBlock[candidate.Block] = ImmutableArray<TextSpan>.Empty;
-                }
-                else
-                {
-                    using var limitScope = AnalysisLimits.Enter(state.LimitsFor(candidate.Block.Syntax.SyntaxTree));
-                    using var dialScope = state.Dials.Enter();
-                    committedByBlock[candidate.Block] = Probe(candidate, BuildMapExcluding(tentativeByBlock, candidate.Block), state).RemovedSpans;
-                }
+                committedByBlock[ordered[index].Block] = resolved[index];
             }
 
             CommitCycleBreakers(ordered, committedByBlock, state);
@@ -135,29 +191,41 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
         }
 
+        // Callers first: the first block none of the others left calls without being called back; the first one left when every
+        // block is called so. Which block blocks which is asked once per pair.
         private static List<CandidateBlock> OrderCycleBreakersCallerFirst(List<CandidateBlock> ordered, UggCompilationState state)
         {
-            var remaining = new List<CandidateBlock>(ordered);
+            int[] callers = new int[ordered.Count];
+            var calls = new List<int>[ordered.Count];
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                calls[i] = new List<int>();
+                IMethodSymbol caller = ordered[i].Owner;
+                for (int j = 0; j < ordered.Count; j++)
+                {
+                    IMethodSymbol callee = ordered[j].Owner;
+                    if (!SymbolEqualityComparer.Default.Equals(caller.OriginalDefinition, callee.OriginalDefinition)
+                        && state.Facts.CallsDirectly(caller, callee)
+                        && !state.Facts.CallsDirectly(callee, caller))
+                    {
+                        calls[i].Add(j);
+                        callers[j]++;
+                    }
+                }
+            }
+
+            var remaining = Enumerable.Range(0, ordered.Count).ToList();
             var result = new List<CandidateBlock>(ordered.Count);
             while (remaining.Count > 0)
             {
-                int pick = 0;
-                for (int i = 0; i < remaining.Count; i++)
+                int pick = remaining.FindIndex(i => callers[i] == 0);
+                int chosen = remaining[pick < 0 ? 0 : pick];
+                result.Add(ordered[chosen]);
+                remaining.Remove(chosen);
+                foreach (int callee in calls[chosen])
                 {
-                    IMethodSymbol cand = remaining[i].Owner;
-                    bool calledByOther = remaining.Any(other =>
-                        !SymbolEqualityComparer.Default.Equals(other.Owner.OriginalDefinition, cand.OriginalDefinition)
-                        && state.Facts.CallsDirectly(other.Owner, cand)
-                        && !state.Facts.CallsDirectly(cand, other.Owner));
-                    if (!calledByOther)
-                    {
-                        pick = i;
-                        break;
-                    }
+                    callers[callee]--;
                 }
-
-                result.Add(remaining[pick]);
-                remaining.RemoveAt(pick);
             }
 
             return result;
