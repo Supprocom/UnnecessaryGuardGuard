@@ -71,12 +71,23 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return new FactState(Context, isBottom: false, _facts, _aliases, _definitions.SetItem(key, definition), _constraints, _predicates, _taint, _unsettled?.Add(key));
         }
 
+        /// <summary>True when no tracked value currently holds a symbolic definition.</summary>
+        public bool HasNoDefinitions => _definitions.IsEmpty;
+
+        /// <summary>True when no definition can currently narrow anything further.</summary>
+        public bool HasNoUnsettledDefinitions => _definitions.IsEmpty || _unsettled is { IsEmpty: true };
+
         /// <summary>
         /// The definitions that may narrow something, in the order <see cref="Definitions"/> gives them: every other one was
         /// found to narrow nothing, and neither its value nor anything it reads has changed since.
         /// </summary>
         public IEnumerable<KeyValuePair<TrackedValue, FactDefinition>> DefinitionsToRefine()
         {
+            if (_definitions.IsEmpty || _unsettled is { IsEmpty: true })
+            {
+                return Array.Empty<KeyValuePair<TrackedValue, FactDefinition>>();
+            }
+
             if (_unsettled is null)
             {
                 return _definitions;
@@ -97,6 +108,16 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                         found[reader] = definition;
                     }
                 }
+            }
+
+            if (found.Count == 0)
+            {
+                return Array.Empty<KeyValuePair<TrackedValue, FactDefinition>>();
+            }
+
+            if (found.Count == sizeof(byte))
+            {
+                return found;
             }
 
             // The map enumerates by hash code; two keys with one hash code have an order only the map knows.
@@ -156,9 +177,28 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return AsBottom();
             }
 
-            ImmutableDictionary<TrackedValue, ValueFact> facts = fact.SameAs(defaultFact) ? _facts.Remove(key) : _facts.SetItem(key, fact);
             Context.Note(key);
-            return new FactState(Context, isBottom: false, facts, _aliases, _definitions, _constraints, _predicates, _taint, _unsettled?.Add(key));
+            ImmutableDictionary<TrackedValue, ValueFact> facts;
+            if (fact.SameAs(defaultFact))
+            {
+                if (!_facts.ContainsKey(key))
+                {
+                    return this;
+                }
+
+                facts = _facts.Remove(key);
+            }
+            else if (_facts.TryGetValue(key, out ValueFact? existing) && existing.SameAs(fact))
+            {
+                return this;
+            }
+            else
+            {
+                facts = _facts.SetItem(key, fact);
+            }
+
+            ImmutableHashSet<TrackedValue>? nextUnsettled = _definitions.IsEmpty ? _unsettled : _unsettled?.Add(key);
+            return new FactState(Context, isBottom: false, facts, _aliases, _definitions, _constraints, _predicates, _taint, nextUnsettled);
         }
 
         /// <summary>
@@ -167,6 +207,16 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// </summary>
         public FactState Assign(TrackedValue key, ValueFact fact, FactDefinition? definition)
         {
+            if (IsBottom)
+            {
+                return this;
+            }
+
+            if (Context.DerivedFrom(key).Count == 0)
+            {
+                return AssignLeafKey(key, fact, definition);
+            }
+
             FactState cleared = KillOf(key);
             FactState written = cleared.With(key, fact);
             if (key.Type is IArrayTypeSymbol)
@@ -181,6 +231,81 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return written.WithDefinition(key, definition);
+        }
+
+        private FactState AssignLeafKey(TrackedValue key, ValueFact fact, FactDefinition? definition)
+        {
+            Context.Note(key);
+            if (fact.IsEmpty)
+            {
+                return AsBottom();
+            }
+
+            ValueFact defaultFact = Context.DefaultFor(key);
+            ImmutableDictionary<TrackedValue, ValueFact> facts = fact.SameAs(defaultFact) ? _facts.Remove(key) : _facts.SetItem(key, fact);
+            ImmutableDictionary<CaptureId, TrackedValue> aliases = _aliases.IsEmpty ? _aliases : RemoveAliasesOfSingleKey(key);
+            ImmutableDictionary<TrackedValue, FactDefinition> definitions = AssignSingleKeyDefinitions(key, definition);
+            DifferenceConstraints? constraints = RemoveSingleKeyConstraint(key);
+            ImmutableDictionary<PredicateKey, bool> predicates = _predicates.IsEmpty
+                ? _predicates
+                : _predicates.RemoveRange(_predicates.Keys.Where(tag => tag.ReadsAny(k => k.Equals(key) || k.DependsOn(key))));
+            ArrayTaint taint = key.Type is IArrayTypeSymbol ? _taint.WithArray(key) : _taint;
+            ImmutableHashSet<TrackedValue>? unsettled = definitions.IsEmpty && _definitions.IsEmpty ? _unsettled : _unsettled?.Add(key);
+            return new FactState(Context, isBottom: false, facts, aliases, definitions, constraints, predicates, taint, unsettled);
+        }
+
+        private ImmutableDictionary<CaptureId, TrackedValue> RemoveAliasesOfSingleKey(TrackedValue key)
+        {
+            ImmutableDictionary<CaptureId, TrackedValue>.Builder? builder = null;
+            foreach (KeyValuePair<CaptureId, TrackedValue> pair in _aliases)
+            {
+                bool matchesCapture = key.Kind == TrackedKind.Capture && pair.Key.Equals(key.Capture);
+                if (matchesCapture || pair.Value.Equals(key) || pair.Value.DependsOn(key))
+                {
+                    builder ??= _aliases.ToBuilder();
+                    builder.Remove(pair.Key);
+                }
+            }
+
+            return builder is null ? _aliases : builder.ToImmutable();
+        }
+
+        private ImmutableDictionary<TrackedValue, FactDefinition> AssignSingleKeyDefinitions(TrackedValue key, FactDefinition? definition)
+        {
+            ImmutableDictionary<TrackedValue, FactDefinition> definitions = _definitions;
+            if (!definitions.IsEmpty)
+            {
+                IReadOnlyList<TrackedValue> readers = Context.ReadersOf(key);
+                for (int i = 0; i < readers.Count; i++)
+                {
+                    TrackedValue reader = readers[i];
+                    if (definitions.TryGetValue(reader, out FactDefinition? existing)
+                        && (reader.Equals(key) || reader.DependsOn(key) || existing.Reads.Any(r => r.Equals(key) || r.DependsOn(key))))
+                    {
+                        definitions = definitions.Remove(reader);
+                    }
+                }
+            }
+
+            if (definition is null)
+            {
+                return definitions.Remove(key);
+            }
+
+            Context.NoteDefinition(key, definition);
+            return definitions.SetItem(key, definition);
+        }
+
+        private DifferenceConstraints? RemoveSingleKeyConstraint(TrackedValue key)
+        {
+            if (_constraints is null || !Context.TryIdOf(key, out int id) || !_constraints.ContainsVariable(id))
+            {
+                return _constraints;
+            }
+
+            DifferenceConstraints copy = _constraints.Clone();
+            copy.Remove(id);
+            return copy.VariableCount == 0 ? null : copy;
         }
 
         /// <summary>Forgets a value: what is left is what its declaration says, not what callers or constructors left in it.</summary>

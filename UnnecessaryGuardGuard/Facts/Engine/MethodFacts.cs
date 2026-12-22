@@ -326,7 +326,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             var recordedFacts = new RecordedSymbolFacts(symbolFacts);
-            var context = new FactContext(method, recordedFacts, shape.Untracked, root.SemanticModel?.Compilation) { Root = root };
+            var context = new FactContext(method, recordedFacts, shape.Untracked, root.SemanticModel?.Compilation)
+            {
+                Root = root,
+                WriteOnceTernaries = shape.WriteOnceTernaries,
+            };
             foreach (CaptureId id in shape.ThisCaptures)
             {
                 context.RegisterThisCapture(id);
@@ -837,7 +841,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             var locations = new List<KeyValuePair<CaptureId, IOperation>>();
             if (graph is null)
             {
-                return new BodyShape(null, positions, new ConcurrentDictionary<SyntaxNode, BlockPosition?>(), new HashSet<ISymbol>(SymbolEqualityComparer.Default), thisCaptures, locations, Array.Empty<bool>());
+                return new BodyShape(null, positions, new ConcurrentDictionary<SyntaxNode, BlockPosition?>(), new HashSet<ISymbol>(SymbolEqualityComparer.Default), thisCaptures, locations, Array.Empty<bool>(), ImmutableDictionary<ISymbol, ImmutableArray<(ILocalSymbol, IConditionalOperation)>>.Empty);
             }
 
             var inCatch = new bool[graph.Blocks.Length];
@@ -856,8 +860,68 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             FindCaptures(graph, thisCaptures, locations);
-            return new BodyShape(graph, positions, new ConcurrentDictionary<SyntaxNode, BlockPosition?>(), UntrackedScanner.Scan(root), thisCaptures, locations, inCatch);
+            return new BodyShape(graph, positions, new ConcurrentDictionary<SyntaxNode, BlockPosition?>(), UntrackedScanner.Scan(root), thisCaptures, locations, inCatch, ScanWriteOnceTernaries(root));
         }
+
+        internal static IReadOnlyDictionary<ISymbol, ImmutableArray<(ILocalSymbol Dependent, IConditionalOperation Ternary)>> ScanWriteOnceTernaries(IOperation root)
+        {
+            Dictionary<ISymbol, int>? writeCounts = null;
+            List<(ILocalSymbol Flag, ILocalSymbol Dependent, IConditionalOperation Ternary)>? candidates = null;
+            foreach (IOperation node in root.DescendantsAndSelf())
+            {
+                ILocalSymbol? written = WrittenLocalOf(node);
+                if (written is not null)
+                {
+                    writeCounts ??= new Dictionary<ISymbol, int>(SymbolEqualityComparer.Default);
+                    writeCounts.TryGetValue(written, out int prev);
+                    writeCounts[written] = prev + sizeof(byte);
+                }
+
+                if (node is IVariableDeclaratorOperation { Initializer.Value: { } initVal } decl
+                    && FactContext.Unwrap(initVal) is IConditionalOperation { WhenFalse: not null } ternary
+                    && FactContext.Unwrap(ternary.Condition) is ILocalReferenceOperation condRef)
+                {
+                    (candidates ??= new List<(ILocalSymbol, ILocalSymbol, IConditionalOperation)>()).Add((condRef.Local, decl.Symbol, ternary));
+                }
+            }
+
+            if (candidates is null || writeCounts is null)
+            {
+                return ImmutableDictionary<ISymbol, ImmutableArray<(ILocalSymbol, IConditionalOperation)>>.Empty;
+            }
+
+            Dictionary<ISymbol, ImmutableArray<(ILocalSymbol Dependent, IConditionalOperation Ternary)>.Builder>? map = null;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                var (flag, dep, ternary) = candidates[i];
+                if (writeCounts.TryGetValue(flag, out int flagWrites) && flagWrites == sizeof(byte)
+                    && writeCounts.TryGetValue(dep, out int depWrites) && depWrites == sizeof(byte))
+                {
+                    map ??= new Dictionary<ISymbol, ImmutableArray<(ILocalSymbol, IConditionalOperation)>.Builder>(SymbolEqualityComparer.Default);
+                    if (!map.TryGetValue(flag, out var builder))
+                    {
+                        builder = ImmutableArray.CreateBuilder<(ILocalSymbol, IConditionalOperation)>();
+                        map[flag] = builder;
+                    }
+
+                    builder.Add((dep, ternary));
+                }
+            }
+
+            return map is null
+                ? ImmutableDictionary<ISymbol, ImmutableArray<(ILocalSymbol, IConditionalOperation)>>.Empty
+                : map.ToDictionary(static pair => pair.Key, static pair => pair.Value.ToImmutable(), SymbolEqualityComparer.Default);
+        }
+
+        private static ILocalSymbol? WrittenLocalOf(IOperation node) =>
+            node switch
+            {
+                IVariableDeclaratorOperation { Initializer: not null } d => d.Symbol,
+                IAssignmentOperation { Target: ILocalReferenceOperation l1 } => l1.Local,
+                IIncrementOrDecrementOperation { Target: ILocalReferenceOperation l2 } => l2.Local,
+                IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: ILocalReferenceOperation l3 } => l3.Local,
+                _ => null,
+            };
 
         private static void Remember(Dictionary<SyntaxNode, BlockPosition> positions, SyntaxNode syntax, int block, int index)
         {
@@ -875,7 +939,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             HashSet<ISymbol> Untracked,
             IReadOnlyList<CaptureId> ThisCaptures,
             IReadOnlyList<KeyValuePair<CaptureId, IOperation>> Locations,
-            bool[] InCatch);
+            bool[] InCatch,
+            IReadOnlyDictionary<ISymbol, ImmutableArray<(ILocalSymbol Dependent, IConditionalOperation Ternary)>>? WriteOnceTernaries);
 
         private void Solve()
         {

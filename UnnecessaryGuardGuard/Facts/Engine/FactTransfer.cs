@@ -15,6 +15,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly FactContext _context;
         private readonly FactEvaluator _evaluator;
         private readonly System.Func<IOperation, bool>? _isRemoved;
+        private readonly System.Collections.Generic.Dictionary<(TrackedValue Key, IOperation Value), StorePlan> _storePlans = new(StorePlanKeyComparer.Instance);
+
+        private readonly record struct StorePlan(bool HasSideEffects, FactDefinition? Definition, bool CanHaveHalfRelation);
+
+        private sealed class StorePlanKeyComparer : System.Collections.Generic.IEqualityComparer<(TrackedValue Key, IOperation Value)>
+        {
+            public static StorePlanKeyComparer Instance { get; } = new();
+
+            public bool Equals((TrackedValue Key, IOperation Value) x, (TrackedValue Key, IOperation Value) y) =>
+                ReferenceEquals(x.Value, y.Value) && x.Key.Equals(y.Key);
+
+            public int GetHashCode((TrackedValue Key, IOperation Value) obj) =>
+                unchecked((obj.Key.GetHashCode() * 397) ^ System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj.Value));
+        }
 
         /// <summary>Builds a transfer function for one method.</summary>
         public FactTransfer(FactContext context, FactEvaluator evaluator, System.Func<IOperation, bool>? isRemoved = null)
@@ -141,25 +155,61 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private FactState Store(FactState state, TrackedValue key, IOperation value, bool havoc)
         {
-            if (havoc || HasLocalSideEffects(value))
+            if (havoc)
+            {
+                return Write(state, key, FactContext.UnknownFor(key), definition: null);
+            }
+
+            StorePlan plan = GetStorePlan(key, value);
+            if (plan.HasSideEffects)
             {
                 return Write(state, key, FactContext.UnknownFor(key), definition: null);
             }
 
             ValueFact fact = _evaluator.Evaluate(state, value);
             FactDefinition? preservedNonFinite = PreservedNonFiniteDefinition(state, key, value, out TrackedValue? sourceKey);
-            FactState written = Write(state, key, fact, DefinitionFor(key, value));
+            FactState written = Write(state, key, fact, plan.Definition);
             if (!written.IsBottom && preservedNonFinite is not null && sourceKey is not null)
             {
                 written = written.WithDefinition(sourceKey, preservedNonFinite);
             }
 
-            if (!written.IsBottom && HalfRelation.TagOfStore(_context, _evaluator, state, key, value) is { } tag)
+            if (!written.IsBottom && plan.CanHaveHalfRelation && HalfRelation.TagOfStore(_context, _evaluator, state, key, value) is { } tag)
             {
                 written = written.WithPredicate(tag, true);
             }
 
             return written.IsBottom ? written : CopyConstraints(written, key, value);
+        }
+
+        private StorePlan GetStorePlan(TrackedValue key, IOperation value)
+        {
+            var planKey = (key, value);
+            if (_storePlans.TryGetValue(planKey, out StorePlan cached))
+            {
+                return cached;
+            }
+
+            bool hasSideEffects = HasLocalSideEffects(value);
+            FactDefinition? definition = hasSideEffects ? null : DefinitionFor(key, value);
+            bool canHalf = !hasSideEffects
+                && key.Kind is TrackedKind.Local or TrackedKind.Parameter
+                && FactTypes.FamilyOf(key.Type) == FactFamily.Integer
+                && UnwrapsToTwoArgumentCall(value);
+            var created = new StorePlan(hasSideEffects, definition, canHalf);
+            _storePlans[planKey] = created;
+            return created;
+        }
+
+        private static bool UnwrapsToTwoArgumentCall(IOperation value)
+        {
+            IOperation core = value;
+            while (core is IConversionOperation { IsTryCast: false, OperatorMethod: null } conv)
+            {
+                core = conv.Operand;
+            }
+
+            return core is IInvocationOperation { Arguments.Length: sizeof(short) };
         }
 
         // "result[i] = v" where v was defined as "a[i] op b[i]" with op one of +, - and *: the store may alias a or b (two spans

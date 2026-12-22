@@ -727,22 +727,28 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private FactState NarrowWriteOnceTernaryDependents(FactState state, TrackedValue flagKey, bool truth)
         {
-            if (_context.Root is not { } root
-                || flagKey is not { Kind: TrackedKind.Local, Symbol: ILocalSymbol flagLocal }
-                || !IsWriteOnceLocalInRoot(root, flagLocal))
+            if (flagKey is not { Kind: TrackedKind.Local, Symbol: ILocalSymbol flagLocal })
             {
                 return state;
             }
 
+            IReadOnlyDictionary<ISymbol, ImmutableArray<(ILocalSymbol Dependent, IConditionalOperation Ternary)>>? precomputed =
+                _context.WriteOnceTernaries ?? (_context.Root is { } root ? MethodFacts.ScanWriteOnceTernaries(root) : null);
+            return precomputed is { Count: > 0 } && precomputed.TryGetValue(flagLocal, out ImmutableArray<(ILocalSymbol Dependent, IConditionalOperation Ternary)> dependents)
+                ? ApplyTernaryDependents(state, dependents, truth)
+                : state;
+        }
+
+        private FactState ApplyTernaryDependents(
+            FactState state,
+            ImmutableArray<(ILocalSymbol Dependent, IConditionalOperation Ternary)> dependents,
+            bool truth)
+        {
             FactState current = state;
-            foreach (IVariableDeclaratorOperation decl in root.DescendantsAndSelf().OfType<IVariableDeclaratorOperation>())
+            for (int i = 0; i < dependents.Length; i++)
             {
-                if (decl.Initializer is { Value: { } initVal }
-                    && FactContext.Unwrap(initVal) is IConditionalOperation { WhenFalse: { } wf } ternary
-                    && FactContext.Unwrap(ternary.Condition) is ILocalReferenceOperation condRef
-                    && SymbolEqualityComparer.Default.Equals(condRef.Local, flagLocal)
-                    && IsWriteOnceLocalInRoot(root, decl.Symbol)
-                    && _context.KeyOfLocal(decl.Symbol) is { } depKey)
+                var (depSymbol, ternary) = dependents[i];
+                if (ternary.WhenFalse is { } wf && _context.KeyOfLocal(depSymbol) is { } depKey)
                 {
                     IOperation chosen = truth ? ternary.WhenTrue : wf;
                     if (chosen.ConstantValue.HasValue)
@@ -758,23 +764,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return current;
-        }
-
-        private static bool IsWriteOnceLocalInRoot(IOperation root, ILocalSymbol local)
-        {
-            int writes = 0;
-            foreach (IOperation node in root.DescendantsAndSelf())
-            {
-                if ((node is IVariableDeclaratorOperation { Initializer: not null } d && SymbolEqualityComparer.Default.Equals(d.Symbol, local))
-                    || (node is IAssignmentOperation { Target: ILocalReferenceOperation l1 } && SymbolEqualityComparer.Default.Equals(l1.Local, local))
-                    || (node is IIncrementOrDecrementOperation { Target: ILocalReferenceOperation l2 } && SymbolEqualityComparer.Default.Equals(l2.Local, local))
-                    || (node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: ILocalReferenceOperation l3 } && SymbolEqualityComparer.Default.Equals(l3.Local, local)))
-                {
-                    writes++;
-                }
-            }
-
-            return writes == sizeof(byte);
         }
 
         // Narrows a key; a flow capture is a copy of a tracked value, so what holds for the copy holds for the value.
@@ -816,6 +805,16 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private FactState RefineDefinitions(FactState state)
         {
+            if (state.HasNoDefinitions)
+            {
+                return state;
+            }
+
+            if (state.HasNoUnsettledDefinitions)
+            {
+                return state.Settled();
+            }
+
             FactState current = state;
             for (int round = 0; round < Analysis.AnalysisLimits.Current.RefineSteps && !current.IsBottom; round++)
             {

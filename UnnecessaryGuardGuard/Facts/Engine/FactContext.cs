@@ -49,6 +49,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             Compilation = source.Compilation;
             Root = source.Root;
+            WriteOnceTernaries = source.WriteOnceTernaries;
             Method = source.Method;
             SymbolFacts = symbolFacts;
             _untracked = source._untracked;
@@ -91,6 +92,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         /// <summary>The operation tree of the body the graph was made from, with the parents the graph's own operations lack.</summary>
         public IOperation? Root { get; init; }
+
+        /// <summary>Precomputed write-once locals initialized to a ternary over a write-once boolean local flag in <see cref="Root"/>.</summary>
+        internal IReadOnlyDictionary<ISymbol, ImmutableArray<(ILocalSymbol Dependent, IConditionalOperation Ternary)>>? WriteOnceTernaries { get; init; }
 
         /// <summary>The method (or local function or lambda) whose body is analysed.</summary>
         public IMethodSymbol Method { get; }
