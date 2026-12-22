@@ -16,15 +16,52 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return fact;
             }
 
-            long[] kept = values.Where(fact.Range.Contains).ToArray();
-            SmallSet set = kept.Length == values.Count ? fact.Set : SmallSet.Of(kept);
-            if (kept.Length == 0)
+            int count = values.Count;
+            if (count == 0)
             {
-                return fact.WithSet(set);
+                return fact;
             }
 
-            Interval span = Interval.Range(kept[0], kept[kept.Length - 1]);
-            return fact.WithSet(set).WithRange(fact.Range.Meet(span));
+            Interval range = fact.Range;
+            long first = values[0];
+            long last = values[count - sizeof(byte)];
+            if (range.Contains(first) && range.Contains(last))
+            {
+                return fact.WithRange(range.Meet(Interval.Range(first, last)));
+            }
+
+            return FilterReducedSet(fact, values, range, count);
+        }
+
+        private static ValueFact FilterReducedSet(ValueFact fact, System.Collections.Generic.IReadOnlyList<long> values, Interval range, int count)
+        {
+            int keptCount = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (range.Contains(values[i]))
+                {
+                    keptCount++;
+                }
+            }
+
+            if (keptCount == 0)
+            {
+                return fact.WithSet(SmallSet.Empty);
+            }
+
+            var kept = new long[keptCount];
+            int idx = 0;
+            for (int i = 0; i < count; i++)
+            {
+                long candidate = values[i];
+                if (range.Contains(candidate))
+                {
+                    kept[idx++] = candidate;
+                }
+            }
+
+            Interval span = Interval.Range(kept[0], kept[kept.Length - sizeof(byte)]);
+            return fact.WithSet(SmallSet.OfPresorted(kept)).WithRange(range.Meet(span));
         }
 
         /// <summary>The range left when <c>x op y</c> holds for some y in <paramref name="other"/>.</summary>

@@ -300,7 +300,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                         || (CallIsProven(call.TargetMethod, symbolFacts, compilation) && NoReachingOperand(call, reached, root)),
                     IMethodReferenceOperation reference => CallIsProven(reference.Method, symbolFacts, compilation),
                     IObjectCreationOperation creation => creation.Constructor is null || FactCalls.IsOperationTable(creation.Constructor)
-                        || (creation.Constructor.Locations.Any(static location => location.IsInSource) ? symbolFacts.IsPure(creation.Constructor) : CallIsProven(creation.Constructor, symbolFacts, compilation) && creation.Arguments.All(argument => !Reaches(argument.Value.Type, reached))),
+                        || (WellKnown.HasSourceLocation(creation.Constructor) ? symbolFacts.IsPure(creation.Constructor) : CallIsProven(creation.Constructor, symbolFacts, compilation) && creation.Arguments.All(argument => !Reaches(argument.Value.Type, reached))),
                     _ => !FactCalls.IsKillingCall(node, compilation),
                 };
                 if (!proven)
@@ -324,7 +324,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return true;
             }
 
-            return method.Locations.Any(static location => location.IsInSource)
+            return WellKnown.HasSourceLocation(method)
                 ? symbolFacts.IsPure(method.OriginalDefinition)
                 : compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, method);
         }
@@ -333,7 +333,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // call of the program's own pure method needs no such check (it writes nothing).
         private static bool NoReachingOperand(IInvocationOperation call, ITypeSymbol[] reached, IOperation root)
         {
-            if (FactCalls.IsOperationTable(call.TargetMethod) || call.TargetMethod.Locations.Any(static location => location.IsInSource))
+            if (FactCalls.IsOperationTable(call.TargetMethod) || WellKnown.HasSourceLocation(call.TargetMethod))
             {
                 return true;
             }

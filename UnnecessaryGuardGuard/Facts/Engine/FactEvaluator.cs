@@ -369,33 +369,39 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 || method.ReturnsVoid
                 || !method.ReturnType.IsValueType
                 || invocation.Arguments.IsEmpty
-                || _context.CompilationFacts is not { } compFacts)
+                || _context.CompilationFacts is not { } compFacts
+                || (!compFacts.HasContractAttributes && WellKnown.IsAlwaysSaturatedStruct(method.ReturnType)))
             {
                 return null;
             }
 
             IMethodSymbol def = method.OriginalDefinition;
-            var args = new ValueFact[def.Parameters.Length];
-            for (int i = 0; i < args.Length; i++)
-            {
-                args[i] = FactTypes.TopOf(def.Parameters[i].Type);
-            }
-
-            bool narrowed = false;
+            ImmutableArray<ValueFact>.Builder? args = null;
             foreach (IArgumentOperation arg in invocation.Arguments)
             {
-                if (arg.Parameter is { RefKind: RefKind.None } param && param.Ordinal < args.Length)
+                if (arg.Parameter is { RefKind: RefKind.None } param && param.Ordinal < def.Parameters.Length)
                 {
                     ValueFact evaluated = Evaluate(state, arg.Value);
-                    args[param.Ordinal] = evaluated;
                     if (!evaluated.SameAs(FactTypes.TopOf(param.Type)))
                     {
-                        narrowed = true;
+                        args ??= CreateDefaultArgsBuilder(def.Parameters);
+                        args[param.Ordinal] = evaluated;
                     }
                 }
             }
 
-            return narrowed ? compFacts.EvaluateCallWithArguments(def, ImmutableArray.Create(args), compFacts) : null;
+            return args is null ? null : compFacts.EvaluateCallWithArguments(def, args.MoveToImmutable(), compFacts);
+        }
+
+        private static ImmutableArray<ValueFact>.Builder CreateDefaultArgsBuilder(ImmutableArray<IParameterSymbol> parameters)
+        {
+            ImmutableArray<ValueFact>.Builder builder = ImmutableArray.CreateBuilder<ValueFact>(parameters.Length);
+            for (int i = 0; i < parameters.Length; i++)
+            {
+                builder.Add(FactTypes.TopOf(parameters[i].Type));
+            }
+
+            return builder;
         }
 
         private ValueFact? TryEvaluateSdkSpecialInvocation(FactState state, IInvocationOperation invocation)

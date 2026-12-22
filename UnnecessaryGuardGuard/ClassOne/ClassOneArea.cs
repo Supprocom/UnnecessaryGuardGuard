@@ -417,7 +417,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static bool IsSourcePropertyRead(IOperation expr) =>
             FactContext.Unwrap(expr) is IPropertyReferenceOperation { Property: { IsStatic: false, IsIndexer: false } prop }
             && prop.ContainingType is { } containing
-            && containing.Locations.Any(static l => l.IsInSource);
+            && Facts.Engine.WellKnown.HasSourceLocation(containing);
 
         private static bool AllCommittedHold(
             List<CandidateBlock> ordered,

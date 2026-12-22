@@ -259,8 +259,15 @@ namespace UnnecessaryGuardGuard.Facts
                 return Clone();
             }
 
-            int sharedCount = CountSharedIds(other);
             bool dropped = HasDroppedConstraints || other.HasDroppedConstraints;
+            if (ReferenceEquals(_ids, other._ids) && ReferenceEquals(_bounds, other._bounds) && _count == other._count)
+            {
+                _shared = true;
+                other._shared = true;
+                return new DifferenceConstraints(_size, _ids, _bounds, _count, _closed, _infeasible, dropped, shared: true);
+            }
+
+            int sharedCount = CountSharedIds(other);
             if (sharedCount == 0)
             {
                 long[] emptyBounds = _size == DefaultLimit ? DefaultEmptyBounds : CreateBounds(_size);

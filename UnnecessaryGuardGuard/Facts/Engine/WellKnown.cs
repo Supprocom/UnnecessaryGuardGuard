@@ -12,6 +12,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<string, INamedTypeSymbol?>> SdkCache = new();
         private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<string, INamedTypeSymbol?>> CompilationTypeCache = new();
         private static readonly ConditionalWeakTable<IAssemblySymbol, ConcurrentDictionary<string, INamedTypeSymbol?>> AssemblyTypeCache = new();
+        private static readonly ConditionalWeakTable<ISymbol, object> LocationStateCache = new();
+        private static readonly ConditionalWeakTable<ITypeSymbol, object> SaturatedStructCache = new();
+        private static readonly object StateMetadata = new();
+        private static readonly object StateInSource = new();
+        private static readonly object StateEmpty = new();
+        private static readonly object BoxTrue = new();
+        private static readonly object BoxFalse = new();
 
         /// <summary>Resolves a metadata name from the compilation's references only when the declaring assembly ships with the .NET SDK.</summary>
         public static INamedTypeSymbol? ResolveSdkType(Compilation compilation, string metadataName) =>
@@ -100,9 +107,88 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return false;
         }
 
+        /// <summary>True when any declaration of the symbol lies in source code of the compilation.</summary>
+        public static bool HasSourceLocation(ISymbol? symbol)
+        {
+            if (symbol is null)
+            {
+                return false;
+            }
+
+            if (!symbol.DeclaringSyntaxReferences.IsEmpty)
+            {
+                return true;
+            }
+
+            return ReferenceEquals(LocationStateCache.GetValue(symbol, ClassifyLocationState), StateInSource);
+        }
+
         /// <summary>True when the symbol is declared in a referenced assembly only, never in the analysed code.</summary>
-        public static bool IsDeclaredInMetadata(ISymbol? symbol) =>
-            symbol is not null && !symbol.Locations.IsEmpty && !symbol.Locations.Any(static location => location.IsInSource);
+        public static bool IsDeclaredInMetadata(ISymbol? symbol)
+        {
+            if (symbol is null || !symbol.DeclaringSyntaxReferences.IsEmpty)
+            {
+                return false;
+            }
+
+            return ReferenceEquals(LocationStateCache.GetValue(symbol, ClassifyLocationState), StateMetadata);
+        }
+
+        private static object ClassifyLocationState(ISymbol target)
+        {
+            var locations = target.Locations;
+            if (locations.IsEmpty)
+            {
+                return StateEmpty;
+            }
+
+            for (int i = 0; i < locations.Length; i++)
+            {
+                if (locations[i].IsInSource)
+                {
+                    return StateInSource;
+                }
+            }
+
+            return StateMetadata;
+        }
+
+        /// <summary>
+        /// True for a non-nullable value type outside the integer, float and measure domains: every reachable non-empty
+        /// <see cref="ValueFact"/> of this type is <see cref="FactTypes.TopOf"/>.
+        /// </summary>
+        public static bool IsAlwaysSaturatedStruct(ITypeSymbol? type) =>
+            type is { IsValueType: true }
+            && ReferenceEquals(SaturatedStructCache.GetValue(type, ClassifySaturatedStruct), BoxTrue);
+
+        private static object ClassifySaturatedStruct(ITypeSymbol target) =>
+            FactTypes.IsNullableValue(target)
+                || FactTypes.FamilyOf(target) != FactFamily.Other
+                || IsType(target, compilation: null, EmptinessTypes)
+                || ImplementsCollectionMeasureInterface(target)
+                ? BoxFalse
+                : BoxTrue;
+
+        private static bool ImplementsCollectionMeasureInterface(ITypeSymbol target)
+        {
+            var interfaces = target.AllInterfaces;
+            for (int i = 0; i < interfaces.Length; i++)
+            {
+                if (IsLibraryType(interfaces[i], CollectionMeasureInterfaces))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static readonly string[] CollectionMeasureInterfaces =
+        {
+            "System.Collections.ICollection",
+            "System.Collections.Generic.ICollection`1",
+            "System.Collections.Generic.IReadOnlyCollection`1",
+        };
 
         /// <summary>Single-name overload avoiding params array allocation.</summary>
         public static bool IsLibraryType(ITypeSymbol? type, string metadataName) =>
@@ -153,7 +239,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// </summary>
         public static bool IsMeasure(IPropertySymbol property, ITypeSymbol? instanceType, Compilation? compilation, bool countToo = true)
         {
-            if (property.IsIndexer || property.Locations.Any(static location => location.IsInSource))
+            if (property.IsIndexer || HasSourceLocation(property))
             {
                 return false;
             }
@@ -199,7 +285,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public static bool IsEmptiness(IPropertySymbol property, Compilation? compilation) =>
             !property.IsIndexer
             && string.Equals(property.Name, "IsEmpty", StringComparison.Ordinal)
-            && !property.Locations.Any(static location => location.IsInSource)
+            && !HasSourceLocation(property)
             && IsType(property.ContainingType, compilation, EmptinessTypes);
 
         /// <summary>The compilation an operation belongs to, or null for a detached operation.</summary>

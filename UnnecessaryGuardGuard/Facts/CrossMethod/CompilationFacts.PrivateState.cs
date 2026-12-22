@@ -147,7 +147,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         internal ValueFact ReceiverScopedPrivateFieldFact(IMethodSymbol readerMethod, IFieldSymbol field)
         {
             if (CurrentRequest is not null
-                || !field.Locations.Any(static l => l.IsInSource)
+                || !WellKnown.HasSourceLocation(field)
                 || field.IsStatic || field.IsConst || field.IsVolatile || field.IsReadOnly
                 || field.DeclaredAccessibility != Accessibility.Private
                 || FactTypes.FamilyOf(field.Type) != FactFamily.Integer
@@ -716,7 +716,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             foreach (IInvocationOperation call in body.DescendantsAndSelf().OfType<IInvocationOperation>())
             {
                 IMethodSymbol target = call.TargetMethod.OriginalDefinition;
-                bool safeTarget = target.Locations.Any(static l => l.IsInSource)
+                bool safeTarget = WellKnown.HasSourceLocation(target)
                     ? MethodNeverWritesPrivateField(target, field, visited)
                     : DotNetAssemblies.ShipsWithSdk(_compilation, target) && IsInertSdkCall(call);
                 if (!safeTarget)

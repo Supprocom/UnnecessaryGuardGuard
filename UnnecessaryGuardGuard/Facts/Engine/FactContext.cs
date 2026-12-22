@@ -150,6 +150,16 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             get
             {
+                if (_solving)
+                {
+                    return _keys.Count == 0 ? System.Array.Empty<TrackedValue>() : _keys;
+                }
+
+                if (_frozenIds is not null && !System.Threading.Volatile.Read(ref _hasPostSolveIds))
+                {
+                    return _frozenKeys;
+                }
+
                 lock (_ids)
                 {
                     return _keys.ToArray();
@@ -557,7 +567,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             bool thisOrStatic = property.IsStatic
                 ? reference.Instance is null
                 : IsThisInstance(reference.Instance);
-            if (!thisOrStatic || !property.Parameters.IsEmpty || !property.Locations.Any(static location => location.IsInSource))
+            if (!thisOrStatic || !property.Parameters.IsEmpty || !WellKnown.HasSourceLocation(property))
             {
                 return null;
             }

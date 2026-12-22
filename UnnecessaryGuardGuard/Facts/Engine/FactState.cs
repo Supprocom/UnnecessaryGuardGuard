@@ -422,7 +422,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             for (int i = 0; i < entries.Length; i++)
             {
                 FactMap<ValueFact>.Entry entry = entries[i];
-                if (!entry.Value.Length.IsTop && !hasImmutableLength(entry.Key))
+                if ((entry.Value.Length.Lo is > 0 || entry.Value.Length.Hi.HasValue) && !hasImmutableLength(entry.Key))
                 {
                     updated ??= CopyEntryPrefix(entries, i);
                     ValueFact mapped = entry.Value.WithLength(Interval.Top);

@@ -106,7 +106,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private bool IsPureOperator(IMethodSymbol? method) =>
             method is null || FactCalls.IsOperationTable(method) || (IsInCompilation(method) && IsPure(method));
 
-        private static bool IsInCompilation(IMethodSymbol method) => method.Locations.Any(static location => location.IsInSource);
+        private static bool IsInCompilation(IMethodSymbol method) => WellKnown.HasSourceLocation(method);
 
         private bool IsPureCall(IInvocationOperation invocation)
         {

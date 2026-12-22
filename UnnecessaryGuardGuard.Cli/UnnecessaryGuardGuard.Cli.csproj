@@ -28,6 +28,7 @@ Security support until December 2031</PackageReleaseNotes>
     <None Include="../README.md" Pack="true" PackagePath="README.md" />
     <None Include="../LICENSE" Pack="true" PackagePath="" />
     <None Include="../NOTICE" Pack="true" PackagePath="" />
+    <None Include="../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../UnnecessaryGuardGuard/UnnecessaryGuardGuard.csproj" />

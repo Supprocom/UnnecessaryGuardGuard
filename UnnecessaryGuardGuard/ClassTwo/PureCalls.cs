@@ -29,7 +29,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             if (symbolFacts is not null
-                && method.OriginalDefinition.Locations.Any(static location => location.IsInSource)
+                && WellKnown.HasSourceLocation(method.OriginalDefinition)
                 && (invocation.Instance is null || invocation.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }))
             {
                 return symbolFacts.IsPure(method.OriginalDefinition);

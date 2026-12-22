@@ -261,7 +261,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         /// <summary>True for a stateless property of an SDK-shipped library type other than the few that read changing state, such as Lazy.Value, Task.Result or IEnumerator.Current.</summary>
         public static bool IsLibraryProperty(IPropertySymbol property, Compilation? compilation) =>
-            !property.Locations.Any(static location => location.IsInSource)
+            !WellKnown.HasSourceLocation(property)
             && !IsImpureLibraryProperty(property)
             && ((compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, property.ContainingType))
                 || (property.SetMethod is null && IsReadOnlyRoslynMetadataOwner(property.ContainingType)));

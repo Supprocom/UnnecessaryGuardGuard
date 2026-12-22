@@ -180,7 +180,7 @@ namespace UnnecessaryGuardGuard.Guards
             operation is IPropertyReferenceOperation { Property: { IsStatic: false, IsIndexer: false } prop } property
             && !IsSizeRead(property)
             && prop.ContainingType is { } containing
-            && containing.Locations.Any(static location => location.IsInSource);
+            && UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(containing);
 
         // The read of the size of an array, a string or a span (Length, LongLength), or the Count that implements ICollection's (IdentityUse resolves each by symbol).
         private static bool IsSizeRead(IPropertyReferenceOperation property) =>
@@ -553,7 +553,7 @@ namespace UnnecessaryGuardGuard.Guards
         private bool IsAllowedRecursionSetCall(IInvocationOperation call, IOperation body, System.Collections.Generic.HashSet<IMethodSymbol> visited)
         {
             IMethodSymbol target = call.TargetMethod.OriginalDefinition;
-            if (!target.Locations.Any(static l => l.IsInSource))
+            if (!UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(target))
             {
                 if (!UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(target.ContainingType, "System.Collections.Generic.HashSet`1"))
                 {
@@ -2629,9 +2629,9 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsUserDefinedMemberRead(IOperation operation) => operation switch
         {
             IFieldReferenceOperation { Field: { IsStatic: false, ContainingType: { } ft } } =>
-                ft.Locations.Any(static location => location.IsInSource),
+                UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(ft),
             IPropertyReferenceOperation { Property: { IsStatic: false, IsIndexer: false, ContainingType: { } pt } } property =>
-                !IsSizeRead(property) && pt.Locations.Any(static location => location.IsInSource),
+                !IsSizeRead(property) && UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(pt),
             _ => false,
         };
 
@@ -4125,7 +4125,7 @@ namespace UnnecessaryGuardGuard.Guards
         private bool ConditionCallsSourceStubMethod(IOperation condition) =>
             TreeCallsExternOrOpaqueField(condition, new System.Collections.Generic.HashSet<IMethodSymbol>(SymbolEqualityComparer.Default))
             || condition.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call =>
-                call.TargetMethod.Locations.Any(static l => l.IsInSource)
+                UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(call.TargetMethod)
                 && !call.TargetMethod.IsAbstract
                 && !call.TargetMethod.IsVirtual
                 && call.TargetMethod.ContainingType?.TypeKind != TypeKind.Interface
@@ -4140,7 +4140,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return true;
                 }
 
-                if (call.TargetMethod.Locations.Any(static l => l.IsInSource)
+                if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(call.TargetMethod)
                     && visited.Add(call.TargetMethod.OriginalDefinition)
                     && TryGetCompilationMethodBody(call.TargetMethod, out var calleeBody)
                     && calleeBody is not null
@@ -4171,7 +4171,7 @@ namespace UnnecessaryGuardGuard.Guards
                         return true;
                     }
 
-                    if (call.TargetMethod.Locations.Any(static l => l.IsInSource)
+                    if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(call.TargetMethod)
                         && visited.Add(call.TargetMethod.OriginalDefinition)
                         && TryGetCompilationMethodBody(call.TargetMethod, out var calleeBody)
                         && calleeBody is not null
@@ -4219,7 +4219,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 if (target.MethodKind == MethodKind.DelegateInvoke
-                    || !target.Locations.Any(static l => l.IsInSource)
+                    || !UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(target)
                     || target.IsAbstract
                     || target.IsVirtual
                     || (target.IsOverride && !target.IsSealed)

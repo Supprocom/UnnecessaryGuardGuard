@@ -529,7 +529,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             bool plainReceiver = invocation.Instance is null
                 || invocation.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
             if (!plainReceiver || method.ReturnType.SpecialType != SpecialType.System_Boolean || invocation.Arguments.IsEmpty
-                || !method.Locations.Any(static location => location.IsInSource) || !_context.SymbolFacts.IsPure(method))
+                || !WellKnown.HasSourceLocation(method) || !_context.SymbolFacts.IsPure(method))
             {
                 return null;
             }

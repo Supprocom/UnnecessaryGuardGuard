@@ -78,7 +78,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>Adds what a finished computation read to this one.</summary>
         public void Add(Footprint other)
         {
-            if (ReferenceEquals(other, this) || !(_merged ??= new HashSet<Footprint>()).Add(other))
+            if (ReferenceEquals(other, this)
+                || (!other.DiffersWhenMissed && !other.DiffersWhenClosed && other._regions.Count == 0 && other._seen.Count == 0)
+                || !(_merged ??= new HashSet<Footprint>()).Add(other))
             {
                 return;
             }

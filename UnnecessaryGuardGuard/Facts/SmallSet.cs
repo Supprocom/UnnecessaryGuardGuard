@@ -41,8 +41,12 @@ namespace UnnecessaryGuardGuard.Facts
         public static SmallSet Of(IEnumerable<long> values)
         {
             long[] sorted = values.Distinct().OrderBy(static v => v).ToArray();
-            return sorted.Length > Analysis.AnalysisLimits.Current.SmallSetSize ? Top : new SmallSet(sorted);
+            return OfPresorted(sorted);
         }
+
+        /// <summary>The set of already-sorted distinct values; Top when there are more values than the small-set limit.</summary>
+        internal static SmallSet OfPresorted(long[] sortedDistinct) =>
+            sortedDistinct.Length > Analysis.AnalysisLimits.Current.SmallSetSize ? Top : new SmallSet(sortedDistinct);
 
         /// <summary>True when <paramref name="value"/> is possible.</summary>
         public bool Contains(long value) => _values is not { } values || Array.BinarySearch(values, value) >= 0;
