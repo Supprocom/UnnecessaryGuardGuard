@@ -356,7 +356,23 @@ namespace UnnecessaryGuardGuard.Limits
         {
             foreach (var named in Literals.DotNetValuesIn(operand))
             {
-                _store.DotNetValues.Add(named);
+                // .NET gives TimeSpan.Zero a meaning only in some places; BoundByTimeTarget notes it there.
+                if (!Literals.IsZeroTimeSpanValue(ValidityTests.StripConversions(named)!))
+                {
+                    _store.DotNetValues.Add(named);
+                }
+            }
+        }
+
+        // TimeSpan.Zero has a meaning as the UTC offset of a time, and as a time limit that .NET documents; anywhere else it is just a value.
+        private void NoteZeroTimeSpanMeaning(BoundCandidate candidate, ISymbol? target, bool canBeLimit)
+        {
+            if (ValidityTests.StripConversions(candidate.Value) is IFieldReferenceOperation zero
+                && Literals.IsZeroTimeSpanValue(zero)
+                && (TimeLimitFlow.IsUtcOffset(target)
+                    || (canBeLimit && ZeroMakesAChoice(candidate.Position) && DotNetMeaning.IsDirectDotNetBound(candidate.Value, zero, _state.Compilation))))
+            {
+                _store.DotNetValues.Add(zero);
             }
         }
 
@@ -888,6 +904,7 @@ namespace UnnecessaryGuardGuard.Limits
             var target = string.Equals(candidate.Position, "timeout", StringComparison.Ordinal) ? TimeLimitFlow.TargetOf(candidate.Value) : null;
             var ownTarget = target is not null && TimeLimitFlow.IsOwn(target, _state.Compilation);
             var canBeLimit = target is null || TimeLimitFlow.CanBeTimeLimit(target, _state.Compilation);
+            NoteZeroTimeSpanMeaning(candidate, target, canBeLimit);
             if (ZeroTimeSpanBound(candidate) is { } zeroTimeSpan)
             {
                 if (ownTarget && canBeLimit)

@@ -24,13 +24,17 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
         [Theory]
         [InlineData("_ = new DateTimeOffset(now, TimeSpan.Zero);")]
-        [InlineData("_ = new DateTimeOffset(now, default(TimeSpan));")]
         [InlineData("_ = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);")]
         [InlineData("_ = at.ToOffset(TimeSpan.Zero);")]
         [InlineData("_ = TimeZoneInfo.CreateCustomTimeZone(\"z\", TimeSpan.Zero, \"z\", \"z\");")]
         [InlineData("_ = TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(now, now, TimeSpan.Zero, default, default);")]
-        public async Task AZeroOffsetIsNoLimitAsync(string statement) =>
-            Assert.Empty(await FindingsAsync(string.Empty, statement).ConfigureAwait(true));
+        public async Task AZeroOffsetIsNoLimitAndIsNotedAsync(string statement) =>
+            Assert.Equal(new[] { "UGG7001" }, await FindingsAsync(string.Empty, statement).ConfigureAwait(true));
+
+        // `default` names no .NET value, so there is nothing to note.
+        [Fact]
+        public async Task ADefaultOffsetIsNoLimitAsync() =>
+            Assert.Empty(await FindingsAsync(string.Empty, "_ = new DateTimeOffset(now, default(TimeSpan));").ConfigureAwait(true));
 
         [Theory]
         [InlineData("_ = now.Add(TimeSpan.Zero);")]
