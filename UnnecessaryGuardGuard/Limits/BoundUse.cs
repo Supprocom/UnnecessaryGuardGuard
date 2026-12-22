@@ -57,14 +57,13 @@ namespace UnnecessaryGuardGuard.Limits
             return false;
         }
 
-        // How the value has come to the use: as itself; multiplied or divided by a value that varies, in the same expression; or so
-        // multiplied and then kept in a variable, a parameter or a member, or returned. Such a product is a value computed with the
-        // constant as its coefficient: the constant is the bound of it only where the product itself stands as the limit (OSN-1).
+        // What has become of the value on its way to the use: the constant itself; a product or quotient of it with a value that
+        // varies; or that product added to or taken from another value that varies, so that it is only a term of it (OSN-1).
         private enum Reach
         {
             Direct,
-            Factor,
-            CarriedFactor,
+            Product,
+            Term,
         }
 
         private sealed record Seen(HashSet<ISymbol> Visiting, HashSet<ISymbol> Explored)
@@ -72,15 +71,14 @@ namespace UnnecessaryGuardGuard.Limits
             public static Seen New() => new(new HashSet<ISymbol>(SymbolEqualityComparer.Default), new HashSet<ISymbol>(SymbolEqualityComparer.Default));
         }
 
-        private readonly record struct Walk(Reach Reach, Seen Plain, Seen Carried);
+        // Carried: the product has been kept in a variable, a parameter or a member, or returned. Visits holds one set for each Reach.
+        private readonly record struct Walk(Reach Reach, bool Carried, Seen[] Visits);
 
         private readonly Compilation _compilation;
         private readonly Func<SyntaxTree, SemanticModel> _modelOf;
         private readonly Func<Location, bool>? _isClassOneLocation;
         // Answers no cycle cut short, which hold wherever the symbol is reached from.
-        private readonly ConcurrentDictionary<ISymbol, BoundAnswer> _memo = new(SymbolEqualityComparer.Default);
-
-        private readonly ConcurrentDictionary<ISymbol, BoundAnswer> _carriedMemo = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<(ISymbol Symbol, Reach Reach), BoundAnswer> _memo = new(new ReachedComparer());
 
         // Answers of a search that started at the symbol: a bounding answer past a cut depends on where the search started.
         private readonly ConcurrentDictionary<ISymbol, BoundAnswer> _asked = new(SymbolEqualityComparer.Default);
@@ -115,7 +113,8 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             var cuts = 0;
-            var result = Evaluate(root, new Walk(Reach.Direct, Seen.New(), Seen.New()), ref cuts);
+            var visits = new[] { Seen.New(), Seen.New(), Seen.New() };
+            var result = Evaluate(root, new Walk(Reach.Direct, Carried: false, visits), ref cuts);
             return _asked.GetOrAdd(root, result);
         }
 
@@ -124,10 +123,9 @@ namespace UnnecessaryGuardGuard.Limits
         private BoundAnswer Evaluate(ISymbol symbol, Walk walk, ref int cuts)
         {
             symbol = symbol.OriginalDefinition;
-            var carried = walk.Reach != Reach.Direct;
-            var (memo, seen) = carried ? (_carriedMemo, walk.Carried) : (_memo, walk.Plain);
-            walk = walk with { Reach = carried ? Reach.CarriedFactor : Reach.Direct };
-            if (memo.TryGetValue(symbol, out var known))
+            walk = walk with { Carried = walk.Reach != Reach.Direct };
+            var seen = walk.Visits[(int)walk.Reach];
+            if (_memo.TryGetValue((symbol, walk.Reach), out var known))
             {
                 return known;
             }
@@ -148,7 +146,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             if (cuts == cutsBefore)
             {
-                memo[symbol] = result;
+                _memo[(symbol, walk.Reach)] = result;
             }
 
             return result;
@@ -396,7 +394,8 @@ namespace UnnecessaryGuardGuard.Limits
                     }
 
                     var scaled = assignment.IsKind(SyntaxKind.MultiplyAssignmentExpression) || assignment.IsKind(SyntaxKind.DivideAssignmentExpression);
-                    return model.GetSymbolInfo(assignment.Left).Symbol is { } target ? FollowTarget(target, scaled ? Multiplied(walk) : walk, ref cuts, direct) : default;
+                    var reached = scaled ? Multiplied(walk) : assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) ? walk : Termed(walk);
+                    return model.GetSymbolInfo(assignment.Left).Symbol is { } target ? FollowTarget(target, reached, ref cuts, direct) : default;
                 default:
                     return default;
             }
@@ -407,17 +406,18 @@ namespace UnnecessaryGuardGuard.Limits
         // that target's uses, and they decide; if every use is outside the analysed code, it isn't a site.
         private BoundAnswer FollowTarget(ISymbol target, Walk walk, ref int cuts, bool direct)
         {
-            if (CannotBeSetLater(target) || walk.Reach == Reach.CarriedFactor)
+            if (CannotBeSetLater(target))
             {
                 return Evaluate(target, walk, ref cuts);
             }
 
             if (CanOtherCodeSetLater(target))
             {
-                return Bound("default");
+                // A kept term is part of a computed value, not the default of the member that holds it.
+                return walk is { Carried: true, Reach: Reach.Term } ? Evaluate(target, walk, ref cuts) : Bound("default");
             }
 
-            if (!direct)
+            if (!direct || walk.Carried)
             {
                 // The result of arithmetic stored in a local or a private member bounds what its own uses bound.
                 return Evaluate(target, walk, ref cuts);
@@ -451,7 +451,7 @@ namespace UnnecessaryGuardGuard.Limits
                 || (!direct && (binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression))))
             {
                 var position = ComparisonPosition(binary);
-                return IsBoundOfComparison(binary, node, model, walk.Reach, position) ? Bound(position) : default;
+                return IsBoundOfComparison(binary, node, model, walk, position) ? Bound(position) : default;
             }
 
             if (binary.IsKind(SyntaxKind.CoalesceExpression))
@@ -464,10 +464,24 @@ namespace UnnecessaryGuardGuard.Limits
                 return default;
             }
 
-            return Classify(binary, model, IsCoefficient(binary, node, model) ? Multiplied(walk) : walk, ref cuts, direct: false);
+            return Classify(binary, model, Through(walk, binary, node, model), ref cuts, direct: false);
         }
 
-        private static Walk Multiplied(Walk walk) => walk.Reach == Reach.Direct ? walk with { Reach = Reach.Factor } : walk;
+        private static Walk Through(Walk walk, BinaryExpressionSyntax binary, SyntaxNode node, SemanticModel model)
+        {
+            if (IsCoefficient(binary, node, model))
+            {
+                return Multiplied(walk);
+            }
+
+            var other = ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left;
+            var scales = binary.IsKind(SyntaxKind.MultiplyExpression) || binary.IsKind(SyntaxKind.DivideExpression);
+            return scales || IsFixed(other, model) ? walk : Termed(walk);
+        }
+
+        private static Walk Multiplied(Walk walk) => walk.Reach == Reach.Direct ? walk with { Reach = Reach.Product } : walk;
+
+        private static Walk Termed(Walk walk) => walk.Reach == Reach.Product ? walk with { Reach = Reach.Term } : walk;
 
         // Either side of a product, or the divisor of a quotient, next to a value that varies.
         private static bool IsCoefficient(BinaryExpressionSyntax binary, SyntaxNode node, SemanticModel model)
@@ -484,18 +498,18 @@ namespace UnnecessaryGuardGuard.Limits
             model.GetConstantValue(operand).HasValue
             || model.GetSymbolInfo(operand).Symbol is IFieldSymbol { IsStatic: true, IsReadOnly: true };
 
-        // A product compared with a fixed number is the value and that number is its bound. A product written in the comparison
-        // itself against something that varies is a limit (value5 * 256). One that was kept first is a limit only where the
+        // A product compared with a fixed number is the value and that number is its bound. Against something that varies the
+        // product is a limit (value5 * 256), written there or kept first; a kept term of a further value is one only where the
         // comparison ends a loop or refuses.
-        private static bool IsBoundOfComparison(BinaryExpressionSyntax comparison, SyntaxNode node, SemanticModel model, Reach reach, string position)
+        private static bool IsBoundOfComparison(BinaryExpressionSyntax comparison, SyntaxNode node, SemanticModel model, Walk walk, string position)
         {
-            if (reach == Reach.Direct)
+            if (walk.Reach == Reach.Direct)
             {
                 return true;
             }
 
             var other = ReferenceEquals(comparison.Left, node) ? comparison.Right : comparison.Left;
-            return !IsFixed(other, model) && (reach == Reach.Factor || position is "loop" or "refusal");
+            return !IsFixed(other, model) && (StandsAsALimit(walk) || position is "loop" or "refusal");
         }
 
         private static string ComparisonPosition(SyntaxNode comparisonNode)
@@ -621,7 +635,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             if (method.DeclaringSyntaxReferences.IsEmpty)
             {
-                if (IsApi(method, BoundingApis) && !IsValueOfClamp(method, parameter, walk.Reach))
+                if (IsApi(method, BoundingApis) && !IsValueOfClamp(method, parameter, walk))
                 {
                     if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(method.ContainingType, "System.ArgumentOutOfRangeException"))
                     {
@@ -638,11 +652,23 @@ namespace UnnecessaryGuardGuard.Limits
             return Evaluate(parameter, walk, ref cuts);
         }
 
-        // A product given to Math.Min, Math.Max or the value of Math.Clamp is what gets bounded. Only a product written as the
-        // minimum or maximum of Math.Clamp is a limit.
-        private static bool IsValueOfClamp(IMethodSymbol method, IParameterSymbol parameter, Reach reach) =>
-            reach != Reach.Direct
+        // A product given to Math.Min, Math.Max or the value of Math.Clamp is what gets bounded. Only as the minimum or maximum
+        // of Math.Clamp is it a limit.
+        private static bool IsValueOfClamp(IMethodSymbol method, IParameterSymbol parameter, Walk walk) =>
+            walk.Reach != Reach.Direct
             && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(method.ContainingType, "System.Math")
-            && !(reach == Reach.Factor && method.Name is "Clamp" && parameter.Ordinal > 0);
+            && !(StandsAsALimit(walk) && method.Name is "Clamp" && parameter.Ordinal > 0);
+
+        // Written where it is used, or still the product itself where it was kept.
+        private static bool StandsAsALimit(Walk walk) => !walk.Carried || walk.Reach == Reach.Product;
+
+        private sealed class ReachedComparer : IEqualityComparer<(ISymbol Symbol, Reach Reach)>
+        {
+            public bool Equals((ISymbol Symbol, Reach Reach) x, (ISymbol Symbol, Reach Reach) y) =>
+                x.Reach == y.Reach && SymbolEqualityComparer.Default.Equals(x.Symbol, y.Symbol);
+
+            // The same symbol under another Reach is told apart by Equals.
+            public int GetHashCode((ISymbol Symbol, Reach Reach) key) => SymbolEqualityComparer.Default.GetHashCode(key.Symbol);
+        }
     }
 }
