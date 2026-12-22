@@ -75,6 +75,12 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             "public float Run(" + Spans + ", int width) => Core(x.Slice(0, width), y.Slice(Next(ref width), width));\n"
                 + "private static int Next(ref int width) { width = 0; return 0; }\n"
                 + "private static " + Signature + "\n" + Body(),
+
+            // Impl has no interface of its own; D gives its Core to I, and the call through I can pass one element and an empty b.
+            "internal interface I { " + Signature + "; } internal class Impl { public " + Signature + "\n" + Body() + " }\n"
+                + "internal sealed class D : Impl, I { }\n"
+                + "public float Run(" + Spans + ", int width) => new Impl().Core(x.Slice(0, width), y.Slice(0, width));\n"
+                + "public float Other(" + Spans + ") => ((I)new D()).Core(x, y);",
         };
 
         [Theory]
