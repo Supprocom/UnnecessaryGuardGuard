@@ -103,8 +103,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             // A finalizer runs on an object whose constructor or initializer threw.
-            List<INamedTypeSymbol> family = SourceNamedTypes().Where(type => IsOrDerivesFrom(type, owner)).ToList();
-            foreach (IMethodSymbol finalizer in family.SelectMany(static type => type.GetMembers().OfType<IMethodSymbol>()).Where(static method => method.MethodKind == MethodKind.Destructor))
+            foreach (IMethodSymbol finalizer in FinalizersRunOn(owner))
             {
                 Run(found, owner, finalizer, isStatic: false);
             }
