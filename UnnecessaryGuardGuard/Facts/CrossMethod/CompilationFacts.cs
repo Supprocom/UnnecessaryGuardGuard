@@ -242,11 +242,16 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             symbol switch
             {
                 IParameterSymbol parameter => ParameterFact(request, parameter),
-                IFieldSymbol field => FieldFact(request, field),
-                IPropertySymbol property => PropertyFact(request, property),
+                IFieldSymbol field => OfStored(FieldFact(request, field), field.Type),
+                IPropertySymbol property => OfStored(PropertyFact(request, property), property.Type),
                 IMethodSymbol method => ReturnFact(request, method),
                 _ => ValueFact.Top,
             };
+
+        // What a field or property holds is joined over its writes, and an Add is not a write: the length of a collection that
+        // can change is no fact of the member.
+        private ValueFact OfStored(ValueFact written, ITypeSymbol type) =>
+            FactTransfer.HasImmutableLength(type, _compilation) ? written : FactState.WithoutLength(written);
 
         /// <summary>Every operation of a body, except those inside a lambda or local function nested in it.</summary>
         private static IEnumerable<IOperation> OwnOperations(IOperation root)

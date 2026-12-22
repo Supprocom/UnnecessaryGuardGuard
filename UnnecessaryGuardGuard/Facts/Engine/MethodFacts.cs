@@ -1188,7 +1188,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (region.Kind is ControlFlowRegionKind.Catch or ControlFlowRegionKind.Filter or ControlFlowRegionKind.Finally
                 && _needed.Contains(region.FirstBlockOrdinal))
             {
-                _inStates[region.FirstBlockOrdinal] = entry;
+                // A handler is reached after any part of its block ran, calls included.
+                _inStates[region.FirstBlockOrdinal] = entry.ForgetMutableLengths();
                 _pending.Add(region.FirstBlockOrdinal);
             }
 

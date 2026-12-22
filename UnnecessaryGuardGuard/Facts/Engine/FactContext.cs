@@ -470,7 +470,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             switch (key.Kind)
             {
                 case TrackedKind.Parameter when key.Symbol is IParameterSymbol parameter:
-                    return unknown.Meet(SymbolFacts.FactOf(parameter));
+                    // A parameter of another method is read here by a lambda or local function, which runs at any later time.
+                    ValueFact passed = unknown.Meet(SymbolFacts.FactOf(parameter));
+                    return SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol?.OriginalDefinition, Method.OriginalDefinition)
+                        || FactTransfer.HasImmutableLength(parameter.Type, Compilation)
+                            ? passed
+                            : FactState.WithoutLength(passed);
                 case TrackedKind.Field when key.Symbol is IFieldSymbol field:
                     ValueFact baseFieldFact = unknown.Meet(SymbolFacts.FactOf(field));
                     return !field.IsReadOnly && !SymbolFacts.SeedsFields && CompilationFacts is { } compFacts
