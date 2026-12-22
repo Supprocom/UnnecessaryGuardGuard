@@ -20,9 +20,21 @@ namespace UnnecessaryGuardGuard.ClassOne
     internal static class CalleeEffects
     {
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<IMethodSymbol, bool>> SilentCache = new();
-        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CompilationFacts, System.Collections.Concurrent.ConcurrentDictionary<SilentInStateKey, bool>> SilentInStateCache = new();
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CompilationFacts, System.Collections.Concurrent.ConcurrentDictionary<SilentInStateKey, SilentInStateAnswer>> SilentInStateCache = new();
 
         private readonly record struct SilentInStateKey(IMethodSymbol Method, ImmutableArray<ValueFact> Arguments, int Depth);
+
+        private readonly record struct SilentInStateAnswer(bool Silent, ImmutableArray<IMethodSymbol> Entered);
+
+        // One question's way through the callees: those being followed, every one entered, and the calls back into a followed one.
+        private sealed class Walk
+        {
+            public HashSet<IMethodSymbol> Active { get; } = new(SymbolEqualityComparer.Default);
+
+            public List<IMethodSymbol> Entered { get; } = new();
+
+            public int CycleHits { get; set; }
+        }
 
         private sealed class SilentInStateKeyComparer : IEqualityComparer<SilentInStateKey>
         {
@@ -50,12 +62,13 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// arguments passed at this call executes only quiet local/out-parameter operations and cannot throw.
         /// </summary>
         public static bool IsSilentInState(IInvocationOperation invocation, MethodFacts callerFacts, FactState callerState) =>
-            IsSilentInStateAtDepth(invocation, callerFacts, callerState, 0);
+            IsSilentInStateWithin(invocation, callerFacts, callerState, new Walk());
 
-        private static bool IsSilentInStateAtDepth(IInvocationOperation invocation, MethodFacts callerFacts, FactState callerState, int depth)
+        // A call back into a method being followed is a cycle (not silent). As many callees as the cross-method depth setting allows is the
+        // longest chain followed; one more is a depth cut, recorded like the other cross-method cuts.
+        private static bool IsSilentInStateWithin(IInvocationOperation invocation, MethodFacts callerFacts, FactState callerState, Walk walk)
         {
-            if (depth >= sizeof(short) + sizeof(byte)
-                || invocation.Instance is not (null or IInstanceReferenceOperation)
+            if (invocation.Instance is not (null or IInstanceReferenceOperation)
                 || callerFacts.Context.CompilationFacts is not { } compFacts)
             {
                 return false;
@@ -73,30 +86,65 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return false;
             }
 
-            ImmutableArray<ValueFact> passedArgs = EvaluatePassedArgs(invocation, definition, callerFacts, callerState);
-            var key = new SilentInStateKey(definition, passedArgs, depth);
-            var cache = SilentInStateCache.GetValue(compFacts, static _ => new System.Collections.Concurrent.ConcurrentDictionary<SilentInStateKey, bool>(SilentInStateKeyComparer.Instance));
-            if (cache.TryGetValue(key, out bool cached))
+            if (walk.Active.Count >= Analysis.AnalysisLimits.Current.CrossMethodDepth)
             {
-                return cached;
+                Analysis.DialHits.Note(Analysis.DialKind.CrossMethodDepth, invocation.Syntax);
+                return false;
             }
 
-            using var limitScope = Analysis.AnalysisLimits.Enter(Analysis.AnalysisLimits.Current);
-            var openParams = new CompilationFacts.OpenParameterFacts(compFacts, definition, passedArgs);
-            MethodFacts? calleeFacts = MethodFacts.Create(
-                definition,
-                body,
-                isPackable: false,
-                openParams,
-                stepLimit: null,
-                compFacts.RemovedConditionsIn(body));
-            bool result = calleeFacts is { Converged: true } && AllReachableBlocksAreSilent(calleeFacts, body, depth);
-            if (!openParams.TouchedBacking && compFacts.RemovedConditionsIn(body) is null)
+            if (walk.Active.Contains(definition))
             {
-                cache.TryAdd(key, result);
+                walk.CycleHits++;
+                return false;
             }
 
-            return result;
+            return SolveSilentInState(definition, body, EvaluatePassedArgs(invocation, definition, callerFacts, callerState), compFacts, walk);
+        }
+
+        // An answer is kept only where it depends on nothing but its key and the callees it entered: no call back into a followed method was
+        // met. It is used again only where none of those callees is being followed, so the order of the askers cannot change an answer.
+        private static bool SolveSilentInState(
+            IMethodSymbol definition,
+            IOperation body,
+            ImmutableArray<ValueFact> passedArgs,
+            CompilationFacts compFacts,
+            Walk walk)
+        {
+            var key = new SilentInStateKey(definition, passedArgs, walk.Active.Count);
+            var cache = SilentInStateCache.GetValue(compFacts, static _ => new System.Collections.Concurrent.ConcurrentDictionary<SilentInStateKey, SilentInStateAnswer>(SilentInStateKeyComparer.Instance));
+            if (cache.TryGetValue(key, out SilentInStateAnswer cached) && !cached.Entered.Any(walk.Active.Contains))
+            {
+                walk.Entered.AddRange(cached.Entered);
+                return cached.Silent;
+            }
+
+            var mark = walk.Entered.Count;
+            var cyclesBefore = walk.CycleHits;
+            walk.Entered.Add(definition);
+            _ = walk.Active.Add(definition);
+            try
+            {
+                using var limitScope = Analysis.AnalysisLimits.Enter(Analysis.AnalysisLimits.Current);
+                var openParams = new CompilationFacts.OpenParameterFacts(compFacts, definition, passedArgs);
+                MethodFacts? calleeFacts = MethodFacts.Create(
+                    definition,
+                    body,
+                    isPackable: false,
+                    openParams,
+                    stepLimit: null,
+                    compFacts.RemovedConditionsIn(body));
+                bool result = calleeFacts is { Converged: true } && AllReachableBlocksAreSilent(calleeFacts, body, walk);
+                if (walk.CycleHits == cyclesBefore && !openParams.TouchedBacking && compFacts.RemovedConditionsIn(body) is null)
+                {
+                    cache.TryAdd(key, new SilentInStateAnswer(result, walk.Entered.GetRange(mark, walk.Entered.Count - mark).ToImmutableArray()));
+                }
+
+                return result;
+            }
+            finally
+            {
+                _ = walk.Active.Remove(definition);
+            }
         }
 
         private static ImmutableArray<ValueFact> EvaluatePassedArgs(
@@ -122,7 +170,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             return ImmutableArray.Create(args);
         }
 
-        private static bool AllReachableBlocksAreSilent(MethodFacts calleeFacts, IOperation body, int depth)
+        private static bool AllReachableBlocksAreSilent(MethodFacts calleeFacts, IOperation body, Walk walk)
         {
             var localArrays = CollectLocalAllocations(body);
             foreach (IOperation op in body.Descendants())
@@ -144,7 +192,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
                 if (IsTopLevelExecutableCheckTarget(op) && calleeFacts.FactsBefore(op) is { IsBottom: false } state)
                 {
-                    if (!NodeIsSilentInState(op, calleeFacts, state, localArrays, depth))
+                    if (!NodeIsSilentInState(op, calleeFacts, state, localArrays, walk))
                     {
                         return false;
                     }
@@ -219,7 +267,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             MethodFacts facts,
             FactState state,
             HashSet<ILocalSymbol> localArrays,
-            int depth)
+            Walk walk)
         {
             switch (node)
             {
@@ -237,12 +285,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IArrayElementReferenceOperation el:
                     return StatementSafety.IndexIsInRange(el, facts, state);
                 case IArrayCreationOperation arrCreate:
-                    return arrCreate.DimensionSizes.Length == sizeof(byte)
+                    return arrCreate.Type is IArrayTypeSymbol { IsSZArray: true }
                         && facts.Evaluate(state, arrCreate.DimensionSizes[0]).Range.Lo is >= 0;
                 case IObjectCreationOperation objCreate:
                     return WellKnown.IsLibraryType(objCreate.Type, "System.Collections.Generic.List`1")
-                        && (objCreate.Arguments.IsEmpty
-                            || (objCreate.Arguments.Length == sizeof(byte) && facts.Evaluate(state, objCreate.Arguments[0].Value).Range.Lo is >= 0));
+                        && objCreate.Arguments.All(argument => argument.Parameter?.Type.SpecialType == SpecialType.System_Int32 && facts.Evaluate(state, argument.Value).Range.Lo is >= 0);
                 case IPropertyReferenceOperation prop:
                     return (FactContext.IsSpanIndexer(prop) && StatementSafety.SpanIndexIsInRange(prop, facts, state))
                         || (prop.Arguments.IsEmpty
@@ -267,7 +314,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IInvocationOperation inv:
                     return !StatementSafety.MayThrowInState(inv, facts, state)
                         || (facts.Context.Compilation is { } comp && IsSilent(comp, inv.TargetMethod))
-                        || IsSilentInStateAtDepth(inv, facts, state, depth + sizeof(byte));
+                        || IsSilentInStateWithin(inv, facts, state, walk);
                 default:
                     return false;
             }
