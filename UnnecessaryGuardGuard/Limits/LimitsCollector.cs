@@ -262,7 +262,6 @@ namespace UnnecessaryGuardGuard.Limits
                     break;
             }
 
-            TimeLimitFlow.Record(operation, owner, _state.Compilation, _store);
             foreach (var candidate in BoundPositions.Of(operation, root, flow))
             {
                 Bound(candidate, flow);
@@ -842,11 +841,6 @@ namespace UnnecessaryGuardGuard.Limits
             var target = string.Equals(candidate.Position, "timeout", StringComparison.Ordinal) ? TimeLimitFlow.TargetOf(candidate.Value) : null;
             var ownTarget = target is not null && TimeLimitFlow.IsOwn(target, _state.Compilation);
             var canBeLimit = target is null || TimeLimitFlow.CanBeTimeLimit(target, _state.Compilation);
-            if (IsTimePosition(candidate.Position) && canBeLimit && !ownTarget)
-            {
-                TimeLimitFlow.RecordLimit(candidate.Value, _state.Compilation, _store);
-            }
-
             if (ZeroTimeSpanBound(candidate) is { } zeroTimeSpan)
             {
                 if (ownTarget && canBeLimit)
@@ -903,10 +897,6 @@ namespace UnnecessaryGuardGuard.Limits
         private static bool IsZeroTimeSpanDefault(IParameterSymbol parameter) =>
             parameter is { HasExplicitDefaultValue: true, ExplicitDefaultValue: null }
             && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(parameter.Type, "System.TimeSpan");
-
-        private static bool IsTimePosition(string position) =>
-            position is "extern argument" or "CancelAfter" or "WaitForExit" or "Task.Delay" or "Task.Delay in WhenAny" or "timeout" or "new CancellationTokenSource"
-            || position.StartsWith("Timer ", StringComparison.Ordinal);
 
         private void SteppedClampWindow(IInvocationOperation invocation, ValueFlow flow)
         {
@@ -1734,7 +1724,7 @@ namespace UnnecessaryGuardGuard.Limits
             || position.StartsWith("Timer ", StringComparison.Ordinal);
 
         // Stopwatch.ElapsedMilliseconds and its siblings, by the owner type.
-        private static bool IsStopwatchElapsed(IPropertySymbol property, Compilation compilation) =>
+        internal static bool IsStopwatchElapsed(IPropertySymbol property, Compilation compilation) =>
             property.Name is "Elapsed" or "ElapsedMilliseconds" or "ElapsedTicks"
             && IdentityUse.IsMetadataType(property.ContainingType, compilation, "System.Diagnostics.Stopwatch");
 

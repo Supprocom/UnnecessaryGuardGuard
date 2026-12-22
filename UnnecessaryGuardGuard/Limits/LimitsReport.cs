@@ -138,10 +138,10 @@ namespace UnnecessaryGuardGuard.Limits
                 return;
             }
 
-            var limits = TimeLimitFlow.Resolve(_store, _state.Compilation);
+            var search = new TimeLimitSearch(_state.Compilation, _state.GetSemanticModel);
             foreach (var (target, zero, parameterDefault) in _store.OwnTimeZeros)
             {
-                if (!TimeLimitFlow.Reaches(limits, target))
+                if (!search.Reaches(target))
                 {
                     continue;
                 }

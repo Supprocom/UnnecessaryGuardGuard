@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
 
 namespace UnnecessaryGuardGuard.Limits
@@ -24,15 +23,6 @@ namespace UnnecessaryGuardGuard.Limits
         public ConcurrentBag<PropertyWriteSite> PropertyWrites { get; } = new();
 
         public ConcurrentBag<LiteralBoundSite> LiteralBounds { get; } = new();
-
-        /// <summary>Copies of values inside the analysed code, to follow a TimeSpan to the time limit it reaches.</summary>
-        public ConcurrentBag<(ISymbol Source, ISymbol Target)> TimeCopies { get; } = new();
-
-        /// <summary>What the values handed to .NET's and packages' time limits are read from.</summary>
-        public ConcurrentBag<ISymbol> TimeLimitSources { get; } = new();
-
-        /// <summary>The sources of both sides of each ordering comparison: what is compared with measured time is a time limit.</summary>
-        public ConcurrentBag<(List<ISymbol> Left, List<ISymbol> Right)> TimeComparisons { get; } = new();
 
         /// <summary>Zeros handed to a TimeSpan of the analysed code: a site only if <c>Target</c> reaches a time limit.</summary>
         public ConcurrentBag<(ISymbol Target, LiteralBoundSite? Zero, ParameterDefaultSite? Default)> OwnTimeZeros { get; } = new();
