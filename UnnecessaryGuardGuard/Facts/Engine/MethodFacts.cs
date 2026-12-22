@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
@@ -17,6 +19,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     internal sealed class MethodFacts
     {
         private readonly ControlFlowGraph _graph;
+        private readonly BodyShape _shape;
         private readonly FactContext _context;
         private readonly RecordedSymbolFacts _recordedFacts;
         private readonly FactEvaluator _evaluator;
@@ -25,25 +28,26 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly FactState?[] _inStates;
         private readonly int[] _visits;
         private readonly int[] _backVisits;
-        private readonly Dictionary<SyntaxNode, BlockPosition> _positions;
         private readonly SortedSet<int> _pending = new();
         private readonly int? _stepLimit;
         private readonly IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> _removedConditions;
+        private readonly NeededBlocks _needed;
 
-        private MethodFacts(ControlFlowGraph graph, FactContext context, RecordedSymbolFacts recordedFacts, int? stepLimit, IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> removedConditions)
+        private MethodFacts(BodyShape shape, ControlFlowGraph graph, FactContext context, RecordedSymbolFacts recordedFacts, int? stepLimit, IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> removedConditions, NeededBlocks needed)
         {
             _stepLimit = stepLimit;
             _removedConditions = removedConditions;
+            _shape = shape;
             _graph = graph;
             _context = context;
             _recordedFacts = recordedFacts;
+            _needed = needed;
             _evaluator = new FactEvaluator(context);
             _assumer = new FactAssumer(context, _evaluator);
             _transfer = new FactTransfer(context, _evaluator, IsRemoved);
             _inStates = new FactState?[graph.Blocks.Length];
             _visits = new int[graph.Blocks.Length];
             _backVisits = new int[graph.Blocks.Length];
-            _positions = new Dictionary<SyntaxNode, BlockPosition>();
         }
 
         // A second run over the same graph, with the same engines and its own states: see RunForward.
@@ -51,20 +55,22 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             _stepLimit = source._stepLimit;
             _removedConditions = source._removedConditions;
+            _shape = source._shape;
             _graph = source._graph;
             _context = source._context;
             _recordedFacts = source._recordedFacts;
+            _needed = NeededBlocks.All;
             _evaluator = source._evaluator;
             _assumer = source._assumer;
             _transfer = source._transfer;
             _inStates = new FactState?[_graph.Blocks.Length];
             _visits = new int[_graph.Blocks.Length];
             _backVisits = new int[_graph.Blocks.Length];
-            _positions = source._positions;
             _stops = stops;
         }
 
         private readonly HashSet<int>? _stops;
+        private static readonly ConditionalWeakTable<IOperation, BodyShape> Shapes = new();
 
         /// <summary>
         /// False when the iteration ran out of steps. The result is then no knowledge at all: every query answers with
@@ -176,7 +182,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         /// <summary>True when the block lies in a catch handler, a filter or a try that has one: what runs there is not the plain flow of the body.</summary>
-        public bool IsInCatch(int ordinal) => IsInCatch(_graph.Root, ordinal);
+        public bool IsInCatch(int ordinal) => (uint)ordinal < (uint)_shape.InCatch.Length && _shape.InCatch[ordinal];
 
         private static bool IsInCatch(ControlFlowRegion region, int ordinal) =>
             region.FirstBlockOrdinal <= ordinal && ordinal <= region.LastBlockOrdinal
@@ -246,22 +252,156 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// branch on such a condition tests nothing, so neither way out of it narrows anything. That is the state of a body
         /// from which the check was deleted, or more (an exit it had is still analysed, with the state before the check).
         /// </summary>
-        public static MethodFacts? Create(IMethodSymbol method, IOperation root, bool isPackable, ISymbolFacts symbolFacts, int? stepLimit, IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan>? removedConditions)
+        public static MethodFacts? Create(
+            IMethodSymbol method,
+            IOperation root,
+            bool isPackable,
+            ISymbolFacts symbolFacts,
+            int? stepLimit,
+            IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan>? removedConditions,
+            IReadOnlyList<IOperation>? asked = null) =>
+            Create(method, root, isPackable, symbolFacts, stepLimit, removedConditions, NeededOf(root, asked, removedConditions));
+
+        /// <summary>As above, solving only the precomputed <paramref name="needed"/> basic blocks of <paramref name="root"/>.</summary>
+        public static MethodFacts? Create(
+            IMethodSymbol method,
+            IOperation root,
+            bool isPackable,
+            ISymbolFacts symbolFacts,
+            int? stepLimit,
+            IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan>? removedConditions,
+            NeededBlocks needed)
         {
-            ControlFlowGraph? graph = CreateGraph(root);
-            if (graph is null)
+            BodyShape shape = ShapeOf(root);
+            if (shape.Graph is not { } graph)
             {
                 return null;
             }
 
             var recordedFacts = new RecordedSymbolFacts(symbolFacts);
-            var context = new FactContext(method, recordedFacts, UntrackedScanner.Scan(root), root.SemanticModel?.Compilation) { Root = root };
-            RegisterThisCaptures(graph, context);
-            var facts = new MethodFacts(graph, context, recordedFacts, stepLimit, removedConditions ?? Array.Empty<Microsoft.CodeAnalysis.Text.TextSpan>());
-            facts.IndexOperations();
+            var context = new FactContext(method, recordedFacts, shape.Untracked, root.SemanticModel?.Compilation) { Root = root };
+            foreach (CaptureId id in shape.ThisCaptures)
+            {
+                context.RegisterThisCapture(id);
+            }
+
+            foreach (KeyValuePair<CaptureId, IOperation> location in shape.Locations)
+            {
+                context.RegisterLocationCapture(location.Key, location.Value);
+            }
+
+            var facts = new MethodFacts(shape, graph, context, recordedFacts, stepLimit, removedConditions ?? Array.Empty<Microsoft.CodeAnalysis.Text.TextSpan>(), needed);
             facts.Solve();
             return facts;
         }
+
+        /// <summary>
+        /// The basic blocks of <paramref name="root"/> needed to answer queries at <paramref name="asked"/> (or <see cref="NeededBlocks.All"/>
+        /// when <paramref name="asked"/> is null): the blocks of <paramref name="asked"/>, the blocks of <paramref name="removedConditions"/>,
+        /// and every block reachable backwards from them over <see cref="BasicBlock.Predecessors"/>.
+        /// </summary>
+        public static NeededBlocks NeededOf(
+            IOperation root,
+            IReadOnlyList<IOperation>? asked,
+            IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan>? removedConditions)
+        {
+            if (asked is null)
+            {
+                return NeededBlocks.All;
+            }
+
+            BodyShape shape = ShapeOf(root);
+            if (shape.Graph is not { } graph)
+            {
+                return NeededBlocks.All;
+            }
+
+            var mask = new bool[graph.Blocks.Length];
+            var queue = new Queue<int>();
+            int count = 0;
+            EnqueueNeeded(mask, queue, ref count, 0);
+            SeedAskedBlocks(shape, asked, mask, queue, ref count);
+            if (removedConditions is { Count: > 0 })
+            {
+                SeedRemovedBlocks(graph, removedConditions, mask, queue, ref count);
+            }
+
+            while (queue.Count > 0)
+            {
+                BasicBlock current = graph.Blocks[queue.Dequeue()];
+                foreach (ControlFlowBranch predecessor in current.Predecessors)
+                {
+                    EnqueueNeeded(mask, queue, ref count, predecessor.Source.Ordinal);
+                }
+            }
+
+            return NeededBlocks.FromMask(mask, count);
+        }
+
+        private static void SeedAskedBlocks(BodyShape shape, IReadOnlyList<IOperation> asked, bool[] mask, Queue<int> queue, ref int count)
+        {
+            for (int i = 0; i < asked.Count; i++)
+            {
+                IOperation operation = asked[i];
+                SyntaxNode reachedAt = ReachedSyntaxOf(operation);
+                if (LocateInShape(shape, reachedAt) is { } beforePos)
+                {
+                    EnqueueNeeded(mask, queue, ref count, beforePos.Block);
+                }
+
+                if (!ReferenceEquals(reachedAt, operation.Syntax) && LocateInShape(shape, operation.Syntax) is { } ownPos)
+                {
+                    EnqueueNeeded(mask, queue, ref count, ownPos.Block);
+                }
+            }
+        }
+
+        private static void SeedRemovedBlocks(
+            ControlFlowGraph graph,
+            IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> removedConditions,
+            bool[] mask,
+            Queue<int> queue,
+            ref int count)
+        {
+            foreach (BasicBlock block in graph.Blocks)
+            {
+                if (block.BranchValue is { } branchValue && SpanListContains(removedConditions, branchValue.Syntax.Span))
+                {
+                    EnqueueNeeded(mask, queue, ref count, block.Ordinal);
+                }
+            }
+        }
+
+        private static bool SpanListContains(IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> spans, Microsoft.CodeAnalysis.Text.TextSpan target)
+        {
+            for (int i = 0; i < spans.Count; i++)
+            {
+                if (spans[i].Contains(target))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static void EnqueueNeeded(bool[] mask, Queue<int> queue, ref int count, int ordinal)
+        {
+            if ((uint)ordinal < (uint)mask.Length && !mask[ordinal])
+            {
+                mask[ordinal] = true;
+                count++;
+                queue.Enqueue(ordinal);
+            }
+        }
+
+        private static SyntaxNode ReachedSyntaxOf(IOperation operation) =>
+            operation switch
+            {
+                IConditionalOperation { Condition: { } condition } => condition.Syntax,
+                ICoalesceOperation { Value: { } value } => value.Syntax,
+                _ => operation.Syntax,
+            };
 
         /// <summary>The symbols this engine asked the outside facts about, so the proof can name the routes its answer rested on.</summary>
         public QueriedSymbols Queried => _recordedFacts.Queried;
@@ -324,13 +464,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             // An `if` or a `?:` is reached where its condition is evaluated, and a `??` where its value is. The graph may number the block of a
             // branch (a throw) below the block of the condition, so the earliest block among the parts of the statement is not the place it is reached.
-            SyntaxNode reachedAt = operation switch
-            {
-                IConditionalOperation { Condition: { } condition } => condition.Syntax,
-                ICoalesceOperation { Value: { } value } => value.Syntax,
-                _ => operation.Syntax,
-            };
-            BlockPosition? position = Locate(reachedAt);
+            BlockPosition? position = Locate(ReachedSyntaxOf(operation));
             if (position is null)
             {
                 return null;
@@ -439,7 +573,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return branch.FinallyRegions.IsEmpty ? edge : HavocFinally(edge, branch.FinallyRegions);
         }
 
-        private static void RegisterThisCaptures(ControlFlowGraph graph, FactContext context)
+        private static void FindCaptures(ControlFlowGraph graph, List<CaptureId> thisCaptures, List<KeyValuePair<CaptureId, IOperation>> locations)
         {
             var captured = new Dictionary<CaptureId, IOperation>();
             var written = new HashSet<CaptureId>();
@@ -451,7 +585,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     switch (node)
                     {
                         case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } capture:
-                            context.RegisterThisCapture(capture.Id);
+                            thisCaptures.Add(capture.Id);
                             captured[capture.Id] = capture.Value;
                             break;
                         case IFlowCaptureOperation other:
@@ -473,7 +607,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 if (captured.TryGetValue(id, out IOperation? location))
                 {
-                    context.RegisterLocationCapture(id, location);
+                    locations.Add(new KeyValuePair<CaptureId, IOperation>(id, location));
                 }
             }
         }
@@ -505,7 +639,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 top = parent;
             }
 
-            ControlFlowGraph? outer = top is IMethodBodyOperation or IConstructorBodyOperation or IBlockOperation ? CreateGraph(top) : null;
+            ControlFlowGraph? outer = top is IMethodBodyOperation or IConstructorBodyOperation or IBlockOperation ? ShapeOf(top).Graph : null;
             return outer is null ? null : FindNested(outer, nested);
         }
 
@@ -589,17 +723,22 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // The graph may have taken the operation apart (a condition split at || or &&, a ! folded into the branch, a ??
         // turned into a branch): then the first of the pieces inside it stands for it, and it is reached before the
         // statement that holds the pieces together. Otherwise the nearest enclosing piece of the graph is used.
-        private BlockPosition? Locate(SyntaxNode syntax)
+        private BlockPosition? Locate(SyntaxNode syntax) => LocateInShape(_shape, syntax);
+
+        private static BlockPosition? LocateInShape(BodyShape shape, SyntaxNode syntax) =>
+            shape.Located.GetOrAdd(syntax, node => ComputeLocation(shape.Positions, node));
+
+        private static BlockPosition? ComputeLocation(IReadOnlyDictionary<SyntaxNode, BlockPosition> positions, SyntaxNode syntax)
         {
             BlockPosition? first = null;
-            if (_positions.TryGetValue(syntax, out BlockPosition? own))
+            if (positions.TryGetValue(syntax, out BlockPosition? own))
             {
                 first = own;
             }
 
             foreach (SyntaxNode inner in syntax.DescendantNodes())
             {
-                if (_positions.TryGetValue(inner, out BlockPosition? candidate) && (first is null || candidate.IsBefore(first)))
+                if (positions.TryGetValue(inner, out BlockPosition? candidate) && (first is null || candidate.IsBefore(first)))
                 {
                     first = candidate;
                 }
@@ -612,7 +751,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             for (SyntaxNode? node = syntax.Parent; node is not null; node = node.Parent)
             {
-                if (_positions.TryGetValue(node, out BlockPosition? position))
+                if (positions.TryGetValue(node, out BlockPosition? position))
                 {
                     return position;
                 }
@@ -621,29 +760,55 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return null;
         }
 
-        private void IndexOperations()
+        private static BodyShape ShapeOf(IOperation root) => Shapes.GetValue(root, static key => BuildShape(key));
+
+        private static BodyShape BuildShape(IOperation root)
         {
-            foreach (BasicBlock block in _graph.Blocks)
+            ControlFlowGraph? graph = CreateGraph(root);
+            var positions = new Dictionary<SyntaxNode, BlockPosition>();
+            var thisCaptures = new List<CaptureId>();
+            var locations = new List<KeyValuePair<CaptureId, IOperation>>();
+            if (graph is null)
             {
+                return new BodyShape(null, positions, new ConcurrentDictionary<SyntaxNode, BlockPosition?>(), new HashSet<ISymbol>(SymbolEqualityComparer.Default), thisCaptures, locations, Array.Empty<bool>());
+            }
+
+            var inCatch = new bool[graph.Blocks.Length];
+            foreach (BasicBlock block in graph.Blocks)
+            {
+                inCatch[block.Ordinal] = IsInCatch(graph.Root, block.Ordinal);
                 for (int i = 0; i < block.Operations.Length; i++)
                 {
-                    Remember(block.Operations[i].Syntax, block.Ordinal, i);
+                    Remember(positions, block.Operations[i].Syntax, block.Ordinal, i);
                 }
 
                 if (block.BranchValue is { } branchValue)
                 {
-                    Remember(branchValue.Syntax, block.Ordinal, block.Operations.Length);
+                    Remember(positions, branchValue.Syntax, block.Ordinal, block.Operations.Length);
                 }
+            }
+
+            FindCaptures(graph, thisCaptures, locations);
+            return new BodyShape(graph, positions, new ConcurrentDictionary<SyntaxNode, BlockPosition?>(), UntrackedScanner.Scan(root), thisCaptures, locations, inCatch);
+        }
+
+        private static void Remember(Dictionary<SyntaxNode, BlockPosition> positions, SyntaxNode syntax, int block, int index)
+        {
+            if (!positions.ContainsKey(syntax))
+            {
+                positions.Add(syntax, new BlockPosition(block, index));
             }
         }
 
-        private void Remember(SyntaxNode syntax, int block, int index)
-        {
-            if (!_positions.ContainsKey(syntax))
-            {
-                _positions.Add(syntax, new BlockPosition(block, index));
-            }
-        }
+        // What every run over one body shares: it depends on the body alone, and nothing in it is written after it is built.
+        private sealed record BodyShape(
+            ControlFlowGraph? Graph,
+            IReadOnlyDictionary<SyntaxNode, BlockPosition> Positions,
+            ConcurrentDictionary<SyntaxNode, BlockPosition?> Located,
+            HashSet<ISymbol> Untracked,
+            IReadOnlyList<CaptureId> ThisCaptures,
+            IReadOnlyList<KeyValuePair<CaptureId, IOperation>> Locations,
+            bool[] InCatch);
 
         private void Solve()
         {
@@ -673,7 +838,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private void SeedHandlers(ControlFlowRegion region, FactState entry)
         {
-            if (region.Kind is ControlFlowRegionKind.Catch or ControlFlowRegionKind.Filter or ControlFlowRegionKind.Finally)
+            if (region.Kind is ControlFlowRegionKind.Catch or ControlFlowRegionKind.Filter or ControlFlowRegionKind.Finally
+                && _needed.Contains(region.FirstBlockOrdinal))
             {
                 _inStates[region.FirstBlockOrdinal] = entry;
                 _pending.Add(region.FirstBlockOrdinal);
@@ -721,7 +887,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private void Propagate(BasicBlock source, ControlFlowBranch? branch, FactState edge)
         {
-            if (branch?.Destination is not { } destination || edge.IsBottom)
+            if (branch?.Destination is not { } destination || edge.IsBottom || !_needed.Contains(destination.Ordinal))
             {
                 return;
             }

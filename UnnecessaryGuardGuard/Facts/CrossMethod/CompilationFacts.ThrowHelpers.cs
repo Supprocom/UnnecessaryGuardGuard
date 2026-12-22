@@ -75,7 +75,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     using var scope = AnalysisLimits.Enter(_limits);
                     using Footprint.Recording recording = Footprint.Record(out Footprint reads);
                     return new Tracked<MethodFacts?>(
-                        MethodFacts.Create(method, body.Root, _isPackable, this, stepLimit: null, RemovedConditionsIn(body.Root)), reads);
+                        MethodFacts.Create(method, body.Root, _isPackable, this, stepLimit: null, RemovedConditionsIn(body.Root), Array.Empty<IOperation>()), reads);
                 })));
         }
 

@@ -19,6 +19,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             var sites = Index.SitesOf(method);
+            System.Collections.Generic.Dictionary<IOperation, System.Collections.Generic.List<IOperation>> askedByRoot = GroupParameterArgumentsByRoot(sites, parameter);
             ValueFact? joined = null;
             foreach (var site in sites)
             {
@@ -27,22 +28,51 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return ValueFact.Top;
                 }
 
-                var argument = site.Arguments.FirstOrDefault(a => a.Parameter is { } p && SymbolEqualityComparer.Default.Equals(p.OriginalDefinition, parameter));
+                var argument = FindParameterArgument(site, parameter);
                 if (argument is null)
                 {
                     return ValueFact.Top;
                 }
 
-                var fact = ArgumentFact(request, site, argument);
-                if (fact is null)
+                System.Collections.Generic.List<IOperation>? asked = null;
+                if (site.FunctionRoot is { } callerRoot)
                 {
-                    continue;
+                    askedByRoot.TryGetValue(callerRoot, out asked);
                 }
 
-                joined = joined is null ? fact : joined.Join(fact);
+                var fact = ArgumentFact(request, site, argument, asked);
+                if (fact is not null)
+                {
+                    joined = joined is null ? fact : joined.Join(fact);
+                }
             }
 
             return joined ?? ValueFact.Top;
+        }
+
+        private static IArgumentOperation? FindParameterArgument(CallSite site, IParameterSymbol parameter) =>
+            site.Arguments.FirstOrDefault(a => a.Parameter is { } p && SymbolEqualityComparer.Default.Equals(p.OriginalDefinition, parameter));
+
+        private static System.Collections.Generic.Dictionary<IOperation, System.Collections.Generic.List<IOperation>> GroupParameterArgumentsByRoot(
+            System.Collections.Generic.IReadOnlyList<CallSite> sites,
+            IParameterSymbol parameter)
+        {
+            var map = new System.Collections.Generic.Dictionary<IOperation, System.Collections.Generic.List<IOperation>>();
+            foreach (CallSite site in sites)
+            {
+                if (site.FunctionRoot is { } root && FindParameterArgument(site, parameter) is { } argument)
+                {
+                    if (!map.TryGetValue(root, out System.Collections.Generic.List<IOperation>? list))
+                    {
+                        list = new System.Collections.Generic.List<IOperation>();
+                        map[root] = list;
+                    }
+
+                    list.Add(argument.Value);
+                }
+            }
+
+            return map;
         }
 
         private readonly ConcurrentDictionary<(ISymbol Parameter, ISymbol Member), System.Lazy<Tracked<ValueFact>>> _memberFacts = new(new MemberFactKeyComparer());
@@ -96,42 +126,43 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             return RunRequest(parameter, request =>
             {
+                var sites = Index.SitesOf(method);
+                System.Collections.Generic.Dictionary<IOperation, System.Collections.Generic.List<IOperation>> askedByRoot = GroupParameterArgumentsByRoot(sites, parameter);
                 ValueFact? joined = null;
-                foreach (var site in Index.SitesOf(method))
+                foreach (var site in sites)
                 {
                     if (OverBudget(request))
                     {
                         return ValueFact.Top;
                     }
 
-                    var argument = site.Arguments.FirstOrDefault(a => a.Parameter is { } p && SymbolEqualityComparer.Default.Equals(p.OriginalDefinition, parameter));
+                    var argument = FindParameterArgument(site, parameter);
                     if (argument is null || site.Function is null || site.FunctionRoot is null)
                     {
                         return ValueFact.Top;
                     }
 
-                    var facts = MethodFactsOf(request, site.Function, site.FunctionRoot);
+                    askedByRoot.TryGetValue(site.FunctionRoot, out System.Collections.Generic.List<IOperation>? asked);
+                    var facts = MethodFactsOf(request, site.Function, site.FunctionRoot, asked);
                     var state = facts?.FactsBefore(argument.Value);
                     if (facts is null || state is null)
                     {
                         return ValueFact.Top;
                     }
 
-                    if (state.IsBottom)
+                    if (!state.IsBottom)
                     {
-                        continue;
-                    }
+                        // Only what the caller's own checks narrowed counts: not what a constructor left (default(T), an array of T and an unassigned
+                        // field of T skip the constructor), and not the declaration.
+                        var instance = facts.Context.TryGetKey(FactContext.Unwrap(argument.Value));
+                        if (instance is not { Kind: TrackedKind.Local or TrackedKind.Parameter }
+                            || ResolveCallerMemberFact(state, instance, member) is not { } narrowed)
+                        {
+                            return ValueFact.Top;
+                        }
 
-                    // Only what the caller's own checks narrowed counts: not what a constructor left (default(T), an array of T and an unassigned
-                    // field of T skip the constructor), and not the declaration.
-                    var instance = facts.Context.TryGetKey(FactContext.Unwrap(argument.Value));
-                    if (instance is not { Kind: TrackedKind.Local or TrackedKind.Parameter }
-                        || ResolveCallerMemberFact(state, instance, member) is not { } narrowed)
-                    {
-                        return ValueFact.Top;
+                        joined = joined is null ? narrowed : joined.Join(narrowed);
                     }
-
-                    joined = joined is null ? narrowed : joined.Join(narrowed);
                 }
 
                 return joined ?? ValueFact.Top;
@@ -162,11 +193,20 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         // The fact of an argument at its call; null when the call cannot run.
-        private ValueFact? ArgumentFact(Request request, CallSite site, IArgumentOperation argument) =>
-            ExpressionFact(request, site.Function, site.FunctionRoot, argument.Value);
+        private ValueFact? ArgumentFact(
+            Request request,
+            CallSite site,
+            IArgumentOperation argument,
+            System.Collections.Generic.IReadOnlyList<IOperation>? asked = null) =>
+            ExpressionFact(request, site.Function, site.FunctionRoot, argument.Value, asked);
 
         // The fact of an expression where it is evaluated, in the method that holds it; null when that code cannot run.
-        private ValueFact? ExpressionFact(Request request, IMethodSymbol? function, IOperation? functionRoot, IOperation expression)
+        private ValueFact? ExpressionFact(
+            Request request,
+            IMethodSymbol? function,
+            IOperation? functionRoot,
+            IOperation expression,
+            System.Collections.Generic.IReadOnlyList<IOperation>? asked = null)
         {
             if (functionRoot is null || function is null)
             {
@@ -175,7 +215,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     : ValueFact.Top;
             }
 
-            var facts = MethodFactsOf(request, function, functionRoot);
+            var facts = MethodFactsOf(request, function, functionRoot, asked ?? new[] { expression });
             var state = facts?.FactsBefore(expression);
             if (facts is null || state is null)
             {

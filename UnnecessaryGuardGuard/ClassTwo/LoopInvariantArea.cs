@@ -73,6 +73,13 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
         private static bool Decide(int[] indices, List<LoopCandidate> ordered, UggCompilationState state, bool[] hoistable)
         {
+            var askedByFunction = new Dictionary<IOperation, List<IOperation>>();
+            foreach (var index in indices)
+            {
+                LoopCandidate item = ordered[index];
+                AddLoopAsked(askedByFunction, EnclosingFunction(item.Loop) ?? item.Top, item.Guard, item.Loop);
+            }
+
             var engines = new Dictionary<IOperation, MethodFacts?>();
             foreach (var index in indices)
             {
@@ -83,7 +90,8 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     IOperation function = EnclosingFunction(operation) ?? candidate.Top;
                     if (!engines.TryGetValue(function, out MethodFacts? facts))
                     {
-                        facts = CreateCurrentFacts(function, candidate.Owner, state);
+                        askedByFunction.TryGetValue(function, out List<IOperation>? asked);
+                        facts = CreateCurrentFacts(function, candidate.Owner, state, asked);
                         engines[function] = facts;
                     }
 
@@ -118,13 +126,23 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     top = parent;
                 }
 
+                var askedByFunction = new Dictionary<IOperation, List<IOperation>>();
+                foreach (var guard in guards)
+                {
+                    if (InnermostLoop(guard.Operation) is { } loop)
+                    {
+                        AddLoopAsked(askedByFunction, EnclosingFunction(loop) ?? top, guard, loop);
+                    }
+                }
+
                 var engines = new Dictionary<IOperation, MethodFacts?>();
                 MethodFacts? FactsFor(IOperation operation)
                 {
                     IOperation function = EnclosingFunction(operation) ?? top;
                     if (!engines.TryGetValue(function, out MethodFacts? facts))
                     {
-                        facts = CreateFacts(function, context.OwningSymbol, state);
+                        askedByFunction.TryGetValue(function, out List<IOperation>? asked);
+                        facts = CreateFacts(function, context.OwningSymbol, state, asked);
                         engines[function] = facts;
                     }
 
@@ -164,25 +182,52 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 _ => owner as IMethodSymbol,
             };
 
-        private static MethodFacts? CreateFacts(IOperation function, ISymbol owner, UggCompilationState state)
+        private static void AddLoopAsked(Dictionary<IOperation, List<IOperation>> askedByFunction, IOperation function, GuardSite guard, ILoopOperation loop)
+        {
+            if (!askedByFunction.TryGetValue(function, out List<IOperation>? list))
+            {
+                list = new List<IOperation>();
+                askedByFunction[function] = list;
+            }
+
+            list.Add(guard.Operation);
+            list.Add(loop);
+            list.Add(loop.Body);
+            switch (loop)
+            {
+                case IWhileLoopOperation { Condition: { } whileCondition }:
+                    list.Add(whileCondition);
+                    break;
+                case IForLoopOperation { Condition: { } forCondition }:
+                    list.Add(forCondition);
+                    break;
+                case IForEachLoopOperation forEach:
+                    list.Add(forEach.Collection);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private static MethodFacts? CreateFacts(IOperation function, ISymbol owner, UggCompilationState state, IReadOnlyList<IOperation>? asked)
         {
             if (FunctionSymbolOf(function, owner) is not { } symbol)
             {
                 return null;
             }
 
-            MethodFacts? facts = state.GetOrCreateStrictMethodFacts(symbol, function);
+            MethodFacts? facts = state.GetOrCreateStrictMethodFacts(symbol, function, asked);
             return facts is { Converged: true } ? facts : null;
         }
 
-        private static MethodFacts? CreateCurrentFacts(IOperation function, ISymbol owner, UggCompilationState state)
+        private static MethodFacts? CreateCurrentFacts(IOperation function, ISymbol owner, UggCompilationState state, IReadOnlyList<IOperation>? asked)
         {
             if (FunctionSymbolOf(function, owner) is not { } symbol)
             {
                 return null;
             }
 
-            MethodFacts? facts = state.GetOrCreateCurrentStrictMethodFacts(symbol, function);
+            MethodFacts? facts = state.GetOrCreateCurrentStrictMethodFacts(symbol, function, asked);
             return facts is { Converged: true } ? facts : null;
         }
 

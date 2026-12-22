@@ -146,23 +146,25 @@ namespace UnnecessaryGuardGuard.Analysis
 
         private readonly ConcurrentDictionary<SyntaxNode, Lazy<GuardFindings>> _guardResults = new();
 
-        private readonly ConcurrentDictionary<SyntaxNode, Lazy<Tracked<MethodFacts?>>> _strictMethodFacts = new();
+        private readonly ConcurrentDictionary<MethodFactsKey, Lazy<Tracked<MethodFacts?>>> _strictMethodFacts = new();
 
         /// <summary>The cached semantic model for <paramref name="tree"/>.</summary>
         public SemanticModel GetSemanticModel(SyntaxTree tree) => Facts.ModelOf(tree);
 
-        /// <summary>The <see cref="RouteMode.Strict"/> flow facts of <paramref name="functionRoot"/>, solved at most once per compilation.</summary>
-        public MethodFacts? GetOrCreateStrictMethodFacts(IMethodSymbol symbol, IOperation functionRoot)
+        /// <summary>The <see cref="RouteMode.Strict"/> flow facts of <paramref name="functionRoot"/>, solved at most once per needed block set.</summary>
+        public MethodFacts? GetOrCreateStrictMethodFacts(IMethodSymbol symbol, IOperation functionRoot, IReadOnlyList<IOperation>? asked = null)
         {
+            NeededBlocks needed = MethodFacts.NeededOf(functionRoot, asked, removedConditions: null);
+            var key = new MethodFactsKey(functionRoot.Syntax, needed);
             Tracked<MethodFacts?> solved = _strictMethodFacts.GetOrAdd(
-                functionRoot.Syntax,
-                _ => new Lazy<Tracked<MethodFacts?>>(
+                key,
+                target => new Lazy<Tracked<MethodFacts?>>(
                     () =>
                     {
                         using var limitScope = AnalysisLimits.Enter(LimitsFor(functionRoot.Syntax.SyntaxTree));
                         using var dialScope = Dials.Enter();
                         using Footprint.Recording recording = Footprint.Record(out Footprint reads);
-                        return new Tracked<MethodFacts?>(MethodFacts.Create(symbol, functionRoot, Build.IsPackable, Facts), reads);
+                        return new Tracked<MethodFacts?>(MethodFacts.Create(symbol, functionRoot, Build.IsPackable, Facts, stepLimit: null, removedConditions: null, target.Needed), reads);
                     },
                     System.Threading.LazyThreadSafetyMode.PublicationOnly)).Value;
 
@@ -173,13 +175,17 @@ namespace UnnecessaryGuardGuard.Analysis
 
         /// <summary>
         /// The <see cref="RouteMode.Strict"/> flow facts of <paramref name="functionRoot"/> with the checks whose conditions lie in
-        /// <paramref name="removedConditions"/> taken out (see <see cref="MethodFacts.Create(IMethodSymbol, IOperation, bool, ISymbolFacts, int?, IReadOnlyList{Microsoft.CodeAnalysis.Text.TextSpan}?)"/>).
+        /// <paramref name="removedConditions"/> taken out.
         /// </summary>
-        public MethodFacts? CreateStrictMethodFactsWithout(IMethodSymbol symbol, IOperation functionRoot, IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> removedConditions)
+        public MethodFacts? CreateStrictMethodFactsWithout(
+            IMethodSymbol symbol,
+            IOperation functionRoot,
+            IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> removedConditions,
+            IReadOnlyList<IOperation>? asked = null)
         {
             using var limitScope = AnalysisLimits.Enter(LimitsFor(functionRoot.Syntax.SyntaxTree));
             using var dialScope = Dials.Enter();
-            return MethodFacts.Create(symbol, functionRoot, Build.IsPackable, Facts, stepLimit: null, removedConditions);
+            return MethodFacts.Create(symbol, functionRoot, Build.IsPackable, Facts, stepLimit: null, removedConditions, asked);
         }
 
         /// <summary>
@@ -190,7 +196,7 @@ namespace UnnecessaryGuardGuard.Analysis
 
         private IReadOnlyDictionary<SyntaxTree, ImmutableArray<Microsoft.CodeAnalysis.Text.TextSpan>>? _removedClassOneByTree;
         private CompilationFacts? _currentFacts;
-        private readonly ConcurrentDictionary<SyntaxNode, Lazy<MethodFacts?>> _currentStrictMethodFacts = new();
+        private readonly ConcurrentDictionary<MethodFactsKey, Lazy<MethodFacts?>> _currentStrictMethodFacts = new();
 
         /// <summary>True once Class 1 has committed at least one removable guard condition in this compilation.</summary>
         public bool HasRemovedClassOneConditions => _removedClassOneByTree is { Count: > 0 };
@@ -209,22 +215,25 @@ namespace UnnecessaryGuardGuard.Analysis
         }
 
         /// <summary>The <see cref="RouteMode.Strict"/> flow facts of <paramref name="functionRoot"/> after Class 1's removable guards are taken out.</summary>
-        public MethodFacts? GetOrCreateCurrentStrictMethodFacts(IMethodSymbol symbol, IOperation functionRoot)
+        public MethodFacts? GetOrCreateCurrentStrictMethodFacts(IMethodSymbol symbol, IOperation functionRoot, IReadOnlyList<IOperation>? asked = null)
         {
             if (!HasRemovedClassOneConditions)
             {
-                return GetOrCreateStrictMethodFacts(symbol, functionRoot);
+                return GetOrCreateStrictMethodFacts(symbol, functionRoot, asked);
             }
 
+            CompilationFacts current = CurrentFacts;
+            IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan>? removed = current.RemovedConditionsIn(functionRoot);
+            NeededBlocks needed = MethodFacts.NeededOf(functionRoot, asked, removed);
+            var key = new MethodFactsKey(functionRoot.Syntax, needed);
             return _currentStrictMethodFacts.GetOrAdd(
-                functionRoot.Syntax,
-                _ => new Lazy<MethodFacts?>(
+                key,
+                target => new Lazy<MethodFacts?>(
                     () =>
                     {
                         using var limitScope = AnalysisLimits.Enter(LimitsFor(functionRoot.Syntax.SyntaxTree));
                         using var dialScope = Dials.Enter();
-                        CompilationFacts current = CurrentFacts;
-                        return MethodFacts.Create(symbol, functionRoot, Build.IsPackable, current, stepLimit: null, current.RemovedConditionsIn(functionRoot));
+                        return MethodFacts.Create(symbol, functionRoot, Build.IsPackable, current, stepLimit: null, removed, target.Needed);
                     },
                     System.Threading.LazyThreadSafetyMode.PublicationOnly)).Value;
         }

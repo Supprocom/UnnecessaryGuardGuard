@@ -299,27 +299,33 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
+            List<IInvocationOperation> matchingCalls = callerRoot.DescendantsAndSelf()
+                .OfType<IInvocationOperation>()
+                .Where(inv => inv.Instance is ILocalReferenceOperation lRef && SymbolEqualityComparer.Default.Equals(lRef.Local, instanceLocal))
+                .ToList();
+            if (matchingCalls.Count == 0)
+            {
+                return true;
+            }
+
             using var scope = AnalysisLimits.Enter(_limits);
-            MethodFacts? callerFacts = MethodFacts.Create(callerMethod, callerRoot, _isPackable, this, stepLimit: null, RemovedConditionsIn(callerRoot));
+            MethodFacts? callerFacts = MethodFacts.Create(callerMethod, callerRoot, _isPackable, this, stepLimit: null, RemovedConditionsIn(callerRoot), matchingCalls);
             if (callerFacts is not { Converged: true })
             {
                 return false;
             }
 
-            foreach (IInvocationOperation inv in callerRoot.DescendantsAndSelf().OfType<IInvocationOperation>())
+            foreach (IInvocationOperation inv in matchingCalls)
             {
-                if (inv.Instance is ILocalReferenceOperation lRef && SymbolEqualityComparer.Default.Equals(lRef.Local, instanceLocal))
+                FactState? before = callerFacts.FactsBefore(inv);
+                if (before is null)
                 {
-                    FactState? before = callerFacts.FactsBefore(inv);
-                    if (before is null)
-                    {
-                        return false;
-                    }
+                    return false;
+                }
 
-                    if (!before.IsBottom)
-                    {
-                        queue.Enqueue((inv.TargetMethod.OriginalDefinition, EvaluateCallArgs(callerFacts, before, inv)));
-                    }
+                if (!before.IsBottom)
+                {
+                    queue.Enqueue((inv.TargetMethod.OriginalDefinition, EvaluateCallArgs(callerFacts, before, inv)));
                 }
             }
 
@@ -385,29 +391,35 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
+            List<IInvocationOperation> thisCalls = body.DescendantsAndSelf()
+                .OfType<IInvocationOperation>()
+                .Where(inv => inv.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
+                    && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType?.OriginalDefinition, ownerType.OriginalDefinition))
+                .ToList();
+            if (thisCalls.Count == 0)
+            {
+                return true;
+            }
+
             using var scope = AnalysisLimits.Enter(_limits);
             var seeded = new OpenParameterFacts(this, method, args);
-            MethodFacts? facts = MethodFacts.Create(method, body, _isPackable, seeded, stepLimit: null, RemovedConditionsIn(body));
+            MethodFacts? facts = MethodFacts.Create(method, body, _isPackable, seeded, stepLimit: null, RemovedConditionsIn(body), thisCalls);
             if (facts is not { Converged: true })
             {
                 return false;
             }
 
-            foreach (IInvocationOperation inv in body.DescendantsAndSelf().OfType<IInvocationOperation>())
+            foreach (IInvocationOperation inv in thisCalls)
             {
-                if (inv.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
-                    && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType?.OriginalDefinition, ownerType.OriginalDefinition))
+                FactState? before = facts.FactsBefore(inv);
+                if (before is null)
                 {
-                    FactState? before = facts.FactsBefore(inv);
-                    if (before is null)
-                    {
-                        return false;
-                    }
+                    return false;
+                }
 
-                    if (!before.IsBottom)
-                    {
-                        queue.Enqueue((inv.TargetMethod.OriginalDefinition, EvaluateCallArgs(facts, before, inv)));
-                    }
+                if (!before.IsBottom)
+                {
+                    queue.Enqueue((inv.TargetMethod.OriginalDefinition, EvaluateCallArgs(facts, before, inv)));
                 }
             }
 
@@ -445,23 +457,22 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             using var scope = AnalysisLimits.Enter(_limits);
             foreach (var (method, args) in mutatorCalls)
             {
-                if (_bodies.BodyOf(method)?.Root is not { } body || !BodyTouchesField(body, field))
+                if (_bodies.BodyOf(method)?.Root is not { } body)
                 {
-                    if (_bodies.BodyOf(method) is null)
-                    {
-                        return ValueFact.Top;
-                    }
+                    return ValueFact.Top;
                 }
-                else
+
+                List<IOperation> writeOps = FieldWriteOperationsInBody(body, field);
+                if (writeOps.Count > 0)
                 {
                     var seeded = new FieldAndParameterSeededFacts(this, method, args, field, currentFieldFact);
-                    MethodFacts? facts = MethodFacts.Create(method, body, _isPackable, seeded, stepLimit: null, RemovedConditionsIn(body));
+                    MethodFacts? facts = MethodFacts.Create(method, body, _isPackable, seeded, stepLimit: null, RemovedConditionsIn(body), writeOps);
                     if (facts is not { Converged: true })
                     {
                         return ValueFact.Top;
                     }
 
-                    joined = CollectFieldWritesInBody(facts, body, field, joined);
+                    joined = CollectFieldWrites(facts, writeOps, field, joined);
                     if (joined.SameAs(ValueFact.Top))
                     {
                         return ValueFact.Top;
@@ -476,14 +487,28 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             body.DescendantsAndSelf().OfType<IFieldReferenceOperation>().Any(
                 r => SymbolEqualityComparer.Default.Equals(r.Field.OriginalDefinition, field.OriginalDefinition) && IsWriteToField(r.Parent, field, out _));
 
-        private static ValueFact CollectFieldWritesInBody(MethodFacts facts, IOperation body, IFieldSymbol field, ValueFact joined)
+        private static List<IOperation> FieldWriteOperationsInBody(IOperation body, IFieldSymbol field)
         {
-            ValueFact acc = joined;
+            var writes = new List<IOperation>();
             foreach (IFieldReferenceOperation fRef in body.DescendantsAndSelf().OfType<IFieldReferenceOperation>())
             {
                 if (SymbolEqualityComparer.Default.Equals(fRef.Field.OriginalDefinition, field.OriginalDefinition)
                     && fRef.Parent is { } parent
-                    && IsWriteToField(parent, field, out IOperation? rhs))
+                    && IsWriteToField(parent, field, out _))
+                {
+                    writes.Add(parent);
+                }
+            }
+
+            return writes;
+        }
+
+        private static ValueFact CollectFieldWrites(MethodFacts facts, List<IOperation> writeOps, IFieldSymbol field, ValueFact joined)
+        {
+            ValueFact acc = joined;
+            foreach (IOperation parent in writeOps)
+            {
+                if (IsWriteToField(parent, field, out IOperation? rhs))
                 {
                     FactState? before = facts.FactsBefore(parent);
                     if (before is { IsBottom: false })
@@ -788,11 +813,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             _helperEvalDepth++;
             try
             {
+                if (FindCreationOperation(callerRoot, site) is not { } creationOp)
+                {
+                    return ValueFact.Top;
+                }
+
                 using var scope = AnalysisLimits.Enter(_limits);
                 var seededCaller = new MemberSeededFacts(this, callerOwnerParam, callerOwnerProp, constrainedFact);
-                MethodFacts? callerFacts = MethodFacts.Create(callerMethod, callerRoot, _isPackable, seededCaller, stepLimit: null, RemovedConditionsIn(callerRoot));
+                MethodFacts? callerFacts = MethodFacts.Create(callerMethod, callerRoot, _isPackable, seededCaller, stepLimit: null, RemovedConditionsIn(callerRoot), new IOperation[] { creationOp });
                 if (callerFacts is not { Converged: true }
-                    || FindCreationOperation(callerRoot, site) is not { } creationOp
                     || callerFacts.FactsBefore(creationOp) is not { IsBottom: false } atCreation)
                 {
                     return ValueFact.Top;

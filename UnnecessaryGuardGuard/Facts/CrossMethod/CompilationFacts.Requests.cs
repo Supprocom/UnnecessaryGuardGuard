@@ -32,15 +32,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         /// <summary>
         /// What a request visited: the kind of cache and the key it was asked about, held in the member that has the key's type (a symbol,
-        /// a syntax node, or a field), so that a reader of the closure gets the type back without a cast.
+        /// a method-facts key, or a field), so that a reader of the closure gets the type back without a cast.
         /// </summary>
-        private readonly record struct ClosureKey(int Kind, ISymbol? Symbol, SyntaxNode? Node, IFieldSymbol? Field)
+        private readonly record struct ClosureKey(int Kind, ISymbol? Symbol, MethodFactsKey Method, IFieldSymbol? Field)
         {
-            public static ClosureKey OfSymbol(int kind, ISymbol symbol) => new(kind, symbol, null, null);
+            public static ClosureKey OfSymbol(int kind, ISymbol symbol) => new(kind, symbol, default, null);
 
-            public static ClosureKey OfNode(int kind, SyntaxNode node) => new(kind, null, node, null);
+            public static ClosureKey OfMethod(MethodFactsKey key) => new(KindMethodFacts, null, key, null);
 
-            public static ClosureKey OfField(IFieldSymbol field) => new(KindShared, null, null, field);
+            public static ClosureKey OfField(IFieldSymbol field) => new(KindShared, null, default, field);
         }
 
         [ThreadStatic]
@@ -50,7 +50,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly ConcurrentDictionary<ISymbol, Lazy<TopPureEntry>> _topPure = new(SymbolEqualityComparer.Default);
         private readonly CacheSlot<ISymbol, ValueFact> _factSlot = new(KindFact, static r => r.Facts, SymbolEqualityComparer.Default, cyclicIsCut: true, static k => ClosureKey.OfSymbol(KindFact, k));
         private readonly CacheSlot<ISymbol, bool> _pureSlot = new(KindPure, static r => r.Pure, SymbolEqualityComparer.Default, cyclicIsCut: false, static k => ClosureKey.OfSymbol(KindPure, k));
-        private readonly CacheSlot<SyntaxNode, MethodFacts?> _methodSlot = new(KindMethodFacts, static r => r.Methods, EqualityComparer<SyntaxNode>.Default, cyclicIsCut: false, static k => ClosureKey.OfNode(KindMethodFacts, k));
+        private readonly CacheSlot<MethodFactsKey, MethodFacts?> _methodSlot = new(KindMethodFacts, static r => r.Methods, EqualityComparer<MethodFactsKey>.Default, cyclicIsCut: false, static k => ClosureKey.OfMethod(k));
         private readonly CacheSlot<IMethodSymbol, ConstructorExit> _exitSlot = new(KindExit, static r => r.Exits, SymbolEqualityComparer.Default, cyclicIsCut: false, static k => ClosureKey.OfSymbol(KindExit, k));
         private int _exhaustedRequests;
         private int _depthRequests;
@@ -300,16 +300,52 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return FactTypes.TopOf(type);
             }
 
-            foreach (RouteEdge edge in routes.EdgesOf(key))
+            IReadOnlyList<RouteEdge> edges = routes.EdgesOf(key);
+            Dictionary<IOperation, List<IOperation>>? askedByRoot = null;
+            foreach (RouteEdge edge in edges)
             {
-                ValueFact? routed = edge.Value is { } value ? ExpressionFact(request, value.Function, value.Root, value.Expression) : FactTypes.TopOf(type);
-                if (routed is not null)
+                if (edge.Value is { } edgeValue)
                 {
-                    fact = fact.Join(routed);
+                    List<IOperation>? asked = null;
+                    if (edgeValue.Root is { } edgeRoot)
+                    {
+                        askedByRoot ??= GroupEdgeExpressionsByRoot(edges);
+                        askedByRoot.TryGetValue(edgeRoot, out asked);
+                    }
+
+                    ValueFact? routed = ExpressionFact(request, edgeValue.Function, edgeValue.Root, edgeValue.Expression, asked);
+                    if (routed is not null)
+                    {
+                        fact = fact.Join(routed);
+                    }
+                }
+                else
+                {
+                    fact = fact.Join(FactTypes.TopOf(type));
                 }
             }
 
             return fact;
+        }
+
+        private static Dictionary<IOperation, List<IOperation>> GroupEdgeExpressionsByRoot(IReadOnlyList<RouteEdge> edges)
+        {
+            var map = new Dictionary<IOperation, List<IOperation>>();
+            foreach (RouteEdge edge in edges)
+            {
+                if (edge.Value is { Root: { } root, Expression: var expr })
+                {
+                    if (!map.TryGetValue(root, out List<IOperation>? list))
+                    {
+                        list = new List<IOperation>();
+                        map[root] = list;
+                    }
+
+                    list.Add(expr);
+                }
+            }
+
+            return map;
         }
 
         // A route whose target cannot be resolved may reach the member, and the mode does not take it to miss.
@@ -335,14 +371,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private bool PureIn(Request request, ISymbol key) =>
             Evaluate(request, _pureSlot, key, () => ComputePurity((IMethodSymbol)key), cut: false);
 
-        /// <summary>The facts of a method body, computed once; null when the engine has no graph for the body.</summary>
-        private MethodFacts? MethodFactsOf(Request request, IMethodSymbol method, IOperation root) =>
-            Evaluate(
+        /// <summary>The facts of a method body for the needed blocks of <paramref name="asked"/>, computed once per needed set; null when the engine has no graph for the body.</summary>
+        private MethodFacts? MethodFactsOf(Request request, IMethodSymbol method, IOperation root, IReadOnlyList<IOperation>? asked = null)
+        {
+            IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan>? removed = RemovedConditionsIn(root);
+            NeededBlocks needed = MethodFacts.NeededOf(root, asked, removed);
+            var key = new MethodFactsKey(root.Syntax, needed);
+            return Evaluate(
                 request,
                 _methodSlot,
-                root.Syntax,
-                () => Charged(request, MethodFacts.Create(method, root, _isPackable, this, stepLimit: null, RemovedConditionsIn(root))),
+                key,
+                () => Charged(request, MethodFacts.Create(method, root, _isPackable, this, stepLimit: null, removed, needed)),
                 cut: null);
+        }
 
         private ConstructorExit ExitIn(Request request, IMethodSymbol constructor) =>
             Evaluate(request, _exitSlot, constructor, () => ComputeExit(request, constructor), ConstructorExit.Unknown);
@@ -610,7 +651,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             public Dictionary<ISymbol, Entry<bool>> Pure { get; } = new(SymbolEqualityComparer.Default);
 
-            public Dictionary<SyntaxNode, Entry<MethodFacts?>> Methods { get; } = new();
+            public Dictionary<MethodFactsKey, Entry<MethodFacts?>> Methods { get; } = new();
 
             public Dictionary<IMethodSymbol, Entry<ConstructorExit>> Exits { get; } = new(SymbolEqualityComparer.Default);
 
@@ -859,17 +900,17 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 Facts.Count + Pure.Count + Methods.Count + Exits.Count <= closure.Count
                     ? Facts.Keys.Any(k => closure.Contains(ClosureKey.OfSymbol(KindFact, k)))
                         || Pure.Keys.Any(k => closure.Contains(ClosureKey.OfSymbol(KindPure, k)))
-                        || Methods.Keys.Any(k => closure.Contains(ClosureKey.OfNode(KindMethodFacts, k)))
+                        || Methods.Keys.Any(k => closure.Contains(ClosureKey.OfMethod(k)))
                         || Exits.Keys.Any(k => closure.Contains(ClosureKey.OfSymbol(KindExit, k)))
                     : closure.Any(ContainsLocal);
 
-            // A closure entry is a ClosureKey made only by CacheSlot<TKey, T> (KindFact and KindPure with a symbol, KindMethodFacts with a node, KindExit with a method symbol); KindShared and any other kind are not local caches, so the answer for them is false.
+            // A closure entry is a ClosureKey made only by CacheSlot<TKey, T> (KindFact and KindPure with a symbol, KindMethodFacts with a method-facts key, KindExit with a method symbol); KindShared and any other kind are not local caches, so the answer for them is false.
             private bool ContainsLocal(ClosureKey entry) =>
                 entry.Kind switch
                 {
                     KindFact => entry.Symbol is { } s && Facts.ContainsKey(s),
                     KindPure => entry.Symbol is { } p && Pure.ContainsKey(p),
-                    KindMethodFacts => entry.Node is { } n && Methods.ContainsKey(n),
+                    KindMethodFacts => entry.Method.Body is not null && Methods.ContainsKey(entry.Method),
                     KindExit => entry.Symbol is IMethodSymbol m && Exits.ContainsKey(m),
                     _ => false,
                 };
