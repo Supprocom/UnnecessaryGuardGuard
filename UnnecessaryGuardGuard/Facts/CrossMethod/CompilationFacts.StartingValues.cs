@@ -54,6 +54,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
+            if (member.IsStatic && AnEarlierInitializerSees(member))
+            {
+                return false;
+            }
+
             if (member.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax()
                 is VariableDeclaratorSyntax { Initializer: not null } or PropertyDeclarationSyntax { Initializer: not null })
             {
@@ -89,6 +94,44 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 (required && !SaysItSetsRequiredMembers(constructor) && !ConstructorReads(constructor, member))
                 || ConstructorLeavesWithin(constructor, member, field, contract)
                 || EveryCreationSets(constructor, member));
+        }
+
+        // Static initializers run in the order they stand in, and before the static constructor: one that can see the member ahead
+        // of its own initializer reads the default. Across the parts of a partial type the order is not defined.
+        private bool AnEarlierInitializerSees(ISymbol member)
+        {
+            SyntaxNode? own = member.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
+            bool initialized = own is VariableDeclaratorSyntax { Initializer: not null } or PropertyDeclarationSyntax { Initializer: not null };
+            foreach (SyntaxReference reference in member.ContainingType.DeclaringSyntaxReferences)
+            {
+                if (reference.GetSyntax() is not TypeDeclarationSyntax declaration)
+                {
+                    continue;
+                }
+
+                SemanticModel model = CompilationModels.Of(_compilation, declaration.SyntaxTree);
+                IEnumerable<EqualsValueClauseSyntax?> initializers = declaration.Members.SelectMany(static held => held switch
+                {
+                    FieldDeclarationSyntax field when field.Modifiers.Any(SyntaxKind.StaticKeyword) => field.Declaration.Variables.Select(static variable => variable.Initializer),
+                    PropertyDeclarationSyntax property when property.Modifiers.Any(SyntaxKind.StaticKeyword) => new[] { property.Initializer },
+                    _ => Enumerable.Empty<EqualsValueClauseSyntax?>(),
+                });
+                foreach (EqualsValueClauseSyntax initializer in initializers.OfType<EqualsValueClauseSyntax>())
+                {
+                    if (initialized && own!.Span.Contains(initializer.Span) && own.SyntaxTree == initializer.SyntaxTree)
+                    {
+                        continue;
+                    }
+
+                    bool later = initialized && own!.SyntaxTree == initializer.SyntaxTree && initializer.SpanStart > own.SpanStart;
+                    if (!later && initializer.Value.DescendantNodesAndSelf().Any(node => Sees(model, node, member)))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         private static bool SaysItSetsRequiredMembers(IMethodSymbol constructor) =>

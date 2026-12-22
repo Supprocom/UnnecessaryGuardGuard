@@ -58,5 +58,12 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         [InlineData("internal sealed record K([InRange(0, 10)][property: InRange(0, 10)] int P);\ninternal K Make() => new K(9);\ninternal int Run(K k) { if (k.P > 10) { throw new InvalidOperationException(); } return k.P; }", true)]
         public async Task APositionalMemberHoldsWhatItsParameterIsAskedForAsync(string members, bool reported) =>
             Assert.Equal(reported, await FoundAsync(members, "UGG1001").ConfigureAwait(true));
+
+        // The earlier initializer reads P while it is still 0.
+        [Theory]
+        [InlineData("internal static class K { internal static readonly int Early = Peek(); [InRange(1, 5)] internal static int P = 2; private static int Peek() { if (P < 1) { throw new InvalidOperationException(); } return P; } }", false)]
+        [InlineData("internal static class K { [InRange(1, 5)] internal static int P = 2; internal static readonly int Late = Peek(); private static int Peek() { if (P < 1) { throw new InvalidOperationException(); } return P; } }", true)]
+        public async Task AStaticMemberReadByAnEarlierInitializerGivesNoRangeAsync(string members, bool reported) =>
+            Assert.Equal(reported, await FoundAsync(members, "UGG1001").ConfigureAwait(true));
     }
 }
