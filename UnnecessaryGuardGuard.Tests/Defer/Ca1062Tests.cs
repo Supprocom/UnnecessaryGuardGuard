@@ -11,6 +11,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
 using UnnecessaryGuardGuard.Cli;
+using UnnecessaryGuardGuard.Defer;
 using UnnecessaryGuardGuard.Tests.Harness;
 using UnnecessaryGuardGuard.Tests.Targets;
 using Xunit;
@@ -55,6 +56,15 @@ namespace UnnecessaryGuardGuard.Tests.Defer
 
         private static async Task<ImmutableArray<Diagnostic>> RunAsync(string source, Settings settings, DiagnosticAnalyzer analyzer)
         {
+            var (compilation, analyzerOptions) = Prepare(source, settings);
+            var found = await compilation.WithAnalyzers(ImmutableArray.Create(analyzer), analyzerOptions)
+                .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+            Assert.DoesNotContain(found, diagnostic => diagnostic.Id is "AD0001" or "AD0002");
+            return found;
+        }
+
+        private static (Compilation Compilation, AnalyzerOptions Options) Prepare(string source, Settings settings)
+        {
             var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, source);
             Assert.Empty(AnalyzerHarness.CompilerErrors(compilation));
             var loaded = settings.Loaded ? "Microsoft.CodeAnalysis.NetAnalyzers" : "Other";
@@ -72,11 +82,7 @@ namespace UnnecessaryGuardGuard.Tests.Defer
             }
 
             var provider = new WorkspaceOptionsProvider(set, ImmutableDictionary<string, string>.Empty, compilation.SyntaxTrees.Select(tree => tree.FilePath), markCompileItems: true);
-            var found = await compilation.WithOptions(options)
-                .WithAnalyzers(ImmutableArray.Create(analyzer), new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty, provider))
-                .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
-            Assert.DoesNotContain(found, diagnostic => diagnostic.Id is "AD0001" or "AD0002");
-            return found;
+            return (compilation.WithOptions(options), new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty, provider));
         }
 
         // The findings that call code unnecessary.
@@ -217,6 +223,133 @@ namespace UnnecessaryGuardGuard.Tests.Defer
 
             Assert.True(await RealReportsAsync(source.Replace("BODY", "return name.Length;", StringComparison.Ordinal), settings).ConfigureAwait(false));
             Assert.Empty(await UggAsync(source.Replace("BODY", Check + " return name.Length;", StringComparison.Ordinal), settings).ConfigureAwait(false));
+        }
+
+        private const string Lead = "#nullable enable\npublic class C\n{\n";
+
+        private const string Get = "if (name == null) { return 0; }";
+
+        private const string Or = "name ?? throw new System.ArgumentNullException(nameof(name))";
+
+        private const string Ensure = "private static void Ensure(string? text) { }\n";
+
+        private const string Require = "private static void Require([ValidatedNotNull] string? text) { if (text == null) { throw new System.ArgumentNullException(); } }\n";
+
+        private const string Marker = "}\ninternal sealed class ValidatedNotNullAttribute : System.Attribute { }\npublic class Unused\n{\n";
+
+        private static string Member(string body) => "public int M(string name)\n{\n" + body + "\n}\n";
+
+        // The class body with the check, the same without it, the check's text, and an .editorconfig line.
+        public static readonly TheoryData<string, string, string, string> Rows = new()
+        {
+            {
+                "static bool IsNullOrMissing(string? text) => text == null;\n" + Member("if (IsNullOrMissing(name)) { return 0; }\nreturn name.Length;"),
+                "static bool IsNullOrMissing(string? text) => text == null;\n" + Member("return name.Length;"),
+                "IsNullOrMissing(name)", string.Empty
+            },
+            { Require + Member("Require(name);\nreturn name.Length;") + Marker, Require + Member("return name.Length;") + Marker, "Require(name)", string.Empty },
+            {
+                "public int M([ValidatedNotNull] string name)\n{\n" + Get + "\nreturn name.Length;\n}\n" + Marker,
+                "public int M([ValidatedNotNull] string name)\n{\nreturn name.Length;\n}\n" + Marker,
+                "name == null", string.Empty
+            },
+            { Ensure + Member("Ensure(name);\nreturn name.Length;"), Ensure + Member("return name.Length;"), "Ensure(name)", "dotnet_code_quality.CA1062.null_check_validation_methods = Ensure\n" },
+            { Ensure + Member("Ensure(name);\nreturn name.Length;"), Ensure + Member("return name.Length;"), "Ensure(name)", "dotnet_code_quality.null_check_validation_methods = M:C.Ensure(System.String)\n" },
+            // a check inside try, the use in the handler
+            {
+                Member("try { " + Get + " System.GC.KeepAlive(this); }\ncatch (System.Exception) { return name.Length; }\nreturn 1;"),
+                Member("try { System.GC.KeepAlive(this); }\ncatch (System.Exception) { return name.Length; }\nreturn 1;"),
+                "name == null", string.Empty
+            },
+            {
+                Member("try { " + Get + " System.GC.KeepAlive(this); }\nfinally { System.GC.KeepAlive(name.Length); }\nreturn 1;"),
+                Member("try { System.GC.KeepAlive(this); }\nfinally { System.GC.KeepAlive(name.Length); }\nreturn 1;"),
+                "name == null", string.Empty
+            },
+            // a check before try, the use in the handler
+            {
+                Member(Get + "\ntry { System.GC.KeepAlive(this); }\ncatch (System.Exception) { return name.Length; }\nreturn 1;"),
+                Member("try { System.GC.KeepAlive(this); }\ncatch (System.Exception) { return name.Length; }\nreturn 1;"),
+                "name == null", string.Empty
+            },
+            {
+                Member(Get + "\ntry { System.GC.KeepAlive(this); }\nfinally { System.GC.KeepAlive(name.Length); }\nreturn 1;"),
+                Member("try { System.GC.KeepAlive(this); }\nfinally { System.GC.KeepAlive(name.Length); }\nreturn 1;"),
+                "name == null", string.Empty
+            },
+            // a check in a finally, the use after it
+            {
+                Member("try { System.GC.KeepAlive(this); }\nfinally { if (name == null) { throw new System.ArgumentNullException(nameof(name)); } }\nreturn name.Length;"),
+                Member("try { System.GC.KeepAlive(this); }\nfinally { }\nreturn name.Length;"),
+                "name == null", string.Empty
+            },
+            // a lambda: passed on, and invoked
+            {
+                "static int Run(System.Func<int> read) => read();\n" + Member(Get + "\nreturn Run(() => name.Length);"),
+                "static int Run(System.Func<int> read) => read();\n" + Member("return Run(() => name.Length);"),
+                "name == null", string.Empty
+            },
+            {
+                Member(Get + "\nSystem.Func<int> read = () => name.Length;\nreturn read();"),
+                Member("System.Func<int> read = () => name.Length;\nreturn read();"),
+                "name == null", string.Empty
+            },
+            // a base constructor call
+            {
+                "public C(int length) { }\npublic class D : C\n{\npublic D(string name) : base((" + Or + ").Length) { }\n}\n",
+                "public C(int length) { }\npublic class D : C\n{\npublic D(string name) : base(name.Length) { }\n}\n",
+                Or, string.Empty
+            },
+            {
+                "public C(int length) { }\npublic class D : C\n{\npublic D(string name) : base(name.Length)\n{\nif (name == null) { return; }\n}\n}\n",
+                "public C(int length) { }\npublic class D : C\n{\npublic D(string name) : base(name.Length)\n{\n}\n}\n",
+                "name == null", string.Empty
+            },
+            // a property setter's value
+            {
+                "private int _length;\npublic string Name\n{\nset\n{\nif (value == null) { return; }\n_length = value.Length;\n}\n}\n",
+                "private int _length;\npublic string Name\n{\nset\n{\n_length = value.Length;\n}\n}\n",
+                "value == null", string.Empty
+            },
+        };
+
+        [Theory]
+        [MemberData(nameof(Rows))]
+        public async Task TheMirrorAgreesWithTheRealRuleAsync(string with, string without, string check, string setting)
+        {
+            await AssertAgreesAsync(Lead + with + "}\n", Lead + without + "}\n", check, setting).ConfigureAwait(false);
+        }
+
+        [Fact]
+        public async Task AGeneratedFileIsNotCoveredAsync()
+        {
+            const string Header = "// <auto-generated/>\n";
+
+            await AssertAgreesAsync(Header + Lead + Member(Get + "\nreturn name.Length;") + "}\n", Header + Lead + Member("return name.Length;") + "}\n", "name == null", string.Empty).ConfigureAwait(false);
+        }
+
+        // The check is demanded exactly when the real rule is silent with it and reports without it.
+        private static async Task AssertAgreesAsync(string with, string without, string check, string setting)
+        {
+            var settings = new Settings { EditorConfig = On + setting };
+            var realWith = await RealReportsAsync(with, settings).ConfigureAwait(false);
+            var realWithout = await RealReportsAsync(without, settings).ConfigureAwait(false);
+            var demanded = Mirror(with, check, settings);
+
+            Assert.True(demanded == (realWithout && !realWith), $"CA1062 with the check: {realWith}, without: {realWithout}; UGG's model demands it: {demanded}");
+            if (demanded)
+            {
+                Assert.Empty(await UggAsync(with, settings).ConfigureAwait(false));
+            }
+        }
+
+        private static bool Mirror(string source, string check, Settings settings)
+        {
+            var (compilation, options) = Prepare(source, settings);
+            var tree = compilation.SyntaxTrees.Single();
+            var start = source.IndexOf(check, StringComparison.Ordinal);
+            var node = tree.GetRoot(TestContext.Current.CancellationToken).FindNode(new TextSpan(start, check.Length), getInnermostNodeForTie: true);
+            return new Ca1062(compilation, options).WouldReportAt(new Place(compilation.GetSemanticModel(tree), node)) is not null;
         }
 
         private sealed class ConfigTreeOptions : SyntaxTreeOptionsProvider
