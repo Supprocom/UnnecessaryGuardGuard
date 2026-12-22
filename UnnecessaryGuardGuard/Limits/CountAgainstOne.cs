@@ -103,7 +103,7 @@ namespace UnnecessaryGuardGuard.Limits
             return !written && IsNeverNegative(ValidityTests.StripConversions(initialValue)!, facts);
         }
 
-        private static bool IsWrittenAt(IdentifierNameSyntax name) =>
+        internal static bool IsWrittenAt(IdentifierNameSyntax name) =>
             name.Parent switch
             {
                 AssignmentExpressionSyntax assignment => assignment.Left == name,

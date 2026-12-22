@@ -54,8 +54,9 @@ namespace UnnecessaryGuardGuard.Tests.Defer
 
         private const string Branch = "if (name != null) { " + Unconditional + "}\nreturn other;\n";
 
-        private const string AlwaysTrue = "'name != null' is always true here: name is not null, has length 1. The code after it never runs. "
-            + "Make the branch unconditional, delete the code after it and ";
+        private const string AlwaysTrueStart = "'name != null' is always true here: name is not null, has length 1 (from the caller at File0.cs:";
+
+        private const string AlwaysTrueEnd = "). The code after it never runs. Make the branch unconditional, delete the code after it and ";
 
         private const string AlwaysFromLiteral = Head + "private static int M(string? name, int other)\n{\n" + Branch + "}\ninternal static int Use(int other) => M(\"a\", other);\n}\n";
 
@@ -121,7 +122,7 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         [Fact]
         public async Task AnAlwaysTrueBranchDeclaresWithoutTheMarkAsync()
         {
-            await AssertEndsAsync(AlwaysFromLiteral, "UGG1005", AlwaysTrue + "declare 'name' without '?'.").ConfigureAwait(true);
+            await AssertEndsAsync(AlwaysFromLiteral, "UGG1005", AlwaysTrueStart + "10" + AlwaysTrueEnd + "declare 'name' without '?'.").ConfigureAwait(true);
 
             var followed = Replace(Replace(AlwaysFromLiteral, Branch, Unconditional), "string? name", "string name");
             await AssertCleanAsync(followed).ConfigureAwait(true);
@@ -130,7 +131,7 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         [Fact]
         public async Task AnAlwaysTrueBranchTakesTheOverriddenForgivenessAsync()
         {
-            await AssertEndsAsync(AlwaysFromMarkedField, "UGG1005", AlwaysTrue + "write 'name!'" + Way).ConfigureAwait(true);
+            await AssertEndsAsync(AlwaysFromMarkedField, "UGG1005", AlwaysTrueStart + "11" + AlwaysTrueEnd + "write 'name!'" + Way).ConfigureAwait(true);
 
             var followed = Replace(AlwaysFromMarkedField, Branch, Forgiven + Replace(Unconditional, "name.Trim()", "name!.Trim()"));
             await AssertCleanAsync(followed).ConfigureAwait(true);
