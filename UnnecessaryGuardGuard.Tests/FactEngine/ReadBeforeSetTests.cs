@@ -44,6 +44,26 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             }
         }
 
+        // A field without readonly that only the constructor writes: no fact of it leaves the default out, so the check stays
+        // whether the reader can run early or not.
+        [Theory]
+        [InlineData("", "internal T() { WRITE }")]
+        [InlineData("internal abstract class B { protected B() { _ = Read(); } internal abstract int Read(); }", "internal T() { WRITE }")]
+        [InlineData("", "internal T() { _ = Read(); WRITE }")]
+        public async Task ACheckOfAPrivateFieldWithoutReadonlyStays(string beside, string constructor)
+        {
+            foreach ((string member, string write, string check) in Shapes)
+            {
+                bool based = beside.Contains("class B", StringComparison.Ordinal);
+                string source = beside + " internal sealed class T" + (based ? " : B" : string.Empty) + " { "
+                    + member.Replace("readonly ", string.Empty, StringComparison.Ordinal) + " " + constructor.Replace("WRITE", write, StringComparison.Ordinal)
+                    + (based ? " internal override" : " internal") + " int Read() { " + check + " return 0; } }"
+                    + " public static class P { public static int Run() { var t = new T(); return t.Read(); } }";
+                var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
+                Assert.DoesNotContain(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
+            }
+        }
+
         // (d) the static twins.
         [Theory]
         [InlineData("static T() { _value = 4; }", true)]
