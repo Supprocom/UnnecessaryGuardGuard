@@ -43,7 +43,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             { "public bool IsPositive(int x) { if (x <= 0) return false; return true; }", "", "own-meaning:answer-itself" },
             { "public Outcome M(object? o) { if (o == null) return Outcome.Failed; return Outcome.Ok; }", "UGG3103", "traceless:constant" },
             { "public Outcome M(object? o) { if (o == null) return Outcome.Ok; return Outcome.Failed; }", "UGG3103", "traceless:constant" },
-            // logs: Information and above traces, Debug and a [Conditional] method do not
+            // logs: a call that writes traces; a method that writes nothing, and a [Conditional] call left out of the build, do not
             { "public int M(object? o) { if (o == null) { _logger.LogWarning(\"none\"); return 0; } return 1; }", "", "trace:logs" },
             { "public int M(object? o) { if (o == null) { _logger.LogInformation(\"none\"); return 0; } return 1; }", "", "trace:logs" },
             { "public int M(object? o) { if (o == null) { _logger.LogDebug(\"none\"); return 0; } return 1; }", "UGG3103", "traceless:constant" },

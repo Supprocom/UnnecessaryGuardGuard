@@ -24,6 +24,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             if (_asking
                 || node is not IInvocationOperation call
+                || SiteColumnRules.IsCompiledOut(compilation, call)
                 || !States.TryGetValue(compilation, out var state)
                 || state.Facts.ThrowHelperOf(call.TargetMethod) is not { } helper)
             {
