@@ -69,6 +69,17 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             }
             """);
 
+        // Claude Overwatch, 2026-12-22: with int locals, skipping `total += 0` is the same as doing it.
+        [Fact]
+        public Task AContinueWhoseBypassedCodeAddsZeroToAnOuterLocalIsReportedAsync() => VerifyAsync("""
+            public int M(int[] items)
+            {
+                var total = 0;
+                foreach (var item in items) { if ({|UGG1002:item == 0|}) continue; total += item; }
+                return total;
+            }
+            """);
+
         [Fact]
         public async Task AContinueWhoseBypassedCodeWritesAnOuterLocalIsKeptAsync()
         {
@@ -76,7 +87,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             public int M(int[] items)
             {
                 var total = 0;
-                foreach (var item in items) { if (item == 0) continue; total += item; }
+                foreach (var item in items) { if (item == 0) continue; total += item + 1; }
                 return total;
             }
             """)).ConfigureAwait(true);

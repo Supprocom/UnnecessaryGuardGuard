@@ -488,12 +488,14 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return true;
                 case ISimpleAssignmentOperation simpleAssignment:
                     return !simpleAssignment.IsRef && (IsWritableLocal(simpleAssignment.Target, writable) || ExitModels.CanBeSelfSliceShape(simpleAssignment));
+                case ICompoundAssignmentOperation update when NoOpUpdate.CanBe(update):
+                    return true;
                 case IAssignmentOperation assignment:
                     return IsWritableLocal(assignment.Target, writable);
                 case IIncrementOrDecrementOperation increment:
                     return IsWritableLocal(increment.Target, writable);
                 case IBinaryOperation binary:
-                    return binary.OperatorMethod is null || FactCalls.IsOperationTable(binary.OperatorMethod);
+                    return binary.OperatorMethod is null || FactCalls.IsOperationTable(binary.OperatorMethod) || NoOpUpdate.IsLaneOperator(binary);
                 case IUnaryOperation unary:
                     return unary.OperatorMethod is null;
                 case IConversionOperation conversion:
@@ -521,7 +523,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static bool InvocationCanEverBeQuiet(IInvocationOperation invocation) =>
             FactCalls.IsOperationTable(invocation.TargetMethod)
-            || WellKnown.IsLibraryType(invocation.TargetMethod.ContainingType, "System.MemoryExtensions", "System.BitConverter", "System.Runtime.Intrinsics.Vector128")
+            || WellKnown.IsLibraryType(invocation.TargetMethod.ContainingType, "System.MemoryExtensions", "System.BitConverter", "System.Numerics.BitOperations", "System.Runtime.Intrinsics.Vector128")
             || ExitModels.CanBeQuietModelledCallShape(invocation)
             || ((invocation.Instance is null || invocation.Instance is IInstanceReferenceOperation)
                 && !invocation.TargetMethod.OriginalDefinition.DeclaringSyntaxReferences.IsEmpty);
@@ -648,13 +650,16 @@ namespace UnnecessaryGuardGuard.ClassOne
                     or IPatternOperation or IIsPatternOperation or IParenthesizedOperation or IUnaryOperation { IsChecked: false } or ITupleOperation
                     or IConstantPatternOperation or ISymbolInitializerOperation or ITypeOfOperation or IIsTypeOperation:
                     return true;
+                case ICompoundAssignmentOperation update when facts.Context.Root is { } root && NoOpUpdate.Keeps(update, root, facts, state):
+                    return true;
                 case IAssignmentOperation assignment:
                     return assignment is not ISimpleAssignmentOperation { IsRef: true } && IsWritableLocal(assignment.Target, writable);
                 case IIncrementOrDecrementOperation increment:
                     return IsWritableLocal(increment.Target, writable);
                 case IBinaryOperation binary:
-                    return (binary.OperatorMethod is null || FactCalls.IsOperationTable(binary.OperatorMethod))
-                        && !StatementSafety.MayThrowInState(binary, facts, state);
+                    return NoOpUpdate.IsLaneOperator(binary)
+                        || ((binary.OperatorMethod is null || FactCalls.IsOperationTable(binary.OperatorMethod))
+                            && !StatementSafety.MayThrowInState(binary, facts, state));
                 case IUnaryOperation unary:
                     return unary.OperatorMethod is null && !StatementSafety.MayThrowInState(unary, facts, state);
                 case IConversionOperation conversion:
@@ -679,7 +684,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IInvocationOperation invocation:
                     return (!StatementSafety.MayThrowInState(invocation, facts, state)
                             && (FactCalls.IsOperationTable(invocation.TargetMethod)
-                                || WellKnown.IsLibraryType(invocation.TargetMethod.ContainingType, "System.MemoryExtensions", "System.BitConverter", "System.Runtime.Intrinsics.Vector128")))
+                                || WellKnown.IsLibraryType(invocation.TargetMethod.ContainingType, "System.MemoryExtensions", "System.BitConverter", "System.Numerics.BitOperations", "System.Runtime.Intrinsics.Vector128")))
                         || ((invocation.Instance is null || invocation.Instance is IInstanceReferenceOperation)
                             && ((facts.Context.Compilation is { } compilation && CalleeEffects.IsSilent(compilation, invocation.TargetMethod))
                                 || CalleeEffects.IsSilentInState(invocation, facts, state)));
