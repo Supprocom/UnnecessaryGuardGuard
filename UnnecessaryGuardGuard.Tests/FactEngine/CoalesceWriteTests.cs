@@ -54,10 +54,10 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         public void EveryKindOfWriteIsInTheSharedList(string statement, string written)
         {
             string source = "class P { static void Ref(ref int x) { } static void Out(out int x) => x = 0; static void In(in int x) { } void M() { int a = 0, b = 0; int? n = null; " + statement + " } }";
-            SyntaxTree tree = CSharpSyntaxTree.ParseText(source);
+            SyntaxTree tree = CSharpSyntaxTree.ParseText(source, cancellationToken: Xunit.TestContext.Current.CancellationToken);
             var compilation = CSharpCompilation.Create("t", new[] { tree }, new[] { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) });
-            MethodDeclarationSyntax method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Last();
-            var root = compilation.GetSemanticModel(tree).GetOperation(method.Body!)!;
+            MethodDeclarationSyntax method = tree.GetRoot(Xunit.TestContext.Current.CancellationToken).DescendantNodes().OfType<MethodDeclarationSyntax>().Last();
+            var root = compilation.GetSemanticModel(tree).GetOperation(method.Body!, Xunit.TestContext.Current.CancellationToken)!;
 
             // The declarations above the statement have initializers, which are not assignments.
             string names = string.Join(",", root.Descendants().SelectMany(WriteTargets.TargetsOf).Select(static target => target.Syntax.ToString().Replace("var ", string.Empty, StringComparison.Ordinal)));
