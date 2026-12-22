@@ -16,6 +16,20 @@ namespace UnnecessaryGuardGuard.ClassOne
     /// </summary>
     internal static class ExitModels
     {
+        /// <summary>True when the assignment has the syntax shape of <see cref="IsSelfSlice"/> before state evaluation.</summary>
+        internal static bool CanBeSelfSliceShape(ISimpleAssignmentOperation assignment) =>
+            !assignment.IsRef
+            && assignment.Target is IFieldReferenceOperation
+            && FactContext.Unwrap(assignment.Value) is IInvocationOperation slice
+            && IsSequenceSlice(slice, argumentCount: sizeof(byte));
+
+        /// <summary>True when the call has the syntax/symbol shape of one of the modelled quiet calls before state evaluation.</summary>
+        internal static bool CanBeQuietModelledCallShape(IInvocationOperation invocation) =>
+            IsSequenceSlice(invocation, argumentCount: sizeof(byte))
+            || IsSequenceSlice(invocation, argumentCount: sizeof(short))
+            || FrameworkApi.Is(invocation.TargetMethod, "System.Buffers.BuffersExtensions.CopyTo<T>(in System.Buffers.ReadOnlySequence<T>, System.Span<T>)")
+            || IsReturnOfTrivialValue(invocation);
+
         /// <summary>True when the node is one of the modelled operations, and does what the model says in the state.</summary>
         public static bool IsQuietModelled(IOperation node, MethodFacts facts, FactState state) =>
             node switch

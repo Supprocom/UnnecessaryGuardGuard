@@ -57,8 +57,18 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
-            MethodFacts.ForwardRun? run = facts.RunForward(seedBlock, seed, fireBlock);
-            if (run is not { Converged: true } || !Equivalent(facts, run, exit, ifStatement, seedBlock, KnownTypes.Of(part, scope.Site.FiresWhenConditionFalse, ifStatement.Condition), loop, seed))
+            TextSpan? written = WrittenSpanOf(exit.Kind, ifStatement);
+            if (exit.Kind != ExitKind.ReturnVoid && exit.Kind != ExitKind.ReturnConstant && exit.Kind != ExitKind.ReturnEmptyArray && written is null)
+            {
+                return null;
+            }
+
+            KnownTypes? known = KnownTypes.Of(part, scope.Site.FiresWhenConditionFalse, ifStatement.Condition);
+            Func<BasicBlock, bool>? canReachBlock = known is null
+                ? block => !facts.IsInCatch(block.Ordinal) && BlockCanEverBeQuiet(block, facts, exit, written)
+                : null;
+            MethodFacts.ForwardRun? run = facts.RunForward(seedBlock, seed, fireBlock, canReachBlock);
+            if (run is not { Converged: true } || !Equivalent(facts, run, exit, written, seedBlock, known, loop, seed))
             {
                 return null;
             }
@@ -236,19 +246,16 @@ namespace UnnecessaryGuardGuard.ClassOne
             return countedWrites == 1;
         }
 
-        private static bool Equivalent(MethodFacts facts, MethodFacts.ForwardRun run, Exit exit, IfStatementSyntax guard, int seedBlock, KnownTypes? known, ILoopOperation? loop, FactState seed)
-        {
-            TextSpan? written = exit.Kind switch
+        private static TextSpan? WrittenSpanOf(ExitKind kind, IfStatementSyntax guard) =>
+            kind switch
             {
                 ExitKind.Continue => LoopBodyOf(guard),
                 ExitKind.Break => MethodBodyOf(guard),
                 _ => null,
             };
-            if (exit.Kind != ExitKind.ReturnVoid && exit.Kind != ExitKind.ReturnConstant && exit.Kind != ExitKind.ReturnEmptyArray && written is null)
-            {
-                return false;
-            }
 
+        private static bool Equivalent(MethodFacts facts, MethodFacts.ForwardRun run, Exit exit, TextSpan? written, int seedBlock, KnownTypes? known, ILoopOperation? loop, FactState seed)
+        {
             foreach (MethodFacts.ForwardBlock reached in KnownTypes.Live(run, seedBlock, known))
             {
                 if (facts.IsInCatch(reached.Block.Ordinal) || !BlockIsQuiet(facts, reached, exit, written))
@@ -371,6 +378,115 @@ namespace UnnecessaryGuardGuard.ClassOne
             return null;
         }
 
+        private static bool BlockCanEverBeQuiet(BasicBlock block, MethodFacts facts, Exit exit, TextSpan? writable)
+        {
+            if (!BranchExitCanEverMatch(block.FallThroughSuccessor, block, exit)
+                || !BranchExitCanEverMatch(block.ConditionalSuccessor, block, exit))
+            {
+                return false;
+            }
+
+            foreach (IOperation operation in block.Operations)
+            {
+                if (!OperationCanEverBeQuiet(operation, facts, writable))
+                {
+                    return false;
+                }
+            }
+
+            return block.BranchValue is not { } branchValue || OperationCanEverBeQuiet(branchValue, facts, writable);
+        }
+
+        private static bool BranchExitCanEverMatch(ControlFlowBranch? branch, BasicBlock block, Exit exit)
+        {
+            if (branch is null)
+            {
+                return true;
+            }
+
+            switch (branch.Semantics)
+            {
+                case ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow or ControlFlowBranchSemantics.Error or ControlFlowBranchSemantics.StructuredExceptionHandling:
+                    return false;
+                case ControlFlowBranchSemantics.Return:
+                    return exit.Kind switch
+                    {
+                        ExitKind.ReturnVoid => block.BranchValue is null,
+                        ExitKind.ReturnConstant => block.BranchValue is { } value && exit.Constant is { } constant
+                            && FactTypes.FamilyOf(value.Type ?? constant.Type) is FactFamily.Integer or FactFamily.Float,
+                        ExitKind.ReturnEmptyArray => block.BranchValue is { Type: IArrayTypeSymbol },
+                        _ => false,
+                    };
+                default:
+                    return branch.Destination is not { Kind: BasicBlockKind.Exit } || exit.Kind == ExitKind.ReturnVoid;
+            }
+        }
+
+        private static bool OperationCanEverBeQuiet(IOperation operation, MethodFacts facts, TextSpan? writable)
+        {
+            foreach (IOperation node in operation.DescendantsAndSelf())
+            {
+                if (!NodeCanEverBeQuiet(node, facts, writable))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool NodeCanEverBeQuiet(IOperation node, MethodFacts facts, TextSpan? writable)
+        {
+            switch (node)
+            {
+                case ILiteralOperation or ILocalReferenceOperation or IParameterReferenceOperation or IInstanceReferenceOperation
+                    or IDefaultValueOperation or IVariableDeclaratorOperation or IVariableDeclarationOperation or IVariableDeclarationGroupOperation
+                    or IExpressionStatementOperation or IFlowCaptureOperation or IFlowCaptureReferenceOperation or IDiscardOperation
+                    or IPatternOperation or IIsPatternOperation or IParenthesizedOperation or IUnaryOperation { IsChecked: false } or ITupleOperation
+                    or IConstantPatternOperation or ISymbolInitializerOperation or ITypeOfOperation or IIsTypeOperation
+                    or IDelegateCreationOperation or IMethodReferenceOperation or IDeclarationExpressionOperation
+                    or IFieldReferenceOperation or IArrayElementReferenceOperation:
+                    return true;
+                case ISimpleAssignmentOperation simpleAssignment:
+                    return !simpleAssignment.IsRef && (IsWritableLocal(simpleAssignment.Target, writable) || ExitModels.CanBeSelfSliceShape(simpleAssignment));
+                case IAssignmentOperation assignment:
+                    return IsWritableLocal(assignment.Target, writable);
+                case IIncrementOrDecrementOperation increment:
+                    return IsWritableLocal(increment.Target, writable);
+                case IBinaryOperation binary:
+                    return binary.OperatorMethod is null || FactCalls.IsOperationTable(binary.OperatorMethod);
+                case IUnaryOperation unary:
+                    return unary.OperatorMethod is null;
+                case IConversionOperation conversion:
+                    return conversion.OperatorMethod is null || StatementSafety.IsSpanImplicitConversion(conversion);
+                case IPropertyReferenceOperation property:
+                    return FactContext.IsSpanIndexer(property)
+                        || (property.Arguments.IsEmpty
+                            && (FactCalls.IsLibraryProperty(property.Property, facts.Context.Compilation ?? WellKnown.CompilationOf(property))
+                                || FactCalls.IsPlainAutoProperty(property.Property)));
+                case IArrayCreationOperation arrayCreate:
+                    return arrayCreate.DimensionSizes.Length == sizeof(byte);
+                case IObjectCreationOperation objectCreate:
+                    return WellKnown.IsLibraryType(objectCreate.Type, "System.Collections.Generic.List`1")
+                        && (objectCreate.Initializer is null || objectCreate.Initializer.Initializers.IsEmpty)
+                        && objectCreate.Arguments.Length <= sizeof(byte);
+                case IInvocationOperation invocation:
+                    return InvocationCanEverBeQuiet(invocation);
+                case IArgumentOperation argument:
+                    return argument.Parameter is not { RefKind: RefKind.Ref or RefKind.Out }
+                        || IsWritableLocal(CalleeEffects.Unwrap(argument.Value), writable);
+                default:
+                    return false;
+            }
+        }
+
+        private static bool InvocationCanEverBeQuiet(IInvocationOperation invocation) =>
+            FactCalls.IsOperationTable(invocation.TargetMethod)
+            || WellKnown.IsLibraryType(invocation.TargetMethod.ContainingType, "System.MemoryExtensions", "System.BitConverter", "System.Runtime.Intrinsics.Vector128")
+            || ExitModels.CanBeQuietModelledCallShape(invocation)
+            || ((invocation.Instance is null || invocation.Instance is IInstanceReferenceOperation)
+                && !invocation.TargetMethod.OriginalDefinition.DeclaringSyntaxReferences.IsEmpty);
+
         private static bool BlockIsQuiet(MethodFacts facts, MethodFacts.ForwardBlock reached, Exit exit, TextSpan? writable)
         {
             BasicBlock block = reached.Block;
@@ -382,7 +498,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return false;
                 }
 
-                state = facts.TransferThrough(state, new[] { operation });
+                state = facts.TransferOne(state, operation);
             }
 
             // The state before the returned value runs: a call is read with what it is passed here, before the call is applied.
@@ -394,48 +510,32 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return false;
                 }
 
-                state = facts.TransferThrough(state, new[] { branchValue });
+                state = facts.TransferOne(state, branchValue);
             }
 
-            bool same = ExitIsTheSame(block, facts, state, beforeValue, exit);
-            return same;
+            return ExitIsTheSame(block, facts, state, beforeValue, exit);
         }
 
-        private static bool ExitIsTheSame(BasicBlock block, MethodFacts facts, FactState state, FactState beforeValue, Exit exit)
+        private static bool ExitIsTheSame(BasicBlock block, MethodFacts facts, FactState state, FactState beforeValue, Exit exit) =>
+            BranchExitIsTheSame(block.FallThroughSuccessor, block, facts, state, beforeValue, exit)
+            && BranchExitIsTheSame(block.ConditionalSuccessor, block, facts, state, beforeValue, exit);
+
+        private static bool BranchExitIsTheSame(ControlFlowBranch? branch, BasicBlock block, MethodFacts facts, FactState state, FactState beforeValue, Exit exit)
         {
-            foreach (ControlFlowBranch? branch in new[] { block.FallThroughSuccessor, block.ConditionalSuccessor })
+            if (branch is null)
             {
-                if (branch is null)
-                {
-                    continue;
-                }
-
-                switch (branch.Semantics)
-                {
-                    case ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow or ControlFlowBranchSemantics.Error or ControlFlowBranchSemantics.StructuredExceptionHandling:
-                        return false;
-                    case ControlFlowBranchSemantics.Return:
-                        if (!ReturnIsTheSame(block, facts, state, beforeValue, exit))
-                        {
-                            return false;
-                        }
-
-                        break;
-                    default:
-                        if (branch.Destination is { Kind: BasicBlockKind.Exit })
-                        {
-                            // The body ends: the same as `return;` and not the same as a continue.
-                            if (exit.Kind != ExitKind.ReturnVoid)
-                            {
-                                return false;
-                            }
-                        }
-
-                        break;
-                }
+                return true;
             }
 
-            return true;
+            switch (branch.Semantics)
+            {
+                case ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow or ControlFlowBranchSemantics.Error or ControlFlowBranchSemantics.StructuredExceptionHandling:
+                    return false;
+                case ControlFlowBranchSemantics.Return:
+                    return ReturnIsTheSame(block, facts, state, beforeValue, exit);
+                default:
+                    return branch.Destination is not { Kind: BasicBlockKind.Exit } || exit.Kind == ExitKind.ReturnVoid;
+            }
         }
 
         private static bool ReturnIsTheSame(BasicBlock block, MethodFacts facts, FactState state, FactState beforeValue, Exit exit)

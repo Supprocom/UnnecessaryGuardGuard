@@ -77,6 +77,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private DialCuts _solveCuts;
         private CrossMethod.Footprint? _solveReads;
 
+
         // The solved states of a run whose solve reads the same under the mode of the other outside facts.
         private MethodFacts(MethodFacts source, ISymbolFacts symbolFacts)
         {
@@ -239,11 +240,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>
         /// Runs the body again from the start of block <paramref name="seed"/> with <paramref name="state"/> there, and nothing else
         /// reaching it: the blocks the code that follows a guard can reach when the guard's condition holds. The run does not go
-        /// on from block <paramref name="stop"/>.
+        /// on from block <paramref name="stop"/>. When <paramref name="canReachBlock"/> rejects a reached block, returns null immediately.
         /// </summary>
-        public ForwardRun? RunForward(int seed, FactState state, int stop)
+        public ForwardRun? RunForward(int seed, FactState state, int stop, Func<BasicBlock, bool>? canReachBlock = null)
         {
-            if (!Converged)
+            if (!Converged || (seed != stop && canReachBlock is not null && !canReachBlock(_graph.Blocks[seed])))
             {
                 return null;
             }
@@ -262,6 +263,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
                 int ordinal = run._pending.Min;
                 run._pending.Remove(ordinal);
+                if (ordinal != stop && canReachBlock is not null && !canReachBlock(_graph.Blocks[ordinal]))
+                {
+                    return null;
+                }
+
                 run.Process(_graph.Blocks[ordinal]);
             }
 
@@ -497,6 +503,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The state when <c>string.IsNullOrEmpty</c> or <c>IsNullOrWhiteSpace</c> of the argument has the given truth.</summary>
         public FactState AssumeStringTest(FactState state, IOperation argument, string name, bool truth) =>
             _assumer.AssumeStringTest(state, argument, name, truth);
+
+        /// <summary>The state after one straight-line operation ran.</summary>
+        public FactState TransferOne(FactState state, IOperation operation) => _transfer.Apply(state, operation);
 
         /// <summary>
         /// The state after the operations ran in order. The operations must be straight-line code (no branch, loop,
