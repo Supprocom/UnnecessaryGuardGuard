@@ -420,12 +420,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 state = ApplyBclThrowHelperPostCondition(state, inv, method);
             }
 
-            if (TryApplyLocalListAdd(state, inv, method, removed, out FactState afterListAdd))
-            {
-                nonKillingSummary = true;
-                return afterListAdd;
-            }
-
             if (_context.CompilationFacts is not { } compFacts)
             {
                 return state;
@@ -500,51 +494,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return state;
-        }
-
-        private bool TryApplyLocalListAdd(FactState state, IInvocationOperation inv, IMethodSymbol method, bool removed, out FactState updated)
-        {
-            updated = state;
-            if (!WellKnown.IsLibraryType(method.ContainingType, "System.Collections.Generic.List`1")
-                || !FactCalls.NameIs(method.Name, "Add")
-                || inv.Arguments.Length != sizeof(byte)
-                || inv.Instance is not { } recv
-                || _context.TryGetKey(FactContext.Unwrap(recv)) is not { Kind: TrackedKind.Local, Symbol: ILocalSymbol local } listKey
-                || !IsFreshUnassignedLocalList(_context.Root, local))
-            {
-                return false;
-            }
-
-            if (!removed)
-            {
-                ValueFact current = state.Get(listKey);
-                updated = state.With(listKey, current.WithLength(current.Length.Add(Interval.Point(sizeof(byte)))));
-            }
-
-            return true;
-        }
-
-        private static bool IsFreshUnassignedLocalList(IOperation? root, ILocalSymbol local)
-        {
-            if (root is null)
-            {
-                return false;
-            }
-
-            bool sawFreshDecl = false;
-            foreach (IOperation node in root.DescendantsAndSelf())
-            {
-                if (node is IVariableDeclaratorOperation decl && SymbolEqualityComparer.Default.Equals(decl.Symbol, local))
-                {
-                    sawFreshDecl = decl.Initializer?.Value is IObjectCreationOperation;
-                }
-                else if (node is IAssignmentOperation { Target: ILocalReferenceOperation l } && SymbolEqualityComparer.Default.Equals(l.Local, local))
-                {
-                    return false;
-                }
-            }
-
-            return sawFreshDecl;
         }
 
         private FactState KillNonLocalsPreservingFields(FactState state, CrossMethod.CompilationFacts compFacts, IMethodSymbol callee) =>
