@@ -68,7 +68,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 ISymbol key = receipt.Facts[i].Symbol;
                 bool known = compFacts.IsProvablyTopSymbolFact(key)
-                    || (compFacts._topFacts.TryGetValue(key, out Lazy<TopFactEntry>? lazy) && lazy.IsValueCreated)
+                    || (compFacts._topFacts.TryGetValue(key, out SharedOnce<TopFactEntry>? lazy) && lazy.IsValueCreated)
                     || compFacts._across.TopFacts.Find(key, compFacts._mode, compFacts._removedByTree) is not null;
                 if (!known)
                 {
@@ -79,7 +79,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             for (int i = 0; i < receipt.Pure.Length; i++)
             {
                 IMethodSymbol key = receipt.Pure[i].Method;
-                bool known = (compFacts._topPure.TryGetValue(key, out Lazy<TopPureEntry>? lazy) && lazy.IsValueCreated)
+                bool known = (compFacts._topPure.TryGetValue(key, out SharedOnce<TopPureEntry>? lazy) && lazy.IsValueCreated)
                     || compFacts._across.TopPure.Find(key, compFacts._mode, compFacts._removedByTree) is not null;
                 if (!known)
                 {
@@ -357,7 +357,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private bool TryPeekTopPure(IMethodSymbol key, bool allowCompute, out bool isPure, out DialCuts cuts)
         {
-            if (_topPure.TryGetValue(key, out Lazy<TopPureEntry>? existing) && existing.IsValueCreated)
+            if (_topPure.TryGetValue(key, out SharedOnce<TopPureEntry>? existing) && existing.IsValueCreated)
             {
                 isPure = existing.Value.IsPure;
                 cuts = existing.Value.Cuts;
@@ -509,7 +509,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            if (_topFacts.TryGetValue(key, out Lazy<TopFactEntry>? existing) && existing.IsValueCreated)
+            if (_topFacts.TryGetValue(key, out SharedOnce<TopFactEntry>? existing) && existing.IsValueCreated)
             {
                 fact = existing.Value.Fact;
                 cuts = existing.Value.Cuts;

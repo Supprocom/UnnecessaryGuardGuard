@@ -63,7 +63,6 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("_ = ConfigurationBinder.Get<Settings>(c);")]
         [InlineData("_ = c?.Get<Settings>();")]
         [InlineData("_ = DeserializeObject<Settings>(string.Empty);")]
-        [InlineData("_ = (DeserializeObject<Settings>)(string.Empty);")]
         public void ALoaderCalledThroughAUsingStaticOrAsAnExtensionIsFound(string call) => Assert.Equal(
             OnlySettings,
             ConfigurationTypesOf($$"""

@@ -117,7 +117,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             var askedFields = new HashSet<IFieldSymbol>(queried.Fields.Select(static f => f.OriginalDefinition), SymbolEqualityComparer.Default);
             foreach (ISymbol symbol in queried.Facts)
             {
-                if (_topFacts.TryGetValue(symbol.OriginalDefinition, out System.Lazy<TopFactEntry>? lazy))
+                if (_topFacts.TryGetValue(symbol.OriginalDefinition, out SharedOnce<TopFactEntry>? lazy))
                 {
                     HashSet<ClosureKey> closure = lazy.Value.Closure;
                     asked.UnionWith(FactSymbolsOf(closure));
@@ -191,7 +191,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             var asked = new HashSet<ISymbol>(queried.Facts.Concat(queried.Elements), SymbolEqualityComparer.Default);
             foreach (ISymbol symbol in queried.Facts)
             {
-                if (closedFacts._topFacts.TryGetValue(symbol.OriginalDefinition, out System.Lazy<TopFactEntry>? lazy))
+                if (closedFacts._topFacts.TryGetValue(symbol.OriginalDefinition, out SharedOnce<TopFactEntry>? lazy))
                 {
                     asked.UnionWith(FactSymbolsOf(lazy.Value.Closure));
                 }

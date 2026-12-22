@@ -357,12 +357,47 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             bool useBank = CrossMethod.CompilationFacts.SupportsSolveBank(symbolFacts);
             SolveBankKey bankKey = useBank ? MakeBankKey(stepLimit, removedConditions, symbolFacts.SeedsFields) : default;
-            if (useBank && TryReuseFromSolveBank(shape, bankKey, symbolFacts, needed) is { } reused)
+            if (!useBank)
             {
-                return reused;
+                return SolveAndPublishBody(method, root, shape, graph, symbolFacts, stepLimit, removedConditions, needed, useBank, bankKey);
             }
 
-            return SolveAndPublishBody(method, root, shape, graph, symbolFacts, stepLimit, removedConditions, needed, useBank, bankKey);
+            return TryReuseFromSolveBank(shape, bankKey, symbolFacts, needed)
+                ?? SolveOnceAtATime(method, root, shape, graph, symbolFacts, stepLimit, removedConditions, needed, bankKey);
+        }
+
+        // Threads that ask for the same solve at the same moment would each do it. All but one wait for that one and take its answer from
+        // the bank; where waiting could stop the threads for good, or the answer does not serve this asker, it solves as before.
+        private static MethodFacts SolveOnceAtATime(
+            IMethodSymbol method,
+            IOperation root,
+            BodyShape shape,
+            ControlFlowGraph graph,
+            ISymbolFacts symbolFacts,
+            int? stepLimit,
+            IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan>? removedConditions,
+            NeededBlocks needed,
+            SolveBankKey bankKey)
+        {
+            var key = (bankKey, needed, symbolFacts.GetType());
+            var mine = new Turn { Owner = Turns.Me };
+            Turn running = shape.Solving.GetOrAdd(key, mine);
+            if (!ReferenceEquals(running, mine))
+            {
+                Turns.WaitUnlessRing(running);
+                return TryReuseFromSolveBank(shape, bankKey, symbolFacts, needed)
+                    ?? SolveAndPublishBody(method, root, shape, graph, symbolFacts, stepLimit, removedConditions, needed, useBank: true, bankKey);
+            }
+
+            try
+            {
+                return SolveAndPublishBody(method, root, shape, graph, symbolFacts, stepLimit, removedConditions, needed, useBank: true, bankKey);
+            }
+            finally
+            {
+                _ = shape.Solving.TryRemove(key, out _);
+                Turns.Finish(mine);
+            }
         }
 
         private static MethodFacts SolveAndPublishBody(
@@ -517,14 +552,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             SolveReceipt receipt,
             MethodFacts solved)
         {
-            const int MaxEntriesPerBodyKey = sizeof(long) * sizeof(short);
             var candidate = new CachedSolve(needed, receipt, solved);
             _ = ImmutableInterlocked.Update(
                 ref shape.SolveBankRef(bankKey).Entries,
                 static (existing, item) =>
                 {
                     ImmutableArray<CachedSolve> current = existing.IsDefault ? ImmutableArray<CachedSolve>.Empty : existing;
-                    return current.Length >= MaxEntriesPerBodyKey ? current : current.Add(item);
+                    return current.Add(item);
                 },
                 candidate);
         }
@@ -1139,6 +1173,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             IReadOnlyDictionary<ISymbol, ImmutableArray<(ILocalSymbol Dependent, IConditionalOperation Ternary)>>? WriteOnceTernaries,
             ConcurrentDictionary<SolveBankKey, SolveBankBucket> SolveBankMap)
         {
+            /// <summary>The solves of this body that a thread is doing now.</summary>
+            public ConcurrentDictionary<(SolveBankKey Key, NeededBlocks Needed, Type Facts), Turn> Solving { get; } = new();
+
             public SolveBankBucket SolveBankRef(SolveBankKey key) => SolveBankMap.GetOrAdd(key, static _ => new SolveBankBucket());
 
             public SolveBankFacade SolveBank => new(SolveBankMap);

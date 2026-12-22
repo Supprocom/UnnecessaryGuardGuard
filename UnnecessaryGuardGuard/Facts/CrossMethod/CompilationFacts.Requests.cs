@@ -52,8 +52,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         [ThreadStatic]
         private static PureCallReceipt.Builder? _activeReceipt;
 
-        private readonly ConcurrentDictionary<ISymbol, Lazy<TopFactEntry>> _topFacts = new(SymbolEqualityComparer.Default);
-        private readonly ConcurrentDictionary<ISymbol, Lazy<TopPureEntry>> _topPure = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<ISymbol, SharedOnce<TopFactEntry>> _topFacts = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<ISymbol, SharedOnce<TopPureEntry>> _topPure = new(SymbolEqualityComparer.Default);
         private readonly CacheSlot<ISymbol, ValueFact> _factSlot = new(KindFact, static r => r.Facts, SymbolEqualityComparer.Default, cyclicIsCut: true, static k => ClosureKey.OfSymbol(KindFact, k));
         private readonly CacheSlot<ISymbol, bool> _pureSlot = new(KindPure, static r => r.Pure, SymbolEqualityComparer.Default, cyclicIsCut: false, static k => ClosureKey.OfSymbol(KindPure, k));
         private readonly CacheSlot<MethodFactsKey, MethodFacts?> _methodSlot = new(KindMethodFacts, static r => r.Methods, EqualityComparer<MethodFactsKey>.Default, cyclicIsCut: false, static k => ClosureKey.OfMethod(k));
@@ -435,7 +435,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return DialCuts.None;
             }
 
-            if (!_topFacts.TryGetValue(key, out Lazy<TopFactEntry>? lazy))
+            if (!_topFacts.TryGetValue(key, out SharedOnce<TopFactEntry>? lazy))
             {
                 return DialCuts.None;
             }
@@ -465,7 +465,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return running.Pure.TryGetValue(key, out Entry<bool>? entry) ? entry.Cuts : running.Cuts;
             }
 
-            if (!_topPure.TryGetValue(key, out Lazy<TopPureEntry>? lazy))
+            if (!_topPure.TryGetValue(key, out SharedOnce<TopPureEntry>? lazy))
             {
                 return DialCuts.None;
             }
@@ -476,7 +476,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private TopFactEntry GetTopFact(ISymbol key)
         {
-            if (_topFacts.TryGetValue(key, out Lazy<TopFactEntry>? existing) && existing.IsValueCreated)
+            if (_topFacts.TryGetValue(key, out SharedOnce<TopFactEntry>? existing) && existing.IsValueCreated)
             {
                 TopFactEntry ready = existing.Value;
                 Footprint.Current?.Add(ready.Reads);
@@ -485,9 +485,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             TopFactEntry answer = _topFacts.GetOrAdd(
                 key,
-                target => new Lazy<TopFactEntry>(
-                    () => _across.TopFacts.Find(target, _mode, _removedByTree) ?? ComputeTopFact(target),
-                    LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+                target => new SharedOnce<TopFactEntry>(
+                    () => _across.TopFacts.Find(target, _mode, _removedByTree) ?? ComputeTopFact(target))).Value;
             Footprint.Current?.Add(answer.Reads);
             return answer;
         }
@@ -524,7 +523,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private TopPureEntry GetTopPure(ISymbol key)
         {
-            if (_topPure.TryGetValue(key, out Lazy<TopPureEntry>? existing) && existing.IsValueCreated)
+            if (_topPure.TryGetValue(key, out SharedOnce<TopPureEntry>? existing) && existing.IsValueCreated)
             {
                 TopPureEntry ready = existing.Value;
                 Footprint.Current?.Add(ready.Reads);
@@ -533,9 +532,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             TopPureEntry answer = _topPure.GetOrAdd(
                 key,
-                target => new Lazy<TopPureEntry>(
-                    () => _across.TopPure.Find(target, _mode, _removedByTree) ?? ComputeTopPure(target),
-                    LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+                target => new SharedOnce<TopPureEntry>(
+                    () => _across.TopPure.Find(target, _mode, _removedByTree) ?? ComputeTopPure(target))).Value;
             Footprint.Current?.Add(answer.Reads);
             return answer;
         }

@@ -144,9 +144,9 @@ namespace UnnecessaryGuardGuard.Analysis
 
         private readonly ConcurrentDictionary<SyntaxTree, bool> _analyzed = new();
 
-        private readonly ConcurrentDictionary<SyntaxNode, Lazy<GuardFindings>> _guardResults = new();
+        private readonly ConcurrentDictionary<SyntaxNode, SharedOnce<GuardFindings>> _guardResults = new();
 
-        private readonly ConcurrentDictionary<MethodFactsKey, Lazy<Tracked<MethodFacts?>>> _strictMethodFacts = new();
+        private readonly ConcurrentDictionary<MethodFactsKey, SharedOnce<Tracked<MethodFacts?>>> _strictMethodFacts = new();
 
         private readonly ConcurrentBag<RecordedOperationBlockBatch> _operationBlockBatches = new();
         private readonly object _operationBlocksOrderLock = new();
@@ -208,7 +208,7 @@ namespace UnnecessaryGuardGuard.Analysis
         {
             NeededBlocks needed = MethodFacts.NeededOf(functionRoot, asked, removedConditions: null);
             var key = new MethodFactsKey(functionRoot.Syntax, needed);
-            if (_strictMethodFacts.TryGetValue(key, out Lazy<Tracked<MethodFacts?>>? existing) && existing.IsValueCreated)
+            if (_strictMethodFacts.TryGetValue(key, out SharedOnce<Tracked<MethodFacts?>>? existing) && existing.IsValueCreated)
             {
                 Tracked<MethodFacts?> ready = existing.Value;
                 Footprint.Current?.Add(ready.Reads);
@@ -217,15 +217,14 @@ namespace UnnecessaryGuardGuard.Analysis
 
             Tracked<MethodFacts?> solved = _strictMethodFacts.GetOrAdd(
                 key,
-                target => new Lazy<Tracked<MethodFacts?>>(
+                target => new SharedOnce<Tracked<MethodFacts?>>(
                     () =>
                     {
                         using var limitScope = AnalysisLimits.Enter(LimitsFor(functionRoot.Syntax.SyntaxTree));
                         using var dialScope = Dials.Enter();
                         using Footprint.Recording recording = Footprint.Record(out Footprint reads);
                         return new Tracked<MethodFacts?>(MethodFacts.Create(symbol, functionRoot, Build.IsPackable, Facts, stepLimit: null, removedConditions: null, target.Needed), reads);
-                    },
-                    System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+                    })).Value;
 
             // What solving it read is also read by whoever takes it from the cache.
             Footprint.Current?.Add(solved.Reads);
@@ -255,7 +254,7 @@ namespace UnnecessaryGuardGuard.Analysis
 
         private IReadOnlyDictionary<SyntaxTree, ImmutableArray<Microsoft.CodeAnalysis.Text.TextSpan>>? _removedClassOneByTree;
         private CompilationFacts? _currentFacts;
-        private readonly ConcurrentDictionary<MethodFactsKey, Lazy<MethodFacts?>> _currentStrictMethodFacts = new();
+        private readonly ConcurrentDictionary<MethodFactsKey, SharedOnce<MethodFacts?>> _currentStrictMethodFacts = new();
         private readonly ConcurrentDictionary<IReadOnlyDictionary<SyntaxTree, ImmutableArray<Microsoft.CodeAnalysis.Text.TextSpan>>, CompilationFacts> _removedFactsViews =
             new(RemovedMapReferenceComparer.Instance);
 
@@ -316,21 +315,20 @@ namespace UnnecessaryGuardGuard.Analysis
             IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan>? removed = current.RemovedConditionsIn(functionRoot);
             NeededBlocks needed = MethodFacts.NeededOf(functionRoot, asked, removed);
             var key = new MethodFactsKey(functionRoot.Syntax, needed);
-            if (_currentStrictMethodFacts.TryGetValue(key, out Lazy<MethodFacts?>? existing) && existing.IsValueCreated)
+            if (_currentStrictMethodFacts.TryGetValue(key, out SharedOnce<MethodFacts?>? existing) && existing.IsValueCreated)
             {
                 return existing.Value;
             }
 
             return _currentStrictMethodFacts.GetOrAdd(
                 key,
-                target => new Lazy<MethodFacts?>(
+                target => new SharedOnce<MethodFacts?>(
                     () =>
                     {
                         using var limitScope = AnalysisLimits.Enter(LimitsFor(functionRoot.Syntax.SyntaxTree));
                         using var dialScope = Dials.Enter();
                         return MethodFacts.Create(symbol, functionRoot, Build.IsPackable, current, stepLimit: null, removed, target.Needed);
-                    },
-                    System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+                    })).Value;
         }
 
         /// <summary>Full names of the boundaries found, for the summary (spec 13).</summary>
@@ -423,16 +421,15 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>As <see cref="FindGuards"/>, with the listed sites that are no guard (assertions, dispatching arms) too.</summary>
         public GuardFindings FindAll(IOperation block, SemanticModel model, ISymbol owner)
         {
-            if (_guardResults.TryGetValue(block.Syntax, out Lazy<GuardFindings>? existing) && existing.IsValueCreated)
+            if (_guardResults.TryGetValue(block.Syntax, out SharedOnce<GuardFindings>? existing) && existing.IsValueCreated)
             {
                 return existing.Value;
             }
 
             return _guardResults.GetOrAdd(
                 block.Syntax,
-                _ => new Lazy<GuardFindings>(
-                    () => GuardFinder.FindAll(block, model, owner, Build.IsPackable, Facts),
-                    System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+                _ => new SharedOnce<GuardFindings>(
+                    () => GuardFinder.FindAll(block, model, owner, Build.IsPackable, Facts))).Value;
         }
 
         /// <summary>The traced narrowings of this compilation by trace (throws, logs, counts, reason, result-reason), for the summary (spec 13).</summary>
