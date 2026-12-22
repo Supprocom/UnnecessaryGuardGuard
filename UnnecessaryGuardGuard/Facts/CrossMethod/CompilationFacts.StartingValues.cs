@@ -33,9 +33,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             // Anything else holds no value of its own: what it hands out is checked where it is returned. A member of another
             // assembly is that build's business.
             ITypeSymbol? type = field?.Type;
-            if (field is null || type is null || member.DeclaringSyntaxReferences.IsEmpty || DefaultMeets(type, contract))
+            bool isPositional = member.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is ParameterSyntax;
+            if (field is null || type is null || member.DeclaringSyntaxReferences.IsEmpty || (!isPositional && DefaultMeets(type, contract)))
             {
                 return true;
+            }
+
+            // A positional member is assigned from its parameter with no statement to check: only the parameter's own contract,
+            // checked at each creation, holds what arrives.
+            if (member.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is ParameterSyntax positional)
+            {
+                return CompilationModels.Of(_compilation, positional.SyntaxTree).GetDeclaredSymbol(positional) is IParameterSymbol given
+                    && Contract.Of(given) is { } asked
+                    && asked.IsAtLeastAsTightAs(contract);
             }
 
             INamedTypeSymbol owner = member.ContainingType;
@@ -44,8 +54,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
+            if (member.IsStatic && AnEarlierInitializerSees(member))
+            {
+                return false;
+            }
+
             if (member.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax()
-                is VariableDeclaratorSyntax { Initializer: not null } or PropertyDeclarationSyntax { Initializer: not null } or ParameterSyntax)
+                is VariableDeclaratorSyntax { Initializer: not null } or PropertyDeclarationSyntax { Initializer: not null })
             {
                 return true;
             }
@@ -63,13 +78,20 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     && owner.StaticConstructors.All(constructor => ConstructorLeavesWithin(constructor, member, field, contract));
             }
 
-            if (BaseConstructorCanRead(member))
-            {
-                return false;
-            }
+            return !BaseConstructorCanRead(member) && EveryConstructionLeavesWithin(member, field, contract);
+        }
+
+        // Each instance constructor leaves the member in the range, or every creation through it sets the member.
+        private bool EveryConstructionLeavesWithin(ISymbol member, IFieldSymbol field, Contract contract)
+        {
+            INamedTypeSymbol owner = member.ContainingType;
 
             // Every creation sets a required member, except through a constructor that says it has done so.
-            bool required = member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true };
+            // A derived type's constructor that says it has set them lets its creations leave the member out.
+            bool required = member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true }
+                && !SourceNamedTypes().Any(other => !SymbolEqualityComparer.Default.Equals(other, owner)
+                    && IsOrDerivesFrom(other, owner)
+                    && other.InstanceConstructors.Any(SaysItSetsRequiredMembers));
             // A record's own copy constructor only copies what another instance already holds.
             IMethodSymbol[] constructors = owner.InstanceConstructors
                 .Where(constructor => !(owner.IsRecord && constructor.IsImplicitlyDeclared && constructor.Parameters.Length == 1
@@ -79,6 +101,44 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 (required && !SaysItSetsRequiredMembers(constructor) && !ConstructorReads(constructor, member))
                 || ConstructorLeavesWithin(constructor, member, field, contract)
                 || EveryCreationSets(constructor, member));
+        }
+
+        // Static initializers run in the order they stand in, and before the static constructor: one that can see the member ahead
+        // of its own initializer reads the default. Across the parts of a partial type the order is not defined.
+        private bool AnEarlierInitializerSees(ISymbol member)
+        {
+            SyntaxNode? own = member.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
+            bool initialized = own is VariableDeclaratorSyntax { Initializer: not null } or PropertyDeclarationSyntax { Initializer: not null };
+            foreach (SyntaxReference reference in member.ContainingType.DeclaringSyntaxReferences)
+            {
+                if (reference.GetSyntax() is not TypeDeclarationSyntax declaration)
+                {
+                    continue;
+                }
+
+                SemanticModel model = CompilationModels.Of(_compilation, declaration.SyntaxTree);
+                IEnumerable<EqualsValueClauseSyntax?> initializers = declaration.Members.SelectMany(static held => held switch
+                {
+                    FieldDeclarationSyntax field when field.Modifiers.Any(SyntaxKind.StaticKeyword) => field.Declaration.Variables.Select(static variable => variable.Initializer),
+                    PropertyDeclarationSyntax property when property.Modifiers.Any(SyntaxKind.StaticKeyword) => new[] { property.Initializer },
+                    _ => Enumerable.Empty<EqualsValueClauseSyntax?>(),
+                });
+                foreach (EqualsValueClauseSyntax initializer in initializers.OfType<EqualsValueClauseSyntax>())
+                {
+                    if (initialized && own!.Span.Contains(initializer.Span) && own.SyntaxTree == initializer.SyntaxTree)
+                    {
+                        continue;
+                    }
+
+                    bool later = initialized && own!.SyntaxTree == initializer.SyntaxTree && initializer.SpanStart > own.SpanStart;
+                    if (!later && initializer.Value.DescendantNodesAndSelf().Any(node => Sees(model, node, member)))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         private static bool SaysItSetsRequiredMembers(IMethodSymbol constructor) =>
@@ -159,15 +219,34 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             IReadOnlyList<CallSite> creations = Index.SitesOf(constructor);
             return creations.Count > 0 && creations.All(site =>
                 site.Call is IObjectCreationOperation { Initializer: { } initializer }
-                && initializer.Initializers.Any(set => set is ISimpleAssignmentOperation assignment
-                    && SymbolEqualityComparer.Default.Equals(
-                        assignment.Target switch
-                        {
-                            IPropertyReferenceOperation property => property.Property.OriginalDefinition,
-                            IFieldReferenceOperation field => field.Field.OriginalDefinition,
-                            _ => null,
-                        },
-                        member.OriginalDefinition)));
+                && SetsBeforeAnyCodeOfTheObjectRuns(initializer, member));
+        }
+
+        // The initializer assigns in order: a setter with a body that runs ahead of the member's own assignment can read it.
+        private static bool SetsBeforeAnyCodeOfTheObjectRuns(IObjectOrCollectionInitializerOperation initializer, ISymbol member)
+        {
+            foreach (IOperation set in initializer.Initializers)
+            {
+                ISymbol? target = set is ISimpleAssignmentOperation assignment
+                    ? assignment.Target switch
+                    {
+                        IPropertyReferenceOperation property => property.Property.OriginalDefinition,
+                        IFieldReferenceOperation field => field.Field.OriginalDefinition,
+                        _ => null,
+                    }
+                    : null;
+                if (SymbolEqualityComparer.Default.Equals(target, member.OriginalDefinition))
+                {
+                    return true;
+                }
+
+                if (!(target is IFieldSymbol || (target is IPropertySymbol plain && TrackedValue.HasAssociatedBackingField(plain))))
+                {
+                    return false;
+                }
+            }
+
+            return false;
         }
 
         private bool IsGivenAsATypeArgument(INamedTypeSymbol type)

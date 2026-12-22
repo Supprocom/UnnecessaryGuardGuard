@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts;
@@ -244,7 +245,8 @@ namespace UnnecessaryGuardGuard.Contracts
             }
 
             MethodFacts? facts = ResolveFacts(function, functionRoot);
-            if (claims.FirstOrDefault(claim => value is null || !Proven(claim, type, value, facts, functionRoot)) is { } contract)
+            if (claims.FirstOrDefault(claim => value is null
+                    || (!IsCheckedSettersValue(value, claim) && !Proven(claim, type, value, facts, functionRoot))) is { } contract)
             {
                 ReportContractFinding(
                     DiagnosticIds.MemberContractUnproven,
@@ -287,6 +289,11 @@ namespace UnnecessaryGuardGuard.Contracts
                 IPropertySymbol property => property.Type,
                 _ => null,
             };
+
+        // A setter that passes its `value` on: it was checked where the property was written.
+        private bool IsCheckedSettersValue(IOperation value, Contract contract) =>
+            value is IParameterReferenceOperation { Syntax: ExpressionSyntax expression, SemanticModel: { } model }
+            && HeldMembers.IsCheckedSettersValue(_state, model, expression, contract);
 
         // The method's own contract on its return value, and that of every member it overrides or implements.
         private IEnumerable<Contract> ReturnContracts(IMethodSymbol method)
