@@ -14,6 +14,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private readonly ConcurrentDictionary<IAssemblySymbol, bool> _marked = new(SymbolEqualityComparer.Default);
 
+        private readonly ConcurrentDictionary<IPropertySymbol, bool> _overridesStartWithin = new(SymbolEqualityComparer.Default);
+
         internal bool HasContractAttributes => _hasContractAttributes;
 
         /// <summary>
@@ -262,18 +264,42 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 case IParameterSymbol { RefKind: RefKind.None, ContainingSymbol: IMethodSymbol method } parameter:
                     return IsOpenToOutside(method) || Contract.Of(parameter) is not { } own || !IsHeldByEveryCaller(parameter, method, own) ? null : own;
                 case IFieldSymbol { AssociatedSymbol: IPropertySymbol property }:
-                    return property.SetMethod is { } backed && IsOpenInALibrary(backed) ? null : Contract.Of(property);
+                    return property.SetMethod is { } backed && IsOpenInALibrary(backed) ? null : ReadWithin(property, Contract.Of(property));
                 case IFieldSymbol { IsReadOnly: false, IsConst: false } open when IsOpenInALibrary(open):
                     return null;
                 case IPropertySymbol { SetMethod: { } written } when IsOpenInALibrary(written):
                     return null;
                 case IPropertySymbol property:
-                    return IsHeldByEveryImplementation(property) ? Contract.Of(property) : null;
+                    return IsHeldByEveryImplementation(property) ? ReadWithin(property, Contract.Of(property)) : null;
                 case IParameterSymbol:
                     return null;
+                case IFieldSymbol field:
+                    return ReadWithin(field, Contract.Of(field));
                 default:
                     return Contract.Of(key);
             }
+        }
+
+        private Contract? ReadWithin(ISymbol member, Contract? contract) =>
+            contract is null || StartsWithin(member, contract) ? contract : null;
+
+        private bool OverridesStartWithin(IPropertySymbol property) =>
+            Contract.Of(property) is not { } inherited
+            || SourceNamedTypes()
+                .SelectMany(type => type.GetMembers(property.Name).OfType<IPropertySymbol>())
+                .All(other => !Overrides(other, property) || StartsWithin(other, inherited));
+
+        private static bool Overrides(IPropertySymbol property, IPropertySymbol ancestor)
+        {
+            for (IPropertySymbol? current = property.OverriddenProperty; current is not null; current = current.OverriddenProperty)
+            {
+                if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, ancestor.OriginalDefinition))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>Code outside a packable library writes what it likes into what it can reach (spec 18).</summary>
@@ -323,6 +349,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // that reflection or a deserializer writes.
         private bool IsHeldByEveryImplementation(IPropertySymbol property)
         {
+            // An override of the property starts with its own default, and a read through this one sees it.
+            if ((property.IsVirtual || property.IsAbstract || property.IsOverride) && !_overridesStartWithin.GetOrAdd(property, OverridesStartWithin))
+            {
+                return false;
+            }
+
             if (property.ContainingType is not { TypeKind: TypeKind.Interface } || property.GetMethod is not { } getter)
             {
                 return true;
@@ -335,7 +367,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     || held.RefKind != RefKind.None
                     || !SymbolEqualityComparer.Default.Equals(held.ContainingAssembly, _compilation.Assembly)
                     || IsReached(held)
-                    || Routes.Uninvited.ContainsKey(held.ContainingType.OriginalDefinition))
+                    || Routes.Uninvited.ContainsKey(held.ContainingType.OriginalDefinition)
+                    || (Contract.Of(property) is { } asked && !StartsWithin(held, asked)))
                 {
                     return false;
                 }

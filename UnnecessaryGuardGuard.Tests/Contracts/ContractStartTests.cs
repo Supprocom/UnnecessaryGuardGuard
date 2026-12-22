@@ -32,17 +32,25 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         public async Task AGetterMeetsTheContractOnlyWhereEveryWriteOfItsFieldDoesAsync(string members, bool unproven) =>
             Assert.Equal(unproven, await UnprovenAsync(members).ConfigureAwait(true));
 
-        // A read before any write sees 0, which makes a reader's test for it matter.
+        // Where something can read K.P before it holds a value in the range, the range is no fact: nothing is reported, and the
+        // reader's test stays.
         [Theory]
-        [InlineData("[InRange(1, 5)] internal int P { get; set; }", true)]
-        [InlineData("[InRange(0, 5)] internal int P { get; set; }", false)]
-        [InlineData("[InRange(1, 5)] internal int P { get; set; } = 1;", false)]
-        [InlineData("[InRange(1, 5)] internal int _p;", true)]
-        [InlineData("internal sealed class K { [InRange(1, 5)] internal int P; internal K() { P = 2; } }", false)]
-        [InlineData("internal sealed class K { [NotEmpty] internal int[] Items; internal K(double d) { if (double.IsNaN(d)) { throw new ArgumentException(); } Items = new int[2]; } }", false)]
-        [InlineData("internal static void Use(int v) { } internal sealed class K { [InRange(1, 5)] internal int P; internal K() { Use(P); P = 2; } }", true)]
-        public async Task TheValueAMemberStartsWithMeetsItsContractAsync(string members, bool unproven) =>
-            Assert.Equal(unproven, await UnprovenAsync(members).ConfigureAwait(true));
+        [InlineData("internal sealed class K { [InRange(1, 5)] internal int P { get; set; } }", false)]
+        [InlineData("internal sealed class K { [InRange(1, 5)] internal int P { get; set; } = 1; }", true)]
+        [InlineData("internal sealed class K { [InRange(1, 5)] internal int P; internal K() { P = 2; } }", true)]
+        [InlineData("internal struct K { [InRange(1, 5)] internal int P; internal K(int unused) { P = 2; } }", false)]
+        [InlineData("internal sealed class K { [InRange(1, 5)] internal int P; } internal static K Make() => new K { P = 2 };", false)]
+        [InlineData("internal sealed class K { [InRange(1, 5)] internal required int P { get; set; } } internal static K Make() => new K { P = 2 };", true)]
+        [InlineData("internal static void Use(int v) { } internal sealed class K { [InRange(1, 5)] internal int P; internal K() { Use(P); P = 2; } }", false)]
+        [InlineData("internal class B { internal B() { Touch(); } internal virtual void Touch() { } } internal sealed class K : B { [InRange(1, 5)] internal int P; internal K() { P = 2; } internal override void Touch() { } }", false)]
+        [InlineData("internal sealed class K { private int _p = 2; [InRange(1, 5)] internal int P => _p; internal void Set(int v) { if (v < 1 || v > 5) { throw new ArgumentException(); } _p = v; } }", true)]
+        public async Task TheRangeIsAFactOnlyWhereTheValueAMemberStartsWithIsInItAsync(string members, bool trusted)
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(Wrap(
+                members + "\ninternal int Run(K k) { if (k.P < 1) { throw new InvalidOperationException(); } return k.P; }")).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG6002");
+            Assert.Equal(trusted, diagnostics.Any(d => d.Id is "UGG1001"));
+        }
 
         // Code outside a library writes P as it likes, so the test of it stays; inside an internal class only checked writes reach it.
         [Theory]

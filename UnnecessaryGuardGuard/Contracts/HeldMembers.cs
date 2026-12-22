@@ -12,8 +12,8 @@ using UnnecessaryGuardGuard.Facts.Engine;
 namespace UnnecessaryGuardGuard.Contracts
 {
     /// <summary>
-    /// What a field or property is known to hold: the contracts on what is written into it, whether the value it has before
-    /// any write meets them, and whether a private field is filled only with values that do.
+    /// What a field or property is known to hold: the contracts on what is written into it, and whether a private field is
+    /// filled only with values that meet one.
     /// </summary>
     internal static class HeldMembers
     {
@@ -38,48 +38,6 @@ namespace UnnecessaryGuardGuard.Contracts
         }
 
         /// <summary>
-        /// The fields and auto-properties that nothing gives a value before they can be read, and whose type's default does not
-        /// meet a contract on them.
-        /// </summary>
-        public static IEnumerable<(ISymbol Member, Contract Contract)> UnmetDefaults(UggCompilationState state)
-        {
-            foreach (INamedTypeSymbol type in SourceTypes(state.Compilation))
-            {
-                if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct))
-                {
-                    continue;
-                }
-
-                foreach (ISymbol member in type.GetMembers())
-                {
-                    IFieldSymbol? storage = member switch
-                    {
-                        IFieldSymbol { IsConst: false, IsImplicitlyDeclared: false } field => field,
-                        IPropertySymbol property => TrackedValue.BackingFieldOf(property),
-                        _ => null,
-                    };
-                    if (storage is null
-                        || member.DeclaringSyntaxReferences.FirstOrDefault() is not { } reference
-                        || !state.IsAnalyzed(reference.SyntaxTree)
-                        || HasInitializerOrParameter(reference.GetSyntax())
-                        || GivesNoRange(state, member))
-                    {
-                        continue;
-                    }
-
-                    foreach (Contract contract in WriteContracts(state, member))
-                    {
-                        if (!StartsMet(state, member, storage.Type, contract))
-                        {
-                            yield return (member, contract);
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-
-        /// <summary>
         /// True when every value the private field can hold meets the contract: what it starts with does, and each write is a
         /// constant that does or a setter's <c>value</c> of a property whose every write is held to as much.
         /// </summary>
@@ -92,7 +50,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 || contract.ClaimsElements(field.Type)
                 || state.Facts.IsWrittenBehindTheCode(field)
                 || field.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not VariableDeclaratorSyntax declarator
-                || !StartsMet(state, field, field.Type, declarator, contract))
+                || !StartsMet(state, field, declarator, contract))
             {
                 return false;
             }
@@ -141,19 +99,19 @@ namespace UnnecessaryGuardGuard.Contracts
                 return false;
             }
 
-            if (Converted(model, assignment.Right) is { ConstantValue.HasValue: true } constant)
-            {
-                return ConstantMeets(contract, field.Type, constant);
-            }
+            // A setter's `value` is checked where the property is written, not where the setter passes it on.
+            return IsCheckedSettersValue(state, model, assignment, contract)
+                || ProvenAtTheWrite(state, model, assignment, field.Type, contract);
+        }
 
-            return model.GetSymbolInfo(assignment.Right).Symbol is IParameterSymbol
+        private static bool IsCheckedSettersValue(UggCompilationState state, SemanticModel model, AssignmentExpressionSyntax assignment, Contract contract) =>
+            model.GetSymbolInfo(assignment.Right).Symbol is IParameterSymbol
             {
                 ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.PropertySet, AssociatedSymbol: IPropertySymbol { IsIndexer: false } property } setter,
             } value
-                && assignment.FirstAncestorOrSelf<AccessorDeclarationSyntax>() is { } accessor
-                && !accessor.DescendantNodes().OfType<AssignmentExpressionSyntax>().Any(other => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(other.Left).Symbol, value))
-                && SetterHolds(state, property, setter, contract);
-        }
+            && assignment.FirstAncestorOrSelf<AccessorDeclarationSyntax>() is { } accessor
+            && !accessor.DescendantNodes().OfType<AssignmentExpressionSyntax>().Any(other => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(other.Left).Symbol, value))
+            && SetterHolds(state, property, setter, contract);
 
         // Every way to write the property is checked against a contract at least as tight.
         private static bool SetterHolds(UggCompilationState state, IPropertySymbol property, IMethodSymbol setter, Contract contract)
@@ -178,18 +136,17 @@ namespace UnnecessaryGuardGuard.Contracts
                 _ => false,
             };
 
-        private static bool HasInitializerOrParameter(SyntaxNode declaration) =>
-            declaration is VariableDeclaratorSyntax { Initializer: not null } or PropertyDeclarationSyntax { Initializer: not null } or ParameterSyntax;
-
-        private static bool StartsMet(UggCompilationState state, ISymbol member, ITypeSymbol type, VariableDeclaratorSyntax declarator, Contract contract)
+        // The initializer puts a value in the range there, or nothing can read the field before it holds one.
+        private static bool StartsMet(UggCompilationState state, IFieldSymbol field, VariableDeclaratorSyntax declarator, Contract contract)
         {
-            if (declarator.Initializer is not { } initializer)
+            if (!state.Facts.StartsWithin(field, contract))
             {
-                return StartsMet(state, member, type, contract);
+                return false;
             }
 
-            return Converted(CompilationModels.Of(state.Compilation, initializer.SyntaxTree), initializer.Value) is { ConstantValue.HasValue: true } constant
-                && ConstantMeets(contract, type, constant);
+            return declarator.Initializer is not { } initializer
+                || (Converted(CompilationModels.Of(state.Compilation, initializer.SyntaxTree), initializer.Value) is { ConstantValue.HasValue: true } constant
+                    && contract.ValueProven(field.Type, FactEvaluator.FromConstant(constant.Type, constant.ConstantValue.Value)));
         }
 
         // The value as the member receives it: an integer constant written into a floating-point member is a floating-point one.
@@ -204,138 +161,30 @@ namespace UnnecessaryGuardGuard.Contracts
             return value;
         }
 
-        private static bool ConstantMeets(Contract contract, ITypeSymbol type, IOperation constant) =>
-            contract.ValueProven(type, FactEvaluator.FromConstant(constant.Type, constant.ConstantValue.Value));
-
-        // With no initializer: the default meets the contract, or the member is assigned before anything can read it.
-        private static bool StartsMet(UggCompilationState state, ISymbol member, ITypeSymbol type, Contract contract)
+        // The proof a write into a member under contract gets, with what is known at that write: a checked argument counts.
+        private static bool ProvenAtTheWrite(UggCompilationState state, SemanticModel model, AssignmentExpressionSyntax written, ITypeSymbol type, Contract contract)
         {
-            if (DefaultMeets(type, contract) || member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })
-            {
-                return true;
-            }
-
-            // default(T) of a struct runs no constructor.
-            INamedTypeSymbol owner = member.ContainingType;
-            if (owner.TypeKind != TypeKind.Class)
+            if (model.GetOperation(written) is not ISimpleAssignmentOperation { IsRef: false } assignment)
             {
                 return false;
             }
 
-            var constructors = member.IsStatic ? owner.StaticConstructors : owner.InstanceConstructors;
-            return !constructors.IsEmpty && constructors.All(constructor => AssignsFirst(state, constructor, member));
-        }
-
-        private static bool DefaultMeets(ITypeSymbol type, Contract contract)
-        {
-            if (type.IsValueType && type.SpecialType != SpecialType.None && contract.ClaimsValue(type))
+            IOperation root = assignment;
+            IMethodSymbol? function = null;
+            while (function is null && root.Parent is { } parent)
             {
-                return contract.ValueProven(type, Contract.ZeroOf(type));
-            }
-
-            return !contract.NotEmpty;
-        }
-
-        // The constructor delegates to another of the type's, or assigns the member before it does anything that could read it.
-        private static bool AssignsFirst(UggCompilationState state, IMethodSymbol constructor, ISymbol member)
-        {
-            if (constructor.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not ConstructorDeclarationSyntax declaration)
-            {
-                return false;
-            }
-
-            if (declaration.Initializer is { } chained && chained.ThisOrBaseKeyword.IsKind(SyntaxKind.ThisKeyword))
-            {
-                return true;
-            }
-
-            SemanticModel model = CompilationModels.Of(state.Compilation, declaration.SyntaxTree);
-            IEnumerable<SyntaxNode> statements = declaration.ExpressionBody is { } arrow
-                ? new SyntaxNode[] { arrow.Expression }
-                : declaration.Body?.Statements ?? Enumerable.Empty<SyntaxNode>();
-            foreach (SyntaxNode statement in statements)
-            {
-                if (statement.DescendantNodesAndSelf().Any(node => node is ReturnStatementSyntax || MayRead(model, node, member)))
+                root = parent;
+                function = root switch
                 {
-                    return false;
-                }
-
-                SyntaxNode? expression = statement is ExpressionStatementSyntax evaluated ? evaluated.Expression : statement;
-                if (expression is AssignmentExpressionSyntax assignment && assignment.IsKind(SyntaxKind.SimpleAssignmentExpression))
-                {
-                    IEnumerable<ExpressionSyntax> targets = assignment.Left is TupleExpressionSyntax tuple
-                        ? tuple.Arguments.Select(static argument => argument.Expression)
-                        : new[] { assignment.Left };
-                    if (targets.Any(target => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(target).Symbol, member)))
-                    {
-                        return true;
-                    }
-                }
+                    IAnonymousFunctionOperation lambda => lambda.Symbol,
+                    ILocalFunctionOperation local => local.Symbol,
+                    _ => null,
+                };
             }
 
-            return false;
-        }
-
-        // Code in a constructor that can see the member: a read of it, the object handed on, or a call that runs the type's own code
-        // on it (for a static member, any code of the compilation).
-        private static bool MayRead(SemanticModel model, SyntaxNode node, ISymbol member)
-        {
-            switch (node)
-            {
-                case ThisExpressionSyntax self:
-                    return self.Parent is not MemberAccessExpressionSyntax;
-                case InvocationExpressionSyntax or ObjectCreationExpressionSyntax or ImplicitObjectCreationExpressionSyntax:
-                    if (model.GetSymbolInfo(node).Symbol is not IMethodSymbol called)
-                    {
-                        return false;
-                    }
-
-                    if (member.IsStatic)
-                    {
-                        return !called.DeclaringSyntaxReferences.IsEmpty;
-                    }
-
-                    return called.MethodKind == MethodKind.LocalFunction
-                        || (!called.IsStatic
-                            && node is InvocationExpressionSyntax
-                            {
-                                Expression: SimpleNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax or BaseExpressionSyntax },
-                            });
-                case IdentifierNameSyntax name:
-                    ISymbol? read = model.GetSymbolInfo(name).Symbol;
-                    ExpressionSyntax use = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
-                    if (use.Parent is AssignmentExpressionSyntax assigned && assigned.Left == use)
-                    {
-                        return false;
-                    }
-
-                    // A property of the object with a body of its own may read the member.
-                    return SymbolEqualityComparer.Default.Equals(read, member)
-                        || (read is IPropertySymbol property
-                            && SymbolEqualityComparer.Default.Equals(property.ContainingType, member.ContainingType)
-                            && TrackedValue.BackingFieldOf(property) is null);
-                default:
-                    return false;
-            }
-        }
-
-        private static IEnumerable<INamedTypeSymbol> SourceTypes(Compilation compilation)
-        {
-            var pending = new Stack<INamespaceOrTypeSymbol>();
-            pending.Push(compilation.Assembly.GlobalNamespace);
-            while (pending.Count > 0)
-            {
-                INamespaceOrTypeSymbol current = pending.Pop();
-                foreach (INamespaceOrTypeSymbol member in current.GetMembers().OfType<INamespaceOrTypeSymbol>())
-                {
-                    pending.Push(member);
-                }
-
-                if (current is INamedTypeSymbol type)
-                {
-                    yield return type;
-                }
-            }
+            function ??= model.GetEnclosingSymbol(written.SpanStart) as IMethodSymbol;
+            MethodFacts? facts = function is null ? null : state.GetOrCreateCurrentStrictMethodFacts(function, root);
+            return ContractChecker.ValueProven(contract, type, assignment.Value, facts);
         }
     }
 }

@@ -34,13 +34,12 @@ namespace UnnecessaryGuardGuard.Contracts
         /// <inheritdoc />
         public override void CompilationEnd(CompilationAnalysisContext context, UggCompilationState state)
         {
-            if (!state.HasContractAttributes)
+            if (!state.HasContractAttributes || _blocks.IsEmpty)
             {
                 return;
             }
 
             using var dials = state.Dials.Enter();
-            ContractChecker.ReportUnmetDefaults(state, context.ReportDiagnostic);
             var ordered = _blocks
                 .OrderBy(item => item.Block.Syntax.SyntaxTree.FilePath, System.StringComparer.Ordinal)
                 .ThenBy(item => item.Block.Syntax.SpanStart)

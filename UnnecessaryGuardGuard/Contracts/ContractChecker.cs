@@ -300,20 +300,6 @@ namespace UnnecessaryGuardGuard.Contracts
             return members.Concat(properties).Select(static member => Contract.Of(member)).OfType<Contract>().Where(static contract => contract.HasClaim);
         }
 
-        // The value a member has before anything writes it is a write no statement shows.
-        public static void ReportUnmetDefaults(UggCompilationState state, Action<Diagnostic> report)
-        {
-            foreach ((ISymbol member, Contract contract) in HeldMembers.UnmetDefaults(state))
-            {
-                state.Sink.Report(
-                    Diagnostic.Create(
-                        UggDescriptors.MemberContractUnproven,
-                        member.Locations[0],
-                        $"This write into '{member.Name}' must meet {Describe(contract)}, and nothing here proves it."),
-                    report);
-            }
-        }
-
         private static string Describe(Contract contract)
         {
             var parts = new List<string>();
@@ -346,7 +332,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 || (Contract.ElementTypeOf(type) is { } element && new ElementProof(_state, contract, element, facts, functionRoot).Proven(value));
         }
 
-        private static bool ValueProven(Contract contract, ITypeSymbol type, IOperation value, MethodFacts? facts)
+        internal static bool ValueProven(Contract contract, ITypeSymbol type, IOperation value, MethodFacts? facts)
         {
             var fact = FactAt(value, facts, out var unreachable);
             return unreachable || (fact is not null && contract.ValueProven(type, fact));
