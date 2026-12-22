@@ -55,6 +55,11 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             MethodFacts facts = context.Facts;
             CounterPartition.Trace?.Invoke($"check: exit={exit.Kind} seed bottom={seed.IsBottom}");
+            if (CounterPartition.Trace is { } counts && facts.Context.Method is { } solved)
+            {
+                counts($"check: in {solved.Name} listParent={scope.List.Parent?.Kind} after the check: {string.Join(" ", solved.Parameters.Select(p => $"{p.Name}={seed.Get(TrackedValue.ForParameter(p)).Range}"))}");
+            }
+
             if (!seed.IsBottom && CoveredWithoutARun(facts, scope, conditional, loop, exit.Kind, seed, part))
             {
                 CounterPartition.Trace?.Invoke("check: covered without a run");
@@ -64,6 +69,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             seed = CounterPartition.Seed(facts, scope, seed);
             if (seed.IsBottom || !TryFindBlocks(facts, scope, ifStatement, loop, seed, out int seedBlock, out int fireBlock))
             {
+                CounterPartition.Trace?.Invoke($"check: no run, seed bottom={seed.IsBottom} or blocks not found");
                 return null;
             }
 
@@ -90,6 +96,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (run is not { Converged: true } || !Equivalent(facts, run, exit, written, seedBlock, known, loop, seed))
             {
+                CounterPartition.Trace?.Invoke($"check: not equivalent, converged={run?.Converged} stopped={run?.Stopped.Count}");
                 return null;
             }
 
