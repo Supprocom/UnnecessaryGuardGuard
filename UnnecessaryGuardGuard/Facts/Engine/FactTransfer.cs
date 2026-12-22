@@ -90,7 +90,28 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 current = Walk(current, child, havoc);
             }
 
-            return Effect(current, operation, havoc);
+            current = Effect(current, operation, havoc);
+            return LetsOtherCodeRun(operation) ? current.ForgetMutableLengths() : current;
+        }
+
+        // Code the engine does not see as a call: the caller of an iterator between two of its values, and a declared operator.
+        private static bool LetsOtherCodeRun(IOperation operation)
+        {
+            if (operation is IReturnOperation { Kind: OperationKind.YieldReturn })
+            {
+                return true;
+            }
+
+            IMethodSymbol? declared = operation switch
+            {
+                IBinaryOperation binary => binary.OperatorMethod,
+                IUnaryOperation unary => unary.OperatorMethod,
+                IConversionOperation conversion => conversion.OperatorMethod,
+                IIncrementOrDecrementOperation increment => increment.OperatorMethod,
+                ICompoundAssignmentOperation compound => compound.OperatorMethod,
+                _ => null,
+            };
+            return declared is { DeclaringSyntaxReferences.IsEmpty: false };
         }
 
         private FactState Effect(FactState state, IOperation operation, bool havoc)
@@ -701,10 +722,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             || type?.SpecialType == SpecialType.System_String
             || FactContext.IsSpanType(type, compilation);
 
-        // `map[key] = value` adds an entry when the key is new, and it is a write, not a call.
+        // `map[key] = value` adds an entry when the key is new, and it is a write, not a call. So it is for any keyed
+        // collection: only an indexer by position surely leaves the count as it was.
         private static bool MayAddAnEntry(IPropertySymbol property) =>
             property.IsIndexer
-            && (IsDictionary(property.ContainingType) || property.ContainingType.AllInterfaces.Any(IsDictionary));
+            && (IsDictionary(property.ContainingType) || property.ContainingType.AllInterfaces.Any(IsDictionary)
+                || property.Parameters.Any(static parameter => parameter.Type.SpecialType != SpecialType.System_Int32));
 
         private static bool IsDictionary(INamedTypeSymbol type) =>
             WellKnown.IsLibraryType(type, "System.Collections.Generic.IDictionary`2", "System.Collections.IDictionary");
