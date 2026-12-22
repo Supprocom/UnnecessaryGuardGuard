@@ -14,6 +14,24 @@ namespace UnnecessaryGuardGuard.Tests.Guards
     /// </summary>
     public sealed class OutputOnlySkipTests
     {
+        private const string Filter = "public static List<string> Keys(IEnumerable<string> lines) { var keys = new List<string>(); foreach (var line in lines) { if (!line.StartsWith(\"key:\", StringComparison.Ordinal)) continue; keys.Add(line.Substring(4)); } return keys; }";
+
+        // Owner, 20 Dec: the method says what it picks, or the skip is a narrowing that the documentation would clear.
+        [Theory]
+        [InlineData("")]
+        [InlineData("/// <summary> </summary>\n")]
+        [InlineData("// Picks the keys.\n")]
+        [InlineData("/// <inheritdoc/>\n")]
+        public async Task AFilterWithoutDocumentationIsANarrowingAsync(string comment) =>
+            Assert.Equal(new[] { "UGG3105" }, await SkipsAsync(comment + Filter).ConfigureAwait(true));
+
+        [Theory]
+        [InlineData("/// <summary>The keys of the lines that have one.</summary>\n")]
+        [InlineData("/** <summary>\n * The keys.\n * </summary> */\n")]
+        [InlineData("/// <inheritdoc cref=\"string.Split(char[])\"/>\n")]
+        public async Task ADocumentedFilterIsNoNarrowingAsync(string comment) =>
+            Assert.Empty(await SkipsAsync(comment + Filter).ConfigureAwait(true));
+
         private static async Task<string[]> SkipsAsync(string body)
         {
             var source = "using System;\nusing System.Collections.Generic;\nusing System.Linq;\npublic sealed class Slot { public bool IsRetired; public int Size; public bool Ok; }\n"
@@ -24,23 +42,23 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Fact]
         public async Task ARetiredSlotSkippedBeforeAStoreIntoTheTableIsNoNarrowingAsync() =>
-            Assert.Empty(await SkipsAsync("public static Slot[] Rehash(Slot[] slots) { var table = new Slot[slots.Length * 2]; var n = 0; foreach (var slot in slots) { if (slot.IsRetired) continue; table[n++] = slot; } return table; }").ConfigureAwait(true));
+            Assert.Empty(await SkipsAsync("/// <summary>Picks elements.</summary> \npublic static Slot[] Rehash(Slot[] slots) { var table = new Slot[slots.Length * 2]; var n = 0; foreach (var slot in slots) { if (slot.IsRetired) continue; table[n++] = slot; } return table; }").ConfigureAwait(true));
 
         [Fact]
         public async Task APrefixFilterSkippedBeforeAnAddOfAProjectionIsNoNarrowingAsync() =>
-            Assert.Empty(await SkipsAsync("public static List<string> Keys(IEnumerable<string> lines) { var keys = new List<string>(); foreach (var line in lines) { if (!line.StartsWith(\"key:\", StringComparison.Ordinal)) continue; keys.Add(line.Substring(4)); } return keys; }").ConfigureAwait(true));
+            Assert.Empty(await SkipsAsync("/// <summary>Picks elements.</summary> \npublic static List<string> Keys(IEnumerable<string> lines) { var keys = new List<string>(); foreach (var line in lines) { if (!line.StartsWith(\"key:\", StringComparison.Ordinal)) continue; keys.Add(line.Substring(4)); } return keys; }").ConfigureAwait(true));
 
         [Fact]
         public async Task ATryParseFilterSkippedBeforeAnAddOfTheParsedValueIsNoNarrowingAsync() =>
-            Assert.Empty(await SkipsAsync("public static List<int> Numbers(IEnumerable<string> items) { var numbers = new List<int>(); foreach (var s in items) { if (!int.TryParse(s, out var n)) continue; numbers.Add(n); } return numbers; }").ConfigureAwait(true));
+            Assert.Empty(await SkipsAsync("/// <summary>Picks elements.</summary> \npublic static List<int> Numbers(IEnumerable<string> items) { var numbers = new List<int>(); foreach (var s in items) { if (!int.TryParse(s, out var n)) continue; numbers.Add(n); } return numbers; }").ConfigureAwait(true));
 
         [Fact]
         public async Task AFilterThatOnlyAddsToACollectionParameterIsNoNarrowingAsync() =>
-            Assert.Empty(await SkipsAsync("public static void Fill(IEnumerable<Slot> src, List<Slot> dst) { foreach (var x in src) { if (!x.Ok) continue; dst.Add(x); } }").ConfigureAwait(true));
+            Assert.Empty(await SkipsAsync("/// <summary>Picks elements.</summary> \npublic static void Fill(IEnumerable<Slot> src, List<Slot> dst) { foreach (var x in src) { if (!x.Ok) continue; dst.Add(x); } }").ConfigureAwait(true));
 
         [Fact]
         public async Task AFilterThatOnlyAddsToAnOutParameterIsNoNarrowingAsync() =>
-            Assert.Empty(await SkipsAsync("public static void Fill(IEnumerable<Slot> src, out List<Slot> dst) { dst = new List<Slot>(); foreach (var x in src) { if (!x.Ok) continue; dst.Add(x); } }").ConfigureAwait(true));
+            Assert.Empty(await SkipsAsync("/// <summary>Picks elements.</summary> \npublic static void Fill(IEnumerable<Slot> src, out List<Slot> dst) { dst = new List<Slot>(); foreach (var x in src) { if (!x.Ok) continue; dst.Add(x); } }").ConfigureAwait(true));
 
         [Fact]
         public async Task AFilterWhoseCollectionParameterIsAlsoReadIsStillANarrowingAsync() =>
