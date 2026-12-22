@@ -31,6 +31,28 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             }
             """;
 
+        // `a` was made from `b` before `b` changed: that `b` is zero now says nothing about `a`.
+        [Fact]
+        public async Task AZeroReadLaterSaysNothingAboutAnEarlierCopyAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+                public uint M(uint[] masks, uint other)
+                {
+                    var seen = 0u;
+                    for (var k = 0; k < masks.Length; k++)
+                    {
+                        var b = masks[k];
+                        var a = b;
+                        b &= other;
+                        if (b == 0) continue;
+                        seen |= a;
+                    }
+                    return seen;
+                }
+                """)).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1002");
+        }
+
         [Theory]
         [InlineData("bits", "k & 3", true)]
         [InlineData("System.Numerics.BitOperations.PopCount(mask & other)", "k & 3", true)]
