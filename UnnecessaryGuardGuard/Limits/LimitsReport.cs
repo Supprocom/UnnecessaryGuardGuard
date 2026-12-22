@@ -229,12 +229,17 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private void EmitInfo(string id, Location location, string message, Location? replaces = null)
+        private void EmitInfo(string id, Location location, string message, Location? replaces = null, bool dotNetValue = false)
         {
             var key = (location.SourceTree, location.SourceSpan.Start, id);
             if (!_covered.TryGetValue(key, out var covered))
             {
                 var properties = ImmutableDictionary<string, string?>.Empty.Add(DiagnosticProperties.UnprovenMaybe, "true");
+                if (dotNetValue)
+                {
+                    properties = properties.Add(DiagnosticProperties.DotNetValue, "true");
+                }
+
                 covered = _state.Sink.Report(
                     Diagnostic.Create(UggDescriptors.For(id, DiagnosticSeverity.Info), location, properties, message),
                     _context.ReportDiagnostic);
@@ -820,7 +825,8 @@ namespace UnnecessaryGuardGuard.Limits
                     string.Format(
                         CultureInfo.InvariantCulture,
                         "This is {0}, a value .NET gives a meaning here; consider whether that meaning is the one you intend.",
-                        IsWrittenNumber(value) ? Literals.NounPhrase(value, Literals.TextOf(value), _store.LiteralFields) : value.Syntax.ToString()));
+                        IsWrittenNumber(value) ? Literals.NounPhrase(value, Literals.TextOf(value), _store.LiteralFields) : value.Syntax.ToString()),
+                    dotNetValue: true);
             }
         }
 

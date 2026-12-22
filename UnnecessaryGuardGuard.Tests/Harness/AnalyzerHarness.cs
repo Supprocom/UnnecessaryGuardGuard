@@ -159,11 +159,20 @@ namespace UnnecessaryGuardGuard.Tests.Harness
         }
 
         /// <summary>Checks one source written with <c>{|ID:text|}</c> marks. UGG0001 is ignored unless marked.</summary>
-        public static async Task VerifyAsync(string markup, HarnessOptions? options = null, DiagnosticAnalyzer? analyzer = null)
+        public static Task VerifyAsync(string markup, HarnessOptions? options = null, DiagnosticAnalyzer? analyzer = null) =>
+            // The Information for a .NET value stands on so many sources that are about another rule that only that rule's own tests compare it.
+            VerifyAsync(markup, options, analyzer, d => !d.Properties.ContainsKey(DiagnosticProperties.DotNetValue));
+
+        /// <summary><see cref="VerifyAsync(string, HarnessOptions?, DiagnosticAnalyzer?)"/> with every finding compared.</summary>
+        public static Task VerifyStrictAsync(string markup, HarnessOptions? options = null) =>
+            VerifyAsync(markup, options, analyzer: null, _ => true);
+
+        private static async Task VerifyAsync(string markup, HarnessOptions? options, DiagnosticAnalyzer? analyzer, Func<Diagnostic, bool> compared)
         {
             var (source, expected) = ParseMarkup(markup);
             var actual = await RunAsync(options ?? HarnessOptions.Default, analyzer, source).ConfigureAwait(false);
             var actualSet = actual
+                .Where(compared)
                 .Where(d => !string.Equals(d.Id, DiagnosticIds.Summary, StringComparison.Ordinal) || expected.Any(e => string.Equals(e.Id, DiagnosticIds.Summary, StringComparison.Ordinal)))
                 .Select(d => (d.Id, Start: d.Location.SourceSpan.Start, End: d.Location.SourceSpan.End))
                 .ToList();

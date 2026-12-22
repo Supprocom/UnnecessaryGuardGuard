@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 using static UnnecessaryGuardGuard.Tests.Limits.LimitsTestSupport;
 
@@ -15,6 +16,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public static void M(int x) { if (x == int.MaxValue) throw new ArgumentException(\"e\"); }", "This is int.MaxValue, a value .NET")]
         [InlineData("public static void M(long x) { if (x > long.MaxValue - 8L) throw new ArgumentException(\"e\"); }", "This is long.MaxValue, a value .NET")]
         [InlineData("public static void M(int x) { if (x != System.Threading.Timeout.Infinite) Console.WriteLine(x); }", "This is System.Threading.Timeout.Infinite, a value .NET")]
+        [InlineData("public static int M(int? x) => x ?? int.MaxValue;", "This is int.MaxValue, a value .NET")]
+        [InlineData("private static void Take(int[] a, int max = int.MaxValue) { if (a.Length > max) throw new ArgumentException(\"e\"); }\npublic static void M(int[] a) => Take(a);", "This is int.MaxValue, a value .NET")]
         public async Task TheValueIsNamedAsync(string members, string expected)
         {
             var all = await RunAsync(members).ConfigureAwait(true);
@@ -23,6 +26,14 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             Assert.Contains(found, d => d.GetMessage(CultureInfo.InvariantCulture).StartsWith(expected, StringComparison.Ordinal));
             Assert.All(found.Where(d => d.GetMessage(CultureInfo.InvariantCulture).StartsWith(expected, StringComparison.Ordinal)), d => Assert.Equal(DiagnosticSeverity.Info, d.Severity));
         }
+
+        [Fact]
+        public Task TheStrictHarnessComparesTheInformationAsync() =>
+            AnalyzerHarness.VerifyStrictAsync(Wrap("public static bool M(int x) => x == {|UGG7001:int.MaxValue|};"));
+
+        [Fact]
+        public Task TheUsualHarnessLeavesTheInformationOutAsync() =>
+            VerifyAsync("public static bool M(int x) => x == int.MaxValue;");
 
         // A zero that is a value and not a bound, and an enum member, stay silent.
         [Theory]
