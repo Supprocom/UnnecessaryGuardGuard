@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
@@ -18,8 +19,14 @@ namespace UnnecessaryGuardGuard.ClassOne
     /// </summary>
     internal static class FireParts
     {
+        // The parts of a guard do not change, and the walk past later guards asks for them once for every earlier guard.
+        private static readonly ConditionalWeakTable<GuardSite, StrongBox<ImmutableArray<FirePart>>> BySite = new();
+
         /// <summary>The parts of the fire condition of a guard, in source order.</summary>
-        public static ImmutableArray<FirePart> Build(GuardSite site)
+        public static ImmutableArray<FirePart> Build(GuardSite site) =>
+            BySite.GetValue(site, static key => new StrongBox<ImmutableArray<FirePart>>(Split(key))).Value;
+
+        private static ImmutableArray<FirePart> Split(GuardSite site)
         {
             ImmutableArray<FirePart>.Builder parts = ImmutableArray.CreateBuilder<FirePart>();
             switch (site.Operation)

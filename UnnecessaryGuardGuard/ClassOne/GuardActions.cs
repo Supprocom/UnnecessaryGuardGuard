@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -25,8 +26,14 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// <summary>A text that is equal for two guards with the same whole-branch action, or null when the action can't be compared.</summary>
         public static string? KeyOf(GuardSite site) => Of(site)?.Key;
 
+        // The action of a guard does not change, and the walk past later guards asks for it once for every earlier guard.
+        private static readonly ConditionalWeakTable<GuardSite, StrongBox<GuardAction?>> BySite = new();
+
         /// <summary>The full action summary of a guard, or null when the action cannot be compared soundly.</summary>
-        public static GuardAction? Of(GuardSite site)
+        public static GuardAction? Of(GuardSite site) =>
+            BySite.GetValue(site, static key => new StrongBox<GuardAction?>(Summarize(key))).Value;
+
+        private static GuardAction? Summarize(GuardSite site)
         {
             var reads = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
             var fallThroughTargets = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
