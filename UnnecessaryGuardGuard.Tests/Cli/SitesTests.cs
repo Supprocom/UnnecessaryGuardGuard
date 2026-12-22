@@ -98,7 +98,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             var row = new SiteRow("src/A.cs", 12, 5, "UGG3105", "skip", "guard", "C.M(int)", "abc123", 2, "overridden", "continue;", "known", "none", "none", "traceless:input-skip");
             Assert.Equal(row, SiteRow.Parse(row.Format("listed")));
             Assert.Null(SiteRow.Parse(row.Format("removed")));
-            Assert.Null(SiteRow.Parse("Narrowing sites (spec 2.2, 5), reported, overridden, traced, assertions or counted: 3"));
+            Assert.Null(SiteRow.Parse("Narrowing sites, reported, overridden, traced, assertions or counted: 3"));
         }
 
         [Fact]
