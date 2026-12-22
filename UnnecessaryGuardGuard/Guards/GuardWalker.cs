@@ -1787,8 +1787,8 @@ namespace UnnecessaryGuardGuard.Guards
             return IsStoredDefault(chosen) ? chosen : null;
         }
 
-        // The fallback is a value written in the code or held in a member: a non-null constant other than a negative sentinel,
-        // or a field or property read on a stored value. Not counted: null, default and IntPtr.Zero (no value of their own); a negative sentinel
+        // The fallback is a value written in the code or held somewhere: a non-null constant other than a negative sentinel,
+        // or a field, property, indexer or array element read on a stored value. Not counted: null, default and IntPtr.Zero (no value of their own); a negative sentinel
         // (the not-found answer); a parameter (the caller's own default); and anything computed (a call, a creation, an empty
         // collection, an assignment that stores what it computes: the memoization shape, spec 2.1).
         private static bool IsStoredDefault(IOperation fallback)
@@ -1803,7 +1803,10 @@ namespace UnnecessaryGuardGuard.Guards
                 // The only static field of IntPtr and UIntPtr is Zero: a read of it is not a stored default value.
                 IFieldReferenceOperation { Field: { IsStatic: true } field } when IsPointerSized(field.ContainingType) => false,
                 IFieldReferenceOperation field => !ComputesValue(field.Instance),
-                IPropertyReferenceOperation { Property.IsIndexer: false } property => !ComputesValue(property.Instance),
+                IPropertyReferenceOperation property => !ComputesValue(property.Instance),
+                // One element of an array; a range of one is a new array.
+                IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol array } element
+                    when SymbolEqualityComparer.Default.Equals(array.ElementType, element.Type) => !ComputesValue(element.ArrayReference),
                 _ => false,
             };
         }

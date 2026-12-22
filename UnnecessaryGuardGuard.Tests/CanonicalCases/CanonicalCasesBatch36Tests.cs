@@ -72,6 +72,24 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        private const string Source1563 =
+            """"
+            using System.Collections.Generic;
+            namespace CanonicalCase_1563
+            {
+                // BEGIN_CITED
+                public static class Overlay
+                {
+                    public static long FromArray(IReadOnlyDictionary<int, long> pending, long[] committed, int index) =>
+                        pending.TryGetValue(index, out var updated) ? updated : committed[index];   // <- MUST-FIRE here
+
+                    public static long FromList(IReadOnlyDictionary<int, long> pending, IReadOnlyList<long> committed, int index) =>
+                        pending.TryGetValue(index, out var updated) ? updated : committed[index];   // <- MUST-FIRE here
+                }
+                // END_CITED
+            }
+            """";
+
         [Fact(DisplayName = "CC-1560")]
         public Task CC1560Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -95,5 +113,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoLimit,
                 Source1562);
+
+        [Fact(DisplayName = "CC-1563")]
+        public Task CC1563Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1563",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.SilentReplace,
+                Source1563);
     }
 }
