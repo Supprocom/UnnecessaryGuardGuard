@@ -72,7 +72,14 @@ namespace UnnecessaryGuardGuard.Facts
             if (c < _bounds[slot])
             {
                 _bounds[slot] = c;
-                _closed = false;
+                if (_closed && IsFarFromOverflow(c))
+                {
+                    CloseThrough(ix, iy);
+                }
+                else
+                {
+                    _closed = false;
+                }
             }
 
             return true;
@@ -170,14 +177,24 @@ namespace UnnecessaryGuardGuard.Facts
                 }
             }
 
+            var own = new int[result._count];
+            var others = new int[result._count];
+            for (int i = 0; i < result._count; i++)
+            {
+                own[i] = IndexOf(result._ids[i]);
+                others[i] = other.IndexOf(result._ids[i]);
+            }
+
             for (int i = 0; i < result._count; i++)
             {
                 for (int k = 0; k < result._count; k++)
                 {
-                    result._bounds[(i * _size) + k] = WeakerBound(this, other, result._ids[i], result._ids[k]);
+                    result._bounds[(i * _size) + k] = WeakerBound(_bounds[(own[i] * _size) + own[k]], other._bounds[(others[i] * _size) + others[k]]);
                 }
             }
 
+            // Both stores are closed, and the weaker bound of two closed stores is closed: there is nothing left to derive.
+            result._closed = true;
             return result;
         }
 
@@ -189,18 +206,21 @@ namespace UnnecessaryGuardGuard.Facts
                 return false;
             }
 
+            var map = new int[_count];
             for (int i = 0; i < _count; i++)
             {
-                int oi = other.IndexOf(_ids[i]);
-                if (oi < 0)
+                map[i] = other.IndexOf(_ids[i]);
+                if (map[i] < 0)
                 {
                     return false;
                 }
+            }
 
+            for (int i = 0; i < _count; i++)
+            {
                 for (int k = 0; k < _count; k++)
                 {
-                    int ok = other.IndexOf(_ids[k]);
-                    if (ok < 0 || _bounds[(i * _size) + k] != other._bounds[(oi * _size) + ok])
+                    if (_bounds[(i * _size) + k] != other._bounds[(map[i] * _size) + map[k]])
                     {
                         return false;
                     }
@@ -251,11 +271,62 @@ namespace UnnecessaryGuardGuard.Facts
             _count--;
         }
 
-        private static long WeakerBound(DifferenceConstraints a, DifferenceConstraints b, int x, int y)
+        private static long WeakerBound(long first, long second) =>
+            first == Unknown || second == Unknown ? Unknown : Math.Max(first, second);
+
+        // A bound this far from the ends of long can't saturate a sum of three, so the order the sums are taken in gives the same value.
+        private static bool IsFarFromOverflow(long bound) => bound > long.MinValue / sizeof(long) && bound < long.MaxValue / sizeof(long);
+
+        // The store was closed before the bound from x to y got tighter, so every path that got shorter uses that one edge:
+        // one pass over the pairs derives all of them, where Close would take a pass for every variable.
+        private void CloseThrough(int x, int y)
         {
-            long first = a._bounds[(a.IndexOf(x) * a._size) + a.IndexOf(y)];
-            long second = b._bounds[(b.IndexOf(x) * b._size) + b.IndexOf(y)];
-            return first == Unknown || second == Unknown ? Unknown : Math.Max(first, second);
+            long edge = _bounds[(x * _size) + y];
+            for (int i = 0; i < _count; i++)
+            {
+                long toEdge = _bounds[(i * _size) + x];
+                if (toEdge == Unknown)
+                {
+                    continue;
+                }
+
+                if (!IsFarFromOverflow(toEdge))
+                {
+                    _closed = false;
+                    return;
+                }
+
+                long start = SaturatingAdd(toEdge, edge);
+                for (int j = 0; j < _count; j++)
+                {
+                    long fromEdge = _bounds[(y * _size) + j];
+                    if (fromEdge == Unknown)
+                    {
+                        continue;
+                    }
+
+                    if (!IsFarFromOverflow(fromEdge))
+                    {
+                        _closed = false;
+                        return;
+                    }
+
+                    long candidate = SaturatingAdd(start, fromEdge);
+                    int slot = (i * _size) + j;
+                    if (candidate < _bounds[slot])
+                    {
+                        _bounds[slot] = candidate;
+                    }
+                }
+            }
+
+            for (int i = 0; i < _count; i++)
+            {
+                if (_bounds[(i * _size) + i] < 0)
+                {
+                    _infeasible = true;
+                }
+            }
         }
 
         private static long[] CreateBounds(int size)
@@ -325,7 +396,6 @@ namespace UnnecessaryGuardGuard.Facts
             _ids[index] = id;
             _bounds[(index * _size) + index] = 0;
             _count++;
-            _closed = false;
             return index;
         }
     }
