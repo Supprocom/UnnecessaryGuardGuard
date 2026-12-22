@@ -28,6 +28,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly Compilation _compilation;
         private readonly bool _isPackable;
         private readonly bool _hasInternalsVisibleTo;
+        private readonly bool _hasContractAttributes;
         private readonly AnalysisLimits _limits;
         private readonly BodySource _bodies;
         private readonly ConcurrentDictionary<ISymbol, Tracked<ThrowHelperSummary?>> _helpers = new(SymbolEqualityComparer.Default);
@@ -35,6 +36,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly Lazy<CallIndex> _index;
         private readonly RouteMode _mode;
         private readonly IReadOnlyDictionary<SyntaxTree, ImmutableArray<TextSpan>>? _removedByTree;
+        private readonly ConcurrentDictionary<RouteMode, CompilationFacts> _viewsByMode;
 
         public CompilationFacts(Compilation compilation, bool isPackable)
             : this(compilation, isPackable, AnalysisLimits.Defaults)
@@ -52,20 +54,28 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             _compilation = compilation;
             _isPackable = isPackable;
             _hasInternalsVisibleTo = DetectInternalsVisibleTo(compilation);
+            _hasContractAttributes = Contract.ExistsIn(compilation);
             _limits = limits;
             _bodies = new BodySource(compilation);
             _index = new Lazy<CallIndex>(() => CallIndex.Build(compilation, _bodies, isPackable), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
             _mode = RouteMode.Strict;
             _across = new Answers();
+            _viewsByMode = new ConcurrentDictionary<RouteMode, CompilationFacts>();
+            _viewsByMode[RouteMode.Strict] = this;
             ShareSlots();
         }
 
         // The same compilation, bodies and call index, asked under another mode or set of removed checks.
-        private CompilationFacts(CompilationFacts core, RouteMode mode, IReadOnlyDictionary<SyntaxTree, ImmutableArray<TextSpan>>? removedByTree)
+        private CompilationFacts(
+            CompilationFacts core,
+            RouteMode mode,
+            IReadOnlyDictionary<SyntaxTree, ImmutableArray<TextSpan>>? removedByTree,
+            ConcurrentDictionary<RouteMode, CompilationFacts>? sharedModeGroup = null)
         {
             _compilation = core._compilation;
             _isPackable = core._isPackable;
             _hasInternalsVisibleTo = core._hasInternalsVisibleTo;
+            _hasContractAttributes = core._hasContractAttributes;
             _limits = core._limits;
             _bodies = core._bodies;
             _index = core._index;
@@ -73,6 +83,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             _removedByTree = removedByTree is { Count: > 0 } ? removedByTree : null;
             ProofObserver = core.ProofObserver;
             _across = core._across;
+            _viewsByMode = sharedModeGroup ?? new ConcurrentDictionary<RouteMode, CompilationFacts>();
+            _viewsByMode[mode] = this;
             ShareSlots();
         }
 
@@ -86,7 +98,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public bool SeedsFields => false;
 
         /// <summary>The same facts under another mode (what the proof may take as fact about the routes).</summary>
-        public CompilationFacts ForMode(RouteMode mode) => mode == _mode ? this : new CompilationFacts(this, mode, _removedByTree);
+        public CompilationFacts ForMode(RouteMode mode) =>
+            mode == _mode
+                ? this
+                : _viewsByMode.GetOrAdd(mode, targetMode => new CompilationFacts(this, targetMode, _removedByTree, _viewsByMode));
 
         /// <summary>The same facts with the checks in <paramref name="removedByTree"/> treated as already deleted.</summary>
         public CompilationFacts WithRemovedConditions(IReadOnlyDictionary<SyntaxTree, ImmutableArray<TextSpan>>? removedByTree) =>

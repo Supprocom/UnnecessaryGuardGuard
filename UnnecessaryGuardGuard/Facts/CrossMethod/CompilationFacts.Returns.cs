@@ -12,7 +12,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly System.Collections.Concurrent.ConcurrentDictionary<CallKey, System.Lazy<Tracked<ValueFact?>>> _callReturns = new(new CallKeyComparer());
         private readonly System.Collections.Concurrent.ConcurrentDictionary<CallKey, Tracked<PureCallEntry>> _pureCallReturns = new(new CallKeyComparer());
 
-        internal sealed record PureCallEntry(ValueFact? Fact, int RefHits, int NonConvHits);
+        internal sealed record PureCallEntry(ValueFact? Fact, int RefHits, int NonConvHits, PureCallReceipt Receipt);
 
         internal sealed record BodyReturnInfo(
             bool IsEligibleForPlainReturn,
@@ -106,32 +106,35 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             var facts = method.Parameters.IsEmpty
                 ? MethodFactsOf(request, method, body.Root, asked)
                 : OpenParamMethodFactsOf(request, method, body.Root, asked);
-            if (facts is null)
-            {
-                return ValueFact.Top;
-            }
+            return facts is null ? ValueFact.Top : JoinReturnFactStatements(facts, returns, method.ReturnType);
+        }
 
+        private ValueFact JoinReturnFactStatements(
+            MethodFacts facts,
+            System.Collections.Generic.List<IReturnOperation> returns,
+            ITypeSymbol returnType)
+        {
             ValueFact? joined = null;
             foreach (var returned in returns)
             {
-                if (returned.ReturnedValue is not { } value)
+                if (returned.ReturnedValue is { } value)
                 {
-                    continue;
-                }
+                    var state = facts.FactsBefore(value);
+                    if (state is null)
+                    {
+                        return ValueFact.Top;
+                    }
 
-                var state = facts.FactsBefore(value);
-                if (state is null)
-                {
-                    return ValueFact.Top;
+                    if (!state.IsBottom)
+                    {
+                        var fact = facts.Evaluate(state, value);
+                        joined = joined is null ? fact : joined.Join(fact);
+                        if (!_hasContractAttributes && IsSaturatedFactForType(joined, returnType))
+                        {
+                            return joined;
+                        }
+                    }
                 }
-
-                if (state.IsBottom)
-                {
-                    continue;
-                }
-
-                var fact = facts.Evaluate(state, value);
-                joined = joined is null ? fact : joined.Join(fact);
             }
 
             return joined ?? ValueFact.Top;
@@ -174,7 +177,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             var pureKey = new CallKey(definition, arguments, Backing: null, _helperEvalDepth);
-            if (TryFindPureCallReturn(pureKey, out ValueFact? pureFact))
+            if (TryFindPureCallReturn(pureKey, backingFacts, out ValueFact? pureFact))
             {
                 return pureFact;
             }
@@ -192,7 +195,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 asked => ReadCall(definition, body, asked.Arguments, backingFacts, returnInfo, pureKey));
         }
 
-        private bool TryFindPureCallReturn(CallKey pureKey, out ValueFact? fact)
+        private bool TryFindPureCallReturn(CallKey pureKey, ISymbolFacts backingFacts, out ValueFact? fact)
         {
             if (!_pureCallReturns.TryGetValue(pureKey, out Tracked<PureCallEntry>? hit))
             {
@@ -201,7 +204,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     : null;
             }
 
-            if (hit is null)
+            if (hit is null || !TryReplayPureReceipt(backingFacts, hit.Value.Receipt))
             {
                 fact = null;
                 return false;
@@ -229,13 +232,16 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             _helperEvalDepth++;
             int touchesBefore = _untrackedCompFactsTouches;
+            PureCallReceipt.Builder? outerReceipt = _activeReceipt;
+            var receiptBuilder = new PureCallReceipt.Builder();
+            _activeReceipt = receiptBuilder;
             Analysis.DialHits? outerDials = Analysis.DialHits.Current;
             var callDials = new Analysis.DialHits(outerDials);
             using Analysis.DialHits.Scope dialScope = callDials.Enter();
             try
             {
                 using var limitScope = Analysis.AnalysisLimits.Enter(_limits);
-                var openParams = new OpenParameterFacts(backingFacts, definition, arguments);
+                var openParams = new OpenParameterFacts(backingFacts, definition, arguments, receiptBuilder);
                 System.Collections.Generic.IReadOnlyList<IOperation>? asked = returnInfo.ValueOperations.Count > 0 ? returnInfo.ValueOperations : null;
                 Footprint reads;
                 ValueFact? returned;
@@ -246,9 +252,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
 
                 outerDials?.AddEngineHits(callDials.RefinementDepth, callDials.NonConvergence);
-                if (!openParams.TouchedBacking && _untrackedCompFactsTouches == touchesBefore)
+                if (!receiptBuilder.Uncacheable && _untrackedCompFactsTouches == touchesBefore)
                 {
-                    var tracked = new Tracked<PureCallEntry>(new PureCallEntry(returned, callDials.RefinementDepth, callDials.NonConvergence), reads);
+                    PureCallReceipt builtReceipt = receiptBuilder.Build();
+                    outerReceipt?.Merge(builtReceipt);
+                    var tracked = new Tracked<PureCallEntry>(new PureCallEntry(returned, callDials.RefinementDepth, callDials.NonConvergence, builtReceipt), reads);
                     _pureCallReturns.TryAdd(pureKey, tracked);
                     if (outerDials is not null)
                     {
@@ -257,6 +265,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
                 else
                 {
+                    if (outerReceipt is not null)
+                    {
+                        outerReceipt.Uncacheable = true;
+                    }
+
                     _untrackedCompFactsTouches++;
                 }
 
@@ -264,6 +277,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
             finally
             {
+                _activeReceipt = outerReceipt;
                 _helperEvalDepth--;
             }
         }

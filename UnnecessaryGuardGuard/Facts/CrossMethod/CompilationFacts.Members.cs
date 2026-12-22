@@ -73,6 +73,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 if (fact is not null)
                 {
                     joined = joined is null ? fact : joined.Join(fact);
+                    if (!_hasContractAttributes && IsSaturatedFactForType(joined, field.Type))
+                    {
+                        return joined;
+                    }
                 }
             }
 
@@ -267,12 +271,18 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             private readonly ISymbolFacts _inner;
             private readonly IMethodSymbol _method;
             private readonly System.Collections.Immutable.ImmutableArray<ValueFact> _arguments;
+            private readonly PureCallReceipt.Builder? _receipt;
 
-            public OpenParameterFacts(ISymbolFacts inner, IMethodSymbol method, System.Collections.Immutable.ImmutableArray<ValueFact> arguments = default)
+            public OpenParameterFacts(
+                ISymbolFacts inner,
+                IMethodSymbol method,
+                System.Collections.Immutable.ImmutableArray<ValueFact> arguments = default,
+                PureCallReceipt.Builder? receipt = null)
             {
                 _inner = inner;
                 _method = method;
                 _arguments = arguments;
+                _receipt = receipt;
             }
 
             public System.Action<ClassOne.ProofReason>? ProofObserver => _inner.ProofObserver;
@@ -290,13 +300,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return ArgumentFact(symbol);
                 }
 
-                if (_inner.UnderlyingCompilationFacts is { } cf && cf.IsContextFreeTopMethodFact(symbol))
+                if (_inner.UnderlyingCompilationFacts?.IsProvablyTopSymbolFact(symbol) != true)
                 {
-                    return ValueFact.Top;
+                    TouchedBacking = true;
                 }
 
-                TouchedBacking = true;
-                return _inner.FactOf(symbol);
+                ValueFact fact = _inner.FactOf(symbol);
+                _receipt?.RecordFact(symbol, fact, _inner.CutsOfFact(symbol));
+                return fact;
             }
 
             public UnnecessaryGuardGuard.Analysis.DialCuts CutsOfFact(ISymbol symbol) =>
@@ -305,7 +316,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             public bool IsPure(IMethodSymbol method)
             {
                 TouchedBacking = true;
-                return _inner.IsPure(method);
+                bool pure = _inner.IsPure(method);
+                _receipt?.RecordPure(method, pure, _inner.CutsOfPure(method));
+                return pure;
             }
 
             public UnnecessaryGuardGuard.Analysis.DialCuts CutsOfPure(IMethodSymbol method) => _inner.CutsOfPure(method);
@@ -318,6 +331,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
 
                 TouchedBacking = true;
+                if (_receipt is not null)
+                {
+                    _receipt.Uncacheable = true;
+                }
+
                 return _inner.ElementFactOf(symbol);
             }
 
@@ -329,19 +347,31 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
 
                 TouchedBacking = true;
+                if (_receipt is not null)
+                {
+                    _receipt.Uncacheable = true;
+                }
+
                 return _inner.MemberFactOf(parameter, member);
             }
 
             public ValueFact? ReturnFactOfCall(IMethodSymbol method, System.Collections.Immutable.ImmutableArray<ValueFact> arguments)
             {
                 TouchedBacking = true;
+                if (_receipt is not null)
+                {
+                    _receipt.Uncacheable = true;
+                }
+
                 return _inner.ReturnFactOfCall(method, arguments);
             }
 
             public bool IsShared(IFieldSymbol field)
             {
                 TouchedBacking = true;
-                return _inner.IsShared(field);
+                bool shared = _inner.IsShared(field);
+                _receipt?.RecordShared(field, shared);
+                return shared;
             }
 
             public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);

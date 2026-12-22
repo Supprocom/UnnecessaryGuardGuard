@@ -20,6 +20,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// </summary>
         public bool ContractVisible(ISymbol symbol)
         {
+            if (!_hasContractAttributes)
+            {
+                return false;
+            }
+
             var assembly = symbol.ContainingAssembly;
             if (assembly is null)
             {
@@ -238,7 +243,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// </summary>
         private Contract? ContractOf(ISymbol key)
         {
-            if (!ContractVisible(key))
+            if (!_hasContractAttributes || !ContractVisible(key))
             {
                 return null;
             }

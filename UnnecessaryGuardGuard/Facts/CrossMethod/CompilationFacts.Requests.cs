@@ -49,6 +49,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         [ThreadStatic]
         private static Dictionary<CompilationFacts, Request?>? _threadRequests;
 
+        [ThreadStatic]
+        private static PureCallReceipt.Builder? _activeReceipt;
+
         private readonly ConcurrentDictionary<ISymbol, Lazy<TopFactEntry>> _topFacts = new(SymbolEqualityComparer.Default);
         private readonly ConcurrentDictionary<ISymbol, Lazy<TopPureEntry>> _topPure = new(SymbolEqualityComparer.Default);
         private readonly CacheSlot<ISymbol, ValueFact> _factSlot = new(KindFact, static r => r.Facts, SymbolEqualityComparer.Default, cyclicIsCut: true, static k => ClosureKey.OfSymbol(KindFact, k));
@@ -77,35 +80,192 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private void RecordSharedField(IFieldSymbol field) => CurrentRequest?.Visited.Add(ClosureKey.OfField(field));
 
-        internal bool IsContextFreeTopMethodFact(ISymbol symbol)
-        {
-            if (symbol.OriginalDefinition is not IMethodSymbol method)
-            {
-                return false;
-            }
+        internal bool HasActiveRequest => CurrentRequest is not null;
 
-            if (method.DeclaringSyntaxReferences.IsEmpty && !ContractVisible(method))
+        internal bool IsProvablyTopSymbolFact(ISymbol symbol)
+        {
+            ISymbol key = symbol.OriginalDefinition;
+            return key switch
+            {
+                IMethodSymbol method => method.DeclaringSyntaxReferences.IsEmpty && HasNoActiveContract(method),
+                IPropertySymbol property => HasNoActiveContract(property)
+                    && HasNoRouteFacts(property)
+                    && (!property.Parameters.IsEmpty
+                        || property.IsIndexer
+                        || property.DeclaringSyntaxReferences.IsEmpty
+                        || property.ContainingType is not { TypeKind: TypeKind.Class, IsRecord: false }
+                        || TrackedValue.BackingFieldOf(property) is null),
+                IFieldSymbol { AssociatedSymbol: IPropertySymbol assocProp } assocField =>
+                    HasNoActiveContract(assocField) && HasNoRouteFacts(assocField) && IsProvablyTopSymbolFact(assocProp),
+                IFieldSymbol field => HasNoActiveContract(field)
+                    && HasNoRouteFacts(field)
+                    && (!field.IsReadOnly
+                        || field.IsConst
+                        || field.DeclaringSyntaxReferences.IsEmpty
+                        || field.ContainingType is not { TypeKind: TypeKind.Class, IsRecord: false }),
+                _ => false,
+            };
+        }
+
+        private bool HasNoActiveContract(ISymbol symbol) =>
+            !ContractVisible(symbol) || Contract.Of(symbol) is null;
+
+        private bool HasNoRouteFacts(ISymbol key) =>
+            key.DeclaringSyntaxReferences.IsEmpty
+            || (_index.IsValueCreated && Routes.UnresolvedSitesOf(key).Count == 0 && Routes.EdgesOf(key).Count == 0);
+
+        private bool IsReturnFactAlreadyComplete(IMethodSymbol def) =>
+            CurrentRequest is { } req
+                ? req.Facts.TryGetValue(def, out Entry<ValueFact>? entry) && !entry.Tainted
+                : _factSlot.Shared.ContainsKey(def);
+
+        private bool TryReplayPureReceipt(ISymbolFacts backingFacts, PureCallReceipt receipt)
+        {
+            if (receipt.IsEmpty)
             {
                 return true;
             }
 
-            if (Contract.Of(method) is not null)
+            if (CurrentRequest is { } running)
             {
-                return false;
+                if (!ReferenceEquals(backingFacts, this) || !CanReplayReceiptInRequest(running, receipt))
+                {
+                    return false;
+                }
+
+                _ = ExecuteReceiptReplay(backingFacts, receipt);
+                _activeReceipt?.Merge(receipt);
+                return true;
             }
 
-            if (!_factSlot.Shared.TryGetValue(method, out Shared<ValueFact>? shared) && CurrentRequest is null)
+            using (Footprint.Recording rec = Footprint.Record(out _))
             {
-                _ = GetTopFact(method);
-                _ = _factSlot.Shared.TryGetValue(method, out shared);
+                if (!ExecuteReceiptReplay(backingFacts, receipt))
+                {
+                    rec.Discard();
+                    return false;
+                }
             }
 
-            if (shared is not { RefinementHits: 0, NonConvergenceHits: 0 } || !shared.Value.SameAs(ValueFact.Top))
+            _activeReceipt?.Merge(receipt);
+            return true;
+        }
+
+        private bool CanReplayReceiptInRequest(Request running, PureCallReceipt receipt)
+        {
+            long projectedSteps = running.Steps;
+            for (int i = 0; i < receipt.Facts.Length; i++)
             {
-                return false;
+                (ISymbol symbol, ValueFact expectedFact, DialCuts expectedCuts) = receipt.Facts[i];
+                if (!CanPeekFactInRequest(running, symbol.OriginalDefinition, expectedFact, expectedCuts, ref projectedSteps))
+                {
+                    return false;
+                }
             }
 
-            Footprint.Current?.Add(shared.Reads);
+            for (int i = 0; i < receipt.Pure.Length; i++)
+            {
+                (IMethodSymbol method, bool expectedPure, DialCuts expectedCuts) = receipt.Pure[i];
+                if (!CanPeekPureInRequest(running, method.OriginalDefinition, expectedPure, expectedCuts, ref projectedSteps))
+                {
+                    return false;
+                }
+            }
+
+            for (int i = 0; i < receipt.SharedFields.Length; i++)
+            {
+                (IFieldSymbol field, bool expectedShared) = receipt.SharedFields[i];
+                if (PeekIsSharedField(field) != expectedShared)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool CanPeekFactInRequest(Request running, ISymbol key, ValueFact expectedFact, DialCuts expectedCuts, ref long projectedSteps)
+        {
+            if (running.Facts.TryGetValue(key, out Entry<ValueFact>? seen))
+            {
+                return seen.Value.SameAs(expectedFact) && seen.Cuts == expectedCuts;
+            }
+
+            if (_factSlot.Shared.TryGetValue(key, out Shared<ValueFact>? shared) && running.CanReuseAtSteps(shared, projectedSteps))
+            {
+                projectedSteps += shared.Cost;
+                return shared.Value.SameAs(expectedFact) && expectedCuts == DialCuts.None;
+            }
+
+            if (IsProvablyTopSymbolFact(key)
+                && running.Depth < _limits.CrossMethodDepth
+                && projectedSteps + sizeof(byte) < _limits.CrossMethodSteps
+                && !running.Active.Contains(ClosureKey.OfSymbol(KindFact, key)))
+            {
+                projectedSteps += sizeof(byte);
+                return expectedFact.SameAs(ValueFact.Top) && expectedCuts == DialCuts.None;
+            }
+
+            return false;
+        }
+
+        private bool CanPeekPureInRequest(Request running, ISymbol key, bool expectedPure, DialCuts expectedCuts, ref long projectedSteps)
+        {
+            if (running.Pure.TryGetValue(key, out Entry<bool>? seen))
+            {
+                return seen.Value == expectedPure && seen.Cuts == expectedCuts;
+            }
+
+            if (_pureSlot.Shared.TryGetValue(key, out Shared<bool>? shared) && running.CanReuseAtSteps(shared, projectedSteps))
+            {
+                projectedSteps += shared.Cost;
+                return shared.Value == expectedPure && expectedCuts == DialCuts.None;
+            }
+
+            return false;
+        }
+
+        private bool PeekIsSharedField(IFieldSymbol field)
+        {
+            IFieldSymbol original = field.OriginalDefinition;
+            bool unresolved = Routes.SharedUnresolvedSitesOf(original).Count > 0;
+            return _mode switch
+            {
+                RouteMode.AssumeUnresolvedMiss => Routes.IsSharedResolved(original, RouteMode.AssumeUnresolvedMiss),
+                RouteMode.AssumeEntriesClosed => Routes.IsSharedResolved(original, RouteMode.AssumeEntriesClosed) || unresolved,
+                _ => Routes.IsSharedResolved(original, RouteMode.Strict) || unresolved,
+            };
+        }
+
+        private static bool ExecuteReceiptReplay(ISymbolFacts backingFacts, PureCallReceipt receipt)
+        {
+            for (int i = 0; i < receipt.Facts.Length; i++)
+            {
+                (ISymbol symbol, ValueFact expectedFact, DialCuts expectedCuts) = receipt.Facts[i];
+                if (!backingFacts.FactOf(symbol).SameAs(expectedFact) || backingFacts.CutsOfFact(symbol) != expectedCuts)
+                {
+                    return false;
+                }
+            }
+
+            for (int i = 0; i < receipt.Pure.Length; i++)
+            {
+                (IMethodSymbol method, bool expectedPure, DialCuts expectedCuts) = receipt.Pure[i];
+                if (backingFacts.IsPure(method) != expectedPure || backingFacts.CutsOfPure(method) != expectedCuts)
+                {
+                    return false;
+                }
+            }
+
+            for (int i = 0; i < receipt.SharedFields.Length; i++)
+            {
+                (IFieldSymbol field, bool expectedShared) = receipt.SharedFields[i];
+                if (backingFacts.IsShared(field) != expectedShared)
+                {
+                    return false;
+                }
+            }
+
             return true;
         }
 
@@ -123,8 +283,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return FactIn(running, key);
             }
 
-            if (key is IMethodSymbol { DeclaringSyntaxReferences.IsEmpty: true } extMethod
-                && !ContractVisible(extMethod)
+            if (IsProvablyTopSymbolFact(key)
                 && _limits.CrossMethodSteps > sizeof(byte)
                 && _limits.CrossMethodDepth > 0)
             {
@@ -148,8 +307,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return running.Facts.TryGetValue(key, out Entry<ValueFact>? entry) ? entry.Cuts : running.Cuts;
             }
 
-            if (key is IMethodSymbol { DeclaringSyntaxReferences.IsEmpty: true } extMethod
-                && !ContractVisible(extMethod)
+            if (IsProvablyTopSymbolFact(key)
                 && _limits.CrossMethodSteps > sizeof(byte)
                 && _limits.CrossMethodDepth > 0)
             {
@@ -545,7 +703,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 Footprint.Current?.Add(cached.Reads);
                 request.Reuse(cached);
-                request.RecordLocal(slot.SelectLocal, id, key, new Entry<T>(cached.Value, Tainted: false, DialCuts.None, cached.Closure, request.NextOrder(), cached.Height, request.Depth, 0, cached.Reads, cached.Cost, cached.Peak));
+                _ = request.RecordLocal(slot.SelectLocal, id, key, new Entry<T>(cached.Value, Tainted: false, DialCuts.None, cached.Closure, request.NextOrder(), cached.Height, request.Depth, 0, cached.Reads, cached.Cost, cached.Peak, ContextFreeAtDepth: false, ImmutableArray<LocalWrite>.Empty));
                 return cached.Value;
             }
 
@@ -646,6 +804,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             public abstract bool IsTainted { get; }
 
+            public abstract int StartDepth { get; }
+
             public abstract void Replay(Request target);
         }
 
@@ -665,6 +825,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             private readonly Footprint _reads;
             private readonly long _freshCost;
             private readonly long _freshPeak;
+            private readonly bool _contextFreeAtDepth;
+            private ImmutableArray<LocalWrite> _subtreeWrites;
 
             public TypedLocalWrite(
                 Func<Request, Dictionary<TKey, Entry<T>>> selectLocal,
@@ -685,21 +847,28 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 _reads = entry.Reads;
                 _freshCost = entry.FreshCost;
                 _freshPeak = entry.FreshPeak;
+                _contextFreeAtDepth = entry.ContextFreeAtDepth;
+                _subtreeWrites = entry.SubtreeWrites;
             }
 
             public override ClosureKey Id => _id;
 
             public override bool IsTainted => _tainted;
 
+            public override int StartDepth => _startDepth;
+
+            public void SetSubtreeWrites(ImmutableArray<LocalWrite> subtreeWrites) => _subtreeWrites = subtreeWrites;
+
             public override void Replay(Request target)
             {
                 Dictionary<TKey, Entry<T>> local = _selectLocal(target);
-                if (!_tainted && local.TryGetValue(_key, out Entry<T>? existing) && !existing.Tainted)
+                if (local.ContainsKey(_key))
                 {
+                    target.Writes.Add(this);
                     return;
                 }
 
-                local[_key] = new Entry<T>(_value, _tainted, _cuts, _closure, target.NextOrder(), _height, _startDepth, _depthCuts, _reads, _freshCost, _freshPeak);
+                local[_key] = new Entry<T>(_value, _tainted, _cuts, _closure, target.NextOrder(), _height, _startDepth, _depthCuts, _reads, _freshCost, _freshPeak, _contextFreeAtDepth, _subtreeWrites);
                 if (_tainted)
                 {
                     target.Tainted.Add(_id);
@@ -809,7 +978,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 UpperPeak = Math.Max(UpperPeak, Steps + UpperExtraSteps);
             }
 
-            public void RecordLocal<TKey, T>(
+            public TypedLocalWrite<TKey, T> RecordLocal<TKey, T>(
                 Func<Request, Dictionary<TKey, Entry<T>>> selectLocal,
                 ClosureKey id,
                 TKey key,
@@ -823,7 +992,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     Tainted.Add(id);
                 }
 
-                Writes.Add(new TypedLocalWrite<TKey, T>(selectLocal, id, key, entry));
+                var write = new TypedLocalWrite<TKey, T>(selectLocal, id, key, entry);
+                Writes.Add(write);
+                return write;
             }
 
             /// <summary>Notes a use of an answer already computed in this request.</summary>
@@ -836,7 +1007,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
 
                 Cuts |= seen.Cuts;
-                DepthCuts += seen.DepthCuts;
+                if (seen.DepthCuts > 0)
+                {
+                    DepthCuts += seen.DepthCuts;
+                    DepthHit = true;
+                }
+
                 if (cutHere)
                 {
                     // Computed higher up, where it fitted; from here its walk would reach the cap. (An answer that was cut already made this request's
@@ -846,20 +1022,44 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     DepthCuts++;
                 }
 
-                if (seen.Tainted || cutHere)
+                bool sameDepthContextFree = seen.Tainted
+                    && !cutHere
+                    && _allowUpperBoundReuse
+                    && seen.ContextFreeAtDepth
+                    && seen.StartDepth == Depth
+                    && !Active.Overlaps(seen.Closure);
+                if ((seen.Tainted && !sameDepthContextFree) || cutHere)
                 {
                     MinTaintedReadOrder = Math.Min(MinTaintedReadOrder, seen.Order);
                 }
                 else
                 {
-                    UpperPeak = Math.Max(UpperPeak, Steps + UpperExtraSteps + seen.FreshPeak);
-                    UpperExtraSteps += seen.FreshCost;
-                    UpperPeak = Math.Max(UpperPeak, Steps + UpperExtraSteps);
+                    RecordUpperBoundRead(seen, sameDepthContextFree);
                 }
 
                 Deepest = Math.Max(Deepest, Depth + seen.Height);
                 Visited.UnionWith(seen.Closure);
                 MinReadOrder = Math.Min(MinReadOrder, seen.Order);
+            }
+
+            private void RecordUpperBoundRead<T>(Entry<T> seen, bool sameDepthContextFree)
+            {
+                if (sameDepthContextFree)
+                {
+                    UsedUpperBoundReuse = true;
+                    _frameUsedUpperBound = true;
+                    if (Active.Count > 0 && !seen.SubtreeWrites.IsDefaultOrEmpty)
+                    {
+                        for (int i = 0; i < seen.SubtreeWrites.Length; i++)
+                        {
+                            Writes.Add(seen.SubtreeWrites[i]);
+                        }
+                    }
+                }
+
+                UpperPeak = Math.Max(UpperPeak, Steps + UpperExtraSteps + seen.FreshPeak);
+                UpperExtraSteps += seen.FreshCost;
+                UpperPeak = Math.Max(UpperPeak, Steps + UpperExtraSteps);
             }
 
             /// <summary>Starts a computation unless a cut-off (depth, budget, cycle) stops it first.</summary>
@@ -973,8 +1173,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 // UGG override: UGG7001
                 // Why: the 0 is the neutral element of the hit counts: no DialHits instance means no dial was reached, which reads the same as a counter nothing hit (test ADialCounterNothingHitReadsZeroSoNoCounterIsZeroHitsToo), and the count only goes into a difference of two such counts.
                 int nonConvHits = (dials?.NonConvergence ?? 0) - frame.NonConvergenceBefore;
-                RecordLocal(slot.SelectLocal, id, key, new Entry<T>(result, tainted, subCuts, frame.Visited, NextOrder(), height, frame.StartDepth, depthCutsDelta, reads, freshCost, freshPeak));
-                PublishFrameResult(frame, slot, key, result, reads, tainted, exactContextFree, taintedContextFree, subCuts, cutoffsDelta, depthCutsDelta, cost, height, peak, freshCost, freshPeak, refHits, nonConvHits, dials);
+                bool contextFreeAtDepth = tainted && taintedContextFree && refHits == 0 && nonConvHits == 0;
+                var localEntry = new Entry<T>(result, tainted, subCuts, frame.Visited, NextOrder(), height, frame.StartDepth, depthCutsDelta, reads, freshCost, freshPeak, contextFreeAtDepth, ImmutableArray<LocalWrite>.Empty);
+                TypedLocalWrite<TKey, T> ownWrite = RecordLocal(slot.SelectLocal, id, key, localEntry);
+                PublishFrameResult(frame, slot, key, result, reads, tainted, exactContextFree, taintedContextFree, subCuts, cutoffsDelta, depthCutsDelta, cost, height, peak, freshCost, freshPeak, refHits, nonConvHits, dials, localEntry, ownWrite);
             }
 
             private void RestoreOuterFrame(Frame frame, bool usedUpperHere)
@@ -1009,7 +1211,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 long freshPeak,
                 int refHits,
                 int nonConvHits,
-                DialHits? dials)
+                DialHits? dials,
+                Entry<T> localEntry,
+                TypedLocalWrite<TKey, T> ownWrite)
                 where TKey : notnull
             {
                 if (!tainted)
@@ -1023,13 +1227,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
                 else if (taintedContextFree)
                 {
-                    ImmutableArray<LocalWrite> slice = Writes.Skip(frame.WriteIndexBefore).ToImmutableArray();
-                    var taintedClosure = new HashSet<ClosureKey>();
+                    ImmutableArray<LocalWrite> slice = CollectDistinctWrites(frame.WriteIndexBefore);
+                    if (localEntry.ContextFreeAtDepth)
+                    {
+                        ownWrite.SetSubtreeWrites(slice);
+                        slot.SelectLocal(this)[key] = localEntry with { SubtreeWrites = slice };
+                    }
+
+                    var taintedDepths = new Dictionary<ClosureKey, int>();
                     foreach (LocalWrite write in slice)
                     {
                         if (write.IsTainted)
                         {
-                            _ = taintedClosure.Add(write.Id);
+                            taintedDepths[write.Id] = write.StartDepth;
                         }
                     }
 
@@ -1044,7 +1254,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         freshPeak,
                         !exactContextFree,
                         frame.Visited,
-                        taintedClosure,
+                        taintedDepths,
                         slice,
                         refHits,
                         nonConvHits,
@@ -1059,6 +1269,28 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         _ = slot.SharedAtDepth.TryAdd((key, frame.StartDepth), depthEntry);
                     }
                 }
+            }
+
+            private ImmutableArray<LocalWrite> CollectDistinctWrites(int startIndex)
+            {
+                int count = Writes.Count - startIndex;
+                if (count <= 0)
+                {
+                    return ImmutableArray<LocalWrite>.Empty;
+                }
+
+                var seenIds = new HashSet<ClosureKey>();
+                ImmutableArray<LocalWrite>.Builder builder = ImmutableArray.CreateBuilder<LocalWrite>(count);
+                for (int i = startIndex; i < Writes.Count; i++)
+                {
+                    LocalWrite write = Writes[i];
+                    if (seenIds.Add(write.Id))
+                    {
+                        builder.Add(write);
+                    }
+                }
+
+                return builder.ToImmutable();
             }
 
             /// <summary>The budget check: false while steps remain. A check that fails is a cut-off.</summary>
@@ -1078,9 +1310,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             /// <summary>True when a shared untainted result is what computing it here would give.</summary>
-            public bool CanReuse<T>(Shared<T> cached) =>
+            public bool CanReuse<T>(Shared<T> cached) => CanReuseAtSteps(cached, Steps);
+
+            public bool CanReuseAtSteps<T>(Shared<T> cached, long projectedSteps) =>
                 Depth + cached.Height <= _maxDepth
-                && Steps + cached.Peak < _budget
+                && projectedSteps + cached.Peak < _budget
                 && !Active.Overlaps(cached.Closure)
                 && !Tainted.Overlaps(cached.Closure);
 
@@ -1110,8 +1344,90 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
                 return _allowUpperBoundReuse
                     && Steps + cached.FreshPeak < _budget
-                    && !Tainted.Overlaps(cached.Closure)
-                    && !HasLocalIn(cached.TaintedClosure);
+                    && AreLocalsCompatibleAtDepth(cached);
+            }
+
+            private bool AreLocalsCompatibleAtDepth<T>(SharedAtDepth<T> cached)
+            {
+                int localTotal = Facts.Count + Pure.Count + Methods.Count + OpenParamMethods.Count + Exits.Count;
+                if (localTotal == 0)
+                {
+                    return true;
+                }
+
+                if (localTotal <= cached.Closure.Count)
+                {
+                    return AllMapEntriesCompatible(Facts, cached, static k => ClosureKey.OfSymbol(KindFact, k))
+                        && AllMapEntriesCompatible(Pure, cached, static k => ClosureKey.OfSymbol(KindPure, k))
+                        && AllMapEntriesCompatible(Methods, cached, static k => ClosureKey.OfMethod(k))
+                        && AllMapEntriesCompatible(OpenParamMethods, cached, static k => ClosureKey.OfOpenMethod(k))
+                        && AllMapEntriesCompatible(Exits, cached, static k => ClosureKey.OfSymbol(KindExit, k));
+                }
+
+                foreach (ClosureKey entry in cached.Closure)
+                {
+                    if (TryGetLocalEntryInfo(entry, out bool localTainted, out bool localContextFree, out int localStartDepth)
+                        && !IsCompatibleWithCachedAtDepth(entry, localTainted, localContextFree, localStartDepth, cached.TaintedDepths))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            private static bool AllMapEntriesCompatible<TMapKey, TMapVal, TCached>(
+                Dictionary<TMapKey, Entry<TMapVal>> map,
+                SharedAtDepth<TCached> cached,
+                Func<TMapKey, ClosureKey> toKey)
+                where TMapKey : notnull
+            {
+                foreach (KeyValuePair<TMapKey, Entry<TMapVal>> pair in map)
+                {
+                    ClosureKey ck = toKey(pair.Key);
+                    if (cached.Closure.Contains(ck)
+                        && !IsCompatibleWithCachedAtDepth(ck, pair.Value.Tainted, pair.Value.ContextFreeAtDepth, pair.Value.StartDepth, cached.TaintedDepths))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            private static bool IsCompatibleWithCachedAtDepth(
+                ClosureKey key,
+                bool localTainted,
+                bool localContextFree,
+                int localStartDepth,
+                Dictionary<ClosureKey, int> cachedTaintedDepths) =>
+                cachedTaintedDepths.TryGetValue(key, out int cachedDepth)
+                    ? localTainted && localContextFree && localStartDepth == cachedDepth
+                    : !localTainted;
+
+            private bool TryGetLocalEntryInfo(ClosureKey entry, out bool tainted, out bool contextFree, out int startDepth)
+            {
+                switch (entry.Kind)
+                {
+                    case KindFact when entry.Symbol is { } s && Facts.TryGetValue(s, out Entry<ValueFact>? f):
+                        (tainted, contextFree, startDepth) = (f.Tainted, f.ContextFreeAtDepth, f.StartDepth);
+                        return true;
+                    case KindPure when entry.Symbol is { } p && Pure.TryGetValue(p, out Entry<bool>? b):
+                        (tainted, contextFree, startDepth) = (b.Tainted, b.ContextFreeAtDepth, b.StartDepth);
+                        return true;
+                    case KindMethodFacts when entry.Method.Body is not null && Methods.TryGetValue(entry.Method, out Entry<MethodFacts?>? m):
+                        (tainted, contextFree, startDepth) = (m.Tainted, m.ContextFreeAtDepth, m.StartDepth);
+                        return true;
+                    case KindOpenParamMethodFacts when entry.Method.Body is not null && OpenParamMethods.TryGetValue(entry.Method, out Entry<MethodFacts?>? om):
+                        (tainted, contextFree, startDepth) = (om.Tainted, om.ContextFreeAtDepth, om.StartDepth);
+                        return true;
+                    case KindExit when entry.Symbol is IMethodSymbol c && Exits.TryGetValue(c, out Entry<ConstructorExit>? ex):
+                        (tainted, contextFree, startDepth) = (ex.Tainted, ex.ContextFreeAtDepth, ex.StartDepth);
+                        return true;
+                    default:
+                        (tainted, contextFree, startDepth) = (false, false, 0);
+                        return false;
+                }
             }
 
             /// <summary>Replays a depth-keyed context-free result and every intra-request entry it produced.</summary>
@@ -1181,7 +1497,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             int DepthCuts,
             Footprint Reads,
             long FreshCost,
-            long FreshPeak);
+            long FreshPeak,
+            bool ContextFreeAtDepth,
+            ImmutableArray<LocalWrite> SubtreeWrites);
 
         /// <summary>An answer no cut-off shaped, with what computing it used.</summary>
         private sealed record Shared<T>(T Value, long Cost, int Height, long Peak, HashSet<ClosureKey> Closure, int RefinementHits, int NonConvergenceHits, Footprint Reads);
@@ -1198,7 +1516,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             long FreshPeak,
             bool HasUpperBoundCost,
             HashSet<ClosureKey> Closure,
-            HashSet<ClosureKey> TaintedClosure,
+            Dictionary<ClosureKey, int> TaintedDepths,
             ImmutableArray<LocalWrite> Writes,
             int RefinementHits,
             int NonConvergenceHits,
@@ -1247,6 +1565,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             public AcrossViews<IMethodSymbol, Tracked<ImmutableArray<(int First, int Second)>>> EqualLengthParams { get; } = new(SymbolEqualityComparer.Default);
 
             public AcrossViews<IMethodSymbol, Tracked<ImmutableArray<(int ArrayOrdinal, int IndexOrdinal, int Offset)>>> ArrayIndexPostFacts { get; } = new(SymbolEqualityComparer.Default);
+
+            public AcrossViews<IMethodSymbol, Tracked<ImmutableArray<(IMethodSymbol Method, ImmutableArray<ValueFact> Args)>?>> ReachableMutators { get; } = new(SymbolEqualityComparer.Default);
+
+            public AcrossViews<ConditionalCtorKey, Tracked<FactState?>> ConditionalCtorExits { get; } = new(new ConditionalCtorKeyComparer());
         }
 
         /// <summary>An answer of a cache of this view: taken from another view when its footprint holds here, computed otherwise.</summary>

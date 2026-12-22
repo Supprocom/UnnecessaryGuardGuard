@@ -24,6 +24,29 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly ConcurrentDictionary<IMethodSymbol, Lazy<Tracked<ImmutableArray<(IPropertySymbol Property, ValueFact Fact)>>>> _validatorFacts = new(SymbolEqualityComparer.Default);
         private readonly ConcurrentDictionary<IMethodSymbol, Lazy<Tracked<ImmutableArray<(int First, int Second)>>>> _equalLengthParams = new(SymbolEqualityComparer.Default);
         private readonly ConcurrentDictionary<IMethodSymbol, Lazy<Tracked<ImmutableArray<(int ArrayOrdinal, int IndexOrdinal, int Offset)>>>> _arrayIndexPostFacts = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<IMethodSymbol, Lazy<Tracked<ImmutableArray<(IMethodSymbol Method, ImmutableArray<ValueFact> Args)>?>>> _reachableMutatorCalls = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<ConditionalCtorKey, Lazy<Tracked<FactState?>>> _conditionalCtorExits = new(new ConditionalCtorKeyComparer());
+
+        private readonly record struct ConditionalCtorKey(
+            IMethodSymbol Ctor,
+            IFieldSymbol ConstrainedBacking,
+            ValueFact ConstrainedFact,
+            int Depth);
+
+        private sealed class ConditionalCtorKeyComparer : IEqualityComparer<ConditionalCtorKey>
+        {
+            public bool Equals(ConditionalCtorKey x, ConditionalCtorKey y) =>
+                x.Depth == y.Depth
+                && SymbolEqualityComparer.Default.Equals(x.Ctor, y.Ctor)
+                && SymbolEqualityComparer.Default.Equals(x.ConstrainedBacking, y.ConstrainedBacking)
+                && x.ConstrainedFact.SameAs(y.ConstrainedFact);
+
+            public int GetHashCode(ConditionalCtorKey obj) =>
+                unchecked((((SymbolEqualityComparer.Default.GetHashCode(obj.Ctor) * 397)
+                    ^ SymbolEqualityComparer.Default.GetHashCode(obj.ConstrainedBacking)) * 31)
+                    ^ obj.ConstrainedFact.Range.GetHashCode()
+                    ^ obj.Depth);
+        }
 
         [ThreadStatic]
         private static HashSet<(ISymbol Method, ISymbol Field)>? _activeReceiverFieldQueries;
@@ -143,11 +166,17 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             try
             {
-                return Remembered(
+                ValueFact narrowed = Remembered(
                     _receiverFieldFacts,
                     _across.ReceiverFieldFacts,
                     key,
                     k => ComputeReceiverScopedPrivateFieldFact((IMethodSymbol)k.Item1, (IFieldSymbol)k.Item2, ownerType));
+                if (!narrowed.SameAs(ValueFact.Top))
+                {
+                    _untrackedCompFactsTouches++;
+                }
+
+                return narrowed;
             }
             finally
             {
@@ -157,8 +186,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private ValueFact ComputeReceiverScopedPrivateFieldFact(IMethodSymbol readerMethod, IFieldSymbol field, INamedTypeSymbol ownerType)
         {
-            if (!AllFieldReferencesAreThisOnly(ownerType, field)
-                || !TryCollectReachableMutatorCalls(readerMethod, ownerType, out List<(IMethodSymbol Method, ImmutableArray<ValueFact> Args)> mutatorCalls))
+            if (!AllFieldReferencesAreThisOnly(ownerType, field))
             {
                 return ValueFact.Top;
             }
@@ -169,10 +197,21 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return ValueFact.Top;
             }
 
+            if (ReachableMutatorCallsOf(readerMethod, ownerType) is not { } mutatorCalls
+                || !TryCollectFieldWriters(mutatorCalls, field, out List<(IMethodSymbol Method, ImmutableArray<ValueFact> Args, IOperation Body, List<IOperation> WriteOps)> writers))
+            {
+                return ValueFact.Top;
+            }
+
+            if (writers.Count == 0)
+            {
+                return init;
+            }
+
             ValueFact current = init;
             for (int round = 0; round < sizeof(short); round++)
             {
-                ValueFact next = JoinMutatorWritesToField(ownerType, field, mutatorCalls, current, init);
+                ValueFact next = JoinMutatorWritesToField(field, writers, current, init);
                 if (next.SameAs(current))
                 {
                     return current;
@@ -181,16 +220,49 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 current = round == 0 ? next : WidenPrivateFieldFact(current, next, field.Type);
             }
 
-            ValueFact verify = JoinMutatorWritesToField(ownerType, field, mutatorCalls, current, init);
+            ValueFact verify = JoinMutatorWritesToField(field, writers, current, init);
             if (verify.SameAs(current))
             {
                 return current;
             }
 
             return verify.Join(current).SameAs(current)
-                && JoinMutatorWritesToField(ownerType, field, mutatorCalls, verify, init).SameAs(verify)
+                && JoinMutatorWritesToField(field, writers, verify, init).SameAs(verify)
                     ? verify
                     : WidenPrivateFieldFact(current, verify, field.Type);
+        }
+
+        private ImmutableArray<(IMethodSymbol Method, ImmutableArray<ValueFact> Args)>? ReachableMutatorCallsOf(IMethodSymbol readerMethod, INamedTypeSymbol ownerType) =>
+            Remembered(
+                _reachableMutatorCalls,
+                _across.ReachableMutators,
+                readerMethod.OriginalDefinition,
+                target => TryCollectReachableMutatorCalls(target, ownerType, out List<(IMethodSymbol Method, ImmutableArray<ValueFact> Args)> calls)
+                    ? calls.ToImmutableArray()
+                    : (ImmutableArray<(IMethodSymbol Method, ImmutableArray<ValueFact> Args)>?)null);
+
+        private bool TryCollectFieldWriters(
+            ImmutableArray<(IMethodSymbol Method, ImmutableArray<ValueFact> Args)> mutatorCalls,
+            IFieldSymbol field,
+            out List<(IMethodSymbol Method, ImmutableArray<ValueFact> Args, IOperation Body, List<IOperation> WriteOps)> writers)
+        {
+            writers = new List<(IMethodSymbol, ImmutableArray<ValueFact>, IOperation, List<IOperation>)>();
+            for (int i = 0; i < mutatorCalls.Length; i++)
+            {
+                (IMethodSymbol method, ImmutableArray<ValueFact> args) = mutatorCalls[i];
+                if (_bodies.BodyOf(method)?.Root is not { } body)
+                {
+                    return false;
+                }
+
+                List<IOperation> writeOps = FieldWriteOperationsInBody(body, field);
+                if (writeOps.Count > 0)
+                {
+                    writers.Add((method, args, body, writeOps));
+                }
+            }
+
+            return true;
         }
 
         private static ValueFact WidenPrivateFieldFact(ValueFact previous, ValueFact next, ITypeSymbol fieldType)
@@ -355,6 +427,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private static ILocalSymbol? FindInvocationReceiverLocal(IOperation callerRoot, CallSite site)
         {
+            if (site.Call is IInvocationOperation direct)
+            {
+                return direct.Instance is ILocalReferenceOperation directLocal ? directLocal.Local : null;
+            }
+
             foreach (IInvocationOperation inv in callerRoot.DescendantsAndSelf().OfType<IInvocationOperation>())
             {
                 if (inv.Syntax == site.Call.Syntax && inv.Instance is ILocalReferenceOperation lRef)
@@ -468,36 +545,27 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         private ValueFact JoinMutatorWritesToField(
-            INamedTypeSymbol ownerType,
             IFieldSymbol field,
-            List<(IMethodSymbol Method, ImmutableArray<ValueFact> Args)> mutatorCalls,
+            List<(IMethodSymbol Method, ImmutableArray<ValueFact> Args, IOperation Body, List<IOperation> WriteOps)> writers,
             ValueFact currentFieldFact,
             ValueFact initialFact)
         {
             ValueFact joined = initialFact;
             using var scope = AnalysisLimits.Enter(_limits);
-            foreach (var (method, args) in mutatorCalls)
+            for (int i = 0; i < writers.Count; i++)
             {
-                if (_bodies.BodyOf(method)?.Root is not { } body)
+                (IMethodSymbol method, ImmutableArray<ValueFact> args, IOperation body, List<IOperation> writeOps) = writers[i];
+                var seeded = new FieldAndParameterSeededFacts(this, method, args, field, currentFieldFact);
+                MethodFacts? facts = MethodFacts.Create(method, body, _isPackable, seeded, stepLimit: null, RemovedConditionsIn(body), writeOps);
+                if (facts is not { Converged: true })
                 {
                     return ValueFact.Top;
                 }
 
-                List<IOperation> writeOps = FieldWriteOperationsInBody(body, field);
-                if (writeOps.Count > 0)
+                joined = CollectFieldWrites(facts, writeOps, field, joined);
+                if (joined.SameAs(ValueFact.Top))
                 {
-                    var seeded = new FieldAndParameterSeededFacts(this, method, args, field, currentFieldFact);
-                    MethodFacts? facts = MethodFacts.Create(method, body, _isPackable, seeded, stepLimit: null, RemovedConditionsIn(body), writeOps);
-                    if (facts is not { Converged: true })
-                    {
-                        return ValueFact.Top;
-                    }
-
-                    joined = CollectFieldWrites(facts, writeOps, field, joined);
-                    if (joined.SameAs(ValueFact.Top))
-                    {
-                        return ValueFact.Top;
-                    }
+                    return ValueFact.Top;
                 }
             }
 
@@ -675,6 +743,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             ImmutableArray<IFieldSymbol> fields = ReadableInstanceFieldsOf(def, body);
+            if (IsReturnFactAlreadyComplete(def) && !HasNarrowedCallerFields(fields, callerState))
+            {
+                return null;
+            }
+
             ImmutableArray<ValueFact> fieldFacts = ReadCallerFieldFacts(fields, callerState);
             var key = new CallKey(def, fieldFacts, Backing: null, _helperEvalDepth);
             if (TryFindPureInstanceFieldReturn(key, out ValueFact? pureFact))
@@ -684,14 +757,50 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             if (CurrentRequest is not null || DialHits.Current is null || IsAnswering)
             {
-                return ComputeInstanceFieldBasedReturnFact(def, body, fields, fieldFacts, returnInfo.Returns, key);
+                return ComputeInstanceFieldBasedReturnFact(def, body, fields, fieldFacts, returnInfo, key);
             }
 
             return Remembered(
                 _instanceFieldReturns,
                 _across.InstanceFieldReturns,
                 key,
-                asked => ComputeInstanceFieldBasedReturnFact(asked.Method, body, fields, asked.Arguments, returnInfo.Returns, asked));
+                asked => ComputeInstanceFieldBasedReturnFact(asked.Method, body, fields, asked.Arguments, returnInfo, asked));
+        }
+
+        private bool HasNarrowedCallerFields(ImmutableArray<IFieldSymbol> fields, FactState callerState)
+        {
+            if (fields.IsEmpty)
+            {
+                return false;
+            }
+
+            if (callerState.Context.SymbolFacts.SeedsFields)
+            {
+                return true;
+            }
+
+            bool mayHaveReceiverScoped = CurrentRequest is null;
+            for (int i = 0; i < fields.Length; i++)
+            {
+                IFieldSymbol field = fields[i];
+                if (callerState.NarrowedFact(TrackedValue.ForField(field)) is not null)
+                {
+                    return true;
+                }
+
+                if (mayHaveReceiverScoped
+                    && !field.IsReadOnly
+                    && !field.IsConst
+                    && !field.IsVolatile
+                    && field.DeclaredAccessibility == Accessibility.Private
+                    && FactTypes.FamilyOf(field.Type) == FactFamily.Integer
+                    && field.ContainingType is { TypeKind: TypeKind.Class, IsSealed: true })
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private bool TryFindPureInstanceFieldReturn(CallKey key, out ValueFact? fact)
@@ -703,7 +812,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     : null;
             }
 
-            if (hit is null)
+            if (hit is null || !TryReplayPureReceipt(this, hit.Value.Receipt))
             {
                 fact = null;
                 return false;
@@ -773,30 +882,36 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             IOperation body,
             ImmutableArray<IFieldSymbol> fields,
             ImmutableArray<ValueFact> fieldFacts,
-            List<IReturnOperation> returns,
+            BodyReturnInfo returnInfo,
             CallKey key)
         {
             _helperEvalDepth++;
             int touchesBefore = _untrackedCompFactsTouches;
+            PureCallReceipt.Builder? outerReceipt = _activeReceipt;
+            var receiptBuilder = new PureCallReceipt.Builder();
+            _activeReceipt = receiptBuilder;
             DialHits? outerDials = DialHits.Current;
             var callDials = new DialHits(outerDials);
             using DialHits.Scope dialScope = callDials.Enter();
             try
             {
                 using var scope = AnalysisLimits.Enter(_limits);
-                var seeded = new SnapshotThisFieldSeededFacts(this, def, fields, fieldFacts);
+                var seeded = new SnapshotThisFieldSeededFacts(this, def, fields, fieldFacts, receiptBuilder);
+                IReadOnlyList<IOperation>? asked = returnInfo.ValueOperations.Count > 0 ? returnInfo.ValueOperations : null;
                 Footprint reads;
                 ValueFact? joined = null;
                 using (Footprint.Record(out reads))
                 {
-                    MethodFacts? facts = MethodFacts.Create(def, body, _isPackable, seeded, stepLimit: null, RemovedConditionsIn(body));
-                    joined = facts is { Converged: true } ? JoinReturnedFacts(facts, returns) : null;
+                    MethodFacts? facts = MethodFacts.Create(def, body, _isPackable, seeded, stepLimit: null, RemovedConditionsIn(body), asked);
+                    joined = facts is { Converged: true } ? JoinReturnedFacts(facts, returnInfo.Returns) : null;
                 }
 
                 outerDials?.AddEngineHits(callDials.RefinementDepth, callDials.NonConvergence);
-                if (!seeded.TouchedBacking && _untrackedCompFactsTouches == touchesBefore)
+                if (!receiptBuilder.Uncacheable && _untrackedCompFactsTouches == touchesBefore)
                 {
-                    var tracked = new Tracked<PureCallEntry>(new PureCallEntry(joined, callDials.RefinementDepth, callDials.NonConvergence), reads);
+                    PureCallReceipt builtReceipt = receiptBuilder.Build();
+                    outerReceipt?.Merge(builtReceipt);
+                    var tracked = new Tracked<PureCallEntry>(new PureCallEntry(joined, callDials.RefinementDepth, callDials.NonConvergence, builtReceipt), reads);
                     _pureInstanceFieldReturns.TryAdd(key, tracked);
                     if (outerDials is not null)
                     {
@@ -805,6 +920,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
                 else
                 {
+                    if (outerReceipt is not null)
+                    {
+                        outerReceipt.Uncacheable = true;
+                    }
+
                     _untrackedCompFactsTouches++;
                 }
 
@@ -812,6 +932,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
             finally
             {
+                _activeReceipt = outerReceipt;
                 _helperEvalDepth--;
             }
         }
@@ -941,19 +1062,20 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return ValueFact.Top;
             }
 
-            return EvaluateConditionalConstructorProperty(
-                ctor,
-                ctorBody,
-                site,
-                callerMethod,
-                callerRoot,
-                callerOwnerParam,
-                callerOwnerProp,
-                constrainedFact,
-                queriedBacking);
+            var ctorKey = new ConditionalCtorKey(ctor.OriginalDefinition, constrainedBacking.OriginalDefinition, constrainedFact, _helperEvalDepth);
+            FactState? ctorExit = DialHits.Current is not null && !IsAnswering
+                ? Remembered(
+                    _conditionalCtorExits,
+                    _across.ConditionalCtorExits,
+                    ctorKey,
+                    _ => EvaluateConditionalConstructorExit(ctor, ctorBody, site, callerMethod, callerRoot, callerOwnerParam, callerOwnerProp, constrainedFact))
+                : EvaluateConditionalConstructorExit(ctor, ctorBody, site, callerMethod, callerRoot, callerOwnerParam, callerOwnerProp, constrainedFact);
+            return ctorExit is { IsBottom: false }
+                ? ctorExit.Get(TrackedValue.ForField(queriedBacking))
+                : ValueFact.Top;
         }
 
-        private ValueFact EvaluateConditionalConstructorProperty(
+        private FactState? EvaluateConditionalConstructorExit(
             IMethodSymbol ctor,
             IOperation ctorBody,
             CallSite site,
@@ -961,15 +1083,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             IOperation callerRoot,
             IParameterSymbol callerOwnerParam,
             IPropertySymbol callerOwnerProp,
-            ValueFact constrainedFact,
-            IFieldSymbol queriedBacking)
+            ValueFact constrainedFact)
         {
             _helperEvalDepth++;
             try
             {
                 if (FindCreationOperation(callerRoot, site) is not { } creationOp)
                 {
-                    return ValueFact.Top;
+                    return null;
                 }
 
                 using var scope = AnalysisLimits.Enter(_limits);
@@ -978,7 +1099,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 if (callerFacts is not { Converged: true }
                     || callerFacts.FactsBefore(creationOp) is not { IsBottom: false } atCreation)
                 {
-                    return ValueFact.Top;
+                    return null;
                 }
 
                 var ctorArgs = new ValueFact[ctor.Parameters.Length];
@@ -997,8 +1118,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
                 MethodFacts? ctorFacts = MethodFacts.Create(ctor, ctorBody, _isPackable, new OpenParameterFacts(this, ctor, ImmutableArray.Create(ctorArgs)), stepLimit: null, RemovedConditionsIn(ctorBody));
                 return ctorFacts is { Converged: true } && ctorFacts.TryGetExitState(out FactState? ctorExit) && ctorExit is { IsBottom: false }
-                    ? ctorExit.Get(TrackedValue.ForField(queriedBacking))
-                    : ValueFact.Top;
+                    ? ctorExit
+                    : null;
             }
             finally
             {
@@ -1022,7 +1143,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         private static IObjectCreationOperation? FindCreationOperation(IOperation callerRoot, CallSite site) =>
-            callerRoot.DescendantsAndSelf().OfType<IObjectCreationOperation>().FirstOrDefault(c => c.Syntax == site.Call.Syntax);
+            site.Call as IObjectCreationOperation
+            ?? callerRoot.DescendantsAndSelf().OfType<IObjectCreationOperation>().FirstOrDefault(c => c.Syntax == site.Call.Syntax);
 
         internal ImmutableDictionary<int, ValueFact>? OutFactsOfCall(IMethodSymbol method, ImmutableArray<ValueFact> inArguments)
         {
@@ -1363,13 +1485,20 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             private readonly IMethodSymbol _method;
             private readonly ImmutableArray<IFieldSymbol> _fields;
             private readonly ImmutableArray<ValueFact> _fieldFacts;
+            private readonly PureCallReceipt.Builder? _receipt;
 
-            public SnapshotThisFieldSeededFacts(CompilationFacts inner, IMethodSymbol method, ImmutableArray<IFieldSymbol> fields, ImmutableArray<ValueFact> fieldFacts)
+            public SnapshotThisFieldSeededFacts(
+                CompilationFacts inner,
+                IMethodSymbol method,
+                ImmutableArray<IFieldSymbol> fields,
+                ImmutableArray<ValueFact> fieldFacts,
+                PureCallReceipt.Builder? receipt = null)
             {
                 _inner = inner;
                 _method = method;
                 _fields = fields;
                 _fieldFacts = fieldFacts;
+                _receipt = receipt;
             }
 
             public Action<ClassOne.ProofReason>? ProofObserver => _inner.ProofObserver;
@@ -1377,8 +1506,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             public CompilationFacts? UnderlyingCompilationFacts => _inner;
 
             public bool SeedsFields => true;
-
-            public bool TouchedBacking { get; private set; }
 
             public ValueFact FactOf(ISymbol symbol)
             {
@@ -1400,28 +1527,50 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return ValueFact.Top;
                 }
 
-                if (_inner.IsContextFreeTopMethodFact(symbol))
-                {
-                    return ValueFact.Top;
-                }
-
-                TouchedBacking = true;
-                return _inner.FactOf(symbol);
+                ValueFact fact = _inner.FactOf(symbol);
+                _receipt?.RecordFact(symbol, fact, _inner.CutsOfFact(symbol));
+                return fact;
             }
 
-            public DialCuts CutsOfFact(ISymbol symbol) => DialCuts.None;
+            public DialCuts CutsOfFact(ISymbol symbol)
+            {
+                if (symbol is IFieldSymbol f && !f.IsStatic)
+                {
+                    IFieldSymbol original = f.OriginalDefinition;
+                    for (int i = 0; i < _fields.Length; i++)
+                    {
+                        if (SymbolEqualityComparer.Default.Equals(_fields[i], original))
+                        {
+                            return DialCuts.None;
+                        }
+                    }
+                }
+
+                if (symbol.OriginalDefinition is IParameterSymbol { ContainingSymbol: IMethodSymbol m }
+                    && SymbolEqualityComparer.Default.Equals(m.OriginalDefinition, _method.OriginalDefinition))
+                {
+                    return DialCuts.None;
+                }
+
+                return _inner.CutsOfFact(symbol);
+            }
 
             public bool IsPure(IMethodSymbol method)
             {
-                TouchedBacking = true;
-                return _inner.IsPure(method);
+                bool pure = _inner.IsPure(method);
+                _receipt?.RecordPure(method, pure, _inner.CutsOfPure(method));
+                return pure;
             }
 
             public DialCuts CutsOfPure(IMethodSymbol method) => _inner.CutsOfPure(method);
 
             public ValueFact ElementFactOf(ISymbol symbol)
             {
-                TouchedBacking = true;
+                if (_receipt is not null)
+                {
+                    _receipt.Uncacheable = true;
+                }
+
                 return _inner.ElementFactOf(symbol);
             }
 
@@ -1429,7 +1578,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             public ValueFact? ReturnFactOfCall(IMethodSymbol method, ImmutableArray<ValueFact> arguments)
             {
-                TouchedBacking = true;
+                if (_receipt is not null)
+                {
+                    _receipt.Uncacheable = true;
+                }
+
                 return _inner.ReturnFactOfCall(method, arguments);
             }
 
@@ -1443,8 +1596,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     }
                 }
 
-                TouchedBacking = true;
-                return _inner.IsShared(field);
+                bool shared = _inner.IsShared(field);
+                _receipt?.RecordShared(field, shared);
+                return shared;
             }
 
             public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);

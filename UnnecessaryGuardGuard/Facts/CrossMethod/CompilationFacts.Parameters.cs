@@ -19,6 +19,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             var sites = Index.SitesOf(method);
+            if (!_hasContractAttributes && HasImmediateOpenParameterForwarding(sites, parameter))
+            {
+                return OverBudget(request) ? ValueFact.Top : FactTypes.TopOf(parameter.Type);
+            }
+
             System.Collections.Generic.Dictionary<IOperation, System.Collections.Generic.List<IOperation>> askedByRoot = GroupParameterArgumentsByRoot(sites, parameter);
             ValueFact? joined = null;
             foreach (var site in sites)
@@ -44,10 +49,59 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 if (fact is not null)
                 {
                     joined = joined is null ? fact : joined.Join(fact);
+                    if (!_hasContractAttributes && IsSaturatedFactForType(joined, parameter.Type))
+                    {
+                        return joined;
+                    }
                 }
             }
 
             return joined ?? ValueFact.Top;
+        }
+
+        private static bool IsSaturatedFactForType(ValueFact fact, ITypeSymbol type) =>
+            fact.SameAs(ValueFact.Top) || fact.SameAs(FactTypes.TopOf(type));
+
+        private bool HasImmediateOpenParameterForwarding(System.Collections.Generic.IReadOnlyList<CallSite> sites, IParameterSymbol parameter)
+        {
+            for (int i = 0; i < sites.Count; i++)
+            {
+                CallSite site = sites[i];
+                if (site.Function is { } callerFn
+                    && IsOpenToOutside(callerFn)
+                    && FindParameterArgument(site, parameter) is { Value: var argValue }
+                    && FactContext.Unwrap(argValue) is IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } callerParam }
+                    && SymbolEqualityComparer.Default.Equals(callerParam.ContainingSymbol?.OriginalDefinition, callerFn.OriginalDefinition)
+                    && SymbolEqualityComparer.Default.Equals(callerParam.Type, parameter.Type)
+                    && IsFirstExecutedCallInBody(site.FunctionRoot, site.Call))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsFirstExecutedCallInBody(IOperation? functionRoot, IOperation call)
+        {
+            IBlockOperation? block = functionRoot switch
+            {
+                IMethodBodyOperation methodBody => methodBody.BlockBody ?? methodBody.ExpressionBody,
+                IBlockOperation directBlock => directBlock,
+                _ => null,
+            };
+            if (block is not { Operations.Length: > 0 })
+            {
+                return false;
+            }
+
+            IOperation? firstExpr = block.Operations[0] switch
+            {
+                IReturnOperation { ReturnedValue: { } ret } => FactContext.Unwrap(ret),
+                IExpressionStatementOperation { Operation: var expr } => FactContext.Unwrap(expr),
+                _ => null,
+            };
+            return ReferenceEquals(firstExpr, call);
         }
 
         private static IArgumentOperation? FindParameterArgument(CallSite site, IParameterSymbol parameter) =>
