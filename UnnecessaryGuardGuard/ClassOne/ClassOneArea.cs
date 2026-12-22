@@ -453,7 +453,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 factsView,
                 StatementGuardsOf(guards),
                 nonPrimary,
-                AskedOperationsByFunction(guards, top));
+                AskedOperationsByFunction(guards, top, exclude: null),
+                AskedOperationsByFunction(guards, top, exclude: nonPrimary));
 
             Dictionary<IOperation, List<TextSpan>>? precommitted = ResolveMutualGuardOrderIfNeeded(guards, top, context);
             foreach (GuardSite guard in guards)
@@ -639,7 +640,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             List<TextSpan>? removedSpans,
             BlockEvalContext context)
         {
-            IReadOnlyList<IOperation>? asked = context.AskedOf(key.Function);
+            IReadOnlyList<IOperation>? asked = context.PrimaryAskedOf(key.Function);
             bool reportedInfo = context.FactsView.Routes.HasUnresolved
                 && ReportPotentiallyNecessary(context.Owner, context.State, context.FactsView, guard, parts, facts, key, removedSpans, asked, context.AssumedEngines, context.StatementGuards, context.Effects);
             bool closedInfo = !reportedInfo
@@ -652,6 +653,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         private sealed class BlockEvalContext
         {
             private readonly IReadOnlyDictionary<IOperation, List<IOperation>> _askedByFunction;
+            private readonly IReadOnlyDictionary<IOperation, List<IOperation>> _primaryAskedByFunction;
 
             public BlockEvalContext(
                 IMethodSymbol owner,
@@ -659,7 +661,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 CompilationFacts factsView,
                 Dictionary<IOperation, GuardSite> statementGuards,
                 ImmutableHashSet<GuardSite> nonPrimary,
-                IReadOnlyDictionary<IOperation, List<IOperation>> askedByFunction)
+                IReadOnlyDictionary<IOperation, List<IOperation>> askedByFunction,
+                IReadOnlyDictionary<IOperation, List<IOperation>> primaryAskedByFunction)
             {
                 Owner = owner;
                 State = state;
@@ -667,6 +670,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 StatementGuards = statementGuards;
                 NonPrimary = nonPrimary;
                 _askedByFunction = askedByFunction;
+                _primaryAskedByFunction = primaryAskedByFunction;
             }
 
             public IMethodSymbol Owner { get; }
@@ -698,21 +702,30 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             public List<IOperation>? AskedOf(IOperation function) =>
                 _askedByFunction.TryGetValue(function, out List<IOperation>? list) ? list : null;
+
+            public List<IOperation>? PrimaryAskedOf(IOperation function) =>
+                _primaryAskedByFunction.TryGetValue(function, out List<IOperation>? list) ? list : AskedOf(function);
         }
 
-        private static Dictionary<IOperation, List<IOperation>> AskedOperationsByFunction(ImmutableArray<GuardSite> guards, IOperation top)
+        private static Dictionary<IOperation, List<IOperation>> AskedOperationsByFunction(
+            ImmutableArray<GuardSite> guards,
+            IOperation top,
+            ImmutableHashSet<GuardSite>? exclude)
         {
             var map = new Dictionary<IOperation, List<IOperation>>();
             foreach (GuardSite guard in guards)
             {
-                IOperation function = EnclosingFunction(guard.Operation) ?? top;
-                if (!map.TryGetValue(function, out List<IOperation>? list))
+                if (exclude is null || !exclude.Contains(guard))
                 {
-                    list = new List<IOperation>();
-                    map[function] = list;
-                }
+                    IOperation function = EnclosingFunction(guard.Operation) ?? top;
+                    if (!map.TryGetValue(function, out List<IOperation>? list))
+                    {
+                        list = new List<IOperation>();
+                        map[function] = list;
+                    }
 
-                list.Add(guard.Operation);
+                    list.Add(guard.Operation);
+                }
             }
 
             return map;
