@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -229,8 +230,8 @@ namespace UnnecessaryGuardGuard.Guards
                         return CallIsReportOnly(call);
                     case { Kind: OperationKind.Invocation }:
                         return DelegateCallIsReportOnly(node);
-                    case ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation:
-                        return TargetIsWritable(node is IAssignmentOperation assignment ? assignment.Target : ((IIncrementOrDecrementOperation)node).Target);
+                    case IAssignmentOperation or IIncrementOrDecrementOperation:
+                        return WriteTargets.AssignedBy(node).All(TargetIsWritable);
                     case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } byReference:
                         return TargetIsWritable(byReference.Value);
                     case IThrowOperation or IAwaitOperation:

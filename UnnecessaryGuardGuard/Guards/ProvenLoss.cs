@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -211,7 +212,7 @@ namespace UnnecessaryGuardGuard.Guards
                     }
                 }
 
-                if (node is not (ILockOperation or ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation))
+                if (node is not (ILockOperation or IAssignmentOperation or IIncrementOrDecrementOperation))
                 {
                     continue;
                 }
@@ -226,8 +227,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return true;
                 }
 
-                if (node is IAssignmentOperation { Target: IFieldReferenceOperation or IPropertyReferenceOperation }
-                    or IIncrementOrDecrementOperation { Target: IFieldReferenceOperation or IPropertyReferenceOperation })
+                if (WriteTargets.AssignedBy(node).Any(static target => target is IFieldReferenceOperation or IPropertyReferenceOperation))
                 {
                     return true;
                 }
@@ -538,9 +538,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool WritesParameter(IOperation body, IParameterSymbol parameter) =>
             body.DescendantsAndSelf().Any(node =>
-                (node is IAssignmentOperation { Target: IParameterReferenceOperation written } && SymbolEqualityComparer.Default.Equals(written.Parameter, parameter))
-                || (node is IIncrementOrDecrementOperation { Target: IParameterReferenceOperation stepped } && SymbolEqualityComparer.Default.Equals(stepped.Parameter, parameter))
-                || (node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: IParameterReferenceOperation passed } && SymbolEqualityComparer.Default.Equals(passed.Parameter, parameter))
+                WriteTargets.TargetsOf(node).Any(target => target is IParameterReferenceOperation written && SymbolEqualityComparer.Default.Equals(written.Parameter, parameter))
                 || (node is IAnonymousFunctionOperation or ILocalFunctionOperation));
 
         // The interval the parameter has when the condition is false, or null when the condition is not a disjunction of comparisons of the

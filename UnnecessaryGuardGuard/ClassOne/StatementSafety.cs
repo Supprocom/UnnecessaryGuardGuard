@@ -127,19 +127,17 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             foreach (IOperation node in statement.DescendantsAndSelf())
             {
-                switch (node)
+                foreach (IOperation target in WriteTargets.AssignedBy(node))
                 {
-                    case IAssignmentOperation assignment when SymbolOf(assignment.Target) is { } target:
-                        yield return target;
-                        break;
-                    case IIncrementOrDecrementOperation increment when SymbolOf(increment.Target) is { } incremented:
-                        yield return incremented;
-                        break;
-                    case IVariableDeclaratorOperation declarator:
-                        yield return declarator.Symbol;
-                        break;
-                    default:
-                        break;
+                    if (SymbolOf(target) is { } written)
+                    {
+                        yield return written;
+                    }
+                }
+
+                if (node is IVariableDeclaratorOperation declarator)
+                {
+                    yield return declarator.Symbol;
                 }
             }
         }

@@ -5,6 +5,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -274,7 +275,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
 
                 bool reassigned = root.DescendantsAndSelf().Any(candidate =>
-                    candidate is IAssignmentOperation { Target: ILocalReferenceOperation assigned } && SymbolEqualityComparer.Default.Equals(assigned.Local, local));
+                    WriteTargets.AssignedBy(candidate).Any(target => target is ILocalReferenceOperation assigned && SymbolEqualityComparer.Default.Equals(assigned.Local, local)));
                 return reassigned || model.GetOperation(initializer) is not { } initial ? value : Strip(initial);
             }
 

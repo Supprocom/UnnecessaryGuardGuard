@@ -6,9 +6,9 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Text;
+using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Facts.Engine;
-using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -719,12 +719,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             foreach (var node in topLoop.DescendantsAndSelf())
             {
-                if (IsInsideNestedFunction(node, topLoop) || WriteTargetOf(node) is not { } target)
-                {
-                    continue;
-                }
-
-                if (!IsMethodLocalWriteTarget(target))
+                if (!IsInsideNestedFunction(node, topLoop) && WriteTargetsOf(node).Any(target => !IsMethodLocalWriteTarget(target)))
                 {
                     return true;
                 }
@@ -924,7 +919,7 @@ namespace UnnecessaryGuardGuard.Guards
                 case IVariableDeclaratorOperation { Initializer: { } initializer } declarator:
                     AddWrite(declarator.Symbol, operation, initializer.Value);
                     break;
-                case ISimpleAssignmentOperation or ICompoundAssignmentOperation or IDeconstructionAssignmentOperation:
+                case ISimpleAssignmentOperation or ICompoundAssignmentOperation or ICoalesceAssignmentOperation or IDeconstructionAssignmentOperation:
                     var assignment = (IAssignmentOperation)operation;
                     foreach (var target in assignment.Target.DescendantsAndSelf().OfType<ILocalReferenceOperation>())
                     {
@@ -1318,9 +1313,8 @@ namespace UnnecessaryGuardGuard.Guards
             var after = StatementsAfter(conditional);
             foreach (var node in conditional.WhenTrue.DescendantsAndSelf())
             {
-                if (WrittenSymbolOfMutation(node) is { } written
-                    && (relevant.Any(symbol => SymbolEqualityComparer.Default.Equals(symbol, written))
-                        || after.Any(operation => ReadsSymbol(operation, written))))
+                if (WrittenSymbolsOfMutation(node).Any(written => relevant.Any(symbol => SymbolEqualityComparer.Default.Equals(symbol, written))
+                    || after.Any(operation => ReadsSymbol(operation, written))))
                 {
                     return node;
                 }
@@ -2276,7 +2270,7 @@ namespace UnnecessaryGuardGuard.Guards
             for (var i = switchIndex - 1; i >= 0; i--)
             {
                 var earlier = block.Operations[i];
-                if (earlier.DescendantsAndSelf().Any(node => WriteTargetOf(node) is { } target && SymbolEqualityComparer.Default.Equals(ReferencedSymbol(target), switchedSymbol)))
+                if (earlier.DescendantsAndSelf().Any(node => WriteTargetsOf(node).Any(target => SymbolEqualityComparer.Default.Equals(ReferencedSymbol(target), switchedSymbol))))
                 {
                     return false;
                 }
@@ -4722,6 +4716,8 @@ namespace UnnecessaryGuardGuard.Guards
                         }
 
                         break;
+                    case IDeconstructionAssignmentOperation deconstruction when WriteTargets.AssignedBy(deconstruction).Any(written => written is ILocalReferenceOperation reference && SymbolEqualityComparer.Default.Equals(reference.Local, local)):
+                        return false;
                     case IAssignmentOperation assign when ValidityTests.StripConversions(assign.Target) is ILocalReferenceOperation target && SymbolEqualityComparer.Default.Equals(target.Local, local):
                         if (assign is not ISimpleAssignmentOperation simple || IsInsideNestedFunction(node, _body))
                         {
@@ -4873,8 +4869,8 @@ namespace UnnecessaryGuardGuard.Guards
         private bool BranchMutatesForLoopCounter(IOperation? branch) =>
             branch is not null
             && branch.DescendantsAndSelf().Any(node =>
-                WriteTargetOf(node) is ILocalReferenceOperation { Local: var local }
-                && _loops.Any(loop => !loop.IsForEach && !loop.IsWhileOrDo && loop.Declares(local)));
+                WriteTargetsOf(node).Any(target => target is ILocalReferenceOperation { Local: var local }
+                    && _loops.Any(loop => !loop.IsForEach && !loop.IsWhileOrDo && loop.Declares(local))));
 
         private static bool ConditionHasNonZeroNumericLiteral(IOperation condition) =>
             condition.DescendantsAndSelf().Any(node =>
@@ -5067,7 +5063,7 @@ namespace UnnecessaryGuardGuard.Guards
             var sawFieldReset = false;
             foreach (var node in block.DescendantsAndSelf())
             {
-                if (WrittenSymbolOfMutation(node) is { } written)
+                foreach (ISymbol written in WrittenSymbolsOfMutation(node))
                 {
                     if (written is not IFieldSymbol
                         || node is not ISimpleAssignmentOperation simple
@@ -5084,14 +5080,8 @@ namespace UnnecessaryGuardGuard.Guards
             return sawFieldReset;
         }
 
-        private static ISymbol? WrittenSymbolOfMutation(IOperation node) =>
-            node switch
-            {
-                IAssignmentOperation assignment => SymbolOfWrittenTarget(assignment.Target),
-                IIncrementOrDecrementOperation increment => SymbolOfWrittenTarget(increment.Target),
-                IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => SymbolOfWrittenTarget(argument.Value),
-                _ => null,
-            };
+        private static System.Collections.Generic.IEnumerable<ISymbol> WrittenSymbolsOfMutation(IOperation node) =>
+            WriteTargets.TargetsOf(node).Select(static target => SymbolOfWrittenTarget(target)).OfType<ISymbol>();
 
         private static ISymbol? SymbolOfWrittenTarget(IOperation target) =>
             target is IPropertyReferenceOperation writtenProperty
@@ -5212,8 +5202,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsMutatedIn(IOperation root, ILocalSymbol local) =>
             root.DescendantsAndSelf().Any(node =>
-                WriteTargetOf(node) is ILocalReferenceOperation { Local: var target }
-                && SymbolEqualityComparer.Default.Equals(target, local));
+                WriteTargetsOf(node).Any(written => written is ILocalReferenceOperation { Local: var target }
+                    && SymbolEqualityComparer.Default.Equals(target, local)));
 
         private static IOperation? ExitingBranchOf(IConditionalOperation conditional, bool firesWhenConditionFalse) =>
             firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
@@ -5529,8 +5519,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool WritesOutOrRefOnlyInBranch(IOperation branch, ILoopOperation enclosingLoop) =>
             branch.DescendantsAndSelf().Any(node =>
-                WriteTargetOf(node) is IParameterReferenceOperation { Parameter: { RefKind: RefKind.Out or RefKind.Ref } param }
-                && IsWrittenOnlyInsideBranch(enclosingLoop.Body, branch, param));
+                WriteTargetsOf(node).Any(target => target is IParameterReferenceOperation { Parameter: { RefKind: RefKind.Out or RefKind.Ref } param }
+                    && IsWrittenOnlyInsideBranch(enclosingLoop.Body, branch, param)));
 
         private static bool WritesOuterLocalOnlyInBranchReadAfter(
             IOperation branch,
@@ -5538,17 +5528,16 @@ namespace UnnecessaryGuardGuard.Guards
             System.Collections.Generic.HashSet<ILocalSymbol> declaredInsideLoop,
             ImmutableArray<IOperation> afterLoop) =>
             branch.DescendantsAndSelf().Any(node =>
-                WriteTargetOf(node) is ILocalReferenceOperation { Local: var flag }
-                && !declaredInsideLoop.Contains(flag)
-                && afterLoop.Any(stmt => ReadsSymbol(stmt, flag))
-                && IsWrittenOnlyInsideBranch(enclosingLoop.Body, branch, flag));
+                WriteTargetsOf(node).Any(target => target is ILocalReferenceOperation { Local: var flag }
+                    && !declaredInsideLoop.Contains(flag)
+                    && afterLoop.Any(stmt => ReadsSymbol(stmt, flag))
+                    && IsWrittenOnlyInsideBranch(enclosingLoop.Body, branch, flag)));
 
         private static bool IsWrittenOnlyInsideBranch(IOperation loopBody, IOperation branch, ISymbol symbol) =>
             !loopBody.DescendantsAndSelf().Any(node =>
                 !IsDescendantOrSelf(node, branch)
-                && WriteTargetOf(node) is { } target
-                && ReferencedSymbol(target) is { } written
-                && SymbolEqualityComparer.Default.Equals(written, symbol));
+                && WriteTargetsOf(node).Any(target => ReferencedSymbol(target) is { } written
+                    && SymbolEqualityComparer.Default.Equals(written, symbol)));
 
         private static bool IsDescendantOrSelf(IOperation candidate, IOperation ancestor)
         {
@@ -5580,16 +5569,16 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         private static bool WritesOutOrRefParameter(IOperation branch) =>
-            branch.DescendantsAndSelf().Any(node => WriteTargetOf(node) is IParameterReferenceOperation { Parameter.RefKind: RefKind.Out or RefKind.Ref });
+            branch.DescendantsAndSelf().Any(node => WriteTargetsOf(node).Any(static target => target is IParameterReferenceOperation { Parameter.RefKind: RefKind.Out or RefKind.Ref }));
 
         private static bool WritesOuterLocalReadAfter(
             IOperation branch,
             System.Collections.Generic.HashSet<ILocalSymbol> declaredInsideLoop,
             ImmutableArray<IOperation> afterLoop) =>
             branch.DescendantsAndSelf().Any(node =>
-                WriteTargetOf(node) is ILocalReferenceOperation { Local: var flag }
-                && !declaredInsideLoop.Contains(flag)
-                && afterLoop.Any(stmt => ReadsSymbol(stmt, flag)));
+                WriteTargetsOf(node).Any(target => target is ILocalReferenceOperation { Local: var flag }
+                    && !declaredInsideLoop.Contains(flag)
+                    && afterLoop.Any(stmt => ReadsSymbol(stmt, flag))));
 
         private static bool ReadsUpdatedOuterAccumulatorReadAfter(
             IConditionalOperation conditional,
@@ -5601,18 +5590,12 @@ namespace UnnecessaryGuardGuard.Guards
                 !declaredInsideLoop.Contains(localRef.Local)
                 && enclosingLoop.Body.DescendantsAndSelf().Any(node =>
                     node.Syntax.Span.End <= conditional.Syntax.SpanStart
-                    && WriteTargetOf(node) is ILocalReferenceOperation { Local: var written }
-                    && SymbolEqualityComparer.Default.Equals(written, localRef.Local))
+                    && WriteTargetsOf(node).Any(target => target is ILocalReferenceOperation { Local: var written }
+                        && SymbolEqualityComparer.Default.Equals(written, localRef.Local)))
                 && afterLoop.Any(stmt => ReadsSymbol(stmt, localRef.Local)));
 
-        private static IOperation? WriteTargetOf(IOperation node) =>
-            ValidityTests.StripConversions(node switch
-            {
-                IAssignmentOperation assignment => assignment.Target,
-                IIncrementOrDecrementOperation increment => increment.Target,
-                IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => argument.Value,
-                _ => null,
-            });
+        private static System.Collections.Generic.IEnumerable<IOperation> WriteTargetsOf(IOperation node) =>
+            WriteTargets.TargetsOf(node).Select(static target => ValidityTests.StripConversions(target)).OfType<IOperation>();
 
         private static ILoopOperation? EnclosingLoopOfBreak(IConditionalOperation conditional)
         {

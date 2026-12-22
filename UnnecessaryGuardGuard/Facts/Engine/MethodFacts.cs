@@ -1041,8 +1041,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             List<(ILocalSymbol Flag, ILocalSymbol Dependent, IConditionalOperation Ternary)>? candidates = null;
             foreach (IOperation node in root.DescendantsAndSelf())
             {
-                ILocalSymbol? written = WrittenLocalOf(node);
-                if (written is not null)
+                foreach (ILocalSymbol written in WrittenLocalsOf(node))
                 {
                     writeCounts ??= new Dictionary<ISymbol, int>(SymbolEqualityComparer.Default);
                     writeCounts.TryGetValue(written, out int prev);
@@ -1085,15 +1084,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 : map.ToDictionary(static pair => pair.Key, static pair => pair.Value.ToImmutable(), SymbolEqualityComparer.Default);
         }
 
-        private static ILocalSymbol? WrittenLocalOf(IOperation node) =>
-            node switch
-            {
-                IVariableDeclaratorOperation { Initializer: not null } d => d.Symbol,
-                IAssignmentOperation { Target: ILocalReferenceOperation l1 } => l1.Local,
-                IIncrementOrDecrementOperation { Target: ILocalReferenceOperation l2 } => l2.Local,
-                IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: ILocalReferenceOperation l3 } => l3.Local,
-                _ => null,
-            };
+        private static IEnumerable<ILocalSymbol> WrittenLocalsOf(IOperation node) =>
+            node is IVariableDeclaratorOperation { Initializer: not null } declarator
+                ? new[] { declarator.Symbol }
+                : WriteTargets.TargetsOf(node).OfType<ILocalReferenceOperation>().Select(static target => target.Local);
 
         private static void Remember(Dictionary<SyntaxNode, BlockPosition> positions, SyntaxNode syntax, int block, int index)
         {

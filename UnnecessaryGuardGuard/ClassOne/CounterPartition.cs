@@ -123,7 +123,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 || !SymbolEqualityComparer.Default.Equals(stepped.Local, index)
                 || !loop.Before.SelectMany(before => before.DescendantsAndSelf()).OfType<IVariableDeclaratorOperation>()
                     .Any(declarator => SymbolEqualityComparer.Default.Equals(declarator.Symbol, index) && StartsAtZero(declarator))
-                || loop.Body.DescendantsAndSelf().Any(node => SymbolEqualityComparer.Default.Equals(WrittenBy(node), index)))
+                || loop.Body.DescendantsAndSelf().Any(node => WrittenBy(node).Contains(index, SymbolEqualityComparer.Default)))
             {
                 return null;
             }
@@ -158,14 +158,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 && constructor.Parameters.All(parameter => parameter.Type.SpecialType == SpecialType.System_Int32);
         }
 
-        private static ISymbol? WrittenBy(IOperation node) =>
-            node switch
-            {
-                IAssignmentOperation assignment => StatementSafety.SymbolOf(assignment.Target),
-                IIncrementOrDecrementOperation increment => StatementSafety.SymbolOf(increment.Target),
-                IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => StatementSafety.SymbolOf(CalleeEffects.Unwrap(argument.Value)),
-                _ => null,
-            };
+        private static IEnumerable<ISymbol?> WrittenBy(IOperation node) =>
+            WriteTargets.TargetsOf(node).Select(static target => StatementSafety.SymbolOf(CalleeEffects.Unwrap(target)));
 
         // The counter the statement grows by one, or null.
         private static ILocalSymbol? GrownBy(IOperation node) =>
@@ -201,7 +195,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                         }
                     }
                 }
-                else if (WrittenBy(node) is ILocalSymbol written && counters.Contains(written)
+                else if (WrittenBy(node).Any(written => written is ILocalSymbol local && counters.Contains(local))
                     && !(node.Parent is { } parent && GrownBy(parent) is not null && body.Syntax.Span.Contains(parent.Syntax.Span)))
                 {
                     return false;
@@ -215,7 +209,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         // code of the analysed code but the constructors of values that keep what they are given in themselves. It calls only the
         // counters' own Add, and reads only .NET properties and plain auto-properties.
         private static bool LeavesTripCountAlone(MethodFacts facts, IForLoopOperation loop, IParameterSymbol parameter) =>
-            !RootOf(loop).DescendantsAndSelf().Any(node => SymbolEqualityComparer.Default.Equals(WrittenBy(node), parameter))
+            !RootOf(loop).DescendantsAndSelf().Any(node => WrittenBy(node).Contains(parameter, SymbolEqualityComparer.Default))
             && loop.Body.DescendantsAndSelf().All(node => node switch
             {
                 IInvocationOperation invocation => invocation.Parent is { } statement && GrownBy(statement) is not null,
