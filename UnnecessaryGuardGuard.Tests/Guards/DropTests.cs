@@ -141,32 +141,50 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Items + "public " + returnType + " M(List<Item> items)\n{\n    string? shared = null;\n    foreach (var x in items)\n    {\n"
             + "        if (shared is null) shared = x.Region;\n        else if (shared != x.Region) " + onDifference + "\n    }\n    " + after + "\n}\n";
 
+        private static string IndexedRegions(string returnType, string onDifference, string after) =>
+            Items + "public " + returnType + " M(List<Item> items)\n{\n    string? shared = null;\n    for (var i = 0; i < items.Count; i++)\n    {\n"
+            + "        if (shared is null) shared = items[i].Region;\n        else if (shared != items[i].Region) " + onDifference + "\n    }\n    " + after + "\n}\n";
+
+        private static void AssertPassesTheInputOver(Diagnostic drop)
+        {
+            Assert.Equal("UGG3002", drop.Id);
+            Assert.Equal(DiagnosticSeverity.Warning, drop.Severity);
+            Assert.Contains("the input is passed over", drop.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+
         // The exit drops the whole collection and the work after the loop, silently. Every input is read, so no rule about unused
         // input applies: the silent skip is what remains. The local the condition compares with is one the loop itself set.
         [Theory]
         [InlineData("void", "return;", "Save(shared);")]
         [InlineData("bool", "return false;", "Save(shared); return true;")]
         [InlineData("void", "{ _stopped++; return; }", "Save(shared);")]
-        public async Task ASilentReturnFromALoopIsASkipWarningAsync(string returnType, string onDifference, string after)
+        [InlineData("void", "{ _stopped += 1; return; }", "Save(shared);")]
+        [InlineData("void", "{ _stopped = _stopped + 1; return; }", "Save(shared);")]
+        [InlineData("void", "{ System.Threading.Interlocked.Increment(ref _stopped); return; }", "Save(shared);")]
+        public async Task ASilentReturnFromALoopIsAWarningAsync(string returnType, string onDifference, string after)
         {
-            var drop = Assert.Single(await GuardDiagnosticsAsync(Regions(returnType, onDifference, after)).ConfigureAwait(true));
-            Assert.Equal("UGG3105", drop.Id);
-            Assert.Equal(DiagnosticSeverity.Warning, drop.Severity);
+            AssertPassesTheInputOver(Assert.Single(await GuardDiagnosticsAsync(Regions(returnType, onDifference, after)).ConfigureAwait(true)));
+        }
+
+        [Theory]
+        [InlineData("void", "return;", "Save(shared);")]
+        [InlineData("bool", "return false;", "Save(shared); return true;")]
+        public async Task ASilentReturnFromAnIndexedLoopIsAWarningAsync(string returnType, string onDifference, string after)
+        {
+            AssertPassesTheInputOver(Assert.Single(await GuardDiagnosticsAsync(IndexedRegions(returnType, onDifference, after)).ConfigureAwait(true)));
         }
 
         [Fact]
-        public async Task ASilentReturnFromALoopInALoopIsASkipWarningAsync()
+        public async Task ASilentReturnFromALoopInALoopIsAWarningAsync()
         {
             var members = Items + "public void M(List<List<Item>> groups)\n{\n    string? shared = null;\n    foreach (var group in groups)\n    {\n"
                 + "        foreach (var x in group)\n        {\n            if (shared is null) shared = x.Region;\n            else if (shared != x.Region) return;\n        }\n"
                 + "    }\n    Save(shared);\n}\n";
-            var drop = Assert.Single(await GuardDiagnosticsAsync(members).ConfigureAwait(true));
-            Assert.Equal("UGG3105", drop.Id);
-            Assert.Equal(DiagnosticSeverity.Warning, drop.Severity);
+            AssertPassesTheInputOver(Assert.Single(await GuardDiagnosticsAsync(members).ConfigureAwait(true)));
         }
 
         [Fact]
-        // A break leaves the work after the loop to run: it keeps the drop's ID and, as before, is no Warning.
+        // A break leaves the work after the loop to run: as before, it is no Warning.
         public async Task ABreakWithWorkAfterTheLoopIsNoWarningAsync()
         {
             var diagnostics = await GuardDiagnosticsAsync(Regions("void", "break;", "Save(shared);")).ConfigureAwait(true);
