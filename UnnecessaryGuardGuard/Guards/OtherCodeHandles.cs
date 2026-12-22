@@ -857,7 +857,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 // A counter is a trace only where something prints, logs or throws on it, which the trace rule reads: it is no work here.
-                if (returnsFromALoop && statement is IExpressionStatementOperation { Operation: IIncrementOrDecrementOperation })
+                if (returnsFromALoop && statement is IExpressionStatementOperation counted && SiteColumnRules.IsCount(compilation, counted.Operation))
                 {
                     continue;
                 }
