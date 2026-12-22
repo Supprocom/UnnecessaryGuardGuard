@@ -24,6 +24,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static ClassOneFinding? CheckZeroBitmaskContinue(ProofContext context, GuardScope scope, FactState start, FirePart part)
         {
+            if (System.Environment.GetEnvironmentVariable("UGG_OFF") is { } off__ && System.Array.IndexOf(off__.Split(','), "CheckZeroBitmaskContinue") >= 0) { return null; }
             if (scope.List is null
                 || scope.Index < 0
                 || scope.Site is not { Operation: IConditionalOperation { WhenFalse: null } guardIf, FiresWhenConditionFalse: false }
@@ -546,6 +547,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static ClassOneFinding? CheckDirectoryWalkBreak(ProofContext context, GuardScope scope, FirePart part)
         {
+            if (System.Environment.GetEnvironmentVariable("UGG_OFF") is { } off__ && System.Array.IndexOf(off__.Split(','), "CheckDirectoryWalkBreak") >= 0) { return null; }
             if (scope.List is not { Parent: IWhileLoopOperation whileLoop }
                 || scope.Index < 0
                 || scope.Index + sizeof(short) != scope.List.Operations.Length
@@ -734,6 +736,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static ClassOneFinding? CheckEmptyFilterWalkerSkip(ProofContext context, GuardScope scope, FirePart part)
         {
+            if (System.Environment.GetEnvironmentVariable("UGG_OFF") is { } off__ && System.Array.IndexOf(off__.Split(','), "CheckEmptyFilterWalkerSkip") >= 0) { return null; }
             if (scope.List is null
                 || scope.Index < 0
                 || scope.Site is not { Operation: IConditionalOperation { WhenFalse: null } guardIf, FiresWhenConditionFalse: false }
@@ -1073,6 +1076,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static ClassOneFinding? CheckStructZeroFieldContinue(ProofContext context, GuardScope scope, FirePart part)
         {
+            if (System.Environment.GetEnvironmentVariable("UGG_OFF") is { } off__ && System.Array.IndexOf(off__.Split(','), "CheckStructZeroFieldContinue") >= 0) { return null; }
             if (scope.List is null
                 || scope.Index < 0
                 || scope.Index + sizeof(short) + sizeof(byte) != scope.List.Operations.Length
@@ -1277,6 +1281,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static ClassOneFinding? CheckNullPointerPairedZeroCountReturn(ProofContext context, GuardScope scope, FirePart part)
         {
+            if (System.Environment.GetEnvironmentVariable("UGG_OFF") is { } off__ && System.Array.IndexOf(off__.Split(','), "CheckNullPointerPairedZeroCountReturn") >= 0) { return null; }
             if (scope.List is null
                 || scope.Index != 0
                 || scope.Site is not { Operation: IConditionalOperation { WhenFalse: null } guardIf, FiresWhenConditionFalse: false }

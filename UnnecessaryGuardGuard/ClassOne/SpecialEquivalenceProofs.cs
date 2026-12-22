@@ -35,6 +35,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static ClassOneFinding? CheckNonNegativeClampConsumer(ProofContext context, GuardScope scope, FirePart part)
         {
+            if (System.Environment.GetEnvironmentVariable("UGG_OFF") is { } off__ && System.Array.IndexOf(off__.Split(','), "CheckNonNegativeClampConsumer") >= 0) { return null; }
             if (scope.Site.Kind != GuardKind.Clamp
                 || scope.Site.Operation is not IInvocationOperation clampCall
                 || !FactCalls.IsMathMember(clampCall.TargetMethod, "Max")
@@ -274,6 +275,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static ClassOneFinding? CheckMonotoneUpperSearch(ProofContext context, GuardScope scope, FirePart part)
         {
+            if (System.Environment.GetEnvironmentVariable("UGG_OFF") is { } off__ && System.Array.IndexOf(off__.Split(','), "CheckMonotoneUpperSearch") >= 0) { return null; }
             if (scope.List is null
                 || scope.Index < 0
                 || scope.Site is not { Operation: IConditionalOperation { WhenFalse: null } guardIf, FiresWhenConditionFalse: false }
@@ -571,6 +573,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             FirePart part,
             IReadOnlyList<FirePart> remaining)
         {
+            if (System.Environment.GetEnvironmentVariable("UGG_OFF") is { } off__ && System.Array.IndexOf(off__.Split(','), "CheckTinyDoubleHighWordReturn") >= 0) { return null; }
             if (scope.List is null
                 || scope.Index < 0
                 || remaining.Count != sizeof(byte)

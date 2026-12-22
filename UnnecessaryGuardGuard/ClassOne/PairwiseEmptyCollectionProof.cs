@@ -18,6 +18,7 @@ namespace UnnecessaryGuardGuard.ClassOne
     {
         public static ClassOneFinding? Check(ProofContext context, GuardScope scope, FactState start, FirePart part)
         {
+            if (System.Environment.GetEnvironmentVariable("UGG_OFF") is { } off__ && System.Array.IndexOf(off__.Split(','), "Pairwise") >= 0) { return null; }
             if (scope.List is null
                 || scope.Index < 0
                 || context.Facts.Context.CompilationFacts is not { } compFacts
