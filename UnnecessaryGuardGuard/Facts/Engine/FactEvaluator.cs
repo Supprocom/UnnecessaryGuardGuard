@@ -41,6 +41,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 IInvocationOperation invocation => EvaluateInvocation(state, invocation),
                 IPropertyReferenceOperation property => EvaluateProperty(state, property),
                 IObjectCreationOperation creation => EvaluateObjectCreation(creation),
+                // `new T()` of a type parameter that is a class is never null; of any other it can be, T being `int?`.
+                ITypeParameterObjectCreationOperation { Type.IsReferenceType: true } => NotNullOf(operation.Type),
                 ICollectionExpressionOperation collection => EvaluateCollectionExpression(collection),
                 IAnonymousObjectCreationOperation or IDelegateCreationOperation
                     or IInterpolatedStringOperation or ITypeOfOperation => NotNullOf(operation.Type),
