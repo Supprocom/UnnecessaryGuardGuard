@@ -69,6 +69,11 @@ namespace UnnecessaryGuardGuard.Guards
                     continue;
                 }
 
+                if (IsGated(check, loop))
+                {
+                    continue;
+                }
+
                 graph ??= GraphOf(_body);
                 if (graph is null || PathTo(graph, check) is not { } path)
                 {
@@ -193,7 +198,8 @@ namespace UnnecessaryGuardGuard.Guards
                 if (value.ConstantValue is not { HasValue: true, Value: true }
                     || !Contains(loop.Operation, write)
                     || EnclosingCheck(write, loop) is not { } check
-                    || !Differs(check.Condition, loop))
+                    || !Differs(check.Condition, loop)
+                    || IsGated(check, loop))
                 {
                     return false;
                 }
@@ -216,6 +222,43 @@ namespace UnnecessaryGuardGuard.Guards
 
             return null;
         }
+
+        // Point 2: a parameter or a field that says whether elements are compared at all lets differing collections through,
+        // whether it stands around the comparison or passes an element by ahead of it.
+        private bool IsGated(IOperation comparison, Loop loop)
+        {
+            for (IOperation child = comparison; child.Parent is { } parent; child = parent)
+            {
+                IOperation? gate = parent switch
+                {
+                    IConditionalOperation around when !ReferenceEquals(around.Condition, child) => around.Condition,
+                    ISwitchOperation around when !ReferenceEquals(around.Value, child) => around.Value,
+                    _ => null,
+                };
+                if (gate is not null && ReadsOutside(gate, loop, throughLocals: true))
+                {
+                    return true;
+                }
+            }
+
+            return Walk(loop.Operation, intoFunctions: false).OfType<IConditionalOperation>().Any(skip =>
+                skip.Syntax.SpanStart < comparison.Syntax.SpanStart
+                && Walk(skip, intoFunctions: false).Any(static node => node is IBranchOperation)
+                && ReadsOutside(skip.Condition, loop, throughLocals: true));
+        }
+
+        private bool ReadsOutside(IOperation condition, Loop loop, bool throughLocals) =>
+            Walk(condition, intoFunctions: false).Any(node => node switch
+            {
+                IParameterReferenceOperation read => !SymbolEqualityComparer.Default.Equals(read.Parameter, loop.Collection),
+                IFieldReferenceOperation { Instance: null or IInstanceReferenceOperation, Field.IsConst: false } => true,
+                IPropertyReferenceOperation { Instance: null or IInstanceReferenceOperation } => true,
+                ILocalReferenceOperation local when throughLocals => !SymbolEqualityComparer.Default.Equals(local.Local, loop.Item)
+                    && !SymbolEqualityComparer.Default.Equals(local.Local, loop.Counter)
+                    && WritesOf(local.Local) is { } writes
+                    && writes.Any(write => ReadsOutside(write.Value, loop, throughLocals: false)),
+                _ => false,
+            });
 
         // The declaration's value and every assigned one, or null when the local is written any other way.
         private List<(IOperation Write, IOperation Value)>? WritesOf(ILocalSymbol local)

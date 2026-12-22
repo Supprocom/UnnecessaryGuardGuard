@@ -115,5 +115,14 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("public float[] M(IReadOnlyList<Item> items, float[] data) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return []; } Store(first!, data); return data; }")]
         public async Task AnExitThatHandsBackNothingIsReportedAsync(string member) =>
             Assert.Contains("UGG8001", await IdsAsync(member).ConfigureAwait(true));
+
+        // With the setting off, a collection that differs gets through.
+        [Theory]
+        [InlineData("public void M(IReadOnlyList<Item> items, float[] data, bool strict) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (strict) { if (first != item.Name) return; } } Store(first!, data); }")]
+        [InlineData("public void M(IReadOnlyList<Item> items, float[] data, bool strict) { string? first = null; if (strict) { foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return; } } Store(first!, data); }")]
+        [InlineData("public void M(IReadOnlyList<Item> items, float[] data, bool strict) { string? first = null; foreach (var item in items) { if (!strict) continue; if (first is null) first = item.Name; else if (first != item.Name) return; } Store(first!, data); }")]
+        [InlineData("public void M(IReadOnlyList<Item> items, float[] data, bool strict) { string? first = null; var mixed = false; foreach (var item in items) { if (first is null) first = item.Name; else if (strict) { if (first != item.Name) mixed = true; } } if (mixed) return; Store(first!, data); }")]
+        public async Task AComparisonThatASettingSwitchesOnIsNotReportedAsync(string member) =>
+            Assert.DoesNotContain("UGG8001", await IdsAsync(member).ConfigureAwait(true));
     }
 }
