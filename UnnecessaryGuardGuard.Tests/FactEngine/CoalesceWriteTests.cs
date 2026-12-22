@@ -54,6 +54,9 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
                     return 0;
                 }
             }
+            internal static class Use {
+                internal static int Go() { var p = new P(); p.Reset(); return p.Read(); }
+            }
             """;
 
         // CompilationFacts.PrivateState: a deconstruction into the tested field keeps its check; the same write into another field leaves it never true.
