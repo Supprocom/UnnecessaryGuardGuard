@@ -1,5 +1,8 @@
+using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
@@ -9,6 +12,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     {
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<IMethodSymbol, bool>> NonKillingMethodCache = new();
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<IPropertySymbol, bool>> NonKillingPropertyCache = new();
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<INamedTypeSymbol, bool>> InitializerCodeCache = new();
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, HashSet<ISymbol>> SourceBaseCache = new();
 
         /// <summary>
         /// True when the operation can run code of the program or change what other code sees: an invocation outside
@@ -38,13 +44,19 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 // A setter runs after the value was computed, and one of the SDK may change what it counts (BitArray.Length).
                 // An indexer's write is judged where the write is.
                 _ when SetterOf(operation) is { } setter && !setter.IsIndexer && !IsPlainAutoProperty(setter) => true,
+                // The first access to a static field of another type can run its static constructor.
+                IFieldReferenceOperation { Field: { IsStatic: true, IsConst: false } } used => RunsTypeInitializer(used, compilation),
                 // The caller of an iterator runs between two of its values.
                 IReturnOperation { Kind: OperationKind.YieldReturn } => true,
                 IBinaryOperation { OperatorMethod: { } declared } => MayRunCode(declared, compilation),
                 IBinaryOperation { OperatorKind: BinaryOperatorKind.Add, Type.SpecialType: SpecialType.System_String } joined =>
                     IsFormatted(joined.LeftOperand, compilation) || IsFormatted(joined.RightOperand, compilation),
                 IUnaryOperation unary => MayRunCode(unary.OperatorMethod, compilation),
-                IConversionOperation conversion => MayRunCode(conversion.OperatorMethod, compilation),
+                IConversionOperation conversion => MayRunCode(conversion.OperatorMethod, compilation)
+                    || ConvertsElementsByCode(conversion.Operand.Type, conversion.Type, compilation),
+                ICoalesceOperation coalesce => MayRunCode(coalesce.ValueConversion.MethodSymbol, compilation),
+                // `==` of two tuples calls each element's operator.
+                ITupleBinaryOperation tuples => ComparesByCode(tuples.LeftOperand.Type, compilation) || ComparesByCode(tuples.RightOperand.Type, compilation),
                 IIncrementOrDecrementOperation increment => MayRunCode(increment.OperatorMethod, compilation),
                 ICompoundAssignmentOperation compound => MayRunCode(compound.OperatorMethod, compilation)
                     || MayRunCode(compound.InConversion.MethodSymbol, compilation)
@@ -57,7 +69,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 ISlicePatternOperation slice => MayRunCode(slice.SliceSymbol, compilation),
                 IImplicitIndexerReferenceOperation implied => MayRunCode(implied.LengthSymbol, compilation) || MayRunCode(implied.IndexerSymbol, compilation),
                 IWithOperation copied => MayRunCode(copied.CloneMethod, compilation),
-                ICollectionExpressionOperation collection => MayRunCode(collection.ConstructMethod, compilation),
+                ICollectionExpressionOperation collection => MayRunCode(collection.ConstructMethod, compilation)
+                    || collection.Elements.OfType<ISpreadOperation>().Any(spread => !RunsOnlySdkCode(spread.Operand.Type, compilation)),
                 // Dispose, MoveNext and the handler's appends: the graph lowers these into calls; here as they stand.
                 IUsingOperation or IUsingDeclarationOperation or IInterpolatedStringHandlerCreationOperation => true,
                 IForEachLoopOperation loop => FactContext.Unwrap(loop.Collection).Type is not (IArrayTypeSymbol or { SpecialType: SpecialType.System_String }),
@@ -75,7 +88,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 IIncrementOrDecrementOperation increment => increment.Target,
                 _ => null,
             };
-            return target is IPropertyReferenceOperation { Property: { SetMethod.IsInitOnly: false } property } ? property : null;
+            return target is IPropertyReferenceOperation { Property: { SetMethod: not null } property } ? property : null;
         }
 
         // An operator or accessor of the SDK runs none of our code.
@@ -90,7 +103,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static bool IsOfTheSdk(ITypeSymbol? type, Compilation? compilation) =>
             type is INamedTypeSymbol named && compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, named);
 
-        // Text made of an object calls its ToString. A primitive, a string, an enum and a value of the SDK format themselves.
+        // Text made of an object calls its ToString.
         private static bool IsFormatted(IOperation operand, Compilation? compilation)
         {
             ITypeSymbol? type = FactContext.Unwrap(operand).Type;
@@ -99,11 +112,115 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 type = underlying;
             }
 
-            return type is not null
-                && type.SpecialType is SpecialType.None or SpecialType.System_Object
-                && type.TypeKind != TypeKind.Enum
-                && !(type.IsValueType && IsOfTheSdk(type, compilation));
+            return type is not null && !RunsOnlySdkCode(type, compilation);
         }
+
+        // Formatting or enumerating a value of this type runs no code of ours: a primitive, a string, an enum, an array, and a type of
+        // the SDK that is made of such types and that no type of the program derives from.
+        private static bool RunsOnlySdkCode(ITypeSymbol? type, Compilation? compilation)
+        {
+            if (type is null)
+            {
+                return false;
+            }
+
+            if (type.SpecialType is not (SpecialType.None or SpecialType.System_Object) || type.TypeKind is TypeKind.Enum or TypeKind.Array)
+            {
+                return true;
+            }
+
+            return type is INamedTypeSymbol { TypeKind: not TypeKind.Interface, SpecialType: SpecialType.None } named
+                && compilation is not null
+                && IsOfTheSdk(named, compilation)
+                && named.TypeArguments.All(argument => RunsOnlySdkCode(argument, compilation))
+                && (named.IsValueType || named.IsSealed || !SourceBasesOf(compilation).Contains(named.OriginalDefinition));
+        }
+
+        // Every class a type of the program derives from.
+        private static HashSet<ISymbol> SourceBasesOf(Compilation compilation) =>
+            SourceBaseCache.GetValue(compilation, static built =>
+            {
+                var bases = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+                var pending = new Stack<INamespaceOrTypeSymbol>();
+                pending.Push(built.Assembly.GlobalNamespace);
+                while (pending.Count > 0)
+                {
+                    INamespaceOrTypeSymbol current = pending.Pop();
+                    foreach (INamespaceOrTypeSymbol member in current.GetMembers().OfType<INamespaceOrTypeSymbol>())
+                    {
+                        pending.Push(member);
+                    }
+
+                    for (INamedTypeSymbol? type = (current as INamedTypeSymbol)?.BaseType; type is not null; type = type.BaseType)
+                    {
+                        _ = bases.Add(type.OriginalDefinition);
+                    }
+                }
+
+                return bases;
+            });
+
+        private static bool ConvertsElementsByCode(ITypeSymbol? from, ITypeSymbol? to, Compilation? compilation) =>
+            from is INamedTypeSymbol { IsTupleType: true } source
+            && to is INamedTypeSymbol { IsTupleType: true } target
+            && source.TupleElements.Length == target.TupleElements.Length
+            && compilation is CSharpCompilation csharp
+            && source.TupleElements.Zip(target.TupleElements, (one, other) => (From: one.Type, To: other.Type))
+                .Any(pair => MayRunCode(csharp.ClassifyConversion(pair.From, pair.To).MethodSymbol, compilation)
+                    || ConvertsElementsByCode(pair.From, pair.To, compilation));
+
+        // The type, or an element of the tuple, declares an equality operator of its own.
+        private static bool ComparesByCode(ITypeSymbol? type, Compilation? compilation)
+        {
+            if (type is INamedTypeSymbol { IsTupleType: true } tuple)
+            {
+                return tuple.TupleElements.Any(element => ComparesByCode(element.Type, compilation));
+            }
+
+            for (ITypeSymbol? current = type; current is INamedTypeSymbol { SpecialType: SpecialType.None }; current = current.BaseType)
+            {
+                if (current.GetMembers("op_Equality").OfType<IMethodSymbol>().Any(declared => MayRunCode(declared, compilation)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // The type has a static constructor, or a static initializer that calls code of ours, and the access stands outside the type.
+        private static bool RunsTypeInitializer(IFieldReferenceOperation used, Compilation? compilation)
+        {
+            INamedTypeSymbol type = used.Field.ContainingType.OriginalDefinition;
+            if (compilation is null || type.DeclaringSyntaxReferences.IsEmpty)
+            {
+                return false;
+            }
+
+            TypeDeclarationSyntax? within = used.Syntax.FirstAncestorOrSelf<TypeDeclarationSyntax>();
+            if (type.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() == within))
+            {
+                return false;
+            }
+
+            var cache = InitializerCodeCache.GetValue(
+                compilation,
+                static _ => new System.Collections.Concurrent.ConcurrentDictionary<INamedTypeSymbol, bool>(SymbolEqualityComparer.Default));
+            return cache.GetOrAdd(type, held => HasInitializerCode(held, compilation));
+        }
+
+        private static bool HasInitializerCode(INamedTypeSymbol type, Compilation compilation) =>
+            type.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared)
+            || type.DeclaringSyntaxReferences
+                .Select(static reference => reference.GetSyntax())
+                .OfType<TypeDeclarationSyntax>()
+                .SelectMany(static declaration => declaration.Members)
+                .Where(static member => member.Modifiers.Any(SyntaxKind.StaticKeyword))
+                .SelectMany(static member => member.DescendantNodes().OfType<EqualsValueClauseSyntax>())
+                .SelectMany(static initializer => initializer.DescendantNodes())
+                .Where(static node => node is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax)
+                .Any(node => Analysis.CompilationModels.Of(compilation, node.SyntaxTree).GetSymbolInfo(node).Symbol is IMethodSymbol called
+                    && !called.DeclaringSyntaxReferences.IsEmpty);
 
         private static bool IsDeconstructedByAMethod(IOperation value, Compilation? compilation)
         {
