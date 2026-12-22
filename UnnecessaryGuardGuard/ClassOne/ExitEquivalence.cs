@@ -532,6 +532,12 @@ namespace UnnecessaryGuardGuard.ClassOne
                     bool quiet = IsQuiet(operation, facts, state, written);
                     string node = quiet ? string.Empty : string.Join(" / ", operation.DescendantsAndSelf().Where(n => !IsQuietNode(n, facts, state, written)).Select(n => $"{n.Kind} {n.Syntax}"));
                     trace($"  block {reached.Block.Ordinal} quiet={quiet} [{operation.Syntax}] {node}");
+                    foreach (IOperation read in operation.DescendantsAndSelf().Where(static n => n is IFieldReferenceOperation or ILocalReferenceOperation))
+                    {
+                        TrackedValue? key = facts.Context.TryGetKey(read);
+                        string fact = key is null ? "no key" : $"{key.Kind} {key.Symbol?.Name} of={key.Instance?.Symbol?.Name} range={state.Get(key).Range}";
+                        trace($"    before: {read.Syntax}: {fact}");
+                    }
                     if (ReferenceEquals(operation, reached.Block.BranchValue))
                     {
                         trace($"  block {reached.Block.Ordinal} value={facts.Evaluate(state, operation)}");
