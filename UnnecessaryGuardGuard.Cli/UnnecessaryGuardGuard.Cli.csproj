@@ -16,7 +16,7 @@
     <PackageProjectUrl>https://github.com/Supprocom/UnnecessaryGuardGuard</PackageProjectUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>dotnet-tool;roslyn-analyzer;static-analysis;code-quality;unnecessary-guards</PackageTags>
-    <PackageReleaseNotes>First release. The ugg report command counts the findings of a solution, by ID and by project.
+    <PackageReleaseNotes>The ugg command carries the 0.1.1 analyzer, so `ugg report --inject` and `--sites` follow its fixes. It no longer advises deleting some checks that are needed, among them where `??=` inside a lambda also writes the value. It has fewer false findings on TimeSpan.Zero, omitted arguments, changing bool members, Array.Clone() and checks that CA1062 asks for. It also finds more checks that change nothing.
 Dual-licensed: Commercial or AGPL-3.0. The Supprocom Commercial License 4.0 comes with a subscription (https://supprocom.mkn8rn.com/); see the COMMERCIAL-LICENSE file.
 Security support until December 2031</PackageReleaseNotes>
   </PropertyGroup>

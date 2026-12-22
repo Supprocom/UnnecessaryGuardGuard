@@ -18,14 +18,14 @@ Add the analyzer to each project:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Supprocom.UnnecessaryGuardGuard" Version="0.1.0" PrivateAssets="all" />
+  <PackageReference Include="Supprocom.UnnecessaryGuardGuard" Version="0.1.1" PrivateAssets="all" />
 </ItemGroup>
 ```
 
 Install the `ugg` command, used for reports:
 
 ```bash
-dotnet tool install --global Supprocom.UnnecessaryGuardGuard.Tool --version 0.1.0
+dotnet tool install --global Supprocom.UnnecessaryGuardGuard.Tool --version 0.1.1
 ```
 
 Requirements:
