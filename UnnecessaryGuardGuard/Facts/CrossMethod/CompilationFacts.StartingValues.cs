@@ -5,6 +5,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.Engine;
 
@@ -12,9 +13,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
     internal sealed partial class CompilationFacts
     {
-        private readonly ConcurrentDictionary<INamedTypeSymbol, bool> _calledBackByBase = new(SymbolEqualityComparer.Default);
-
-        private readonly ConcurrentDictionary<ISymbol, bool> _setBeforeAnyRead = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<ISymbol, bool> _startsWithin = new(SymbolEqualityComparer.Default);
 
         /// <summary>
         /// True when nothing can read the field or auto-property before it holds a value that meets the contract. A contract
@@ -23,26 +22,22 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// </summary>
         internal bool StartsWithin(ISymbol member, Contract contract)
         {
-            ITypeSymbol? type = member switch
+            IFieldSymbol? field = member switch
             {
-                IFieldSymbol { AssociatedSymbol: null } field => field.Type,
-                IPropertySymbol property when TrackedValue.BackingFieldOf(property) is not null => property.Type,
+                IFieldSymbol { AssociatedSymbol: null } declared => declared,
+                IPropertySymbol property when TrackedValue.HasAssociatedBackingField(property) =>
+                    property.ContainingType.GetMembers().OfType<IFieldSymbol>().FirstOrDefault(held => SymbolEqualityComparer.Default.Equals(held.AssociatedSymbol, property)),
                 _ => null,
             };
 
             // Anything else holds no value of its own: what it hands out is checked where it is returned. A member of another
             // assembly is that build's business.
-            if (type is null || member.DeclaringSyntaxReferences.IsEmpty || DefaultMeets(type, contract))
+            ITypeSymbol? type = field?.Type;
+            if (field is null || type is null || member.DeclaringSyntaxReferences.IsEmpty || DefaultMeets(type, contract))
             {
                 return true;
             }
 
-            return _setBeforeAnyRead.GetOrAdd(member, IsSetBeforeAnyRead);
-        }
-
-        // Whether an initializer or every way of creating the object gives the member a value before anything reads it.
-        private bool IsSetBeforeAnyRead(ISymbol member)
-        {
             INamedTypeSymbol owner = member.ContainingType;
             if (!member.IsStatic && (owner.TypeKind != TypeKind.Class || Routes.Uninvited.ContainsKey(owner.OriginalDefinition)))
             {
@@ -55,12 +50,20 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            if (member.IsStatic)
+            // An override of the property takes the write a constructor makes, and this one's field keeps its default.
+            if (member is IPropertySymbol { IsVirtual: true } open
+                && SourceNamedTypes().Any(other => other.GetMembers(open.Name).OfType<IPropertySymbol>().Any(replacing => Overrides(replacing, open))))
             {
-                return !owner.StaticConstructors.IsEmpty && owner.StaticConstructors.All(constructor => AssignsFirst(constructor, member));
+                return false;
             }
 
-            if (_calledBackByBase.GetOrAdd(owner.OriginalDefinition, IsCalledBackByBase))
+            if (member.IsStatic)
+            {
+                return !owner.StaticConstructors.IsEmpty
+                    && owner.StaticConstructors.All(constructor => ConstructorLeavesWithin(constructor, member, field, contract));
+            }
+
+            if (BaseConstructorCanRead(member))
             {
                 return false;
             }
@@ -72,16 +75,62 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 .Where(constructor => !(owner.IsRecord && constructor.IsImplicitlyDeclared && constructor.Parameters.Length == 1
                     && SymbolEqualityComparer.Default.Equals(constructor.Parameters[0].Type, owner)))
                 .ToArray();
-
-            // A constructor that leaves a required member to its caller must not read it itself.
-            return required
-                ? constructors.All(constructor => SaysItSetsRequiredMembers(constructor)
-                    ? AssignsFirst(constructor, member)
-                    : !MayReadAnywhere(constructor, member))
-                : constructors.Length > 0 && constructors.All(constructor => AssignsFirst(constructor, member));
+            return constructors.Length > 0 && constructors.All(constructor =>
+                (required && !SaysItSetsRequiredMembers(constructor) && !ConstructorReads(constructor, member))
+                || ConstructorLeavesWithin(constructor, member, field, contract)
+                || EveryCreationSets(constructor, member));
         }
 
-        private bool MayReadAnywhere(IMethodSymbol constructor, ISymbol member)
+        private static bool SaysItSetsRequiredMembers(IMethodSymbol constructor) =>
+            constructor.GetAttributes().Any(static attribute =>
+                WellKnown.IsLibraryType(attribute.AttributeClass, "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute"));
+
+        private static bool DefaultMeets(ITypeSymbol type, Contract contract)
+        {
+            if (type.IsValueType && type.SpecialType != SpecialType.None && contract.ClaimsValue(type))
+            {
+                return contract.ValueProven(type, Contract.ZeroOf(type));
+            }
+
+            return !contract.NotEmpty;
+        }
+
+        // The constructor, solved with the field holding its default at the start, leaves it in the range at every normal exit, and
+        // reads it only where it is.
+        private bool ConstructorLeavesWithin(IMethodSymbol constructor, ISymbol member, IFieldSymbol field, Contract contract)
+        {
+            if (constructor.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not ConstructorDeclarationSyntax declaration)
+            {
+                return false;
+            }
+
+            // The other constructor of the type is held to the same.
+            if (declaration.Initializer is { } chained && chained.ThisOrBaseKeyword.IsKind(SyntaxKind.ThisKeyword))
+            {
+                return true;
+            }
+
+            if (_bodies.BodyOf(constructor)?.Root is not { } root
+                || MethodFacts.Create(constructor, root, _isPackable, new StartingValueFacts(this, field)) is not { } facts
+                || !facts.TryGetExitState(out FactState? exit))
+            {
+                return false;
+            }
+
+            TrackedValue key = TrackedValue.ForField(field);
+            bool Within(FactState state) => state.IsBottom || contract.ValueProven(field.Type, state.Get(key));
+            if (exit is not null && !Within(exit))
+            {
+                return false;
+            }
+
+            SemanticModel model = CompilationModels.Of(_compilation, declaration.SyntaxTree);
+            return declaration.DescendantNodes()
+                .Where(node => Sees(model, node, member))
+                .All(node => model.GetOperation(node) is { } read && facts.FactsBefore(read) is { } before && Within(before));
+        }
+
+        private bool ConstructorReads(IMethodSymbol constructor, ISymbol member)
         {
             if (constructor.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not ConstructorDeclarationSyntax declaration)
             {
@@ -89,17 +138,216 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             SemanticModel model = CompilationModels.Of(_compilation, declaration.SyntaxTree);
-            return declaration.DescendantNodes().Any(node => MayRead(model, node, member));
+            return declaration.DescendantNodes().Any(node => Sees(model, node, member));
         }
 
-        private static bool SaysItSetsRequiredMembers(IMethodSymbol constructor) =>
-            constructor.GetAttributes().Any(static attribute =>
-                WellKnown.IsLibraryType(attribute.AttributeClass, "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute"));
+        // Every creation through the constructor is in the code, and each one's object initializer sets the member.
+        private bool EveryCreationSets(IMethodSymbol constructor, ISymbol member)
+        {
+            INamedTypeSymbol owner = member.ContainingType;
+            if (!HasNoUnknownCallers(constructor)
+                || HasUnresolvedRouteTo(constructor)
+                || HasUnresolvedRouteTo(member)
+                || ConstructorReads(constructor, member)
+                // A derived type's constructor calls this one with no operation to see it, and `new T()` names no type.
+                || SourceNamedTypes().Any(type => !SymbolEqualityComparer.Default.Equals(type, owner) && IsOrDerivesFrom(type, owner))
+                || (Index.Creations.Any(static creation => creation.Type is null && !creation.IsConstructorCall) && IsGivenAsATypeArgument(owner)))
+            {
+                return false;
+            }
 
-        // A base constructor runs before this type's, and a virtual call it makes can land in an override that reads the member.
-        private bool IsCalledBackByBase(INamedTypeSymbol owner) =>
-            owner.BaseType is { SpecialType: not (SpecialType.System_Object or SpecialType.System_ValueType) }
-            && SourceNamedTypes().Any(type => IsOrDerivesFrom(type, owner) && type.GetMembers().Any(static member => member.IsOverride && !member.IsImplicitlyDeclared));
+            IReadOnlyList<CallSite> creations = Index.SitesOf(constructor);
+            return creations.Count > 0 && creations.All(site =>
+                site.Call is IObjectCreationOperation { Initializer: { } initializer }
+                && initializer.Initializers.Any(set => set is ISimpleAssignmentOperation assignment
+                    && SymbolEqualityComparer.Default.Equals(
+                        assignment.Target switch
+                        {
+                            IPropertyReferenceOperation property => property.Property.OriginalDefinition,
+                            IFieldReferenceOperation field => field.Field.OriginalDefinition,
+                            _ => null,
+                        },
+                        member.OriginalDefinition)));
+        }
+
+        private bool IsGivenAsATypeArgument(INamedTypeSymbol type)
+        {
+            bool IsIt(ITypeSymbol argument) => SymbolEqualityComparer.Default.Equals(argument.OriginalDefinition, type.OriginalDefinition);
+            foreach (SyntaxTree tree in _compilation.SyntaxTrees)
+            {
+                SemanticModel model = CompilationModels.Of(_compilation, tree);
+                foreach (SyntaxNode node in tree.GetRoot().DescendantNodes())
+                {
+                    ImmutableArray<ITypeSymbol> arguments = node switch
+                    {
+                        GenericNameSyntax or InvocationExpressionSyntax => model.GetSymbolInfo(node).Symbol switch
+                        {
+                            INamedTypeSymbol named => named.TypeArguments,
+                            IMethodSymbol method => method.TypeArguments,
+                            _ => ImmutableArray<ITypeSymbol>.Empty,
+                        },
+                        _ => ImmutableArray<ITypeSymbol>.Empty,
+                    };
+                    if (arguments.Any(IsIt))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        // A base constructor runs before this type's own. It matters only when a virtual call it makes can land in an override that
+        // reads the member or hands the object on.
+        private bool BaseConstructorCanRead(ISymbol member)
+        {
+            INamedTypeSymbol owner = member.ContainingType;
+            var slots = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            var walked = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            bool anything = false;
+            for (INamedTypeSymbol? type = owner.BaseType; type is not null && type.SpecialType is not (SpecialType.System_Object or SpecialType.System_ValueType); type = type.BaseType)
+            {
+                // Nobody sees what a constructor of another assembly calls.
+                anything |= type.DeclaringSyntaxReferences.IsEmpty
+                    || type.InstanceConstructors.Any(constructor => CallsOut(constructor, slots, walked));
+            }
+
+            var seen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            IEnumerable<ISymbol> run = anything
+                ? SourceNamedTypes()
+                    .Where(type => IsOrDerivesFrom(type, owner))
+                    .SelectMany(static type => type.GetMembers())
+                    .Where(static overriding => overriding.IsOverride && !overriding.IsImplicitlyDeclared && overriding is IPropertySymbol or IMethodSymbol { MethodKind: MethodKind.Ordinary })
+                : slots;
+            return run.Any(slot => Follow(slot, member, seen));
+        }
+
+        // The virtual members a constructor or a method it calls on the object names; true when it hands the object to code nobody sees.
+        private bool CallsOut(IMethodSymbol body, HashSet<ISymbol> slots, HashSet<ISymbol> walked)
+        {
+            foreach (SyntaxReference reference in body.DeclaringSyntaxReferences)
+            {
+                SyntaxNode declaration = reference.GetSyntax();
+                SemanticModel model = CompilationModels.Of(_compilation, declaration.SyntaxTree);
+                foreach (SyntaxNode node in declaration.DescendantNodes())
+                {
+                    if (node is ThisExpressionSyntax self && self.Parent is not MemberAccessExpressionSyntax)
+                    {
+                        return true;
+                    }
+
+                    if (node is not SimpleNameSyntax name || CalledOnTheObject(model, name) is not { } called)
+                    {
+                        continue;
+                    }
+
+                    if (called.IsVirtual || called.IsAbstract || called.IsOverride)
+                    {
+                        slots.Add(called);
+                    }
+                    else if (called.DeclaringSyntaxReferences.IsEmpty)
+                    {
+                        if (called.ContainingType.SpecialType != SpecialType.System_Object)
+                        {
+                            return true;
+                        }
+                    }
+                    else if (walked.Add(called))
+                    {
+                        IEnumerable<IMethodSymbol> bodies = called is IPropertySymbol property
+                            ? new[] { property.GetMethod, property.SetMethod }.OfType<IMethodSymbol>()
+                            : new[] { (IMethodSymbol)called };
+                        if (bodies.Any(next => CallsOut(next, slots, walked)))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        // The method or property a name calls or reads on the object the code runs on; null for anything else.
+        private static ISymbol? CalledOnTheObject(SemanticModel model, SimpleNameSyntax name)
+        {
+            if (model.GetSymbolInfo(name).Symbol is not { IsStatic: false } called
+                || called is not (IPropertySymbol or IMethodSymbol { MethodKind: MethodKind.Ordinary }))
+            {
+                return null;
+            }
+
+            return name.Parent is MemberAccessExpressionSyntax access && access.Name == name
+                ? access.Expression is ThisExpressionSyntax or BaseExpressionSyntax ? called : null
+                : name.Parent is MemberBindingExpressionSyntax or NameColonSyntax || name.Parent is AssignmentExpressionSyntax { Parent: InitializerExpressionSyntax }
+                    ? null
+                    : called;
+        }
+
+        // Code that can see the member on the object: a read of it, the object handed on, or a call that runs code that does either.
+        private bool Sees(SemanticModel model, SyntaxNode node, ISymbol member, HashSet<ISymbol>? seen = null)
+        {
+            if (node is ThisExpressionSyntax self)
+            {
+                return self.Parent is not MemberAccessExpressionSyntax;
+            }
+
+            if (member.IsStatic && node is ObjectCreationExpressionSyntax or ImplicitObjectCreationExpressionSyntax)
+            {
+                return model.GetSymbolInfo(node).Symbol is IMethodSymbol made && Follow(made, member, seen ?? new HashSet<ISymbol>(SymbolEqualityComparer.Default));
+            }
+
+            if (node is not SimpleNameSyntax name || model.GetSymbolInfo(name).Symbol is not { } named
+                || name.Ancestors().OfType<InvocationExpressionSyntax>().Any(call => call.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" } && model.GetSymbolInfo(call).Symbol is null))
+            {
+                return false;
+            }
+
+            if (SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, member.OriginalDefinition))
+            {
+                ExpressionSyntax use = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
+                return !(use.Parent is AssignmentExpressionSyntax assigned && assigned.Left == use && assigned.IsKind(SyntaxKind.SimpleAssignmentExpression));
+            }
+
+            ISymbol? followed = member.IsStatic
+                ? named is IPropertySymbol or IMethodSymbol && !named.DeclaringSyntaxReferences.IsEmpty ? named : null
+                : CalledOnTheObject(model, name);
+            return followed is not null && Follow(followed, member, seen ?? new HashSet<ISymbol>(SymbolEqualityComparer.Default));
+        }
+
+        // Whether running the method or property, or an override of it, can see the member.
+        private bool Follow(ISymbol called, ISymbol member, HashSet<ISymbol> seen)
+        {
+            if (!seen.Add(called.OriginalDefinition))
+            {
+                return false;
+            }
+
+            if (called.DeclaringSyntaxReferences.IsEmpty && !called.IsAbstract && !called.IsVirtual)
+            {
+                // Code of another assembly given the object can call back into it; what `object` declares does not.
+                return !called.IsStatic && !called.IsImplicitlyDeclared && called.ContainingType.SpecialType != SpecialType.System_Object;
+            }
+
+            foreach (SyntaxReference reference in called.DeclaringSyntaxReferences)
+            {
+                SyntaxNode declaration = reference.GetSyntax();
+                SemanticModel model = CompilationModels.Of(_compilation, declaration.SyntaxTree);
+                if (declaration.DescendantNodes().Any(node => Sees(model, node, member, seen)))
+                {
+                    return true;
+                }
+            }
+
+            return (called.IsVirtual || called.IsAbstract || called.IsOverride)
+                && SourceNamedTypes()
+                    .Where(type => IsOrDerivesFrom(type, called.ContainingType)
+                        && (IsOrDerivesFrom(type, member.ContainingType) || IsOrDerivesFrom(member.ContainingType, type)))
+                    .SelectMany(type => type.GetMembers(called.Name))
+                    .Where(other => other.IsOverride)
+                    .Any(other => Follow(other, member, seen));
+        }
 
         private static bool IsOrDerivesFrom(INamedTypeSymbol type, INamedTypeSymbol ancestor)
         {
@@ -130,99 +378,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 {
                     yield return type;
                 }
-            }
-        }
-
-        private static bool DefaultMeets(ITypeSymbol type, Contract contract)
-        {
-            if (type.IsValueType && type.SpecialType != SpecialType.None && contract.ClaimsValue(type))
-            {
-                return contract.ValueProven(type, Contract.ZeroOf(type));
-            }
-
-            return !contract.NotEmpty;
-        }
-
-        // The constructor delegates to another of the type's, or assigns the member before it does anything that could read it.
-        private bool AssignsFirst(IMethodSymbol constructor, ISymbol member)
-        {
-            if (constructor.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not ConstructorDeclarationSyntax declaration)
-            {
-                return false;
-            }
-
-            if (declaration.Initializer is { } chained && chained.ThisOrBaseKeyword.IsKind(SyntaxKind.ThisKeyword))
-            {
-                return true;
-            }
-
-            SemanticModel model = CompilationModels.Of(_compilation, declaration.SyntaxTree);
-            IEnumerable<SyntaxNode> statements = declaration.ExpressionBody is { } arrow
-                ? new SyntaxNode[] { arrow.Expression }
-                : declaration.Body?.Statements ?? Enumerable.Empty<SyntaxNode>();
-            foreach (SyntaxNode statement in statements)
-            {
-                if (statement.DescendantNodesAndSelf().Any(node => node is ReturnStatementSyntax || MayRead(model, node, member)))
-                {
-                    return false;
-                }
-
-                SyntaxNode expression = statement is ExpressionStatementSyntax evaluated ? evaluated.Expression : statement;
-                if (expression is AssignmentExpressionSyntax assignment && assignment.IsKind(SyntaxKind.SimpleAssignmentExpression))
-                {
-                    IEnumerable<ExpressionSyntax> targets = assignment.Left is TupleExpressionSyntax tuple
-                        ? tuple.Arguments.Select(static argument => argument.Expression)
-                        : new[] { assignment.Left };
-                    if (targets.Any(target => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(target).Symbol, member)))
-                    {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
-        }
-
-        // Code in a constructor that can see the member: a read of it, the object handed on, or a call that runs the type's own code
-        // on it (for a static member, any code of the compilation).
-        private static bool MayRead(SemanticModel model, SyntaxNode node, ISymbol member)
-        {
-            switch (node)
-            {
-                case ThisExpressionSyntax self:
-                    return self.Parent is not MemberAccessExpressionSyntax;
-                case InvocationExpressionSyntax or ObjectCreationExpressionSyntax or ImplicitObjectCreationExpressionSyntax:
-                    if (model.GetSymbolInfo(node).Symbol is not IMethodSymbol called)
-                    {
-                        return false;
-                    }
-
-                    if (member.IsStatic)
-                    {
-                        return !called.DeclaringSyntaxReferences.IsEmpty;
-                    }
-
-                    return called.MethodKind == MethodKind.LocalFunction
-                        || (!called.IsStatic
-                            && node is InvocationExpressionSyntax
-                            {
-                                Expression: SimpleNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax or BaseExpressionSyntax },
-                            });
-                case IdentifierNameSyntax name:
-                    ISymbol? read = model.GetSymbolInfo(name).Symbol;
-                    ExpressionSyntax use = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
-                    if (use.Parent is AssignmentExpressionSyntax assigned && assigned.Left == use)
-                    {
-                        return false;
-                    }
-
-                    // A property of the object with a body of its own may read the member.
-                    return SymbolEqualityComparer.Default.Equals(read, member)
-                        || (read is IPropertySymbol property
-                            && SymbolEqualityComparer.Default.Equals(property.ContainingType, member.ContainingType)
-                            && TrackedValue.BackingFieldOf(property) is null);
-                default:
-                    return false;
             }
         }
     }

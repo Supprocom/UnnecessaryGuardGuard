@@ -281,7 +281,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         private Contract? ReadWithin(ISymbol member, Contract? contract) =>
-            contract is null || StartsWithin(member, contract) ? contract : null;
+            contract is null || _startsWithin.GetOrAdd(member, held => StartsWithin(held, contract)) ? contract : null;
 
         private bool OverridesStartWithin(IPropertySymbol property) =>
             Contract.Of(property) is not { } inherited

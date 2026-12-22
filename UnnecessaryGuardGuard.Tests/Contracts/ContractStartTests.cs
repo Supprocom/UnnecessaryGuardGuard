@@ -33,16 +33,25 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
             Assert.Equal(unproven, await UnprovenAsync(members).ConfigureAwait(true));
 
         // Where something can read K.P before it holds a value in the range, the range is no fact: nothing is reported, and the
-        // reader's test stays.
+        // reader's test stays. Beside each row that keeps the fact stands the smallest change that takes it away.
         [Theory]
-        [InlineData("internal sealed class K { [InRange(1, 5)] internal int P { get; set; } }", false)]
         [InlineData("internal sealed class K { [InRange(1, 5)] internal int P { get; set; } = 1; }", true)]
-        [InlineData("internal sealed class K { [InRange(1, 5)] internal int P; internal K() { P = 2; } }", true)]
+        [InlineData("internal sealed class K { [InRange(1, 5)] internal int P { get; set; } }", false)]
         [InlineData("internal struct K { [InRange(1, 5)] internal int P; internal K(int unused) { P = 2; } }", false)]
-        [InlineData("internal sealed class K { [InRange(1, 5)] internal int P; } internal static K Make() => new K { P = 2 };", false)]
-        [InlineData("internal sealed class K { [InRange(1, 5)] internal required int P { get; set; } } internal static K Make() => new K { P = 2 };", true)]
+        [InlineData("internal sealed class K { [InRange(1, 5)] internal int P { get; set; } internal K(bool low) { if (low) { P = 1; } else { P = 5; } } }", true)]
+        [InlineData("internal sealed class K { [InRange(1, 5)] internal int P { get; set; } internal K(bool low) { if (low) { P = 1; } } }", false)]
+        [InlineData("internal sealed class K { [InRange(1, 5)] internal int P; internal K() : this(2) { } internal K(int v) { switch (v) { case 1: P = 1; break; default: try { P = 2; } finally { } break; } } }", true)]
+        [InlineData("internal sealed class K { [InRange(1, 5)] internal int P; internal K() : this(2) { } internal K(int v) { switch (v) { case 1: P = 1; break; default: break; } } }", false)]
+        [InlineData("internal static void Use(int v) { } internal sealed class K { [InRange(1, 5)] internal int P; internal K() { P = 2; Use(P); } }", true)]
         [InlineData("internal static void Use(int v) { } internal sealed class K { [InRange(1, 5)] internal int P; internal K() { Use(P); P = 2; } }", false)]
-        [InlineData("internal class B { internal B() { Touch(); } internal virtual void Touch() { } } internal sealed class K : B { [InRange(1, 5)] internal int P; internal K() { P = 2; } internal override void Touch() { } }", false)]
+        [InlineData("internal class B { internal B() { Touch(); } internal virtual void Touch() { } } internal sealed class K : B { [InRange(1, 5)] internal int P; internal K() { P = 2; } internal override void Touch() { } public override string ToString() => \"K\"; }", true)]
+        [InlineData("internal class B { internal B() { Touch(); } internal virtual void Touch() { } } internal sealed class K : B { [InRange(1, 5)] internal int P; internal int Seen; internal K() { P = 2; } internal override void Touch() { Seen = P; } }", false)]
+        [InlineData("internal class B { internal B() { } } internal sealed class K : B { [InRange(1, 5)] internal int P; internal K() { P = 2; } public override string ToString() => P.ToString(); }", true)]
+        [InlineData("internal class B { internal B() { _ = ToString(); } } internal sealed class K : B { [InRange(1, 5)] internal int P; internal K() { P = 2; } public override string ToString() => P.ToString(); }", false)]
+        [InlineData("internal sealed class K { [InRange(1, 5)] internal int P { get; set; } } internal static K Make() => new K { P = 2 };", true)]
+        [InlineData("internal sealed class K { [InRange(1, 5)] internal int P { get; set; } } internal static K Make() => new K { P = 2 }; internal static K Bare() => new K();", false)]
+        [InlineData("internal sealed class K { [InRange(1, 5)] internal int P { get; set; } } internal static K Make() => new K { P = 2 }; internal static T Any<T>() where T : new() => new T(); internal static K Bare() => Any<K>();", false)]
+        [InlineData("internal sealed class K { [InRange(1, 5)] internal required int P { get; set; } } internal static K Make() => new K { P = 2 };", true)]
         [InlineData("internal sealed class K { private int _p = 2; [InRange(1, 5)] internal int P => _p; internal void Set(int v) { if (v < 1 || v > 5) { throw new ArgumentException(); } _p = v; } }", true)]
         public async Task TheRangeIsAFactOnlyWhereTheValueAMemberStartsWithIsInItAsync(string members, bool trusted)
         {
