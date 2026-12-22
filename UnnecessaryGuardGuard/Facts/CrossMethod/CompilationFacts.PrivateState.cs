@@ -551,6 +551,25 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             && AllFieldReferencesAreThisOnly(ownerType, field)
             && MethodNeverWritesPrivateField(callee, field);
 
+        // An SDK call can reach analysed code only through a delegate, an interface or an object it is handed. Only a call whose receiver and
+        // arguments are SDK value types, strings or arrays of them is taken to run no code of the analysed assembly.
+        private bool IsInertSdkCall(IInvocationOperation call) =>
+            call.TargetMethod.MethodKind != MethodKind.DelegateInvoke
+            && (call.Instance is null || IsInertSdkType(call.Instance.Type))
+            && call.Arguments.All(argument => IsInertSdkType(argument.Value.Type));
+
+        private bool IsInertSdkType(ITypeSymbol? type)
+        {
+            if (type is IArrayTypeSymbol array)
+            {
+                return IsInertSdkType(array.ElementType);
+            }
+
+            return type is not null
+                && (type.SpecialType == SpecialType.System_String
+                    || (type.IsValueType && type is not ITypeParameterSymbol && DotNetAssemblies.ShipsWithSdk(_compilation, type.ContainingAssembly)));
+        }
+
         internal bool MethodNeverWritesPrivateField(IMethodSymbol method, IFieldSymbol field) =>
             MethodNeverWritesPrivateField(method.OriginalDefinition, field.OriginalDefinition, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default));
 
@@ -577,7 +596,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 IMethodSymbol target = call.TargetMethod.OriginalDefinition;
                 bool safeTarget = target.Locations.Any(static l => l.IsInSource)
                     ? MethodNeverWritesPrivateField(target, field, visited)
-                    : DotNetAssemblies.ShipsWithSdk(_compilation, target);
+                    : DotNetAssemblies.ShipsWithSdk(_compilation, target) && IsInertSdkCall(call);
                 if (!safeTarget)
                 {
                     return false;
