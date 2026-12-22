@@ -623,9 +623,23 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
-            return IsTrackedLocal(local) || (local.RefKind == RefKind.RefReadOnly && Root is { } root && StableElements.Holds(root, local))
+            return IsTrackedLocal(local) || (local.RefKind == RefKind.RefReadOnly && HasStableElements(local))
                 ? TrackedValue.ForMember(TrackedValue.ForLocal(local), field)
                 : null;
+        }
+
+        private readonly Dictionary<ILocalSymbol, bool> _stableElements = new(SymbolEqualityComparer.Default);
+
+        // The walk over the method and the loop's body is done once for a local.
+        private bool HasStableElements(ILocalSymbol local)
+        {
+            if (!_stableElements.TryGetValue(local, out bool stable))
+            {
+                stable = Root is { } root && StableElements.Holds(root, local);
+                _stableElements.Add(local, stable);
+            }
+
+            return stable;
         }
 
         /// <summary>The key of a local, or null when the engine does not track it.</summary>

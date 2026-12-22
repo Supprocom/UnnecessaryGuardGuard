@@ -117,7 +117,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             if (one.ConstantValue is { HasValue: true, Value: var sized })
             {
-                return !IsZeroNumber(sized);
+                return IsNonZeroNumber(sized);
             }
 
             if (ValueOf(root, one) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Multiply, IsChecked: true, OperatorMethod: null } product
@@ -131,8 +131,22 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 || (IsZeroOnlyWhen(root, product.LeftOperand, count) && IsNeverZero(root, product.RightOperand, seen));
         }
 
-        private static bool IsZeroNumber(object? value) =>
-            value is System.IConvertible number && number.ToDecimal(System.Globalization.CultureInfo.InvariantCulture) == decimal.Zero;
+        private static bool IsZeroNumber(object? value) => Analysis.ConstantReads.IntegerOfConstant(value) == 0;
+
+        // A constant that can't be read is neither zero nor known not to be.
+        private static bool IsNonZeroNumber(object? value) => Analysis.ConstantReads.IntegerOfConstant(value) is < 0 or > 0;
+
+        // A call site's root can be a lambda or a local function, while a captured local is written anywhere in the member around it.
+        private static IOperation Outermost(IOperation operation)
+        {
+            IOperation outer = operation;
+            while (outer.Parent is { } parent)
+            {
+                outer = parent;
+            }
+
+            return outer;
+        }
 
         // The local or parameter an expression reads, when nothing writes it after it got its value.
         private static ISymbol? HeldBy(IOperation root, IOperation value)
@@ -144,7 +158,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 _ => null,
             };
             return held is not null
-                && !root.Descendants().Any(use => SymbolEqualityComparer.Default.Equals(
+                && !Outermost(root).Descendants().Any(use => SymbolEqualityComparer.Default.Equals(
                         use switch
                         {
                             ILocalReferenceOperation local => local.Local,
@@ -160,7 +174,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // The expression itself, or what a local never written again was declared with.
         private static IOperation ValueOf(IOperation root, IOperation value) =>
             HeldBy(root, value) is ILocalSymbol local
-            && root.Descendants().OfType<IVariableDeclaratorOperation>().FirstOrDefault(d => SymbolEqualityComparer.Default.Equals(d.Symbol, local))
+            && Outermost(root).Descendants().OfType<IVariableDeclaratorOperation>().FirstOrDefault(d => SymbolEqualityComparer.Default.Equals(d.Symbol, local))
                 is { Initializer.Value: { } initializer }
                 ? initializer
                 : value;
@@ -191,7 +205,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             if (factor.ConstantValue is { HasValue: true, Value: var constant })
             {
-                return !IsZeroNumber(constant);
+                return IsNonZeroNumber(constant);
             }
 
             switch (factor)

@@ -44,7 +44,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 IInvocationOperation or IObjectCreationOperation or ITypeParameterObjectCreationOperation or IDynamicInvocationOperation
                     or IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation or IDynamicObjectCreationOperation
                     or IEventAssignmentOperation or IAwaitOperation or IInterpolatedStringOperation or IForEachLoopOperation
-                    or IUsingOperation or IUsingDeclarationOperation => true,
+                    or IUsingOperation or IUsingDeclarationOperation
+                    // Its target is a tuple, whatever it writes.
+                    or IDeconstructionAssignmentOperation => true,
                 IPropertyReferenceOperation property => property.Instance?.Type is not { TypeKind: TypeKind.Array }
                     && property.Instance?.Type?.SpecialType != SpecialType.System_String
                     && !FactContext.IsSpanType(property.Instance?.Type, WellKnown.CompilationOf(property)),

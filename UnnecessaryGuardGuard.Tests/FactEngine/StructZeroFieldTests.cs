@@ -52,6 +52,9 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         [InlineData("int count = slots; nuint bytes = unchecked(stride * (nuint)count); Pages[index] = new Page(bytes, index, count);", "", false)]
         [InlineData("int count = slots; nuint bytes = checked((stride - 1) * (nuint)count); Pages[index] = new Page(bytes, index, count);", "", false)]
         [InlineData("int count = slots; nuint bytes = checked(stride * (nuint)count); count++; Pages[index] = new Page(bytes, index, count);", "", false)]
+        [InlineData("int count = slots; nuint bytes = checked(stride * (nuint)count); Bump(); Pages[index] = new Page(bytes, index, count); void Bump() => count++;", "", false)]
+        [InlineData("int count = slots; nuint bytes = checked(stride * (nuint)count); count++; Put(); void Put() => Pages[index] = new Page(bytes, index, count);", "", false)]
+        [InlineData(Created, "(Pages[0], Sink) = (default, 0);", false)]
         [InlineData(Created, "Pages[0] = default;", false)]
         [InlineData(Created, "Touch(Pages);", false)]
         public async Task ASizeOfZeroHasTheCountZero(string create, string body, bool unneeded)
@@ -59,6 +62,23 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             string source = Template.Replace("CREATE", create, StringComparison.Ordinal).Replace("BODY", body, StringComparison.Ordinal);
             var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
             Assert.Equal(unneeded, diagnostics.Any(d => ErrorIds.Contains(d.Id, StringComparer.Ordinal)));
+        }
+
+        [Fact]
+        public async Task ComparisonsWithOtherConstantsDoNotThrow()
+        {
+            const string Source = """
+                internal static class P {
+                    internal static int Read(string s, char c, double d) {
+                        if (s == "abc") { return 1; }
+                        if (c != 'x') { return 2; }
+                        if (d == double.NaN) { return 3; }
+                        return 0;
+                    }
+                }
+                """;
+            var diagnostics = await AnalyzerHarness.RunAsync(Source).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, "AD0001", StringComparison.Ordinal));
         }
     }
 }
