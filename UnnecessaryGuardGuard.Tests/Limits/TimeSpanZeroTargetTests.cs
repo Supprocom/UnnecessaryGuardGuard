@@ -93,6 +93,9 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public sealed record R(DateTime Start) { public bool Late(DateTime at, TimeSpan budget) => at - Start > budget; }", "_ = new R(DateTime.UtcNow).Late(now, TimeSpan.Zero);")]
         [InlineData("public record B(DateTime Start) { public bool Late(DateTime at, TimeSpan budget) => at - Start > budget; } public sealed record R() : B(DateTime.UtcNow);", "_ = new R().Late(now, TimeSpan.Zero);")]
         [InlineData("public static class R { private static TimeSpan Same<T>(TimeSpan by) => by; public static Task Pause(TimeSpan by) => Task.Delay(Same<int>(by)); }", "_ = R.Pause(TimeSpan.Zero);")]
+        [InlineData("public static class R { public static DateTimeOffset At(DateTime when, TimeSpan by) { var all = new[] { by }; return new(when, all[0]); } }", "_ = R.At(now, TimeSpan.Zero);")]
+        [InlineData("public static class R { public static DateTimeOffset At(DateTime when, TimeSpan by) { var pair = (by, 1); return new(when, pair.Item1); } }", "_ = R.At(now, TimeSpan.Zero);")]
+        [InlineData("public static class R { public static DateTimeOffset At(DateTime when, TimeSpan by) { TimeSpan[] all = [by]; foreach (var one in all) { return new(when, one); } return default; } }", "_ = R.At(now, TimeSpan.Zero);")]
         public async Task AZeroForAnOwnMemberThatReachesNoTimeLimitIsNoLimitAsync(string members, string statement) =>
             Assert.Empty(await FindingsAsync(members, statement).ConfigureAwait(true));
 
@@ -118,6 +121,12 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public abstract class B { public abstract Task Pause(TimeSpan by); } public sealed class R : B { public override Task Pause(TimeSpan by) => Task.Delay(by); }", "B p = new R(); _ = p.Pause(TimeSpan.Zero);")]
         [InlineData("public static class R { public static Task Pause(TimeSpan by) => new System.Net.Http.HttpClient { Timeout = by }.GetStringAsync(\"a\"); }", "_ = R.Pause(TimeSpan.Zero);")]
         [InlineData("public static class R { public static Task Pause(TimeSpan by) => Task.Delay((int)by.TotalMilliseconds); }", "_ = R.Pause(TimeSpan.Zero);")]
+        [InlineData("public static class R { public static async Task Pause(Task t, TimeSpan by) { var all = new[] { by }; await Task.Delay(all[0]); } }", "_ = R.Pause(t, TimeSpan.Zero);")]
+        [InlineData("public static class R { public static async Task Pause(Task t, TimeSpan by) { var pair = (by, 1); await t.WaitAsync(pair.Item1); } }", "_ = R.Pause(t, TimeSpan.Zero);")]
+        [InlineData("public static class R { public static async Task Pause(Task t, TimeSpan by) { TimeSpan[] all = [by]; foreach (var one in all) { await Task.Delay(one); } } }", "_ = R.Pause(t, TimeSpan.Zero);")]
+        [InlineData("public static class R { public static async Task Pause(Task t, TimeSpan by) { var (one, other) = (by, 1); await Task.Delay(one); } }", "_ = R.Pause(t, TimeSpan.Zero);")]
+        [InlineData("public static class R { public static async Task Pause(Task t, TimeSpan by) { var all = new TimeSpan[1]; all[0] = by; await Task.Delay(all[0]); } }", "_ = R.Pause(t, TimeSpan.Zero);")]
+        [InlineData("public static class R { public static async Task Pause(Task t, TimeSpan by) { var all = new System.Collections.Generic.List<TimeSpan> { by }; await t.WaitAsync(all[0]); } }", "_ = R.Pause(t, TimeSpan.Zero);")]
         [InlineData("public static class R { public static Task Pause(TimeSpan by) => Task.Delay(TimeSpan.FromTicks(by.Ticks)); }", "_ = R.Pause(TimeSpan.Zero);")]
         [InlineData("public static class R { public static Task Pause(TimeSpan by) { TimeSpan? maybe = by; return maybe is { } some ? Task.Delay(some) : Task.CompletedTask; } }", "_ = R.Pause(TimeSpan.Zero);")]
         [InlineData("public static class R { public static Task Pause(TimeSpan by) { Task Go() => Task.Delay(by); return Go(); } }", "_ = R.Pause(TimeSpan.Zero);")]
