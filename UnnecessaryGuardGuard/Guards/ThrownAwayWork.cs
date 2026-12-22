@@ -64,7 +64,12 @@ namespace UnnecessaryGuardGuard.Guards
             foreach (IReturnOperation exit in Walk(_body, intoFunctions: false).OfType<IReturnOperation>())
             {
                 if (exit.Kind != OperationKind.Return || exit.IsImplicit || CheckOf(exit) is not { } check
-                    || LoopThatDiffers(exit, check, loops) is not { } loop)
+                    || !SaysNothing(exit.ReturnedValue) || LoopThatDiffers(exit, check, loops) is not { } loop)
+                {
+                    continue;
+                }
+
+                if (IsGated(check, loop))
                 {
                     continue;
                 }
@@ -75,7 +80,7 @@ namespace UnnecessaryGuardGuard.Guards
                     continue;
                 }
 
-                if (IsTraced(check) || !HasNoEffectOnThePath(path) || !HasABypassedEffect(path) || !HasAnUnusedParameter(path, loop.Collection))
+                if (IsTraced(check) || !HasNoEffectOnThePath(path) || !HasABypassedEffect(graph, check, path, loop.Collection) || !HasAnUnusedParameter(path, loop.Collection))
                 {
                     continue;
                 }
@@ -84,6 +89,30 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return found;
+        }
+
+        // Nothing, a constant or something empty. Any other value may be the method's answer: the element that differs, or where it is.
+        private bool SaysNothing(IOperation? returned)
+        {
+            if (returned is null)
+            {
+                return true;
+            }
+
+            IOperation value = FactContext.Unwrap(returned);
+            return value.ConstantValue.HasValue
+                || value switch
+                {
+                    IDefaultValueOperation => true,
+                    IArrayCreationOperation array => array.DimensionSizes.All(static size => size.ConstantValue is { HasValue: true, Value: 0 }),
+                    ICollectionExpressionOperation collection => collection.Elements.IsEmpty,
+                    IObjectCreationOperation { Arguments.IsEmpty: true, Initializer: null } creation => WellKnown.IsLibraryType(creation.Type, "System.Collections.Generic.List`1"),
+                    IInvocationOperation { Arguments.IsEmpty: true, TargetMethod: { Name: "Empty" } empty } =>
+                        WellKnown.IsSdkType(_compilation, empty.ContainingType, "System.Array") || WellKnown.IsSdkType(_compilation, empty.ContainingType, "System.Linq.Enumerable"),
+                    IFieldReferenceOperation { Field: { Name: "Empty", ContainingType.SpecialType: SpecialType.System_String } } => true,
+                    IPropertyReferenceOperation { Property.Name: "CompletedTask" } task => WellKnown.IsSdkType(_compilation, task.Property.ContainingType, "System.Threading.Tasks.Task"),
+                    _ => false,
+                };
         }
 
         // The if whose then-branch the return ends, with only blocks between.
@@ -169,7 +198,8 @@ namespace UnnecessaryGuardGuard.Guards
                 if (value.ConstantValue is not { HasValue: true, Value: true }
                     || !Contains(loop.Operation, write)
                     || EnclosingCheck(write, loop) is not { } check
-                    || !Differs(check.Condition, loop))
+                    || !Differs(check.Condition, loop)
+                    || IsGated(check, loop))
                 {
                     return false;
                 }
@@ -192,6 +222,43 @@ namespace UnnecessaryGuardGuard.Guards
 
             return null;
         }
+
+        // Point 2: a parameter or a field that says whether elements are compared at all lets differing collections through,
+        // whether it stands around the comparison or passes an element by ahead of it.
+        private bool IsGated(IOperation comparison, Loop loop)
+        {
+            for (IOperation child = comparison; child.Parent is { } parent; child = parent)
+            {
+                IOperation? gate = parent switch
+                {
+                    IConditionalOperation around when !ReferenceEquals(around.Condition, child) => around.Condition,
+                    ISwitchOperation around when !ReferenceEquals(around.Value, child) => around.Value,
+                    _ => null,
+                };
+                if (gate is not null && ReadsOutside(gate, loop, throughLocals: true))
+                {
+                    return true;
+                }
+            }
+
+            return Walk(loop.Operation, intoFunctions: false).OfType<IConditionalOperation>().Any(skip =>
+                skip.Syntax.SpanStart < comparison.Syntax.SpanStart
+                && Walk(skip, intoFunctions: false).Any(static node => node is IBranchOperation)
+                && ReadsOutside(skip.Condition, loop, throughLocals: true));
+        }
+
+        private bool ReadsOutside(IOperation condition, Loop loop, bool throughLocals) =>
+            Walk(condition, intoFunctions: false).Any(node => node switch
+            {
+                IParameterReferenceOperation read => !SymbolEqualityComparer.Default.Equals(read.Parameter, loop.Collection),
+                IFieldReferenceOperation { Instance: null or IInstanceReferenceOperation, Field.IsConst: false } => true,
+                IPropertyReferenceOperation { Instance: null or IInstanceReferenceOperation } => true,
+                ILocalReferenceOperation local when throughLocals => !SymbolEqualityComparer.Default.Equals(local.Local, loop.Item)
+                    && !SymbolEqualityComparer.Default.Equals(local.Local, loop.Counter)
+                    && WritesOf(local.Local) is { } writes
+                    && writes.Any(write => ReadsOutside(write.Value, loop, throughLocals: false)),
+                _ => false,
+            });
 
         // The declaration's value and every assigned one, or null when the local is written any other way.
         private List<(IOperation Write, IOperation Value)>? WritesOf(ILocalSymbol local)
@@ -237,22 +304,27 @@ namespace UnnecessaryGuardGuard.Guards
         // "a != b": a is a chain of reads off the current element, b a local that only ever holds the same chain off an element.
         private bool Differs(IOperation condition, Loop loop) =>
             FactContext.Unwrap(condition) is IBinaryOperation { OperatorKind: BinaryOperatorKind.NotEquals } differ
-            && (IsKeptFromAnElement(differ.LeftOperand, differ.RightOperand, loop) || IsKeptFromAnElement(differ.RightOperand, differ.LeftOperand, loop));
+            && (IsKeptFromAnElement(differ.LeftOperand, differ.RightOperand, differ, loop) || IsKeptFromAnElement(differ.RightOperand, differ.LeftOperand, differ, loop));
 
-        private bool IsKeptFromAnElement(IOperation read, IOperation kept, Loop loop)
+        private bool IsKeptFromAnElement(IOperation read, IOperation kept, IOperation comparison, Loop loop)
         {
             (IOperation root, List<ISymbol> chain) = ChainOf(read);
-            if (!IsCurrent(root, loop) || FactContext.Unwrap(kept) is not ILocalReferenceOperation local || WritesOf(local.Local) is not { } writes)
+            // A local of the loop holds the current element, not another one.
+            if (!IsCurrent(root, loop) || FactContext.Unwrap(kept) is not ILocalReferenceOperation local || WritesOf(local.Local) is not { } writes
+                || local.Local.DeclaringSyntaxReferences.Any(declared => loop.Operation.Syntax.Span.Contains(declared.Span)))
             {
                 return false;
             }
 
             bool taken = false;
+            bool startsNull = false;
+            bool startsAsAnElement = false;
             foreach ((IOperation write, IOperation value) in writes)
             {
                 bool before = write.Syntax.SpanStart < loop.Operation.Syntax.SpanStart;
                 if (before && value.ConstantValue is { HasValue: true, Value: null })
                 {
+                    startsNull = true;
                     continue;
                 }
 
@@ -264,9 +336,51 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 taken = true;
+                startsAsAnElement |= before && write is IVariableDeclaratorOperation;
             }
 
-            return taken;
+            // Compared while still null, an element differs from nothing at all.
+            return taken && (!startsNull || startsAsAnElement || IsTakenBefore(local.Local, comparison, loop));
+        }
+
+        // A test for null that assigns the local stands ahead of the comparison, or the local is filled with "??=" ahead of it.
+        private static bool IsTakenBefore(ILocalSymbol local, IOperation comparison, Loop loop)
+        {
+            for (IOperation child = comparison; !ReferenceEquals(child, loop.Operation) && child.Parent is { } parent; child = parent)
+            {
+                if (parent is IConditionalOperation check && ReferenceEquals(check.WhenFalse, child) && AssignsWhereNull(check, local))
+                {
+                    return true;
+                }
+
+                if (parent is IBlockOperation block
+                    && block.Operations.TakeWhile(statement => !ReferenceEquals(statement, child)).Any(statement =>
+                        (statement is IConditionalOperation earlier && AssignsWhereNull(earlier, local))
+                        || (statement is IExpressionStatementOperation { Operation: ICoalesceAssignmentOperation fill } && IsReferenceTo(fill.Target, local))))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool AssignsWhereNull(IConditionalOperation check, ILocalSymbol local)
+        {
+            bool testsNull = FactContext.Unwrap(check.Condition) switch
+            {
+                IIsPatternOperation { Pattern: IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: null } } } test =>
+                    IsReferenceTo(FactContext.Unwrap(test.Value), local),
+                IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals } equal =>
+                    (equal.RightOperand.ConstantValue is { HasValue: true, Value: null } && IsReferenceTo(FactContext.Unwrap(equal.LeftOperand), local))
+                    || (equal.LeftOperand.ConstantValue is { HasValue: true, Value: null } && IsReferenceTo(FactContext.Unwrap(equal.RightOperand), local)),
+                IUnaryOperation { OperatorKind: UnaryOperatorKind.Not, Operand: IPropertyReferenceOperation { Property.Name: "HasValue", Instance: { } held } } =>
+                    IsReferenceTo(held, local),
+                _ => false,
+            };
+            IEnumerable<IOperation> statements = check.WhenTrue is IBlockOperation block ? block.Operations : new[] { check.WhenTrue };
+            return testsNull && statements.Any(statement =>
+                statement is IExpressionStatementOperation { Operation: ISimpleAssignmentOperation assignment } && IsReferenceTo(assignment.Target, local));
         }
 
         // The field and plain property reads of an expression, and what they start from.
@@ -353,11 +467,7 @@ namespace UnnecessaryGuardGuard.Guards
             while (pending.Count > 0)
             {
                 BasicBlock block = pending.Pop();
-                IEnumerable<IOperation> operations = block.BranchValue is { } branch ? block.Operations.Append(branch) : block.Operations;
-                path.AddRange(operations
-                    .Select(operation => operation.Syntax)
-                    .Where(syntax => syntax is not StatementSyntax or ExpressionStatementSyntax or LocalDeclarationStatementSyntax or ReturnStatementSyntax)
-                    .Select(syntax => syntax.Span));
+                path.AddRange(SpansOf(block));
                 foreach (BasicBlock source in block.Predecessors.Select(edge => edge.Source).Where(seen.Add))
                 {
                     pending.Push(source);
@@ -366,6 +476,12 @@ namespace UnnecessaryGuardGuard.Guards
 
             foreach (ITryOperation guarded in _nodes.OfType<ITryOperation>())
             {
+                // A catch or finally that holds the check is reached from anywhere in the try.
+                if (guarded.Catches.Any(clause => clause.Syntax.Span.Contains(condition)) || guarded.Finally?.Syntax.Span.Contains(condition) == true)
+                {
+                    path.Add(guarded.Body.Syntax.Span);
+                }
+
                 path.AddRange(guarded.Catches.Select(clause => clause.Syntax.Span));
                 if (guarded.Finally is { } cleanup)
                 {
@@ -389,8 +505,70 @@ namespace UnnecessaryGuardGuard.Guards
         private bool HasNoEffectOnThePath(List<TextSpan> path) =>
             !Walk(_body, intoFunctions: false).Any(node => OnPath(node, path) && IsEffect(node));
 
-        private bool HasABypassedEffect(List<TextSpan> path) =>
-            Walk(_body, intoFunctions: false).Any(node => !OnPath(node, path) && !IsUnderAThrow(node) && IsEffect(node));
+        // Work the exit leaves undone: it could still have run from the check on, it is more than a log line, and it is more than
+        // rewriting the collection itself, which a simplification does only when the elements agree.
+        private bool HasABypassedEffect(ControlFlowGraph graph, IConditionalOperation check, List<TextSpan> path, IParameterSymbol collection)
+        {
+            List<TextSpan> ahead = AheadOf(graph, check);
+            return Walk(_body, intoFunctions: false).Any(node =>
+                OnPath(node, ahead) && !OnPath(node, path) && !IsUnderAThrow(node) && IsEffect(node) && !IsPartOfALogOrARewrite(node, collection));
+        }
+
+        private static List<TextSpan> AheadOf(ControlFlowGraph graph, IConditionalOperation check)
+        {
+            TextSpan condition = check.Condition.Syntax.Span;
+            var pending = new Stack<BasicBlock>(graph.Blocks.Where(block => block.BranchValue is { } value && condition.Contains(value.Syntax.Span)));
+            var seen = new HashSet<BasicBlock>(pending);
+            var ahead = new List<TextSpan>();
+            while (pending.Count > 0)
+            {
+                BasicBlock block = pending.Pop();
+                ahead.AddRange(SpansOf(block));
+                foreach (ControlFlowBranch? branch in new[] { block.ConditionalSuccessor, block.FallThroughSuccessor })
+                {
+                    if (branch?.Destination is { } next && seen.Add(next))
+                    {
+                        pending.Push(next);
+                    }
+                }
+            }
+
+            return ahead;
+        }
+
+        private static IEnumerable<TextSpan> SpansOf(BasicBlock block) =>
+            (block.BranchValue is { } branch ? block.Operations.Append(branch) : block.Operations)
+                .Select(operation => operation.Syntax)
+                .Where(syntax => syntax is not StatementSyntax or ExpressionStatementSyntax or LocalDeclarationStatementSyntax or ReturnStatementSyntax)
+                .Select(syntax => syntax.Span);
+
+        private bool IsPartOfALogOrARewrite(IOperation node, IParameterSymbol collection)
+        {
+            for (IOperation? current = node; current is not null; current = current.Parent)
+            {
+                if (current is IInvocationOperation call
+                    && (IsOn(call.Instance, collection)
+                        || string.Equals(
+                            SiteColumnRules.TraceOf(_compilation, GuardKind.Skip, ImmutableArray.Create<IOperation>(call), _method.ReturnType, branchIsValue: false),
+                            "logs",
+                            System.StringComparison.Ordinal)))
+                {
+                    return true;
+                }
+
+                if (current is ISimpleAssignmentOperation assignment && IndexOf(assignment.Target, collection) is not null)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsOn(IOperation? instance, IParameterSymbol parameter) =>
+            instance is not null
+            && FactContext.Unwrap(instance) is IParameterReferenceOperation read
+            && SymbolEqualityComparer.Default.Equals(read.Parameter, parameter);
 
         private static bool IsUnderAThrow(IOperation node)
         {
@@ -443,7 +621,8 @@ namespace UnnecessaryGuardGuard.Guards
             return _method.Parameters.Any(parameter =>
                 parameter.RefKind != RefKind.Out
                 && !SymbolEqualityComparer.Default.Equals(parameter, collection)
-                && reads.Exists(read => SymbolEqualityComparer.Default.Equals(read.Parameter, parameter))
+                && reads.Exists(read => SymbolEqualityComparer.Default.Equals(read.Parameter, parameter)
+                    && !(read.Parent is ISimpleAssignmentOperation or ITupleOperation && WriteTargets.IsTarget(read)))
                 && !reads.Exists(read => SymbolEqualityComparer.Default.Equals(read.Parameter, parameter) && OnPath(read, path)));
         }
 
