@@ -1,9 +1,11 @@
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Limits;
 
 namespace UnnecessaryGuardGuard.ClassOne
 {
@@ -30,62 +32,69 @@ namespace UnnecessaryGuardGuard.ClassOne
             && root.DescendantsAndSelf().OfType<ICompoundAssignmentOperation>().FirstOrDefault(written => written.Syntax == update.Syntax) is { } original
             && new Reader(root, facts, state).IsZero(original.Value);
 
+        // A Vector128 is two 64-bit halves (System.Runtime.Intrinsics.Vector128<T>).
+        private const int VectorBits = (sizeof(ulong) + sizeof(ulong)) * LimitsCollector.BitsPerByte;
+
         private static bool IsInteger(ITypeSymbol? type) =>
             type?.SpecialType is SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16
                 or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64;
 
         private readonly record struct Reader(IOperation Root, MethodFacts Facts, FactState State)
         {
-            // True when every bit of the value is zero. Only constants, locals written once and operations on those are followed.
-            public bool IsZero(IOperation value)
+            // True when every bit of the value is zero. Only constants, locals written once and operations on those are followed. A
+            // local the update itself names holds what the state says now; a local met inside an initializer was read earlier, so it
+            // counts only when it is written once.
+            public bool IsZero(IOperation value, bool inInitializer = false)
             {
                 switch (value)
                 {
                     case { ConstantValue: { HasValue: true } constant }:
                         return ConstantReads.IntegerOfConstant(constant.Value) == 0;
                     case IParenthesizedOperation parenthesized:
-                        return IsZero(parenthesized.Operand);
+                        return IsZero(parenthesized.Operand, inInitializer);
                     case IConversionOperation { OperatorMethod: null } conversion when IsInteger(conversion.Type) && IsInteger(conversion.Operand.Type):
-                        return IsZero(conversion.Operand);
+                        return IsZero(conversion.Operand, inInitializer);
                     case IBinaryOperation binary when binary.OperatorMethod is null || IsLaneOperator(binary):
-                        return IsZeroResult(binary);
+                        return IsZeroResult(binary, inInitializer);
                     case IConditionalOperation { WhenFalse: { } otherwise } choice:
-                        return IsZero(choice.WhenTrue) && IsZero(otherwise);
+                        return IsZero(choice.WhenTrue, inInitializer) && IsZero(otherwise, inInitializer);
                     case IInvocationOperation { Arguments: [var only] } call
                         when FrameworkApi.IsAny(call.TargetMethod, "System.Numerics.BitOperations.PopCount(uint)", "System.Numerics.BitOperations.PopCount(ulong)")
                             || (string.Equals(call.TargetMethod.Name, "Sum", System.StringComparison.Ordinal)
                                 && WellKnown.IsLibraryType(call.TargetMethod.ContainingType, "System.Runtime.Intrinsics.Vector128")
                                 && IsIntegerVector(only.Value.Type)):
-                        return IsZero(only.Value);
+                        return IsZero(only.Value, inInitializer);
                     case ILocalReferenceOperation reference:
-                        return IsZeroLocal(reference);
+                        return IsZeroLocal(reference, inInitializer);
                     default:
                         return false;
                 }
             }
 
-            private bool IsZeroResult(IBinaryOperation binary) =>
+            private bool IsZeroResult(IBinaryOperation binary, bool inInitializer) =>
                 binary.OperatorKind switch
                 {
-                    BinaryOperatorKind.And or BinaryOperatorKind.Multiply => IsZero(binary.LeftOperand) || IsZero(binary.RightOperand),
+                    BinaryOperatorKind.And or BinaryOperatorKind.Multiply =>
+                        IsZero(binary.LeftOperand, inInitializer) || IsZero(binary.RightOperand, inInitializer),
                     BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr =>
-                        IsZero(binary.LeftOperand) && IsZero(binary.RightOperand),
+                        IsZero(binary.LeftOperand, inInitializer) && IsZero(binary.RightOperand, inInitializer),
                     _ => false,
                 };
 
-            private bool IsZeroLocal(ILocalReferenceOperation reference)
+            private bool IsZeroLocal(ILocalReferenceOperation reference, bool inInitializer)
             {
-                if (IsKnownZero(reference))
+                IOperation? initial = OnlyValueOf(reference.Local);
+                if ((!inInitializer || initial is not null) && IsKnownZero(reference))
                 {
                     return true;
                 }
 
-                if (OnlyValueOf(reference.Local) is not { } initial)
+                if (initial is null)
                 {
                     return false;
                 }
 
-                return IsLaneComparison(initial) ? HasZeroMask(reference.Local) : IsZero(initial);
+                return IsLaneComparison(initial) ? HasZeroMask(reference.Local) : IsZero(initial, inInitializer: true);
             }
 
             private bool IsKnownZero(ILocalReferenceOperation reference)
@@ -118,16 +127,20 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return local.IsRef ? null : declarator?.GetVariableInitializer()?.Value;
             }
 
-            private static bool Writes(IOperation node, ILocalSymbol local)
+            // An assignment (a deconstruction writes every name in its target), an increment, a ref or out argument, or a reference
+            // taken for a ref local, a ref return or a pointer.
+            private static bool Writes(IOperation node, ISymbol symbol)
             {
                 IOperation? target = node switch
                 {
                     IAssignmentOperation assignment => assignment.Target,
                     IIncrementOrDecrementOperation increment => increment.Target,
                     IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => CalleeEffects.Unwrap(argument.Value),
+                    ILocalReferenceOperation or IParameterReferenceOperation when FactAssumer.IsTakenByReference(node.Syntax) => node,
                     _ => null,
                 };
-                return target is ILocalReferenceOperation written && SymbolEqualityComparer.Default.Equals(written.Local, local);
+                return target is not null
+                    && target.DescendantsAndSelf().Any(written => SymbolEqualityComparer.Default.Equals(StatementSafety.SymbolOf(written), symbol));
             }
 
             // `Vector128.Equals` over integer lanes: each lane of the result is all ones or all zeros.
@@ -145,10 +158,16 @@ namespace UnnecessaryGuardGuard.ClassOne
             // A local the state holds zero was made by a method that returns the masks of its arguments, this vector among them.
             private bool HasZeroMask(ILocalSymbol vector)
             {
+                if (OnlyValueOf(vector) is null)
+                {
+                    return false;
+                }
+
                 foreach (IVariableDeclaratorOperation declarator in Root.DescendantsAndSelf().OfType<IVariableDeclaratorOperation>())
                 {
                     if (declarator.GetVariableInitializer()?.Value is IInvocationOperation { Instance: null } call
                         && OnlyValueOf(declarator.Symbol) is not null
+                        && IsInScopeOfTheVector(declarator, vector)
                         && Facts.Context.KeyOfLocal(declarator.Symbol) is { } mask
                         && State.Get(mask).Range is { IsPoint: true, Lo: 0 }
                         && call.Arguments.Any(argument => argument.Value is ILocalReferenceOperation passed
@@ -163,12 +182,19 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return false;
             }
 
+            // The mask's local is declared in the vector's own block or below, so it was made from the vector's present value.
+            private static bool IsInScopeOfTheVector(IVariableDeclaratorOperation mask, ILocalSymbol vector) =>
+                vector.DeclaringSyntaxReferences is [var declared]
+                && declared.GetSyntax().FirstAncestorOrSelf<BlockSyntax>() is { } block
+                && block.Span.Contains(mask.Syntax.Span);
+
             // The method's body is one return of an OR in which the parameter's mask of most significant bits keeps all its bits:
             // unshifted, or shifted left by no more than the bits its lanes leave free in a uint.
             private bool ReturnsTheMaskOf(IMethodSymbol method, IParameterSymbol parameter) =>
-                Facts.Context.CompilationFacts?.BodyRootOf(method.OriginalDefinition) is { } body
+                parameter.RefKind == RefKind.None
+                && Facts.Context.CompilationFacts?.BodyRootOf(method.OriginalDefinition) is { } body
                 && body.DescendantsAndSelf().OfType<IReturnOperation>().ToArray() is [{ ReturnedValue: { } returned }]
-                && !body.DescendantsAndSelf().Any(static node => node is IAssignmentOperation or IIncrementOrDecrementOperation)
+                && !body.DescendantsAndSelf().Any(node => Writes(node, method.OriginalDefinition.Parameters[parameter.Ordinal]))
                 && KeepsMask(returned, parameter.Ordinal);
 
             private static bool KeepsMask(IOperation value, int ordinal) =>
@@ -178,7 +204,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                     IBinaryOperation { OperatorMethod: null, OperatorKind: BinaryOperatorKind.Or } union =>
                         KeepsMask(union.LeftOperand, ordinal) || KeepsMask(union.RightOperand, ordinal),
                     IBinaryOperation { OperatorMethod: null, OperatorKind: BinaryOperatorKind.LeftShift } shift when shift.Type?.SpecialType == SpecialType.System_UInt32 =>
-                        MaskBits(shift.LeftOperand, ordinal) is { } bits && ShiftOf(shift.RightOperand) is { } by && by >= 0 && bits + by <= sizeof(uint) * 8,
+                        MaskBits(shift.LeftOperand, ordinal) is { } bits && ShiftOf(shift.RightOperand) is { } by && by >= 0
+                        && bits + by <= LimitsCollector.IntegerBitWidth(shift.Type),
                     _ => MaskBits(value, ordinal) is not null,
                 };
 
@@ -205,16 +232,12 @@ namespace UnnecessaryGuardGuard.ClassOne
                     : null;
             }
 
+            // The lanes of a Vector128<T>: its bits divided by the bits of the lane type; null for another type or lane.
             private static int? Lanes(ITypeSymbol? type) =>
-                type is INamedTypeSymbol { TypeArguments: [var lane] } vector && WellKnown.IsLibraryType(vector, "System.Runtime.Intrinsics.Vector128`1")
-                    ? lane.SpecialType switch
-                    {
-                        SpecialType.System_SByte or SpecialType.System_Byte => sizeof(long) + sizeof(long),
-                        SpecialType.System_Int16 or SpecialType.System_UInt16 => sizeof(long),
-                        SpecialType.System_Int32 or SpecialType.System_UInt32 => sizeof(int),
-                        SpecialType.System_Int64 or SpecialType.System_UInt64 => sizeof(short),
-                        _ => null,
-                    }
+                type is INamedTypeSymbol { TypeArguments: [var lane] } vector
+                && WellKnown.IsLibraryType(vector, "System.Runtime.Intrinsics.Vector128`1")
+                && LimitsCollector.IntegerBitWidth(lane) is var bits and > 0
+                    ? VectorBits / bits
                     : null;
         }
     }
