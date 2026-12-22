@@ -3,6 +3,8 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
@@ -104,16 +106,32 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         // What the body alone must show before anything outside it is read, computed once per body: two or more span parameters,
-        // and no parameter written.
+        // and no parameter written or handed out by reference (a ref local, a ref return or a pointer writes it under another name).
         private bool MayHaveEqualLengthParameters() =>
             _context.Method.Parameters is [_, _, ..]
             && _context.Root is { } root
             && PairableLengths.GetValue(root, body => new StrongBox<bool>(
                 _context.Method.Parameters.Where(parameter => FactContext.IsSpanType(parameter.Type, _context.Compilation)).Skip(1).Any()
-                && !body.DescendantsAndSelf().Any(static node =>
-                    node is IAssignmentOperation { Target: IParameterReferenceOperation }
-                    or IIncrementOrDecrementOperation { Target: IParameterReferenceOperation }
-                    or IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: IParameterReferenceOperation }))).Value;
+                && !body.DescendantsAndSelf().Any(WritesOrHandsOutAParameter))).Value;
+
+        private static bool WritesOrHandsOutAParameter(IOperation node) =>
+            node is IAssignmentOperation { Target: IParameterReferenceOperation }
+                or IIncrementOrDecrementOperation { Target: IParameterReferenceOperation }
+                or IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: IParameterReferenceOperation }
+            || (node is IParameterReferenceOperation && IsTakenByReference(node.Syntax));
+
+        // `ref p` (a ref local, a ref reassignment, a ref return or a ref conditional) and `&p`; a `ref` argument is read from its operation.
+        private static bool IsTakenByReference(SyntaxNode use)
+        {
+            SyntaxNode node = use;
+            while (node.Parent is ParenthesizedExpressionSyntax or ConditionalExpressionSyntax)
+            {
+                node = node.Parent;
+            }
+
+            return node.Parent is RefExpressionSyntax
+                || node.Parent.IsKind(SyntaxKind.AddressOfExpression);
+        }
 
         /// <summary>The fact of a boolean expression: 1 when it cannot be false, 0 when it cannot be true.</summary>
         public ValueFact TruthOf(FactState state, IOperation operation)
