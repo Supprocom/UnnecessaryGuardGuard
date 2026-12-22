@@ -37,6 +37,12 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             private static System.Collections.Generic.IReadOnlyList<float> Held = new float[1];
             private static readonly System.Collections.Generic.List<float> Shared = new();
             private static readonly System.Lazy<int> Once = new(() => { Shared.Add(0f); return 1; });
+            private sealed class Noisy
+            {
+                public override string ToString() { Shared.Add(0f); return ""; }
+                public void Deconstruct(out int first, out int second) { Shared.Add(0f); first = 0; second = 0; }
+            }
+            private static readonly Noisy Loud = new();
             """;
 
         // The early return on an empty list is reported too, as a narrowing of its own; this asks only for the guard below the loop.
@@ -72,10 +78,12 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1002");
         }
 
-        // Run hands in the list that reading the lazy value adds to.
+        // Run hands in the list that the statement's hidden call adds to.
         [Theory]
         [InlineData("", "var once = Once.Value;")]
         [InlineData("var once = Once.Value;", "")]
+        [InlineData("", "var text = \"\" + Loud;")]
+        [InlineData("", "var hit = Loud is (0, 0);")]
         public async Task ALazyValueThatGrowsTheListKeepsTheGuardAsync(string beforeGrow, string after)
         {
             string method = Method("rest.Count == 0", beforeGrow, string.Empty, after) + "\npublic float Run() => M(Shared);";
