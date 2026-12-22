@@ -143,7 +143,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             ImmutableDictionary<TrackedValue, ValueFact> facts = fact.SameAs(Context.DefaultFor(key)) ? _facts.Remove(key) : _facts.SetItem(key, fact);
             Context.Note(key);
             return new FactState(Context, isBottom: false, facts, _aliases, _definitions, _constraints, _predicates, _taint, _unsettled?.Add(key));
-        }
 
         /// <summary>
         /// Writes a value: forgets everything that depended on the old one (elements, constraints, aliases,
@@ -183,43 +182,110 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return this;
             }
 
-            bool Selected(TrackedValue k) => k.Equals(key) || k.DependsOn(key);
-            var selected = new List<TrackedValue> { key };
-            selected.AddRange(Context.DerivedFrom(key));
+            var selected = new HashSet<TrackedValue> { key };
+            foreach (TrackedValue derived in Context.DerivedFrom(key))
+            {
+                selected.Add(derived);
+            }
 
-            ImmutableDictionary<TrackedValue, ValueFact> facts = _facts.RemoveRange(selected);
+            return KillSelected(selected, resetUnsettled: false);
+        }
+
+        private FactState KillSelected(HashSet<TrackedValue> selected, bool resetUnsettled)
+        {
+            bool Selected(TrackedValue k) => selected.Contains(k) || selected.Any(k.DependsOn);
+            ImmutableDictionary<TrackedValue, ValueFact> facts = RemoveSelectedFacts(selected);
             ImmutableDictionary<CaptureId, TrackedValue> aliases = _aliases.IsEmpty
                 ? _aliases
                 : _aliases.RemoveRange(_aliases.Where(pair => Selected(pair.Value) || Selected(TrackedValue.ForCapture(pair.Key, type: null))).Select(pair => pair.Key));
+            ImmutableDictionary<TrackedValue, FactDefinition> definitions = RemoveSelectedDefinitions(selected, Selected);
+            DifferenceConstraints? constraints = RemoveSelectedConstraints(selected);
+            ImmutableDictionary<PredicateKey, bool> predicates = _predicates.IsEmpty
+                ? _predicates
+                : _predicates.RemoveRange(_predicates.Keys.Where(tag => tag.ReadsAny(Selected)));
+            if (ReferenceEquals(facts, _facts)
+                && ReferenceEquals(aliases, _aliases)
+                && ReferenceEquals(definitions, _definitions)
+                && ReferenceEquals(constraints, _constraints)
+                && ReferenceEquals(predicates, _predicates))
+            {
+                return this;
+            }
+
+            ImmutableHashSet<TrackedValue>? unsettled = resetUnsettled ? null : _unsettled?.Union(selected);
+            return new FactState(Context, isBottom: false, facts, aliases, definitions, constraints, predicates, _taint, unsettled);
+        }
+
+        private ImmutableDictionary<TrackedValue, ValueFact> RemoveSelectedFacts(HashSet<TrackedValue> selected)
+        {
+            if (_facts.IsEmpty)
+            {
+                return _facts;
+            }
+
+            ImmutableDictionary<TrackedValue, ValueFact>.Builder? builder = null;
+            foreach (TrackedValue key in selected)
+            {
+                if (_facts.ContainsKey(key))
+                {
+                    builder ??= _facts.ToBuilder();
+                    builder.Remove(key);
+                }
+            }
+
+            return builder is null ? _facts : builder.ToImmutable();
+        }
+
+        private ImmutableDictionary<TrackedValue, FactDefinition> RemoveSelectedDefinitions(HashSet<TrackedValue> selected, Func<TrackedValue, bool> isSelected)
+        {
+            if (_definitions.IsEmpty)
+            {
+                return _definitions;
+            }
+
             ImmutableDictionary<TrackedValue, FactDefinition> definitions = _definitions;
-            if (!definitions.IsEmpty)
+            foreach (TrackedValue key in selected)
             {
-                foreach (TrackedValue candidate in selected.Concat(selected.SelectMany(Context.ReadersOf)))
+                if (definitions.ContainsKey(key))
                 {
-                    if (definitions.TryGetValue(candidate, out FactDefinition? definition) && (Selected(candidate) || definition.Reads.Any(Selected)))
+                    definitions = definitions.Remove(key);
+                }
+
+                foreach (TrackedValue reader in Context.ReadersOf(key))
+                {
+                    if (definitions.TryGetValue(reader, out FactDefinition? definition) && (isSelected(reader) || definition.Reads.Any(isSelected)))
                     {
-                        definitions = definitions.Remove(candidate);
+                        definitions = definitions.Remove(reader);
                     }
                 }
             }
 
-            DifferenceConstraints? constraints = _constraints;
-            if (constraints is not null)
-            {
-                constraints = constraints.Clone();
-                foreach (TrackedValue gone in selected)
-                {
-                    if (Context.TryIdOf(gone, out int id))
-                    {
-                        constraints.Remove(id);
-                    }
-                }
+            return definitions;
+        }
 
-                constraints = constraints.VariableCount == 0 ? null : constraints;
+        private DifferenceConstraints? RemoveSelectedConstraints(HashSet<TrackedValue> selected)
+        {
+            if (_constraints is null)
+            {
+                return null;
             }
 
-            ImmutableDictionary<PredicateKey, bool> predicates = _predicates.IsEmpty ? _predicates : _predicates.RemoveRange(_predicates.Keys.Where(tag => tag.ReadsAny(Selected)));
-            return new FactState(Context, isBottom: false, facts, aliases, definitions, constraints, predicates, _taint, _unsettled?.Union(selected));
+            DifferenceConstraints? copy = null;
+            foreach (TrackedValue gone in selected)
+            {
+                if (Context.TryIdOf(gone, out int id) && (_constraints.ContainsVariable(id)))
+                {
+                    copy ??= _constraints.Clone();
+                    copy.Remove(id);
+                }
+            }
+
+            if (copy is null)
+            {
+                return _constraints;
+            }
+
+            return copy.VariableCount == 0 ? null : copy;
         }
 
         /// <summary>Forgets every value the predicate selects, with the constraints, aliases and definitions on them.</summary>
@@ -301,14 +367,35 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         /// <summary>True when the state holds <c>x - y &lt;= c</c> for a <c>c</c> no larger than the one given.</summary>
         public bool HoldsDifferenceAtMost(TrackedValue x, TrackedValue y, long c) =>
-            _constraints?.Clone().GetBound(Context.IdOf(x), Context.IdOf(y)) is { } bound && bound <= c;
+            _constraints is not null
+            && Context.TryIdOf(x, out int ix)
+            && Context.TryIdOf(y, out int iy)
+            && _constraints.ReadBound(ix, iy) is { } bound
+            && bound <= c;
 
         /// <summary>True when a tag the match accepts is held as true.</summary>
         public bool HasPredicate(Func<PredicateKey, bool> match) => _predicates.Any(pair => pair.Value && match(pair.Key));
 
         /// <summary>Records that a pure predicate gave the value for these arguments.</summary>
-        public FactState WithPredicate(PredicateKey predicate, bool value) =>
-            IsBottom ? this : new FactState(Context, isBottom: false, _facts, _aliases, _definitions, _constraints, _predicates.SetItem(predicate, value), _taint, unsettled: null);
+        public FactState WithPredicate(PredicateKey predicate, bool value)
+        {
+            if (IsBottom)
+            {
+                return this;
+            }
+
+            NotePredicateKeys(predicate);
+            return new FactState(Context, isBottom: false, _facts, _aliases, _definitions, _constraints, _predicates.SetItem(predicate, value), _taint, unsettled: null);
+        }
+
+        private void NotePredicateKeys(PredicateKey predicate)
+        {
+            _ = predicate.ReadsAny(key =>
+            {
+                Context.Note(key);
+                return false;
+            });
+        }
 
         /// <summary>
         /// The array's elements can be written by code the engine does not see (a call that got the array, another name for
@@ -356,36 +443,175 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return other;
             }
 
-            if (other.IsBottom)
+            if (other.IsBottom || ReferenceEquals(this, other))
             {
                 return this;
             }
 
-            var keys = new HashSet<TrackedValue>(_facts.Keys);
-            keys.UnionWith(other._facts.Keys);
-            ImmutableDictionary<TrackedValue, ValueFact>.Builder facts = ImmutableDictionary.CreateBuilder<TrackedValue, ValueFact>();
-            foreach (TrackedValue key in keys)
+            ArrayTaint taint = _taint.Join(other._taint);
+            ImmutableDictionary<TrackedValue, ValueFact> facts = JoinFacts(other);
+            ImmutableDictionary<CaptureId, TrackedValue> aliases = JoinAliases(other._aliases);
+            ImmutableDictionary<TrackedValue, FactDefinition> definitions = JoinDefinitions(other._definitions);
+            DifferenceConstraints? constraints = JoinConstraints(other._constraints);
+            ImmutableDictionary<PredicateKey, bool> predicates = JoinPredicates(other._predicates);
+            if (ReferenceEquals(facts, _facts)
+                && ReferenceEquals(aliases, _aliases)
+                && ReferenceEquals(definitions, _definitions)
+                && ReferenceEquals(constraints, _constraints)
+                && ReferenceEquals(predicates, _predicates)
+                && taint.SameAs(_taint))
             {
-                ValueFact joined = Get(key).Join(other.Get(key));
-                if (!joined.SameAs(Context.DefaultFor(key)))
+                return this;
+            }
+
+            return new FactState(Context, isBottom: false, facts, aliases, definitions, constraints, predicates, taint, unsettled: null);
+        }
+
+        private ImmutableDictionary<TrackedValue, ValueFact> JoinFacts(FactState other)
+        {
+            if (ReferenceEquals(_facts, other._facts) && _taint.SameAs(other._taint))
+            {
+                return _facts;
+            }
+
+            ImmutableDictionary<TrackedValue, ValueFact>.Builder? builder = null;
+            foreach (KeyValuePair<TrackedValue, ValueFact> pair in _facts)
+            {
+                ValueFact otherFact = other.Get(pair.Key);
+                if (!pair.Value.SameAs(otherFact))
                 {
-                    facts[key] = joined;
+                    ValueFact joined = pair.Value.Join(otherFact);
+                    if (!joined.SameAs(pair.Value))
+                    {
+                        builder ??= _facts.ToBuilder();
+                        if (joined.SameAs(Context.DefaultFor(pair.Key)))
+                        {
+                            builder.Remove(pair.Key);
+                        }
+                        else
+                        {
+                            builder[pair.Key] = joined;
+                        }
+                    }
                 }
             }
 
-            ImmutableDictionary<CaptureId, TrackedValue> aliases = _aliases.Where(pair => Lookup(other._aliases, pair.Key) is { } t && t.Equals(pair.Value)).ToImmutableDictionary();
-            // A definition holds after the join when both paths hold it; when either path keeps only its non-finite part
-            // (after a store that may alias its operands), only that part holds.
-            ImmutableDictionary<TrackedValue, FactDefinition> definitions = _definitions
-                .Where(pair => Lookup(other._definitions, pair.Key) is { } d && ReferenceEquals(d.Expression, pair.Value.Expression))
-                .ToImmutableDictionary(
-                    pair => pair.Key,
-                    pair => Lookup(other._definitions, pair.Key) is { NonFiniteOnly: true } d && !pair.Value.NonFiniteOnly ? d : pair.Value);
-            DifferenceConstraints? constraints = _constraints is not null && other._constraints is not null ? _constraints.Join(other._constraints) : null;
-            ImmutableDictionary<PredicateKey, bool> predicates = _predicates
-                .Where(pair => other._predicates.TryGetValue(pair.Key, out bool value) && value == pair.Value)
-                .ToImmutableDictionary();
-            return new FactState(Context, isBottom: false, facts.ToImmutable(), aliases, definitions, constraints?.VariableCount == 0 ? null : constraints, predicates, _taint.Join(other._taint), unsettled: null);
+            foreach (KeyValuePair<TrackedValue, ValueFact> pair in other._facts)
+            {
+                if (!_facts.ContainsKey(pair.Key))
+                {
+                    ValueFact joined = Get(pair.Key).Join(pair.Value);
+                    if (!joined.SameAs(Context.DefaultFor(pair.Key)))
+                    {
+                        builder ??= _facts.ToBuilder();
+                        builder[pair.Key] = joined;
+                    }
+                }
+            }
+
+            return builder is null ? _facts : builder.ToImmutable();
+        }
+
+        private ImmutableDictionary<CaptureId, TrackedValue> JoinAliases(ImmutableDictionary<CaptureId, TrackedValue> otherAliases)
+        {
+            if (ReferenceEquals(_aliases, otherAliases) || _aliases.IsEmpty)
+            {
+                return _aliases;
+            }
+
+            if (otherAliases.IsEmpty)
+            {
+                return otherAliases;
+            }
+
+            ImmutableDictionary<CaptureId, TrackedValue>.Builder? builder = null;
+            foreach (KeyValuePair<CaptureId, TrackedValue> pair in _aliases)
+            {
+                if (!otherAliases.TryGetValue(pair.Key, out TrackedValue? otherTarget) || !otherTarget.Equals(pair.Value))
+                {
+                    builder ??= _aliases.ToBuilder();
+                    builder.Remove(pair.Key);
+                }
+            }
+
+            return builder is null ? _aliases : builder.ToImmutable();
+        }
+
+        private ImmutableDictionary<TrackedValue, FactDefinition> JoinDefinitions(ImmutableDictionary<TrackedValue, FactDefinition> otherDefinitions)
+        {
+            if (ReferenceEquals(_definitions, otherDefinitions) || _definitions.IsEmpty)
+            {
+                return _definitions;
+            }
+
+            if (otherDefinitions.IsEmpty)
+            {
+                return otherDefinitions;
+            }
+
+            ImmutableDictionary<TrackedValue, FactDefinition>.Builder? builder = null;
+            foreach (KeyValuePair<TrackedValue, FactDefinition> pair in _definitions)
+            {
+                if (!otherDefinitions.TryGetValue(pair.Key, out FactDefinition? otherDef)
+                    || !ReferenceEquals(otherDef.Expression, pair.Value.Expression))
+                {
+                    builder ??= _definitions.ToBuilder();
+                    builder.Remove(pair.Key);
+                }
+                else if (otherDef.NonFiniteOnly && !pair.Value.NonFiniteOnly)
+                {
+                    builder ??= _definitions.ToBuilder();
+                    builder[pair.Key] = otherDef;
+                }
+            }
+
+            return builder is null ? _definitions : builder.ToImmutable();
+        }
+
+        private DifferenceConstraints? JoinConstraints(DifferenceConstraints? otherConstraints)
+        {
+            if (_constraints is null || otherConstraints is null)
+            {
+                return null;
+            }
+
+            if (ReferenceEquals(_constraints, otherConstraints))
+            {
+                return _constraints;
+            }
+
+            DifferenceConstraints joined = _constraints.Join(otherConstraints);
+            if (joined.VariableCount == 0)
+            {
+                return null;
+            }
+
+            return joined.SameAs(_constraints) ? _constraints : joined;
+        }
+
+        private ImmutableDictionary<PredicateKey, bool> JoinPredicates(ImmutableDictionary<PredicateKey, bool> otherPredicates)
+        {
+            if (ReferenceEquals(_predicates, otherPredicates) || _predicates.IsEmpty)
+            {
+                return _predicates;
+            }
+
+            if (otherPredicates.IsEmpty)
+            {
+                return otherPredicates;
+            }
+
+            ImmutableDictionary<PredicateKey, bool>.Builder? builder = null;
+            foreach (KeyValuePair<PredicateKey, bool> pair in _predicates)
+            {
+                if (!otherPredicates.TryGetValue(pair.Key, out bool value) || value != pair.Value)
+                {
+                    builder ??= _predicates.ToBuilder();
+                    builder.Remove(pair.Key);
+                }
+            }
+
+            return builder is null ? _predicates : builder.ToImmutable();
         }
 
         /// <summary>
@@ -446,22 +672,104 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>True when both states hold the same facts, constraints, aliases and definitions.</summary>
         public bool SameAs(FactState other)
         {
+            if (ReferenceEquals(this, other))
+            {
+                return true;
+            }
+
             if (IsBottom || other.IsBottom)
             {
                 return IsBottom && other.IsBottom;
             }
 
-            if (_facts.Count != other._facts.Count || _aliases.Count != other._aliases.Count || _definitions.Count != other._definitions.Count)
+            if (_facts.Count != other._facts.Count
+                || _aliases.Count != other._aliases.Count
+                || _definitions.Count != other._definitions.Count
+                || _predicates.Count != other._predicates.Count
+                || !_taint.SameAs(other._taint))
             {
                 return false;
             }
 
-            bool sameFacts = _facts.All(pair => Lookup(other._facts, pair.Key) is { } fact && fact.SameAs(pair.Value));
-            bool sameAliases = _aliases.All(pair => Lookup(other._aliases, pair.Key) is { } target && target.Equals(pair.Value));
-            bool sameDefinitions = _definitions.All(pair => Lookup(other._definitions, pair.Key) is { } d && ReferenceEquals(d.Expression, pair.Value.Expression) && d.NonFiniteOnly == pair.Value.NonFiniteOnly);
-            bool samePredicates = _predicates.Count == other._predicates.Count
-                && _predicates.All(pair => other._predicates.TryGetValue(pair.Key, out bool value) && value == pair.Value);
-            return sameFacts && sameAliases && sameDefinitions && samePredicates && _taint.SameAs(other._taint) && SameConstraints(other);
+            return SameFactsMap(other._facts)
+                && SameAliasesMap(other._aliases)
+                && SameDefinitionsMap(other._definitions)
+                && SamePredicatesMap(other._predicates)
+                && SameConstraints(other);
+        }
+
+        private bool SameFactsMap(ImmutableDictionary<TrackedValue, ValueFact> otherFacts)
+        {
+            if (ReferenceEquals(_facts, otherFacts))
+            {
+                return true;
+            }
+
+            foreach (KeyValuePair<TrackedValue, ValueFact> pair in _facts)
+            {
+                if (!otherFacts.TryGetValue(pair.Key, out ValueFact? fact) || !fact.SameAs(pair.Value))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool SameAliasesMap(ImmutableDictionary<CaptureId, TrackedValue> otherAliases)
+        {
+            if (ReferenceEquals(_aliases, otherAliases))
+            {
+                return true;
+            }
+
+            foreach (KeyValuePair<CaptureId, TrackedValue> pair in _aliases)
+            {
+                if (!otherAliases.TryGetValue(pair.Key, out TrackedValue? target) || !target.Equals(pair.Value))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool SameDefinitionsMap(ImmutableDictionary<TrackedValue, FactDefinition> otherDefinitions)
+        {
+            if (ReferenceEquals(_definitions, otherDefinitions))
+            {
+                return true;
+            }
+
+            foreach (KeyValuePair<TrackedValue, FactDefinition> pair in _definitions)
+            {
+                if (!otherDefinitions.TryGetValue(pair.Key, out FactDefinition? def)
+                    || !ReferenceEquals(def.Expression, pair.Value.Expression)
+                    || def.NonFiniteOnly != pair.Value.NonFiniteOnly)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool SamePredicatesMap(ImmutableDictionary<PredicateKey, bool> otherPredicates)
+        {
+            if (ReferenceEquals(_predicates, otherPredicates))
+            {
+                return true;
+            }
+
+            foreach (KeyValuePair<PredicateKey, bool> pair in _predicates)
+            {
+                if (!otherPredicates.TryGetValue(pair.Key, out bool value) || value != pair.Value)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         /// <inheritdoc />
@@ -525,9 +833,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private bool SameConstraints(FactState other)
         {
+            if (ReferenceEquals(_constraints, other._constraints))
+            {
+                return true;
+            }
+
             if (_constraints is null || other._constraints is null)
             {
-                return _constraints is null && other._constraints is null;
+                return false;
             }
 
             return _constraints.SameAs(other._constraints);
