@@ -250,31 +250,73 @@ namespace UnnecessaryGuardGuard.Contracts
             }
 
             SemanticModel model = CompilationModels.Of(state.Compilation, declaration.SyntaxTree);
-            IEnumerable<ExpressionSyntax?> statements = declaration.ExpressionBody is { } arrow
-                ? new[] { arrow.Expression }
-                : declaration.Body?.Statements.Select(static statement => (statement as ExpressionStatementSyntax)?.Expression)
-                    ?? Enumerable.Empty<ExpressionSyntax?>();
-            foreach (ExpressionSyntax? statement in statements)
+            IEnumerable<SyntaxNode> statements = declaration.ExpressionBody is { } arrow
+                ? new SyntaxNode[] { arrow.Expression }
+                : declaration.Body?.Statements ?? Enumerable.Empty<SyntaxNode>();
+            foreach (SyntaxNode statement in statements)
             {
-                if (statement is not AssignmentExpressionSyntax assignment
-                    || !assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
-                    || assignment.Right.DescendantNodesAndSelf().Any(node =>
-                        node is InvocationExpressionSyntax or ObjectCreationExpressionSyntax or ImplicitObjectCreationExpressionSyntax or ThisExpressionSyntax
-                        || (node is IdentifierNameSyntax read && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(read).Symbol, member))))
+                if (statement.DescendantNodesAndSelf().Any(node => node is ReturnStatementSyntax || MayRead(model, node, member)))
                 {
                     return false;
                 }
 
-                IEnumerable<ExpressionSyntax> targets = assignment.Left is TupleExpressionSyntax tuple
-                    ? tuple.Arguments.Select(static argument => argument.Expression)
-                    : new[] { assignment.Left };
-                if (targets.Any(target => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(target).Symbol, member)))
+                SyntaxNode? expression = statement is ExpressionStatementSyntax evaluated ? evaluated.Expression : statement;
+                if (expression is AssignmentExpressionSyntax assignment && assignment.IsKind(SyntaxKind.SimpleAssignmentExpression))
                 {
-                    return true;
+                    IEnumerable<ExpressionSyntax> targets = assignment.Left is TupleExpressionSyntax tuple
+                        ? tuple.Arguments.Select(static argument => argument.Expression)
+                        : new[] { assignment.Left };
+                    if (targets.Any(target => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(target).Symbol, member)))
+                    {
+                        return true;
+                    }
                 }
             }
 
             return false;
+        }
+
+        // Code in a constructor that can see the member: a read of it, the object handed on, or a call that runs the type's own code
+        // on it (for a static member, any code of the compilation).
+        private static bool MayRead(SemanticModel model, SyntaxNode node, ISymbol member)
+        {
+            switch (node)
+            {
+                case ThisExpressionSyntax self:
+                    return self.Parent is not MemberAccessExpressionSyntax;
+                case InvocationExpressionSyntax or ObjectCreationExpressionSyntax or ImplicitObjectCreationExpressionSyntax:
+                    if (model.GetSymbolInfo(node).Symbol is not IMethodSymbol called)
+                    {
+                        return false;
+                    }
+
+                    if (member.IsStatic)
+                    {
+                        return !called.DeclaringSyntaxReferences.IsEmpty;
+                    }
+
+                    return called.MethodKind == MethodKind.LocalFunction
+                        || (!called.IsStatic
+                            && node is InvocationExpressionSyntax
+                            {
+                                Expression: SimpleNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax or BaseExpressionSyntax },
+                            });
+                case IdentifierNameSyntax name:
+                    ISymbol? read = model.GetSymbolInfo(name).Symbol;
+                    ExpressionSyntax use = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
+                    if (use.Parent is AssignmentExpressionSyntax assigned && assigned.Left == use)
+                    {
+                        return false;
+                    }
+
+                    // A property of the object with a body of its own may read the member.
+                    return SymbolEqualityComparer.Default.Equals(read, member)
+                        || (read is IPropertySymbol property
+                            && SymbolEqualityComparer.Default.Equals(property.ContainingType, member.ContainingType)
+                            && TrackedValue.BackingFieldOf(property) is null);
+                default:
+                    return false;
+            }
         }
 
         private static IEnumerable<INamedTypeSymbol> SourceTypes(Compilation compilation)

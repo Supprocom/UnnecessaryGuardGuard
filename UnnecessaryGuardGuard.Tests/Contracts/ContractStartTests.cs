@@ -39,6 +39,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         [InlineData("[InRange(1, 5)] internal int P { get; set; } = 1;", false)]
         [InlineData("[InRange(1, 5)] internal int _p;", true)]
         [InlineData("internal sealed class K { [InRange(1, 5)] internal int P; internal K() { P = 2; } }", false)]
+        [InlineData("internal sealed class K { [NotEmpty] internal int[] Items; internal K(double d) { if (double.IsNaN(d)) { throw new ArgumentException(); } Items = new int[2]; } }", false)]
         [InlineData("internal static void Use(int v) { } internal sealed class K { [InRange(1, 5)] internal int P; internal K() { Use(P); P = 2; } }", true)]
         public async Task TheValueAMemberStartsWithMeetsItsContractAsync(string members, bool unproven) =>
             Assert.Equal(unproven, await UnprovenAsync(members).ConfigureAwait(true));
