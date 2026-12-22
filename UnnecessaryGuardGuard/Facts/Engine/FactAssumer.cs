@@ -239,7 +239,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private FactState AssumeBinary(FactState state, IBinaryOperation binary, bool truth)
         {
-            if (binary.OperatorMethod is { } method && !FactCalls.IsOperationTable(method))
+            if (binary.OperatorMethod is { } method && !FactCalls.IsOperationTable(method) && !IsTypeNullTest(binary, method))
             {
                 return state;
             }
@@ -1098,6 +1098,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private static FloatClass Complement(FloatClass classes) =>
             FloatClass.FromBits(FloatClass.AllBits & ~classes.Bits);
+
+        // `==` and `!=` of System.Type itself against null: .NET's own operators, which answer what the built-in comparison would.
+        private static bool IsTypeNullTest(IBinaryOperation binary, IMethodSymbol method) =>
+            method is { MethodKind: MethodKind.UserDefinedOperator, Name: WellKnownMemberNames.EqualityOperatorName or WellKnownMemberNames.InequalityOperatorName }
+            && WellKnown.IsLibraryType(method.ContainingType, "System.Type")
+            && (IsNullConstant(binary.LeftOperand) || IsNullConstant(binary.RightOperand));
 
         private static bool IsNullConstant(IOperation operation) =>
             operation.ConstantValue is { HasValue: true, Value: null };
