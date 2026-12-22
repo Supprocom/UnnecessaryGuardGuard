@@ -57,6 +57,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return Covered(part, exit);
             }
 
+            if (exit.Kind == ExitKind.ReturnConstant && !seed.IsBottom && UpperEndSearch.Holds(facts, scope, conditional))
+            {
+                return Covered(part, exit);
+            }
+
             if (seed.IsBottom || !TryFindBlocks(facts, scope, ifStatement, loop, seed, out int seedBlock, out int fireBlock))
             {
                 return null;
