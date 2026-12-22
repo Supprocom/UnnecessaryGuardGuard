@@ -43,8 +43,8 @@ namespace UnnecessaryGuardGuard.Analysis
                 RefinementDepth = refinementDepth ?? read.RefinementDepth,
             };
             Policy = new SeverityPolicy(compilation, options.AnalyzerConfigOptionsProvider, build);
-            Sink = new UggDiagnosticSink(overrides, Policy);
             Facts = new CompilationFacts(compilation, build.IsPackable, GlobalLimits) { ProofObserver = proofObserver };
+            Sink = new UggDiagnosticSink(overrides, Policy, new Defer.OtherAnalyzers(compilation, options, build.Analyzers, Facts.ModelOf));
             HasBoundaryAttribute = Analysis.Boundaries.ExistsIn(compilation);
             HasContractAttributes = Contract.ExistsIn(compilation);
         }

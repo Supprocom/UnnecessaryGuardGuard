@@ -264,7 +264,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 root = parent;
             }
 
-            return !root.Descendants().OfType<IAssignmentOperation>().Any(assignment => SymbolOfSource(Strip(assignment.Target)) is { } written && SymbolEqualityComparer.Default.Equals(written, left))
+            return !root.Descendants().SelectMany(WriteTargets.AssignedBy).Any(target => SymbolOfSource(Strip(target)) is { } written && SymbolEqualityComparer.Default.Equals(written, left))
                 && !root.Descendants().OfType<IArgumentOperation>().Any(argument => argument.Parameter is { RefKind: RefKind.Ref or RefKind.Out } && SymbolOfSource(Strip(argument.Value)) is { } passed && SymbolEqualityComparer.Default.Equals(passed, left));
         }
 
@@ -437,7 +437,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                         return false;
                     }
                 }
-                else if (node is IAssignmentOperation { Target: ILocalReferenceOperation written } && SymbolEqualityComparer.Default.Equals(written.Local, local))
+                else if (WriteTargets.AssignedBy(node).Any(target => target is ILocalReferenceOperation written && SymbolEqualityComparer.Default.Equals(written.Local, local)))
                 {
                     return false;
                 }

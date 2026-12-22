@@ -41,6 +41,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 IInvocationOperation invocation => EvaluateInvocation(state, invocation),
                 IPropertyReferenceOperation property => EvaluateProperty(state, property),
                 IObjectCreationOperation creation => EvaluateObjectCreation(creation),
+                // `new T()` of a type parameter that is a class is never null; of any other it can be, T being `int?`.
+                ITypeParameterObjectCreationOperation { Type.IsReferenceType: true } => NotNullOf(operation.Type),
                 ICollectionExpressionOperation collection => EvaluateCollectionExpression(collection),
                 IAnonymousObjectCreationOperation or IDelegateCreationOperation
                     or IInterpolatedStringOperation or ITypeOfOperation => NotNullOf(operation.Type),
@@ -81,10 +83,19 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return result;
         }
 
-        private static ValueFact EvaluateCollectionExpression(ICollectionExpressionOperation collection) =>
-            collection.Elements.All(static el => el is not ISpreadOperation)
+        private ValueFact EvaluateCollectionExpression(ICollectionExpressionOperation collection)
+        {
+            // A [CollectionBuilder] type gets its value from a Create method, and one that is not .NET's may return null.
+            if (collection.ConstructMethod is { MethodKind: not MethodKind.Constructor } builder
+                && (_context.Compilation is not { } compilation || !DotNetAssemblies.ShipsWithSdk(compilation, builder)))
+            {
+                return FactTypes.TopOfExpression(collection.Type);
+            }
+
+            return collection.Elements.All(static el => el is not ISpreadOperation)
                 ? NotNullOf(collection.Type).WithLength(Interval.Point(collection.Elements.Length))
                 : NotNullOf(collection.Type);
+        }
 
         private ValueFact EvaluateStackAlloc(FactState state, IOperation alloc)
         {
@@ -239,7 +250,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return NullState.NotNull;
             }
 
-            if (conversion.IsIdentity || conversion.IsReference)
+            // Between reference types the reference itself is passed on, as around a target-typed new or a collection expression, which are
+            // neither identity nor reference conversions. From dynamic a user's operator can run.
+            if (conversion.IsIdentity || conversion.IsReference
+                || (from.IsReferenceType && to.IsReferenceType && from.TypeKind != TypeKind.Dynamic))
             {
                 return source.Nullness;
             }
@@ -267,6 +281,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             ValueFact left = Evaluate(state, binary.LeftOperand);
             ValueFact right = Evaluate(state, binary.RightOperand);
             ValueFact result = FactArithmetic.Binary(binary.OperatorKind, left, right, binary.Type, binary.IsChecked);
+            if (binary.OperatorKind == BinaryOperatorKind.Divide && IsIntegerByItself(state, binary))
+            {
+                return FromConstant(binary.Type, 1.0);
+            }
+
             if (binary.OperatorKind == BinaryOperatorKind.Subtract && HalfRelation.DifferenceFloor(_context, this, state, binary) is { } floor)
             {
                 return result.WithRange(result.Range.Meet(floor));
@@ -275,6 +294,73 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return binary.OperatorKind == BinaryOperatorKind.Add && HalfRelation.SumRange(_context, this, state, binary) is { } sumRange
                 ? result.WithRange(result.Range.Meet(sumRange))
                 : result;
+        }
+
+        // A float division of an integer converted to float by the same integer converted the same way, when the integer is not zero:
+        // both sides round to one finite nonzero value, so the quotient is exactly 1.
+        private bool IsIntegerByItself(FactState state, IBinaryOperation binary)
+        {
+            if (binary.Type?.SpecialType is not (SpecialType.System_Single or SpecialType.System_Double)
+                || IntegerBehind(state, binary.LeftOperand, binary.Type) is not { } dividend
+                || IntegerBehind(state, binary.RightOperand, binary.Type) is not { } divisor
+                || IntegerKey(dividend) is not { } x
+                || IntegerKey(divisor) is not { } y
+                || !(x.Equals(y) || (state.HoldsDifferenceAtMost(x, y, 0) && state.HoldsDifferenceAtMost(y, x, 0))))
+            {
+                return false;
+            }
+
+            Interval range = Evaluate(state, divisor).Range;
+            return !range.IsEmpty && (range.Lo > 0 || range.Hi < 0);
+        }
+
+        /// <summary>
+        /// The key a relation between integers is held under: the value's own, or, for the count of a parameter's collection (which
+        /// has none of its own), the member of that parameter. Only a relation recorded where the parameter is never written uses the latter.
+        /// </summary>
+        private TrackedValue? IntegerKey(IOperation value) =>
+            _context.TryGetKey(value)
+            ?? (value is IPropertyReferenceOperation { Instance: IParameterReferenceOperation owner, Property: var property } && _context.TryGetKey(owner) is { } ownerKey
+                ? TrackedValue.ForMember(ownerKey, property)
+                : null);
+
+        // The int a float operand is converted from, seen through `+ 0` and `- 0`; null when it is not such a conversion.
+        private IOperation? IntegerBehind(FactState state, IOperation operand, ITypeSymbol floating)
+        {
+            while (operand is IParenthesizedOperation parenthesized)
+            {
+                operand = parenthesized.Operand;
+            }
+
+            if (operand is not IConversionOperation { OperatorMethod: null, Operand: { Type.SpecialType: SpecialType.System_Int32 } value } conversion
+                || !SymbolEqualityComparer.Default.Equals(conversion.Type, floating))
+            {
+                return null;
+            }
+
+            while (true)
+            {
+                switch (value)
+                {
+                    case IParenthesizedOperation inner:
+                        value = inner.Operand;
+                        break;
+                    case IBinaryOperation { OperatorMethod: null, OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum when IsZeroIn(state, sum.RightOperand):
+                        value = sum.LeftOperand;
+                        break;
+                    case IBinaryOperation { OperatorMethod: null, OperatorKind: BinaryOperatorKind.Add } sum when IsZeroIn(state, sum.LeftOperand):
+                        value = sum.RightOperand;
+                        break;
+                    default:
+                        return value;
+                }
+            }
+        }
+
+        private bool IsZeroIn(FactState state, IOperation value)
+        {
+            Interval range = Evaluate(state, value).Range;
+            return range.IsPoint && range.Lo == 0;
         }
 
         private static bool IsLogical(BinaryOperatorKind kind) =>
@@ -579,7 +665,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             IPropertySymbol property = reference.Property;
             if (_context.TryGetKey(reference) is { } key)
             {
-                return state.Get(key);
+                ValueFact held = state.Get(key);
+                return IsOperationTreeValue(reference) ? held.WithNullness(held.Nullness.Meet(NullState.NotNull)) : held;
             }
 
             ValueFact typed = FactTypes.TopOfExpression(property.Type);
@@ -611,9 +698,24 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return Evaluate(state, instance).WithNullness(NullState.NotNull);
             }
 
+            if (IsOperationTreeValue(reference))
+            {
+                return typed.WithNullness(NullState.NotNull);
+            }
+
             // A get-only or init-only auto-property of another instance: what every constructor leaves in it.
             return property.Parameters.IsEmpty ? typed.Meet(_context.SymbolFacts.FactOf(property)) : typed;
         }
+
+        // Only Roslyn implements its operation tree ([InternalImplementationOnly]), so a get-only property that an IOperation interface
+        // declares non-null is what Roslyn documents it to be. Not through `?.`, whose result is null with its receiver.
+        private static bool IsOperationTreeValue(IPropertyReferenceOperation reference) =>
+            reference.Property is { SetMethod: null, Type.IsReferenceType: true, NullableAnnotation: NullableAnnotation.NotAnnotated, ContainingType: { TypeKind: TypeKind.Interface } declaring }
+            && reference.Property.OriginalDefinition.NullableAnnotation == NullableAnnotation.NotAnnotated
+            && reference.Instance is not (null or IConditionalAccessInstanceOperation)
+            && (IsOperationInterface(declaring) || declaring.AllInterfaces.Any(IsOperationInterface));
+
+        private static bool IsOperationInterface(INamedTypeSymbol type) => WellKnown.IsLibraryType(type, "Microsoft.CodeAnalysis.IOperation");
 
         private ValueFact EvaluateArrayCreation(FactState state, IArrayCreationOperation creation)
         {

@@ -52,7 +52,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private static bool HasLocalSideEffects(IOperation operation) =>
             operation.DescendantsAndSelf().Any(node =>
-                node is ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation or IDeconstructionAssignmentOperation
+                node is IAssignmentOperation or IIncrementOrDecrementOperation
                 || (node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } arg && !IsFreshOutDeclarationOnly(operation, arg)));
 
         private static bool IsFreshOutDeclarationOnly(IOperation root, IArgumentOperation arg) =>
@@ -70,7 +70,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                             || FactContext.IsSpanType(property.Instance?.Type, WellKnown.CompilationOf(property))
                             || property.Property.ContainingType.SpecialType == SpecialType.System_String)),
                 IObjectCreationOperation or IAwaitOperation or IEventReferenceOperation or IFlowCaptureOperation => false,
-                ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation => false,
+                IAssignmentOperation or IIncrementOrDecrementOperation => false,
                 _ => true,
             };
 
@@ -103,6 +103,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return CompoundAssign(state, compound, havoc);
                 case IIncrementOrDecrementOperation increment:
                     return Increment(state, increment, havoc);
+                // The graph lowers `??=`; where it is met as it is, what it may have written is forgotten.
+                case ICoalesceAssignmentOperation coalesce:
+                    return KillTarget(state, coalesce.Target);
                 case IDeconstructionAssignmentOperation deconstruction:
                     return KillTargets(state, deconstruction.Target);
                 case IVariableDeclaratorOperation declarator:
@@ -240,13 +243,39 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private FactState CopyConstraints(FactState state, TrackedValue key, IOperation value)
         {
-            FactTarget? source = _context.TryGetTarget(value, FactFamily.Integer);
+            FactTarget? source = _context.TryGetTarget(AddendOfZeroSum(state, key, value), FactFamily.Integer);
             bool applies = source is { IsLength: false }
                 && FactTypes.FamilyOf(key.Type) == FactFamily.Integer
                 && !source.Key.Equals(key);
             return applies && source is not null
                 ? state.WithConstraint(key, source.Key, 0).WithConstraint(source.Key, key, 0)
                 : state;
+        }
+
+        // `x + 0`, `0 + x` and `x - 0` are x, so what is stored is tied to x as a copy is. Not when the value reads the key written:
+        // the operands would be read after the write. Nor when the sum writes anything: `y + (y = 0)` is what y was, not what it is.
+        private IOperation AddendOfZeroSum(FactState state, TrackedValue key, IOperation value)
+        {
+            if (value is not IBinaryOperation { OperatorMethod: null, OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum
+                || FactTypes.FamilyOf(sum.Type) != FactFamily.Integer
+                || !sum.DescendantsAndSelf().All(IsStableNode)
+                || _context.ReadsOf(sum).Any(read => read.Equals(key) || read.DependsOn(key)))
+            {
+                return value;
+            }
+
+            if (IsZero(state, sum.RightOperand))
+            {
+                return sum.LeftOperand;
+            }
+
+            return sum.OperatorKind == BinaryOperatorKind.Add && IsZero(state, sum.LeftOperand) ? sum.RightOperand : value;
+        }
+
+        private bool IsZero(FactState state, IOperation operand)
+        {
+            Interval range = _evaluator.Evaluate(state, operand).Range;
+            return !range.IsEmpty && range.IsPoint && range.Lo == 0;
         }
 
         private FactDefinition? DefinitionFor(TrackedValue key, IOperation value)

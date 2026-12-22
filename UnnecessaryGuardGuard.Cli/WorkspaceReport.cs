@@ -339,6 +339,9 @@ namespace UnnecessaryGuardGuard.Cli
             }
 
             builder[BuildProperties.ProjectReferenceAssembliesKey] = MergeProjectReferences(project, solution, baseGlobal);
+            builder[BuildProperties.AnalyzersKey] = string.Join(
+                ",",
+                project.AnalyzerReferences.Select(reference => System.IO.Path.GetFileNameWithoutExtension(reference.FullPath)).Where(name => !string.IsNullOrEmpty(name)));
             return (builder.ToImmutable(), tfm);
         }
 

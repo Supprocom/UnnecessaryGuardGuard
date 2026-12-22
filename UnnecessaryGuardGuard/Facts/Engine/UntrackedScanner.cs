@@ -77,23 +77,16 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             foreach (IOperation node in function.DescendantsAndSelf())
             {
-                switch (node)
+                // A deconstruction forgets everything its target names, receivers and indexes too.
+                if (node is IDeconstructionAssignmentOperation deconstruction)
                 {
-                    case ISimpleAssignmentOperation assignment:
-                        AddAliasedStorage(assignment.Target, untracked);
-                        break;
-                    case ICompoundAssignmentOperation compound:
-                        AddAliasedStorage(compound.Target, untracked);
-                        break;
-                    case IIncrementOrDecrementOperation increment:
-                        AddAliasedStorage(increment.Target, untracked);
-                        break;
-                    case IDeconstructionAssignmentOperation deconstruction:
-                        AddReferences(deconstruction.Target, untracked);
-                        break;
-                    case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
-                        AddAliasedStorage(argument.Value, untracked);
-                        break;
+                    AddReferences(deconstruction.Target, untracked);
+                    continue;
+                }
+
+                foreach (IOperation target in WriteTargets.TargetsOf(node))
+                {
+                    AddAliasedStorage(target, untracked);
                 }
             }
         }

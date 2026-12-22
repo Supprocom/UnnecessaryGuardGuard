@@ -76,12 +76,13 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
             while (changed);
 
-            ReportMoved(candidates.Select(c => c.Guard).Where(valid.Contains).ToList(), qualifying, reported, report);
+            ReportMoved(candidates.Select(c => c.Guard).Where(valid.Contains).ToList(), qualifying, state, reported, report);
         }
 
         private static void ReportMoved(
             List<GuardSite> moved,
             List<(IMethodSymbol Caller, List<(GuardSite Guard, IMethodSymbol Callee, IInvocationOperation Call, IOperation? CallerRoot)> Uses)> qualifying,
+            UggCompilationState state,
             HashSet<GuardSite> reported,
             Action<GuardSite, string> report)
         {
@@ -92,11 +93,12 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 {
                     var names = string.Join(", ", callers.Select(q => q.Caller.ToDisplayString()).Distinct(StringComparer.Ordinal));
                     var lines = string.Join(", ", callers.SelectMany(q => q.Uses).Select(use => PlacementArea.Where(use.Call.Syntax)).Distinct(StringComparer.Ordinal));
-                    report(guard, string.Format(
+                    var found = string.Format(
                         CultureInfo.InvariantCulture,
-                        "Every caller of this method ({0}) passes the same value to callees that start with this same test (calls at {1}) and makes at least one of those calls on every path. The one test belongs in the caller, before the calls.",
+                        "Every caller of this method ({0}) passes the same value to callees that start with this same test (calls at {1}) and makes at least one of those calls on every path. ",
                         names,
-                        lines));
+                        lines);
+                    report(guard, found + NullableEnding.Moved("The one test belongs in the caller, before the calls", guard, state, argumentsChecked: true));
                 }
             }
         }

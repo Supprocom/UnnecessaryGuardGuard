@@ -36,6 +36,25 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
 
         private static Probe Compile(string source, bool packable = false) => new(source, packable);
 
+        // Code outside the compilation may call a comparer on several threads at once, and D makes B's Compare one.
+        private const string Comparing =
+            "internal class B { private int _n; public int Compare(string? x, string? y) { _n = x == null ? 0 : 1; return _n; } } "
+            + "public static class C { public static int Run() => new B().Compare(\"a\", \"b\"); } ";
+
+        [Fact]
+        public void AMethodThatADerivedClassGivesToAnOutsideInterfaceIsAnEntry()
+        {
+            var probe = Compile(Comparing + "internal sealed class D : B, IComparer<string> { }");
+            Assert.True(probe.Routes.IsSharedResolved(probe.Field("B", "_n"), RouteMode.Strict));
+        }
+
+        [Fact]
+        public void WithoutThatInterfaceTheMethodIsNoEntry()
+        {
+            var probe = Compile(Comparing + "internal sealed class D : B { }");
+            Assert.False(probe.Routes.IsSharedResolved(probe.Field("B", "_n"), RouteMode.Strict));
+        }
+
         // Reflection.
 
         [Fact]

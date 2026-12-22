@@ -109,7 +109,10 @@ The missing rate now throws, so UGG reports no finding.
 | Findings | What they report | Default severity |
 |---|---|---|
 | UGG1001-UGG1003 | A guard, or a part of one, that never fires, or that a later check covers always or in some cases | Error |
+| UGG1004 | A guard that looks unnecessary, but UGG can't rule out a route that would need it; the message names the route | Information |
+| UGG1005 | A part of a guard that is always true when it's reached | Error |
 | UGG2001-UGG2003 | A guard in the wrong place: inside a loop it doesn't depend on, repeated on every path from one point, or outside the boundary that creates the value | Error |
+| UGG3102 | A reject that leaves no trace: a guard or `switch` arm that returns `false`, or a guard, arm or `catch` that returns `null` where the result may be null (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Information |
 | UGG3103-UGG3106, UGG3002 | A replace, clamp, skip, swallow or drop that leaves no trace (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Warning |
 | UGG3003, UGG3004 | An override missing a line its ID requires; an override that is no longer needed | Error |
 | UGG4001-UGG4003 | Dynamic dispatch; an untyped value read outside a boundary; type checking switched off (`#nullable disable`, `!`) | Error |
@@ -117,6 +120,7 @@ The missing rate now throws, so UGG reports no finding.
 | UGG6001-UGG6003 | A value not proven to meet a `[Finite]`, `[InRange]`, `[NotEmpty]` or `[PropagatesNonFinite]` contract | Error |
 | UGG7001-UGG7005 | A limit written as a literal instead of read from configuration (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Warning |
 | UGG9002, UGG9004, UGG9005 | Analyzers switched off or UGG's build inputs missing; a test project referenced by production code, or a test project that is packable | Error |
+| UGG9007 | A `ugg_limit_*` setting that isn't a whole number of 0 or more, or that is below UGG's own default where a lower value would hide findings | Error |
 | UGG0001 | One summary line per project | Information |
 
 ## Checking AI-generated code?
@@ -166,13 +170,8 @@ Don't raise the UGGO diagnostics, which mark each override, to errors: every ove
 ## Using it with the .NET analyzers
 
 **CA1062.** With `AnalysisMode` set to `All` (or `latest-all`), the .NET analyzer CA1062 asks for a null check on every
-public method's arguments. In a project with `<IsPackable>false</IsPackable>`, UnnecessaryGuardGuard suggests removing
-such a check when the parameter isn't nullable and its callers in the project never pass null. Switch CA1062 off there:
-
-```ini
-[*.cs]
-dotnet_diagnostic.CA1062.severity = none
-```
+public method's arguments. Where it does, UnnecessaryGuardGuard leaves that check alone. You don't have to switch either of
+them off.
 
 ## Building from source
 

@@ -478,6 +478,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                         : baseFieldFact;
                 case TrackedKind.Element when key.Array is { Symbol: IParameterSymbol or IFieldSymbol } array && array.Symbol is not null:
                     return unknown.Meet(SymbolFacts.ElementFactOf(array.Symbol));
+                case TrackedKind.Member when key.Symbol is IFieldSymbol held:
+                    return unknown.Meet(SymbolFacts.FactOf(held));
                 case TrackedKind.Member when key.Symbol is IPropertySymbol property:
                     // What every constructor leaves in the property, and, for a parameter of a method whose every caller is in the code, what the callers' own checks say of it.
                     ValueFact built = unknown.Meet(SymbolFacts.FactOf(property));
@@ -543,7 +545,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case IParameterReferenceOperation { Parameter: { } parameter }:
                     return KeyOfParameter(parameter);
                 case IFieldReferenceOperation field:
-                    return IsTrackedField(field) ? InternFieldKey(field.Field) : null;
+                    return IsTrackedField(field) ? InternFieldKey(field.Field) : TryGetStructFieldKey(field);
                 case IPropertyReferenceOperation property:
                     return IsSpanIndexer(property) ? TryGetSpanElementKey(property) : TryGetBackingKey(property) ?? TryGetMemberKey(property);
                 case IArrayElementReferenceOperation element:
@@ -605,6 +607,33 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             return TryGetKey(Unwrap(instance)) is { Kind: TrackedKind.Local or TrackedKind.Parameter } owner ? TrackedValue.ForMember(owner, property) : null;
         }
+
+        // A readonly field of a readonly struct a local holds keeps its value while the local is not written: a local by value, or a
+        // `ref readonly` iteration variable over elements the loop leaves alone.
+        private TrackedValue? TryGetStructFieldKey(IFieldReferenceOperation reference)
+        {
+            IFieldSymbol field = reference.Field;
+            if (field.IsStatic
+                || !field.IsReadOnly
+                || field.ContainingType is not { TypeKind: TypeKind.Struct, IsReadOnly: true }
+                || reference.Instance is not ILocalReferenceOperation { Local: var local }
+                || _untracked.Contains(local)
+                || !SymbolEqualityComparer.Default.Equals(local.ContainingSymbol, Method))
+            {
+                return null;
+            }
+
+            return IsTrackedLocal(local) || (local.RefKind == RefKind.RefReadOnly && HasStableElements(local))
+                ? TrackedValue.ForMember(TrackedValue.ForLocal(local), field)
+                : null;
+        }
+
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<ILocalSymbol, bool> _stableElements = new(SymbolEqualityComparer.Default);
+
+        // The walk over the method and the loop's body is done once for a local. A solved context is read by several threads, and each
+        // of them gets the same answer.
+        private bool HasStableElements(ILocalSymbol local) =>
+            _stableElements.GetOrAdd(local, key => Root is { } root && StableElements.Holds(root, key));
 
         /// <summary>The key of a local, or null when the engine does not track it.</summary>
         public TrackedValue? KeyOfLocal(ILocalSymbol local)

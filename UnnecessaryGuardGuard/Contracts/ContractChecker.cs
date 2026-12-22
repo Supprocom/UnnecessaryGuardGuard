@@ -97,6 +97,12 @@ namespace UnnecessaryGuardGuard.Contracts
                 case IIncrementOrDecrementOperation increment:
                     CheckWrite(increment.Target, null, increment, function, functionRoot);
                     break;
+                case ICoalesceAssignmentOperation coalesce:
+                    CheckWrite(coalesce.Target, coalesce.Value, coalesce, function, functionRoot);
+                    break;
+                case IDeconstructionAssignmentOperation deconstruction:
+                    CheckDeconstruction(deconstruction, function, functionRoot);
+                    break;
                 case IFieldInitializerOperation fieldInitializer:
                     foreach (var field in fieldInitializer.InitializedFields)
                     {
@@ -179,7 +185,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 return facts;
             }
 
-            var unproven = ReturnContracts(method).FirstOrDefault(contract => !Proven(contract, method.ReturnType, value, LazyFacts(), functionRoot));
+            var unproven = ReturnContracts(_state.Compilation, method).FirstOrDefault(contract => !Proven(contract, method.ReturnType, value, LazyFacts(), functionRoot));
             if (unproven is not null)
             {
                 ReportContractFinding(
@@ -189,6 +195,17 @@ namespace UnnecessaryGuardGuard.Contracts
                     LazyFacts(),
                     provenUnprovenMessage: $"This return of '{method.Name}' must meet {Describe(unproven)}, and nothing here proves it.",
                     cutMessage: $"This return of '{method.Name}' has contract {Describe(unproven)} and UGG stopped at its analysis budget{CutReasonSuffix(LazyFacts())}; consider verifying that the returned value meets {Describe(unproven)}.");
+            }
+        }
+
+        // Each target gets the value in the same place of the tuple written out; where the values aren't written out, nothing proves them.
+        private void CheckDeconstruction(IDeconstructionAssignmentOperation deconstruction, IMethodSymbol? function, IOperation functionRoot)
+        {
+            IOperation[] targets = WriteTargets.AssignedBy(deconstruction).ToArray();
+            IOperation[] values = WriteTargets.Parts(deconstruction.Value).ToArray();
+            for (int i = 0; i < targets.Length; i++)
+            {
+                CheckWrite(targets[i], values.Length == targets.Length ? values[i] : null, deconstruction, function, functionRoot);
             }
         }
 
@@ -262,7 +279,7 @@ namespace UnnecessaryGuardGuard.Contracts
             };
 
         // The method's own contract on its return value, and that of every member it overrides or implements.
-        private static IEnumerable<Contract> ReturnContracts(IMethodSymbol method)
+        private static IEnumerable<Contract> ReturnContracts(Compilation compilation, IMethodSymbol method)
         {
             var members = new List<IMethodSymbol> { method.OriginalDefinition };
             for (var current = method.OverriddenMethod; current is not null; current = current.OverriddenMethod)
@@ -270,16 +287,8 @@ namespace UnnecessaryGuardGuard.Contracts
                 members.Add(current.OriginalDefinition);
             }
 
-            foreach (var contract in method.ContainingType.AllInterfaces)
-            {
-                foreach (var member in contract.GetMembers().OfType<IMethodSymbol>())
-                {
-                    if (SymbolEqualityComparer.Default.Equals(method.ContainingType.FindImplementationForInterfaceMember(member), method))
-                    {
-                        members.Add(member.OriginalDefinition);
-                    }
-                }
-            }
+            // An interface may be given to the method by a derived class, which knows of it while the method's own class does not.
+            members.AddRange(InterfaceImplementations.MembersOf(compilation, method));
 
             return members.Select(member => Contract.Of(member)).OfType<Contract>().Where(contract => contract.HasClaim);
         }

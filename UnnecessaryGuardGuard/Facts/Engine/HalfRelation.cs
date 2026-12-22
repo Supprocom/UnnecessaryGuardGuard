@@ -25,17 +25,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
-            IOperation core = value;
-            while (core is IConversionOperation { IsTryCast: false, OperatorMethod: null } conversion
-                && FactTypes.FamilyOf(conversion.Type) == FactFamily.Integer
-                && FactTypes.FamilyOf(conversion.Operand.Type) is FactFamily.Integer or FactFamily.Float)
+            IOperation core = UnderIntegerConversions(value);
+            if (core is not IInvocationOperation invocation || !HasTwoArguments(invocation))
             {
-                core = conversion.Operand;
+                return null;
             }
 
-            if (core is not IInvocationOperation invocation
-                || !HasTwoArguments(invocation)
-                || ReadMin(context, invocation) is not { } read)
+            var (candidate, isMin) = ReadMinOrPick(context, invocation);
+            if (candidate is not { } read)
             {
                 return null;
             }
@@ -62,6 +59,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
+            if (!isMin)
+            {
+                // total - small is within total as small is not negative; small itself must be within it.
+                return before.HoldsDifferenceAtMost(small, total, 0)
+                    ? PredicateKey.CreateUpperBound(read.Min, key, total, read.MaxExactExclusive)
+                    : null;
+            }
+
             Interval minimum = FactArithmetic.MinRange(smallFact.Range, evaluator.Evaluate(before, difference).Range);
             if (read.MaxExactExclusive is null && !FactTypes.FitsInType(minimum, key.Type))
             {
@@ -69,6 +74,52 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return PredicateKey.CreateHalfRelation(read.Min, key, total, read.MaxExactExclusive);
+        }
+
+        // The value under the conversions that give an integer from an integer or a floating-point value.
+        private static IOperation UnderIntegerConversions(IOperation value)
+        {
+            IOperation core = value;
+            while (core is IConversionOperation { IsTryCast: false, OperatorMethod: null } conversion
+                && FactTypes.FamilyOf(conversion.Type) == FactFamily.Integer
+                && FactTypes.FamilyOf(conversion.Operand.Type) is FactFamily.Integer or FactFamily.Float)
+            {
+                core = conversion.Operand;
+            }
+
+            return core;
+        }
+
+        // The two values the call picks between: a Min's, or else those of a call that hands back one of its arguments.
+        private static ((IMethodSymbol Min, IOperation First, IOperation Second, long? MaxExactExclusive)? Call, bool IsMin) ReadMinOrPick(
+            FactContext context,
+            IInvocationOperation invocation)
+        {
+            // A call that is not known to be a Min but hands back one of its arguments still stays below a bound both are within.
+            var candidate = ReadMin(context, invocation);
+            var isMin = candidate is not null;
+            if (!isMin
+                && MayPickAnArgument(invocation.TargetMethod)
+                && IsArgumentPick(context, invocation.TargetMethod)
+                && invocation.Arguments is [{ Parameter.Ordinal: 0 } leftArgument, var rightArgument])
+            {
+                candidate = (invocation.TargetMethod.OriginalDefinition, leftArgument.Value, rightArgument.Value, ExactCeilingOf(invocation.TargetMethod.ReturnType));
+            }
+
+            return (candidate, isMin);
+        }
+
+        // The cheap part of the question, from the signature alone.
+        private static bool MayPickAnArgument(IMethodSymbol method) =>
+            method is { IsStatic: true, Parameters: [var first, var second] }
+            && SymbolEqualityComparer.Default.Equals(first.Type, method.ReturnType)
+            && SymbolEqualityComparer.Default.Equals(second.Type, method.ReturnType);
+
+        // The answer rests on another method's body, which the solve's receipt does not name: the solve is not to be reused.
+        private static bool IsArgumentPick(FactContext context, IMethodSymbol method)
+        {
+            SolveReceipt.NoteUncacheable();
+            return context.CompilationFacts?.IsArgumentPick(method) == true;
         }
 
         // UGG override: UGG7001
@@ -149,6 +200,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return matched && (ceiling is not { } maxExact || (smallRange.Hi is { } hi && hi < maxExact));
         }
 
+        private static bool HoldsExactUpperBound(FactState state, TrackedValue small, TrackedValue total, Interval smallRange)
+        {
+            long? ceiling = null;
+            bool matched = state.HasPredicate(tag => tag.IsUpperBound(small, total, out ceiling));
+            return matched && (ceiling is not { } maxExact || (smallRange.Hi is { } hi && hi < maxExact));
+        }
+
         /// <summary>
         /// For <c>(n - k) + v</c> (either order of the sum) when the state holds <c>k + k &lt;= n</c> and <c>v - k &lt;= 0</c>: the sum is at most
         /// <c>n</c> and so does not overflow, and it is at least the least <c>k</c> plus the least <c>v</c>. Null when the state does not hold both.
@@ -178,14 +236,29 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             Interval least = evaluator.Evaluate(state, subtract.RightOperand).Range;
-            if (!HoldsExactHalfRelation(state, small, total, least))
+            Interval addedRange = evaluator.Evaluate(state, added).Range;
+            Interval totalRange = evaluator.Evaluate(state, subtract.LeftOperand).Range;
+            if (addedRange.Lo is not { } addedLow)
             {
                 return null;
             }
 
-            Interval addedRange = evaluator.Evaluate(state, added).Range;
-            Interval totalRange = evaluator.Evaluate(state, subtract.LeftOperand).Range;
-            if (least.Lo is not { } smallLow || smallLow < 0 || addedRange.Lo is not { } addedLow)
+            long smallLow;
+            if (HoldsExactHalfRelation(state, small, total, least))
+            {
+                if (least.Lo is not { } low || low < 0)
+                {
+                    return null;
+                }
+
+                smallLow = low;
+            }
+            else if (addedLow >= 0 && HoldsExactUpperBound(state, small, total, least))
+            {
+                // The added value is at most small and not negative, so small is not negative and total - small is at least 0.
+                smallLow = 0;
+            }
+            else
             {
                 return null;
             }

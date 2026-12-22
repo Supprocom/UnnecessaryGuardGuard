@@ -45,6 +45,29 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 isHalfRelationTag: true,
                 halfMaxExactExclusive: maxExactExclusive);
 
+        // Marks the constants of an upper-bound tag, so that it is never equal to a half-relation tag of the same method.
+        private const string UpperBoundMark = "upper";
+
+        /// <summary>Builds the tag <c>small &lt;= total</c>, held where <paramref name="small"/> is below the exact ceiling.</summary>
+        public static PredicateKey CreateUpperBound(IMethodSymbol method, TrackedValue small, TrackedValue total, long? maxExactExclusive) =>
+            new(
+                method,
+                ImmutableArray.Create<TrackedValue?>(small, total),
+                ImmutableArray.Create<object?>(maxExactExclusive, UpperBoundMark),
+                isHalfRelationTag: false,
+                halfMaxExactExclusive: maxExactExclusive);
+
+        /// <summary>True for the upper-bound tag of these two values.</summary>
+        public bool IsUpperBound(TrackedValue small, TrackedValue total, out long? maxExactExclusive)
+        {
+            maxExactExclusive = _halfMaxExactExclusive;
+            return !_isHalfRelationTag
+                && _constants is [_, UpperBoundMark]
+                && _keys is [var first, var second]
+                && Equals(first, small)
+                && Equals(second, total);
+        }
+
         /// <summary>The predicate.</summary>
         public IMethodSymbol Method { get; }
 

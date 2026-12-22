@@ -78,12 +78,13 @@ namespace UnnecessaryGuardGuard
         /// <summary>The descriptor of a listed refuse site (ugg report --sites). It is not supported: nothing reports a refuse, so it cannot be configured.</summary>
         public static readonly DiagnosticDescriptor ListedRefuse = new(DiagnosticIds.RefuseWithoutOverride, "A refuse is listed, never reported", "{0}", LoudCategory, DiagnosticSeverity.Warning, isEnabledByDefault: true);
 
-        public static readonly DiagnosticDescriptor RejectWithoutOverride = Narrowing(DiagnosticIds.RejectWithoutOverride, "A reject needs its explanation", loud: true);
-        public static readonly DiagnosticDescriptor ReplaceWithoutOverride = Narrowing(DiagnosticIds.ReplaceWithoutOverride, "A replace needs its explanation", loud: false);
-        public static readonly DiagnosticDescriptor ClampWithoutOverride = Narrowing(DiagnosticIds.ClampWithoutOverride, "A clamp needs its explanation", loud: false);
-        public static readonly DiagnosticDescriptor SkipWithoutOverride = Narrowing(DiagnosticIds.SkipWithoutOverride, "A skip needs its explanation", loud: false);
-        public static readonly DiagnosticDescriptor SwallowWithoutOverride = Narrowing(DiagnosticIds.SwallowWithoutOverride, "A swallow needs its explanation", loud: false);
-        public static readonly DiagnosticDescriptor DropWithoutOverride = Narrowing(DiagnosticIds.DropWithoutOverride, "A drop needs its explanation", loud: false);
+        /// <summary>Info by default: a reject may be its own member's answer, and every reject is reported as Info.</summary>
+        public static readonly DiagnosticDescriptor RejectWithoutOverride = Finding(DiagnosticIds.RejectWithoutOverride, "A reject needs its explanation", "{0}", LoudCategory, DiagnosticSeverity.Info);
+        public static readonly DiagnosticDescriptor ReplaceWithoutOverride = Narrowing(DiagnosticIds.ReplaceWithoutOverride, "A replace needs its explanation");
+        public static readonly DiagnosticDescriptor ClampWithoutOverride = Narrowing(DiagnosticIds.ClampWithoutOverride, "A clamp needs its explanation");
+        public static readonly DiagnosticDescriptor SkipWithoutOverride = Narrowing(DiagnosticIds.SkipWithoutOverride, "A skip needs its explanation");
+        public static readonly DiagnosticDescriptor SwallowWithoutOverride = Narrowing(DiagnosticIds.SwallowWithoutOverride, "A swallow needs its explanation");
+        public static readonly DiagnosticDescriptor DropWithoutOverride = Narrowing(DiagnosticIds.DropWithoutOverride, "A drop needs its explanation");
         public static readonly DiagnosticDescriptor OverrideMissingLine = Reported(DiagnosticIds.OverrideMissingLine, "An override is missing a line its ID requires", "{0}");
         public static readonly DiagnosticDescriptor StaleOverride = Reported(DiagnosticIds.StaleOverride, "An override matches no error at its statement", "{0}");
 
@@ -123,8 +124,8 @@ namespace UnnecessaryGuardGuard
         /// <summary>The default configurable descriptor for an ID, or null when the ID is not one of the main analyzer's.</summary>
         public static DiagnosticDescriptor? Find(string id) => ById.TryGetValue(id, out var descriptor) ? descriptor : null;
 
-        private static DiagnosticDescriptor Narrowing(string id, string title, bool loud) =>
-            Finding(id, title, "{0}", loud ? LoudCategory : SilentCategory, DiagnosticSeverity.Warning);
+        private static DiagnosticDescriptor Narrowing(string id, string title) =>
+            Finding(id, title, "{0}", SilentCategory, DiagnosticSeverity.Warning);
 
         private static DiagnosticDescriptor Limit(string id, string title, string message) =>
             Finding(id, title, message, Category, DiagnosticSeverity.Warning);

@@ -26,16 +26,23 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
-      - run: dotnet build UnnecessaryGuardGuard.slnx -c Release
+      - name: Build
+        id: build
+        run: dotnet build UnnecessaryGuardGuard.slnx -c Release
       - name: Fast suite
         run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build --filter-not-trait "Slow=true"
       - name: Cost lane
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build --filter-trait "Lane=Cost"
       - name: Rebuild lane
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build --filter-trait "Lane=Rebuild"
       - name: Soundness lane
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build --filter-trait "Lane=Soundness"
       - name: Determinism lane
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build --filter-trait "Lane=Determinism"
       - name: Self-check lane
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dotnet test --solution UnnecessaryGuardGuard.slnx -c Release --no-build --filter-trait "Lane=SelfCheck"

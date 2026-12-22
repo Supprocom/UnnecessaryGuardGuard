@@ -1,7 +1,10 @@
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
@@ -12,6 +15,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     /// </summary>
     internal sealed class FactAssumer
     {
+        private static readonly ConditionalWeakTable<IOperation, StrongBox<bool>> PairableLengths = new();
+
 
         // The nesting of Assume and Refine, per thread (one engine may be asked from several analysis threads) and per
         // engine: an engine built while another one is assuming (a cross-method summary computed on demand) starts at depth
@@ -64,12 +69,66 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _assumeDepth++;
             try
             {
-                return Refine(AssumeCore(state, condition, truth));
+                return WithEqualLengthParameters(Refine(AssumeCore(state, condition, truth)));
             }
             finally
             {
                 _assumeDepth--;
             }
+        }
+
+        // Two span parameters that every call cuts to one length have one length: what narrows one narrows the other.
+        private FactState WithEqualLengthParameters(FactState state)
+        {
+            if (state.IsBottom || _context.CompilationFacts is not { } compilationFacts || !MayHaveEqualLengthParameters())
+            {
+                return state;
+            }
+
+            // What the callers pass decides the answer, an empty one too, and the solve's receipt does not record it.
+            SolveReceipt.NoteUncacheable();
+            FactState current = state;
+            ImmutableArray<(int First, int Second)> pairs = compilationFacts.EqualLengthParameterPairsOf(_context.Method);
+            foreach ((int first, int second) in pairs)
+            {
+                TrackedValue one = TrackedValue.ForParameter(_context.Method.Parameters[first]);
+                TrackedValue other = TrackedValue.ForParameter(_context.Method.Parameters[second]);
+                ValueFact oneFact = current.Get(one);
+                ValueFact otherFact = current.Get(other);
+                Interval shared = oneFact.Length.Meet(otherFact.Length);
+                if (shared != oneFact.Length || shared != otherFact.Length)
+                {
+                    current = current.With(one, oneFact.WithLength(shared)).With(other, otherFact.WithLength(shared));
+                }
+            }
+
+            return current;
+        }
+
+        // What the body alone must show before anything outside it is read, computed once per body: two or more span parameters,
+        // and no parameter written or handed out by reference (a ref local, a ref return or a pointer writes it under another name).
+        private bool MayHaveEqualLengthParameters() =>
+            _context.Method.Parameters is [_, _, ..]
+            && _context.Root is { } root
+            && PairableLengths.GetValue(root, body => new StrongBox<bool>(
+                _context.Method.Parameters.Where(parameter => FactContext.IsSpanType(parameter.Type, _context.Compilation)).Skip(1).Any()
+                && !body.DescendantsAndSelf().Any(WritesOrHandsOutAParameter))).Value;
+
+        private static bool WritesOrHandsOutAParameter(IOperation node) =>
+            WriteTargets.TargetsOf(node).Any(static target => target is IParameterReferenceOperation)
+            || (node is IParameterReferenceOperation && IsTakenByReference(node.Syntax));
+
+        // `ref p` (a ref local, a ref reassignment, a ref return or a ref conditional) and `&p`; a `ref` argument is read from its operation.
+        private static bool IsTakenByReference(SyntaxNode use)
+        {
+            SyntaxNode node = use;
+            while (node.Parent is ParenthesizedExpressionSyntax or ConditionalExpressionSyntax)
+            {
+                node = node.Parent;
+            }
+
+            return node.Parent is RefExpressionSyntax
+                || node.Parent.IsKind(SyntaxKind.AddressOfExpression);
         }
 
         /// <summary>The fact of a boolean expression: 1 when it cannot be false, 0 when it cannot be true.</summary>
@@ -180,7 +239,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private FactState AssumeBinary(FactState state, IBinaryOperation binary, bool truth)
         {
-            if (binary.OperatorMethod is { } method && !FactCalls.IsOperationTable(method))
+            if (binary.OperatorMethod is { } method && !FactCalls.IsOperationTable(method) && !IsTypeNullTest(binary, method))
             {
                 return state;
             }
@@ -214,6 +273,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 IOperation operand = rightNull ? left : right;
                 return AssumeNull(state, operand, wantNull: (kind == BinaryOperatorKind.Equals) == truth);
+            }
+
+            // Pointers are compared as `void*`, and a null converted to a pointer type is no constant. A pointer found null takes its count
+            // with it; nothing is concluded about the pointer itself here.
+            if (kind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals
+                && (IsNullPointer(left) || IsNullPointer(right))
+                && (kind == BinaryOperatorKind.Equals) == truth)
+            {
+                return AssumeZeroPartner(state, IsNullPointer(right) ? left : right);
+            }
+
+            if ((kind == BinaryOperatorKind.Equals && truth) || (kind == BinaryOperatorKind.NotEquals && !truth))
+            {
+                state = AssumeZeroFields(AssumeZeroFields(state, left, right), right, left);
             }
 
             bool lifted = FactTypes.IsNullableValue(left.Type) || FactTypes.IsNullableValue(right.Type);
@@ -379,6 +452,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private FactState AssumeNull(FactState state, IOperation operand, bool wantNull)
         {
+            if (wantNull)
+            {
+                state = AssumeZeroPartner(state, operand);
+            }
+
             NullState wanted = wantNull ? NullState.Null : NullState.NotNull;
             FactTarget? target = _context.TryGetTarget(operand, FactFamily.Other);
             if (target is null || target.IsLength)
@@ -389,6 +467,63 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             ValueFact current = state.Get(target.Key);
             return Narrow(state, target.Key, current.WithNullness(current.Nullness.Meet(wanted)));
+        }
+
+        // A null pointer parameter whose callers pass it in a pair with its count: the count is 0.
+        private FactState AssumeZeroPartner(FactState state, IOperation operand)
+        {
+            // "p == null" compares a pointer converted to another pointer type, which is null exactly when p is.
+            IOperation tested = operand;
+            while (tested is IConversionOperation { OperatorMethod: null, Type: IPointerTypeSymbol, Operand: { Type: IPointerTypeSymbol } inner })
+            {
+                tested = inner;
+            }
+
+            if (FactContext.Unwrap(tested) is not IParameterReferenceOperation { Parameter: var pointer }
+                || !SymbolEqualityComparer.Default.Equals(pointer.ContainingSymbol, _context.Method)
+                || _context.CompilationFacts is not { } facts
+                || _context.Root is not { } body
+                || !CrossMethod.CompilationFacts.MayHaveZeroPartner(pointer, body))
+            {
+                return state;
+            }
+
+            // What the class and the callers write isn't in the solve's receipt, so the solve isn't kept for another compilation.
+            SolveReceipt.NoteUncacheable();
+            if (facts.ZeroWhenNull(pointer) is not { } count)
+            {
+                return state;
+            }
+
+            TrackedValue key = TrackedValue.ForParameter(count);
+            ValueFact current = state.Get(key);
+            return Narrow(state, key, current.WithRange(current.Range.Meet(Interval.Range(0, 0))));
+        }
+
+        // A field of a readonly struct is 0 and every value of the struct keeps another field 0 with it.
+        private FactState AssumeZeroFields(FactState state, IOperation operand, IOperation zero)
+        {
+            // The operand first: most comparisons read no such field, and their constants are of every type.
+            if (FactContext.Unwrap(operand) is not IFieldReferenceOperation { Field: var field } reference
+                || !CrossMethod.CompilationFacts.MayHaveZeroPartner(field)
+                || FactContext.Unwrap(zero).ConstantValue is not { HasValue: true, Value: var compared }
+                || Analysis.ConstantReads.IntegerOfConstant(compared) != 0
+                || _context.CompilationFacts is not { } facts
+                || _context.TryGetKey(reference) is not { Kind: TrackedKind.Member, Instance: { } owner })
+            {
+                return state;
+            }
+
+            // What the constructors and their callers write isn't in the solve's receipt, so the solve isn't kept for another compilation.
+            SolveReceipt.NoteUncacheable();
+            foreach (IFieldSymbol partner in facts.ZeroWhenZero(field))
+            {
+                TrackedValue key = TrackedValue.ForMember(owner, partner);
+                ValueFact current = state.Get(key);
+                state = Narrow(state, key, current.WithRange(current.Range.Meet(Interval.Range(0, 0))));
+            }
+
+            return state;
         }
 
         private FactState AssumePattern(FactState state, IOperation value, IPatternOperation pattern, bool truth)
@@ -418,7 +553,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // only null fails it; or the types are sealed and unrelated, so it never matches.
         private FactState AssumeType(FactState state, IOperation value, ITypeSymbol target, bool truth)
         {
-            bool? always = StaticTypeMatch(value.Type, target);
+            bool? always = RegisteredTypeMatch(value, target) ?? StaticTypeMatch(value.Type, target);
             if (always is false)
             {
                 return truth ? state.AsBottom() : state;
@@ -431,12 +566,29 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             if (always is true)
             {
+                if (RegisteredOperation.InterfacesOf(_context.Root, value) is not null)
+                {
+                    return state.AsBottom();
+                }
+
                 return value.Type is { IsValueType: true } and not INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }
                     ? state.AsBottom()
                     : AssumeNull(state, value, wantNull: true);
             }
 
             return state;
+        }
+
+        // A registered action's operation: it matches when every registered kind's interface does, and never when none can.
+        private bool? RegisteredTypeMatch(IOperation value, ITypeSymbol target)
+        {
+            if (RegisteredOperation.InterfacesOf(_context.Root, value) is not { } registered)
+            {
+                return null;
+            }
+
+            bool? first = StaticTypeMatch(registered[0], target);
+            return registered.All(kind => StaticTypeMatch(kind, target) == first) ? first : null;
         }
 
         // True: every non-null value of the static type matches. False: none does. Null: not known.
@@ -681,6 +833,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return updated;
             }
 
+            // What the constructor and its one caller leave decides a sibling's answer, Top too, and the solve's receipt does not record it.
+            SolveReceipt.NoteUncacheable();
             foreach (IPropertySymbol sibling in closedOwner.GetMembers().OfType<IPropertySymbol>())
             {
                 if (!SymbolEqualityComparer.Default.Equals(sibling, testedProp) && TrackedValue.BackingFieldOf(sibling) is not null)
@@ -925,6 +1079,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             updated = current;
             narrowedOwner = null;
+            if (stored.Range == Interval.Point(0) && ProductBound.OfZero(_context, expression) is { } bounded)
+            {
+                ValueFact factor = current.Get(bounded.Owner);
+                ValueFact atMost = factor.WithLength(factor.Length.Meet(Interval.Range(0, bounded.Bound)));
+                if (!atMost.SameAs(factor))
+                {
+                    updated = current.With(bounded.Owner, atMost);
+                    narrowedOwner = bounded.Owner;
+                    return true;
+                }
+            }
+
             if (_context.TryGetTarget(expression, FactFamily.Integer) is { IsLength: true } lengthOf
                 && (lengthOf.Key.Type is IArrayTypeSymbol || FactContext.IsSpanType(lengthOf.Key.Type, _context.Compilation) || lengthOf.Key.Type?.SpecialType == SpecialType.System_String))
             {
@@ -944,8 +1110,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static FloatClass Complement(FloatClass classes) =>
             FloatClass.FromBits(FloatClass.AllBits & ~classes.Bits);
 
+        // `==` and `!=` of System.Type itself against null: .NET's own operators, which answer what the built-in comparison would.
+        private static bool IsTypeNullTest(IBinaryOperation binary, IMethodSymbol method) =>
+            method is { MethodKind: MethodKind.UserDefinedOperator, Name: WellKnownMemberNames.EqualityOperatorName or WellKnownMemberNames.InequalityOperatorName }
+            && WellKnown.IsLibraryType(method.ContainingType, "System.Type")
+            && (IsNullConstant(binary.LeftOperand) || IsNullConstant(binary.RightOperand));
+
         private static bool IsNullConstant(IOperation operation) =>
             operation.ConstantValue is { HasValue: true, Value: null };
+
+        private static bool IsNullPointer(IOperation operation) =>
+            operation is IConversionOperation { OperatorMethod: null, Type: IPointerTypeSymbol, Operand: var value }
+            && (IsNullConstant(value) || IsNullPointer(value));
 
         /// <summary>Makes an engine the owner of this thread's depths for a while, starting them at zero when it was not.</summary>
         private readonly struct EngineScope : System.IDisposable

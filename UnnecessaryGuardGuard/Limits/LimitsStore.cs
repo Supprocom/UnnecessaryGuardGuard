@@ -24,6 +24,15 @@ namespace UnnecessaryGuardGuard.Limits
 
         public ConcurrentBag<LiteralBoundSite> LiteralBounds { get; } = new();
 
+        /// <summary>
+        /// Writes of a field or property outside constructors and object initializers, with the truth value written; null when the
+        /// write gives no constant one.
+        /// </summary>
+        public ConcurrentBag<(ISymbol Member, bool? Value)> LaterWrites { get; } = new();
+
+        /// <summary>Zeros handed to a TimeSpan of the analysed code: a site only if <c>Target</c> reaches a time limit.</summary>
+        public ConcurrentBag<(ISymbol Target, LiteralBoundSite? Zero, ParameterDefaultSite? Default)> OwnTimeZeros { get; } = new();
+
         /// <summary>Parameters compared with a literal or a constant: bounds (B6) once they are found on a cycle of <see cref="DepthEdges"/>.</summary>
         public ConcurrentBag<RecursionBoundSite> RecursionBounds { get; } = new();
 

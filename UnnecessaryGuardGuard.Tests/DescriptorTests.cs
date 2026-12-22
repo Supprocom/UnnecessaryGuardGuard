@@ -28,11 +28,11 @@ namespace UnnecessaryGuardGuard.Tests
         }
 
         [Fact]
-        public void TheDefaultsAreInfoForTheSummaryAndUgg1004AndAWarningForEveryOtherFinding()
+        public void TheDefaultsAreInfoForTheSummaryTheRejectAndUgg1004AndAWarningForEveryOtherFinding()
         {
             foreach (var id in UggDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal))
             {
-                var expected = string.Equals(id, DiagnosticIds.Summary, StringComparison.Ordinal) || string.Equals(id, DiagnosticIds.PotentiallyNecessary, StringComparison.Ordinal) ? DiagnosticSeverity.Info
+                var expected = string.Equals(id, DiagnosticIds.Summary, StringComparison.Ordinal) || string.Equals(id, DiagnosticIds.PotentiallyNecessary, StringComparison.Ordinal) || string.Equals(id, DiagnosticIds.RejectWithoutOverride, StringComparison.Ordinal) ? DiagnosticSeverity.Info
                     : DiagnosticSeverity.Warning;
                 Assert.Equal(expected, UggDescriptors.Find(id)!.DefaultSeverity);
             }
