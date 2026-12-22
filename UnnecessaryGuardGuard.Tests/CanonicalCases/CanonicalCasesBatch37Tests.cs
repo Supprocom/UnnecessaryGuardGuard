@@ -4,7 +4,7 @@ using Xunit;
 namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 {
     [Trait("Lane", "Canonical")]
-    public sealed class CanonicalCasesBatch36Tests
+    public sealed class CanonicalCasesBatch37Tests
     {
         private const string Source1570 =
             """"
