@@ -848,7 +848,7 @@ namespace UnnecessaryGuardGuard.Guards
             : SymbolOfTarget(collection);
 
         // A count traces only when the field or property it moves is then logged, printed or thrown on.
-        private static LoudSinkOutcome CountNodeOutcome(Compilation compilation, IOperation node)
+        internal static LoudSinkOutcome CountNodeOutcome(Compilation compilation, IOperation node)
         {
             var target = node is IIncrementOrDecrementOperation increment ? increment.Target
                 : node is ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } compound ? compound.Target

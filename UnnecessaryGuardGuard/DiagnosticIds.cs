@@ -47,6 +47,9 @@ namespace UnnecessaryGuardGuard
         public const string ConfiguredValueNarrowed = "UGG7004";
         public const string LimitRefusedAtSeveralSites = "UGG7005";
 
+        /// <summary>A main path that throws away all its work.</summary>
+        public const string ThrownAwayWork = "UGG8001";
+
         public const string ToolInputsMissing = "UGG9002";
 
         /// <summary>A limit setting (<c>ugg_limit_*</c>) that is not a non-negative integer or is below the shipped default.</summary>
@@ -70,6 +73,9 @@ namespace UnnecessaryGuardGuard
 
         /// <summary>True for a narrowing diagnostic: UGG3101-UGG3106 and UGG3002 (spec 5).</summary>
         public static bool IsNarrowing(string id) => IsGuardNarrowing(id) || string.Equals(id, DropWithoutOverride, System.StringComparison.Ordinal);
+
+        /// <summary>True for a finding that is at least a warning in locked mode: the narrowings and UGG8001.</summary>
+        public static bool IsAtLeastAWarningWhenLocked(string id) => IsNarrowing(id) || string.Equals(id, ThrownAwayWork, System.StringComparison.Ordinal);
 
         /// <summary>Prefix of the optional listing analyzer's IDs: UGGO followed by the overridden ID's number.</summary>
         public const string ListingPrefix = "UGGO";

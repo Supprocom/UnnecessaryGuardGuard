@@ -406,6 +406,22 @@ namespace UnnecessaryGuardGuard.Analysis
         public bool IsSubsumedGuard(Diagnostic diagnostic) =>
             diagnostic.Location.SourceTree is { } tree && SubsumedGuardLocations.ContainsKey((tree, diagnostic.Location.SourceSpan));
 
+        private readonly ConcurrentBag<(SyntaxTree Tree, Microsoft.CodeAnalysis.Text.TextSpan Span)> _thrownAway = new();
+
+        /// <summary>Marks the check of an exit UGG8001 reports: no reject, skip or drop is reported inside it.</summary>
+        public void MarkThrownAway(SyntaxTree tree, Microsoft.CodeAnalysis.Text.TextSpan span) => _thrownAway.Add((tree, span));
+
+        /// <summary>True when the diagnostic is UGG3102, UGG3105 or UGG3002 at an exit UGG8001 reports.</summary>
+        public bool IsThrownAway(Diagnostic diagnostic) =>
+            diagnostic.Location.SourceTree is { } tree && IsThrownAway(diagnostic.Id, tree, diagnostic.Location.SourceSpan.Start);
+
+        /// <summary>True when UGG8001 answers <paramref name="id"/> at this place: the ID is UGG3102, UGG3105 or UGG3002 and the place is in an exit UGG8001 reports.</summary>
+        public bool IsThrownAway(string id, SyntaxTree tree, int position) =>
+            (string.Equals(id, DiagnosticIds.RejectWithoutOverride, StringComparison.Ordinal)
+                || string.Equals(id, DiagnosticIds.SkipWithoutOverride, StringComparison.Ordinal)
+                || string.Equals(id, DiagnosticIds.DropWithoutOverride, StringComparison.Ordinal))
+            && _thrownAway.Any(exit => exit.Tree == tree && exit.Span.Contains(position));
+
         /// <summary>True for a tree UGG analyzes: one of the project's Compile items (spec 2.7).</summary>
         public bool IsAnalyzed(SyntaxTree tree) =>
             _analyzed.GetOrAdd(tree, key => Compilation.ContainsSyntaxTree(key) && BuildProperties.IsCompileItem(Options.AnalyzerConfigOptionsProvider, key));

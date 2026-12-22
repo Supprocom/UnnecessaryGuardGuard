@@ -40,11 +40,13 @@ namespace UnnecessaryGuardGuard.Overrides
 
             foreach (var diagnostic in InSourceOrder(state.Sink.Deferred()))
             {
-                if (IsSubsumed(diagnostic, state))
+                if (IsSubsumed(diagnostic, state) || state.IsThrownAway(diagnostic))
                 {
                     state.SiteObserver?.Invoke(new NarrowingSite(
                         diagnostic,
-                        state.IsClassOneGuard(diagnostic.Location) ? "not reported: Class 1 reports this guard" : "not reported: a limits error stands for it"));
+                        state.IsThrownAway(diagnostic) ? "not reported: UGG8001 reports this exit"
+                        : state.IsClassOneGuard(diagnostic.Location) ? "not reported: Class 1 reports this guard"
+                        : "not reported: a limits error stands for it"));
                     continue;
                 }
 
@@ -92,7 +94,9 @@ namespace UnnecessaryGuardGuard.Overrides
                 var location = Location.Create(block.Tree, block.HeaderSpan);
                 foreach (var id in block.Ids)
                 {
-                    var problem = ProblemOf(block, id);
+                    // At an exit UGG8001 reports, an override of the narrowing it stands for is not stale: only UGG8001 is reported there.
+                    var answered = block.Target is { } target && state.IsThrownAway(id, block.Tree, target.Start);
+                    var problem = answered ? null : ProblemOf(block, id);
                     if (problem is not null)
                     {
                         state.Sink.Report(Diagnostic.Create(UggDescriptors.StaleOverride, location, problem), context.ReportDiagnostic);
