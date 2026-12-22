@@ -373,7 +373,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             bool isMin = IsName(method, "Min");
-            if (!(isMin || IsName(method, "Max")) || !Guards.ClampCalls.TryGetOperands(invocation, out var firstArgument, out var secondArgument))
+            if (!(isMin || IsName(method, "Max")) || Guards.ClampCalls.Operands(invocation) is not (var firstArgument, var secondArgument))
             {
                 return;
             }

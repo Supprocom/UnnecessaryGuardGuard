@@ -1,4 +1,3 @@
-using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts.Engine;
@@ -12,16 +11,9 @@ namespace UnnecessaryGuardGuard.Guards
     /// </summary>
     internal static class ClampCalls
     {
-        /// <summary>
-        /// The two operands of a call whose method is known to be a Min or a Max: every such method of .NET's number types has exactly the two
-        /// parameters, so its first and its last argument are the operands. False for a call that has no two arguments to name.
-        /// </summary>
-        public static bool TryGetOperands(IInvocationOperation call, out IArgumentOperation first, out IArgumentOperation second)
-        {
-            first = call.Arguments.FirstOrDefault()!;
-            second = call.Arguments.LastOrDefault()!;
-            return !call.Arguments.IsEmpty && !ReferenceEquals(first, second);
-        }
+        /// <summary>The two operands of a call whose method is known to be a Min or a Max; null when the call does not pass two.</summary>
+        public static (IArgumentOperation First, IArgumentOperation Second)? Operands(IInvocationOperation call) =>
+            call.Arguments is [var one, var other] ? (one, other) : null;
 
         public static bool IsClamp(IInvocationOperation call) =>
             call.TargetMethod.IsStatic

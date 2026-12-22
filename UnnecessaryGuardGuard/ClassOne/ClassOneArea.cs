@@ -388,7 +388,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             foreach (IInvocationOperation inv in block.DescendantsAndSelf().OfType<IInvocationOperation>())
             {
                 if (FactCalls.IsMathMember(inv.TargetMethod, "Min", "Max")
-                    && ClampCalls.TryGetOperands(inv, out var first, out var second)
+                    && ClampCalls.Operands(inv) is (var first, var second)
                     && !first.Value.ConstantValue.HasValue
                     && !second.Value.ConstantValue.HasValue
                     && IsSourcePropertyRead(first.Value)
