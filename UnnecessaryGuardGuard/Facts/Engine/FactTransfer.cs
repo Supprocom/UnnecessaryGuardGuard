@@ -253,11 +253,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         // `x + 0`, `0 + x` and `x - 0` are x, so what is stored is tied to x as a copy is. Not when the value reads the key written:
-        // the operands would be read after the write.
+        // the operands would be read after the write. Nor when the sum writes anything: `y + (y = 0)` is what y was, not what it is.
         private IOperation AddendOfZeroSum(FactState state, TrackedValue key, IOperation value)
         {
             if (value is not IBinaryOperation { OperatorMethod: null, OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum
                 || FactTypes.FamilyOf(sum.Type) != FactFamily.Integer
+                || !sum.DescendantsAndSelf().All(IsStableNode)
                 || _context.ReadsOf(sum).Any(read => read.Equals(key) || read.DependsOn(key)))
             {
                 return value;

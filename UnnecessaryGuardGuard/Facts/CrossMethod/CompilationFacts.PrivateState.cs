@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
@@ -1460,9 +1461,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         held)
                     && IsWriteOrAlias(use.Syntax)
                     && (use.Syntax.Parent is RefExpressionSyntax
+                        || IsAddressOrRefArgument(use.Syntax)
                         || IsInNestedFunction(use)
                         || site.Arguments.Any(argument => argument.Syntax.Span.Contains(use.Syntax.Span))));
         }
+
+        // `&n` and `ref n` handed to a call can leave another name for n behind: a pointer, a returned ref or a ref field.
+        private static bool IsAddressOrRefArgument(SyntaxNode use) =>
+            use.Parent is ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.RefKeyword }
+            || use.Parent is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.AddressOfExpression };
 
         private static bool IsInNestedFunction(IOperation operation) => EnclosingFunctionOf(operation) is not null;
 
