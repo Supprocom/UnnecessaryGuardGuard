@@ -54,15 +54,17 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         [InlineData("public static int G(bool b, object u) { object o = new(); if (b) o = u; if (o is null) return 0; return 1; }")]
         [InlineData("private static void Set(ref object x) => x = null; public static int G() { object o = new(); Set(ref o); if (o == null) return 0; return 1; }")]
         [InlineData("public static int G() { object o = new int?(); if (o == null) return 0; return 1; }")]
-        [InlineData("public static int G() { var o = new T(); if (o == null) return 0; return 1; }")]
-        public async Task ACheckThatCanFireIsNotReported(string members) => Assert.False(await HasErrorAsync(members).ConfigureAwait(true), members);
+        [InlineData(
+            "public static int G() { var o = new T(); if (o == null) return 0; return 1; }",
+            "public static bool operator ==(T a, T b) => true; public static bool operator !=(T a, T b) => false; public override bool Equals(object o) => true; public override int GetHashCode() => 0;")]
+        [InlineData("[System.Runtime.CompilerServices.CollectionBuilder(typeof(Builder), \"Create\")] internal sealed class Own { public System.Collections.Generic.IEnumerator<int> GetEnumerator() => null; } internal static class Builder { public static Own Create(System.ReadOnlySpan<int> items) => null; } public static int G() { Own o = [1]; if (o == null) return 0; return 1; }")]
+        public async Task ACheckThatCanFireIsNotReported(string members, string operators = "") =>
+            Assert.False(await HasErrorAsync(members, operators).ConfigureAwait(true), members);
 
-        private static async Task<bool> HasErrorAsync(string members)
+        // `operators` is what the type T declares.
+        private static async Task<bool> HasErrorAsync(string members, string operators = "")
         {
-            string equality = members.Contains("var o = new T(); if (o == null) return 0", StringComparison.Ordinal)
-                ? "public static bool operator ==(T a, T b) => true; public static bool operator !=(T a, T b) => false; public override bool Equals(object o) => true; public override int GetHashCode() => 0;"
-                : string.Empty;
-            string source = "internal sealed class T { " + equality + " } internal struct S { } internal static class P { " + members + " }";
+            string source = "internal sealed class T { " + operators + " } internal struct S { } internal static class P { " + members + " }";
             var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(false);
             return diagnostics.Any(d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
         }

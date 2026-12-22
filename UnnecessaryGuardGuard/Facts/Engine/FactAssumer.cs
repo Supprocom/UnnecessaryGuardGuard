@@ -239,7 +239,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private FactState AssumeBinary(FactState state, IBinaryOperation binary, bool truth)
         {
-            if (binary.OperatorMethod is { } method && !FactCalls.IsOperationTable(method))
+            if (binary.OperatorMethod is { } method && !FactCalls.IsOperationTable(method) && !IsTypeNullTest(binary, method))
             {
                 return state;
             }
@@ -463,7 +463,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // A null pointer parameter whose callers pass it in a pair with its count: the count is 0.
         private FactState AssumeZeroPartner(FactState state, IOperation operand)
         {
-            if (FactContext.Unwrap(operand) is not IParameterReferenceOperation { Parameter: var pointer }
+            // "p == null" compares a pointer converted to another pointer type, which is null exactly when p is.
+            IOperation tested = operand;
+            while (tested is IConversionOperation { OperatorMethod: null, Type: IPointerTypeSymbol, Operand: { Type: IPointerTypeSymbol } inner })
+            {
+                tested = inner;
+            }
+
+            if (FactContext.Unwrap(tested) is not IParameterReferenceOperation { Parameter: var pointer }
                 || !SymbolEqualityComparer.Default.Equals(pointer.ContainingSymbol, _context.Method)
                 || _context.CompilationFacts is not { } facts
                 || _context.Root is not { } body
@@ -487,6 +494,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // A field of a readonly struct is 0 and every value of the struct keeps another field 0 with it.
         private FactState AssumeZeroFields(FactState state, IOperation operand, IOperation zero)
         {
+            if (ClassOne.CounterPartition.Trace is not null && FactContext.Unwrap(operand) is IFieldReferenceOperation probed)
+            {
+                TrackedValue? probedKey = _context.TryGetKey(probed);
+                ClassOne.CounterPartition.Trace?.Invoke($"zero: assume {operand.Syntax} == {zero.Syntax} mayHavePartner={CrossMethod.CompilationFacts.MayHaveZeroPartner(probed.Field)} key={probedKey?.Kind} {probedKey?.Symbol?.Name} of={probedKey?.Instance?.Symbol?.Name} facts={_context.CompilationFacts is not null}");
+            }
+
             // The operand first: most comparisons read no such field, and their constants are of every type.
             if (FactContext.Unwrap(operand) is not IFieldReferenceOperation { Field: var field } reference
                 || !CrossMethod.CompilationFacts.MayHaveZeroPartner(field)
@@ -817,6 +830,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return updated;
             }
 
+            // What the constructor and its one caller leave decides a sibling's answer, Top too, and the solve's receipt does not record it.
+            SolveReceipt.NoteUncacheable();
             foreach (IPropertySymbol sibling in closedOwner.GetMembers().OfType<IPropertySymbol>())
             {
                 if (!SymbolEqualityComparer.Default.Equals(sibling, testedProp) && TrackedValue.BackingFieldOf(sibling) is not null)
@@ -1091,6 +1106,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private static FloatClass Complement(FloatClass classes) =>
             FloatClass.FromBits(FloatClass.AllBits & ~classes.Bits);
+
+        // `==` and `!=` of System.Type itself against null: .NET's own operators, which answer what the built-in comparison would.
+        private static bool IsTypeNullTest(IBinaryOperation binary, IMethodSymbol method) =>
+            method is { MethodKind: MethodKind.UserDefinedOperator, Name: WellKnownMemberNames.EqualityOperatorName or WellKnownMemberNames.InequalityOperatorName }
+            && WellKnown.IsLibraryType(method.ContainingType, "System.Type")
+            && (IsNullConstant(binary.LeftOperand) || IsNullConstant(binary.RightOperand));
 
         private static bool IsNullConstant(IOperation operation) =>
             operation.ConstantValue is { HasValue: true, Value: null };
