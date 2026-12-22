@@ -18,7 +18,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return PropertyFact(request, property);
             }
 
-            return field.IsReadOnly && !field.IsConst ? JoinOverConstructors(request, field) : ValueFact.Top;
+            if (field.IsConst)
+            {
+                return ValueFact.Top;
+            }
+
+            return field.IsReadOnly ? JoinOverConstructors(request, field) : NeverSetFact(field, field);
         }
 
         // A get-only or init-only auto-property is its backing field. An init-only one can also be set by object
@@ -27,13 +32,67 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private ValueFact PropertyFact(Request request, IPropertySymbol property)
         {
             var backing = TrackedValue.BackingFieldOf(property);
-            if (backing is null || !property.Parameters.IsEmpty || property.IsIndexer || !IsWrittenOnlyByConstructors(property))
+            if (backing is null)
+            {
+                return property is { IsIndexer: false, IsAbstract: false, IsVirtual: false, IsOverride: false, SetMethod: { IsInitOnly: false } }
+                    && property.ContainingType.GetMembers().OfType<IFieldSymbol>()
+                        .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property)) is { } settable
+                    && !ImplementsInterfaceMember(property)
+                        ? NeverSetFact(property, settable)
+                        : ValueFact.Top;
+            }
+
+            if (!property.Parameters.IsEmpty || property.IsIndexer || !IsWrittenOnlyByConstructors(property))
             {
                 return ValueFact.Top;
             }
 
             return JoinOverConstructors(request, backing);
         }
+
+        // A field or auto-property of a class the compilation closes, that no code sets and no reflection or serialization route reaches,
+        // holds what its declaration gives it. Structs are left out: memory read as a struct fills their fields with anything.
+        private ValueFact NeverSetFact(ISymbol member, IFieldSymbol storage)
+        {
+            INamedTypeSymbol type = member.ContainingType;
+            if (type.TypeKind != TypeKind.Class
+                || IsOpenToOutside(member)
+                || !member.GetAttributes().IsEmpty
+                || !type.GetAttributes().IsEmpty
+                || IsAttributeType(type)
+                || storage.IsFixedSizeBuffer
+                || !member.DeclaringSyntaxReferences.Any(static r => r.GetSyntax() is VariableDeclaratorSyntax or PropertyDeclarationSyntax)
+                // A method of a mutable struct held in a field changes it without setting the field.
+                || member is IFieldSymbol { Type: { IsValueType: true, IsReadOnly: false, SpecialType: SpecialType.None, TypeKind: not TypeKind.Enum } }
+                || Index.IsSet(member)
+                || Routes.Uninvited.ContainsKey(type.OriginalDefinition)
+                || Routes.EdgesOf(member).Count != 0
+                || Routes.EdgesOf(storage).Count != 0
+                || HasUnresolvedRouteTo(member))
+            {
+                return ValueFact.Top;
+            }
+
+            return InitialValue(storage);
+        }
+
+        private static bool IsAttributeType(INamedTypeSymbol type)
+        {
+            for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
+            {
+                if (WellKnown.IsLibraryType(current, "System.Attribute"))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool ImplementsInterfaceMember(IPropertySymbol property) =>
+            property.ContainingType.AllInterfaces
+                .SelectMany(contract => contract.GetMembers().OfType<IPropertySymbol>())
+                .Any(member => SymbolEqualityComparer.Default.Equals(property.ContainingType.FindImplementationForInterfaceMember(member), property));
 
         private bool IsWrittenOnlyByConstructors(IPropertySymbol property)
         {

@@ -18,6 +18,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly HashSet<ISymbol> _foreignInitWrites = new(SymbolEqualityComparer.Default);
 
         private readonly List<CreationSite> _creations = new();
+        private readonly HashSet<ISymbol> _setMembers = new(SymbolEqualityComparer.Default);
 
         private BreakRoutes.Collector? _collector;
 
@@ -39,6 +40,26 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         /// <summary>True when an init-only property is written by an object initializer, a <c>with</c> or another type's code.</summary>
         public bool HasForeignInitWrite(IPropertySymbol property) => _foreignInitWrites.Contains(property.OriginalDefinition);
+
+        /// <summary>
+        /// True when some code of the compilation sets the field or property: assigns, increments, deconstructs into it, passes it by
+        /// ref or out, takes its address or a ref to it.
+        /// </summary>
+        public bool IsSet(ISymbol member) => _setMembers.Contains(member.OriginalDefinition);
+
+        private void NoteSet(IOperation operation)
+        {
+            ISymbol? member = operation switch
+            {
+                IFieldReferenceOperation field => field.Field,
+                IPropertyReferenceOperation property => property.Property,
+                _ => null,
+            };
+            if (member is not null && CompilationFacts.IsWriteOrAlias(operation.Syntax))
+            {
+                _setMembers.Add(member.OriginalDefinition);
+            }
+        }
 
         public static CallIndex Build(Compilation compilation, BodySource bodies, bool isPackable = false)
         {
@@ -169,6 +190,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private void Visit(IOperation operation, IMethodSymbol? function, IOperation? root)
         {
+            NoteSet(operation);
             switch (operation)
             {
                 case IAnonymousFunctionOperation lambda:
