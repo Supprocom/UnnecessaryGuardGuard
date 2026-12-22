@@ -238,7 +238,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IArrayElementReferenceOperation el:
                     return IsSurelyInside(el, facts, state, localArrays);
                 case IArrayCreationOperation arrCreate:
-                    return arrCreate.DimensionSizes.Length == sizeof(byte)
+                    return arrCreate.Type is IArrayTypeSymbol { IsSZArray: true }
                         && facts.Evaluate(state, arrCreate.DimensionSizes[0]).Range.Lo is >= 0;
                 case IObjectCreationOperation objCreate:
                     return WellKnown.IsLibraryType(objCreate.Type, "System.Collections.Generic.List`1")

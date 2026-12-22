@@ -768,14 +768,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private ValueFact EvaluateArrayCreation(FactState state, IArrayCreationOperation creation)
         {
             ValueFact result = NotNullOf(creation.Type);
-            // UGG override: UGG7001
-            // Why: the source of the 1 is the dimensionality of a single-dimensional array allocation (`new T[n]`), whose `Length` equals its lone dimension size.
-            if (creation.DimensionSizes is not [var onlySize])
+            if (creation.Type is not IArrayTypeSymbol { IsSZArray: true })
             {
                 return result;
             }
 
-            return result.WithLength(Evaluate(state, onlySize).Range.Meet(LengthRange));
+            return result.WithLength(Evaluate(state, creation.DimensionSizes[0]).Range.Meet(LengthRange));
         }
 
         // The join of the values of the arms, each read in the state before the switch (a weaker state than the arm's own, so the answer is

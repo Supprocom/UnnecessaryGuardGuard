@@ -172,7 +172,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             return core switch
             {
                 ICollectionExpressionOperation { Elements.IsEmpty: true } => expr.Type is IArrayTypeSymbol,
-                IArrayCreationOperation { DimensionSizes: var dims } when dims.Length == sizeof(byte) =>
+                IArrayCreationOperation { Type: IArrayTypeSymbol { IsSZArray: true }, DimensionSizes: var dims } =>
                     dims[0].ConstantValue is { HasValue: true, Value: 0 },
                 IInvocationOperation { TargetMethod: { Name: "Empty", IsStatic: true } emptyMethod } =>
                     ArgumentsIsEmpty(emptyMethod, core) && WellKnown.IsLibraryType(emptyMethod.ContainingType, "System.Array"),
@@ -675,7 +675,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IArrayElementReferenceOperation element:
                     return StatementSafety.IndexIsInRange(element, facts, state);
                 case IArrayCreationOperation arrayCreate:
-                    return arrayCreate.DimensionSizes.Length == sizeof(byte)
+                    return arrayCreate.Type is IArrayTypeSymbol { IsSZArray: true }
                         && facts.Evaluate(state, arrayCreate.DimensionSizes[0]).Range.Lo is >= 0;
                 case IObjectCreationOperation objectCreate:
                     return IsNewEmptyList(objectCreate, facts, state);

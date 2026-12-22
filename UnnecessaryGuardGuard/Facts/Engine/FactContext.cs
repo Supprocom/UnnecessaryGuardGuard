@@ -875,15 +875,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private TrackedValue? TryGetElementKey(IArrayElementReferenceOperation element)
         {
-            // UGG override: UGG7001
-            // Why: the source of the 1 is the dimensionality of a single-dimensional array element access (`a[i]`), which has one index expression; multi-dimensional arrays are not tracked by single-index keys.
-            if (element.Indices is not [var onlyIndex])
+            if (element.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true })
             {
                 return null;
             }
 
             TrackedValue? array = TryGetKey(Unwrap(element.ArrayReference));
-            TrackedValue? index = TryGetKey(Unwrap(onlyIndex));
+            TrackedValue? index = TryGetKey(Unwrap(element.Indices[0]));
             bool simple = array is { Kind: TrackedKind.Local or TrackedKind.Parameter or TrackedKind.Field } && index is { Kind: TrackedKind.Local or TrackedKind.Parameter };
             if (!simple || array is null || index is null || FactTypes.FamilyOf(index.Type) != FactFamily.Integer)
             {
