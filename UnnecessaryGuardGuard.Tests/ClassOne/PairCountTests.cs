@@ -47,6 +47,18 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.Equal(reported, diagnostics.Any(d => d.Id is "UGG1002"));
         }
 
+        // A ref local is another name for the parameter: writing through it changes the parameter's length.
+        [Fact]
+        public async Task AParameterTakenByReferenceHasNoLengthFromItsCallersAsync()
+        {
+            string method = Method(Checked, "width").Replace(
+                "var found = 0;",
+                "ref System.ReadOnlySpan<float> alias = ref b; alias = alias.Slice(1); var found = 0;",
+                System.StringComparison.Ordinal);
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(method)).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1002");
+        }
+
         // The method is the same text both times and only its caller differs: a solve kept from the first must not answer the second.
         [Fact]
         public async Task TheSameMethodWithAnotherCallerIsSolvedForThatCallerAsync()
