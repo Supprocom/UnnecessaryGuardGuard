@@ -28,6 +28,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         [InlineData("0", "first - count", true)]
         [InlineData("1", "first + count", false)]
         [InlineData("0", "count - first", false)]
+        [InlineData("0", "first + (first = count)", false)]
         public async Task ALoopBoundOfAZeroSumIsEmptyAsync(string addend, string sum, bool unneeded)
         {
             string source = Template.Replace("ADDEND", addend, StringComparison.Ordinal).Replace("SUM", sum, StringComparison.Ordinal);
