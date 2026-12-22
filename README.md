@@ -163,17 +163,6 @@ Don't raise the UGGO diagnostics, which mark each override, to errors: every ove
 - [Boundaries, overrides and severity](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/boundaries-and-overrides.md): where untyped input is read, how to explain a finding, and how severity is chosen.
 - [The ugg command](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/the-ugg-command.md): `ugg report`.
 
-## Using it with the .NET analyzers
-
-**CA1062.** With `AnalysisMode` set to `All` (or `latest-all`), the .NET analyzer CA1062 asks for a null check on every
-public method's arguments. In a project with `<IsPackable>false</IsPackable>`, UnnecessaryGuardGuard suggests removing
-such a check when the parameter isn't nullable and its callers in the project never pass null. Switch CA1062 off there:
-
-```ini
-[*.cs]
-dotnet_diagnostic.CA1062.severity = none
-```
-
 ## Building from source
 
 Build with the .NET 10 SDK. `global.json` pins 10.0.100 with roll-forward to the latest feature band.
