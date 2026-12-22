@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -30,27 +31,30 @@ namespace UnnecessaryGuardGuard.Guards
         private static readonly string[] AddingMembers = { "Add", "TryAdd" };
 
         /// <summary>True when the call is a known base-library member that changes its receiver (by the type symbol, not a name pattern).</summary>
-        public static bool ChangesItsReceiver(IInvocationOperation call) => IsKnownMember(call, ChangingMembers);
+        public static bool ChangesItsReceiver(IInvocationOperation call) =>
+            call.SemanticModel?.Compilation is { } compilation && KnownOf(compilation).Changing.Contains(call.TargetMethod.OriginalDefinition);
 
         /// <summary>True when the call is a known set or map member that adds and says whether it did (<c>HashSet.Add</c>, <c>TryAdd</c>).</summary>
         public static bool AddsAndSaysSo(IInvocationOperation call) =>
-            call.TargetMethod.ReturnType.SpecialType == SpecialType.System_Boolean && IsKnownMember(call, AddingMembers);
+            call.TargetMethod.ReturnType.SpecialType == SpecialType.System_Boolean
+            && call.SemanticModel?.Compilation is { } compilation
+            && KnownOf(compilation).Adding.Contains(call.TargetMethod.OriginalDefinition);
 
-        // The API members are resolved from the compilation's own references and compared as symbols; no name of the call is compared.
-        private static bool IsKnownMember(IInvocationOperation call, string[] members)
-        {
-            if (call.SemanticModel?.Compilation is not { } compilation)
-            {
-                return false;
-            }
+        private static readonly ConditionalWeakTable<Compilation, KnownMembers> Known = new();
 
-            var target = call.TargetMethod.OriginalDefinition;
-            return MutableCollectionTypes
-                .Select(metadataName => compilation.GetTypeByMetadataName(metadataName))
-                .OfType<INamedTypeSymbol>()
-                .SelectMany(type => members.SelectMany(member => type.GetMembers(member)))
-                .Any(known => SymbolEqualityComparer.Default.Equals(known, target));
-        }
+        private static KnownMembers KnownOf(Compilation compilation) =>
+            Known.GetValue(compilation, static key => new KnownMembers(Resolve(key, ChangingMembers), Resolve(key, AddingMembers)));
+
+        // The API members are resolved once per compilation from its own references and compared as symbols; no name of a call is compared.
+        private static HashSet<ISymbol> Resolve(Compilation compilation, string[] members) =>
+            new(
+                MutableCollectionTypes
+                    .Select(metadataName => compilation.GetTypeByMetadataName(metadataName))
+                    .OfType<INamedTypeSymbol>()
+                    .SelectMany(type => members.SelectMany(member => type.GetMembers(member))),
+                SymbolEqualityComparer.Default);
+
+        private sealed record KnownMembers(HashSet<ISymbol> Changing, HashSet<ISymbol> Adding);
 
         /// <summary>Every write in <paramref name="scope"/> except those inside <paramref name="excluded"/>: assignments, increments, mutating calls on a receiver, ref and out arguments.</summary>
         public static List<StateWrite> Of(IOperation scope, IOperation? excluded)
