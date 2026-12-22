@@ -14,6 +14,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private readonly ConcurrentDictionary<IAssemblySymbol, bool> _marked = new(SymbolEqualityComparer.Default);
 
+        private readonly ConcurrentDictionary<IPropertySymbol, bool> _overridesStartWithin = new(SymbolEqualityComparer.Default);
+
         internal bool HasContractAttributes => _hasContractAttributes;
 
         /// <summary>
@@ -260,14 +262,142 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             switch (key)
             {
                 case IParameterSymbol { RefKind: RefKind.None, ContainingSymbol: IMethodSymbol method } parameter:
-                    return IsOpenToOutside(method) ? null : Contract.Of(parameter);
+                    return IsOpenToOutside(method) || Contract.Of(parameter) is not { } own || !IsHeldByEveryCaller(parameter, method, own) ? null : own;
+                // Nothing checks a write through a returned reference, or through an indexer.
+                case IPropertySymbol { RefKind: not RefKind.None }:
+                case IPropertySymbol { IsIndexer: true, SetMethod: not null }:
+                case IMethodSymbol { RefKind: not RefKind.None }:
+                    return null;
                 case IFieldSymbol { AssociatedSymbol: IPropertySymbol property }:
-                    return Contract.Of(property);
+                    return property.SetMethod is { } backed && IsOpenInALibrary(backed) ? null : ReadWithin(property, WrittenWithin(property));
+                case IFieldSymbol { IsReadOnly: false, IsConst: false } open when IsOpenInALibrary(open):
+                    return null;
+                case IPropertySymbol { SetMethod: { } written } when IsOpenInALibrary(written):
+                    return null;
+                case IPropertySymbol property:
+                    return IsHeldByEveryImplementation(property) ? ReadWithin(property, WrittenWithin(property)) : null;
                 case IParameterSymbol:
                     return null;
+                // What is written through a reference to the field is checked against nothing.
+                case IFieldSymbol field:
+                    return Index.IsHandedOut(field) ? null : ReadWithin(field, Contract.Of(field));
                 default:
                     return Contract.Of(key);
             }
+        }
+
+        // A write is checked against the member it names. The property's contract is a fact only where every member its setter can
+        // be called through asks at least as much.
+        private Contract? WrittenWithin(IPropertySymbol property) =>
+            Contract.Of(property) is { } own
+            && property.SetMethod is { } setter
+            && InterfaceImplementations.CalledThrough(_compilation, setter).Any(route =>
+                !SymbolEqualityComparer.Default.Equals(route, setter.OriginalDefinition)
+                && (route.AssociatedSymbol is not IPropertySymbol slot
+                    || IsOpenInALibrary(route)
+                    || !ContractVisible(slot)
+                    || Contract.Of(slot) is not { } asked
+                    || !asked.IsAtLeastAsTightAs(own)))
+                ? null
+                : Contract.Of(property);
+
+        private Contract? ReadWithin(ISymbol member, Contract? contract) =>
+            contract is null || _startsWithin.GetOrAdd(member, held => StartsWithin(held, contract)) ? contract : null;
+
+        private bool OverridesStartWithin(IPropertySymbol property) =>
+            Contract.Of(property) is not { } inherited
+            || SourceNamedTypes()
+                .SelectMany(type => type.GetMembers(property.Name).OfType<IPropertySymbol>())
+                .All(other => !Overrides(other, property) || StartsWithin(other, inherited));
+
+        private static bool Overrides(IPropertySymbol property, IPropertySymbol ancestor)
+        {
+            for (IPropertySymbol? current = property.OverriddenProperty; current is not null; current = current.OverriddenProperty)
+            {
+                if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, ancestor.OriginalDefinition))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Code outside a packable library writes what it likes into what it can reach (spec 18).</summary>
+        internal bool IsOpenInALibrary(ISymbol member) => _isPackable && IsOpenToOutside(member);
+
+        /// <summary>True when reflection or a deserializer can give the member a value no statement shows.</summary>
+        internal bool IsWrittenBehindTheCode(ISymbol member) =>
+            IsReached(member.OriginalDefinition) || Routes.Uninvited.ContainsKey(member.ContainingType.OriginalDefinition);
+
+        // A caller is checked against the member it names. The body may take the parameter's contract as given only when every member
+        // it can be called through asks at least as much; a delegate asks nothing.
+        private bool IsHeldByEveryCaller(IParameterSymbol parameter, IMethodSymbol method, Contract own)
+        {
+            // Only invocations and creations are checked: not an operator, a conversion or an indexer's arguments.
+            if (method.MethodKind is MethodKind.AnonymousFunction or MethodKind.UserDefinedOperator or MethodKind.Conversion
+                || method.AssociatedSymbol is IPropertySymbol { IsIndexer: true })
+            {
+                return false;
+            }
+
+            foreach (IMethodSymbol member in InterfaceImplementations.CalledThrough(_compilation, method))
+            {
+                if (Index.IsEscaped(member))
+                {
+                    return false;
+                }
+
+                if (SymbolEqualityComparer.Default.Equals(member, method.OriginalDefinition))
+                {
+                    continue;
+                }
+
+                IParameterSymbol there = member.Parameters[parameter.Ordinal].OriginalDefinition;
+                if (IsOpenToOutside(member)
+                    || IsReached(there)
+                    || !ContractVisible(there)
+                    || Contract.Of(there) is not { } asked
+                    || !asked.IsAtLeastAsTightAs(own))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // What an implementation returns and what is written into it are checked against the interface property's contract. That can't
+        // be done for one this compilation does not have the source of, one that hands out a reference to write through, or one
+        // that reflection or a deserializer writes.
+        private bool IsHeldByEveryImplementation(IPropertySymbol property)
+        {
+            // An override of the property starts with its own default, and a read through this one sees it.
+            if ((property.IsVirtual || property.IsAbstract || property.IsOverride) && !_overridesStartWithin.GetOrAdd(property, OverridesStartWithin))
+            {
+                return false;
+            }
+
+            if (property.ContainingType is not { TypeKind: TypeKind.Interface } || property.GetMethod is not { } getter)
+            {
+                return true;
+            }
+
+            foreach (IMethodSymbol implementation in InterfaceImplementations.ImplementationsOf(_compilation, getter))
+            {
+                if (implementation.AssociatedSymbol is not IPropertySymbol held
+                    || implementation.IsExtern
+                    || held.RefKind != RefKind.None
+                    || !SymbolEqualityComparer.Default.Equals(held.ContainingAssembly, _compilation.Assembly)
+                    || IsReached(held)
+                    || Routes.Uninvited.ContainsKey(held.ContainingType.OriginalDefinition)
+                    || (Contract.Of(property) is { } asked && !StartsWithin(held, asked)))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private static ITypeSymbol? TypeOf(ISymbol key) =>
