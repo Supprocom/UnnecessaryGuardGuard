@@ -67,7 +67,8 @@ namespace UnnecessaryGuardGuard.Overrides
         // A guard whose bound is a literal gets the limits error instead, and a guard Class 1 reported gets only that
         // (spec 20.5, one cause, one error).
         private static bool IsSubsumed(Diagnostic diagnostic, UggCompilationState state) =>
-            DiagnosticIds.IsGuardNarrowing(diagnostic.Id) && state.IsSubsumedGuard(diagnostic);
+            (DiagnosticIds.IsGuardNarrowing(diagnostic.Id) && state.IsSubsumedGuard(diagnostic))
+            || (DiagnosticIds.IsNarrowing(diagnostic.Id) && state.IsClassOneGuard(diagnostic.Location));
 
         private static string SeverityWord(DiagnosticSeverity severity) => severity switch
         {

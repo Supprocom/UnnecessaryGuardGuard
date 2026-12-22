@@ -1,0 +1,1200 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.Engine;
+
+namespace UnnecessaryGuardGuard.Facts.CrossMethod
+{
+    internal sealed partial class CompilationFacts
+    {
+        private readonly ConcurrentDictionary<INamedTypeSymbol, Lazy<List<IOperation>>> _typeBodies = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<(ISymbol Method, ISymbol Field), Lazy<ValueFact>> _receiverFieldFacts = new(new MemberFactKeyComparer());
+        private readonly ConcurrentDictionary<IMethodSymbol, Lazy<ImmutableArray<(IPropertySymbol Property, ValueFact Fact)>>> _validatorFacts = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<IMethodSymbol, Lazy<ImmutableArray<(int First, int Second)>>> _equalLengthParams = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<IMethodSymbol, Lazy<ImmutableArray<(int ArrayOrdinal, int IndexOrdinal, int Offset)>>> _arrayIndexPostFacts = new(SymbolEqualityComparer.Default);
+
+        [ThreadStatic]
+        private static HashSet<(ISymbol Method, ISymbol Field)>? _activeReceiverFieldQueries;
+
+        [ThreadStatic]
+        private static HashSet<IMethodSymbol>? _activeValidatorQueries;
+
+        [ThreadStatic]
+        private static HashSet<IMethodSymbol>? _activeEqualLengthQueries;
+
+        [ThreadStatic]
+        private static int _helperEvalDepth;
+
+        internal IOperation? BodyRootOf(IMethodSymbol method) => _bodies.BodyOf(method.OriginalDefinition)?.Root;
+
+        internal bool IsPureOwnInstanceConstructor(IMethodSymbol constructor)
+        {
+            IMethodSymbol original = constructor.OriginalDefinition;
+            if (original.MethodKind != MethodKind.Constructor || original.IsStatic)
+            {
+                return false;
+            }
+
+            if (original.IsImplicitlyDeclared)
+            {
+                return true;
+            }
+
+            return BodyRootOf(original) is { } root && ConstructorOnlyWritesOwnMembers(root);
+        }
+
+        private bool ConstructorOnlyWritesOwnMembers(IOperation root)
+        {
+            foreach (IOperation node in root.DescendantsAndSelf())
+            {
+                if (FactCalls.IsKillingCall(node, _compilation))
+                {
+                    return false;
+                }
+
+                IOperation? target = node switch
+                {
+                    IAssignmentOperation assign => assign.Target,
+                    IIncrementOrDecrementOperation inc => inc.Target,
+                    IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } byRef => byRef.Value,
+                    _ => null,
+                };
+                if (target is not null && !IsOwnConstructorTarget(FactContext.Unwrap(target)))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool IsOwnConstructorTarget(IOperation target) =>
+            target is ILocalReferenceOperation or IDiscardOperation
+            || (target is IFieldReferenceOperation { Field.IsStatic: false, Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } })
+            || (target is IPropertyReferenceOperation { Property: { IsStatic: false } prop, Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } }
+                && FactCalls.IsPlainAutoProperty(prop));
+
+        internal List<IOperation> BodiesOfType(INamedTypeSymbol type) =>
+            _typeBodies.GetOrAdd(
+                type.OriginalDefinition,
+                t => new Lazy<List<IOperation>>(() => CollectBodiesOfType(t), System.Threading.LazyThreadSafetyMode.PublicationOnly)).Value;
+
+        private List<IOperation> CollectBodiesOfType(INamedTypeSymbol type)
+        {
+            var list = new List<IOperation>();
+            foreach (ISymbol member in type.GetMembers())
+            {
+                if (member is IMethodSymbol method && _bodies.BodyOf(method)?.Root is { } root)
+                {
+                    list.Add(root);
+                }
+            }
+
+            return list;
+        }
+
+        internal ValueFact ReceiverScopedPrivateFieldFact(IMethodSymbol readerMethod, IFieldSymbol field)
+        {
+            if (CurrentRequest is not null
+                || !field.Locations.Any(static l => l.IsInSource)
+                || field.IsStatic || field.IsConst || field.IsVolatile || field.IsReadOnly
+                || field.DeclaredAccessibility != Accessibility.Private
+                || FactTypes.FamilyOf(field.Type) != FactFamily.Integer
+                || field.ContainingType is not { TypeKind: TypeKind.Class, IsSealed: true } ownerType
+                || !SymbolEqualityComparer.Default.Equals(readerMethod.ContainingType?.OriginalDefinition, ownerType.OriginalDefinition)
+                || IsShared(field)
+                || Routes.EdgesOf(field).Count > 0
+                || Routes.UnresolvedSitesOf(field).Count > 0)
+            {
+                return ValueFact.Top;
+            }
+
+            var key = ((ISymbol)readerMethod.OriginalDefinition, (ISymbol)field.OriginalDefinition);
+            HashSet<(ISymbol, ISymbol)> active = _activeReceiverFieldQueries ??= new HashSet<(ISymbol, ISymbol)>(new MemberFactKeyComparer());
+            if (!active.Add(key))
+            {
+                return ValueFact.Top;
+            }
+
+            try
+            {
+                return _receiverFieldFacts.GetOrAdd(
+                    key,
+                    k => new Lazy<ValueFact>(() => ComputeReceiverScopedPrivateFieldFact((IMethodSymbol)k.Method, (IFieldSymbol)k.Field, ownerType), System.Threading.LazyThreadSafetyMode.PublicationOnly)).Value;
+            }
+            finally
+            {
+                active.Remove(key);
+            }
+        }
+
+        private ValueFact ComputeReceiverScopedPrivateFieldFact(IMethodSymbol readerMethod, IFieldSymbol field, INamedTypeSymbol ownerType)
+        {
+            if (!AllFieldReferencesAreThisOnly(ownerType, field)
+                || !TryCollectReachableMutatorCalls(readerMethod, ownerType, out List<(IMethodSymbol Method, ImmutableArray<ValueFact> Args)> mutatorCalls))
+            {
+                return ValueFact.Top;
+            }
+
+            ValueFact init = InitialFieldFactInSealedClass(ownerType, field);
+            if (init.SameAs(ValueFact.Top))
+            {
+                return ValueFact.Top;
+            }
+
+            ValueFact current = init;
+            for (int round = 0; round < sizeof(short); round++)
+            {
+                ValueFact next = JoinMutatorWritesToField(ownerType, field, mutatorCalls, current, init);
+                if (next.SameAs(current))
+                {
+                    return current;
+                }
+
+                current = round == 0 ? next : WidenPrivateFieldFact(current, next, field.Type);
+            }
+
+            ValueFact verify = JoinMutatorWritesToField(ownerType, field, mutatorCalls, current, init);
+            if (verify.SameAs(current))
+            {
+                return current;
+            }
+
+            return verify.Join(current).SameAs(current)
+                && JoinMutatorWritesToField(ownerType, field, mutatorCalls, verify, init).SameAs(verify)
+                    ? verify
+                    : WidenPrivateFieldFact(current, verify, field.Type);
+        }
+
+        private static ValueFact WidenPrivateFieldFact(ValueFact previous, ValueFact next, ITypeSymbol fieldType)
+        {
+            FactTypes.TryGetRange(fieldType, out Interval bounds);
+            long? lo = next.Range.Lo == previous.Range.Lo ? next.Range.Lo : bounds.Lo;
+            long? hi = next.Range.Hi == previous.Range.Hi ? next.Range.Hi : bounds.Hi;
+            Interval widened = Interval.Top;
+            if (lo is { } l)
+            {
+                widened = widened.Meet(Interval.AtLeast(l));
+            }
+
+            if (hi is { } h)
+            {
+                widened = widened.Meet(Interval.AtMost(h));
+            }
+
+            long? floor = previous.Range.Hi is < 0
+                ? next.NonNegativeFloor
+                : (next.NonNegativeFloor == previous.NonNegativeFloor ? next.NonNegativeFloor : null);
+            return new ValueFact(next.Nullness, widened, next.Floats, next.FloatRange, SmallSet.Top, next.Length, floor);
+        }
+
+        private bool AllFieldReferencesAreThisOnly(INamedTypeSymbol ownerType, IFieldSymbol field)
+        {
+            foreach (IOperation body in BodiesOfType(ownerType))
+            {
+                foreach (IFieldReferenceOperation fRef in body.DescendantsAndSelf().OfType<IFieldReferenceOperation>())
+                {
+                    if (SymbolEqualityComparer.Default.Equals(fRef.Field.OriginalDefinition, field.OriginalDefinition))
+                    {
+                        if (fRef.Instance is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
+                            || fRef.Parent is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out }
+                            || fRef.Parent is IAddressOfOperation)
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        private ValueFact InitialFieldFactInSealedClass(INamedTypeSymbol ownerType, IFieldSymbol field)
+        {
+            ValueFact initial = InitialValue(field);
+            foreach (IMethodSymbol ctor in ownerType.InstanceConstructors)
+            {
+                if (!ctor.IsImplicitlyDeclared && _bodies.BodyOf(ctor)?.Root is { } root)
+                {
+                    foreach (IOperation op in root.DescendantsAndSelf())
+                    {
+                        if (IsWriteToField(op, field, out IOperation? rhs))
+                        {
+                            if (rhs is not { ConstantValue.HasValue: true })
+                            {
+                                return ValueFact.Top;
+                            }
+
+                            initial = initial.Join(FactEvaluator.FromConstant(rhs.Type, rhs.ConstantValue.Value));
+                        }
+                    }
+                }
+            }
+
+            return initial;
+        }
+
+        private bool TryCollectReachableMutatorCalls(
+            IMethodSymbol readerMethod,
+            INamedTypeSymbol ownerType,
+            out List<(IMethodSymbol Method, ImmutableArray<ValueFact> Args)> calls)
+        {
+            calls = new List<(IMethodSymbol, ImmutableArray<ValueFact>)>();
+            if (!HasNoUnknownCallers(readerMethod))
+            {
+                return false;
+            }
+
+            IReadOnlyList<CallSite> readerSites = Index.SitesOf(readerMethod);
+            if (readerSites.Count == 0)
+            {
+                return false;
+            }
+
+            var worklist = new Queue<(IMethodSymbol Method, ImmutableArray<ValueFact> Args)>();
+            var seen = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+            foreach (CallSite site in readerSites)
+            {
+                if (!TryCollectLocalInstanceCalls(site, ownerType, worklist))
+                {
+                    return false;
+                }
+            }
+
+            while (worklist.Count > 0)
+            {
+                var item = worklist.Dequeue();
+                calls.Add(item);
+                if (seen.Add(item.Method))
+                {
+                    EnqueueInternalThisCalls(item.Method, item.Args, ownerType, worklist);
+                }
+            }
+
+            return true;
+        }
+
+        private bool TryCollectLocalInstanceCalls(
+            CallSite readerSite,
+            INamedTypeSymbol ownerType,
+            Queue<(IMethodSymbol Method, ImmutableArray<ValueFact> Args)> queue)
+        {
+            if (readerSite.FunctionRoot is not { } callerRoot
+                || readerSite.Function is not { } callerMethod
+                || FindInvocationReceiverLocal(callerRoot, readerSite) is not { } instanceLocal
+                || !IsNonEscapingNewLocal(callerRoot, instanceLocal, ownerType))
+            {
+                return false;
+            }
+
+            using var scope = AnalysisLimits.Enter(_limits);
+            MethodFacts? callerFacts = MethodFacts.Create(callerMethod, callerRoot, _isPackable, this, stepLimit: null, RemovedConditionsIn(callerRoot));
+            if (callerFacts is not { Converged: true })
+            {
+                return false;
+            }
+
+            foreach (IInvocationOperation inv in callerRoot.DescendantsAndSelf().OfType<IInvocationOperation>())
+            {
+                if (inv.Instance is ILocalReferenceOperation lRef && SymbolEqualityComparer.Default.Equals(lRef.Local, instanceLocal))
+                {
+                    FactState? before = callerFacts.FactsBefore(inv);
+                    if (before is { IsBottom: false })
+                    {
+                        queue.Enqueue((inv.TargetMethod.OriginalDefinition, EvaluateCallArgs(callerFacts, before, inv)));
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        private static ILocalSymbol? FindInvocationReceiverLocal(IOperation callerRoot, CallSite site)
+        {
+            foreach (IInvocationOperation inv in callerRoot.DescendantsAndSelf().OfType<IInvocationOperation>())
+            {
+                if (inv.Syntax == site.Call.Syntax && inv.Instance is ILocalReferenceOperation lRef)
+                {
+                    return lRef.Local;
+                }
+            }
+
+            return null;
+        }
+
+        private static bool IsNonEscapingNewLocal(IOperation callerRoot, ILocalSymbol local, INamedTypeSymbol ownerType)
+        {
+            bool sawNewInit = false;
+            foreach (IOperation node in callerRoot.DescendantsAndSelf())
+            {
+                if (node is IVariableDeclaratorOperation decl && SymbolEqualityComparer.Default.Equals(decl.Symbol, local))
+                {
+                    sawNewInit = decl.Initializer?.Value is IObjectCreationOperation creation
+                        && SymbolEqualityComparer.Default.Equals(creation.Type?.OriginalDefinition, ownerType.OriginalDefinition);
+                }
+                else if (node is ILocalReferenceOperation lRef && SymbolEqualityComparer.Default.Equals(lRef.Local, local))
+                {
+                    if (lRef.Parent is not IInvocationOperation inv || !ReferenceEquals(inv.Instance, lRef))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return sawNewInit;
+        }
+
+        private void EnqueueInternalThisCalls(
+            IMethodSymbol method,
+            ImmutableArray<ValueFact> args,
+            INamedTypeSymbol ownerType,
+            Queue<(IMethodSymbol Method, ImmutableArray<ValueFact> Args)> queue)
+        {
+            if (_bodies.BodyOf(method)?.Root is not { } body)
+            {
+                return;
+            }
+
+            using var scope = AnalysisLimits.Enter(_limits);
+            var seeded = new OpenParameterFacts(this, method, args);
+            MethodFacts? facts = MethodFacts.Create(method, body, _isPackable, seeded, stepLimit: null, RemovedConditionsIn(body));
+            if (facts is not { Converged: true })
+            {
+                return;
+            }
+
+            foreach (IInvocationOperation inv in body.DescendantsAndSelf().OfType<IInvocationOperation>())
+            {
+                if (inv.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
+                    && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType?.OriginalDefinition, ownerType.OriginalDefinition))
+                {
+                    FactState? before = facts.FactsBefore(inv);
+                    if (before is { IsBottom: false })
+                    {
+                        queue.Enqueue((inv.TargetMethod.OriginalDefinition, EvaluateCallArgs(facts, before, inv)));
+                    }
+                }
+            }
+        }
+
+        private static ImmutableArray<ValueFact> EvaluateCallArgs(MethodFacts facts, FactState state, IInvocationOperation inv)
+        {
+            IMethodSymbol target = inv.TargetMethod.OriginalDefinition;
+            var result = new ValueFact[target.Parameters.Length];
+            for (int i = 0; i < result.Length; i++)
+            {
+                result[i] = FactTypes.TopOf(target.Parameters[i].Type);
+            }
+
+            foreach (IArgumentOperation arg in inv.Arguments)
+            {
+                if (arg.Parameter is { RefKind: RefKind.None } p && p.Ordinal < result.Length)
+                {
+                    result[p.Ordinal] = facts.Evaluate(state, arg.Value);
+                }
+            }
+
+            return ImmutableArray.Create(result);
+        }
+
+        private ValueFact JoinMutatorWritesToField(
+            INamedTypeSymbol ownerType,
+            IFieldSymbol field,
+            List<(IMethodSymbol Method, ImmutableArray<ValueFact> Args)> mutatorCalls,
+            ValueFact currentFieldFact,
+            ValueFact initialFact)
+        {
+            ValueFact joined = initialFact;
+            using var scope = AnalysisLimits.Enter(_limits);
+            foreach (var (method, args) in mutatorCalls)
+            {
+                if (_bodies.BodyOf(method)?.Root is not { } body || !BodyTouchesField(body, field))
+                {
+                    if (_bodies.BodyOf(method) is null)
+                    {
+                        return ValueFact.Top;
+                    }
+                }
+                else
+                {
+                    var seeded = new FieldAndParameterSeededFacts(this, method, args, field, currentFieldFact);
+                    MethodFacts? facts = MethodFacts.Create(method, body, _isPackable, seeded, stepLimit: null, RemovedConditionsIn(body));
+                    if (facts is not { Converged: true })
+                    {
+                        return ValueFact.Top;
+                    }
+
+                    joined = CollectFieldWritesInBody(facts, body, field, joined);
+                    if (joined.SameAs(ValueFact.Top))
+                    {
+                        return ValueFact.Top;
+                    }
+                }
+            }
+
+            return joined;
+        }
+
+        private static bool BodyTouchesField(IOperation body, IFieldSymbol field) =>
+            body.DescendantsAndSelf().OfType<IFieldReferenceOperation>().Any(
+                r => SymbolEqualityComparer.Default.Equals(r.Field.OriginalDefinition, field.OriginalDefinition) && IsWriteToField(r.Parent, field, out _));
+
+        private static ValueFact CollectFieldWritesInBody(MethodFacts facts, IOperation body, IFieldSymbol field, ValueFact joined)
+        {
+            ValueFact acc = joined;
+            foreach (IFieldReferenceOperation fRef in body.DescendantsAndSelf().OfType<IFieldReferenceOperation>())
+            {
+                if (SymbolEqualityComparer.Default.Equals(fRef.Field.OriginalDefinition, field.OriginalDefinition)
+                    && fRef.Parent is { } parent
+                    && IsWriteToField(parent, field, out IOperation? rhs))
+                {
+                    FactState? before = facts.FactsBefore(parent);
+                    if (before is { IsBottom: false })
+                    {
+                        ValueFact? written = EvaluateFieldWrite(facts, before, parent, field, rhs);
+                        if (written is null)
+                        {
+                            return ValueFact.Top;
+                        }
+
+                        acc = acc.Join(written);
+                    }
+                }
+            }
+
+            return acc;
+        }
+
+        private static ValueFact? EvaluateFieldWrite(MethodFacts facts, FactState before, IOperation writeOp, IFieldSymbol field, IOperation? rhs)
+        {
+            TrackedValue key = TrackedValue.ForField(field);
+            if (writeOp is ISimpleAssignmentOperation { IsRef: false } && rhs is not null)
+            {
+                return facts.Evaluate(before, rhs);
+            }
+
+            if (writeOp is ICompoundAssignmentOperation { OperatorMethod: null } compound && rhs is not null)
+            {
+                return FactArithmetic.Binary(compound.OperatorKind, before.Get(key), facts.Evaluate(before, rhs), field.Type, compound.IsChecked);
+            }
+
+            if (writeOp is IIncrementOrDecrementOperation { OperatorMethod: null } inc)
+            {
+                ValueFact one = FactTypes.TopOf(field.Type).WithRange(Interval.Point(sizeof(byte)));
+                BinaryOperatorKind op = inc.Kind == OperationKind.Increment ? BinaryOperatorKind.Add : BinaryOperatorKind.Subtract;
+                return FactArithmetic.Binary(op, before.Get(key), one, field.Type, inc.IsChecked);
+            }
+
+            return null;
+        }
+
+        private static bool IsWriteToField(IOperation? op, IFieldSymbol field, out IOperation? rhs)
+        {
+            rhs = null;
+            if (op is ISimpleAssignmentOperation { Target: IFieldReferenceOperation f1 } s && SymbolEqualityComparer.Default.Equals(f1.Field.OriginalDefinition, field.OriginalDefinition))
+            {
+                rhs = s.Value;
+                return true;
+            }
+
+            if (op is ICompoundAssignmentOperation { Target: IFieldReferenceOperation f2 } c && SymbolEqualityComparer.Default.Equals(f2.Field.OriginalDefinition, field.OriginalDefinition))
+            {
+                rhs = c.Value;
+                return true;
+            }
+
+            return op is IIncrementOrDecrementOperation { Target: IFieldReferenceOperation f3 }
+                && SymbolEqualityComparer.Default.Equals(f3.Field.OriginalDefinition, field.OriginalDefinition);
+        }
+
+        internal bool MethodNeverWritesPrivateField(IMethodSymbol method, IFieldSymbol field) =>
+            MethodNeverWritesPrivateField(method.OriginalDefinition, field.OriginalDefinition, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default));
+
+        private bool MethodNeverWritesPrivateField(IMethodSymbol method, IFieldSymbol field, HashSet<IMethodSymbol> visited)
+        {
+            bool replaceable = method.IsAbstract || method.IsVirtual || (method.IsOverride && !method.IsSealed);
+            if (replaceable || _bodies.BodyOf(method)?.Root is not { } body)
+            {
+                return false;
+            }
+
+            if (!visited.Add(method))
+            {
+                return true;
+            }
+
+            if (BodyTouchesField(body, field))
+            {
+                return false;
+            }
+
+            foreach (IInvocationOperation call in body.DescendantsAndSelf().OfType<IInvocationOperation>())
+            {
+                IMethodSymbol target = call.TargetMethod.OriginalDefinition;
+                if (target.Locations.Any(static l => l.IsInSource) && !MethodNeverWritesPrivateField(target, field, visited))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        internal ValueFact? InstanceFieldBasedReturnFact(IMethodSymbol method, FactState callerState)
+        {
+            IMethodSymbol def = method.OriginalDefinition;
+            bool replaceable = def.IsAbstract || def.IsVirtual || (def.IsOverride && !def.IsSealed);
+            if (_helperEvalDepth >= sizeof(short)
+                || replaceable
+                || def.ReturnsVoid
+                || _bodies.BodyOf(def)?.Root is not { } body)
+            {
+                return null;
+            }
+
+            _helperEvalDepth++;
+            try
+            {
+                using var scope = AnalysisLimits.Enter(_limits);
+                var seeded = new CallerThisFieldSeededFacts(this, def, callerState);
+                MethodFacts? facts = MethodFacts.Create(def, body, _isPackable, seeded, stepLimit: null, RemovedConditionsIn(body));
+                if (facts is not { Converged: true })
+                {
+                    return null;
+                }
+
+                ValueFact? joined = null;
+                foreach (IReturnOperation ret in OwnOperations(body).OfType<IReturnOperation>())
+                {
+                    if (ret.ReturnedValue is { } val && facts.FactsBefore(val) is { IsBottom: false } st)
+                    {
+                        ValueFact f = facts.Evaluate(st, val);
+                        joined = joined is null ? f : joined.Join(f);
+                    }
+                }
+
+                return joined;
+            }
+            finally
+            {
+                _helperEvalDepth--;
+            }
+        }
+
+        internal ImmutableArray<(IPropertySymbol Property, ValueFact Fact)> ValidatorPostFactsOf(IMethodSymbol method)
+        {
+            IMethodSymbol key = method.OriginalDefinition;
+            HashSet<IMethodSymbol> active = _activeValidatorQueries ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+            if (!active.Add(key))
+            {
+                return ImmutableArray<(IPropertySymbol, ValueFact)>.Empty;
+            }
+
+            try
+            {
+                return _validatorFacts.GetOrAdd(
+                    key,
+                    m => new Lazy<ImmutableArray<(IPropertySymbol, ValueFact)>>(() => ComputeValidatorPostFacts(m), System.Threading.LazyThreadSafetyMode.PublicationOnly)).Value;
+            }
+            finally
+            {
+                active.Remove(key);
+            }
+        }
+
+        private ImmutableArray<(IPropertySymbol Property, ValueFact Fact)> ComputeValidatorPostFacts(IMethodSymbol method)
+        {
+            bool replaceable = method.IsAbstract || method.IsVirtual || (method.IsOverride && !method.IsSealed);
+            if (replaceable
+                || !method.ReturnsVoid
+                || !method.Parameters.IsEmpty
+                || method.IsStatic
+                || method.ContainingType is not { TypeKind: TypeKind.Class } ownerType
+                || _bodies.BodyOf(method)?.Root is not { } body
+                || !IsPureValidatorBody(body))
+            {
+                return ImmutableArray<(IPropertySymbol, ValueFact)>.Empty;
+            }
+
+            using var scope = AnalysisLimits.Enter(_limits);
+            var openFields = new SeededFacts(this, ownerType, isStatic: false, f => FactTypes.TopOf(f.Type));
+            MethodFacts? facts = MethodFacts.Create(method, body, _isPackable, openFields, stepLimit: null, RemovedConditionsIn(body));
+            if (facts is not { Converged: true } || !facts.TryGetExitState(out FactState? exit) || exit is null || exit.IsBottom)
+            {
+                return ImmutableArray<(IPropertySymbol, ValueFact)>.Empty;
+            }
+
+            var builder = ImmutableArray.CreateBuilder<(IPropertySymbol, ValueFact)>();
+            foreach (IPropertySymbol prop in ownerType.GetMembers().OfType<IPropertySymbol>())
+            {
+                if (TrackedValue.BackingFieldOf(prop) is { } backing)
+                {
+                    ValueFact narrowed = exit.Get(TrackedValue.ForField(backing));
+                    if (!narrowed.SameAs(FactTypes.TopOf(backing.Type)))
+                    {
+                        builder.Add((prop, narrowed));
+                    }
+                }
+            }
+
+            return builder.ToImmutable();
+        }
+
+        private bool IsPureValidatorBody(IOperation body)
+        {
+            foreach (IOperation node in body.DescendantsAndSelf())
+            {
+                if (node is IAssignmentOperation or IIncrementOrDecrementOperation or IDeconstructionAssignmentOperation or IAwaitOperation)
+                {
+                    return false;
+                }
+
+                if (node is IInvocationOperation inv && ThrowHelperOf(inv.TargetMethod) is null && !FactCalls.IsOperationTable(inv.TargetMethod))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        internal ValueFact ConditionalPropertyFactOf(
+            INamedTypeSymbol closedType,
+            IPropertySymbol constrainedProp,
+            ValueFact constrainedFact,
+            IPropertySymbol queriedProp)
+        {
+            if (CurrentRequest is not null
+                || _helperEvalDepth >= sizeof(short)
+                || !closedType.IsSealed
+                || closedType.InstanceConstructors.Length != sizeof(byte)
+                || IsOpenToOutside(closedType.InstanceConstructors[0])
+                || TrackedValue.BackingFieldOf(constrainedProp) is not { } constrainedBacking
+                || TrackedValue.BackingFieldOf(queriedProp) is not { } queriedBacking)
+            {
+                return ValueFact.Top;
+            }
+
+            IMethodSymbol ctor = closedType.InstanceConstructors[0];
+            IReadOnlyList<CallSite> creations = Index.SitesOf(ctor);
+            if (creations.Count != sizeof(byte) || _bodies.BodyOf(ctor)?.Root is not { } ctorBody)
+            {
+                return ValueFact.Top;
+            }
+
+            CallSite site = creations[0];
+            if (site.Function is not { } callerMethod
+                || site.FunctionRoot is not { } callerRoot
+                || FindAssignedCtorParameter(ctorBody, constrainedBacking) is not { } constrainedCtorParam
+                || site.Arguments.FirstOrDefault(a => SymbolEqualityComparer.Default.Equals(a.Parameter?.OriginalDefinition, constrainedCtorParam.OriginalDefinition)) is not { } callerArg
+                || FactContext.Unwrap(callerArg.Value) is not IPropertyReferenceOperation { Instance: IParameterReferenceOperation { Parameter: var callerOwnerParam }, Property: var callerOwnerProp })
+            {
+                return ValueFact.Top;
+            }
+
+            return EvaluateConditionalConstructorProperty(
+                ctor,
+                ctorBody,
+                site,
+                callerMethod,
+                callerRoot,
+                callerOwnerParam,
+                callerOwnerProp,
+                constrainedFact,
+                queriedBacking);
+        }
+
+        private ValueFact EvaluateConditionalConstructorProperty(
+            IMethodSymbol ctor,
+            IOperation ctorBody,
+            CallSite site,
+            IMethodSymbol callerMethod,
+            IOperation callerRoot,
+            IParameterSymbol callerOwnerParam,
+            IPropertySymbol callerOwnerProp,
+            ValueFact constrainedFact,
+            IFieldSymbol queriedBacking)
+        {
+            _helperEvalDepth++;
+            try
+            {
+                using var scope = AnalysisLimits.Enter(_limits);
+                var seededCaller = new MemberSeededFacts(this, callerOwnerParam, callerOwnerProp, constrainedFact);
+                MethodFacts? callerFacts = MethodFacts.Create(callerMethod, callerRoot, _isPackable, seededCaller, stepLimit: null, RemovedConditionsIn(callerRoot));
+                if (callerFacts is not { Converged: true }
+                    || FindCreationOperation(callerRoot, site) is not { } creationOp
+                    || callerFacts.FactsBefore(creationOp) is not { IsBottom: false } atCreation)
+                {
+                    return ValueFact.Top;
+                }
+
+                var ctorArgs = new ValueFact[ctor.Parameters.Length];
+                for (int i = 0; i < ctorArgs.Length; i++)
+                {
+                    ctorArgs[i] = FactTypes.TopOf(ctor.Parameters[i].Type);
+                }
+
+                foreach (IArgumentOperation arg in creationOp.Arguments)
+                {
+                    if (arg.Parameter is { RefKind: RefKind.None } p && p.Ordinal < ctorArgs.Length)
+                    {
+                        ctorArgs[p.Ordinal] = callerFacts.Evaluate(atCreation, arg.Value);
+                    }
+                }
+
+                MethodFacts? ctorFacts = MethodFacts.Create(ctor, ctorBody, _isPackable, new OpenParameterFacts(this, ctor, ImmutableArray.Create(ctorArgs)), stepLimit: null, RemovedConditionsIn(ctorBody));
+                return ctorFacts is { Converged: true } && ctorFacts.TryGetExitState(out FactState? ctorExit) && ctorExit is { IsBottom: false }
+                    ? ctorExit.Get(TrackedValue.ForField(queriedBacking))
+                    : ValueFact.Top;
+            }
+            finally
+            {
+                _helperEvalDepth--;
+            }
+        }
+
+        private static IParameterSymbol? FindAssignedCtorParameter(IOperation ctorBody, IFieldSymbol backingField)
+        {
+            foreach (ISimpleAssignmentOperation assign in ctorBody.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>())
+            {
+                bool matchesTarget = (assign.Target is IFieldReferenceOperation f && SymbolEqualityComparer.Default.Equals(f.Field, backingField))
+                    || (assign.Target is IPropertyReferenceOperation propRef && SymbolEqualityComparer.Default.Equals(TrackedValue.BackingFieldOf(propRef.Property), backingField));
+                if (matchesTarget && FactContext.Unwrap(assign.Value) is IParameterReferenceOperation p)
+                {
+                    return p.Parameter;
+                }
+            }
+
+            return null;
+        }
+
+        private static IObjectCreationOperation? FindCreationOperation(IOperation callerRoot, CallSite site) =>
+            callerRoot.DescendantsAndSelf().OfType<IObjectCreationOperation>().FirstOrDefault(c => c.Syntax == site.Call.Syntax);
+
+        internal ImmutableDictionary<int, ValueFact>? OutFactsOfCall(IMethodSymbol method, ImmutableArray<ValueFact> inArguments)
+        {
+            IMethodSymbol def = method.OriginalDefinition;
+            bool replaceable = def.IsAbstract || def.IsVirtual || (def.IsOverride && !def.IsSealed);
+            if (_helperEvalDepth >= sizeof(short)
+                || replaceable
+                || !def.ReturnsVoid
+                || def.MethodKind != MethodKind.Ordinary
+                || def.IsAsync || def.IsExtern
+                || !def.Parameters.Any(static p => p.RefKind == RefKind.Out)
+                || _bodies.BodyOf(def)?.Root is not { } body)
+            {
+                return null;
+            }
+
+            _helperEvalDepth++;
+            try
+            {
+                using var scope = AnalysisLimits.Enter(_limits);
+                MethodFacts? facts = MethodFacts.Create(def, body, _isPackable, new OpenParameterFacts(this, def, inArguments), stepLimit: null, RemovedConditionsIn(body));
+                if (facts is not { Converged: true } || !facts.TryGetExitState(out FactState? exit) || exit is not { IsBottom: false })
+                {
+                    return null;
+                }
+
+                var builder = ImmutableDictionary.CreateBuilder<int, ValueFact>();
+                foreach (IParameterSymbol param in def.Parameters)
+                {
+                    if (param.RefKind == RefKind.Out)
+                    {
+                        builder[param.Ordinal] = exit.Get(TrackedValue.ForParameter(param));
+                    }
+                }
+
+                return builder.ToImmutable();
+            }
+            finally
+            {
+                _helperEvalDepth--;
+            }
+        }
+
+        internal ImmutableArray<(int First, int Second)> EqualLengthParameterPairsOf(IMethodSymbol method)
+        {
+            IMethodSymbol key = method.OriginalDefinition;
+            HashSet<IMethodSymbol> active = _activeEqualLengthQueries ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+            if (!active.Add(key))
+            {
+                return ImmutableArray<(int, int)>.Empty;
+            }
+
+            try
+            {
+                return _equalLengthParams.GetOrAdd(
+                    key,
+                    m => new Lazy<ImmutableArray<(int, int)>>(() => ComputeEqualLengthParameterPairs(m), System.Threading.LazyThreadSafetyMode.PublicationOnly)).Value;
+            }
+            finally
+            {
+                active.Remove(key);
+            }
+        }
+
+        private ImmutableArray<(int First, int Second)> ComputeEqualLengthParameterPairs(IMethodSymbol method)
+        {
+            IMethodSymbol rootSlot = method;
+            while (rootSlot.OverriddenMethod is { } baseSlot)
+            {
+                rootSlot = baseSlot.OriginalDefinition;
+            }
+
+            if (rootSlot.Parameters.Length < sizeof(short)
+                || IsOpenToOutside(rootSlot)
+                || (rootSlot.ContainingType is { } owner && IsOpenToOutside(owner))
+                || Index.IsEscaped(rootSlot)
+                || Index.IsEscaped(method))
+            {
+                return ImmutableArray<(int, int)>.Empty;
+            }
+
+            var allSites = new List<CallSite>();
+            allSites.AddRange(Index.SitesOf(rootSlot));
+            if (!SymbolEqualityComparer.Default.Equals(rootSlot, method))
+            {
+                allSites.AddRange(Index.SitesOf(method));
+            }
+
+            if (allSites.Count == 0)
+            {
+                return ImmutableArray<(int, int)>.Empty;
+            }
+
+            var builder = ImmutableArray.CreateBuilder<(int, int)>();
+            for (int i = 0; i < method.Parameters.Length; i++)
+            {
+                for (int j = i + sizeof(byte); j < method.Parameters.Length; j++)
+                {
+                    if (FactContext.IsSpanType(method.Parameters[i].Type, _compilation)
+                        && FactContext.IsSpanType(method.Parameters[j].Type, _compilation)
+                        && allSites.All(site => ArgumentsHaveIdenticalSliceLength(site, i, j)))
+                    {
+                        builder.Add((i, j));
+                    }
+                }
+            }
+
+            return builder.ToImmutable();
+        }
+
+        private static bool ArgumentsHaveIdenticalSliceLength(CallSite site, int firstOrdinal, int secondOrdinal)
+        {
+            IArgumentOperation? a1 = site.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == firstOrdinal);
+            IArgumentOperation? a2 = site.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == secondOrdinal);
+            if (a1 is null || a2 is null)
+            {
+                return false;
+            }
+
+            if (TryExtractSpanSliceLength(a1.Value) is { } len1
+                && TryExtractSpanSliceLength(a2.Value) is { } len2
+                && StatementSafetySymbolEquals(len1, len2))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        private static IOperation? TryExtractSpanSliceLength(IOperation expr) =>
+            FactContext.Unwrap(expr) is IInvocationOperation sliceCall
+            && string.Equals(sliceCall.TargetMethod.Name, "Slice", StringComparison.Ordinal)
+            && sliceCall.Arguments.Length == sizeof(short)
+            && WellKnown.IsLibraryType(sliceCall.TargetMethod.ContainingType, "System.Span`1", "System.ReadOnlySpan`1")
+                ? FactContext.Unwrap(sliceCall.Arguments[sizeof(byte)].Value)
+                : null;
+
+        private static bool StatementSafetySymbolEquals(IOperation first, IOperation second) =>
+            (first, second) switch
+            {
+                (ILocalReferenceOperation l1, ILocalReferenceOperation l2) => SymbolEqualityComparer.Default.Equals(l1.Local, l2.Local),
+                (IParameterReferenceOperation p1, IParameterReferenceOperation p2) => SymbolEqualityComparer.Default.Equals(p1.Parameter, p2.Parameter),
+                _ => false,
+            };
+
+        internal ImmutableArray<(int ArrayOrdinal, int IndexOrdinal, int Offset)> ArrayIndexPostFactsOf(IMethodSymbol method) =>
+            _arrayIndexPostFacts.GetOrAdd(
+                method.OriginalDefinition,
+                m => new Lazy<ImmutableArray<(int, int, int)>>(() => ComputeArrayIndexPostFacts(m), System.Threading.LazyThreadSafetyMode.PublicationOnly)).Value;
+
+        private ImmutableArray<(int ArrayOrdinal, int IndexOrdinal, int Offset)> ComputeArrayIndexPostFacts(IMethodSymbol method)
+        {
+            bool replaceable = method.IsAbstract || method.IsVirtual || (method.IsOverride && !method.IsSealed);
+            if (replaceable
+                || method.MethodKind != MethodKind.Ordinary
+                || method.IsAsync
+                || method.IsExtern
+                || method.Parameters.Length < sizeof(short)
+                || !method.Parameters.Any(static p => p.RefKind == RefKind.None && p.Type is IArrayTypeSymbol { Rank: var r } && r == sizeof(byte))
+                || _bodies.BodyOf(method)?.Root is not IMethodBodyOperation { BlockBody: { } block, ExpressionBody: null }
+                || block.DescendantsAndSelf().Any(static n => n.Kind is OperationKind.Try or OperationKind.YieldReturn or OperationKind.YieldBreak or OperationKind.Labeled))
+            {
+                return ImmutableArray<(int, int, int)>.Empty;
+            }
+
+            var builder = ImmutableArray.CreateBuilder<(int, int, int)>();
+            foreach (IOperation statement in block.Operations)
+            {
+                if (TryExtractUnconditionalArrayAccess(statement, block) is { } access)
+                {
+                    builder.Add(access);
+                }
+
+                if (statement.DescendantsAndSelf().Any(static n => n is IReturnOperation))
+                {
+                    break;
+                }
+            }
+
+            return builder.ToImmutable();
+        }
+
+        private static (int ArrayOrdinal, int IndexOrdinal, int Offset)? TryExtractUnconditionalArrayAccess(IOperation statement, IOperation body)
+        {
+            IArrayElementReferenceOperation? elem = statement switch
+            {
+                IExpressionStatementOperation { Operation: IAssignmentOperation { Target: IArrayElementReferenceOperation targetElem } } => targetElem,
+                IReturnOperation { ReturnedValue: { } ret } => FactContext.Unwrap(ret) as IArrayElementReferenceOperation,
+                _ => null,
+            };
+            if (elem is null
+                || elem.Indices.Length != sizeof(byte)
+                || FactContext.Unwrap(elem.ArrayReference) is not IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, Type: IArrayTypeSymbol { Rank: var rank } } arrParam }
+                || rank != sizeof(byte)
+                || IsParameterWrittenInBody(body, arrParam)
+                || TryExtractParameterPlusNonNegativeOffset(elem.Indices[0]) is not { } indexAndOffset
+                || IsParameterWrittenInBody(body, indexAndOffset.Param))
+            {
+                return null;
+            }
+
+            return (arrParam.Ordinal, indexAndOffset.Param.Ordinal, indexAndOffset.Offset);
+        }
+
+        private static (IParameterSymbol Param, int Offset)? TryExtractParameterPlusNonNegativeOffset(IOperation indexExpr)
+        {
+            IOperation core = FactContext.Unwrap(indexExpr);
+            if (core is IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Int32 } directParam })
+            {
+                return (directParam, 0);
+            }
+
+            if (core is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Add, IsChecked: false, OperatorMethod: null } add)
+            {
+                return null;
+            }
+
+            if (FactContext.Unwrap(add.LeftOperand) is IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Int32 } leftParam }
+                && add.RightOperand.ConstantValue is { HasValue: true } rightCv
+                && ConstantReads.IntegerOfConstant(rightCv.Value) is >= 0 and <= int.MaxValue and var rightOff)
+            {
+                return (leftParam, (int)rightOff);
+            }
+
+            return FactContext.Unwrap(add.RightOperand) is IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Int32 } rightParam }
+                && add.LeftOperand.ConstantValue is { HasValue: true } leftCv
+                && ConstantReads.IntegerOfConstant(leftCv.Value) is >= 0 and <= int.MaxValue and var leftOff
+                    ? (rightParam, (int)leftOff)
+                    : null;
+        }
+
+        private static bool IsParameterWrittenInBody(IOperation body, IParameterSymbol parameter)
+        {
+            IParameterSymbol target = parameter.OriginalDefinition;
+            foreach (IOperation node in body.DescendantsAndSelf())
+            {
+                IOperation? written = node switch
+                {
+                    IAssignmentOperation assign => assign.Target,
+                    IIncrementOrDecrementOperation inc => inc.Target,
+                    IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } arg => arg.Value,
+                    IAddressOfOperation addr => addr.Reference,
+                    _ => null,
+                };
+                if (written is not null
+                    && FactContext.Unwrap(written) is IParameterReferenceOperation pRef
+                    && SymbolEqualityComparer.Default.Equals(pRef.Parameter.OriginalDefinition, target))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private sealed class FieldAndParameterSeededFacts : ISymbolFacts
+        {
+            private readonly CompilationFacts _inner;
+            private readonly IMethodSymbol _method;
+            private readonly ImmutableArray<ValueFact> _args;
+            private readonly IFieldSymbol _field;
+            private readonly ValueFact _fieldFact;
+
+            public FieldAndParameterSeededFacts(CompilationFacts inner, IMethodSymbol method, ImmutableArray<ValueFact> args, IFieldSymbol field, ValueFact fieldFact)
+            {
+                _inner = inner;
+                _method = method;
+                _args = args;
+                _field = field;
+                _fieldFact = fieldFact;
+            }
+
+            public Action<ClassOne.ProofReason>? ProofObserver => _inner.ProofObserver;
+
+            public CompilationFacts? UnderlyingCompilationFacts => _inner;
+
+            public bool SeedsFields => true;
+
+            public ValueFact FactOf(ISymbol symbol)
+            {
+                if (symbol is IFieldSymbol f && SymbolEqualityComparer.Default.Equals(f.OriginalDefinition, _field.OriginalDefinition))
+                {
+                    return _fieldFact;
+                }
+
+                if (symbol.OriginalDefinition is IParameterSymbol { ContainingSymbol: IMethodSymbol m } p
+                    && SymbolEqualityComparer.Default.Equals(m.OriginalDefinition, _method.OriginalDefinition))
+                {
+                    return p.Ordinal < _args.Length ? _args[p.Ordinal] : ValueFact.Top;
+                }
+
+                return _inner.FactOf(symbol);
+            }
+
+            public DialCuts CutsOfFact(ISymbol symbol) => DialCuts.None;
+
+            public bool IsPure(IMethodSymbol method) => _inner.IsPure(method);
+
+            public DialCuts CutsOfPure(IMethodSymbol method) => _inner.CutsOfPure(method);
+
+            public ValueFact ElementFactOf(ISymbol symbol) => _inner.ElementFactOf(symbol);
+
+            public ValueFact MemberFactOf(IParameterSymbol parameter, IPropertySymbol member) => ValueFact.Top;
+
+            public ValueFact? ReturnFactOfCall(IMethodSymbol method, ImmutableArray<ValueFact> arguments) => _inner.ReturnFactOfCall(method, arguments);
+
+            public bool IsShared(IFieldSymbol field) => _inner.IsShared(field);
+
+            public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
+
+            public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => _inner.ThrowHelperOf(method);
+
+            public IOperation? ForwardedReturnOf(IMethodSymbol method) => _inner.ForwardedReturnOf(method);
+        }
+
+        private sealed class CallerThisFieldSeededFacts : ISymbolFacts
+        {
+            private readonly CompilationFacts _inner;
+            private readonly IMethodSymbol _method;
+            private readonly FactState _callerState;
+
+            public CallerThisFieldSeededFacts(CompilationFacts inner, IMethodSymbol method, FactState callerState)
+            {
+                _inner = inner;
+                _method = method;
+                _callerState = callerState;
+            }
+
+            public Action<ClassOne.ProofReason>? ProofObserver => _inner.ProofObserver;
+
+            public CompilationFacts? UnderlyingCompilationFacts => _inner;
+
+            public bool SeedsFields => true;
+
+            public ValueFact FactOf(ISymbol symbol)
+            {
+                if (symbol is IFieldSymbol f
+                    && !f.IsStatic
+                    && SymbolEqualityComparer.Default.Equals(f.ContainingType?.OriginalDefinition, _method.ContainingType?.OriginalDefinition)
+                    && _inner.MethodNeverWritesPrivateField(_method, f))
+                {
+                    return _callerState.Get(TrackedValue.ForField(f));
+                }
+
+                if (symbol.OriginalDefinition is IParameterSymbol { ContainingSymbol: IMethodSymbol m }
+                    && SymbolEqualityComparer.Default.Equals(m.OriginalDefinition, _method.OriginalDefinition))
+                {
+                    return ValueFact.Top;
+                }
+
+                return _inner.FactOf(symbol);
+            }
+
+            public DialCuts CutsOfFact(ISymbol symbol) => DialCuts.None;
+
+            public bool IsPure(IMethodSymbol method) => _inner.IsPure(method);
+
+            public DialCuts CutsOfPure(IMethodSymbol method) => _inner.CutsOfPure(method);
+
+            public ValueFact ElementFactOf(ISymbol symbol) => _inner.ElementFactOf(symbol);
+
+            public ValueFact MemberFactOf(IParameterSymbol parameter, IPropertySymbol member) => ValueFact.Top;
+
+            public ValueFact? ReturnFactOfCall(IMethodSymbol method, ImmutableArray<ValueFact> arguments) => _inner.ReturnFactOfCall(method, arguments);
+
+            public bool IsShared(IFieldSymbol field) => _inner.IsShared(field);
+
+            public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
+
+            public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => _inner.ThrowHelperOf(method);
+
+            public IOperation? ForwardedReturnOf(IMethodSymbol method) => _inner.ForwardedReturnOf(method);
+        }
+
+        private sealed class MemberSeededFacts : ISymbolFacts
+        {
+            private readonly CompilationFacts _inner;
+            private readonly IParameterSymbol _param;
+            private readonly IPropertySymbol _prop;
+            private readonly ValueFact _fact;
+
+            public MemberSeededFacts(CompilationFacts inner, IParameterSymbol param, IPropertySymbol prop, ValueFact fact)
+            {
+                _inner = inner;
+                _param = param;
+                _prop = prop;
+                _fact = fact;
+            }
+
+            public Action<ClassOne.ProofReason>? ProofObserver => _inner.ProofObserver;
+
+            public CompilationFacts? UnderlyingCompilationFacts => _inner;
+
+            public bool SeedsFields => false;
+
+            public ValueFact FactOf(ISymbol symbol) => _inner.FactOf(symbol);
+
+            public DialCuts CutsOfFact(ISymbol symbol) => _inner.CutsOfFact(symbol);
+
+            public bool IsPure(IMethodSymbol method) => _inner.IsPure(method);
+
+            public DialCuts CutsOfPure(IMethodSymbol method) => _inner.CutsOfPure(method);
+
+            public ValueFact ElementFactOf(ISymbol symbol) => _inner.ElementFactOf(symbol);
+
+            public ValueFact MemberFactOf(IParameterSymbol parameter, IPropertySymbol member) =>
+                SymbolEqualityComparer.Default.Equals(parameter.OriginalDefinition, _param.OriginalDefinition)
+                && SymbolEqualityComparer.Default.Equals(member.OriginalDefinition, _prop.OriginalDefinition)
+                    ? _fact
+                    : _inner.MemberFactOf(parameter, member);
+
+            public ValueFact? ReturnFactOfCall(IMethodSymbol method, ImmutableArray<ValueFact> arguments) => _inner.ReturnFactOfCall(method, arguments);
+
+            public bool IsShared(IFieldSymbol field) => _inner.IsShared(field);
+
+            public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
+
+            public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => _inner.ThrowHelperOf(method);
+
+            public IOperation? ForwardedReturnOf(IMethodSymbol method) => _inner.ForwardedReturnOf(method);
+        }
+    }
+}

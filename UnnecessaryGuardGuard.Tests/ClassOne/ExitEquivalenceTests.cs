@@ -204,9 +204,11 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [Fact]
         public async Task ABreakAfterAFloatMinIsKeptAsync()
         {
-            // The Min over floats rounds above 2^24: no relation between k and n - k, so the break is not shown to change nothing.
-            var members = BinomialWide.Replace("LIMIT", "600", StringComparison.Ordinal).Replace("Math.Min(k, n - k)", "MathF.Min(k, n - k)", StringComparison.Ordinal);
-            Assert.False(await ReportsAsync(members, "if (float.IsInfinity(r)) break;").ConfigureAwait(true));
+            // Above 2^24 a single-precision Min can round up past n - k, so 2k <= n is no longer guaranteed; below 2^24 every integer is exact in float (CC-0647).
+            var above = BinomialWide.Replace("LIMIT", "20000000", StringComparison.Ordinal).Replace("Math.Min(k, n - k)", "MathF.Min(k, n - k)", StringComparison.Ordinal);
+            Assert.False(await ReportsAsync(above, "if (float.IsInfinity(r)) break;").ConfigureAwait(true));
+            var exact = BinomialWide.Replace("LIMIT", "600", StringComparison.Ordinal).Replace("Math.Min(k, n - k)", "MathF.Min(k, n - k)", StringComparison.Ordinal);
+            Assert.True(await ReportsAsync(exact, "if (float.IsInfinity(r)) break;").ConfigureAwait(true));
         }
 
         [Fact]

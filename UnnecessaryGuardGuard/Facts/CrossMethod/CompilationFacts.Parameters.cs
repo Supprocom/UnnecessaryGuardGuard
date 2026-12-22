@@ -47,20 +47,39 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private readonly ConcurrentDictionary<(ISymbol Parameter, ISymbol Member), System.Lazy<ValueFact>> _memberFacts = new(new MemberFactKeyComparer());
 
+        [System.ThreadStatic]
+        private static System.Collections.Generic.HashSet<(ISymbol Parameter, ISymbol Member)>? _activeMemberQueries;
+
         /// <inheritdoc />
         public ValueFact MemberFactOf(IParameterSymbol parameter, IPropertySymbol member)
         {
-            // Asked from inside the facts' own computation (a caller's engine, a fact in a request): no answer, so that nothing shared or cached
-            // holds an answer that depends on where the question began. Asked by an analysis of one guard, outside any request: answered afresh.
-            if (CurrentRequest is not null)
+            var key = (parameter.OriginalDefinition, member.OriginalDefinition);
+            if (_memberFacts.TryGetValue(key, out System.Lazy<ValueFact>? cached) && cached.IsValueCreated)
+            {
+                return cached.Value;
+            }
+
+            System.Collections.Generic.HashSet<(ISymbol Parameter, ISymbol Member)> active = _activeMemberQueries ??= new(new MemberFactKeyComparer());
+            if (active.Count >= sizeof(int) || !active.Add(key))
             {
                 return ValueFact.Top;
             }
 
-            var key = (parameter.OriginalDefinition, member.OriginalDefinition);
-            return _memberFacts.GetOrAdd(
-                key,
-                _ => new System.Lazy<ValueFact>(() => ComputeMemberFact((IParameterSymbol)key.Item1, (IPropertySymbol)key.Item2), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+            try
+            {
+                if (CurrentRequest is not null || active.Count > sizeof(byte))
+                {
+                    return ComputeMemberFact((IParameterSymbol)key.Item1, (IPropertySymbol)key.Item2);
+                }
+
+                return _memberFacts.GetOrAdd(
+                    key,
+                    _ => new System.Lazy<ValueFact>(() => ComputeMemberFact((IParameterSymbol)key.Item1, (IPropertySymbol)key.Item2), System.Threading.LazyThreadSafetyMode.PublicationOnly)).Value;
+            }
+            finally
+            {
+                active.Remove(key);
+            }
         }
 
         private ValueFact ComputeMemberFact(IParameterSymbol parameter, IPropertySymbol member)
@@ -104,7 +123,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     // field of T skip the constructor), and not the declaration.
                     var instance = facts.Context.TryGetKey(FactContext.Unwrap(argument.Value));
                     if (instance is not { Kind: TrackedKind.Local or TrackedKind.Parameter }
-                        || state.NarrowedFact(TrackedValue.ForMember(instance, member)) is not { } narrowed)
+                        || ResolveCallerMemberFact(state, instance, member) is not { } narrowed)
                     {
                         return ValueFact.Top;
                     }
@@ -114,6 +133,20 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
                 return joined ?? ValueFact.Top;
             });
+        }
+
+        private ValueFact? ResolveCallerMemberFact(FactState state, TrackedValue instance, IPropertySymbol member)
+        {
+            TrackedValue memberKey = TrackedValue.ForMember(instance, member);
+            if (state.NarrowedFact(memberKey) is { } narrowed)
+            {
+                return narrowed;
+            }
+
+            return instance is { Kind: TrackedKind.Parameter, Symbol: IParameterSymbol callerParam }
+                && !MemberFactOf(callerParam, member).SameAs(ValueFact.Top)
+                    ? state.Get(memberKey)
+                    : null;
         }
 
         private sealed class MemberFactKeyComparer : System.Collections.Generic.IEqualityComparer<(ISymbol Parameter, ISymbol Member)>

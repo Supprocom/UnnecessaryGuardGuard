@@ -1,6 +1,11 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Facts.Engine;
 using UnnecessaryGuardGuard.Guards;
 
@@ -17,6 +22,194 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// <summary>True when a call to the method is silent (see the type); false for a library, interface, abstract or virtual member.</summary>
         public static bool IsSilent(Compilation compilation, IMethodSymbol method) =>
             IsSilent(compilation, method, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default));
+
+        /// <summary>
+        /// True when a call to the method is silent in <paramref name="callerState"/>: every basic block reachable under the
+        /// arguments passed at this call executes only quiet local/out-parameter operations and cannot throw.
+        /// </summary>
+        public static bool IsSilentInState(IInvocationOperation invocation, MethodFacts callerFacts, FactState callerState, int depth = 0)
+        {
+            if (depth >= sizeof(short) + sizeof(byte)
+                || invocation.Instance is not (null or IInstanceReferenceOperation)
+                || callerFacts.Context.CompilationFacts is not { } compFacts)
+            {
+                return false;
+            }
+
+            IMethodSymbol definition = invocation.TargetMethod.OriginalDefinition;
+            bool replaceable = definition.IsAbstract || definition.IsVirtual || (definition.IsOverride && !definition.IsSealed)
+                || definition.ContainingType is not { } owner || owner.TypeKind == TypeKind.Interface;
+            if (replaceable
+                || definition.MethodKind != MethodKind.Ordinary
+                || definition.IsAsync || definition.IsExtern
+                || compFacts.BodyRootOf(definition) is not { } body)
+            {
+                return false;
+            }
+
+            ImmutableArray<ValueFact> passedArgs = EvaluatePassedArgs(invocation, definition, callerFacts, callerState);
+            using var limitScope = Analysis.AnalysisLimits.Enter(Analysis.AnalysisLimits.Current);
+            MethodFacts? calleeFacts = MethodFacts.Create(
+                definition,
+                body,
+                isPackable: false,
+                new CompilationFacts.OpenParameterFacts(compFacts, definition, passedArgs),
+                stepLimit: null,
+                compFacts.RemovedConditionsIn(body));
+            return calleeFacts is { Converged: true } && AllReachableBlocksAreSilent(calleeFacts, body, depth);
+        }
+
+        private static ImmutableArray<ValueFact> EvaluatePassedArgs(
+            IInvocationOperation invocation,
+            IMethodSymbol definition,
+            MethodFacts callerFacts,
+            FactState callerState)
+        {
+            var args = new ValueFact[definition.Parameters.Length];
+            for (int i = 0; i < args.Length; i++)
+            {
+                args[i] = FactTypes.TopOf(definition.Parameters[i].Type);
+            }
+
+            foreach (IArgumentOperation arg in invocation.Arguments)
+            {
+                if (arg.Parameter is { RefKind: RefKind.None } p && p.Ordinal < args.Length)
+                {
+                    args[p.Ordinal] = callerFacts.Evaluate(callerState, arg.Value);
+                }
+            }
+
+            return ImmutableArray.Create(args);
+        }
+
+        private static bool AllReachableBlocksAreSilent(MethodFacts calleeFacts, IOperation body, int depth)
+        {
+            var localArrays = CollectLocalAllocations(body);
+            foreach (IOperation op in body.Descendants())
+            {
+                if (op is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    return false;
+                }
+
+                if (IsTopLevelExecutableCheckTarget(op) && calleeFacts.FactsBefore(op) is { IsBottom: false } state)
+                {
+                    if (!NodeIsSilentInState(op, calleeFacts, state, localArrays, depth))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        private static HashSet<ILocalSymbol> CollectLocalAllocations(IOperation body)
+        {
+            var set = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+            foreach (IVariableDeclaratorOperation decl in body.DescendantsAndSelf().OfType<IVariableDeclaratorOperation>())
+            {
+                if (decl.Initializer?.Value is { } init && FactContext.Unwrap(init) is IArrayCreationOperation or ICollectionExpressionOperation)
+                {
+                    set.Add(decl.Symbol);
+                }
+            }
+
+            foreach (ISimpleAssignmentOperation assign in body.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>())
+            {
+                if (assign.Target is ILocalReferenceOperation lRef)
+                {
+                    set.Remove(lRef.Local);
+                }
+            }
+
+            return set;
+        }
+
+        private static bool IsTopLevelExecutableCheckTarget(IOperation op) =>
+            op is IAssignmentOperation or IIncrementOrDecrementOperation or IInvocationOperation
+                or IArrayElementReferenceOperation or IArrayCreationOperation or IObjectCreationOperation
+                or IPropertyReferenceOperation or IFieldReferenceOperation or IBinaryOperation
+                or IUnaryOperation or IConversionOperation or IThrowOperation or IAwaitOperation;
+
+        private static bool NodeIsSilentInState(
+            IOperation node,
+            MethodFacts facts,
+            FactState state,
+            HashSet<ILocalSymbol> localArrays,
+            int depth)
+        {
+            switch (node)
+            {
+                case IThrowOperation or IAwaitOperation:
+                    return false;
+                case ISimpleAssignmentOperation assign:
+                    return !assign.IsRef && IsSilentWriteTarget(assign.Target, facts, state, localArrays);
+                case ICompoundAssignmentOperation compound:
+                    return compound.OperatorMethod is null
+                        && !compound.IsChecked
+                        && IsSilentWriteTarget(compound.Target, facts, state, localArrays)
+                        && (compound.OperatorKind is not (BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder) || IsFloat(compound.Type));
+                case IIncrementOrDecrementOperation inc:
+                    return !inc.IsChecked && IsSilentWriteTarget(inc.Target, facts, state, localArrays);
+                case IArrayElementReferenceOperation el:
+                    return StatementSafety.IndexIsInRange(el, facts, state);
+                case IArrayCreationOperation arrCreate:
+                    return arrCreate.DimensionSizes.Length == sizeof(byte)
+                        && facts.Evaluate(state, arrCreate.DimensionSizes[0]).Range.Lo is >= 0;
+                case IObjectCreationOperation objCreate:
+                    return WellKnown.IsLibraryType(objCreate.Type, "System.Collections.Generic.List`1")
+                        && (objCreate.Arguments.IsEmpty
+                            || (objCreate.Arguments.Length == sizeof(byte) && facts.Evaluate(state, objCreate.Arguments[0].Value).Range.Lo is >= 0));
+                case IPropertyReferenceOperation prop:
+                    return (FactContext.IsSpanIndexer(prop) && StatementSafety.SpanIndexIsInRange(prop, facts, state))
+                        || (prop.Arguments.IsEmpty
+                            && (FactCalls.IsLibraryProperty(prop.Property, facts.Context.Compilation ?? WellKnown.CompilationOf(prop))
+                                || FactCalls.IsPlainAutoProperty(prop.Property))
+                            && IsNonNullReceiver(prop.Instance, facts, state));
+                case IFieldReferenceOperation field:
+                    return IsNonNullReceiver(field.Instance, facts, state);
+                case IBinaryOperation bin:
+                    return (bin.OperatorMethod is null || FactCalls.IsOperationTable(bin.OperatorMethod))
+                        && !StatementSafety.MayThrowInState(bin, facts, state);
+                case IUnaryOperation un:
+                    return un.OperatorMethod is null && !StatementSafety.MayThrowInState(un, facts, state);
+                case IConversionOperation conv:
+                    return !StatementSafety.MayThrowInState(conv, facts, state);
+                case IInvocationOperation inv:
+                    return !StatementSafety.MayThrowInState(inv, facts, state)
+                        || (facts.Context.Compilation is { } comp && IsSilent(comp, inv.TargetMethod))
+                        || IsSilentInState(inv, facts, state, depth + sizeof(byte));
+                default:
+                    return true;
+            }
+        }
+
+        private static bool IsNonNullReceiver(IOperation? instance, MethodFacts facts, FactState state) =>
+            instance is null or IInstanceReferenceOperation
+            || instance.Type is { IsValueType: true }
+            || facts.Evaluate(state, instance).Nullness == NullState.NotNull;
+
+        private static bool IsSilentWriteTarget(
+            IOperation target,
+            MethodFacts facts,
+            FactState state,
+            HashSet<ILocalSymbol> localArrays)
+        {
+            if (IsOwnTarget(target))
+            {
+                return true;
+            }
+
+            if (target is IArrayElementReferenceOperation arrEl
+                && FactContext.Unwrap(arrEl.ArrayReference) is ILocalReferenceOperation arrLocal
+                && localArrays.Contains(arrLocal.Local))
+            {
+                return StatementSafety.IndexIsInRange(arrEl, facts, state);
+            }
+
+            return false;
+        }
 
         /// <summary>The operation of an <c>out var x</c> argument without its declaration wrapper.</summary>
         public static IOperation Unwrap(IOperation value) => value is IDeclarationExpressionOperation declaration ? declaration.Expression : value;

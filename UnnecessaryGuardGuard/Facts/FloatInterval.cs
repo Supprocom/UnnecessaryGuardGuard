@@ -125,6 +125,9 @@ namespace UnnecessaryGuardGuard.Facts
         public static FloatInterval Max(FloatInterval a, FloatInterval b) =>
             a.IsEmpty || b.IsEmpty ? Empty : new FloatInterval(Math.Max(a.Lo, b.Lo), Math.Max(a.Hi, b.Hi));
 
+        public static FloatInterval Ceiling(FloatInterval a) =>
+            a.IsEmpty ? Empty : new FloatInterval(Math.Ceiling(a.Lo), Math.Ceiling(a.Hi));
+
         /// <summary>The square roots of the non-negative part of the range (a negative operand gives NaN, which no range holds).</summary>
         public static FloatInterval Sqrt(FloatInterval a, bool single)
         {

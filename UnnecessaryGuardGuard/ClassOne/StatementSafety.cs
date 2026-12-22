@@ -170,7 +170,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IUnaryOperation unary:
                     return unary.IsChecked;
                 case IConversionOperation conversion:
-                    return conversion.IsChecked || (!conversion.Conversion.IsImplicit && !conversion.Conversion.IsNumeric && !conversion.Conversion.IsIdentity);
+                    return !IsSpanImplicitConversion(conversion)
+                        && (conversion.IsChecked || (!conversion.Conversion.IsImplicit && !conversion.Conversion.IsNumeric && !conversion.Conversion.IsIdentity));
                 case IInvocationOperation invocation:
                     return !IsQuietCall(invocation);
                 case IFieldReferenceOperation field:
@@ -322,6 +323,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 IInvocationOperation invocation => FactCalls.IsOperationTable(invocation.TargetMethod),
                 IObjectCreationOperation or IArrayCreationOperation or IAwaitOperation or IAnonymousFunctionOperation => false,
                 IBinaryOperation binary => binary.OperatorMethod is null || FactCalls.IsOperationTable(binary.OperatorMethod),
+                IConversionOperation conversion => conversion.OperatorMethod is null || IsSpanImplicitConversion(conversion),
                 IPropertyReferenceOperation property => FactCalls.IsLibraryProperty(property.Property, WellKnown.CompilationOf(property)) || FactCalls.IsPlainAutoProperty(property.Property),
                 _ => true,
             };
@@ -386,6 +388,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                         && FactTypes.FamilyOf(unary.Type) == FactFamily.Integer
                         && FactTypes.FitsInType(facts.Evaluate(state, unary.Operand).Range.Negate(), unary.Type));
                 case IConversionOperation conversion:
+                    if (IsSpanImplicitConversion(conversion))
+                    {
+                        return false;
+                    }
+
                     if (conversion.IsChecked)
                     {
                         return !(FactTypes.FamilyOf(conversion.Operand.Type) == FactFamily.Integer
@@ -416,6 +423,28 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// <summary>True when the operation might raise an exception in the state: a division by zero, a checked overflow, a cast that can fail, a call outside the quiet ones.</summary>
         public static bool MayThrowInState(IOperation node, MethodFacts facts, FactState state) =>
             node is IArrayElementReferenceOperation element ? !IndexIsInRange(element, facts, state) : CanThrowInState(node, facts, state);
+
+        internal static bool IsSpanImplicitConversion(IConversionOperation conversion) =>
+            FactEvaluator.IsImplicitSpanConversion(conversion);
+
+        /// <summary>True when <paramref name="spanIndexer"/> is a <c>Span&lt;T&gt;</c> or <c>ReadOnlySpan&lt;T&gt;</c> element access whose index is proven in bounds.</summary>
+        internal static bool SpanIndexIsInRange(IPropertyReferenceOperation spanIndexer, MethodFacts facts, FactState state)
+        {
+            if (!FactContext.IsSpanIndexer(spanIndexer) || spanIndexer.Instance is not { } inst || spanIndexer.Arguments.IsEmpty)
+            {
+                return false;
+            }
+
+            Interval spanLen = facts.Evaluate(state, inst).Length;
+            if (spanLen.Lo is not { } minLength || minLength <= 0)
+            {
+                return false;
+            }
+
+            Interval idxRange = facts.Evaluate(state, spanIndexer.Arguments[0].Value).Range;
+            Interval valid = Interval.Range(0, minLength - sizeof(byte));
+            return !idxRange.IsEmpty && idxRange.Lo is { } lo && idxRange.Hi is { } hi && valid.Contains(lo) && valid.Contains(hi);
+        }
 
         /// <summary>True when the array is known not to be null and every index is within the length the facts guarantee.</summary>
         public static bool IndexIsInRange(IArrayElementReferenceOperation element, MethodFacts facts, FactState state)
@@ -494,6 +523,22 @@ namespace UnnecessaryGuardGuard.ClassOne
                     || (invocation.Arguments.Length == 3
                         && invocation.Arguments[2].Value.ConstantValue is { HasValue: true, Value: int cmp }
                         && cmp is >= 0 and <= (int)StringComparison.OrdinalIgnoreCase);
+            }
+
+            if (WellKnown.IsLibraryType(type, "System.MemoryExtensions") && FactCalls.NameIs(method.Name, "AsSpan"))
+            {
+                return invocation.Arguments.Length == sizeof(byte);
+            }
+
+            if (WellKnown.IsLibraryType(type, "System.BitConverter")
+                && method.Name is "SingleToInt32Bits" or "Int32BitsToSingle" or "DoubleToInt64Bits" or "Int64BitsToDouble")
+            {
+                return invocation.Arguments.Length == sizeof(byte);
+            }
+
+            if (WellKnown.IsLibraryType(type, "System.Runtime.Intrinsics.Vector128") && FactCalls.NameIs(method.Name, "Create"))
+            {
+                return !method.Parameters.Any(p => FactContext.IsSpanType(p.Type, facts.Context.Compilation));
             }
 
             return false;

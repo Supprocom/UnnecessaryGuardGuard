@@ -4100,7 +4100,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_1015
             {
-                public unsafe partial class Name4<TParam1, TParam2> : global::System.IDisposable where TParam1 : unmanaged where TParam2 : unmanaged
+                public sealed unsafe partial class Name4<TParam1, TParam2> : global::System.IDisposable where TParam1 : unmanaged where TParam2 : unmanaged
                 {
             // BEGIN_CITED
                 private static void Name3(Name1* value1, int value2, Name1* value3, int value4)
@@ -4127,7 +4127,36 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
                 }
             // END_CITED
-                    public void Dispose() { }
+                    private Name1* _slots;
+                    private int _capacity;
+                    public Name4()
+                    {
+                        _slots = null;
+                        _capacity = 0;
+                    }
+                    internal void Grow(int nextCapacity)
+                    {
+                        if (nextCapacity < 16)
+                            nextCapacity = 16;
+                        Name1* oldSlots = _slots;
+                        int oldCapacity = _capacity;
+                        Name1* mem = (Name1*)NativeMemory.AllocZeroed((nuint)nextCapacity, (nuint)sizeof(Name1));
+                        Name3(oldSlots, oldCapacity, mem, nextCapacity);
+                        if (oldSlots != null)
+                            NativeMemory.Free(oldSlots);
+                        _slots = mem;
+                        _capacity = nextCapacity;
+                    }
+                    public void Dispose()
+                    {
+                        if (_slots != null)
+                        {
+                            void* ptr = _slots;
+                            _slots = null;
+                            _capacity = 0;
+                            NativeMemory.Free(ptr);
+                        }
+                    }
                     private unsafe partial struct Name1
                     {
                         internal uint Name2;
@@ -5026,7 +5055,22 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
             // END_CITED
                     private const long Name5 = 1152921504606846976L;
-                    private static bool Name2(string? value18, string value19, global::System.StringComparison value20) { return default!; }
+                    private static bool Name2(string? value18, string value19, global::System.StringComparison value20)
+                    {
+                        if (string.IsNullOrEmpty(value18))
+                        {
+                            return false;
+                        }
+
+                        if (string.Equals(value18, value19, value20))
+                        {
+                            return true;
+                        }
+
+                        return value18.Length > value19.Length
+                            && value18.StartsWith(value19, value20)
+                            && (value18[value19.Length] == Path.DirectorySeparatorChar || value18[value19.Length] == Path.AltDirectorySeparatorChar);
+                    }
                     private static bool Name1(global::System.ReadOnlySpan<char> value21) { return default!; }
                     private static void Name3(string value22, ref long value23) { }
                     private static void Name4(string value24, ref long value25) { }
@@ -5181,7 +5225,22 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
             // END_CITED
                     private const long Name5 = 1152921504606846976L;
-                    private static bool Name2(string? value18, string value19, global::System.StringComparison value20) { return default!; }
+                    private static bool Name2(string? value18, string value19, global::System.StringComparison value20)
+                    {
+                        if (string.IsNullOrEmpty(value18))
+                        {
+                            return false;
+                        }
+
+                        if (string.Equals(value18, value19, value20))
+                        {
+                            return true;
+                        }
+
+                        return value18.Length > value19.Length
+                            && value18.StartsWith(value19, value20)
+                            && (value18[value19.Length] == Path.DirectorySeparatorChar || value18[value19.Length] == Path.AltDirectorySeparatorChar);
+                    }
                     private static bool Name1(global::System.ReadOnlySpan<char> value21) { return default!; }
                     private static void Name3(string value22, ref long value23) { }
                     private static void Name4(string value24, ref long value25) { }

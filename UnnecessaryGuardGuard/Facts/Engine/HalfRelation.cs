@@ -1,17 +1,22 @@
+using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
 {
     /// <summary>
-    /// The relation <c>k + k &lt;= n</c> that a store of <c>Math.Min(x, n - x)</c> into <c>k</c> leaves (both arms of the Min: <c>k &lt;= x</c> and
-    /// <c>k &lt;= n - x</c>, which add up to <c>2k &lt;= x + (n - x) = n</c>). It is kept as a tag of the state, with the Min method and the two keys,
-    /// and dies with a write to either key like any other tag. It is made only where <c>n - x</c> cannot overflow (both are at least 0) and the
-    /// result fits the stored type, so the relation holds as arithmetic, not as wrapped arithmetic.
+    /// The relation <c>k + k &lt;= n</c> that a store of <c>Min(x, n - x)</c> into <c>k</c> leaves (both arms of the Min: <c>k &lt;= x</c> and
+    /// <c>k &lt;= n - x</c>, which add up to <c>2k &lt;= x + (n - x) = n</c>). When the Min was computed in IEEE-754 single or double precision,
+    /// the relation is used only where <c>k</c> is bounded strictly below the type's exact-integer ceiling (<c>2^24</c> for <c>float</c>,
+    /// <c>2^53</c> for <c>double</c>), guaranteeing zero rounding error on the winning arm.
     /// </summary>
     internal static class HalfRelation
     {
+        private const long SingleExactCeiling = (long)sizeof(byte) << ((sizeof(short) + sizeof(byte)) * Limits.LimitsCollector.BitsPerByte);
+        private const long DoubleExactCeiling = (long)sizeof(byte) << ((sizeof(int) + sizeof(short)) * Limits.LimitsCollector.BitsPerByte + sizeof(int) + sizeof(byte));
+
         /// <summary>The tag a store of <paramref name="value"/> into <paramref name="key"/> leaves in the state, or null when the store is not such a Min.</summary>
         public static PredicateKey? TagOfStore(FactContext context, FactEvaluator evaluator, FactState before, TrackedValue key, IOperation value)
         {
@@ -23,7 +28,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             IOperation core = value;
             while (core is IConversionOperation { IsTryCast: false, OperatorMethod: null } conversion
                 && FactTypes.FamilyOf(conversion.Type) == FactFamily.Integer
-                && FactTypes.FamilyOf(conversion.Operand.Type) == FactFamily.Integer)
+                && FactTypes.FamilyOf(conversion.Operand.Type) is FactFamily.Integer or FactFamily.Float)
             {
                 core = conversion.Operand;
             }
@@ -35,9 +40,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
-            IMethodSymbol minMethod = read.Min;
-            IOperation first = FactContext.Unwrap(read.First);
-            IOperation second = FactContext.Unwrap(read.Second);
+            IOperation first = UnwrapNumeric(read.First);
+            IOperation second = UnwrapNumeric(read.Second);
             if (!TryMatch(context, first, second, out TrackedValue? small, out TrackedValue? total, out IBinaryOperation? difference)
                 && !TryMatch(context, second, first, out small, out total, out difference))
             {
@@ -59,53 +63,188 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             Interval minimum = FactArithmetic.MinRange(smallFact.Range, evaluator.Evaluate(before, difference).Range);
-            if (!FactTypes.FitsInType(minimum, key.Type))
+            if (read.MaxExactExclusive is null && !FactTypes.FitsInType(minimum, key.Type))
             {
                 return null;
             }
 
             return new PredicateKey(
-                minMethod,
+                read.Min,
                 System.Collections.Immutable.ImmutableArray.Create<TrackedValue?>(key, total),
-                System.Collections.Immutable.ImmutableArray.Create<object?>(null, null));
+                System.Collections.Immutable.ImmutableArray.Create<object?>(read.MaxExactExclusive, true));
         }
-
-        // The call is System.Math's Min, or a method of this compilation whose whole body returns such a Min of its own two parameters: then
-        // the two arguments of the Min, as written at the call.
 
         // UGG override: UGG7001
         // Why: the source of the 2 is the .NET signature: Math.Min(a, b) takes two arguments; the count is of the call's arguments.
         private static bool HasTwoArguments(IInvocationOperation invocation) => invocation.Arguments.Length == 2;
 
-        private static (IMethodSymbol Min, IOperation First, IOperation Second)? ReadMin(FactContext context, IInvocationOperation invocation)
+        private static IOperation UnwrapNumeric(IOperation operation)
+        {
+            IOperation cur = FactContext.Unwrap(operation);
+            while (cur is IConversionOperation { IsTryCast: false, OperatorMethod: null } conv
+                && FactTypes.FamilyOf(conv.Type) == FactFamily.Float
+                && FactTypes.FamilyOf(conv.Operand.Type) == FactFamily.Integer)
+            {
+                cur = FactContext.Unwrap(conv.Operand);
+            }
+
+            return cur;
+        }
+
+        private static long? ExactCeilingOf(ITypeSymbol returnType) =>
+            FactTypes.FamilyOf(returnType) == FactFamily.Float
+                ? (FactTypes.IsSingle(returnType) ? SingleExactCeiling : DoubleExactCeiling)
+                : null;
+
+        private static (IMethodSymbol Min, IOperation First, IOperation Second, long? MaxExactExclusive)? ReadMin(FactContext context, IInvocationOperation invocation)
         {
             IMethodSymbol method = invocation.TargetMethod;
             if (FactCalls.IsMathType(method.ContainingType))
             {
-                return FactCalls.NameIs(method.Name, "Min") && FactTypes.FamilyOf(method.ReturnType) == FactFamily.Integer
-                    ? (method.OriginalDefinition, invocation.Arguments[0].Value, invocation.Arguments[1].Value)
+                return FactCalls.NameIs(method.Name, "Min") && FactTypes.FamilyOf(method.ReturnType) is FactFamily.Integer or FactFamily.Float
+                    ? (method.OriginalDefinition, invocation.Arguments[0].Value, invocation.Arguments[1].Value, ExactCeilingOf(method.ReturnType))
                     : null;
             }
 
-            if (context.SymbolFacts.ForwardedReturnOf(method.OriginalDefinition) is not IInvocationOperation inner
-                || !HasTwoArguments(inner)
-                || !FactCalls.IsMathType(inner.TargetMethod.ContainingType)
-                || !FactCalls.NameIs(inner.TargetMethod.Name, "Min")
-                || FactTypes.FamilyOf(inner.TargetMethod.ReturnType) != FactFamily.Integer
-                || FactContext.Unwrap(inner.Arguments[0].Value) is not IParameterReferenceOperation firstParameter
-                || FactContext.Unwrap(inner.Arguments[1].Value) is not IParameterReferenceOperation secondParameter
-                || !SymbolEqualityComparer.Default.Equals(firstParameter.Parameter.ContainingSymbol, method.OriginalDefinition)
-                || !SymbolEqualityComparer.Default.Equals(secondParameter.Parameter.ContainingSymbol, method.OriginalDefinition))
+            if (context.SymbolFacts.ForwardedReturnOf(method.OriginalDefinition) is IInvocationOperation inner
+                && HasTwoArguments(inner)
+                && FactCalls.IsMathType(inner.TargetMethod.ContainingType)
+                && FactCalls.NameIs(inner.TargetMethod.Name, "Min")
+                && FactTypes.FamilyOf(inner.TargetMethod.ReturnType) is FactFamily.Integer or FactFamily.Float
+                && FactContext.Unwrap(inner.Arguments[0].Value) is IParameterReferenceOperation firstParameter
+                && FactContext.Unwrap(inner.Arguments[1].Value) is IParameterReferenceOperation secondParameter
+                && SymbolEqualityComparer.Default.Equals(firstParameter.Parameter.ContainingSymbol, method.OriginalDefinition)
+                && SymbolEqualityComparer.Default.Equals(secondParameter.Parameter.ContainingSymbol, method.OriginalDefinition))
             {
-                return null;
+                IArgumentOperation? a0 = invocation.Arguments.FirstOrDefault(argument => SymbolEqualityComparer.Default.Equals(argument.Parameter?.OriginalDefinition, firstParameter.Parameter));
+                IArgumentOperation? a1 = invocation.Arguments.FirstOrDefault(argument => SymbolEqualityComparer.Default.Equals(argument.Parameter?.OriginalDefinition, secondParameter.Parameter));
+                return a0 is null || a1 is null ? null : (inner.TargetMethod.OriginalDefinition, a0.Value, a1.Value, ExactCeilingOf(inner.TargetMethod.ReturnType));
             }
 
-            IArgumentOperation? firstActual = invocation.Arguments.FirstOrDefault(argument => SymbolEqualityComparer.Default.Equals(argument.Parameter?.OriginalDefinition, firstParameter.Parameter));
-            IArgumentOperation? secondActual = invocation.Arguments.FirstOrDefault(argument => SymbolEqualityComparer.Default.Equals(argument.Parameter?.OriginalDefinition, secondParameter.Parameter));
-            return firstActual is null || secondActual is null ? null : (inner.TargetMethod.OriginalDefinition, firstActual.Value, secondActual.Value);
+            return context.CompilationFacts is { } compFacts && IsNonNegativeMinBody(compFacts, method.OriginalDefinition, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default))
+                ? (method.OriginalDefinition, invocation.Arguments[0].Value, invocation.Arguments[sizeof(byte)].Value, ExactCeilingOf(method.ReturnType))
+                : null;
         }
 
-        // value is a tracked integer x and other is n - x, both through value-keeping conversions.
+        private static bool IsNonNegativeMinBody(CompilationFacts compFacts, IMethodSymbol method, HashSet<IMethodSymbol> visited)
+        {
+            bool replaceable = method.IsAbstract || method.IsVirtual || (method.IsOverride && !method.IsSealed);
+            if (replaceable
+                || !method.IsStatic
+                || method.Parameters.Length != sizeof(short)
+                || FactTypes.FamilyOf(method.ReturnType) is not (FactFamily.Integer or FactFamily.Float)
+                || compFacts.BodyRootOf(method) is not { } body)
+            {
+                return false;
+            }
+
+            if (!visited.Add(method))
+            {
+                return true;
+            }
+
+            IParameterSymbol p0 = method.Parameters[0];
+            IParameterSymbol p1 = method.Parameters[sizeof(byte)];
+            var returns = body.DescendantsAndSelf().OfType<IReturnOperation>().ToList();
+            return returns.Count > 0 && returns.All(r => r.ReturnedValue is not null && IsReturnOfNonNegativeMin(compFacts, r, r.ReturnedValue, p0, p1, visited));
+        }
+
+        private static bool IsReturnOfNonNegativeMin(
+            CompilationFacts compFacts,
+            IReturnOperation retOp,
+            IOperation expr,
+            IParameterSymbol p0,
+            IParameterSymbol p1,
+            HashSet<IMethodSymbol> visited)
+        {
+            if (retOp.Parent is IConditionalOperation { WhenFalse: null } guardIf
+                && ReferenceEquals(guardIf.WhenTrue, retOp)
+                && IsNanCheckCondition(compFacts, guardIf.Condition))
+            {
+                return true;
+            }
+
+            IOperation u = FactContext.Unwrap(expr);
+            switch (u)
+            {
+                case IInvocationOperation call when HasTwoArguments(call):
+                    bool forwardsParams = (IsParam(call.Arguments[0].Value, p0) && IsParam(call.Arguments[sizeof(byte)].Value, p1))
+                        || (IsParam(call.Arguments[0].Value, p1) && IsParam(call.Arguments[sizeof(byte)].Value, p0));
+                    return forwardsParams
+                        && ((FactCalls.IsMathType(call.TargetMethod.ContainingType) && FactCalls.NameIs(call.TargetMethod.Name, "Min"))
+                            || IsNonNegativeMinBody(compFacts, call.TargetMethod.OriginalDefinition, visited));
+                case IConditionalOperation { WhenFalse: { } wf } cond:
+                    if (IsNanCheckCondition(compFacts, cond.Condition))
+                    {
+                        return IsReturnOfNonNegativeMin(compFacts, retOp, wf, p0, p1, visited);
+                    }
+
+                    return IsOrderedTernaryMin(compFacts, cond.Condition, cond.WhenTrue, wf, p0, p1);
+                default:
+                    return false;
+            }
+        }
+
+        private static bool IsOrderedTernaryMin(CompilationFacts compFacts, IOperation condition, IOperation whenTrue, IOperation whenFalse, IParameterSymbol p0, IParameterSymbol p1)
+        {
+            if (FactContext.Unwrap(condition) is not IBinaryOperation cmp)
+            {
+                return false;
+            }
+
+            if (cmp.OperatorKind is BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.LessThan)
+            {
+                return (IsOrderKeyOf(compFacts, cmp.LeftOperand, p0) && IsOrderKeyOf(compFacts, cmp.RightOperand, p1) && IsParam(whenTrue, p0) && IsParam(whenFalse, p1))
+                    || (IsOrderKeyOf(compFacts, cmp.LeftOperand, p1) && IsOrderKeyOf(compFacts, cmp.RightOperand, p0) && IsParam(whenTrue, p1) && IsParam(whenFalse, p0));
+            }
+
+            return false;
+        }
+
+        private static bool IsOrderKeyOf(CompilationFacts compFacts, IOperation expr, IParameterSymbol param)
+        {
+            if (IsParam(expr, param))
+            {
+                return true;
+            }
+
+            return FactContext.Unwrap(expr) is IInvocationOperation keyCall
+                && keyCall.Arguments.Length == sizeof(byte)
+                && IsParam(keyCall.Arguments[0].Value, param)
+                && IsMonotoneNonNegativeFloatKey(compFacts, keyCall.TargetMethod.OriginalDefinition);
+        }
+
+        private static bool IsMonotoneNonNegativeFloatKey(CompilationFacts compFacts, IMethodSymbol method) =>
+            compFacts.BodyRootOf(method) is { } body
+            && body.DescendantsAndSelf().OfType<IInvocationOperation>().Any(inv =>
+                WellKnown.IsLibraryType(inv.TargetMethod.ContainingType, "System.BitConverter")
+                && inv.TargetMethod.Name is "SingleToInt32Bits" or "DoubleToInt64Bits")
+            && body.DescendantsAndSelf().OfType<IReturnOperation>().All(r =>
+                r.ReturnedValue is IConditionalOperation { Condition: IBinaryOperation { OperatorKind: BinaryOperatorKind.GreaterThanOrEqual }, WhenTrue: ILocalReferenceOperation });
+
+        private static bool IsNanCheckCondition(CompilationFacts compFacts, IOperation condition)
+        {
+            IOperation u = FactContext.Unwrap(condition);
+            if (u is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr } orOp)
+            {
+                return IsNanCheckCondition(compFacts, orOp.LeftOperand) && IsNanCheckCondition(compFacts, orOp.RightOperand);
+            }
+
+            return u is IInvocationOperation call
+                && ((call.TargetMethod.ContainingType.SpecialType is SpecialType.System_Single or SpecialType.System_Double
+                        && FactCalls.NameIs(call.TargetMethod.Name, "IsNaN"))
+                    || (compFacts.ForwardedReturnOf(call.TargetMethod.OriginalDefinition) is { } body && ExprTestsNan(compFacts, body)));
+        }
+
+        private static bool ExprTestsNan(CompilationFacts compFacts, IOperation expr) =>
+            expr.DescendantsAndSelf().OfType<IInvocationOperation>().Any(inv =>
+                (inv.TargetMethod.ContainingType.SpecialType is SpecialType.System_Single or SpecialType.System_Double && FactCalls.NameIs(inv.TargetMethod.Name, "IsNaN"))
+                || (WellKnown.IsLibraryType(inv.TargetMethod.ContainingType, "System.BitConverter") && inv.TargetMethod.Name is "SingleToInt32Bits" or "DoubleToInt64Bits")
+                || (compFacts.ForwardedReturnOf(inv.TargetMethod.OriginalDefinition) is { } inner && ExprTestsNan(compFacts, inner)));
+
+        private static bool IsParam(IOperation expr, IParameterSymbol param) =>
+            FactContext.Unwrap(expr) is IParameterReferenceOperation p && SymbolEqualityComparer.Default.Equals(p.Parameter.OriginalDefinition, param);
+
         private static bool TryMatch(FactContext context, IOperation value, IOperation other, out TrackedValue? small, out TrackedValue? total, out IBinaryOperation? difference)
         {
             small = null;
@@ -125,6 +264,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             total = totalKey;
             difference = subtract;
             return true;
+        }
+
+        private static bool HoldsExactHalfRelation(FactState state, TrackedValue small, TrackedValue total, Interval smallRange)
+        {
+            long? ceiling = null;
+            bool matched = state.HasPredicate(tag => tag.IsHalfRelation(small, total, out ceiling));
+            return matched && (ceiling is not { } maxExact || (smallRange.Hi is { } hi && hi < maxExact));
         }
 
         /// <summary>
@@ -150,13 +296,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 || context.TryGetKey(FactContext.Unwrap(subtract.RightOperand)) is not { } small
                 || context.TryGetKey(added) is not { Kind: TrackedKind.Local or TrackedKind.Parameter } value
                 || FactTypes.FamilyOf(value.Type) != FactFamily.Integer
-                || !state.HasPredicate(tag => tag.IsHalfRelation(small, total))
                 || !state.HoldsDifferenceAtMost(value, small, 0))
             {
                 return null;
             }
 
             Interval least = evaluator.Evaluate(state, subtract.RightOperand).Range;
+            if (!HoldsExactHalfRelation(state, small, total, least))
+            {
+                return null;
+            }
+
             Interval addedRange = evaluator.Evaluate(state, added).Range;
             Interval totalRange = evaluator.Evaluate(state, subtract.LeftOperand).Range;
             if (least.Lo is not { } smallLow || smallLow < 0 || addedRange.Lo is not { } addedLow)
@@ -182,13 +332,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (subtract.OperatorMethod is not null
                 || FactTypes.FamilyOf(subtract.Type) != FactFamily.Integer
                 || context.TryGetKey(FactContext.Unwrap(subtract.LeftOperand)) is not { } total
-                || context.TryGetKey(FactContext.Unwrap(subtract.RightOperand)) is not { } small
-                || !state.HasPredicate(tag => tag.IsHalfRelation(small, total)))
+                || context.TryGetKey(FactContext.Unwrap(subtract.RightOperand)) is not { } small)
             {
                 return null;
             }
 
-            return evaluator.Evaluate(state, subtract.RightOperand).Range.Lo is { } low && low >= 0 ? Interval.AtLeast(low) : null;
+            Interval least = evaluator.Evaluate(state, subtract.RightOperand).Range;
+            return HoldsExactHalfRelation(state, small, total, least) && least.Lo is { } low && low >= 0 ? Interval.AtLeast(low) : null;
         }
     }
 }

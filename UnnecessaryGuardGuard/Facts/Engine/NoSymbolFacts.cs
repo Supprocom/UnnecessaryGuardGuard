@@ -9,6 +9,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     {
         public System.Action<ClassOne.ProofReason>? ProofObserver => null;
 
+        public CompilationFacts? UnderlyingCompilationFacts => null;
+
+        public bool SeedsFields => false;
+
         private NoSymbolFacts()
         {
         }

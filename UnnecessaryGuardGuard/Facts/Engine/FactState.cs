@@ -290,11 +290,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 ValueFact old = previous.Get(key);
                 FactTypes.TryGetRange(key.Type, out Interval typeRange);
                 SmallSet set = old.Set.SameAs(fact.Set) ? fact.Set : SmallSet.Top;
-                return fact
-                    .WithFloatRange(WidenFloatRange(old.FloatRange, fact.FloatRange))
-                    .WithRange(WidenInterval(old.Range, fact.Range, typeRange))
-                    .WithLength(WidenInterval(old.Length, fact.Length, Interval.Range(0, int.MaxValue)))
-                    .WithSet(set);
+                long? floor = old.NonNegativeFloor == fact.NonNegativeFloor ? fact.NonNegativeFloor : null;
+                return new ValueFact(
+                    fact.Nullness,
+                    WidenInterval(old.Range, fact.Range, typeRange),
+                    fact.Floats,
+                    WidenFloatRange(old.FloatRange, fact.FloatRange),
+                    set,
+                    WidenInterval(old.Length, fact.Length, Interval.Range(0, int.MaxValue)),
+                    floor);
             });
 
             bool constraintsMoved = _constraints is not null && (previous._constraints is null || !_constraints.SameAs(previous._constraints));

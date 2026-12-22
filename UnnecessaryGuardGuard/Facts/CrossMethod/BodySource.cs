@@ -27,6 +27,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 BaseMethodDeclarationSyntax declaration => declaration.Body is not null || declaration.ExpressionBody is not null,
                 LocalFunctionStatementSyntax local => local.Body is not null || local.ExpressionBody is not null,
                 AccessorDeclarationSyntax accessor => accessor.Body is not null || accessor.ExpressionBody is not null,
+                ArrowExpressionClauseSyntax => true,
                 _ => false,
             };
 

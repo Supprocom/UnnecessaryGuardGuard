@@ -232,6 +232,8 @@ namespace UnnecessaryGuardGuard.Guards
                 {
                     case IInvocationOperation call:
                         return CallIsReportOnly(call);
+                    case { Kind: OperationKind.Invocation }:
+                        return DelegateCallIsReportOnly(node);
                     case ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation:
                         return TargetIsWritable(node is IAssignmentOperation assignment ? assignment.Target : ((IIncrementOrDecrementOperation)node).Target);
                     case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } byReference:
@@ -271,7 +273,7 @@ namespace UnnecessaryGuardGuard.Guards
             private bool CallIsReportOnly(IInvocationOperation call)
             {
                 var method = call.TargetMethod;
-                if (IsContextReport(method))
+                if (IsContextReport(method) || IsContextReportDelegateCall(call))
                 {
                     Reported = true;
                     return true;
@@ -445,6 +447,94 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 return false;
+            }
+
+            private bool DelegateCallIsReportOnly(IOperation call)
+            {
+                IOperation? target = call.ChildOperations.FirstOrDefault();
+                while (target is IConversionOperation conv)
+                {
+                    target = conv.Operand;
+                }
+
+                if (target is IParameterReferenceOperation { Parameter: var param }
+                    && IsContextReportDelegateParameter(param, new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default)))
+                {
+                    Reported = true;
+                    return true;
+                }
+
+                return false;
+            }
+
+            private bool IsContextReportDelegateCall(IInvocationOperation call) =>
+                call.TargetMethod.MethodKind == MethodKind.DelegateInvoke
+                && call.Instance is IParameterReferenceOperation { Parameter: var param }
+                && IsContextReportDelegateParameter(param, new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default));
+
+            private bool IsContextReportDelegateParameter(IParameterSymbol parameter, HashSet<IParameterSymbol> visited)
+            {
+                IParameterSymbol original = parameter.OriginalDefinition;
+                if (!visited.Add(original)
+                    || parameter.ContainingSymbol is not IMethodSymbol { DeclaredAccessibility: Accessibility.Private } ownerMethod
+                    || ownerMethod.ContainingType is not { } ownerType)
+                {
+                    return false;
+                }
+
+                try
+                {
+                    bool sawCall = false;
+                    foreach (SyntaxTree tree in ownerType.DeclaringSyntaxReferences.Select(static r => r.SyntaxTree).Distinct())
+                    {
+                        if (!_compilation.ContainsSyntaxTree(tree))
+                        {
+                            return false;
+                        }
+
+                        SemanticModel model = _compilation.GetSemanticModel(tree);
+                        foreach (SyntaxNode node in tree.GetRoot().DescendantNodes())
+                        {
+                            if (model.GetOperation(node) is IInvocationOperation inv
+                                && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.OriginalDefinition, ownerMethod.OriginalDefinition))
+                            {
+                                sawCall = true;
+                                IArgumentOperation? arg = inv.Arguments.FirstOrDefault(a => SymbolEqualityComparer.Default.Equals(a.Parameter?.OriginalDefinition, original));
+                                if (arg is null || !IsContextReportDelegateArgument(arg.Value, visited))
+                                {
+                                    return false;
+                                }
+                            }
+                        }
+                    }
+
+                    return sawCall;
+                }
+                finally
+                {
+                    visited.Remove(original);
+                }
+            }
+
+            private bool IsContextReportDelegateArgument(IOperation argValue, HashSet<IParameterSymbol> visited)
+            {
+                IOperation unwrapped = argValue;
+                while (unwrapped is IConversionOperation conv)
+                {
+                    unwrapped = conv.Operand;
+                }
+
+                if (unwrapped is IDelegateCreationOperation del)
+                {
+                    unwrapped = del.Target;
+                }
+
+                return unwrapped switch
+                {
+                    IMethodReferenceOperation methodRef => IsContextReport(methodRef.Method),
+                    IParameterReferenceOperation paramRef => IsContextReportDelegateParameter(paramRef.Parameter, visited),
+                    _ => false,
+                };
             }
 
             private bool IsContextReport(IMethodSymbol method)

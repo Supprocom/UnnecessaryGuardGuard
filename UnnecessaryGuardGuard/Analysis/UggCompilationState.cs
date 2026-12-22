@@ -162,7 +162,7 @@ namespace UnnecessaryGuardGuard.Analysis
                         using var dialScope = Dials.Enter();
                         return MethodFacts.Create(symbol, functionRoot, Build.IsPackable, Facts);
                     },
-                    System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+                    System.Threading.LazyThreadSafetyMode.PublicationOnly)).Value;
 
         /// <summary>
         /// The <see cref="RouteMode.Strict"/> flow facts of <paramref name="functionRoot"/> with the checks whose conditions lie in
@@ -219,7 +219,7 @@ namespace UnnecessaryGuardGuard.Analysis
                         CompilationFacts current = CurrentFacts;
                         return MethodFacts.Create(symbol, functionRoot, Build.IsPackable, current, stepLimit: null, current.RemovedConditionsIn(functionRoot));
                     },
-                    System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+                    System.Threading.LazyThreadSafetyMode.PublicationOnly)).Value;
         }
 
         /// <summary>Full names of the boundaries found, for the summary (spec 13).</summary>
@@ -253,6 +253,20 @@ namespace UnnecessaryGuardGuard.Analysis
             {
                 _classOneGuards.TryAdd((tree, location.SourceSpan), value: 0);
                 SubsumeGuard(location);
+            }
+        }
+
+        /// <summary>Marks a guard node (including both the <c>if</c> header and condition spans) that Class 1 reported.</summary>
+        public void MarkClassOneNode(SyntaxNode node, Location primaryLocation)
+        {
+            MarkClassOneGuard(primaryLocation);
+            if (node is Microsoft.CodeAnalysis.CSharp.Syntax.IfStatementSyntax ifStatement)
+            {
+                MarkClassOneGuard(ifStatement.Condition.GetLocation());
+                var end = ifStatement.CloseParenToken.IsMissing || ifStatement.CloseParenToken.RawKind == 0
+                    ? ifStatement.Condition.Span.End
+                    : ifStatement.CloseParenToken.Span.End;
+                MarkClassOneGuard(Location.Create(ifStatement.SyntaxTree, Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(ifStatement.IfKeyword.SpanStart, end)));
             }
         }
 
@@ -298,7 +312,7 @@ namespace UnnecessaryGuardGuard.Analysis
                 block.Syntax,
                 _ => new Lazy<GuardFindings>(
                     () => GuardFinder.FindAll(block, model, owner, Build.IsPackable, Facts),
-                    System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+                    System.Threading.LazyThreadSafetyMode.PublicationOnly)).Value;
 
         /// <summary>The traced narrowings of this compilation by trace (throws, logs, counts, reason, result-reason), for the summary (spec 13).</summary>
         public ConcurrentDictionary<string, int> TracedCounts { get; } = new(System.StringComparer.Ordinal);

@@ -40,6 +40,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The facts that come from outside the method.</summary>
         public ISymbolFacts SymbolFacts { get; }
 
+        /// <summary>The compilation-wide cross-method fact store underlying <see cref="SymbolFacts"/>, if any.</summary>
+        public CrossMethod.CompilationFacts? CompilationFacts => SymbolFacts.UnderlyingCompilationFacts;
+
         /// <summary>Every key the engine has met so far.</summary>
         public IReadOnlyList<TrackedValue> KnownKeys
         {
@@ -108,7 +111,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case TrackedKind.Parameter when key.Symbol is IParameterSymbol parameter:
                     return unknown.Meet(SymbolFacts.FactOf(parameter));
                 case TrackedKind.Field when key.Symbol is IFieldSymbol field:
-                    return unknown.Meet(SymbolFacts.FactOf(field));
+                    ValueFact baseFieldFact = unknown.Meet(SymbolFacts.FactOf(field));
+                    return !field.IsReadOnly && !SymbolFacts.SeedsFields && CompilationFacts is { } compFacts
+                        ? baseFieldFact.Meet(compFacts.ReceiverScopedPrivateFieldFact(Method, field))
+                        : baseFieldFact;
                 case TrackedKind.Element when key.Array is { Symbol: IParameterSymbol or IFieldSymbol } array && array.Symbol is not null:
                     return unknown.Meet(SymbolFacts.ElementFactOf(array.Symbol));
                 case TrackedKind.Member when key.Symbol is IPropertySymbol property:
@@ -194,9 +200,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private TrackedValue? TryGetMemberKey(IPropertyReferenceOperation reference)
         {
             IPropertySymbol property = reference.Property;
-            if (property.IsStatic || !property.Parameters.IsEmpty || reference.Instance is not { } instance || property.DeclaringSyntaxReferences.IsEmpty)
+            if (property.IsStatic || !property.Parameters.IsEmpty || reference.Instance is not { } instance)
             {
                 return null;
+            }
+
+            if (property.DeclaringSyntaxReferences.IsEmpty)
+            {
+                return property.SetMethod is null
+                    && FactCalls.IsReadOnlyRoslynMetadataOwner(property.ContainingType)
+                    && TryGetKey(Unwrap(instance)) is { Kind: TrackedKind.Local or TrackedKind.Parameter } libOwner
+                        ? TrackedValue.ForMember(libOwner, property)
+                        : null;
             }
 
             IFieldSymbol? backing = TrackedValue.BackingFieldOf(property);
@@ -319,7 +334,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             && SymbolEqualityComparer.Default.Equals(local.ContainingSymbol, Method);
 
         private bool IsTrackedParameter(IParameterSymbol parameter) =>
-            parameter.RefKind == RefKind.None
+            parameter.RefKind is RefKind.None or RefKind.Out
             && !_untracked.Contains(parameter)
             && SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Method);
 

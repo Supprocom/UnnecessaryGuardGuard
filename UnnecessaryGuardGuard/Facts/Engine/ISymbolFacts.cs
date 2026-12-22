@@ -14,6 +14,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>Told of every reason a message builds, when a test reads the reasons of this analysis; null otherwise. It belongs to one compilation's analysis, never to the process.</summary>
         System.Action<ClassOne.ProofReason>? ProofObserver { get; }
 
+        /// <summary>The compilation-wide cross-method fact store underlying any wrapper, or null when none is attached.</summary>
+        CompilationFacts? UnderlyingCompilationFacts { get; }
+
+        /// <summary>True when this wrapper supplies explicit field seeds for a constructor or single-method state simulation.</summary>
+        bool SeedsFields { get; }
+
         /// <summary>The fact known about a parameter, a readonly field or a method's return value.</summary>
         ValueFact FactOf(ISymbol symbol);
 

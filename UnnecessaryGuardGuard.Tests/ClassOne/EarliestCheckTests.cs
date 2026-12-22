@@ -26,7 +26,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             { "equal null pair", "public int M(string? s) { if (s is null) throw new ArgumentNullException(nameof(s)); Use(); if (s is null) throw new ArgumentNullException(nameof(s)); return s.Length; }" },
             { "equal int pair", "public int M(int x) { if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); Use(); if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); return x; }" },
             { "broader, movable", "public int M(int x) { if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); Use(); if (x < 0 || x > 10) throw new ArgumentOutOfRangeException(nameof(x)); return x; }" },
-            { "MathBlocks, separate statements", "public double M(double a, double b) { if (!double.IsFinite(a)) throw new ArgumentException(\"x\"); double v = a - b; if (!double.IsFinite(v)) throw new ArgumentException(\"x\"); return v; }" },
+            { "float difference, separate statements", "public double M(double a, double b) { if (!double.IsFinite(a)) throw new ArgumentException(\"x\"); double v = a - b; if (!double.IsFinite(v)) throw new ArgumentException(\"x\"); return v; }" },
             { "effect between", "private int _count;\npublic int M(int x) { if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); _count++; if (x < 0 || x > 10) throw new ArgumentOutOfRangeException(nameof(x)); return x; }" },
             { "equal int pair, pure local between", "public int M(int x) { if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); int t = x + 1; if (x < 0) throw new ArgumentOutOfRangeException(nameof(x)); return x + t; }" },
             { "equal null pair, pure local between", "public int M(string? s) { if (s is null) throw new ArgumentNullException(nameof(s)); int n = 2; if (s is null) throw new ArgumentNullException(nameof(s)); return s.Length + n; }" },
@@ -69,7 +69,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         }
 
         [Fact]
-        public Task MathBlocksKeepsTodaysCoveredByLaterMessageAsync() => VerifyAsync("""
+        public Task FloatDifferenceKeepsTodaysCoveredByLaterMessageAsync() => VerifyAsync("""
             public double M(double a, double b) { if ({|UGG1002:!double.IsFinite(a)|}) throw new ArgumentException("x"); double v = a - b; if (!double.IsFinite(v)) throw new ArgumentException("x"); return v; }
             """);
 

@@ -3052,9 +3052,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    public static float Name2(float value8) { return default!; }
+                    public static float Name2(float value8) => System.BitConverter.Int32BitsToSingle(System.BitConverter.SingleToInt32Bits(value8) & 0x7fff_ffff);
                 }
-                internal unsafe partial class Name10
+                internal sealed unsafe partial class Name10
                 {
             // BEGIN_CITED
                 
@@ -3081,12 +3081,71 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     Name8(value7, value5, value2);
                 }
             // END_CITED
-                    private static readonly float Name4;
-                    private static readonly float Name6;
-                    private static readonly float Name3;
-                    private static readonly float Name5;
-                    private void Name8(float value9, int value10, bool value11) { }
-                    private static void Name7(float value12, float value13, scoped out float value14, scoped out float value15) { value14 = default!; value15 = default!; }
+                    private const int Name20 = 28;
+                    private const int Name21 = -352;
+                    private const long Name22 = 0xFFFF_FFFFL;
+                    private const int Name23 = 1 << 27;
+                    private const float Name24 = 4097f;
+                    private static readonly float Name4 = Name25(90);
+                    private static readonly float Name6 = Name25(-70);
+                    private static readonly float Name3 = Name25(-40);
+                    private static readonly float Name5 = Name25(40);
+                    private readonly long[] Name26 = new long[Name20];
+                    private int Name27 = Name20;
+                    private int Name28 = -1;
+                    private int Name29;
+                    private static float Name25(int value20) => System.BitConverter.Int32BitsToSingle((value20 + 127) << 23);
+                    private void Name8(float value9, int value10, bool value11)
+                    {
+                        if (value9 == 0f)
+                            return;
+                        var value20 = Name30(Name26, value9, value10, value11);
+                        if (value20 < Name27)
+                            Name27 = value20;
+                        if (value20 + 1 > Name28)
+                            Name28 = value20 + 1;
+                        if (++Name29 == Name23)
+                        {
+                            Name28 += 1;
+                            Name29 = 0;
+                        }
+                    }
+                    private static int Name30(long[] value20, float value21, int value22, bool value23)
+                    {
+                        var value24 = System.BitConverter.SingleToInt32Bits(value21);
+                        var value25 = (value24 < 0) != value23;
+                        var value26 = (value24 >> 23) & 0xFF;
+                        long value27 = value24 & 0x7F_FFFF;
+                        int value28 = value26 == 0 ? -149 : value26 - 150;
+                        if (value26 != 0)
+                            value27 |= 1L << 23;
+                        var value29 = value28 + value22 - Name21;
+                        var value30 = value29 >> 5;
+                        var value31 = value29 & 31;
+                        var value32 = value27 << value31;
+                        if (value25)
+                        {
+                            value20[value30] -= value32 & Name22;
+                            value20[value30 + 1] -= value32 >> 32;
+                        }
+                        else
+                        {
+                            value20[value30] += value32 & Name22;
+                            value20[value30 + 1] += value32 >> 32;
+                        }
+                        return value30;
+                    }
+                    private static void Name7(float value12, float value13, scoped out float value14, scoped out float value15)
+                    {
+                        value14 = value12 * value13;
+                        var value20 = Name24 * value12;
+                        var value21 = value20 - (value20 - value12);
+                        var value22 = value12 - value21;
+                        var value23 = Name24 * value13;
+                        var value24 = value23 - (value23 - value13);
+                        var value25 = value13 - value24;
+                        value15 = ((value21 * value24 - value14) + value21 * value25 + value22 * value24) + value22 * value25;
+                    }
                 }
             }
 
@@ -3504,7 +3563,40 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 
                 internal static void Name1<TParam2>(TParam2[] value3, TParam2[] value4, Comparison<TParam2> value5) =>
                     Name3(value3.AsSpan(), value4.AsSpan(), value5);
-                    internal static void Name3<TParam3>(global::System.Span<TParam3> value6, global::System.Span<TParam3> value7, global::System.Comparison<TParam3> value8) { }
+                    internal static void Name3<TParam3>(global::System.Span<TParam3> value6, global::System.Span<TParam3> value7, global::System.Comparison<TParam3> value8)
+                    {
+                        if (value6.Length < 2)
+                            return;
+                        var value43 = 1;
+                        while (true)
+                        {
+                            var value44 = 0;
+                            while (value44 < value6.Length)
+                            {
+                                var value45 = value6.Length - value44;
+                                var value46 = value43 < value45 ? value44 + value43 : value6.Length;
+                                var value47 = value43 > int.MaxValue - value43 ? int.MaxValue : value43 + value43;
+                                var value48 = value47 < value45 ? value44 + value47 : value6.Length;
+                                var value49 = value44;
+                                var value50 = value46;
+                                var value51 = value44;
+                                while (value49 < value46 && value50 < value48)
+                                    value7[value51++] = value8(value6[value49], value6[value50]) <= 0
+                                        ? value6[value49++]
+                                        : value6[value50++];
+                                while (value49 < value46)
+                                    value7[value51++] = value6[value49++];
+                                while (value50 < value48)
+                                    value7[value51++] = value6[value50++];
+                                for (var value52 = value44; value52 < value48; value52++)
+                                    value6[value52] = value7[value52];
+                                value44 = value48;
+                            }
+                            if (value43 >= value6.Length - value43)
+                                return;
+                            value43 += value43;
+                        }
+                    }
                     internal static float[] Name5(int value9, global::System.Comparison<float> value10)
                     {
                         var value11 = new float[value9];
@@ -5873,10 +5965,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-0616")]
         public Task CC0616Async() =>
+            // 21 Dec 2026 (Overwatch ruling): removing guard reaches negative index on short slice; re-expected InfoOnlyClass3.
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0616",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.OtherFindingClass12NotClass3,
+                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
                 Source0616);
 
         [Fact(DisplayName = "CC-0617")]

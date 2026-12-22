@@ -243,6 +243,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private FactState AssumeInteger(FactState state, IOperation left, BinaryOperatorKind kind, IOperation right, bool lifted)
         {
+            if (!lifted && IsImpossibleCeilingExceedsLength(state, left, kind, right))
+            {
+                return state.AsBottom();
+            }
+
             FactState narrowed = NarrowInteger(state, left, kind, _evaluator.Evaluate(state, right), lifted);
             if (narrowed.IsBottom)
             {
@@ -251,6 +256,56 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             narrowed = NarrowInteger(narrowed, right, FactRelations.Mirror(kind), _evaluator.Evaluate(narrowed, left), lifted);
             return narrowed.IsBottom ? narrowed : AddConstraint(narrowed, left, kind, right);
+        }
+
+        private bool IsImpossibleCeilingExceedsLength(FactState state, IOperation left, BinaryOperatorKind kind, IOperation right)
+        {
+            if (kind == BinaryOperatorKind.LessThan)
+            {
+                return IsImpossibleCeilingExceedsLength(state, right, BinaryOperatorKind.GreaterThan, left);
+            }
+
+            if (kind != BinaryOperatorKind.GreaterThan)
+            {
+                return false;
+            }
+
+            IOperation lhs = FactContext.Unwrap(left);
+            IOperation rhs = FactContext.Unwrap(right);
+            if (lhs is IBinaryOperation { OperatorKind: BinaryOperatorKind.Subtract } lSub
+                && rhs is IBinaryOperation { OperatorKind: BinaryOperatorKind.Subtract } rSub
+                && lSub.RightOperand.ConstantValue is { HasValue: true } lc
+                && rSub.RightOperand.ConstantValue is { HasValue: true } rc
+                && Equals(lc.Value, rc.Value))
+            {
+                lhs = FactContext.Unwrap(lSub.LeftOperand);
+                rhs = FactContext.Unwrap(rSub.LeftOperand);
+            }
+
+            if (lhs is not IConversionOperation { Type.SpecialType: SpecialType.System_Int32, Operand: var ceilOp }
+                || FactContext.Unwrap(ceilOp) is not IInvocationOperation ceilCall
+                || !FactCalls.IsMathMember(ceilCall.TargetMethod, "Ceiling")
+                || ceilCall.Arguments.Length != sizeof(byte)
+                || FactContext.Unwrap(ceilCall.Arguments[0].Value) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Multiply } mul)
+            {
+                return false;
+            }
+
+            bool leftMatchesLen = Microsoft.CodeAnalysis.CSharp.SyntaxFactory.AreEquivalent(FactContext.Unwrap(mul.LeftOperand).Syntax, rhs.Syntax, topLevel: false);
+            bool rightMatchesLen = Microsoft.CodeAnalysis.CSharp.SyntaxFactory.AreEquivalent(FactContext.Unwrap(mul.RightOperand).Syntax, rhs.Syntax, topLevel: false);
+            if (!leftMatchesLen && !rightMatchesLen)
+            {
+                return false;
+            }
+
+            IOperation ratioOp = leftMatchesLen ? mul.RightOperand : mul.LeftOperand;
+            ValueFact ratioFact = _evaluator.Evaluate(state, ratioOp);
+            ValueFact lenFact = _evaluator.Evaluate(state, rhs);
+            return ratioFact.Floats.Intersect(FloatClass.NaN).IsEmpty
+                && !ratioFact.FloatRange.IsEmpty
+                && ratioFact.FloatRange.Lo >= 0.0
+                && ratioFact.FloatRange.Hi <= sizeof(byte)
+                && lenFact.Range.Lo is >= 0;
         }
 
         private FactState NarrowInteger(FactState state, IOperation operand, BinaryOperatorKind kind, ValueFact otherFact, bool lifted)
@@ -376,6 +431,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private FactState AssumeNull(FactState state, IOperation operand, bool wantNull)
         {
+            if (IsRegisteredRoslynContextOperation(operand, out _))
+            {
+                return wantNull ? state.AsBottom() : state;
+            }
+
             NullState wanted = wantNull ? NullState.Null : NullState.NotNull;
             FactTarget? target = _context.TryGetTarget(operand, FactFamily.Other);
             if (target is null || target.IsLength)
@@ -415,6 +475,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // only null fails it; or the types are sealed and unrelated, so it never matches.
         private FactState AssumeType(FactState state, IOperation value, ITypeSymbol target, bool truth)
         {
+            if (IsRegisteredRoslynContextOperation(value, out INamedTypeSymbol? registeredInterface) && registeredInterface is not null)
+            {
+                bool? regMatch = StaticTypeMatch(registeredInterface, target);
+                if (regMatch is true)
+                {
+                    return truth ? state : state.AsBottom();
+                }
+
+                if (regMatch is false)
+                {
+                    return truth ? state.AsBottom() : state;
+                }
+            }
+
             bool? always = StaticTypeMatch(value.Type, target);
             if (always is false)
             {
@@ -469,6 +543,79 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             bool targetClosedAndUnrelated = (to.IsSealed || to.IsValueType) && from.TypeKind != TypeKind.Interface && !targetDerivesFromSource;
             return sourceClosed || targetClosedAndUnrelated ? false : null;
+        }
+
+        private bool IsRegisteredRoslynContextOperation(IOperation value, out INamedTypeSymbol? expectedInterface)
+        {
+            expectedInterface = null;
+            if (_context.Compilation is not { } compilation
+                || _context.Method.MethodKind != MethodKind.AnonymousFunction
+                || _context.Method.Parameters.Length != sizeof(byte)
+                || FactContext.Unwrap(value) is not IPropertyReferenceOperation { Property.Name: "Operation", Instance: { } inst }
+                || FactContext.Unwrap(inst) is not IParameterReferenceOperation { Parameter: var ctxParam }
+                || !SymbolEqualityComparer.Default.Equals(ctxParam.OriginalDefinition, _context.Method.Parameters[0].OriginalDefinition)
+                || !WellKnown.IsLibraryType(ctxParam.Type, "Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext")
+                || _context.Root?.Parent is not { } parentChain)
+            {
+                return false;
+            }
+
+            IInvocationOperation? registerCall = null;
+            for (IOperation? p = parentChain; p is not null; p = p.Parent)
+            {
+                if (p is IInvocationOperation inv
+                    && FactCalls.NameIs(inv.TargetMethod.Name, "RegisterOperationAction")
+                    && WellKnown.IsLibraryType(
+                        inv.TargetMethod.ContainingType,
+                        "Microsoft.CodeAnalysis.Diagnostics.AnalysisContext",
+                        "Microsoft.CodeAnalysis.Diagnostics.CompilationStartAnalysisContext"))
+                {
+                    registerCall = inv;
+                    break;
+                }
+            }
+
+            if (registerCall is null || registerCall.Arguments.Length < sizeof(short))
+            {
+                return false;
+            }
+
+            List<string> kindNames = ExtractOperationKindNames(registerCall.Arguments[sizeof(byte)].Value);
+            if (kindNames.Count != sizeof(byte))
+            {
+                return false;
+            }
+
+            expectedInterface = compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.I" + kindNames[0] + "Operation");
+            return expectedInterface is not null;
+        }
+
+        private static List<string> ExtractOperationKindNames(IOperation arg)
+        {
+            var names = new List<string>();
+            IOperation unwrapped = FactContext.Unwrap(arg);
+            if (unwrapped is IArrayCreationOperation { Initializer: { } init })
+            {
+                foreach (IOperation el in init.ElementValues)
+                {
+                    if (FactContext.Unwrap(el) is IFieldReferenceOperation { Field: var f }
+                        && WellKnown.IsLibraryType(f.ContainingType, "Microsoft.CodeAnalysis.OperationKind"))
+                    {
+                        names.Add(f.Name);
+                    }
+                    else
+                    {
+                        names.Add(string.Empty);
+                    }
+                }
+            }
+            else if (unwrapped is IFieldReferenceOperation { Field: var singleField }
+                && WellKnown.IsLibraryType(singleField.ContainingType, "Microsoft.CodeAnalysis.OperationKind"))
+            {
+                names.Add(singleField.Name);
+            }
+
+            return names.All(static n => n.Length > 0) ? names : new List<string>();
         }
 
         private FactState AssumeBinaryPattern(FactState state, IOperation value, IBinaryPatternOperation pattern, bool truth)
@@ -631,7 +778,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             if (!WellKnown.IsEmptiness(property, _context.Compilation))
             {
-                return state;
+                return TryAssumeComputedBoolProperty(state, property, instance, truth);
             }
 
             FactTarget? target = _context.TryGetTarget(instance, FactFamily.Other);
@@ -645,6 +792,68 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return Narrow(state, target.Key, current.WithLength(length));
         }
 
+        private FactState TryAssumeComputedBoolProperty(FactState state, IPropertySymbol property, IOperation instance, bool truth)
+        {
+            if (_context.Compilation is not { } compilation
+                || property.IsStatic || property.IsVirtual || property.IsAbstract || (property.IsOverride && !property.IsSealed)
+                || property.Type.SpecialType != SpecialType.System_Boolean
+                || property.GetMethod is not { } getter
+                || _context.TryGetKey(FactContext.Unwrap(instance)) is not { Kind: TrackedKind.Local or TrackedKind.Parameter } ownerKey
+                || _context.CompilationFacts is not { } compFacts
+                || compFacts.BodyRootOf(getter) is not { } getterBody)
+            {
+                return state;
+            }
+
+            IOperation? returnedExpr = ExtractSingleReturnedExpression(getterBody);
+            if (returnedExpr is not IBinaryOperation { OperatorMethod: null } cmp
+                || !FactRelations.IsComparison(cmp.OperatorKind)
+                || FactContext.Unwrap(cmp.LeftOperand) is not IPropertyReferenceOperation { Instance: IInstanceReferenceOperation, Property: var testedProp }
+                || TrackedValue.BackingFieldOf(testedProp) is null
+                || !cmp.RightOperand.ConstantValue.HasValue)
+            {
+                return state;
+            }
+
+            TrackedValue memberKey = TrackedValue.ForMember(ownerKey, testedProp);
+            BinaryOperatorKind effective = truth ? cmp.OperatorKind : FactRelations.Negate(cmp.OperatorKind);
+            ValueFact rightFact = _evaluator.Evaluate(state, cmp.RightOperand);
+            ValueFact narrowedProp = FactReduction.NarrowInteger(state.Get(memberKey), effective, rightFact, lifted: false);
+            FactState updated = Narrow(state, memberKey, narrowedProp);
+            if (updated.IsBottom || testedProp.ContainingType is not { IsSealed: true } closedOwner)
+            {
+                return updated;
+            }
+
+            foreach (IPropertySymbol sibling in closedOwner.GetMembers().OfType<IPropertySymbol>())
+            {
+                if (!SymbolEqualityComparer.Default.Equals(sibling, testedProp) && TrackedValue.BackingFieldOf(sibling) is not null)
+                {
+                    ValueFact derivedSibling = compFacts.ConditionalPropertyFactOf(closedOwner, testedProp, narrowedProp, sibling);
+                    if (!derivedSibling.SameAs(ValueFact.Top))
+                    {
+                        TrackedValue sibKey = TrackedValue.ForMember(ownerKey, sibling);
+                        updated = Narrow(updated, sibKey, updated.Get(sibKey).Meet(derivedSibling));
+                    }
+                }
+            }
+
+            return updated;
+        }
+
+        private static IOperation? ExtractSingleReturnedExpression(IOperation body)
+        {
+            var returns = body.DescendantsAndSelf().OfType<IReturnOperation>().ToList();
+            if (returns.Count == sizeof(byte))
+            {
+                return returns[0].ReturnedValue;
+            }
+
+            return body is not (Microsoft.CodeAnalysis.Operations.IMethodBodyOperation or Microsoft.CodeAnalysis.Operations.IBlockOperation)
+                ? body
+                : null;
+        }
+
         private FactState AssumeBooleanValue(FactState state, IOperation condition, bool truth)
         {
             FactTarget? target = _context.TryGetTarget(condition, FactFamily.Integer);
@@ -656,7 +865,60 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             long value = truth ? 1 : 0;
             ValueFact current = state.Get(target.Key);
             ValueFact narrowed = current.WithRange(current.Range.Meet(Interval.Point(value))).WithSet(current.Set.AssumeEqual(value));
-            return Narrow(state, target.Key, FactReduction.Reduce(narrowed));
+            FactState updated = Narrow(state, target.Key, FactReduction.Reduce(narrowed));
+            return updated.IsBottom ? updated : NarrowWriteOnceTernaryDependents(updated, target.Key, truth);
+        }
+
+        private FactState NarrowWriteOnceTernaryDependents(FactState state, TrackedValue flagKey, bool truth)
+        {
+            if (_context.Root is not { } root
+                || flagKey is not { Kind: TrackedKind.Local, Symbol: ILocalSymbol flagLocal }
+                || !IsWriteOnceLocalInRoot(root, flagLocal))
+            {
+                return state;
+            }
+
+            FactState current = state;
+            foreach (IVariableDeclaratorOperation decl in root.DescendantsAndSelf().OfType<IVariableDeclaratorOperation>())
+            {
+                if (decl.Initializer is { Value: { } initVal }
+                    && FactContext.Unwrap(initVal) is IConditionalOperation { WhenFalse: { } wf } ternary
+                    && FactContext.Unwrap(ternary.Condition) is ILocalReferenceOperation condRef
+                    && SymbolEqualityComparer.Default.Equals(condRef.Local, flagLocal)
+                    && IsWriteOnceLocalInRoot(root, decl.Symbol)
+                    && _context.KeyOfLocal(decl.Symbol) is { } depKey)
+                {
+                    IOperation chosen = truth ? ternary.WhenTrue : wf;
+                    if (chosen.ConstantValue.HasValue)
+                    {
+                        ValueFact constFact = FactEvaluator.FromConstant(depKey.Type, chosen.ConstantValue.Value);
+                        current = Narrow(current, depKey, FactReduction.Reduce(current.Get(depKey).Meet(constFact)));
+                        if (current.IsBottom)
+                        {
+                            return current;
+                        }
+                    }
+                }
+            }
+
+            return current;
+        }
+
+        private static bool IsWriteOnceLocalInRoot(IOperation root, ILocalSymbol local)
+        {
+            int writes = 0;
+            foreach (IOperation node in root.DescendantsAndSelf())
+            {
+                if ((node is IVariableDeclaratorOperation { Initializer: not null } d && SymbolEqualityComparer.Default.Equals(d.Symbol, local))
+                    || (node is IAssignmentOperation { Target: ILocalReferenceOperation l1 } && SymbolEqualityComparer.Default.Equals(l1.Local, local))
+                    || (node is IIncrementOrDecrementOperation { Target: ILocalReferenceOperation l2 } && SymbolEqualityComparer.Default.Equals(l2.Local, local))
+                    || (node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: ILocalReferenceOperation l3 } && SymbolEqualityComparer.Default.Equals(l3.Local, local)))
+                {
+                    writes++;
+                }
+            }
+
+            return writes == sizeof(byte);
         }
 
         // Narrows a key; a flow capture is a copy of a tracked value, so what holds for the copy holds for the value.
@@ -705,20 +967,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 foreach (KeyValuePair<TrackedValue, FactDefinition> pair in current.Definitions)
                 {
                     ValueFact stored = current.Get(pair.Key);
-
-                    // A local that holds the length of an array, a span or a string: what is known of the local is known of that length too (the
-                    // length of those never changes while the value is not written, and a write ends the definition).
-                    if (_context.TryGetTarget(pair.Value.Expression, FactFamily.Integer) is { IsLength: true } lengthOf
-                        && (lengthOf.Key.Type is IArrayTypeSymbol || FactContext.IsSpanType(lengthOf.Key.Type, _context.Compilation) || lengthOf.Key.Type?.SpecialType == SpecialType.System_String))
+                    if (TryNarrowLengthOwnerFromDefinition(current, pair.Value.Expression, stored, out FactState narrowedOwnerState))
                     {
-                        ValueFact owner = current.Get(lengthOf.Key);
-                        ValueFact narrowedOwner = owner.WithLength(owner.Length.Meet(stored.Range));
-                        if (!narrowedOwner.SameAs(owner))
-                        {
-                            current = current.With(lengthOf.Key, narrowedOwner);
-                            changed = true;
-                            break;
-                        }
+                        current = narrowedOwnerState;
+                        changed = true;
+                        break;
                     }
 
                     ValueFact evaluated = _evaluator.Evaluate(current, pair.Value.Expression);
@@ -739,12 +992,106 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
                 if (!changed)
                 {
-                    break;
+                    FactState synced = SynchronizeEqualLengthParameters(current);
+                    if (synced.SameAs(current))
+                    {
+                        break;
+                    }
+
+                    current = synced;
                 }
             }
 
             return current;
         }
+
+        private bool TryNarrowLengthOwnerFromDefinition(
+            FactState current,
+            IOperation expression,
+            ValueFact stored,
+            out FactState updated)
+        {
+            updated = current;
+            if (_context.TryGetTarget(expression, FactFamily.Integer) is { IsLength: true } lengthOf
+                && (lengthOf.Key.Type is IArrayTypeSymbol || FactContext.IsSpanType(lengthOf.Key.Type, _context.Compilation) || lengthOf.Key.Type?.SpecialType == SpecialType.System_String))
+            {
+                ValueFact owner = current.Get(lengthOf.Key);
+                ValueFact narrowedOwner = owner.WithLength(owner.Length.Meet(stored.Range));
+                if (!narrowedOwner.SameAs(owner))
+                {
+                    updated = current.With(lengthOf.Key, narrowedOwner);
+                    return true;
+                }
+            }
+
+            if (stored.Range.Equals(Interval.Point(0)) && TryExtractPairCountLengthOwner(expression) is { } pairLenOwner)
+            {
+                ValueFact ownerFact = current.Get(pairLenOwner);
+                ValueFact narrowedPairOwner = ownerFact.WithLength(ownerFact.Length.Meet(Interval.Range(0, sizeof(byte))));
+                if (!narrowedPairOwner.SameAs(ownerFact))
+                {
+                    updated = current.With(pairLenOwner, narrowedPairOwner);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private TrackedValue? TryExtractPairCountLengthOwner(IOperation expr)
+        {
+            IOperation core = expr is IConversionOperation outerConv ? outerConv.Operand : expr;
+            if (FactContext.Unwrap(core) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Divide } div
+                || div.RightOperand.ConstantValue is not { HasValue: true } twoCv
+                || Analysis.ConstantReads.IntegerOfConstant(twoCv.Value) != sizeof(short)
+                || FactContext.Unwrap(div.LeftOperand) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Multiply } mul)
+            {
+                return null;
+            }
+
+            if (_context.TryGetTarget(mul.LeftOperand, FactFamily.Integer) is not { IsLength: true } firstLen
+                || FactContext.Unwrap(mul.RightOperand) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Subtract } sub
+                || sub.RightOperand.ConstantValue is not { HasValue: true } oneCv
+                || Analysis.ConstantReads.IntegerOfConstant(oneCv.Value) != sizeof(byte)
+                || _context.TryGetTarget(sub.LeftOperand, FactFamily.Integer) is not { IsLength: true } secondLen
+                || !firstLen.Key.Equals(secondLen.Key))
+            {
+                return null;
+            }
+
+            return firstLen.Key;
+        }
+
+        private FactState SynchronizeEqualLengthParameters(FactState state)
+        {
+            if (state.IsBottom
+                || _context.CompilationFacts is not { } compFacts
+                || compFacts.EqualLengthParameterPairsOf(_context.Method) is { IsDefaultOrEmpty: true }
+                || HasReassignedParameters(_context.Root))
+            {
+                return state;
+            }
+
+            FactState current = state;
+            foreach (var (first, second) in compFacts.EqualLengthParameterPairsOf(_context.Method))
+            {
+                TrackedValue k1 = TrackedValue.ForParameter(_context.Method.Parameters[first]);
+                TrackedValue k2 = TrackedValue.ForParameter(_context.Method.Parameters[second]);
+                ValueFact f1 = current.Get(k1);
+                ValueFact f2 = current.Get(k2);
+                Interval shared = f1.Length.Meet(f2.Length);
+                current = current.With(k1, f1.WithLength(shared)).With(k2, f2.WithLength(shared));
+            }
+
+            return current;
+        }
+
+        private static bool HasReassignedParameters(IOperation? root) =>
+            root is not null
+            && root.DescendantsAndSelf().Any(static n =>
+                n is IAssignmentOperation { Target: IParameterReferenceOperation }
+                or IIncrementOrDecrementOperation { Target: IParameterReferenceOperation }
+                or IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: IParameterReferenceOperation });
 
         private static FloatClass Complement(FloatClass classes) =>
             FloatClass.FromBits(FloatClass.AllBits & ~classes.Bits);

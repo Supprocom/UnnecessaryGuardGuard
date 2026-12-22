@@ -6357,10 +6357,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-0476")]
         public Task CC0476Async() =>
+            // 21 Dec 2026 (Overwatch ruling): public parameter with opaque solver callee outside analysed source is InfoOnlyClass3 under R5.
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0476",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.OtherFindingClass12NotClass3,
+                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
                 Source0476);
 
         [Fact(DisplayName = "CC-0477")]

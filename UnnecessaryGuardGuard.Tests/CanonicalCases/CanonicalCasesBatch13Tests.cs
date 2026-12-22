@@ -4305,7 +4305,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_0576
             {
-                internal unsafe partial class Name7
+                internal sealed unsafe partial class Name7
                 {
             // BEGIN_CITED
                 
@@ -4336,11 +4336,244 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     return value2 ? -value9 : value9;
                 }
             // END_CITED
-                    private readonly long[] Name4 = default!;
-                    private int Name3;
-                    private int Name1;
-                    private int Name2(scoped out bool value11) { value11 = default!; return default!; }
-                    private static float Name5(long[] value12, int value13, int value14, bool value15) { return default!; }
+                    internal const int Name20 = 28;
+                    internal const int Name21 = -352;
+                    private const long Name22 = 0xFFFF_FFFFL;
+                    private const int Name23 = 1 << 27;
+                    private const float Name24 = 4097f;
+                    private static readonly float Name25 = Name34(90);
+                    private static readonly float Name26 = Name34(-70);
+                    private static readonly float Name27 = Name34(-40);
+                    private static readonly float Name28 = Name34(40);
+                    private readonly long[] Name29 = new long[Name20];
+                    private readonly long[] Name4 = new long[32];
+                    private int Name3 = Name20;
+                    private int Name1 = -1;
+                    private int Name30;
+                    internal void Name31(float value20, bool value21) => Name33(value20, 0, value21);
+                    internal void Name32(float value20, bool value21)
+                    {
+                        if (value20 == 0f)
+                            return;
+                        var value22 = System.BitConverter.Int32BitsToSingle(System.BitConverter.SingleToInt32Bits(value20) & 0x7fff_ffff);
+                        var value23 = value20;
+                        var value24 = 0;
+                        if (value22 < Name27)
+                        {
+                            value23 = value20 * Name25;
+                            value24 = -180;
+                        }
+                        else if (value22 > Name28)
+                        {
+                            value23 = value20 * Name26;
+                            value24 = 140;
+                        }
+                        Name35(value23, value23, out var value25, out var value26);
+                        Name33(value25, value24, value21);
+                        Name33(value26, value24, value21);
+                    }
+                    private void Name33(float value20, int value21, bool value22)
+                    {
+                        if (value20 == 0f)
+                            return;
+                        var value23 = Name36(Name29, value20, value21, value22);
+                        if (value23 < Name3)
+                            Name3 = value23;
+                        if (value23 + 1 > Name1)
+                            Name1 = value23 + 1;
+                        if (++Name30 == Name23)
+                        {
+                            _ = Name37(Name29, Name3, Name1);
+                            Name1 += 1;
+                            Name30 = 0;
+                        }
+                    }
+                    private static int Name36(long[] value20, float value21, int value22, bool value23)
+                    {
+                        var value24 = System.BitConverter.SingleToInt32Bits(value21);
+                        var value25 = (value24 < 0) != value23;
+                        var value26 = (value24 >> 23) & 0xFF;
+                        long value27 = value24 & 0x7F_FFFF;
+                        int value28;
+                        if (value26 == 0)
+                        {
+                            value28 = -149;
+                        }
+                        else
+                        {
+                            value27 |= 1L << 23;
+                            value28 = value26 - 150;
+                        }
+                        var value29 = value28 + value22 - Name21;
+                        var value30 = value29 >> 5;
+                        var value31 = value29 & 31;
+                        var value32 = value27 << value31;
+                        var value33 = value32 & Name22;
+                        var value34 = value32 >> 32;
+                        if (value25)
+                        {
+                            value20[value30] -= value33;
+                            value20[value30 + 1] -= value34;
+                        }
+                        else
+                        {
+                            value20[value30] += value33;
+                            value20[value30 + 1] += value34;
+                        }
+                        return value30;
+                    }
+                    private int Name2(scoped out bool value11)
+                    {
+                        for (var value20 = Name3; value20 <= Name1; value20++)
+                            Name4[value20] = Name29[value20];
+                        for (var value20 = Name1 + 1; value20 <= Name1 + 4; value20++)
+                            Name4[value20] = 0L;
+                        value11 = Name37(Name4, Name3, Name1) < 0L;
+                        if (value11)
+                        {
+                            Name38(Name4, Name3, Name1 + 1);
+                            _ = Name37(Name4, Name3, Name1 + 1);
+                        }
+                        return Name1 + 1;
+                    }
+                    private static long Name37(long[] value20, int value21, int value22)
+                    {
+                        var value23 = 0L;
+                        for (var value24 = value21; value24 <= value22; value24++)
+                        {
+                            var value25 = value20[value24] + value23;
+                            value23 = value25 >> 32;
+                            value20[value24] = value25 & Name22;
+                        }
+                        value20[value22 + 1] += value23;
+                        return value20[value22 + 1];
+                    }
+                    private static void Name38(long[] value20, int value21, int value22)
+                    {
+                        for (var value23 = value21; value23 <= value22; value23++)
+                            value20[value23] = -value20[value23];
+                    }
+                    private static float Name5(long[] value12, int value13, int value14, bool value15)
+                    {
+                        var value20 = value14;
+                        while (value20 >= value13 && value12[value20] == 0L)
+                            value20--;
+                        if (value20 < value13)
+                            return 0f;
+                        var value21 = 31;
+                        while (((value12[value20] >> value21) & 1L) == 0L)
+                            value21--;
+                        var value22 = Name21 + 32 * value20 + value21;
+                        var value23 = value22 - 23 < -149 ? -149 : value22 - 23;
+                        var value24 = value22 - value23 + 1;
+                        var value25 = value24 > 0 ? Name39(value12, value23, value24) : 0L;
+                        var value26 = Name39(value12, value23 - 1, 1) != 0L;
+                        var value27 = value15 || Name40(value12, value13, value23 - 1);
+                        if (value26 && (value27 || (value25 & 1L) != 0L))
+                            value25++;
+                        if (value25 == 1L << 24)
+                        {
+                            value25 = 1L << 23;
+                            value23++;
+                        }
+                        if (value25 >= 1L << 23)
+                        {
+                            var value28 = value23 + 150;
+                            if (value28 >= 255)
+                                return float.PositiveInfinity;
+                            return System.BitConverter.Int32BitsToSingle((value28 << 23) | (int)(value25 - (1L << 23)));
+                        }
+                        return System.BitConverter.Int32BitsToSingle((int)value25);
+                    }
+                    private static long Name39(long[] value20, int value21, int value22)
+                    {
+                        var value23 = value21 - Name21;
+                        var value24 = value23 >> 5;
+                        var value25 = value23 & 31;
+                        var value26 = (ulong)value20[value24] | ((ulong)value20[value24 + 1] << 32);
+                        var value27 = value26 >> value25;
+                        if (value25 != 0)
+                            value27 |= (ulong)value20[value24 + 2] << (64 - value25);
+                        return (long)(value27 & ((1UL << value22) - 1UL));
+                    }
+                    private static bool Name40(long[] value20, int value21, int value22)
+                    {
+                        var value23 = value22 - Name21;
+                        var value24 = value23 >> 5;
+                        var value25 = value23 & 31;
+                        if ((value20[value24] & ((1L << value25) - 1L)) != 0L)
+                            return true;
+                        for (var value26 = value21; value26 < value24; value26++)
+                            if (value20[value26] != 0L)
+                                return true;
+                        return false;
+                    }
+                    internal void Name41(out float value20)
+                    {
+                        if (Name1 < 0)
+                        {
+                            value20 = 0f;
+                            return;
+                        }
+                        var value21 = Name2(out var value22);
+                        var value23 = Name5(Name4, Name3, value21, false);
+                        value20 = value22 ? -value23 : value23;
+                    }
+                    private static float Name34(int value20) => System.BitConverter.Int32BitsToSingle((value20 + 127) << 23);
+                    private static void Name35(float value20, float value21, out float value22, out float value23)
+                    {
+                        value22 = value20 * value21;
+                        Name42(value20, out var value24, out var value25);
+                        Name42(value21, out var value26, out var value27);
+                        value23 = ((value24 * value26 - value22) + value24 * value27 + value25 * value26) + value25 * value27;
+                    }
+                    private static void Name42(float value20, out float value21, out float value22)
+                    {
+                        var value23 = Name24 * value20;
+                        value21 = value23 - (value23 - value20);
+                        value22 = value20 - value21;
+                    }
+                }
+                internal static class Name50
+                {
+                    internal static void Name51(ReadOnlySpan<float> value20, int value21, int value22, bool value23, Span<float> value24)
+                    {
+                        var value25 = new Name7();
+                        for (var value26 = 0; value26 < value21; value26++)
+                        {
+                            value25.Name31(value20[value26], false);
+                            if (value26 >= value22)
+                                value25.Name31(value20[value26 - value22], true);
+                            if (value26 < value22 - 1)
+                                continue;
+                            float value27;
+                            if (value23)
+                                value27 = value25.Name6(value22);
+                            else
+                                value25.Name41(out value27);
+                            value24[value26] = value27;
+                        }
+                    }
+                    internal static void Name52(ReadOnlySpan<float> value20, int value21, int value22, Span<float> value23)
+                    {
+                        var value24 = new Name7();
+                        var value25 = new Name7();
+                        for (var value26 = 0; value26 < value21; value26++)
+                        {
+                            value24.Name31(value20[value26], false);
+                            value25.Name32(value20[value26], false);
+                            if (value26 >= value22)
+                            {
+                                value24.Name31(value20[value26 - value22], true);
+                                value25.Name32(value20[value26 - value22], true);
+                            }
+                            if (value26 < value22 - 1)
+                                continue;
+                            value24.Name41(out var value27);
+                            value25.Name41(out var value28);
+                            value23[value26] = value28 - value27;
+                        }
+                    }
                 }
             }
 
@@ -4379,7 +4612,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Xml;
             namespace CanonicalCase_0577
             {
-                internal unsafe partial class Name7
+                internal sealed unsafe partial class Name7
                 {
             // BEGIN_CITED
                 
@@ -4410,11 +4643,244 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     return value2 ? -value9 : value9;
                 }
             // END_CITED
-                    private readonly long[] Name4 = default!;
-                    private int Name3;
-                    private int Name1;
-                    private int Name2(scoped out bool value11) { value11 = default!; return default!; }
-                    private static float Name5(long[] value12, int value13, int value14, bool value15) { return default!; }
+                    internal const int Name20 = 28;
+                    internal const int Name21 = -352;
+                    private const long Name22 = 0xFFFF_FFFFL;
+                    private const int Name23 = 1 << 27;
+                    private const float Name24 = 4097f;
+                    private static readonly float Name25 = Name34(90);
+                    private static readonly float Name26 = Name34(-70);
+                    private static readonly float Name27 = Name34(-40);
+                    private static readonly float Name28 = Name34(40);
+                    private readonly long[] Name29 = new long[Name20];
+                    private readonly long[] Name4 = new long[32];
+                    private int Name3 = Name20;
+                    private int Name1 = -1;
+                    private int Name30;
+                    internal void Name31(float value20, bool value21) => Name33(value20, 0, value21);
+                    internal void Name32(float value20, bool value21)
+                    {
+                        if (value20 == 0f)
+                            return;
+                        var value22 = System.BitConverter.Int32BitsToSingle(System.BitConverter.SingleToInt32Bits(value20) & 0x7fff_ffff);
+                        var value23 = value20;
+                        var value24 = 0;
+                        if (value22 < Name27)
+                        {
+                            value23 = value20 * Name25;
+                            value24 = -180;
+                        }
+                        else if (value22 > Name28)
+                        {
+                            value23 = value20 * Name26;
+                            value24 = 140;
+                        }
+                        Name35(value23, value23, out var value25, out var value26);
+                        Name33(value25, value24, value21);
+                        Name33(value26, value24, value21);
+                    }
+                    private void Name33(float value20, int value21, bool value22)
+                    {
+                        if (value20 == 0f)
+                            return;
+                        var value23 = Name36(Name29, value20, value21, value22);
+                        if (value23 < Name3)
+                            Name3 = value23;
+                        if (value23 + 1 > Name1)
+                            Name1 = value23 + 1;
+                        if (++Name30 == Name23)
+                        {
+                            _ = Name37(Name29, Name3, Name1);
+                            Name1 += 1;
+                            Name30 = 0;
+                        }
+                    }
+                    private static int Name36(long[] value20, float value21, int value22, bool value23)
+                    {
+                        var value24 = System.BitConverter.SingleToInt32Bits(value21);
+                        var value25 = (value24 < 0) != value23;
+                        var value26 = (value24 >> 23) & 0xFF;
+                        long value27 = value24 & 0x7F_FFFF;
+                        int value28;
+                        if (value26 == 0)
+                        {
+                            value28 = -149;
+                        }
+                        else
+                        {
+                            value27 |= 1L << 23;
+                            value28 = value26 - 150;
+                        }
+                        var value29 = value28 + value22 - Name21;
+                        var value30 = value29 >> 5;
+                        var value31 = value29 & 31;
+                        var value32 = value27 << value31;
+                        var value33 = value32 & Name22;
+                        var value34 = value32 >> 32;
+                        if (value25)
+                        {
+                            value20[value30] -= value33;
+                            value20[value30 + 1] -= value34;
+                        }
+                        else
+                        {
+                            value20[value30] += value33;
+                            value20[value30 + 1] += value34;
+                        }
+                        return value30;
+                    }
+                    private int Name2(scoped out bool value11)
+                    {
+                        for (var value20 = Name3; value20 <= Name1; value20++)
+                            Name4[value20] = Name29[value20];
+                        for (var value20 = Name1 + 1; value20 <= Name1 + 4; value20++)
+                            Name4[value20] = 0L;
+                        value11 = Name37(Name4, Name3, Name1) < 0L;
+                        if (value11)
+                        {
+                            Name38(Name4, Name3, Name1 + 1);
+                            _ = Name37(Name4, Name3, Name1 + 1);
+                        }
+                        return Name1 + 1;
+                    }
+                    private static long Name37(long[] value20, int value21, int value22)
+                    {
+                        var value23 = 0L;
+                        for (var value24 = value21; value24 <= value22; value24++)
+                        {
+                            var value25 = value20[value24] + value23;
+                            value23 = value25 >> 32;
+                            value20[value24] = value25 & Name22;
+                        }
+                        value20[value22 + 1] += value23;
+                        return value20[value22 + 1];
+                    }
+                    private static void Name38(long[] value20, int value21, int value22)
+                    {
+                        for (var value23 = value21; value23 <= value22; value23++)
+                            value20[value23] = -value20[value23];
+                    }
+                    private static float Name5(long[] value12, int value13, int value14, bool value15)
+                    {
+                        var value20 = value14;
+                        while (value20 >= value13 && value12[value20] == 0L)
+                            value20--;
+                        if (value20 < value13)
+                            return 0f;
+                        var value21 = 31;
+                        while (((value12[value20] >> value21) & 1L) == 0L)
+                            value21--;
+                        var value22 = Name21 + 32 * value20 + value21;
+                        var value23 = value22 - 23 < -149 ? -149 : value22 - 23;
+                        var value24 = value22 - value23 + 1;
+                        var value25 = value24 > 0 ? Name39(value12, value23, value24) : 0L;
+                        var value26 = Name39(value12, value23 - 1, 1) != 0L;
+                        var value27 = value15 || Name40(value12, value13, value23 - 1);
+                        if (value26 && (value27 || (value25 & 1L) != 0L))
+                            value25++;
+                        if (value25 == 1L << 24)
+                        {
+                            value25 = 1L << 23;
+                            value23++;
+                        }
+                        if (value25 >= 1L << 23)
+                        {
+                            var value28 = value23 + 150;
+                            if (value28 >= 255)
+                                return float.PositiveInfinity;
+                            return System.BitConverter.Int32BitsToSingle((value28 << 23) | (int)(value25 - (1L << 23)));
+                        }
+                        return System.BitConverter.Int32BitsToSingle((int)value25);
+                    }
+                    private static long Name39(long[] value20, int value21, int value22)
+                    {
+                        var value23 = value21 - Name21;
+                        var value24 = value23 >> 5;
+                        var value25 = value23 & 31;
+                        var value26 = (ulong)value20[value24] | ((ulong)value20[value24 + 1] << 32);
+                        var value27 = value26 >> value25;
+                        if (value25 != 0)
+                            value27 |= (ulong)value20[value24 + 2] << (64 - value25);
+                        return (long)(value27 & ((1UL << value22) - 1UL));
+                    }
+                    private static bool Name40(long[] value20, int value21, int value22)
+                    {
+                        var value23 = value22 - Name21;
+                        var value24 = value23 >> 5;
+                        var value25 = value23 & 31;
+                        if ((value20[value24] & ((1L << value25) - 1L)) != 0L)
+                            return true;
+                        for (var value26 = value21; value26 < value24; value26++)
+                            if (value20[value26] != 0L)
+                                return true;
+                        return false;
+                    }
+                    internal void Name41(out float value20)
+                    {
+                        if (Name1 < 0)
+                        {
+                            value20 = 0f;
+                            return;
+                        }
+                        var value21 = Name2(out var value22);
+                        var value23 = Name5(Name4, Name3, value21, false);
+                        value20 = value22 ? -value23 : value23;
+                    }
+                    private static float Name34(int value20) => System.BitConverter.Int32BitsToSingle((value20 + 127) << 23);
+                    private static void Name35(float value20, float value21, out float value22, out float value23)
+                    {
+                        value22 = value20 * value21;
+                        Name42(value20, out var value24, out var value25);
+                        Name42(value21, out var value26, out var value27);
+                        value23 = ((value24 * value26 - value22) + value24 * value27 + value25 * value26) + value25 * value27;
+                    }
+                    private static void Name42(float value20, out float value21, out float value22)
+                    {
+                        var value23 = Name24 * value20;
+                        value21 = value23 - (value23 - value20);
+                        value22 = value20 - value21;
+                    }
+                }
+                internal static class Name50
+                {
+                    internal static void Name51(ReadOnlySpan<float> value20, int value21, int value22, bool value23, Span<float> value24)
+                    {
+                        var value25 = new Name7();
+                        for (var value26 = 0; value26 < value21; value26++)
+                        {
+                            value25.Name31(value20[value26], false);
+                            if (value26 >= value22)
+                                value25.Name31(value20[value26 - value22], true);
+                            if (value26 < value22 - 1)
+                                continue;
+                            float value27;
+                            if (value23)
+                                value27 = value25.Name6(value22);
+                            else
+                                value25.Name41(out value27);
+                            value24[value26] = value27;
+                        }
+                    }
+                    internal static void Name52(ReadOnlySpan<float> value20, int value21, int value22, Span<float> value23)
+                    {
+                        var value24 = new Name7();
+                        var value25 = new Name7();
+                        for (var value26 = 0; value26 < value21; value26++)
+                        {
+                            value24.Name31(value20[value26], false);
+                            value25.Name32(value20[value26], false);
+                            if (value26 >= value22)
+                            {
+                                value24.Name31(value20[value26 - value22], true);
+                                value25.Name32(value20[value26 - value22], true);
+                            }
+                            if (value26 < value22 - 1)
+                                continue;
+                            value24.Name41(out var value27);
+                            value25.Name41(out var value28);
+                            value23[value26] = value28 - value27;
+                        }
+                    }
                 }
             }
 
@@ -6098,19 +6564,17 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-0576")]
         public Task CC0576Async() =>
+            // 22 Dec 2026 (Overwatch mutual-guards ruling): early return runs on empty accumulator while later never-running clamp is reported.
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0576",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.OtherFindingClass12NotClass3,
+                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
                 Source0576);
 
         [Fact(DisplayName = "CC-0577")]
         public Task CC0577Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                // Recorded miss "per-object writer fact: only Add(float) feeds the accumulator ReadQuotient reads" (carried generic callers/callees): the
-                // class writes lowest from Add(float) (index >= 6) and from AddSquare(float) (index down to 0 for 0x80000001), but ReadQuotient is called
-
-                // assembly has no InternalsVisibleTo. The proof needs a fact per object, which UGG does not have.
+                // 22 Dec 2026 (Overwatch mutual-guards ruling): never-running clamp reported when paired with empty-accumulator early return.
                 "CC-0577",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.OtherFindingClass12NotClass3,

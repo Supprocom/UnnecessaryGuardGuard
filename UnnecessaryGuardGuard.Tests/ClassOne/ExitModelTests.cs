@@ -126,7 +126,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             }
             """);
 
-        // The real shape of CC-0587 (MathBlocks OpenMath.Input.cs, ReadOnlySequenceStream.Read): the count is Math.Min of the span's and the sequence's length.
+        // The real shape of CC-0587 (sequence stream Read): the count is Math.Min of the span's and the sequence's length.
         [Fact]
         public async Task AReadWhoseCountIsTheMinimumOfTheLengthsIsReportedAsync()
         {

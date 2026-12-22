@@ -214,5 +214,301 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             var method = assembly.GetType("Sample")!.GetMethod("SumFirstTwo", BindingFlags.Public | BindingFlags.Static)!;
             return (float)method.Invoke(null, new object[] { input })!;
         }
+
+        private const string MutualAccumulatorBothGuardsSource = """
+            namespace Sample
+            {
+                internal sealed class WindowAccumulator
+                {
+                    private readonly long[] _scratch = new long[20];
+                    private int _lowest = 14;
+                    private int _highest = -1;
+
+                    internal void Record(int slot, long delta)
+                    {
+                        if (slot < 6 || slot > 12)
+                        {
+                            return;
+                        }
+
+                        _scratch[slot] += delta;
+                        if (slot < _lowest)
+                        {
+                            _lowest = slot;
+                        }
+
+                        if (slot + 1 > _highest)
+                        {
+                            _highest = slot + 1;
+                        }
+                    }
+
+                    internal long ReadQuotientLike(int divisor)
+                    {
+                        if (_highest < 0)
+                        {
+                            return 0L;
+                        }
+
+                        int top = _highest + 1;
+                        int leading = top;
+                        while (leading > _lowest && _scratch[leading] == 0L)
+                        {
+                            leading--;
+                        }
+
+                        int start = leading - 4 < _lowest ? leading - 4 : _lowest;
+                        if (start < 0)
+                        {
+                            start = 0;
+                        }
+
+                        long acc = 0L;
+                        for (int index = top; index >= start; index--)
+                        {
+                            acc += _scratch[index] / divisor;
+                        }
+
+                        return acc;
+                    }
+                }
+
+                internal static class Driver
+                {
+                    internal static long Use(int slot, long delta)
+                    {
+                        var acc = new WindowAccumulator();
+                        if (delta != 0L)
+                        {
+                            acc.Record(slot, delta);
+                        }
+
+                        return acc.ReadQuotientLike(2);
+                    }
+                }
+            }
+            """;
+
+        private const string OppositeOrderSource = """
+            namespace Sample
+            {
+                internal sealed class ReversedOrderAccumulator
+                {
+                    private readonly long[] _scratch = new long[16];
+                    private int _highest = -1;
+
+                    internal void Record(int slot, long delta)
+                    {
+                        if (slot < 6 || slot > 10)
+                        {
+                            return;
+                        }
+
+                        _scratch[slot] += delta;
+                        if (slot + 1 > _highest)
+                        {
+                            _highest = slot + 1;
+                        }
+                    }
+
+                    internal long ReadTwoPasses()
+                    {
+                        int cursor = 6;
+                        long sum = 0L;
+                        for (int pass = 0; pass < 2; pass++)
+                        {
+                            if (cursor < 0)
+                            {
+                                cursor = 0;
+                            }
+
+                            sum += _scratch[cursor];
+                            if (_highest < 0)
+                            {
+                                return 0L;
+                            }
+
+                            cursor = _highest;
+                        }
+
+                        return sum;
+                    }
+                }
+
+                internal static class Driver
+                {
+                    internal static long Use(int slot, long delta)
+                    {
+                        var acc = new ReversedOrderAccumulator();
+                        if (delta != 0L)
+                        {
+                            acc.Record(slot, delta);
+                        }
+
+                        return acc.ReadTwoPasses();
+                    }
+                }
+            }
+            """;
+
+        [Fact]
+        public async Task BothGuardsPresentReportsOnlyNeverRunningClampAndKeepsRunningEarlyReturnAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, MutualAccumulatorBothGuardsSource).ConfigureAwait(true);
+            var classOne = diagnostics
+                .Where(d => d.Id is "UGG1001" or "UGG1002" or "UGG1003" or "UGG1005")
+                .Select(d => d.Id + ":" + d.GetMessage(CultureInfo.InvariantCulture))
+                .ToArray();
+
+            string single = Assert.Single(classOne);
+            Assert.StartsWith("UGG1001:'start < 0' is never true here", single, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task WithoutClampReportsNothingOnEarlyReturnAndRemovingBothThrowsOnEmptyAsync()
+        {
+            string withoutClamp = MutualAccumulatorBothGuardsSource.Replace(
+                """
+                        if (start < 0)
+                        {
+                            start = 0;
+                        }
+            """,
+                string.Empty,
+                StringComparison.Ordinal);
+            Assert.False(string.Equals(MutualAccumulatorBothGuardsSource, withoutClamp, StringComparison.Ordinal));
+
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, withoutClamp).ConfigureAwait(true);
+            var classOne = diagnostics
+                .Where(d => d.Id is "UGG1001" or "UGG1002" or "UGG1003" or "UGG1005")
+                .ToArray();
+
+            Assert.Empty(classOne);
+            Assert.Equal(0L, RunEmptyAccumulator(keepEarlyReturn: true));
+            Assert.Throws<IndexOutOfRangeException>(() => RunEmptyAccumulator(keepEarlyReturn: false));
+        }
+
+        [Fact]
+        public async Task WithoutEarlyReturnReportsNothingOnClampAsync()
+        {
+            string withoutEarlyReturn = MutualAccumulatorBothGuardsSource.Replace(
+                """
+                        if (_highest < 0)
+                        {
+                            return 0L;
+                        }
+            """,
+                string.Empty,
+                StringComparison.Ordinal);
+            Assert.False(string.Equals(MutualAccumulatorBothGuardsSource, withoutEarlyReturn, StringComparison.Ordinal));
+
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, withoutEarlyReturn).ConfigureAwait(true);
+            var classOne = diagnostics
+                .Where(d => d.Id is "UGG1001" or "UGG1002" or "UGG1003" or "UGG1005")
+                .ToArray();
+
+            Assert.Empty(classOne);
+        }
+
+        [Fact]
+        public async Task OppositeSourceOrderReportsEarlierNeverRunningClampAndKeepsLaterRunningExitAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, OppositeOrderSource).ConfigureAwait(true);
+            var classOne = diagnostics
+                .Where(d => d.Id is "UGG1001" or "UGG1002" or "UGG1003" or "UGG1005")
+                .Select(d => d.Id + ":" + d.GetMessage(CultureInfo.InvariantCulture))
+                .ToArray();
+
+            string single = Assert.Single(classOne);
+            Assert.StartsWith("UGG1001:'cursor < 0' is never true here", single, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void PreWindowEarlyExitRemovedThrowsNegativeIndexOnShortSlice()
+        {
+            float[] values = { 10f };
+            int[] flags = { 0 };
+            int[] ring = { 777, 0, 0 };
+            int[] outWithGuard = { -1 };
+
+            RunPreWindowKernel(values, flags, window: 3, allowedInvalid: 0, start: 0, limit: 1, ring, outWithGuard, keepGuard: true);
+            Assert.Equal(0, outWithGuard[0]);
+            Assert.Equal(777, ring[0]);
+
+            Assert.Throws<IndexOutOfRangeException>(() =>
+            {
+                int[] outWithoutGuard = { -1 };
+                RunPreWindowKernel(values, flags, window: 3, allowedInvalid: 0, start: 0, limit: 1, ring, outWithoutGuard, keepGuard: false);
+            });
+        }
+
+        private static long RunEmptyAccumulator(bool keepEarlyReturn)
+        {
+            long[] scratch = new long[20];
+            int lowest = 14;
+            int highest = -1;
+            if (keepEarlyReturn && highest < 0)
+            {
+                return 0L;
+            }
+
+            int top = highest + 1;
+            int leading = top;
+            while (leading > lowest && scratch[leading] == 0L)
+            {
+                leading--;
+            }
+
+            int start = leading - 4 < lowest ? leading - 4 : lowest;
+            long acc = 0L;
+            for (int index = top; index >= start; index--)
+            {
+                acc += scratch[index] / 2;
+            }
+
+            return acc;
+        }
+
+        private static void RunPreWindowKernel(
+            ReadOnlySpan<float> values,
+            ReadOnlySpan<int> flags,
+            int window,
+            int allowedInvalid,
+            int start,
+            int limit,
+            Span<int> ring,
+            Span<int> outMask,
+            bool keepGuard)
+        {
+            int cursor = start;
+            while (cursor < limit && cursor < window - 1)
+            {
+                outMask[cursor] = 0;
+                cursor++;
+            }
+
+            if (keepGuard && cursor >= limit)
+            {
+                return;
+            }
+
+            int invalid = 0;
+            for (int row = cursor - window + 1; row < limit; row++)
+            {
+                if (flags[row] == 0)
+                {
+                    invalid++;
+                }
+                else
+                {
+                    ring[0] = float.IsFinite(values[row]) ? row : 0;
+                }
+
+                if (row >= cursor)
+                {
+                    outMask[row] = flags[row] != 0 && invalid <= allowedInvalid ? 1 : 0;
+                }
+            }
+        }
     }
 }

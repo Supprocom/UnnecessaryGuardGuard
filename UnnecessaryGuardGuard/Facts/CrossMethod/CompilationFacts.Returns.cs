@@ -69,10 +69,17 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         /// <inheritdoc />
-        public ValueFact? ReturnFactOfCall(IMethodSymbol method, System.Collections.Immutable.ImmutableArray<ValueFact> arguments)
+        public ValueFact? ReturnFactOfCall(IMethodSymbol method, System.Collections.Immutable.ImmutableArray<ValueFact> arguments) =>
+            CurrentRequest is not null ? null : EvaluateCallWithArguments(method, arguments, this);
+
+        internal ValueFact? EvaluateCallWithArguments(
+            IMethodSymbol method,
+            System.Collections.Immutable.ImmutableArray<ValueFact> arguments,
+            ISymbolFacts backingFacts)
         {
-            // Asked from inside the facts' own computation: no answer, so that nothing shared holds an answer shaped by where the question began.
-            if (CurrentRequest is not null || method.OriginalDefinition is not { } definition || arguments.Length != definition.Parameters.Length)
+            if (_helperEvalDepth >= sizeof(short) + sizeof(byte)
+                || method.OriginalDefinition is not { } definition
+                || arguments.Length != definition.Parameters.Length)
             {
                 return null;
             }
@@ -92,32 +99,37 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return null;
             }
 
-            var facts = MethodFacts.Create(definition, body.Root, _isPackable, new OpenParameterFacts(this, definition, arguments), stepLimit: null, RemovedConditionsIn(body.Root));
-            if (facts is null)
+            _helperEvalDepth++;
+            try
             {
-                return null;
+                using var limitScope = Analysis.AnalysisLimits.Enter(_limits);
+                var facts = MethodFacts.Create(definition, body.Root, _isPackable, new OpenParameterFacts(backingFacts, definition, arguments), stepLimit: null, RemovedConditionsIn(body.Root));
+                return facts is null ? null : JoinReturnedFacts(facts, returns);
             }
-
-            ValueFact? joined = null;
-            foreach (var returned in returns)
+            finally
             {
-                if (returned.ReturnedValue is not { } value)
-                {
-                    continue;
-                }
+                _helperEvalDepth--;
+            }
+        }
 
-                if (facts.FactsBefore(value) is not { } state)
+        private static ValueFact? JoinReturnedFacts(MethodFacts facts, System.Collections.Generic.List<IReturnOperation> returns)
+        {
+            ValueFact? joined = null;
+            foreach (IReturnOperation returned in returns)
+            {
+                if (returned.ReturnedValue is { } value)
                 {
-                    return null;
-                }
+                    if (facts.FactsBefore(value) is not { } state)
+                    {
+                        return null;
+                    }
 
-                if (state.IsBottom)
-                {
-                    continue;
+                    if (!state.IsBottom)
+                    {
+                        ValueFact fact = facts.Evaluate(state, value);
+                        joined = joined is null ? fact : joined.Join(fact);
+                    }
                 }
-
-                var fact = facts.Evaluate(state, value);
-                joined = joined is null ? fact : joined.Join(fact);
             }
 
             return joined;

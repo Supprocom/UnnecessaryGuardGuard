@@ -80,7 +80,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 outcomes.Add(new ArmOutcome(arm, GuardProof.Prove(context, scope, state, part, remaining)));
             }
 
-            return Classify(context, scope, part, arms, outcomes, local, key);
+            return Classify(context, scope, part, arms, outcomes, local, key, source.Value);
         }
 
         /// <summary>
@@ -108,7 +108,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             return false;
         }
 
-        private static ClassOneFinding? Classify(ProofContext context, GuardScope scope, FirePart part, ArmSet arms, List<ArmOutcome> outcomes, ILocalSymbol local, TrackedValue key)
+        private static ClassOneFinding? Classify(ProofContext context, GuardScope scope, FirePart part, ArmSet arms, List<ArmOutcome> outcomes, ILocalSymbol local, TrackedValue key, IOperation sourceValue)
         {
             List<ArmOutcome> covered = outcomes.Where(outcome => outcome.Result.Status != ProofStatus.Needed).ToList();
             List<ArmOutcome> needed = outcomes.Where(outcome => outcome.Result.Status == ProofStatus.Needed).ToList();
@@ -119,6 +119,11 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (needed.Count > 0)
             {
+                if (IsOrderedMinOrMaxTernary(sourceValue))
+                {
+                    return null;
+                }
+
                 (string coveredWords, string neededWords) = CaseWords(arms, covered, needed, local, key);
                 string message = "'" + part.Text + "' is covered when " + coveredWords + ", and needed when " + neededWords + ".";
                 var properties = System.Collections.Immutable.ImmutableDictionary<string, string?>.Empty
@@ -268,6 +273,29 @@ namespace UnnecessaryGuardGuard.ClassOne
                 default:
                     return null;
             }
+        }
+
+        private static bool IsOrderedMinOrMaxTernary(IOperation value)
+        {
+            if (ValidityTests.StripConversions(value) is not IConditionalOperation { Condition: var cond, WhenTrue: var wt, WhenFalse: { } wf }
+                || ValidityTests.StripConversions(wf) is IConditionalOperation
+                || FactContext.Unwrap(cond) is not IBinaryOperation
+                {
+                    OperatorKind: BinaryOperatorKind.LessThan
+                        or BinaryOperatorKind.LessThanOrEqual
+                        or BinaryOperatorKind.GreaterThan
+                        or BinaryOperatorKind.GreaterThanOrEqual
+                } cmp)
+            {
+                return false;
+            }
+
+            IOperation uL = ValidityTests.StripConversions(cmp.LeftOperand) ?? cmp.LeftOperand;
+            IOperation uR = ValidityTests.StripConversions(cmp.RightOperand) ?? cmp.RightOperand;
+            IOperation uT = ValidityTests.StripConversions(wt) ?? wt;
+            IOperation uF = ValidityTests.StripConversions(wf) ?? wf;
+            return (Microsoft.CodeAnalysis.CSharp.SyntaxFactory.AreEquivalent(uL.Syntax, uT.Syntax) && Microsoft.CodeAnalysis.CSharp.SyntaxFactory.AreEquivalent(uR.Syntax, uF.Syntax))
+                || (Microsoft.CodeAnalysis.CSharp.SyntaxFactory.AreEquivalent(uL.Syntax, uF.Syntax) && Microsoft.CodeAnalysis.CSharp.SyntaxFactory.AreEquivalent(uR.Syntax, uT.Syntax));
         }
 
         private static bool Throws(IOperation? value) => ValidityTests.StripConversions(value) is IThrowOperation;

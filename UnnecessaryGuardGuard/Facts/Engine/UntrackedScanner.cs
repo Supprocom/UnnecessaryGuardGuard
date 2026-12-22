@@ -22,14 +22,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     case IAnonymousFunctionOperation or ILocalFunctionOperation when !ReferenceEquals(node, root):
                         AddWrites(node, untracked);
                         break;
-                    case IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None, Initializer: { } initializer }:
-                        AddReferences(initializer.Value, untracked);
+                    case IVariableDeclaratorOperation { Symbol.RefKind: RefKind.Ref, Initializer: { } initializer }:
+                        AddAliasedStorage(initializer.Value, untracked);
                         break;
-                    case ISimpleAssignmentOperation { IsRef: true } assignment:
-                        AddReferences(assignment.Value, untracked);
+                    case ISimpleAssignmentOperation { IsRef: true } assignment
+                        when assignment.Target is not ILocalReferenceOperation { Local.RefKind: RefKind.In }:
+                        AddAliasedStorage(assignment.Value, untracked);
                         break;
                     case IAddressOfOperation address:
-                        AddReferences(address.Reference, untracked);
+                        AddAliasedStorage(address.Reference, untracked);
                         break;
                     case IInvocationOperation invocation when IsInterlocked(invocation.TargetMethod):
                         foreach (IArgumentOperation argument in invocation.Arguments)
@@ -43,7 +44,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                         {
                             if (argument.Parameter?.RefKind is not (null or RefKind.None))
                             {
-                                AddReferences(argument.Value, untracked);
+                                AddAliasedStorage(argument.Value, untracked);
                             }
                         }
 
@@ -53,7 +54,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                         {
                             if (argument.Parameter?.RefKind is not (null or RefKind.None))
                             {
-                                AddReferences(argument.Value, untracked);
+                                AddAliasedStorage(argument.Value, untracked);
                             }
                         }
 
@@ -80,20 +81,88 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 switch (node)
                 {
                     case ISimpleAssignmentOperation assignment:
-                        AddReferences(assignment.Target, untracked);
+                        AddAliasedStorage(assignment.Target, untracked);
                         break;
                     case ICompoundAssignmentOperation compound:
-                        AddReferences(compound.Target, untracked);
+                        AddAliasedStorage(compound.Target, untracked);
                         break;
                     case IIncrementOrDecrementOperation increment:
-                        AddReferences(increment.Target, untracked);
+                        AddAliasedStorage(increment.Target, untracked);
                         break;
                     case IDeconstructionAssignmentOperation deconstruction:
                         AddReferences(deconstruction.Target, untracked);
                         break;
                     case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
-                        AddReferences(argument.Value, untracked);
+                        AddAliasedStorage(argument.Value, untracked);
                         break;
+                }
+            }
+        }
+
+        private static void AddAliasedStorage(IOperation operation, HashSet<ISymbol> untracked)
+        {
+            switch (operation)
+            {
+                case ILocalReferenceOperation local:
+                    untracked.Add(local.Local);
+                    break;
+                case IParameterReferenceOperation parameter:
+                    untracked.Add(parameter.Parameter);
+                    break;
+                case IFieldReferenceOperation field:
+                    untracked.Add(field.Field);
+                    if (field.Instance is { Type.IsValueType: true } structInst)
+                    {
+                        AddAliasedStorage(structInst, untracked);
+                    }
+
+                    break;
+                case IConversionOperation conversion:
+                    AddAliasedStorage(conversion.Operand, untracked);
+                    break;
+                case IParenthesizedOperation parenthesized:
+                    AddAliasedStorage(parenthesized.Operand, untracked);
+                    break;
+                case IArrayElementReferenceOperation arrayEl:
+                    AddAliasedStorage(arrayEl.ArrayReference, untracked);
+                    break;
+                case IPropertyReferenceOperation prop:
+                    if (prop.Instance is { } inst)
+                    {
+                        AddAliasedStorage(inst, untracked);
+                    }
+
+                    AddRefArguments(prop.Arguments, untracked);
+                    break;
+                case IInvocationOperation inv when ReturnsAlias(inv.TargetMethod):
+                    if (inv.Instance is { } invInst)
+                    {
+                        AddAliasedStorage(invInst, untracked);
+                    }
+
+                    AddRefArguments(inv.Arguments, untracked);
+                    break;
+                case IConditionalOperation cond:
+                    AddAliasedStorage(cond.WhenTrue, untracked);
+                    if (cond.WhenFalse is { } wf)
+                    {
+                        AddAliasedStorage(wf, untracked);
+                    }
+
+                    break;
+                default:
+                    AddReferences(operation, untracked);
+                    break;
+            }
+        }
+
+        private static void AddRefArguments(System.Collections.Immutable.ImmutableArray<IArgumentOperation> arguments, HashSet<ISymbol> untracked)
+        {
+            foreach (IArgumentOperation arg in arguments)
+            {
+                if (arg.Parameter?.RefKind is not (null or RefKind.None))
+                {
+                    AddAliasedStorage(arg.Value, untracked);
                 }
             }
         }

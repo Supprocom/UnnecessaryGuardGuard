@@ -46,6 +46,9 @@ namespace UnnecessaryGuardGuard.Facts
         /// <summary><c>Floor(a)</c>.</summary>
         public static FloatClass Floor(FloatClass a) => Lift(a, FloorPair);
 
+        /// <summary><c>Ceiling(a)</c>.</summary>
+        public static FloatClass Ceiling(FloatClass a) => Lift(a, CeilingPair);
+
         /// <summary><c>Round(a)</c>.</summary>
         public static FloatClass Round(FloatClass a) => Lift(a, RoundPair);
 
@@ -259,6 +262,8 @@ namespace UnnecessaryGuardGuard.Facts
             };
 
         private static int FloorPair(int c) => c == Pos ? Zero | Pos : c;
+
+        private static int CeilingPair(int c) => c == Neg ? Neg | Zero : c;
 
         private static int RoundPair(int c) =>
             c switch

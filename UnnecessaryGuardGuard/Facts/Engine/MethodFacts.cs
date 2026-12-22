@@ -39,7 +39,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _recordedFacts = recordedFacts;
             _evaluator = new FactEvaluator(context);
             _assumer = new FactAssumer(context, _evaluator);
-            _transfer = new FactTransfer(context, _evaluator);
+            _transfer = new FactTransfer(context, _evaluator, IsRemoved);
             _inStates = new FactState?[graph.Blocks.Length];
             _visits = new int[graph.Blocks.Length];
             _backVisits = new int[graph.Blocks.Length];
@@ -396,6 +396,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return joined;
         }
 
+        internal bool IsRemovedConditionSpan(Microsoft.CodeAnalysis.Text.TextSpan span) =>
+            _removedConditions.Any(removed => removed.Contains(span));
+
         private bool IsRemoved(IOperation branchValue)
         {
             foreach (Microsoft.CodeAnalysis.Text.TextSpan span in _removedConditions)
@@ -666,6 +669,70 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             Converged = true;
+            NarrowAfterConvergence();
+        }
+
+        private void NarrowAfterConvergence()
+        {
+            if (!HasAnyWidenedBlock())
+            {
+                return;
+            }
+
+            var handlers = new HashSet<int>();
+            CollectHandlerOrdinals(_graph.Root, handlers);
+            for (int pass = 0; pass < sizeof(short); pass++)
+            {
+                for (int ordinal = sizeof(byte); ordinal < _graph.Blocks.Length; ordinal++)
+                {
+                    if (_inStates[ordinal] is { } current && (_stops is null || !_stops.Contains(ordinal)))
+                    {
+                        FactState? recomputed = ComputeNarrowedIncoming(_graph.Blocks[ordinal], handlers.Contains(ordinal));
+                        _inStates[ordinal] = recomputed is null ? current.AsBottom() : current.Meet(recomputed);
+                    }
+                }
+            }
+        }
+
+        private bool HasAnyWidenedBlock()
+        {
+            AnalysisLimits limits = AnalysisLimits.Current;
+            for (int i = 0; i < _graph.Blocks.Length; i++)
+            {
+                if (_backVisits[i] >= limits.WidenAfterVisits || _visits[i] >= limits.WidenEverywhereAfterVisits)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private FactState? ComputeNarrowedIncoming(BasicBlock target, bool isHandlerEntry)
+        {
+            FactState? joined = isHandlerEntry ? _inStates[0] : null;
+            foreach (ControlFlowBranch pred in target.Predecessors)
+            {
+                if (OutgoingEdgeState(pred.Source, pred) is { IsBottom: false } edge)
+                {
+                    joined = joined is null ? edge : joined.Join(edge);
+                }
+            }
+
+            return joined;
+        }
+
+        private static void CollectHandlerOrdinals(ControlFlowRegion region, HashSet<int> ordinals)
+        {
+            if (region.Kind is ControlFlowRegionKind.Catch or ControlFlowRegionKind.Filter or ControlFlowRegionKind.Finally)
+            {
+                ordinals.Add(region.FirstBlockOrdinal);
+            }
+
+            foreach (ControlFlowRegion nested in region.NestedRegions)
+            {
+                CollectHandlerOrdinals(nested, ordinals);
+            }
         }
 
         private void SeedHandlers(ControlFlowRegion region, FactState entry)
@@ -801,6 +868,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             public RecordedSymbolFacts(ISymbolFacts inner) => _inner = inner;
 
             public System.Action<ClassOne.ProofReason>? ProofObserver => _inner.ProofObserver;
+
+            public CrossMethod.CompilationFacts? UnderlyingCompilationFacts => _inner.UnderlyingCompilationFacts;
+
+            public bool SeedsFields => _inner.SeedsFields;
 
             public DialCuts Cuts => (DialCuts)System.Threading.Volatile.Read(ref _cuts);
 

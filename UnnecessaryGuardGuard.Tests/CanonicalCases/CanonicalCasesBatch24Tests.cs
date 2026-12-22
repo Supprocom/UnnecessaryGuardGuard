@@ -7582,7 +7582,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     public override global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.DiagnosticDescriptor> SupportedDiagnostics { get; }
                     public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value3) { }
-                    private unsafe partial class Name12 : global::Microsoft.CodeAnalysis.Operations.OperationWalker
+                    private sealed unsafe partial class Name12 : global::Microsoft.CodeAnalysis.Operations.OperationWalker
                     {
             // BEGIN_CITED
                     private void Name10(Name1 value1)
@@ -7601,15 +7601,55 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             value1.Name9);
                     }
             // END_CITED
-                        private global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.ISymbol, Name11.Name12.Name4> Name3 = default!;
-                        private void Name8(Name11.Name12.Name4 value4, global::Microsoft.CodeAnalysis.SyntaxNode value5) { }
+                        private readonly global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.ISymbol, Name11.Name12.Name4> Name3 = new(SymbolEqualityComparer.Default);
+                        private readonly global::Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext Name22;
+                        private static readonly global::Microsoft.CodeAnalysis.DiagnosticDescriptor Name23 = new("…1", "…2", "…3", "…4", DiagnosticSeverity.Error, isEnabledByDefault: true);
+                        private void Name8(Name11.Name12.Name4 value4, global::Microsoft.CodeAnalysis.SyntaxNode value5) =>
+                            Name22.ReportDiagnostic(Diagnostic.Create(Name23, value5.GetLocation(), value4.Symbol?.Name));
+                        private void Name20(Name1 value20, IOperation value21)
+                        {
+                            if (value20.Name2 is null)
+                            {
+                                return;
+                            }
+
+                            if (Name3.TryGetValue(value20.Name2, out Name4? source))
+                            {
+                                if (SymbolEqualityComparer.Default.Equals(source.Symbol, value20.Name2))
+                                {
+                                    return;
+                                }
+
+                                Name10(value20);
+                                Name3[value20.Name2] = new Name4 { Symbol = value20.Name2, Name5 = Name6.Name7 };
+                                return;
+                            }
+
+                            Name21(value20, value21.Syntax);
+                        }
+                        private void Name21(Name1 value20, SyntaxNode value21)
+                        {
+                            if (value20.Name2 is null)
+                            {
+                                return;
+                            }
+
+                            Name10(value20);
+                            Name3[value20.Name2] = new Name4 { Symbol = value20.Name2, Name5 = Name6.Name7 };
+                        }
                         private unsafe readonly partial struct Name1
                         {
+                            internal Name1(global::Microsoft.CodeAnalysis.ISymbol? symbol, global::Microsoft.CodeAnalysis.SyntaxNode syntax)
+                            {
+                                Name2 = symbol;
+                                Name9 = syntax;
+                            }
                             internal global::Microsoft.CodeAnalysis.ISymbol? Name2 { get; }
                             internal global::Microsoft.CodeAnalysis.SyntaxNode Name9 { get; }
                         }
                         private unsafe partial class Name4
                         {
+                            internal global::Microsoft.CodeAnalysis.ISymbol? Symbol { get; set; }
                             internal Name11.Name12.Name6 Name5 { get; set; }
                         }
                         private enum Name6
@@ -8294,7 +8334,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         global::Microsoft.CodeAnalysis.Compilation Name2 { get; }
                         global::System.Threading.CancellationToken Name4 { get; }
                     }
-                    private unsafe partial class Name9 : global::Microsoft.CodeAnalysis.Operations.OperationWalker
+                    private sealed unsafe partial class Name9 : global::Microsoft.CodeAnalysis.Operations.OperationWalker
                     {
             // BEGIN_CITED
                     private void Name7(
@@ -8339,11 +8379,64 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
             // END_CITED
                         private readonly Name8.Name10 Name1 = default!;
+                        private readonly INamedTypeSymbol? Name20 = default!;
                         private void Name3(global::Microsoft.CodeAnalysis.CSharp.Syntax.AnonymousFunctionExpressionSyntax value11) { }
-                        private bool Name5(global::Microsoft.CodeAnalysis.ITypeSymbol? value12) { return default!; }
-                        private unsafe partial class Name6 : global::Microsoft.CodeAnalysis.Operations.OperationWalker
+                        private void Name21(SyntaxNode value20, string value21) { }
+                        private bool Name5(global::Microsoft.CodeAnalysis.ITypeSymbol? value12) =>
+                            value12 is not null && Name20 is not null && SymbolEqualityComparer.Default.Equals(value12.OriginalDefinition, Name20);
+                        private static IParameterReferenceOperation? Name22(IOperation? value20, IReadOnlyCollection<IParameterSymbol> value21) =>
+                            value20?.DescendantsAndSelf().OfType<IParameterReferenceOperation>()
+                                .FirstOrDefault(r => value21.Any(p => SymbolEqualityComparer.Default.Equals(p, r.Parameter)));
+                        private bool Name23(IOperation? value20, IReadOnlyCollection<IParameterSymbol> value21) =>
+                            value20 is not null && Name24(value20.Type) && Name22(value20, value21) is not null;
+                        private bool Name24(ITypeSymbol? value20)
                         {
-                            internal Name6(Name8.Name9 value13, global::Microsoft.CodeAnalysis.IParameterSymbol[] value14) { }
+                            if (Name5(value20))
+                                return true;
+                            if (value20 is not INamedTypeSymbol value21)
+                                return value20?.TypeKind == TypeKind.Pointer;
+                            string value22 = value21.OriginalDefinition.ToDisplayString();
+                            return value22 is "System.Span<T>" or "System.ReadOnlySpan<T>";
+                        }
+                        private sealed unsafe partial class Name6 : global::Microsoft.CodeAnalysis.Operations.OperationWalker
+                        {
+                            private readonly Name8.Name9 Name25;
+                            private readonly global::Microsoft.CodeAnalysis.IParameterSymbol[] Name26;
+                            internal Name6(Name8.Name9 value13, global::Microsoft.CodeAnalysis.IParameterSymbol[] value14)
+                            {
+                                Name25 = value13;
+                                Name26 = value14;
+                            }
+                            public override void VisitReturn(IReturnOperation operation)
+                            {
+                                if (Name25.Name23(operation.ReturnedValue, Name26))
+                                    Name25.Name21(operation.Syntax, Name27(operation.ReturnedValue));
+                                base.VisitReturn(operation);
+                            }
+                            public override void VisitSimpleAssignment(ISimpleAssignmentOperation operation)
+                            {
+                                if (Name25.Name23(operation.Value, Name26)
+                                    && operation.Target is IFieldReferenceOperation or IPropertyReferenceOperation or IArrayElementReferenceOperation)
+                                    Name25.Name21(operation.Syntax, Name27(operation.Value));
+                                base.VisitSimpleAssignment(operation);
+                            }
+                            public override void VisitArgument(IArgumentOperation operation)
+                            {
+                                if (Name25.Name23(operation.Value, Name26) && operation.Parameter?.ScopedKind == ScopedKind.None)
+                                    Name25.Name21(operation.Syntax, Name27(operation.Value));
+                                base.VisitArgument(operation);
+                            }
+                            public override void VisitAnonymousFunction(IAnonymousFunctionOperation operation)
+                            {
+                                IParameterReferenceOperation? value20 = Name22(operation.Body, Name26);
+                                if (value20 is not null)
+                                {
+                                    Name25.Name21(operation.Syntax, value20.Parameter.Name);
+                                    return;
+                                }
+                                base.VisitAnonymousFunction(operation);
+                            }
+                            private string Name27(IOperation? value20) => Name22(value20, Name26)?.Parameter.Name ?? "…";
                         }
                     }
                 }

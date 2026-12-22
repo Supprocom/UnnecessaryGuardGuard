@@ -14,12 +14,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     {
         private readonly FactContext _context;
         private readonly FactEvaluator _evaluator;
+        private readonly System.Func<IOperation, bool>? _isRemoved;
 
         /// <summary>Builds a transfer function for one method.</summary>
-        public FactTransfer(FactContext context, FactEvaluator evaluator)
+        public FactTransfer(FactContext context, FactEvaluator evaluator, System.Func<IOperation, bool>? isRemoved = null)
         {
             _context = context;
             _evaluator = evaluator;
+            _isRemoved = isRemoved;
         }
 
         /// <summary>The state after the operation and everything inside it ran, in evaluation order.</summary>
@@ -37,7 +39,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static bool HasLocalSideEffects(IOperation operation) =>
             operation.DescendantsAndSelf().Any(node =>
                 node is ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation or IDeconstructionAssignmentOperation
-                || (node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out }));
+                || (node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } arg && !IsFreshOutDeclarationOnly(operation, arg)));
+
+        private static bool IsFreshOutDeclarationOnly(IOperation root, IArgumentOperation arg) =>
+            arg.Parameter is { RefKind: RefKind.Out }
+            && arg.Value is IDeclarationExpressionOperation { Expression: ILocalReferenceOperation outLoc }
+            && root.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Count(r => SymbolEqualityComparer.Default.Equals(r.Local, outLoc.Local)) == sizeof(byte);
 
         private static bool IsStableNode(IOperation node) =>
             node switch
@@ -87,16 +94,38 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case IVariableDeclaratorOperation declarator:
                     return Declare(state, declarator, havoc);
                 case IInvocationOperation invocation:
-                    return AfterCall(state, operation, invocation.Arguments);
+                    FactState afterInvRecv = MarkReceiverNotNullIfDereferenced(state, operation, invocation.Instance, havoc);
+                    return AfterCall(afterInvRecv, operation, invocation.Arguments);
                 case IObjectCreationOperation creation:
                     return AfterCall(state, operation, creation.Arguments);
                 case IFlowCaptureOperation capture:
                     return Capture(state, capture, havoc);
-                case ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation when operation.Type is IArrayTypeSymbol:
+                case IPropertyReferenceOperation propRef:
+                    FactState afterPropRecv = MarkReceiverNotNullIfDereferenced(state, operation, propRef.Instance, havoc);
+                    return FactCalls.IsKillingCall(propRef, _context.Compilation) ? KillNonLocals(afterPropRecv) : afterPropRecv;
+                case IFieldReferenceOperation fieldRef:
+                    FactState afterFieldRecv = MarkReceiverNotNullIfDereferenced(state, operation, fieldRef.Instance, havoc);
+                    return fieldRef.Type is IArrayTypeSymbol ? AfterArrayUse(afterFieldRecv, fieldRef) : afterFieldRecv;
+                case ILocalReferenceOperation or IParameterReferenceOperation when operation.Type is IArrayTypeSymbol:
                     return AfterArrayUse(state, operation);
                 default:
                     return FactCalls.IsKillingCall(operation, _context.Compilation) ? KillNonLocals(state) : state;
             }
+        }
+
+        private FactState MarkReceiverNotNullIfDereferenced(FactState state, IOperation operation, IOperation? instance, bool havoc)
+        {
+            if (havoc
+                || state.IsBottom
+                || instance is not { Type.IsReferenceType: true }
+                || _isRemoved?.Invoke(operation) == true
+                || _context.TryGetKey(FactContext.Unwrap(instance)) is not { } recvKey)
+            {
+                return state;
+            }
+
+            ValueFact current = state.Get(recvKey);
+            return current.Nullness != NullState.Either ? state : state.With(recvKey, current.WithNullness(NullState.NotNull));
         }
 
         private FactState Assign(FactState state, IOperation target, IOperation value, bool havoc)
@@ -262,16 +291,267 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private FactState AfterCall(FactState state, IOperation call, ImmutableArray<IArgumentOperation> arguments)
         {
             FactState current = state;
-            foreach (IArgumentOperation argument in arguments)
+            bool outResolved = call is IInvocationOperation outInv && TryApplyOutFacts(state, outInv, out current);
+            if (!outResolved)
             {
-                if (argument.Parameter is { RefKind: RefKind.Ref or RefKind.Out })
+                current = state;
+                foreach (IArgumentOperation argument in arguments)
                 {
-                    current = KillTarget(current, Declared(argument.Value));
+                    if (argument.Parameter is { RefKind: RefKind.Ref or RefKind.Out })
+                    {
+                        current = KillTarget(current, Declared(argument.Value));
+                    }
                 }
             }
 
-            return FactCalls.IsKillingCall(call, _context.Compilation) ? KillNonLocals(current) : current;
+            if (call is IInvocationOperation invocation)
+            {
+                bool nonKillingSummary;
+                current = ApplyInvocationSummaries(current, invocation, out nonKillingSummary);
+                if (nonKillingSummary)
+                {
+                    return current;
+                }
+            }
+
+            if (call is IObjectCreationOperation { Constructor: { } ctor }
+                && _context.CompilationFacts is { } ctorFacts
+                && ctorFacts.IsPureOwnInstanceConstructor(ctor))
+            {
+                return current;
+            }
+
+            FactState afterKill = !FactCalls.IsKillingCall(call, _context.Compilation)
+                ? current
+                : (call is IInvocationOperation killInv && _context.CompilationFacts is { } compFacts
+                    ? KillNonLocalsPreservingFields(current, compFacts, killInv.TargetMethod)
+                    : KillNonLocals(current));
+            return call is IInvocationOperation postInv && _context.CompilationFacts is { } postFacts && _isRemoved?.Invoke(postInv) != true
+                ? ApplyArrayIndexPostFacts(afterKill, state, postInv, postFacts)
+                : afterKill;
         }
+
+        private FactState ApplyArrayIndexPostFacts(FactState afterKill, FactState beforeCall, IInvocationOperation inv, CrossMethod.CompilationFacts compFacts)
+        {
+            ImmutableArray<(int ArrayOrdinal, int IndexOrdinal, int Offset)> post = compFacts.ArrayIndexPostFactsOf(inv.TargetMethod);
+            if (post.IsDefaultOrEmpty || afterKill.IsBottom)
+            {
+                return afterKill;
+            }
+
+            FactState narrowed = afterKill;
+            foreach (var (arrayOrd, indexOrd, offset) in post)
+            {
+                IArgumentOperation? arrArg = inv.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == arrayOrd);
+                IArgumentOperation? idxArg = inv.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == indexOrd);
+                if (arrArg is not null
+                    && idxArg is { Parameter.RefKind: RefKind.None }
+                    && !HasLocalSideEffects(idxArg.Value)
+                    && _evaluator.Evaluate(beforeCall, arrArg.Value).Length.Hi is { } maxLen
+                    && _context.TryGetKey(FactContext.Unwrap(idxArg.Value)) is { } idxKey
+                    && IsPreservedAcrossCall(idxKey, compFacts, inv.TargetMethod))
+                {
+                    Interval valid = Interval.Range(-offset, maxLen - sizeof(byte) - offset);
+                    ValueFact cur = narrowed.Get(idxKey);
+                    narrowed = narrowed.With(idxKey, FactReduction.Reduce(cur.WithRange(cur.Range.Meet(valid))));
+                }
+            }
+
+            return narrowed;
+        }
+
+        private static bool IsPreservedAcrossCall(TrackedValue key, CrossMethod.CompilationFacts compFacts, IMethodSymbol callee) =>
+            !key.IsNonLocal
+            || (key is { Kind: TrackedKind.Field, Symbol: IFieldSymbol { DeclaredAccessibility: Accessibility.Private, IsStatic: false } field }
+                && compFacts.MethodNeverWritesPrivateField(callee, field));
+
+        private bool TryApplyOutFacts(FactState beforeCall, IInvocationOperation inv, out FactState updated)
+        {
+            updated = beforeCall;
+            if (_context.CompilationFacts is not { } compFacts
+                || !inv.Arguments.Any(static a => a.Parameter is { RefKind: RefKind.Out })
+                || inv.Arguments.Any(static a => a.Parameter is { RefKind: RefKind.Ref }))
+            {
+                return false;
+            }
+
+            var inArgs = new ValueFact[inv.TargetMethod.OriginalDefinition.Parameters.Length];
+            for (int i = 0; i < inArgs.Length; i++)
+            {
+                inArgs[i] = FactTypes.TopOf(inv.TargetMethod.OriginalDefinition.Parameters[i].Type);
+            }
+
+            foreach (IArgumentOperation arg in inv.Arguments)
+            {
+                if (arg.Parameter is { RefKind: RefKind.None } p && p.Ordinal < inArgs.Length)
+                {
+                    inArgs[p.Ordinal] = _evaluator.Evaluate(beforeCall, arg.Value);
+                }
+            }
+
+            if (compFacts.OutFactsOfCall(inv.TargetMethod, ImmutableArray.Create(inArgs)) is not { } outFacts)
+            {
+                return false;
+            }
+
+            FactState current = beforeCall;
+            foreach (IArgumentOperation arg in inv.Arguments)
+            {
+                if (arg.Parameter is { RefKind: RefKind.Out } p)
+                {
+                    IOperation target = Declared(arg.Value);
+                    current = _context.TryGetKey(target) is { } key && outFacts.TryGetValue(p.Ordinal, out ValueFact? fact)
+                        ? Write(current, key, fact, definition: null)
+                        : KillTarget(current, target);
+                }
+            }
+
+            updated = current;
+            return true;
+        }
+
+        private FactState ApplyInvocationSummaries(FactState state, IInvocationOperation inv, out bool nonKillingSummary)
+        {
+            nonKillingSummary = false;
+            bool removed = _isRemoved?.Invoke(inv) == true;
+            IMethodSymbol method = inv.TargetMethod;
+            if (!removed && !inv.Arguments.IsEmpty)
+            {
+                state = ApplyBclThrowHelperPostCondition(state, inv, method);
+            }
+
+            if (TryApplyLocalListAdd(state, inv, method, removed, out FactState afterListAdd))
+            {
+                nonKillingSummary = true;
+                return afterListAdd;
+            }
+
+            if (_context.CompilationFacts is not { } compFacts)
+            {
+                return state;
+            }
+
+            if (compFacts.ThrowHelperOf(method) is { } helper)
+            {
+                nonKillingSummary = true;
+                if (!removed
+                    && helper.Conditions.Length == sizeof(byte)
+                    && inv.Arguments.Length == sizeof(byte)
+                    && helper.Conditions[0] is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not, Operand: IParameterReferenceOperation })
+                {
+                    return _evaluator.AssumeInTransfer(state, inv.Arguments[0].Value, truth: true);
+                }
+
+                return state;
+            }
+
+            if (inv.Arguments.IsEmpty
+                && inv.Instance is { } recv
+                && _context.TryGetKey(FactContext.Unwrap(recv)) is { Kind: TrackedKind.Local or TrackedKind.Parameter } recvKey
+                && compFacts.ValidatorPostFactsOf(method) is { IsDefaultOrEmpty: false } postFacts)
+            {
+                nonKillingSummary = true;
+                if (removed)
+                {
+                    return state;
+                }
+
+                FactState narrowed = state;
+                foreach (var (prop, fact) in postFacts)
+                {
+                    TrackedValue memberKey = TrackedValue.ForMember(recvKey, prop);
+                    narrowed = narrowed.With(memberKey, narrowed.Get(memberKey).Meet(fact));
+                }
+
+                return narrowed;
+            }
+
+            return state;
+        }
+
+        private FactState ApplyBclThrowHelperPostCondition(FactState state, IInvocationOperation inv, IMethodSymbol method)
+        {
+            if (!method.IsStatic || method.ContainingType is not { } owner)
+            {
+                return state;
+            }
+
+            IOperation first = inv.Arguments[0].Value;
+            if (WellKnown.IsLibraryType(owner, "System.ArgumentNullException") && FactCalls.NameIs(method.Name, "ThrowIfNull"))
+            {
+                return _context.TryGetKey(FactContext.Unwrap(first)) is { } key
+                    ? state.With(key, state.Get(key).WithNullness(state.Get(key).Nullness.Meet(NullState.NotNull)))
+                    : state;
+            }
+
+            if (WellKnown.IsLibraryType(owner, "System.ArgumentOutOfRangeException"))
+            {
+                if (FactCalls.NameIs(method.Name, "ThrowIfNegativeOrZero") && _context.TryGetKey(FactContext.Unwrap(first)) is { } posKey)
+                {
+                    ValueFact cur = state.Get(posKey);
+                    return state.With(posKey, FactReduction.Reduce(cur.WithRange(cur.Range.Meet(Interval.AtLeast(sizeof(byte))))));
+                }
+
+                if (FactCalls.NameIs(method.Name, "ThrowIfNegative") && _context.TryGetKey(FactContext.Unwrap(first)) is { } nonNegKey)
+                {
+                    ValueFact cur = state.Get(nonNegKey);
+                    return state.With(nonNegKey, FactReduction.Reduce(cur.WithRange(cur.Range.Meet(Interval.AtLeast(0)))));
+                }
+            }
+
+            return state;
+        }
+
+        private bool TryApplyLocalListAdd(FactState state, IInvocationOperation inv, IMethodSymbol method, bool removed, out FactState updated)
+        {
+            updated = state;
+            if (!WellKnown.IsLibraryType(method.ContainingType, "System.Collections.Generic.List`1")
+                || !FactCalls.NameIs(method.Name, "Add")
+                || inv.Arguments.Length != sizeof(byte)
+                || inv.Instance is not { } recv
+                || _context.TryGetKey(FactContext.Unwrap(recv)) is not { Kind: TrackedKind.Local, Symbol: ILocalSymbol local } listKey
+                || !IsFreshUnassignedLocalList(_context.Root, local))
+            {
+                return false;
+            }
+
+            if (!removed)
+            {
+                ValueFact current = state.Get(listKey);
+                updated = state.With(listKey, current.WithLength(current.Length.Add(Interval.Point(sizeof(byte)))));
+            }
+
+            return true;
+        }
+
+        private static bool IsFreshUnassignedLocalList(IOperation? root, ILocalSymbol local)
+        {
+            if (root is null)
+            {
+                return false;
+            }
+
+            bool sawFreshDecl = false;
+            foreach (IOperation node in root.DescendantsAndSelf())
+            {
+                if (node is IVariableDeclaratorOperation decl && SymbolEqualityComparer.Default.Equals(decl.Symbol, local))
+                {
+                    sawFreshDecl = decl.Initializer?.Value is IObjectCreationOperation;
+                }
+                else if (node is IAssignmentOperation { Target: ILocalReferenceOperation l } && SymbolEqualityComparer.Default.Equals(l.Local, local))
+                {
+                    return false;
+                }
+            }
+
+            return sawFreshDecl;
+        }
+
+        private FactState KillNonLocalsPreservingFields(FactState state, CrossMethod.CompilationFacts compFacts, IMethodSymbol callee) =>
+            state
+                .TaintFieldArrays()
+                .KillWhere(k => k.IsNonLocal && !(k is { Kind: TrackedKind.Field, Symbol: IFieldSymbol { DeclaredAccessibility: Accessibility.Private, IsStatic: false } f } && compFacts.MethodNeverWritesPrivateField(callee, f)))
+                .MapFacts((key, fact) => HasImmutableLength(key, _context.Compilation) ? fact : fact.WithLength(Interval.Top));
 
         private FactState KillTargets(FactState state, IOperation target)
         {
@@ -380,10 +660,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return !held.SameAs(ValueFact.Top) && !promised.SameAs(ValueFact.Top) && promised.Meet(held).SameAs(promised);
         }
 
-        private static FactState KillNonLocals(FactState state) =>
+        private FactState KillNonLocals(FactState state) =>
             state
                 .TaintFieldArrays()
                 .KillWhere(static k => k.IsNonLocal)
-                .MapFacts(static (key, fact) => key.Type is IArrayTypeSymbol || key.Type?.SpecialType == SpecialType.System_String ? fact : fact.WithLength(Interval.Top));
+                .MapFacts((key, fact) => HasImmutableLength(key, _context.Compilation) ? fact : fact.WithLength(Interval.Top));
+
+        private static bool HasImmutableLength(TrackedValue key, Compilation? compilation) =>
+            key.Type is IArrayTypeSymbol
+            || key.Type?.SpecialType == SpecialType.System_String
+            || FactContext.IsSpanType(key.Type, compilation);
     }
 }

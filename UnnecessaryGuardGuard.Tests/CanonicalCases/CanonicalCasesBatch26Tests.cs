@@ -1696,7 +1696,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using Microsoft.CodeAnalysis.Text;
             namespace CanonicalCase_1199
             {
-                public unsafe partial class Name10 : global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer
+                public sealed unsafe partial class Name10 : global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer
                 {
             // BEGIN_CITED
                 private static void Name8(
@@ -1809,9 +1809,41 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     customTags: WellKnownDiagnosticTags.Telemetry);
                     public override global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.DiagnosticDescriptor> SupportedDiagnostics { get; }
                     public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value32) { }
-                    private static bool Name6(global::Microsoft.CodeAnalysis.IOperation value33) { return default!; }
-                    private static global::System.Collections.Generic.IEnumerable<global::Microsoft.CodeAnalysis.IOperation> Name2(global::Microsoft.CodeAnalysis.IOperation value34) { return default!; }
-                    private static bool Name3(global::Microsoft.CodeAnalysis.IOperation value35) { return default!; }
+                    private static void Name22(OperationBlockAnalysisContext value49, Name1 value51)
+                    {
+                        foreach (IOperation value50 in value49.OperationBlocks)
+                        {
+                            _ = value50.Syntax;
+                            Name20(value49.ReportDiagnostic, value50, value49.OwningSymbol as IMethodSymbol, false, value51);
+                        }
+                    }
+                    private static void Name20(
+                        Action<Diagnostic> value40,
+                        IOperation value41,
+                        IMethodSymbol? value42,
+                        bool value43,
+                        Name1 value44)
+                    {
+                        Name8(value40, value41, value42 is { IsAsync: true } || Name21(value41), value43, value44);
+                        foreach (IOperation value45 in value41.Descendants())
+                        {
+                            if (value45 is IAnonymousFunctionOperation value46)
+                            {
+                                Name8(value40, value46.Body, value46.Symbol.IsAsync || Name21(value46.Body), false, value44);
+                            }
+                            else if (value45 is ILocalFunctionOperation value47 && value47.Body is not null)
+                            {
+                                Name8(value40, value47.Body, value47.Symbol.IsAsync || Name21(value47.Body), false, value44);
+                            }
+                        }
+                    }
+                    private static bool Name21(IOperation value48) =>
+                        Name2(value48).Any(static op => op is IReturnOperation { Kind: OperationKind.YieldReturn or OperationKind.YieldBreak });
+                    private static bool Name6(global::Microsoft.CodeAnalysis.IOperation value33) => value33.Parent is ILoopOperation;
+                    private static global::System.Collections.Generic.IEnumerable<global::Microsoft.CodeAnalysis.IOperation> Name2(global::Microsoft.CodeAnalysis.IOperation value34) =>
+                        value34.DescendantsAndSelf().Where(op => ReferenceEquals(op, value34) || op is not (IAnonymousFunctionOperation or ILocalFunctionOperation));
+                    private static bool Name3(global::Microsoft.CodeAnalysis.IOperation value35) =>
+                        value35 is IAwaitOperation or IReturnOperation { Kind: OperationKind.YieldReturn or OperationKind.YieldBreak };
                     private unsafe partial class Name1
                     {
                         internal bool Name7(global::Microsoft.CodeAnalysis.ITypeSymbol? value36) { return default!; }

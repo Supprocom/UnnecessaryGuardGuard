@@ -6704,7 +6704,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         ImmutableArray.CreateBuilder<IMethodSymbol>();
                     foreach (IArgumentOperation value5 in value1.Arguments)
                     {
-                        if (!Name3.Name4.Name5(   // <- MUST-FIRE here
+                        if (!Name3.Name4.Name5(   // <- MUST-NOT-FIRE here
                                 value5.Parameter?.Type,
                                 Name6))
                         {
@@ -6725,7 +6725,34 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private readonly global::Microsoft.CodeAnalysis.INamedTypeSymbol? Name6 = default!;
                     private bool Name1(global::Microsoft.CodeAnalysis.IMethodSymbol value9) { return default!; }
                     private global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.IMethodSymbol> Name2(global::Microsoft.CodeAnalysis.Operations.IInvocationOperation value10, global::System.Threading.CancellationToken value11, global::System.Collections.Generic.HashSet<global::Microsoft.CodeAnalysis.ISymbol>? value12 = default) { return default!; }
-                    private global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.IMethodSymbol> Name7(global::Microsoft.CodeAnalysis.IOperation? value13, global::System.Threading.CancellationToken value14, global::System.Collections.Generic.HashSet<global::Microsoft.CodeAnalysis.ISymbol>? value15 = default) { return default!; }
+                    private global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.IMethodSymbol> Name7(global::Microsoft.CodeAnalysis.IOperation? value13, global::System.Threading.CancellationToken value14, global::System.Collections.Generic.HashSet<global::Microsoft.CodeAnalysis.ISymbol>? value15 = default)
+                    {
+                        if (value13 is global::Microsoft.CodeAnalysis.Operations.IDelegateCreationOperation { Target: global::Microsoft.CodeAnalysis.Operations.IMethodReferenceOperation value16 })
+                        {
+                            return [value16.Method];
+                        }
+
+                        if (value13 is global::Microsoft.CodeAnalysis.Operations.ILocalReferenceOperation value17)
+                        {
+                            value15 ??= new global::System.Collections.Generic.HashSet<global::Microsoft.CodeAnalysis.ISymbol>(global::Microsoft.CodeAnalysis.SymbolEqualityComparer.Default);
+                            if (!value15.Add(value17.Local))
+                            {
+                                return [];
+                            }
+
+                            try
+                            {
+                                return Name20(value17.Local, value15, value14);
+                            }
+                            finally
+                            {
+                                value15.Remove(value17.Local);
+                            }
+                        }
+
+                        return [];
+                    }
+                    private static global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.IMethodSymbol> Name20(global::Microsoft.CodeAnalysis.ILocalSymbol value18, global::System.Collections.Generic.HashSet<global::Microsoft.CodeAnalysis.ISymbol> value19, global::System.Threading.CancellationToken value20) => [];
                 }
             }
 
@@ -7233,10 +7260,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-0738")]
         public Task CC0738Async() =>
+            // 22 Dec 2026 (Overwatch ruling): (1) Class 1: whether an external assembly's method has another delegate parameter is outside the analysed source (14 Dec 21:52:51Z); (2) Class 3: the bypassed AddRange(Name7(...)) only projects the element into the returned builder (20 Dec 18:57Z-18:59Z), and Name7 restores its recursion-guard set in finally. Flipped to MustNotFire / NoClass3.
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0738",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.OtherFindingClass12NotClass3,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
                 Source0738,
                 roslynReferences: true);
 

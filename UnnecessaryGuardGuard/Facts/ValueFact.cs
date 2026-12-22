@@ -18,10 +18,16 @@ namespace UnnecessaryGuardGuard.Facts
         /// Builds a fact; the length range is cut to lengths of 0 or more. The float classes and the float range are made to
         /// agree: a class the range excludes goes, and an end the classes exclude moves in.
         /// </summary>
-        public ValueFact(NullState nullness, Interval range, FloatClass floats, FloatInterval floatRange, SmallSet set, Interval length)
+        public ValueFact(NullState nullness, Interval range, FloatClass floats, FloatInterval floatRange, SmallSet set, Interval length, long? nonNegativeFloor = null)
         {
             Nullness = nullness;
+            if (!range.IsEmpty && range.Lo is >= 0 && nonNegativeFloor is { } floor && floor > range.Lo)
+            {
+                range = range.Meet(Interval.AtLeast(floor));
+            }
+
             Range = range;
+            NonNegativeFloor = !range.IsEmpty && range.Lo is < 0 && nonNegativeFloor is > 0 ? nonNegativeFloor : null;
             (Floats, FloatRange) = Reduce(floats, floatRange);
             Set = set;
             Length = length.Meet(Interval.AtLeast(0));
@@ -36,6 +42,9 @@ namespace UnnecessaryGuardGuard.Facts
 
         /// <summary>The integer range.</summary>
         public Interval Range { get; }
+
+        /// <summary>Least non-negative integer possible when negative sentinel values are excluded, or null.</summary>
+        public long? NonNegativeFloor { get; }
 
         /// <summary>The float classes.</summary>
         public FloatClass Floats { get; }
@@ -53,6 +62,9 @@ namespace UnnecessaryGuardGuard.Facts
         public bool IsEmpty =>
             Nullness.IsEmpty() || Range.IsEmpty || Floats.IsEmpty || Set.IsEmpty || Length.IsEmpty;
 
+        private long? EffectiveNonNegativeFloor =>
+            Range.IsEmpty ? null : Range.Lo is > 0 ? Range.Lo : Range.Hi is < 0 ? null : NonNegativeFloor;
+
         /// <summary>What is known when both facts hold.</summary>
         public ValueFact Meet(ValueFact other) =>
             new(
@@ -61,7 +73,8 @@ namespace UnnecessaryGuardGuard.Facts
                 Floats.Intersect(other.Floats),
                 FloatRange.Meet(other.FloatRange),
                 Set.Meet(other.Set),
-                Length.Meet(other.Length));
+                Length.Meet(other.Length),
+                MeetFloor(NonNegativeFloor, other.NonNegativeFloor));
 
         /// <summary>What is known when either fact may hold.</summary>
         public ValueFact Join(ValueFact other) =>
@@ -71,30 +84,73 @@ namespace UnnecessaryGuardGuard.Facts
                 Floats.Union(other.Floats),
                 FloatRange.Join(other.FloatRange),
                 Set.Join(other.Set),
-                Length.Join(other.Length));
+                Length.Join(other.Length),
+                JoinFloor(this, other));
+
+        private static long? MeetFloor(long? first, long? second) =>
+            (first, second) switch
+            {
+                ({ } a, { } b) => Math.Max(a, b),
+                ({ } a, null) => a,
+                (null, { } b) => b,
+                _ => null,
+            };
+
+        private static long? JoinFloor(ValueFact first, ValueFact second)
+        {
+            if (first.Range.IsEmpty)
+            {
+                return second.EffectiveNonNegativeFloor;
+            }
+
+            if (second.Range.IsEmpty)
+            {
+                return first.EffectiveNonNegativeFloor;
+            }
+
+            bool firstOnlyNeg = first.Range.Hi is < 0;
+            bool secondOnlyNeg = second.Range.Hi is < 0;
+            if (firstOnlyNeg && secondOnlyNeg)
+            {
+                return null;
+            }
+
+            if (firstOnlyNeg)
+            {
+                return second.EffectiveNonNegativeFloor;
+            }
+
+            if (secondOnlyNeg)
+            {
+                return first.EffectiveNonNegativeFloor;
+            }
+
+            return first.EffectiveNonNegativeFloor is { } a && second.EffectiveNonNegativeFloor is { } b ? Math.Min(a, b) : null;
+        }
 
         /// <summary>The same fact with another null state.</summary>
-        public ValueFact WithNullness(NullState nullness) => new(nullness, Range, Floats, FloatRange, Set, Length);
+        public ValueFact WithNullness(NullState nullness) => new(nullness, Range, Floats, FloatRange, Set, Length, NonNegativeFloor);
 
         /// <summary>The same fact with another integer range.</summary>
-        public ValueFact WithRange(Interval range) => new(Nullness, range, Floats, FloatRange, Set, Length);
+        public ValueFact WithRange(Interval range) => new(Nullness, range, Floats, FloatRange, Set, Length, NonNegativeFloor);
 
         /// <summary>The same fact with other float classes.</summary>
-        public ValueFact WithFloats(FloatClass floats) => new(Nullness, Range, floats, FloatRange, Set, Length);
+        public ValueFact WithFloats(FloatClass floats) => new(Nullness, Range, floats, FloatRange, Set, Length, NonNegativeFloor);
 
         /// <summary>The same fact with another float range.</summary>
-        public ValueFact WithFloatRange(FloatInterval floatRange) => new(Nullness, Range, Floats, floatRange, Set, Length);
+        public ValueFact WithFloatRange(FloatInterval floatRange) => new(Nullness, Range, Floats, floatRange, Set, Length, NonNegativeFloor);
 
         /// <summary>The same fact with another small set.</summary>
-        public ValueFact WithSet(SmallSet set) => new(Nullness, Range, Floats, FloatRange, set, Length);
+        public ValueFact WithSet(SmallSet set) => new(Nullness, Range, Floats, FloatRange, set, Length, NonNegativeFloor);
 
         /// <summary>The same fact with another length range.</summary>
-        public ValueFact WithLength(Interval length) => new(Nullness, Range, Floats, FloatRange, Set, length);
+        public ValueFact WithLength(Interval length) => new(Nullness, Range, Floats, FloatRange, Set, length, NonNegativeFloor);
 
         /// <summary>True when both facts hold the same components.</summary>
         public bool SameAs(ValueFact other) =>
             Nullness == other.Nullness
             && Range == other.Range
+            && NonNegativeFloor == other.NonNegativeFloor
             && Floats == other.Floats
             && FloatRange == other.FloatRange
             && Set.SameAs(other.Set)

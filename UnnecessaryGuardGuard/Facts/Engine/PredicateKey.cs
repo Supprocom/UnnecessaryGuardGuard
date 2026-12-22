@@ -25,11 +25,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The predicate.</summary>
         public IMethodSymbol Method { get; }
 
-        /// <summary>True for the tag of <see cref="HalfRelation"/>: a Min of System.Math, the small value first and the total second.</summary>
+        /// <summary>True for the tag of <see cref="HalfRelation"/>: a Min combinator, the small value first and the total second.</summary>
+        public bool IsHalfRelation(TrackedValue small, TrackedValue total) => IsHalfRelation(small, total, out _);
+
+        /// <summary>True for the tag of <see cref="HalfRelation"/>: a Min combinator, the small value first and the total second.</summary>
         // UGG override: UGG7001
         // Why: the source of the 2 is the tag's shape: it names two values, the smaller part and the total (HalfRelation.TagOfStore builds it with those two keys).
-        public bool IsHalfRelation(TrackedValue small, TrackedValue total) =>
-            _keys.Length == 2 && FactCalls.IsMathType(Method.ContainingType) && Equals(_keys[0], small) && Equals(_keys[1], total);
+        public bool IsHalfRelation(TrackedValue small, TrackedValue total, out long? maxExactExclusive)
+        {
+            maxExactExclusive = _constants.Length > 0 ? _constants[0] as long? : null;
+            return _keys.Length == 2
+                && (FactCalls.IsMathType(Method.ContainingType) || (_constants.Length > sizeof(byte) && _constants[sizeof(byte)] is true))
+                && Equals(_keys[0], small)
+                && Equals(_keys[1], total);
+        }
 
         /// <summary>True when one of the arguments is a tracked value the selector chooses.</summary>
         public bool ReadsAny(Func<TrackedValue, bool> selector)

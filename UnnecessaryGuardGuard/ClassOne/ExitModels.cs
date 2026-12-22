@@ -62,8 +62,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static bool IsSequenceSlice(IInvocationOperation invocation, int argumentCount) =>
             invocation.Arguments.Length == argumentCount
             && (argumentCount == 1
-                ? FrameworkApi.Is(invocation.TargetMethod, "System.Buffers.ReadOnlySequence<T>.Slice(long)")
-                : FrameworkApi.IsAny(invocation.TargetMethod, "System.Buffers.ReadOnlySequence<T>.Slice(int, int)", "System.Buffers.ReadOnlySequence<T>.Slice(long, long)"));
+                ? FrameworkApi.IsAny(invocation.TargetMethod, "System.Buffers.ReadOnlySequence<T>.Slice(int)", "System.Buffers.ReadOnlySequence<T>.Slice(long)")
+                : FrameworkApi.IsAny(invocation.TargetMethod, "System.Buffers.ReadOnlySequence<T>.Slice(int, int)", "System.Buffers.ReadOnlySequence<T>.Slice(int, long)", "System.Buffers.ReadOnlySequence<T>.Slice(long, int)", "System.Buffers.ReadOnlySequence<T>.Slice(long, long)"));
 
         private static bool IsZero(IOperation value, MethodFacts facts, FactState state)
         {

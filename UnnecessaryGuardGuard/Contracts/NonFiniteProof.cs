@@ -119,6 +119,10 @@ namespace UnnecessaryGuardGuard.Contracts
 
             public System.Action<ClassOne.ProofReason>? ProofObserver => _inner.ProofObserver;
 
+            public Facts.CrossMethod.CompilationFacts? UnderlyingCompilationFacts => _inner.UnderlyingCompilationFacts;
+
+            public bool SeedsFields => _inner.SeedsFields;
+
             public AssumedParameter(ISymbolFacts inner, IMethodSymbol method, IParameterSymbol assumed)
             {
                 _inner = inner;

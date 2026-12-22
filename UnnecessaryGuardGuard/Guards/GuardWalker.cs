@@ -512,7 +512,86 @@ namespace UnnecessaryGuardGuard.Guards
         private bool HasImpureNonSdkArgumentCall(IInvocationOperation storeCall) =>
             storeCall.Arguments.Any(arg => arg.Value.DescendantsAndSelf().OfType<IInvocationOperation>().Any(inner =>
                 !UnnecessaryGuardGuard.Facts.Engine.DotNetAssemblies.ShipsWithSdk(_model.Compilation, inner.TargetMethod.ContainingAssembly)
-                && _symbolFacts?.IsPure(inner.TargetMethod) != true));
+                && !UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsDeclaredInMetadata(inner.TargetMethod)
+                && _symbolFacts?.IsPure(inner.TargetMethod) != true
+                && !IsRestoredRecursionSetHelper(inner.TargetMethod, new System.Collections.Generic.HashSet<IMethodSymbol>(SymbolEqualityComparer.Default))));
+
+        private bool IsRestoredRecursionSetHelper(IMethodSymbol method, System.Collections.Generic.HashSet<IMethodSymbol> visited)
+        {
+            IMethodSymbol def = method.OriginalDefinition;
+            if (!SiteColumnRules.CanInspectHelperBody(_model.Compilation, def, out IOperation? body) || body is null || !visited.Add(def))
+            {
+                return false;
+            }
+
+            foreach (IOperation node in body.DescendantsAndSelf())
+            {
+                if (node is IAwaitOperation or ILockOperation or IThrowOperation)
+                {
+                    return false;
+                }
+
+                if (node is ISimpleAssignmentOperation assign && assign.Target is not (ILocalReferenceOperation or IParameterReferenceOperation { Parameter.RefKind: RefKind.None }))
+                {
+                    return false;
+                }
+
+                if (node is ICoalesceAssignmentOperation coalesceAssign && coalesceAssign.Target is not (ILocalReferenceOperation or IParameterReferenceOperation { Parameter.RefKind: RefKind.None }))
+                {
+                    return false;
+                }
+
+                if (node is IInvocationOperation call && !IsAllowedRecursionSetCall(call, body, visited))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool IsAllowedRecursionSetCall(IInvocationOperation call, IOperation body, System.Collections.Generic.HashSet<IMethodSymbol> visited)
+        {
+            IMethodSymbol target = call.TargetMethod.OriginalDefinition;
+            if (!target.Locations.Any(static l => l.IsInSource))
+            {
+                if (!UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(target.ContainingType, "System.Collections.Generic.HashSet`1"))
+                {
+                    return true;
+                }
+
+                if (string.Equals(target.Name, "Remove", StringComparison.Ordinal))
+                {
+                    for (IOperation? anc = call.Parent; anc is not null; anc = anc.Parent)
+                    {
+                        if (anc is ITryOperation { Finally: not null } tryOp && tryOp.Finally.Syntax.Span.Contains(call.Syntax.Span))
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                }
+
+                return string.Equals(target.Name, "Add", StringComparison.Ordinal)
+                    && call.Arguments.Length == sizeof(byte)
+                    && HasMatchingFinallyRemove(body, call.Instance, call.Arguments[0].Value);
+            }
+
+            return _symbolFacts?.IsPure(target) == true || IsRestoredRecursionSetHelper(target, visited);
+        }
+
+        private static bool HasMatchingFinallyRemove(IOperation body, IOperation? setInstance, IOperation addedArg) =>
+            setInstance is not null
+            && ReferencedSymbol(setInstance) is { } setSym
+            && body.DescendantsAndSelf().OfType<ITryOperation>().Any(t =>
+                t.Finally is { } fin
+                && fin.DescendantsAndSelf().OfType<IInvocationOperation>().Any(rem =>
+                    string.Equals(rem.TargetMethod.Name, "Remove", StringComparison.Ordinal)
+                    && rem.Instance is not null
+                    && SymbolEqualityComparer.Default.Equals(ReferencedSymbol(rem.Instance), setSym)
+                    && rem.Arguments.Length == sizeof(byte)
+                    && SyntaxFactory.AreEquivalent(rem.Arguments[0].Value.Syntax, addedArg.Syntax, topLevel: false)));
 
         private SiteColumns ApplyOwnMeaningGuardRules(SiteColumns applied, GuardKind kind, IOperation operation, bool firesWhenConditionFalse)
         {

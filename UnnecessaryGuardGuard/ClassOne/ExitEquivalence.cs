@@ -99,6 +99,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return new Exit(ExitKind.ReturnVoid, null);
                 case IReturnOperation { Kind: OperationKind.Return, ReturnedValue: { ConstantValue: { HasValue: true } constant } value }:
                     return new Exit(ExitKind.ReturnConstant, new ConstantExit(constant.Value, value.Type));
+                case IReturnOperation { Kind: OperationKind.Return, ReturnedValue: { } retExpr } when IsEmptyArrayExpression(retExpr):
+                    return new Exit(ExitKind.ReturnEmptyArray, null);
                 case IBranchOperation { BranchKind: BranchKind.Continue }:
                     return new Exit(ExitKind.Continue, null);
                 case IBranchOperation { BranchKind: BranchKind.Break }:
@@ -107,6 +109,23 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return null;
             }
         }
+
+        internal static bool IsEmptyArrayExpression(IOperation expr)
+        {
+            IOperation core = expr is IConversionOperation conv ? conv.Operand : expr;
+            return core switch
+            {
+                ICollectionExpressionOperation { Elements.IsEmpty: true } => expr.Type is IArrayTypeSymbol,
+                IArrayCreationOperation { DimensionSizes: var dims } when dims.Length == sizeof(byte) =>
+                    dims[0].ConstantValue is { HasValue: true, Value: 0 },
+                IInvocationOperation { TargetMethod: { Name: "Empty", IsStatic: true } emptyMethod } =>
+                    ArgumentsIsEmpty(emptyMethod, core) && WellKnown.IsLibraryType(emptyMethod.ContainingType, "System.Array"),
+                _ => false,
+            };
+        }
+
+        private static bool ArgumentsIsEmpty(IMethodSymbol method, IOperation callOp) =>
+            method.Parameters.IsEmpty && callOp is IInvocationOperation { Arguments.IsEmpty: true };
 
         // The innermost loop a `break` of the guard leaves: the first loop on the way up, with no switch, lambda or local function between.
         private static ILoopOperation? LoopLeftByBreak(IOperation guard)
@@ -225,7 +244,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 ExitKind.Break => MethodBodyOf(guard),
                 _ => null,
             };
-            if (exit.Kind != ExitKind.ReturnVoid && exit.Kind != ExitKind.ReturnConstant && written is null)
+            if (exit.Kind != ExitKind.ReturnVoid && exit.Kind != ExitKind.ReturnConstant && exit.Kind != ExitKind.ReturnEmptyArray && written is null)
             {
                 return false;
             }
@@ -429,6 +448,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return block.BranchValue is null;
                 case ExitKind.ReturnConstant when block.BranchValue is { } value && exit.Constant is { } constant:
                     return constant.Matches(ReturnedFact(facts, state, beforeValue, value), value.Type);
+                case ExitKind.ReturnEmptyArray when block.BranchValue is { Type: IArrayTypeSymbol } arrValue:
+                    ValueFact returnedArray = ReturnedFact(facts, state, beforeValue, arrValue);
+                    return returnedArray.Nullness == NullState.NotNull && returnedArray.Length.Equals(Interval.Point(0));
                 default:
                     return false;
             }
@@ -499,20 +521,34 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IUnaryOperation unary:
                     return unary.OperatorMethod is null && !StatementSafety.MayThrowInState(unary, facts, state);
                 case IConversionOperation conversion:
-                    return conversion.OperatorMethod is null && !StatementSafety.MayThrowInState(conversion, facts, state);
+                    return (conversion.OperatorMethod is null || StatementSafety.IsSpanImplicitConversion(conversion))
+                        && !StatementSafety.MayThrowInState(conversion, facts, state);
                 case IFieldReferenceOperation field:
                     return ReceiverIsNotNull(field.Instance, facts, state);
                 case IPropertyReferenceOperation property:
-                    return property.Arguments.IsEmpty
-                        && (FactCalls.IsLibraryProperty(property.Property, facts.Context.Compilation ?? WellKnown.CompilationOf(property)) || FactCalls.IsPlainAutoProperty(property.Property))
-                        && ReceiverIsNotNull(property.Instance, facts, state);
+                    return (FactContext.IsSpanIndexer(property) && StatementSafety.SpanIndexIsInRange(property, facts, state))
+                        || (property.Arguments.IsEmpty
+                            && (FactCalls.IsLibraryProperty(property.Property, facts.Context.Compilation ?? WellKnown.CompilationOf(property)) || FactCalls.IsPlainAutoProperty(property.Property))
+                            && ReceiverIsNotNull(property.Instance, facts, state));
                 case IArrayElementReferenceOperation element:
                     return StatementSafety.IndexIsInRange(element, facts, state);
+                case IArrayCreationOperation arrayCreate:
+                    return arrayCreate.DimensionSizes.Length == sizeof(byte)
+                        && facts.Evaluate(state, arrayCreate.DimensionSizes[0]).Range.Lo is >= 0;
+                case IObjectCreationOperation objectCreate:
+                    return WellKnown.IsLibraryType(objectCreate.Type, "System.Collections.Generic.List`1")
+                        && (objectCreate.Initializer is null || objectCreate.Initializer.Initializers.IsEmpty)
+                        && (objectCreate.Arguments.IsEmpty
+                            || (objectCreate.Arguments.Length == sizeof(byte) && facts.Evaluate(state, objectCreate.Arguments[0].Value).Range.Lo is >= 0));
+                case IDelegateCreationOperation or IMethodReferenceOperation:
+                    return true;
                 case IInvocationOperation invocation:
-                    return (FactCalls.IsOperationTable(invocation.TargetMethod) && !StatementSafety.MayThrowInState(invocation, facts, state))
+                    return (!StatementSafety.MayThrowInState(invocation, facts, state)
+                            && (FactCalls.IsOperationTable(invocation.TargetMethod)
+                                || WellKnown.IsLibraryType(invocation.TargetMethod.ContainingType, "System.MemoryExtensions", "System.BitConverter", "System.Runtime.Intrinsics.Vector128")))
                         || ((invocation.Instance is null || invocation.Instance is IInstanceReferenceOperation)
-                            && facts.Context.Compilation is { } compilation
-                            && CalleeEffects.IsSilent(compilation, invocation.TargetMethod));
+                            && ((facts.Context.Compilation is { } compilation && CalleeEffects.IsSilent(compilation, invocation.TargetMethod))
+                                || CalleeEffects.IsSilentInState(invocation, facts, state)));
                 case IDeclarationExpressionOperation:
                     return true;
                 case IArgumentOperation argument:
@@ -576,6 +612,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             ReturnVoid,
             ReturnConstant,
+            ReturnEmptyArray,
             Continue,
             Break,
         }
@@ -590,7 +627,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             public string Describe() => Kind switch
             {
                 ExitKind.ReturnVoid => "returns without doing anything",
-                ExitKind.ReturnConstant => "returns the same value, with nothing else done",
+                ExitKind.ReturnConstant or ExitKind.ReturnEmptyArray => "returns the same value, with nothing else done",
                 ExitKind.Break => "leaves the loop with the same values, with nothing else done",
                 _ => "goes on to the next element without doing anything",
             };

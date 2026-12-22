@@ -40,8 +40,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 IUnaryOperation unary => EvaluateUnary(state, unary),
                 IInvocationOperation invocation => EvaluateInvocation(state, invocation),
                 IPropertyReferenceOperation property => EvaluateProperty(state, property),
-                IObjectCreationOperation or IAnonymousObjectCreationOperation or IDelegateCreationOperation
+                IObjectCreationOperation creation => EvaluateObjectCreation(creation),
+                ICollectionExpressionOperation collection => EvaluateCollectionExpression(collection),
+                IAnonymousObjectCreationOperation or IDelegateCreationOperation
                     or IInterpolatedStringOperation or ITypeOfOperation => NotNullOf(operation.Type),
+                _ when operation.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.StackAllocArrayCreationExpressionSyntax
+                    or Microsoft.CodeAnalysis.CSharp.Syntax.ImplicitStackAllocArrayCreationExpressionSyntax => EvaluateStackAlloc(state, operation),
                 IArrayCreationOperation array => EvaluateArrayCreation(state, array),
                 IConditionalOperation conditional => EvaluateConditional(state, conditional),
                 ISwitchExpressionOperation switchExpression => EvaluateSwitchExpression(state, switchExpression),
@@ -58,6 +62,52 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         /// <summary>Connects the assumer, which evaluates the operands of comparisons.</summary>
         internal void Attach(FactAssumer assumer) => _assumer = assumer;
+
+        /// <summary>Assumes a condition from inside a transfer step (such as a single-condition user throw helper).</summary>
+        internal FactState AssumeInTransfer(FactState state, IOperation condition, bool truth) => Assumer.Assume(state, condition, truth);
+
+        private static ValueFact EvaluateObjectCreation(IObjectCreationOperation creation)
+        {
+            ValueFact result = NotNullOf(creation.Type);
+            bool emptyInit = creation.Initializer is null || creation.Initializer.Initializers.IsEmpty;
+            if (emptyInit
+                && WellKnown.IsLibraryType(creation.Type, "System.Collections.Generic.List`1")
+                && (creation.Arguments.IsEmpty
+                    || (creation.Arguments.Length == sizeof(byte) && creation.Arguments[0].Parameter?.Type.SpecialType == SpecialType.System_Int32)))
+            {
+                return result.WithLength(Interval.Point(0));
+            }
+
+            return result;
+        }
+
+        private static ValueFact EvaluateCollectionExpression(ICollectionExpressionOperation collection) =>
+            collection.Elements.All(static el => el is not ISpreadOperation)
+                ? NotNullOf(collection.Type).WithLength(Interval.Point(collection.Elements.Length))
+                : NotNullOf(collection.Type);
+
+        private ValueFact EvaluateStackAlloc(FactState state, IOperation alloc)
+        {
+            if (alloc.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.StackAllocArrayCreationExpressionSyntax { Type: Microsoft.CodeAnalysis.CSharp.Syntax.ArrayTypeSyntax { RankSpecifiers: var ranks } }
+                && ranks.Count == sizeof(byte)
+                && ranks[0].Sizes.Count == sizeof(byte))
+            {
+                SyntaxNode sizeSyntax = ranks[0].Sizes[0];
+                IOperation? countOp = alloc.Descendants().FirstOrDefault(child => child.Syntax == sizeSyntax)
+                    ?? (alloc.ChildOperations.Count == sizeof(byte) ? alloc.ChildOperations.First() : null);
+                if (countOp is not null)
+                {
+                    return NotNullOf(alloc.Type).WithLength(Evaluate(state, countOp).Range.Meet(LengthRange));
+                }
+            }
+
+            if (alloc.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.ImplicitStackAllocArrayCreationExpressionSyntax { Initializer.Expressions: var exprs })
+            {
+                return NotNullOf(alloc.Type).WithLength(Interval.Point(exprs.Count));
+            }
+
+            return NotNullOf(alloc.Type);
+        }
 
         private static ValueFact NotNullOf(ITypeSymbol? type) => FactTypes.TopOfExpression(type).WithNullness(NullState.NotNull);
 
@@ -93,6 +143,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private ValueFact EvaluateReference(FactState state, IOperation operation)
         {
+            if (operation is IFieldReferenceOperation { Field: { IsStatic: true, IsReadOnly: true, Type: IArrayTypeSymbol } staticArrayField }
+                && TryReadStaticArrayFieldLength(staticArrayField) is { } fixedLen)
+            {
+                return NotNullOf(operation.Type).WithLength(Interval.Point(fixedLen));
+            }
+
             if (_context.TryGetKey(operation) is { } key)
             {
                 return state.Get(key);
@@ -104,6 +160,34 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 : FactTypes.TopOfExpression(operation.Type);
         }
 
+        private int? TryReadStaticArrayFieldLength(IFieldSymbol field)
+        {
+            if (_context.Compilation is not { } compilation)
+            {
+                return null;
+            }
+
+            foreach (SyntaxReference syntaxRef in field.DeclaringSyntaxReferences)
+            {
+                if (compilation.ContainsSyntaxTree(syntaxRef.SyntaxTree)
+                    && syntaxRef.GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.VariableDeclaratorSyntax { Initializer.Value: { } initSyntax })
+                {
+                    IOperation? initOp = Guards.ValidityTests.StripConversions(compilation.GetSemanticModel(syntaxRef.SyntaxTree).GetOperation(initSyntax));
+                    if (initOp is IArrayCreationOperation { Initializer: { } arrInit } && arrInit.ElementValues.Length > 0)
+                    {
+                        return arrInit.ElementValues.Length;
+                    }
+
+                    if (initOp is ICollectionExpressionOperation col && col.Elements.All(static e => e is not ISpreadOperation))
+                    {
+                        return col.Elements.Length;
+                    }
+                }
+            }
+
+            return null;
+        }
+
         private ValueFact ValueOfTarget(FactState state, IOperation target, ITypeSymbol? type) =>
             _context.TryGetKey(target) is { } key ? state.Get(key) : FactTypes.TopOfExpression(type);
 
@@ -111,7 +195,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             ITypeSymbol? to = conversion.Type;
             ITypeSymbol? from = conversion.Operand.Type;
-            if (to is null || from is null || conversion.IsTryCast || conversion.Conversion.IsUserDefined || conversion.OperatorMethod is not null)
+            if (to is null || from is null || conversion.IsTryCast)
+            {
+                return FactTypes.TopOfExpression(to);
+            }
+
+            if (IsImplicitSpanConversion(conversion))
+            {
+                ValueFact spanSource = Evaluate(state, conversion.Operand);
+                return NotNullOf(to).WithLength(spanSource.Length);
+            }
+
+            if (conversion.Conversion.IsUserDefined || conversion.OperatorMethod is not null)
             {
                 return FactTypes.TopOfExpression(to);
             }
@@ -122,6 +217,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 : FactTypes.TopOfExpression(to).WithLength(source.Length);
             return converted.WithNullness(ConvertedNullness(source, from, to, conversion.Conversion));
         }
+
+        internal static bool IsImplicitSpanConversion(IConversionOperation conversion) =>
+            !conversion.IsTryCast
+            && conversion.OperatorMethod is { Name: "op_Implicit", ContainingType: { } owner }
+            && WellKnown.IsLibraryType(owner, "System.Span`1", "System.ReadOnlySpan`1");
 
         private static NullState ConvertedNullness(ValueFact source, ITypeSymbol from, ITypeSymbol to, CommonConversion conversion)
         {
@@ -158,6 +258,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (binary.OperatorKind == BinaryOperatorKind.Add && binary.Type?.SpecialType == SpecialType.System_String)
             {
                 return NotNullOf(binary.Type);
+            }
+
+            if (binary.OperatorKind == BinaryOperatorKind.Divide
+                && FactTypes.FamilyOf(binary.Type) == FactFamily.Float
+                && IsPartitionConservationUnitRatio(state, binary))
+            {
+                double unitRatio = sizeof(byte);
+                return NotNullOf(binary.Type).WithFloats(FloatClass.Of(unitRatio)).WithFloatRange(FloatInterval.Point(unitRatio));
             }
 
             ValueFact left = Evaluate(state, binary.LeftOperand);
@@ -230,10 +338,245 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return FactTypes.TopOfExpression(invocation.Type).WithRange(Interval.Range(0, log2Width - 1));
             }
 
+            if (TryEvaluateSdkSpecialInvocation(state, invocation) is { } sdkResult)
+            {
+                return sdkResult;
+            }
+
             ValueFact result = FactTypes.TopOfExpression(invocation.Type).Meet(_context.SymbolFacts.FactOf(method));
+            if (invocation.Instance is IInstanceReferenceOperation
+                && _context.CompilationFacts is { } compFacts
+                && compFacts.InstanceFieldBasedReturnFact(method, state) is { } instReturned)
+            {
+                result = result.Meet(instReturned);
+            }
+            else if (TryEvaluatePrivateStaticCallWithNarrowedArgs(state, invocation) is { } staticReturned)
+            {
+                result = result.Meet(staticReturned);
+            }
+
             return FactTypes.FamilyOf(invocation.Type) == FactFamily.Float && PropagatesNonFiniteArgument(state, invocation)
                 ? result.WithFloats(result.Floats.Intersect(FloatClass.NonFinite))
                 : result;
+        }
+
+        private ValueFact? TryEvaluatePrivateStaticCallWithNarrowedArgs(FactState state, IInvocationOperation invocation)
+        {
+            IMethodSymbol method = invocation.TargetMethod;
+            if (invocation.Instance is not null
+                || method.DeclaredAccessibility != Accessibility.Private
+                || method.ReturnsVoid
+                || !method.ReturnType.IsValueType
+                || invocation.Arguments.IsEmpty
+                || _context.CompilationFacts is not { } compFacts)
+            {
+                return null;
+            }
+
+            IMethodSymbol def = method.OriginalDefinition;
+            var args = new ValueFact[def.Parameters.Length];
+            for (int i = 0; i < args.Length; i++)
+            {
+                args[i] = FactTypes.TopOf(def.Parameters[i].Type);
+            }
+
+            bool narrowed = false;
+            foreach (IArgumentOperation arg in invocation.Arguments)
+            {
+                if (arg.Parameter is { RefKind: RefKind.None } param && param.Ordinal < args.Length)
+                {
+                    ValueFact evaluated = Evaluate(state, arg.Value);
+                    args[param.Ordinal] = evaluated;
+                    if (!evaluated.SameAs(FactTypes.TopOf(param.Type)))
+                    {
+                        narrowed = true;
+                    }
+                }
+            }
+
+            return narrowed ? compFacts.EvaluateCallWithArguments(def, ImmutableArray.Create(args), compFacts) : null;
+        }
+
+        private ValueFact? TryEvaluateSdkSpecialInvocation(FactState state, IInvocationOperation invocation)
+        {
+            IMethodSymbol method = invocation.TargetMethod;
+            INamedTypeSymbol? owner = method.ContainingType;
+            if (owner is null)
+            {
+                return null;
+            }
+
+            if (WellKnown.IsLibraryType(owner, "System.MemoryExtensions")
+                && FactCalls.NameIs(method.Name, "AsSpan")
+                && invocation.Arguments.Length == sizeof(byte))
+            {
+                return NotNullOf(invocation.Type).WithLength(Evaluate(state, invocation.Arguments[0].Value).Length);
+            }
+
+            if (!WellKnown.IsLibraryType(owner, "System.BitConverter") || invocation.Arguments.Length != sizeof(byte))
+            {
+                return null;
+            }
+
+            ValueFact argFact = Evaluate(state, invocation.Arguments[0].Value);
+            if (FactCalls.NameIs(method.Name, "SingleToInt32Bits") && argFact.Floats == FloatClass.Zero)
+            {
+                return FactTypes.TopOfExpression(invocation.Type)
+                    .WithRange(Interval.Range(int.MinValue, 0))
+                    .WithSet(SmallSet.Of(0).Join(SmallSet.Of(int.MinValue)));
+            }
+
+            if (FactCalls.NameIs(method.Name, "Int32BitsToSingle") && argFact.Range.IsPoint && argFact.Range.Lo is { } bits)
+            {
+                float converted = BitConverter.ToSingle(BitConverter.GetBytes(unchecked((int)bits)), 0);
+                return FromConstant(invocation.Type, converted);
+            }
+
+            return null;
+        }
+
+        private bool IsPartitionConservationUnitRatio(FactState state, IBinaryOperation divide)
+        {
+            if (_context.Root is not { } root
+                || divide.LeftOperand is not IConversionOperation { Operand: var numOp }
+                || divide.RightOperand is not IConversionOperation { Operand: var denOp }
+                || FactContext.Unwrap(denOp) is not IPropertyReferenceOperation { Instance: { } srcInst, Property: var countProp }
+                || !WellKnown.IsMeasure(countProp, srcInst.Type, _context.Compilation)
+                || Evaluate(state, denOp).Range.Lo is not > 0)
+            {
+                return false;
+            }
+
+            ISymbol? srcSymbol = FactContext.Unwrap(srcInst) switch
+            {
+                IParameterReferenceOperation p => p.Parameter,
+                ILocalReferenceOperation l => l.Local,
+                _ => null,
+            };
+            if (srcSymbol is null || !TryExtractPartitionNumerator(state, numOp, out ILocalSymbol? counterLocal, out ILocalSymbol? listLocal))
+            {
+                return false;
+            }
+
+            return counterLocal is not null && listLocal is not null && VerifyPartitionLoopInRoot(root, srcSymbol, counterLocal, listLocal);
+        }
+
+        private bool TryExtractPartitionNumerator(
+            FactState state,
+            IOperation numOp,
+            out ILocalSymbol? counterLocal,
+            out ILocalSymbol? listLocal)
+        {
+            counterLocal = null;
+            listLocal = null;
+            IOperation core = FactContext.Unwrap(numOp);
+            if (core is IBinaryOperation { OperatorKind: BinaryOperatorKind.Subtract } sub)
+            {
+                if (!Evaluate(state, sub.RightOperand).Range.Equals(Interval.Point(0)))
+                {
+                    return false;
+                }
+
+                core = FactContext.Unwrap(sub.LeftOperand);
+            }
+
+            if (core is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Add } add
+                || FactContext.Unwrap(add.LeftOperand) is not ILocalReferenceOperation counterRef
+                || FactContext.Unwrap(add.RightOperand) is not IPropertyReferenceOperation { Instance: { } listInst, Property: var listProp }
+                || !WellKnown.IsMeasure(listProp, listInst.Type, _context.Compilation)
+                || FactContext.Unwrap(listInst) is not ILocalReferenceOperation listRef
+                || !Evaluate(state, add.RightOperand).Range.Equals(Interval.Point(0)))
+            {
+                return false;
+            }
+
+            counterLocal = counterRef.Local;
+            listLocal = listRef.Local;
+            return true;
+        }
+
+        private bool VerifyPartitionLoopInRoot(IOperation root, ISymbol srcSymbol, ILocalSymbol counterLocal, ILocalSymbol listLocal)
+        {
+            bool counterZeroInit = false;
+            bool listEmptyInit = false;
+            IForLoopOperation? partitionLoop = null;
+            foreach (IOperation node in root.DescendantsAndSelf())
+            {
+                if (node is IVariableDeclaratorOperation decl)
+                {
+                    if (SymbolEqualityComparer.Default.Equals(decl.Symbol, counterLocal))
+                    {
+                        counterZeroInit = decl.Initializer?.Value.ConstantValue is { HasValue: true, Value: 0 };
+                    }
+                    else if (SymbolEqualityComparer.Default.Equals(decl.Symbol, listLocal))
+                    {
+                        listEmptyInit = decl.Initializer?.Value is IObjectCreationOperation oc && EvaluateObjectCreation(oc).Length.Equals(Interval.Point(0));
+                    }
+                }
+                else if (node is IForLoopOperation loop && LoopCountsSourceMeasure(loop, srcSymbol))
+                {
+                    if (partitionLoop is not null)
+                    {
+                        return false;
+                    }
+
+                    partitionLoop = loop;
+                }
+            }
+
+            return counterZeroInit
+                && listEmptyInit
+                && partitionLoop is not null
+                && LoopPartitionsEveryStep(root, partitionLoop, counterLocal, listLocal);
+        }
+
+        private bool LoopCountsSourceMeasure(IForLoopOperation loop, ISymbol srcSymbol) =>
+            loop.Before.Length == sizeof(byte)
+            && loop.AtLoopBottom.Length == sizeof(byte)
+            && ClassOne.SpecialLoopEquivalenceProofs.TrySingleDeclarator(loop.Before[0], out ILocalSymbol? idx, out IOperation? init)
+            && idx is not null && init is { ConstantValue: { HasValue: true, Value: 0 } }
+            && loop.Condition is { } cond
+            && FactContext.Unwrap(cond) is IBinaryOperation { OperatorKind: BinaryOperatorKind.LessThan } lt
+            && FactContext.Unwrap(lt.LeftOperand) is ILocalReferenceOperation cIdx && SymbolEqualityComparer.Default.Equals(cIdx.Local, idx)
+            && FactContext.Unwrap(lt.RightOperand) is IPropertyReferenceOperation { Instance: { } inst, Property: var prop }
+            && WellKnown.IsMeasure(prop, inst.Type, _context.Compilation)
+            && SymbolMatches(FactContext.Unwrap(inst), srcSymbol)
+            && loop.AtLoopBottom[0] is IExpressionStatementOperation { Operation: IIncrementOrDecrementOperation { Kind: OperationKind.Increment, Target: ILocalReferenceOperation incIdx } }
+            && SymbolEqualityComparer.Default.Equals(incIdx.Local, idx);
+
+        private static bool SymbolMatches(IOperation op, ISymbol expected) =>
+            (op is IParameterReferenceOperation p && SymbolEqualityComparer.Default.Equals(p.Parameter, expected))
+            || (op is ILocalReferenceOperation l && SymbolEqualityComparer.Default.Equals(l.Local, expected));
+
+        private static bool LoopPartitionsEveryStep(IOperation root, IForLoopOperation loop, ILocalSymbol counterLocal, ILocalSymbol listLocal)
+        {
+            if (loop.Body is not IBlockOperation body || body.Operations.Length < sizeof(short))
+            {
+                return false;
+            }
+
+            IOperation last = body.Operations[body.Operations.Length - sizeof(byte)];
+            IOperation penult = body.Operations[body.Operations.Length - sizeof(short)];
+            bool validBody = last is IExpressionStatementOperation { Operation: IInvocationOperation { TargetMethod.Name: "Add", Instance: ILocalReferenceOperation addRecv } addCall }
+                && addCall.Arguments.Length == sizeof(byte)
+                && SymbolEqualityComparer.Default.Equals(addRecv.Local, listLocal)
+                && penult is IConditionalOperation { WhenFalse: null, WhenTrue: IBlockOperation { Operations: var ifOps } } branchIf
+                && ifOps.Length == sizeof(short)
+                && ifOps[0] is IExpressionStatementOperation { Operation: IIncrementOrDecrementOperation { Kind: OperationKind.Increment, Target: ILocalReferenceOperation incTarget } }
+                && SymbolEqualityComparer.Default.Equals(incTarget.Local, counterLocal)
+                && ifOps[sizeof(byte)] is IBranchOperation { BranchKind: BranchKind.Continue }
+                && !body.Descendants().Any(static n => n is IReturnOperation or ILoopOperation or IBranchOperation { BranchKind: BranchKind.Break });
+            if (!validBody)
+            {
+                return false;
+            }
+
+            int counterMutations = root.DescendantsAndSelf().Count(n =>
+                (n is IIncrementOrDecrementOperation { Target: ILocalReferenceOperation l1 } && SymbolEqualityComparer.Default.Equals(l1.Local, counterLocal))
+                || (n is IAssignmentOperation { Target: ILocalReferenceOperation l2 } && SymbolEqualityComparer.Default.Equals(l2.Local, counterLocal)));
+            int listCalls = root.DescendantsAndSelf().OfType<IInvocationOperation>().Count(c =>
+                c.Instance is ILocalReferenceOperation lr && SymbolEqualityComparer.Default.Equals(lr.Local, listLocal));
+            return counterMutations == sizeof(byte) && listCalls == sizeof(byte);
         }
 
         // A call of a method whose parameter is marked PropagatesNonFinite, with a value for it that cannot be finite.
@@ -282,6 +625,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return name switch
                 {
                     "Abs" => FloatInterval.Abs(a),
+                    "Ceiling" => FloatInterval.Ceiling(a),
                     "Sqrt" => FloatInterval.Sqrt(a, single),
                     _ => FloatInterval.Top,
                 };
@@ -316,6 +660,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return name switch
                 {
                     "Abs" => FloatOps.Abs(a),
+                    "Ceiling" => FloatOps.Ceiling(a),
                     "Sqrt" => FloatOps.Sqrt(a),
                     "Log" => FloatOps.Log(a),
                     "Floor" => FloatOps.Floor(a),
@@ -377,7 +722,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             IPropertySymbol property = reference.Property;
             if (_context.TryGetKey(reference) is { } key)
             {
-                return state.Get(key);
+                ValueFact held = state.Get(key);
+                return IsNonNullableMetadataReadOnlyProperty(property) && IsUnconditionalInstanceAccess(reference)
+                    ? held.WithNullness(held.Nullness.Meet(NullState.NotNull))
+                    : held;
             }
 
             ValueFact typed = FactTypes.TopOfExpression(property.Type);
@@ -395,7 +743,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             // The length of a sequence of buffers is the sum of the lengths of its segments: never negative.
             if (FrameworkApi.Is(property, "System.Buffers.ReadOnlySequence<T>.Length"))
             {
-                return typed.WithRange(typed.Range.Meet(Interval.AtLeast(0)));
+                return typed.WithRange(Evaluate(state, instance).Length.Meet(typed.Range).Meet(Interval.AtLeast(0)));
             }
 
             if (property.Type.SpecialType == SpecialType.System_Int32
@@ -409,8 +757,37 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return Evaluate(state, instance).WithNullness(NullState.NotNull);
             }
 
+            if (IsNonNullableMetadataReadOnlyProperty(property) && IsUnconditionalInstanceAccess(reference))
+            {
+                return typed.WithNullness(NullState.NotNull);
+            }
+
             // A get-only or init-only auto-property of another instance: what every constructor leaves in it.
             return property.Parameters.IsEmpty ? typed.Meet(_context.SymbolFacts.FactOf(property)) : typed;
+        }
+
+        private static bool IsNonNullableMetadataReadOnlyProperty(IPropertySymbol property) =>
+            !property.Locations.Any(static l => l.IsInSource)
+            && property.SetMethod is null
+            && property.Type.IsReferenceType
+            && property.NullableAnnotation == NullableAnnotation.NotAnnotated;
+
+        private static bool IsUnconditionalInstanceAccess(IPropertyReferenceOperation reference)
+        {
+            if (reference.Instance is null or IConditionalAccessInstanceOperation)
+            {
+                return false;
+            }
+
+            for (IOperation? anc = reference.Parent; anc is not null and not IBlockOperation; anc = anc.Parent)
+            {
+                if (anc is IConditionalAccessOperation)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private ValueFact EvaluateArrayCreation(FactState state, IArrayCreationOperation creation)

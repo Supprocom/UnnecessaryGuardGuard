@@ -40,11 +40,61 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IInvocationOperation invocation:
                     AddInvocationParts(invocation, site.ThrowHelper, parts);
                     break;
+                case ISwitchOperation sw when site.Node is SwitchSectionSyntax section
+                    && FactTypes.FamilyOf(sw.Value.Type) == FactFamily.Integer
+                    && sw.Value.Type?.TypeKind != TypeKind.Enum:
+                    AddIntegerSwitchDefaultPart(sw, section, site.ConditionText, parts);
+                    break;
                 default:
                     break;
             }
 
             return parts.ToImmutable();
+        }
+
+        private static void AddIntegerSwitchDefaultPart(
+            ISwitchOperation sw,
+            SwitchSectionSyntax section,
+            string conditionText,
+            ImmutableArray<FirePart>.Builder parts)
+        {
+            var caseValues = sw.Cases
+                .SelectMany(static c => c.Clauses)
+                .OfType<ISingleValueCaseClauseOperation>()
+                .Where(static clause => clause.Value is { ConstantValue.HasValue: true })
+                .OrderBy(static clause => ConstantReads.IntegerOfConstant(clause.Value!.ConstantValue.Value) ?? 0L)
+                .Select(static clause => clause.Value!)
+                .ToArray();
+            if (caseValues.Length == 0)
+            {
+                return;
+            }
+
+            SyntaxNode labelSyntax = section.Labels.OfType<DefaultSwitchLabelSyntax>().FirstOrDefault() ?? (SyntaxNode)section;
+            parts.Add(new FirePart(
+                labelSyntax,
+                conditionText,
+                sw.Value,
+                (context, state, truth) =>
+                {
+                    if (!truth)
+                    {
+                        return state;
+                    }
+
+                    FactState current = state;
+                    foreach (IOperation caseValue in caseValues)
+                    {
+                        current = context.AssumeRelation(current, sw.Value, BinaryOperatorKind.NotEquals, caseValue, truth: true);
+                        if (current.IsBottom)
+                        {
+                            return current;
+                        }
+                    }
+
+                    return current;
+                },
+                new[] { sw.Value }));
         }
 
         private static void Decompose(IOperation? operation, bool want, IOperation? shown, ImmutableArray<FirePart>.Builder parts)
@@ -320,8 +370,15 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return;
             }
 
-            IArgumentOperation constant = arguments.FirstOrDefault(argument => argument.Value.ConstantValue.HasValue) ?? arguments[0];
-            IArgumentOperation variable = ReferenceEquals(constant, arguments[0]) ? arguments[1] : arguments[0];
+            IArgumentOperation? explicitConst = arguments.FirstOrDefault(argument => argument.Value.ConstantValue.HasValue);
+            if (explicitConst is null)
+            {
+                AddTwoVariableClampPart(arguments[0].Value, arguments[sizeof(byte)].Value, syntax, parts);
+                return;
+            }
+
+            IArgumentOperation constant = explicitConst;
+            IArgumentOperation variable = ReferenceEquals(constant, arguments[0]) ? arguments[sizeof(byte)] : arguments[0];
             if (variable.Value.ConstantValue.HasValue)
             {
                 return;
@@ -329,5 +386,32 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             parts.Add(RelationPart(variable.Value, isMin ? BinaryOperatorKind.GreaterThan : BinaryOperatorKind.LessThan, constant.Value, syntax));
         }
+
+        private static void AddTwoVariableClampPart(
+            IOperation first,
+            IOperation second,
+            SyntaxNode syntax,
+            ImmutableArray<FirePart>.Builder parts) =>
+            parts.Add(new FirePart(
+                syntax,
+                ProofText.Normalize(syntax),
+                first,
+                (context, state, truth) =>
+                {
+                    if (!truth)
+                    {
+                        return state;
+                    }
+
+                    bool firstAtMostSecond = context.AssumeRelation(state, first, BinaryOperatorKind.GreaterThan, second, truth: true).IsBottom;
+                    if (firstAtMostSecond)
+                    {
+                        return state.AsBottom();
+                    }
+
+                    bool secondAtMostFirst = context.AssumeRelation(state, second, BinaryOperatorKind.GreaterThan, first, truth: true).IsBottom;
+                    return secondAtMostFirst ? state.AsBottom() : state;
+                },
+                new[] { first, second }));
     }
 }

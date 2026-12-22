@@ -5785,7 +5785,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal static unsafe partial class Name3
                 {
-                    public static float Name4(float value32, float value33) { return default!; }
+                    public static float Name4(float value32, float value33) => value32 <= value33 ? value32 : value33;
                 }
                 public static unsafe partial class Name8
                 {
@@ -5862,7 +5862,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
             // END_CITED
                     internal static bool Name6(global::System.ReadOnlySpan<float> value34, global::System.ReadOnlySpan<bool> value35, global::System.ReadOnlySpan<float> value36, int value37, int value38, int value39, scoped out float value40) { value40 = default!; return default!; }
-                    private static uint Name5(ref byte value41, int value42, global::System.Runtime.Intrinsics.Vector128<float> value43, global::System.Runtime.Intrinsics.Vector128<float> value44) { return default!; }
+                    private static uint Name5(ref byte value41, int value42, global::System.Runtime.Intrinsics.Vector128<float> value43, global::System.Runtime.Intrinsics.Vector128<float> value44)
+                    {
+                        var value45 = Vector128.LessThanOrEqual(Vector128.Abs(value43), value44).ExtractMostSignificantBits();
+                        ref var value46 = ref Unsafe.Add(ref value41, value42);
+                        var value47 = Unsafe.ReadUnaligned<uint>(ref value46);
+                        Unsafe.WriteUnaligned(ref value46, value47 & ((value45 * 0x00204081u) & 0x01010101u));
+                        return (value47 * 0x01010101u) >> 24;
+                    }
                 }
             }
 

@@ -73,6 +73,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>Told of every reason a message builds in this compilation's analysis (a test of the reasons); null in a build.</summary>
         public System.Action<ClassOne.ProofReason>? ProofObserver { get; set; }
 
+        /// <inheritdoc />
+        public CompilationFacts? UnderlyingCompilationFacts => this;
+
+        /// <inheritdoc />
+        public bool SeedsFields => false;
+
         /// <summary>The same facts under another mode (what the proof may take as fact about the routes).</summary>
         public CompilationFacts ForMode(RouteMode mode) => mode == _mode ? this : new CompilationFacts(this, mode, _removedByTree);
 
@@ -164,6 +170,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         private CallIndex Index => _index.Value;
+
+        internal bool CallsDirectly(IMethodSymbol caller, IMethodSymbol callee)
+        {
+            foreach (CallSite site in Index.SitesOf(callee.OriginalDefinition))
+            {
+                if (site.Function is { } fn && SymbolEqualityComparer.Default.Equals(fn.OriginalDefinition, caller.OriginalDefinition))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         private ValueFact Compute(Request request, ISymbol symbol) =>
             symbol switch

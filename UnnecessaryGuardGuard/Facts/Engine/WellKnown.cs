@@ -111,12 +111,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             property.ContainingType is { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }
             && string.Equals(property.Name, member, System.StringComparison.Ordinal);
 
-        /// <summary>True for the IsEmpty of a Span, ReadOnlySpan, Memory, ReadOnlyMemory or ImmutableArray: true exactly when the length is 0.</summary>
+        /// <summary>True for the IsEmpty of a Span, ReadOnlySpan, Memory, ReadOnlyMemory, ImmutableArray or ReadOnlySequence: true exactly when the length is 0.</summary>
         public static bool IsEmptiness(IPropertySymbol property, Compilation? compilation) =>
             !property.IsIndexer
             && string.Equals(property.Name, "IsEmpty", System.StringComparison.Ordinal)
             && !property.Locations.Any(static location => location.IsInSource)
-            && IsType(property.ContainingType, compilation, "System.Span`1", "System.ReadOnlySpan`1", "System.Memory`1", "System.ReadOnlyMemory`1", "System.Collections.Immutable.ImmutableArray`1");
+            && IsType(property.ContainingType, compilation, "System.Span`1", "System.ReadOnlySpan`1", "System.Memory`1", "System.ReadOnlyMemory`1", "System.Collections.Immutable.ImmutableArray`1", "System.Buffers.ReadOnlySequence`1");
 
         /// <summary>The compilation an operation belongs to, or null for a detached operation.</summary>
         public static Compilation? CompilationOf(IOperation operation) => operation.SemanticModel?.Compilation;

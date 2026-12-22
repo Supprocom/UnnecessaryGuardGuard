@@ -115,6 +115,10 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         {
             public System.Action<UnnecessaryGuardGuard.ClassOne.ProofReason>? ProofObserver => null;
 
+            public UnnecessaryGuardGuard.Facts.CrossMethod.CompilationFacts? UnderlyingCompilationFacts => null;
+
+            public bool SeedsFields => false;
+
             public ValueFact FactOf(ISymbol symbol) => ValueFact.Top;
 
             public DialCuts CutsOfFact(ISymbol symbol) => DialCuts.CrossMethodBudget;

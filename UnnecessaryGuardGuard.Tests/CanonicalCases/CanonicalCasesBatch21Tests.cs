@@ -9115,7 +9115,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public const int Name31 = 4096;
                     public const int Name48 = 64;
                     public const int Name23 = 0;
-                    public static readonly Name9[] Name11 = default!;
+                    public static readonly Name9[] Name11 = [new Name9 { Name22 = 0 }, new Name9 { Name22 = 256 }, new Name9 { Name22 = 257 }, new Name9 { Name22 = 258 }, new Name9 { Name22 = 259 }, new Name9 { Name22 = 260 }, new Name9 { Name22 = 261 }];
                     private static readonly ushort[] Name51 = default!;
                     public static readonly byte[] Name13 = default!;
                     public static readonly bool[] Name26 = default!;
@@ -9473,7 +9473,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             + $"{Name70}…19");
                     }
                 }
-                    private static readonly bool[] Name12 = default!;
+                    private static readonly bool[] Name12 = [false, false, true, true, false, true, false];
                     private static global::System.Runtime.Intrinsics.Vector128<ushort> Name19(global::System.ReadOnlySpan<ushort> value102, global::System.ReadOnlySpan<ushort> value103, int value104, global::System.Runtime.Intrinsics.Vector128<ushort> value105) { return default!; }
                     private static uint Name20(global::System.Runtime.Intrinsics.Vector128<ushort> value106, global::System.Runtime.Intrinsics.Vector128<ushort> value107) =>
                             global::System.Runtime.Intrinsics.Vector128.ExtractMostSignificantBits(value106)
@@ -11042,7 +11042,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public const int Name3 = 16;
                     public const int Name18 = 64;
                     public const int Name13 = 0;
-                    public static readonly Name4[] Name5 = default!;
+                    public static readonly Name4[] Name5 = [new Name4 { Name14 = 0 }, new Name4 { Name14 = 1 }, new Name4 { Name14 = 2 }];
                 }
                 public static unsafe partial class Name20
                 {
@@ -11098,7 +11098,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                                 }
 
                                 uint value28 = Name12(value23, value24, value11[value27].Name14);
-                                if (value28 == 0)   // <- MUST-FIRE here
+                                if (value28 == 0)   // <- MUST-NOT-FIRE here
                                 {
                                     continue;
                                 }
@@ -11165,7 +11165,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
                 }
             // END_CITED
-                    private static readonly bool[] Name6 = default!;
+                    private static readonly bool[] Name6 = [false, true, true];
                     private static uint Name12(global::System.Runtime.Intrinsics.Vector128<ushort> value42, global::System.Runtime.Intrinsics.Vector128<ushort> value43, int value44)
                     {
                         global::System.Runtime.Intrinsics.Vector128<ushort> id = global::System.Runtime.Intrinsics.Vector128.Create((ushort)value44);
@@ -11187,7 +11187,42 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
                 }
                     private static void Name17(global::System.Span<ulong> value45, int value46, uint value47, int value48, int value49) { }
-                    private static void Name15(global::System.Span<ulong> value50, uint value51, int value52) { }
+                    public static void Name60(
+                        ReadOnlySpan<ushort> value61,
+                        ulong value62,
+                        Name1 value63,
+                        int value64,
+                        Span<ulong> value65,
+                        Span<ulong> value66)
+                    {
+                        Span<int> value67 = stackalloc int[Name2.Name5.Length];
+                        value67.Fill(-1);
+                        int value68 = 0;
+                        for (int value69 = 0; value69 < Name2.Name5.Length; value69++)
+                        {
+                            if ((value62 & (1UL << value69)) != 0)
+                            {
+                                value67[value69] = value68++;
+                            }
+                        }
+
+                        Name19(value61, value63, value64, value65, value66, value67);
+                    }
+                    private static ReadOnlySpan<ulong> Name61 =>
+                    [
+                        0x0000_0000_0000_0000, 0x0000_0000_0000_0001, 0x0000_0000_0001_0000, 0x0000_0000_0001_0001,
+                        0x0000_0001_0000_0000, 0x0000_0001_0000_0001, 0x0000_0001_0001_0000, 0x0000_0001_0001_0001,
+                        0x0001_0000_0000_0000, 0x0001_0000_0000_0001, 0x0001_0000_0001_0000, 0x0001_0000_0001_0001,
+                        0x0001_0001_0000_0000, 0x0001_0001_0000_0001, 0x0001_0001_0001_0000, 0x0001_0001_0001_0001
+                    ];
+                    private static void Name15(global::System.Span<ulong> value50, uint value51, int value52)
+                    {
+                        ReadOnlySpan<ulong> value53 = Name61;
+                        value50[0] |= value53[(int)(value51 & 0xF)] << value52;
+                        value50[1] |= value53[(int)((value51 >> 4) & 0xF)] << value52;
+                        value50[2] |= value53[(int)((value51 >> 8) & 0xF)] << value52;
+                        value50[3] |= value53[(int)((value51 >> 12) & 0xF)] << value52;
+                    }
                 }
                 public unsafe readonly partial record struct Name4
                 {
@@ -13297,10 +13332,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-0977")]
         public Task CC0977Async() =>
+            // 22 Dec 2026 (Overwatch ruling): absent transparent type has slot -1 from Fill(-1); runtime execution on a section with type 1 present and type 2 absent succeeds with guard (masks[0]=0x0000000000000001) and throws System.IndexOutOfRangeException ("Index was outside the bounds of the array.") at index -64 + planeWord without guard. Flipped to MustNotFire / NoClass3.
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0977",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.OtherFindingClass12NotClass3,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
                 Source0977);
 
         [Fact(DisplayName = "CC-0978")]

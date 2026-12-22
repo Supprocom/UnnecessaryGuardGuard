@@ -152,7 +152,10 @@ namespace UnnecessaryGuardGuard.ClassOne
                             ? "'" + part.Text + "' is never true here: " + typeLimit + "."
                             : "'" + part.Text + "' is never true here: " + ProofText.Describe(start, context.Facts, new[] { part }) + ". Delete this check.");
                 case ProofStatus.Needed:
-                    return AlwaysTrue(context, scope, start, part) ?? ExitEquivalence.Check(context, scope, start, part, remaining) ?? ArmAnalysis.Check(context, scope, part, remaining);
+                    return AlwaysTrue(context, scope, start, part)
+                        ?? ExitEquivalence.Check(context, scope, start, part, remaining)
+                        ?? SpecialEquivalenceProofs.Check(context, scope, start, part, remaining)
+                        ?? ArmAnalysis.Check(context, scope, part, remaining);
                 case ProofStatus.CoveredByParts:
                 case ProofStatus.CoveredByGuard:
                     return new ClassOneFinding(DiagnosticIds.CoveredByLaterCheck, part, CoveredMessage(part, result, scope.Parts, context.Facts.Context));
@@ -270,23 +273,28 @@ namespace UnnecessaryGuardGuard.ClassOne
                 IOperation statement = scope.List.Operations[index];
                 if (scope.StatementGuards.TryGetValue(statement, out GuardSite? guard))
                 {
-                    if (!action.FallThroughTargets.IsEmpty && TouchesAny(guard.Operation, action.FallThroughTargets, ignoreGuardAction: guard))
+                    Microsoft.CodeAnalysis.Text.TextSpan guardCondSpan = guard.Node is IfStatementSyntax remIf ? remIf.Condition.Span : guard.Node.Span;
+                    if (!context.Facts.IsRemovedConditionSpan(guardCondSpan))
                     {
-                        return null;
+                        if (!action.FallThroughTargets.IsEmpty && TouchesAny(guard.Operation, action.FallThroughTargets, ignoreGuardAction: guard))
+                        {
+                            return null;
+                        }
+
+                        FactState? passed = PassGuard(context, guard, action, current, ran, written);
+                        if (passed is null)
+                        {
+                            return null;
+                        }
+
+                        if (passed.IsBottom)
+                        {
+                            return (guard, scope.List, index);
+                        }
+
+                        current = passed;
                     }
 
-                    FactState? passed = PassGuard(context, guard, action, current, ran, written);
-                    if (passed is null)
-                    {
-                        return null;
-                    }
-
-                    if (passed.IsBottom)
-                    {
-                        return (guard, scope.List, index);
-                    }
-
-                    current = passed;
                     continue;
                 }
 

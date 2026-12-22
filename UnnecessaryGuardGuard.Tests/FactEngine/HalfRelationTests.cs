@@ -53,7 +53,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         [Fact]
         public void AFloatMinOfTheValueAndTheDifferenceLeavesNoRelation()
         {
-            // MathBlocks' Math binds to a Min(float, float): n - k rounds to a float above 2^24, so k + k <= n does not follow (k = 16777219, n = 33554438 gives k' = 16777220).
+            // A single-precision Min(float, float): n - k rounds to a float above 2^24, so k + k <= n does not follow (k = 16777219, n = 33554438 gives k' = 16777220).
             var probe = FactProbe.Create("static void M(int k, long n) { if (k < 0 || k > n) return; k = (int)MathF.Min(k, n - k); if (k >= 600) Probe(n - k); }");
             Assert.True(probe.At(0).Range.Lo is not { } low || low < 600, probe.At(0).Range.ToString());
         }

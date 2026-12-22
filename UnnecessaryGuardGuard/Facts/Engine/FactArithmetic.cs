@@ -232,10 +232,53 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 BinaryOperatorKind.Remainder => RemainderRange(a, b),
                 BinaryOperatorKind.And => AndRange(a, b),
                 BinaryOperatorKind.RightShift => ShiftRightRange(a, b, type),
+                BinaryOperatorKind.LeftShift => ShiftLeftRange(a, b, type),
                 _ => null,
             };
 
-            return mathematical is { } range ? typed.WithRange(FactTypes.Clip(range, type, isChecked)) : typed;
+            ValueFact result = mathematical is { } range ? typed.WithRange(FactTypes.Clip(range, type, isChecked)) : typed;
+            if (kind == BinaryOperatorKind.And && !left.Set.IsTop && b.IsPoint && b.Lo is { } mask)
+            {
+                SmallSet mapped = MapBitwiseAndSet(left.Set, mask);
+                return FactReduction.Reduce(result.WithSet(mapped));
+            }
+
+            return result;
+        }
+
+        private static SmallSet MapBitwiseAndSet(SmallSet source, long mask)
+        {
+            if (source.Values is not { } values)
+            {
+                return SmallSet.Top;
+            }
+
+            SmallSet result = SmallSet.Empty;
+            foreach (long member in values)
+            {
+                result = result.Join(SmallSet.Of(member & mask));
+            }
+
+            return result;
+        }
+
+        private static Interval? ShiftLeftRange(Interval value, Interval count, ITypeSymbol? type)
+        {
+            int width = type?.SpecialType switch
+            {
+                SpecialType.System_Int32 or SpecialType.System_UInt32 => sizeof(int) * Limits.LimitsCollector.BitsPerByte,
+                SpecialType.System_Int64 => sizeof(long) * Limits.LimitsCollector.BitsPerByte,
+                _ => 0,
+            };
+            if (width == 0 || !value.IsPoint || !count.IsPoint || value.Lo is not { } v || count.Lo is not { } c || c < 0 || c >= width)
+            {
+                return null;
+            }
+
+            long shifted = width == sizeof(int) * Limits.LimitsCollector.BitsPerByte
+                ? (type?.SpecialType == SpecialType.System_UInt32 ? (uint)v << (int)c : unchecked((int)v << (int)c))
+                : unchecked(v << (int)c);
+            return Interval.Point(shifted);
         }
 
         // The range of a right shift by a known count: monotone in the value (an arithmetic shift of a signed value, a plain one of an unsigned one),

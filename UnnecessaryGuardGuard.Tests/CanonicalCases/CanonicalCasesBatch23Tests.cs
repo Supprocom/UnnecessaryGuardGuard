@@ -1592,26 +1592,73 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     return value2;
                 }
             // END_CITED
-                    private protected readonly Name5.Name22[] Name10 = default!;
-                    private protected readonly Name5.Name6[] Name7 = default!;
-                    private protected int Name18;
+                    private protected readonly Name5.Name22[] Name10 = [];
+                    private protected readonly Name5.Name6[] Name7 = [];
+                    private protected int Name18 = -1;
                     private protected long Name16;
                     private protected long Name4;
                     private protected bool Name17;
+                    private protected Name21(int slotCount, int slotCapacity, int slotsPerPage, int elementSize)
+                    {
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(slotCount);
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(slotCapacity);
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(slotsPerPage);
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(elementSize);
+                        nuint stride = checked((nuint)slotCapacity * (nuint)elementSize);
+                        Name5.Acquire(slotCount, slotsPerPage, stride, out Name10, out Name7);
+                        Name18 = slotCount - 1;
+                    }
                     private protected void Name2(string value11) { }
                     private protected void Name1(string value12) { }
-                    private bool Name9(in Name5.Name6 value13) { return default!; }
-                    private void Name13(ref Name5.Name6 value14, bool value4 = false) { }
-                    private protected void Name3(ref long value15) { }
+                    private bool Name9(in Name5.Name6 value13)
+                    {
+                        foreach (ref readonly Name5.Name22 slab in Name10.AsSpan(value13.Name11, value13.Name12))
+                        {
+                            if (slab.Name19 < -1)
+                                return false;
+                        }
+                        return true;
+                    }
+                    private void Name13(ref Name5.Name6 value14, bool value4 = false)
+                    {
+                        if (value14.Name8 == 0)
+                            return;
+                        NativeMemory.AlignedFree((void*)value14.Pointer);
+                        value14 = default;
+                    }
+                    private protected void Name3(ref long value15) { value15++; }
                 }
                 internal static unsafe partial class Name5
                 {
+                    internal static void Acquire(int slotCount, int slotsPerPage, nuint stride, out Name22[] slots, out Name6[] pages)
+                    {
+                        slots = new Name22[slotCount];
+                        pages = new Name6[1 + (slotCount - 1) / slotsPerPage];
+                        int prepared = 0;
+                        foreach (ref Name6 page in pages.AsSpan())
+                        {
+                            int first = prepared;
+                            int count = Math.Min(slotsPerPage, slotCount - first);
+                            nuint bytes = checked(stride * (nuint)count);
+                            void* mem = NativeMemory.AlignedAlloc(bytes, 64);
+                            page = new Name6((IntPtr)mem, bytes, first, count);
+                            prepared += count;
+                        }
+                    }
                     internal unsafe partial struct Name22
                     {
                         internal int Name19;
                     }
                     internal unsafe readonly partial struct Name6
                     {
+                        internal Name6(IntPtr pointer, nuint allocationBytes, int firstSlot, int slotCount)
+                        {
+                            Pointer = pointer;
+                            Name8 = allocationBytes;
+                            Name11 = firstSlot;
+                            Name12 = slotCount;
+                        }
+                        internal readonly IntPtr Pointer;
                         internal readonly nuint Name8;
                         internal readonly int Name11;
                         internal readonly int Name12;

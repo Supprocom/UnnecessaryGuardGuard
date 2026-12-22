@@ -15,14 +15,77 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             operation switch
             {
                 IInvocationOperation invocation => !IsOperationTable(invocation.TargetMethod)
-                    && !IsPureEnumerableQuery(invocation, compilation ?? WellKnown.CompilationOf(invocation)),
-                IObjectCreationOperation creation => creation.Constructor is { } constructor && !IsOperationTable(constructor),
+                    && !IsPureEnumerableQuery(invocation, compilation ?? WellKnown.CompilationOf(invocation))
+                    && !IsReadOnlySdkOrThrowHelperCall(invocation, compilation ?? WellKnown.CompilationOf(invocation)),
+                IObjectCreationOperation creation => creation.Constructor is { } constructor
+                    && !IsOperationTable(constructor)
+                    && !IsEmptyListCreation(creation),
                 IPropertyReferenceOperation property => !IsLibraryProperty(property.Property, compilation ?? WellKnown.CompilationOf(property)) && !IsPlainAutoProperty(property.Property),
                 IEventReferenceOperation => true,
                 IAwaitOperation => true,
                 ILockOperation => true,
                 _ => false,
             };
+
+        private static bool IsEmptyListCreation(IObjectCreationOperation creation) =>
+            (creation.Initializer is null || creation.Initializer.Initializers.IsEmpty)
+            && WellKnown.IsLibraryType(creation.Type, "System.Collections.Generic.List`1")
+            && (creation.Arguments.IsEmpty
+                || (creation.Arguments.Length == sizeof(byte) && creation.Arguments[0].Parameter?.Type.SpecialType == SpecialType.System_Int32));
+
+        private static bool IsReadOnlySdkOrThrowHelperCall(IInvocationOperation invocation, Compilation? compilation)
+        {
+            IMethodSymbol method = invocation.TargetMethod;
+            if (compilation is not null && Guards.GuardWalker.IsThrowHelper(compilation, invocation))
+            {
+                return true;
+            }
+
+            INamedTypeSymbol? owner = method.ContainingType;
+            if (owner is null)
+            {
+                return false;
+            }
+
+            if (WellKnown.IsLibraryType(owner, "System.BitConverter", "System.Numerics.BitOperations"))
+            {
+                return !method.ReturnsVoid && method.Parameters.All(static p => p.RefKind == RefKind.None);
+            }
+
+            if (WellKnown.IsLibraryType(owner, "System.MemoryExtensions") && NameIs(method.Name, "AsSpan"))
+            {
+                return true;
+            }
+
+            if (WellKnown.IsLibraryType(owner, "System.Runtime.Intrinsics.Vector128"))
+            {
+                return !method.ReturnsVoid
+                    && (NameIs(method.Name, "LoadUnsafe") || method.Parameters.All(static p => p.RefKind != RefKind.Out));
+            }
+
+            if (WellKnown.IsLibraryType(owner, "System.Runtime.CompilerServices.Unsafe"))
+            {
+                return method.Name is "ReadUnaligned" or "Read" or "Add" or "AddByteOffset" or "As" or "AsRef" or "SizeOf" or "AreSame" or "IsNullRef";
+            }
+
+            if (WellKnown.IsLibraryType(owner, "System.Collections.Generic.Dictionary`2", "System.Collections.Generic.IDictionary`2", "System.Collections.Generic.IReadOnlyDictionary`2"))
+            {
+                return method.Name is "TryGetValue" or "ContainsKey";
+            }
+
+            if (WellKnown.IsLibraryType(owner, "System.Collections.Generic.HashSet`1") && NameIs(method.Name, "Contains"))
+            {
+                return true;
+            }
+
+            if (WellKnown.IsLibraryType(owner, "Microsoft.CodeAnalysis.SymbolEqualityComparer")
+                && method.Name is "Equals" or "GetHashCode")
+            {
+                return true;
+            }
+
+            return WellKnown.IsLibraryType(owner, "System.Collections.Generic.IEqualityComparer`1") && NameIs(method.Name, "Equals");
+        }
 
         private static bool IsPureEnumerableQuery(IInvocationOperation invocation, Compilation? compilation)
         {
@@ -152,10 +215,22 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         /// <summary>True for a stateless property of an SDK-shipped library type other than the few that read changing state, such as Lazy.Value, Task.Result or IEnumerator.Current.</summary>
         public static bool IsLibraryProperty(IPropertySymbol property, Compilation? compilation) =>
-            compilation is not null
-            && DotNetAssemblies.ShipsWithSdk(compilation, property.ContainingType)
-            && !property.Locations.Any(static location => location.IsInSource)
-            && !IsImpureLibraryProperty(property);
+            !property.Locations.Any(static location => location.IsInSource)
+            && !IsImpureLibraryProperty(property)
+            && ((compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, property.ContainingType))
+                || (property.SetMethod is null && IsReadOnlyRoslynMetadataOwner(property.ContainingType)));
+
+        internal static bool IsReadOnlyRoslynMetadataOwner(INamedTypeSymbol? owner) =>
+            WellKnown.IsLibraryType(
+                owner,
+                "Microsoft.CodeAnalysis.IOperation",
+                "Microsoft.CodeAnalysis.Operations.IAnonymousFunctionOperation",
+                "Microsoft.CodeAnalysis.Operations.ILocalFunctionOperation",
+                "Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext",
+                "Microsoft.CodeAnalysis.Diagnostics.OperationBlockAnalysisContext",
+                "Microsoft.CodeAnalysis.ISymbol",
+                "Microsoft.CodeAnalysis.SymbolEqualityComparer",
+                "Microsoft.CodeAnalysis.SyntaxNode");
 
         private static bool IsImpureLibraryProperty(IPropertySymbol property) =>
             (NameIs(property.Name, "Value") && WellKnown.IsLibraryType(property.ContainingType, "System.Lazy`1"))

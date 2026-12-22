@@ -140,12 +140,66 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
 
                 var operation = _bodies.ModelOf(syntax.SyntaxTree).GetOperation(initializer.Value);
-                return operation is { ConstantValue.HasValue: true }
-                    ? FactEvaluator.FromConstant(operation.Type, operation.ConstantValue.Value).Meet(declared)
+                if (operation is { ConstantValue.HasValue: true })
+                {
+                    return FactEvaluator.FromConstant(operation.Type, operation.ConstantValue.Value).Meet(declared);
+                }
+
+                if (TryFixedLengthArrayInitializer(operation) is { } fixedLength)
+                {
+                    return declared.WithNullness(NullState.NotNull).WithLength(Interval.Point(fixedLength)).Meet(declared);
+                }
+
+                return field.IsStatic && field.IsReadOnly && !field.Type.IsReferenceType && TryEvaluateStaticInitializerCall(operation) is { } callFact
+                    ? callFact.Meet(declared)
                     : declared;
             }
 
             return DefaultValue(field.Type, declared);
+        }
+
+        private static int? TryFixedLengthArrayInitializer(IOperation? operation)
+        {
+            IOperation? core = Guards.ValidityTests.StripConversions(operation);
+            if (core is IArrayCreationOperation { DimensionSizes: var dims }
+                && dims.Length == sizeof(byte)
+                && dims[0].ConstantValue is { HasValue: true } dimConstant
+                && Analysis.ConstantReads.IntegerOfConstant(dimConstant.Value) is >= 0 and <= int.MaxValue and var dimLength)
+            {
+                return (int)dimLength;
+            }
+
+            if (core is ICollectionExpressionOperation collection && collection.Elements.All(static element => element is not ISpreadOperation))
+            {
+                return collection.Elements.Length;
+            }
+
+            return null;
+        }
+
+        private ValueFact? TryEvaluateStaticInitializerCall(IOperation? operation)
+        {
+            if (operation is null
+                || FactContext.Unwrap(operation) is not IInvocationOperation { Instance: null } initCall
+                || initCall.Arguments.Length != initCall.TargetMethod.Parameters.Length)
+            {
+                return null;
+            }
+
+            var args = new ValueFact[initCall.TargetMethod.Parameters.Length];
+            foreach (IArgumentOperation arg in initCall.Arguments)
+            {
+                if (arg.Parameter is not { RefKind: RefKind.None } param
+                    || param.Ordinal >= args.Length
+                    || !arg.Value.ConstantValue.HasValue)
+                {
+                    return null;
+                }
+
+                args[param.Ordinal] = FactEvaluator.FromConstant(arg.Value.Type, arg.Value.ConstantValue.Value);
+            }
+
+            return EvaluateCallWithArguments(initCall.TargetMethod, System.Collections.Immutable.ImmutableArray.Create(args), NoSymbolFacts.Instance);
         }
 
         private static ValueFact DefaultValue(ITypeSymbol type, ValueFact declared)
@@ -206,13 +260,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         /// <summary>The outside facts of a method body read for what it returns: nothing is known about its own parameters, everything else comes from the compilation.</summary>
-        private sealed class OpenParameterFacts : ISymbolFacts
+        internal sealed class OpenParameterFacts : ISymbolFacts
         {
-            private readonly CompilationFacts _inner;
+            private readonly ISymbolFacts _inner;
             private readonly IMethodSymbol _method;
             private readonly System.Collections.Immutable.ImmutableArray<ValueFact> _arguments;
 
-            public OpenParameterFacts(CompilationFacts inner, IMethodSymbol method, System.Collections.Immutable.ImmutableArray<ValueFact> arguments = default)
+            public OpenParameterFacts(ISymbolFacts inner, IMethodSymbol method, System.Collections.Immutable.ImmutableArray<ValueFact> arguments = default)
             {
                 _inner = inner;
                 _method = method;
@@ -220,6 +274,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             public System.Action<ClassOne.ProofReason>? ProofObserver => _inner.ProofObserver;
+
+            public CompilationFacts? UnderlyingCompilationFacts => _inner.UnderlyingCompilationFacts;
+
+            public bool SeedsFields => false;
 
             public ValueFact FactOf(ISymbol symbol) => IsOwnParameter(symbol) ? ArgumentFact(symbol) : _inner.FactOf(symbol);
 
@@ -267,6 +325,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             private readonly System.Func<IFieldSymbol, ValueFact?> _seed;
 
             public System.Action<ClassOne.ProofReason>? ProofObserver => _inner.ProofObserver;
+
+            public CompilationFacts? UnderlyingCompilationFacts => _inner;
+
+            public bool SeedsFields => true;
 
             public SeededFacts(CompilationFacts inner, INamedTypeSymbol type, bool isStatic, System.Func<IFieldSymbol, ValueFact?> seed)
             {

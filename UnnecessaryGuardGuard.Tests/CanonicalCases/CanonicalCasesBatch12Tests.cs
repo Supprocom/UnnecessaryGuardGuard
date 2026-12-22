@@ -397,6 +397,36 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
                 }
             // END_CITED
+                internal static int Name3(double value2, double value3, double value4, int value5, int value6, out double value7, out double value8)
+                {
+                    const int value9 = 4;
+                    var value10 = new double[3];
+                    value10[0] = value2;
+                    value10[1] = value3;
+                    value10[2] = value4;
+                    var value11 = new int[20];
+                    var value12 = new double[20];
+                    var value13 = new double[20];
+                    var value14 = value5 - 1;
+                    var value15 = (value6 - 3) / 24;
+                    if (value15 < 0)
+                        value15 = 0;
+                    var value16 = value6 - 24 * (value15 + 1);
+                    var value17 = value9;
+                    for (var value18 = 0; value18 <= value9; value18++)
+                        value13[value18] = value10[0];
+                    value11[0] = 1;
+                    for (var value19 = value17; value19 >= 0; value19--)
+                    {
+                        var value20 = 0.0;
+                        for (var value21 = 0; value21 <= value9 && value21 <= value17 - value19; value21++)
+                            value20 += Name1(value21) * value13[value19 + value21];
+                        value12[value17 - value19] = value20;
+                    }
+                    value7 = value12[0];
+                    value8 = value12[1];
+                    return value16 & 7;
+                }
                 }
             }
 
@@ -2367,15 +2397,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 public unsafe readonly partial record struct Name1
                 {
-                    public Name1(float value14, float value15) { }
+                    public Name1(float value14, float value15) { Name4 = value14; Name5 = value15; }
                     public float Name4 { get; init; }
                     public float Name5 { get; init; }
                 }
                 internal static unsafe partial class Name2
                 {
-                    public static float Name3 { get; }
-                    public static int Name7(int value16, int value17) { return default!; }
-                    public static bool Name6(float value18) { return default!; }
+                    public static float Name3 => System.BitConverter.Int32BitsToSingle(0x7fc0_0000);
+                    public static int Name7(int value16, int value17) => value16 > value17 ? value16 : value17;
+                    public static bool Name6(float value18) => ((uint)System.BitConverter.SingleToInt32Bits(value18) & 0x7fff_ffffu) > 0x7f80_0000u;
                 }
                 public static unsafe partial class Name9
                 {

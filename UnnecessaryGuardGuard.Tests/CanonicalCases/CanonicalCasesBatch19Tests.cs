@@ -4281,7 +4281,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     public Name16(nuint value153, nuint value154) { }
                 }
-                internal unsafe partial class Name175
+                internal sealed unsafe partial class Name175
                 {
             // BEGIN_CITED
                 [System.Diagnostics.CodeAnalysis.SuppressMessage("…1", "…2", Justification = "…3")]
@@ -4855,9 +4855,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                     private static global::System.Collections.Generic.List<Name122> Name123(Name48[] value162, Name48[] value163, global::System.Collections.Generic.IReadOnlyList<long> value164) { return default!; }
                     public void Dispose() { }
-                    private unsafe partial class Name157
+                    private sealed unsafe partial class Name157
                     {
-                        internal Name180<Name20> Name72 { get; }
+                        internal Name180<Name20> Name72 { get; private set; }
                         internal Name181<Name20, Name78, ushort, uint, ulong, ulong, byte, byte, byte> Name86 { get; }
                         internal Name182<Name20, Name78, ushort, uint, ulong> Name89 { get; }
                         internal Name182<Name20, Name78, ushort, uint, ulong> Name94 { get; }
@@ -4876,8 +4876,42 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         internal int Name103 { get; set; }
                         internal long Name120 { get; set; }
                         internal bool Name87 { get; }
-                        internal void Name66(Name33 value165, global::System.Action<Name34> value166, global::System.Collections.Generic.List<Name125>? value167, int value168, long value169, int value170, int value171, long value172) { }
-                        internal void Name169() { }
+                        private Name33 _req;
+                        private int _minimumCount;
+                        private int _batchCap;
+                        private long _startDemand;
+                        internal int BatchCount { get; private set; }
+                        internal long BatchDemand { get; private set; }
+                        internal Name157()
+                        {
+                            Name72 = BuildSpan;
+                        }
+                        internal void Name66(Name33 value165, global::System.Action<Name34> value166, global::System.Collections.Generic.List<Name125>? value167, int value168, long value169, int value170, int value171, long value172)
+                        {
+                            _req = value165;
+                            _startDemand = value169;
+                            _minimumCount = value170;
+                            _batchCap = value171;
+                            BatchCount = 0;
+                            BatchDemand = 0;
+                        }
+                        internal void Name169()
+                        {
+                            _req = default;
+                            _startDemand = 0;
+                            _minimumCount = 0;
+                            _batchCap = 0;
+                            BatchCount = 0;
+                            BatchDemand = 0;
+                        }
+                        private void BuildSpan(scoped Name188<Name20> cells)
+                        {
+                            while (BatchCount < _batchCap && (_startDemand + BatchDemand < _req.Name128 || BatchCount < _minimumCount))
+                            {
+                                BatchDemand += 1;
+                                BatchCount += 1;
+                            }
+                        }
                         internal void Name108() { }
                     }
                     private unsafe readonly partial record struct Name191
