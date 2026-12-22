@@ -102,21 +102,26 @@ namespace UnnecessaryGuardGuard.Defer
             var types = RuleOptions.Names(provider, tree, this, "excluded_type_names_with_derived_types");
             for (ISymbol? symbol = method; symbol is not null and not INamespaceSymbol { IsGlobalNamespace: true }; symbol = symbol.ContainingSymbol)
             {
-                if (RuleOptions.Matches(symbols, symbol))
-                {
-                    return false;
-                }
-            }
-
-            for (var type = method.ContainingType; type is not null; type = type.BaseType)
-            {
-                if (RuleOptions.Matches(types, type))
+                if (RuleOptions.Matches(symbols, symbol) || HasMatchingBase(types, symbol as INamedTypeSymbol))
                 {
                     return false;
                 }
             }
 
             return !IsSealedOwnOverride(method) && !IsGenerated(method, tree);
+        }
+
+        private static bool HasMatchingBase(ImmutableArray<string> entries, INamedTypeSymbol? type)
+        {
+            for (var current = type; current is not null; current = current.BaseType)
+            {
+                if (RuleOptions.Matches(entries, current))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static string VisibilityOf(ISymbol symbol)
@@ -206,6 +211,7 @@ namespace UnnecessaryGuardGuard.Defer
             private readonly bool _followCalls;
             private readonly Dictionary<CaptureId, IOperation> _captures = new();
             private readonly HashSet<ILocalSymbol> _copies = new(SymbolEqualityComparer.Default);
+            private readonly Dictionary<ILocalSymbol, IFlowAnonymousFunctionOperation> _lambdas = new(SymbolEqualityComparer.Default);
             private readonly List<Step>[] _steps;
             private readonly (SyntaxNode Syntax, bool OnTrue)?[] _branches;
 
@@ -231,78 +237,74 @@ namespace UnnecessaryGuardGuard.Defer
                 }
             }
 
-            /// <summary>The first use that is unvalidated because <paramref name="check"/> is gone, or null when there is none.</summary>
+            /// <summary>The first use that <paramref name="check"/> protects: validated with it, unvalidated without it; or null.</summary>
             public SyntaxNode? UseThatNeeds(SyntaxNode check)
             {
                 bool InCheck(SyntaxNode syntax) => check.Span.Contains(syntax.Span);
-                if (ChecksOf(InCheck) is not { Count: > 0 } checks)
+                if (!Validates(InCheck))
                 {
                     return null;
                 }
 
                 var repeated = RepeatedChecks(InCheck);
-                return FirstUseWithout(checks, syntax => !InCheck(syntax) && !repeated.Contains(syntax));
+                return FirstUseLost(syntax => !InCheck(syntax) && !repeated.Contains(syntax));
             }
 
-            // Where the checked code validates the parameter; null when something before it already has.
-            private List<(int Block, int Step)>? ChecksOf(Func<SyntaxNode, bool> inCheck)
+            // True when the checked code validates the parameter and nothing before it already has.
+            private bool Validates(Func<SyntaxNode, bool> inCheck)
             {
                 var all = Solve(_ => true, usesValidate: true);
-                var checks = new List<(int Block, int Step)>();
+                var found = false;
                 foreach (var block in _graph.Blocks)
                 {
-                    var steps = _steps[block.Ordinal];
                     var validated = all[block.Ordinal];
-                    for (var index = 0; index < steps.Count; index++)
+                    foreach (var step in _steps[block.Ordinal])
                     {
-                        if (!steps[index].IsUse && inCheck(steps[index].Syntax))
+                        if (!step.IsUse && inCheck(step.Syntax))
                         {
                             if (validated)
                             {
-                                return null;
+                                return false;
                             }
 
-                            checks.Add((block.Ordinal, index));
+                            found = true;
                         }
 
-                        validated = After(validated, steps[index], _ => true, usesValidate: true);
+                        validated = After(validated, step, _ => true, usesValidate: true);
                     }
 
                     if (_branches[block.Ordinal] is { } branch && inCheck(branch.Syntax))
                     {
                         if (validated)
                         {
-                            return null;
+                            return false;
                         }
 
-                        checks.Add((block.Ordinal, steps.Count));
+                        found = true;
                     }
                 }
 
-                return checks;
+                return found;
             }
 
-            private SyntaxNode? FirstUseWithout(List<(int Block, int Step)> checks, Func<SyntaxNode, bool> remains)
+            private SyntaxNode? FirstUseLost(Func<SyntaxNode, bool> remains)
             {
+                var all = Solve(_ => true, usesValidate: true);
                 var without = Solve(remains, usesValidate: true);
-                var reachable = ReachableFrom(checks);
                 SyntaxNode? first = null;
                 foreach (var block in _graph.Blocks)
                 {
-                    var steps = _steps[block.Ordinal];
-                    var validated = without[block.Ordinal];
-                    for (var index = 0; index < steps.Count; index++)
+                    var with = all[block.Ordinal];
+                    var lost = without[block.Ordinal];
+                    foreach (var step in _steps[block.Ordinal])
                     {
-                        var step = steps[index];
-                        if (step.IsUse
-                            && !validated
-                            && (reachable.Contains(block.Ordinal) || checks.Any(at => at.Block == block.Ordinal && at.Step <= index))
-                            && (first is null || step.Syntax.SpanStart < first.SpanStart))
+                        if (step.IsUse && with && !lost && (first is null || step.Syntax.SpanStart < first.SpanStart))
                         {
                             first = step.Syntax;
                         }
 
-                        validated = After(validated, step, remains, usesValidate: true);
+                        with = After(with, step, _ => true, usesValidate: true);
+                        lost = After(lost, step, remains, usesValidate: true);
                     }
                 }
 
@@ -392,27 +394,15 @@ namespace UnnecessaryGuardGuard.Defer
                     state = truth == condition.OnTrue;
                 }
 
-                return state;
+                return state || ValidatesInFinally(branch, enabled);
             }
 
-            private HashSet<int> ReachableFrom(List<(int Block, int Step)> checks)
-            {
-                var reached = new HashSet<int>();
-                var work = new Stack<BasicBlock>(checks.Select(check => _graph.Blocks[check.Block]));
-                while (work.Count > 0)
-                {
-                    var block = work.Pop();
-                    foreach (var next in new[] { block.FallThroughSuccessor?.Destination, block.ConditionalSuccessor?.Destination })
-                    {
-                        if (next is not null && reached.Add(next.Ordinal))
-                        {
-                            work.Push(next);
-                        }
-                    }
-                }
-
-                return reached;
-            }
+            // The graph leads a normal exit from a try past its finally, so what the finally validates is added on the way.
+            private bool ValidatesInFinally(ControlFlowBranch branch, Func<SyntaxNode, bool> enabled) =>
+                branch.FinallyRegions.Any(region => _graph.Blocks
+                    .Where(block => block.Ordinal >= region.FirstBlockOrdinal && block.Ordinal <= region.LastBlockOrdinal)
+                    .Any(block => _steps[block.Ordinal].Any(step => !step.IsUse && enabled(step.Syntax))
+                        || (_branches[block.Ordinal] is { } condition && enabled(condition.Syntax))));
 
             private void Collect(IOperation operation, List<Step> steps)
             {
@@ -432,6 +422,9 @@ namespace UnnecessaryGuardGuard.Defer
                     case ISimpleAssignmentOperation { Target: IParameterReferenceOperation target } assignment when IsParameter(target):
                         steps.Add(new Step(assignment.Syntax, IsUse: false));
                         break;
+                    case ISimpleAssignmentOperation { Target: ILocalReferenceOperation local, Value: IDelegateCreationOperation { Target: IFlowAnonymousFunctionOperation lambda } }:
+                        _lambdas[local.Local] = lambda;
+                        break;
                     case ISimpleAssignmentOperation { Target: ILocalReferenceOperation local } assignment when IsParameter(assignment.Value):
                         _copies.Add(local.Local);
                         break;
@@ -446,6 +439,9 @@ namespace UnnecessaryGuardGuard.Defer
             {
                 switch (operation)
                 {
+                    case IInvocationOperation { Instance: ILocalReferenceOperation invoked } call when _lambdas.TryGetValue(invoked.Local, out var lambda):
+                        Body(_graph.GetAnonymousFunctionControlFlowGraph(lambda), call, steps);
+                        break;
                     case IInvocationOperation call:
                         Use(call.Instance, steps);
                         Call(call.TargetMethod, call.Arguments, call, steps);
@@ -481,7 +477,7 @@ namespace UnnecessaryGuardGuard.Defer
                 }
 
                 // The rule's own test of a null-check method is its name.
-                if (target is { IsStatic: true, ReturnType.SpecialType: SpecialType.System_Boolean }
+                if (target is { IsStatic: true, ReturnType.SpecialType: SpecialType.System_Boolean, Parameters: [{ Type.IsValueType: false }] }
                     && target.Name.StartsWith("IsNull", StringComparison.Ordinal)
                     && arguments is [var only]
                     && IsParameter(only.Value))
@@ -544,8 +540,13 @@ namespace UnnecessaryGuardGuard.Defer
                     return;
                 }
 
-                var body = new ParameterFlow(_rule, _graph.GetLocalFunctionControlFlowGraph(function), _parameter, followCalls: false);
-                if (body.HasUnvalidatedUse())
+                Body(_graph.GetLocalFunctionControlFlowGraph(function), call, steps);
+            }
+
+            // A local function or lambda the method invokes uses the parameter where it is invoked.
+            private void Body(ControlFlowGraph body, IOperation call, List<Step> steps)
+            {
+                if (new ParameterFlow(_rule, body, _parameter, followCalls: false).HasUnvalidatedUse())
                 {
                     steps.Add(new Step(call.Syntax, IsUse: true));
                 }
