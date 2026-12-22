@@ -579,7 +579,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             IPropertySymbol property = reference.Property;
             if (_context.TryGetKey(reference) is { } key)
             {
-                return state.Get(key);
+                ValueFact held = state.Get(key);
+                return IsOperationTreeValue(reference) ? held.WithNullness(held.Nullness.Meet(NullState.NotNull)) : held;
             }
 
             ValueFact typed = FactTypes.TopOfExpression(property.Type);
@@ -611,9 +612,24 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return Evaluate(state, instance).WithNullness(NullState.NotNull);
             }
 
+            if (IsOperationTreeValue(reference))
+            {
+                return typed.WithNullness(NullState.NotNull);
+            }
+
             // A get-only or init-only auto-property of another instance: what every constructor leaves in it.
             return property.Parameters.IsEmpty ? typed.Meet(_context.SymbolFacts.FactOf(property)) : typed;
         }
+
+        // Only Roslyn implements its operation tree ([InternalImplementationOnly]), so a get-only property that an IOperation interface
+        // declares non-null is what Roslyn documents it to be. Not through `?.`, whose result is null with its receiver.
+        private static bool IsOperationTreeValue(IPropertyReferenceOperation reference) =>
+            reference.Property is { SetMethod: null, Type.IsReferenceType: true, NullableAnnotation: NullableAnnotation.NotAnnotated, ContainingType: { TypeKind: TypeKind.Interface } declaring }
+            && reference.Property.OriginalDefinition.NullableAnnotation == NullableAnnotation.NotAnnotated
+            && reference.Instance is not (null or IConditionalAccessInstanceOperation)
+            && (IsOperationInterface(declaring) || declaring.AllInterfaces.Any(IsOperationInterface));
+
+        private static bool IsOperationInterface(INamedTypeSymbol type) => WellKnown.IsLibraryType(type, "Microsoft.CodeAnalysis.IOperation");
 
         private ValueFact EvaluateArrayCreation(FactState state, IArrayCreationOperation creation)
         {
