@@ -18,7 +18,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             + "internal class B { public int P { get; set; } }\n"
             + "internal sealed class E : I { public int P { get; set; } }\n"
             + "DERIVED\n"
-            + "public static void Run(B b, D d, E e, int n)\n"
+            + "internal static void Run(B b, D d, E e, int n)\n"
             + "{\n"
             + "    for (var i = 0; i < n; i++)\n"
             + "    {\n"
