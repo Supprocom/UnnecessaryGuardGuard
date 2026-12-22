@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
@@ -9,9 +10,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     /// </summary>
     internal static class FrameworkApi
     {
-        /// <summary>The full symbol text of the symbol's original definition.</summary>
-        public static string FullSymbol(ISymbol symbol) =>
-            ((symbol as IMethodSymbol)?.ReducedFrom ?? symbol).OriginalDefinition.ToDisplayString(Format);
+        private static readonly ConditionalWeakTable<ISymbol, string> DisplayCache = new();
+
+        /// <summary>The full symbol text of the symbol's original definition, formatted at most once per symbol.</summary>
+        public static string FullSymbol(ISymbol symbol)
+        {
+            ISymbol key = ((symbol as IMethodSymbol)?.ReducedFrom ?? symbol).OriginalDefinition;
+            return DisplayCache.GetValue(key, static target => target.ToDisplayString(Format));
+        }
 
         // Namespace, containing types, member, type parameters and parameter types (with in, ref and out); no return type, no `this`, keywords for the special types.
         private static readonly SymbolDisplayFormat Format = new(
