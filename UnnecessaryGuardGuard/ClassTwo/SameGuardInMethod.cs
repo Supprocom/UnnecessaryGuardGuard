@@ -168,7 +168,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             SyntaxNode? targetRegion = ProtectedRegionOf(targetNode);
             foreach (var guard in guards)
             {
-                // UGG override: UGG3105
+                // UGG override: UGG3002
                 // Why: a duplicate guard in a different try, catch or finally region than the target is not merged; moving it across a protected region changes which handler sees its throw; it stays and is reported as it is today, and UGG says less, never more.
                 if (!ReferenceEquals(ProtectedRegionOf(guard.Node), targetRegion))
                 {

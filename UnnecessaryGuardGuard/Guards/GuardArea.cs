@@ -347,26 +347,14 @@ namespace UnnecessaryGuardGuard.Guards
             properties[DiagnosticProperties.SiteChain] = drop.Columns.Chain;
             properties[DiagnosticProperties.SiteValue] = drop.Columns.Value;
             properties[DiagnosticProperties.SiteRule] = drop.Columns.Rule;
-
-            // A return drops the rest of the collection with the element, so it is a skip (UGG3105) and says so; the other exits pass over one element.
-            var id = drop.LeavesTheMethod ? DiagnosticIds.SkipWithoutOverride : DiagnosticIds.DropWithoutOverride;
             if (drop.Columns.UnprovenMaybe)
             {
                 properties[DiagnosticProperties.UnprovenMaybe] = "true";
                 return Diagnostic.Create(
-                    UggDescriptors.For(id, DiagnosticSeverity.Info),
+                    UggDescriptors.For(DiagnosticIds.DropWithoutOverride, DiagnosticSeverity.Info),
                     drop.Location,
                     properties.ToImmutable(),
-                    InfoText(drop.LeavesTheMethod ? "check" : "loop exit", id, MethodNameOf(drop.ContainingSymbol), drop.Columns.TraceUnproven));
-            }
-
-            if (drop.LeavesTheMethod)
-            {
-                return Diagnostic.Create(
-                    UggDescriptors.SkipWithoutOverride,
-                    drop.Location,
-                    properties.ToImmutable(),
-                    WarningText(GuardKind.Skip, switchForm: false, phrase: null, id) ?? throw new System.Diagnostics.UnreachableException("A skip has a Warning text."));
+                    InfoText("loop exit", DiagnosticIds.DropWithoutOverride, MethodNameOf(drop.ContainingSymbol), drop.Columns.TraceUnproven));
             }
 
             return Diagnostic.Create(
