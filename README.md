@@ -50,7 +50,7 @@ private static void Submit(Order order)
 UGG1001 Error line 14: 'order is null' is never true here: order is not null. Delete this check.
 ```
 
-The only caller passes a new order, so `order` is never null here and the check can't fire. Delete it.
+The only caller passes a new order, so `order` is never null here and the check can't fire. Run your tests before you delete it.
 
 A limit:
 
@@ -67,13 +67,18 @@ The 51st open order is never cancelled, and the code doesn't say why it stops at
 configuration:
 
 ```csharp
-[UnnecessaryGuardGuard.Configuration]
+using System.IO;
+using System.Text.Json;
+
 public sealed class CancelOptions
 {
     public required int MaxCancelsPerRun { get; init; }
 }
 
-foreach (var order in openOrders.Take(_options.MaxCancelsPerRun))
+var options = JsonSerializer.Deserialize<CancelOptions>(File.ReadAllText("cancel.json"))
+    ?? throw new InvalidOperationException("cancel.json is empty.");
+
+foreach (var order in openOrders.Take(options.MaxCancelsPerRun))
     await CancelAsync(order);
 ```
 
@@ -160,7 +165,7 @@ Don't raise the UGGO diagnostics, which mark each override, to errors: every ove
 ## Using it with the .NET analyzers
 
 **CA1062.** With `AnalysisMode` set to `All` (or `latest-all`), the .NET analyzer CA1062 asks for a null check on every
-public method's arguments. UnnecessaryGuardGuard reports those checks as unnecessary when the nullable annotations already
+public method's arguments. UnnecessaryGuardGuard reports those checks when the nullable annotations already
 rule out null. Switch CA1062 off in projects that use UnnecessaryGuardGuard:
 
 ```ini

@@ -20,8 +20,6 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
     {
         private const string Usings = "using System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing System.Threading.Tasks;\n";
 
-        private const string AttributeDeclaration = "namespace UnnecessaryGuardGuard\n{\n    [System.AttributeUsage(System.AttributeTargets.Class | System.AttributeTargets.Struct)]\n    internal sealed class ConfigurationAttribute : System.Attribute { }\n}\n";
-
         /// <summary>
         /// Source of <paramref name="header"/>, <paramref name="snippet"/> and <paramref name="footer"/>, with blank lines in front of the snippet so that the line
         /// holding <paramref name="anchor"/> lands on <paramref name="pageLine"/> (the line number the page shows); no lines are removed.
@@ -81,63 +79,41 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
             AssertPageLine(PublicPages.Readme, "UGG7001", built);
         }
 
-        private static (string Types, string Statements) SplitLimitFix()
-        {
-            var block = PublicPages.Block(PublicPages.Readme, "MaxCancelsPerRun");
-            var cut = block.IndexOf("\n\n", StringComparison.Ordinal);
-            return (block.Substring(0, cut + 1), block.Substring(cut + 2));
-        }
-
-        private static string LimitFixSource(bool declareAttribute)
-        {
-            var (types, statements) = SplitLimitFix();
-            var sb = new StringBuilder(Usings);
-            sb.Append("public sealed class Order { }\n").Append(types);
-            sb.Append("public sealed class Canceller\n{\n    private readonly CancelOptions _options = new CancelOptions { MaxCancelsPerRun = 10 };\n    private static Task CancelAsync(Order order) => Task.CompletedTask;\n    public async Task RunAsync(List<Order> openOrders)\n    {\n");
-            sb.Append(statements).Append("    }\n}\n");
-            if (declareAttribute)
-            {
-                sb.Append(AttributeDeclaration);
-            }
-
-            return sb.ToString();
-        }
-
-        /// <summary>What a reader gets who copies the README's fix exactly: the page never says to declare the attribute.</summary>
+        /// <summary>The README's fix, built exactly as the page shows it (its using lines on top, its class, its statements in a method): it compiles and UGG reports nothing.</summary>
         [Fact]
-        public async Task ReadmeLimitFixCopiedAsWrittenAsync()
+        public async Task ReadmeLimitFixBuildsAsShownAndReportsNothingAsync()
         {
-            var built = await PackedConsumer.BuildAsync(One(LimitFixSource(declareAttribute: false))).ConfigureAwait(true);
-
-            Assert.True(built.ExitCode == 0 && built.CompilerErrors.Count == 0, "the README's fix, copied as written, does not build. " + Describe(built) + "\n" + built.Log);
-            AssertNo(built, "UGG7001", "the README's fix still reports UGG7001");
-        }
-
-        /// <summary>The same fix when the reader also declares the attribute (what the docs page says to do for the other attributes).</summary>
-        [Fact]
-        public async Task ReadmeLimitFixWithTheAttributeDeclaredAsync()
-        {
-            var built = await PackedConsumer.BuildAsync(One(LimitFixSource(declareAttribute: true))).ConfigureAwait(true);
-
-            Assert.True(built.ExitCode == 0 && built.CompilerErrors.Count == 0, Describe(built) + "\n" + built.Log);
-            AssertNo(built, "UGG7001", "the README's fix still reports UGG7001");
-        }
-
-        private const string ProposedLimitFixTypes = "public sealed record CancelOptions(int MaxCancelsPerRun);\n";
-
-        private const string ProposedLimitFixStatements = "var options = JsonSerializer.Deserialize<CancelOptions>(File.ReadAllText(\"cancel.json\"))\n    ?? throw new InvalidOperationException(\"cancel.json is empty.\");\n\nforeach (var order in openOrders.Take(options.MaxCancelsPerRun))\n    await CancelAsync(order);\n";
-
-        /// <summary>The proposed README fix: a type loaded with System.Text.Json, so no attribute has to be declared.</summary>
-        [Fact]
-        public async Task ReadmeLimitFixProposedNeedsNoDeclarationAsync()
-        {
-            var source = Usings + "using System.IO;\nusing System.Text.Json;\npublic sealed class Order { }\n" + ProposedLimitFixTypes
-                + "public sealed class Canceller\n{\n    private static Task CancelAsync(Order order) => Task.CompletedTask;\n    public async Task RunAsync(List<Order> openOrders)\n    {\n" + ProposedLimitFixStatements + "    }\n}\n";
+            var parts = PublicPages.Block(PublicPages.Readme, "MaxCancelsPerRun").Split("\n\n");
+            var source = Usings + parts[0] + "\npublic sealed class Order { }\n" + parts[1]
+                + "\npublic sealed class Canceller\n{\n    private static Task CancelAsync(Order order) => Task.CompletedTask;\n    public async Task RunAsync(List<Order> openOrders)\n    {\n" + parts[2] + "    }\n}\n";
 
             var built = await PackedConsumer.BuildAsync(One(source)).ConfigureAwait(true);
 
             Assert.True(built.ExitCode == 0 && built.CompilerErrors.Count == 0, Describe(built) + "\n" + built.Log);
-            Assert.True(built.Findings.All(f => string.Equals(f.Id, "UGG0001", StringComparison.Ordinal)), "the proposed fix reports a finding; " + Describe(built));
+            Assert.True(built.Findings.All(f => string.Equals(f.Id, "UGG0001", StringComparison.Ordinal)), "the README's fix reports a finding; " + Describe(built));
+        }
+
+        /// <summary>The README's options class, as written, rejects a file without the number instead of giving 0.</summary>
+        [Fact]
+        public void ReadmeOptionsClassThrowsWhenTheNumberIsMissing()
+        {
+            Assert.Contains("public required int MaxCancelsPerRun { get; init; }", PublicPages.Block(PublicPages.Readme, "MaxCancelsPerRun"), StringComparison.Ordinal);
+
+            Assert.Throws<System.Text.Json.JsonException>(() => System.Text.Json.JsonSerializer.Deserialize<ReadmeCancelOptions>("{}"));
+            Assert.Equal(7, System.Text.Json.JsonSerializer.Deserialize<ReadmeCancelOptions>("{\"MaxCancelsPerRun\":7}")!.MaxCancelsPerRun);
+        }
+
+        /// <summary>The attribute declaration of docs/narrowings-and-limits.md makes a type configuration, so a bound read from it is no finding.</summary>
+        [Fact]
+        public async Task DocsConfigurationAttributeDeclarationMakesATypeConfigurationAsync()
+        {
+            var declaration = PublicPages.Block(PublicPages.Narrowings, "ConfigurationAttribute");
+            var source = Usings + declaration + "public sealed class Order { }\n[UnnecessaryGuardGuard.Configuration]\npublic sealed class CancelOptions\n{\n    public required int MaxCancelsPerRun { get; init; }\n}\npublic sealed class Canceller\n{\n    private readonly CancelOptions _options = new CancelOptions { MaxCancelsPerRun = 10 };\n    private static Task CancelAsync(Order order) => Task.CompletedTask;\n    public async Task RunAsync(List<Order> openOrders)\n    {\n        foreach (var order in openOrders.Take(_options.MaxCancelsPerRun))\n            await CancelAsync(order);\n    }\n}\n";
+
+            var built = await PackedConsumer.BuildAsync(One(source)).ConfigureAwait(true);
+
+            Assert.True(built.ExitCode == 0 && built.CompilerErrors.Count == 0, Describe(built) + "\n" + built.Log);
+            Assert.True(built.Findings.All(f => string.Equals(f.Id, "UGG0001", StringComparison.Ordinal)), "the declared attribute does not make the type configuration; " + Describe(built));
         }
 
         [Fact]
@@ -285,5 +261,11 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
 
             Assert.Contains(built.Findings, f => string.Equals(f.Id, "UGG3004", StringComparison.Ordinal) && string.Equals(f.Severity, "Error", StringComparison.Ordinal));
         }
+    }
+
+    /// <summary>The class of the README's fix, as written there.</summary>
+    public sealed class ReadmeCancelOptions
+    {
+        public required int MaxCancelsPerRun { get; init; }
     }
 }

@@ -58,3 +58,12 @@ any of these:
 - Newtonsoft.Json.
 
 The same holds for the types it contains, and for a type marked `[UnnecessaryGuardGuard.Configuration]`.
+UGG matches that attribute by full name, so declare it in your project:
+
+```csharp
+namespace UnnecessaryGuardGuard
+{
+    [System.AttributeUsage(System.AttributeTargets.Class | System.AttributeTargets.Struct)]
+    internal sealed class ConfigurationAttribute : System.Attribute { }
+}
+```
