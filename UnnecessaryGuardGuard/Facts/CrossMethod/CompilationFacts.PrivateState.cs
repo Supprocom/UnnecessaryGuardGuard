@@ -161,6 +161,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             var key = ((ISymbol)readerMethod.OriginalDefinition, (ISymbol)field.OriginalDefinition);
+            SolveReceipt.NoteUncacheable();
             HashSet<(ISymbol, ISymbol)> active = _activeReceiverFieldQueries ??= new HashSet<(ISymbol, ISymbol)>(new MemberFactKeyComparer());
             if (!active.Add(key))
             {
@@ -731,6 +732,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             IMethodSymbol def = method.OriginalDefinition;
             bool replaceable = def.IsAbstract || def.IsVirtual || (def.IsOverride && !def.IsSealed);
+            NoteHelperMargin(sizeof(short));
             if (_helperEvalDepth >= sizeof(short)
                 || replaceable
                 || def.ReturnsVoid
@@ -751,6 +753,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return null;
             }
 
+            SolveReceipt.NoteUncacheable();
             ImmutableArray<ValueFact> fieldFacts = ReadCallerFieldFacts(fields, callerState);
             var key = new CallKey(def, fieldFacts, Backing: null, _helperEvalDepth);
             if (TryFindPureInstanceFieldReturn(key, out ValueFact? pureFact))
@@ -965,6 +968,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 if (!result.IsDefaultOrEmpty)
                 {
                     _untrackedCompFactsTouches++;
+                    SolveReceipt.NoteUncacheable();
                 }
 
                 return result;
@@ -1037,6 +1041,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             ValueFact constrainedFact,
             IPropertySymbol queriedProp)
         {
+            NoteHelperMargin(sizeof(short));
             if (CurrentRequest is not null
                 || _helperEvalDepth >= sizeof(short)
                 || !closedType.IsSealed
@@ -1083,6 +1088,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             if (!narrowed.SameAs(ValueFact.Top))
             {
                 _untrackedCompFactsTouches++;
+                SolveReceipt.NoteUncacheable();
             }
 
             return narrowed;
@@ -1163,6 +1169,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             IMethodSymbol def = method.OriginalDefinition;
             bool replaceable = def.IsAbstract || def.IsVirtual || (def.IsOverride && !def.IsSealed);
+            NoteHelperMargin(sizeof(short));
             if (_helperEvalDepth >= sizeof(short)
                 || replaceable
                 || def.DeclaredAccessibility != Accessibility.Private
@@ -1176,6 +1183,18 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return null;
             }
 
+            SolveReceipt.Builder? outerSolveReceipt = SolveReceipt.Current;
+            using SolveReceipt.Scope suspendedSolve = SolveReceipt.Suspend();
+            ImmutableDictionary<int, ValueFact>? result = EvaluateEligibleOutCall(def, body, inArguments);
+            outerSolveReceipt?.RecordOutCall(def, inArguments, result);
+            return result;
+        }
+
+        private ImmutableDictionary<int, ValueFact>? EvaluateEligibleOutCall(
+            IMethodSymbol def,
+            IOperation body,
+            ImmutableArray<ValueFact> inArguments)
+        {
             var key = new CallKey(def, inArguments, null, _helperEvalDepth);
             if (TryFindPureOutCallFacts(key, out ImmutableDictionary<int, ValueFact>? pureFacts))
             {
@@ -1603,6 +1622,46 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             public CompilationFacts? UnderlyingCompilationFacts => _inner;
 
             public bool SeedsFields => true;
+
+            public bool IsSeededField(IFieldSymbol field)
+            {
+                IFieldSymbol original = field.OriginalDefinition;
+                for (int i = 0; i < _fields.Length; i++)
+                {
+                    if (SymbolEqualityComparer.Default.Equals(_fields[i], original))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            public bool TryPeekSeeded(ISymbol symbol, out ValueFact fact)
+            {
+                if (symbol is IFieldSymbol f && !f.IsStatic)
+                {
+                    IFieldSymbol original = f.OriginalDefinition;
+                    for (int i = 0; i < _fields.Length; i++)
+                    {
+                        if (SymbolEqualityComparer.Default.Equals(_fields[i], original))
+                        {
+                            fact = _fieldFacts[i];
+                            return true;
+                        }
+                    }
+                }
+
+                if (symbol.OriginalDefinition is IParameterSymbol { ContainingSymbol: IMethodSymbol m }
+                    && SymbolEqualityComparer.Default.Equals(m.OriginalDefinition, _method.OriginalDefinition))
+                {
+                    fact = ValueFact.Top;
+                    return true;
+                }
+
+                fact = ValueFact.Top;
+                return false;
+            }
 
             public ValueFact FactOf(ISymbol symbol)
             {

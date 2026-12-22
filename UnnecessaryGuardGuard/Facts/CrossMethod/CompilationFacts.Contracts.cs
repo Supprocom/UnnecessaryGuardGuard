@@ -54,12 +54,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             bool missed = Routes.IsSharedResolved(original, RouteMode.AssumeUnresolvedMiss);
             bool closed = Routes.IsSharedResolved(original, RouteMode.AssumeEntriesClosed) || unresolved;
             Footprint.Current?.ReadMode(strict, missed, closed);
-            return _mode switch
+            bool shared = _mode switch
             {
                 RouteMode.AssumeUnresolvedMiss => missed,
                 RouteMode.AssumeEntriesClosed => closed,
                 _ => strict,
             };
+            SolveReceipt.Current?.RecordShared(original, shared);
+            return shared;
         }
 
         // A route reaches a parameter, field or property: what a contract promises about it can be bypassed, so it is no fact.

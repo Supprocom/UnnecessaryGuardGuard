@@ -49,6 +49,30 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return new NeededBlocks(mask, count, hash);
         }
 
+        /// <summary>True when every block in <paramref name="subset"/> is also in this set.</summary>
+        public bool Covers(NeededBlocks subset)
+        {
+            if (_mask is null || ReferenceEquals(_mask, subset._mask))
+            {
+                return true;
+            }
+
+            if (subset._mask is null || _count < subset._count || _mask.Length != subset._mask.Length)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < _mask.Length; i++)
+            {
+                if (subset._mask[i] && !_mask[i])
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         /// <inheritdoc />
         public bool Equals(NeededBlocks other)
         {

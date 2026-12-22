@@ -1680,6 +1680,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             public AcrossViews<CallKey, Tracked<PureCallEntry>> PureCallReturns { get; } = new(new CallKeyComparer());
 
+            public AcrossViews<CallKey, Tracked<DepthFreePureCallEntry>> DepthFreePureCallReturns { get; } = new(new CallKeyComparer());
+
             public AcrossViews<CallKey, Tracked<PureCallEntry>> PureInstanceFieldReturns { get; } = new(new CallKeyComparer());
 
             public AcrossViews<CallKey, Tracked<ValueFact?>> InstanceFieldReturns { get; } = new(new CallKeyComparer());

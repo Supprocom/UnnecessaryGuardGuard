@@ -11,8 +11,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private readonly System.Collections.Concurrent.ConcurrentDictionary<CallKey, System.Lazy<Tracked<ValueFact?>>> _callReturns = new(new CallKeyComparer());
         private readonly System.Collections.Concurrent.ConcurrentDictionary<CallKey, Tracked<PureCallEntry>> _pureCallReturns = new(new CallKeyComparer());
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<CallKey, Tracked<DepthFreePureCallEntry>> _depthFreePureCallReturns = new(new CallKeyComparer());
+
+        [System.ThreadStatic]
+        private static int _minHelperMargin;
 
         internal sealed record PureCallEntry(ValueFact? Fact, int RefHits, int NonConvHits, PureCallReceipt Receipt);
+
+        internal sealed record DepthFreePureCallEntry(PureCallEntry Entry, int MaxValidDepth);
 
         internal sealed record BodyReturnInfo(
             bool IsEligibleForPlainReturn,
@@ -149,7 +155,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             System.Collections.Immutable.ImmutableArray<ValueFact> arguments,
             ISymbolFacts backingFacts)
         {
-            if (_helperEvalDepth >= sizeof(short) + sizeof(byte)
+            const int HelperCallDepthCap = sizeof(short) + sizeof(byte);
+            NoteHelperMargin(HelperCallDepthCap);
+            if (_helperEvalDepth >= HelperCallDepthCap
                 || method.OriginalDefinition is not { } definition
                 || arguments.Length != definition.Parameters.Length)
             {
@@ -166,16 +174,34 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             BodyReturnInfo returnInfo = GetReturnInfo(body.Root);
-            if (!returnInfo.IsEligibleForPlainReturn)
+            if (!returnInfo.IsEligibleForPlainReturn || returnInfo.Returns.Count == 0)
             {
                 return null;
             }
 
-            if (returnInfo.Returns.Count == 0)
-            {
-                return null;
-            }
+            SolveReceipt.Builder? outerSolveReceipt = ReferenceEquals(backingFacts, this) ? SolveReceipt.Current : null;
+            using SolveReceipt.Scope suspendedSolve = SolveReceipt.Suspend();
+            ValueFact? result = EvaluateEligibleCall(definition, body, arguments, backingFacts, returnInfo);
+            outerSolveReceipt?.RecordCall(definition, arguments, result);
+            return result;
+        }
 
+        internal static void NoteHelperMargin(int cap)
+        {
+            int margin = cap - sizeof(byte) - _helperEvalDepth;
+            if (margin < _minHelperMargin)
+            {
+                _minHelperMargin = margin;
+            }
+        }
+
+        private ValueFact? EvaluateEligibleCall(
+            IMethodSymbol definition,
+            BodyRoot body,
+            System.Collections.Immutable.ImmutableArray<ValueFact> arguments,
+            ISymbolFacts backingFacts,
+            BodyReturnInfo returnInfo)
+        {
             var pureKey = new CallKey(definition, arguments, Backing: null, _helperEvalDepth);
             if (TryFindPureCallReturn(pureKey, backingFacts, out ValueFact? pureFact))
             {
@@ -195,9 +221,55 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 asked => ReadCall(definition, body, asked.Arguments, backingFacts, returnInfo, pureKey));
         }
 
+        private bool TryPeekPureCallEntry(
+            IMethodSymbol definition,
+            System.Collections.Immutable.ImmutableArray<ValueFact> arguments,
+            out PureCallEntry? entry)
+        {
+            var depthFreeKey = new CallKey(definition, arguments, Backing: null, Depth: 0);
+            if (_depthFreePureCallReturns.TryGetValue(depthFreeKey, out Tracked<DepthFreePureCallEntry>? dfHit)
+                && _helperEvalDepth <= dfHit.Value.MaxValidDepth)
+            {
+                entry = dfHit.Value.Entry;
+                return true;
+            }
+
+            if (_across.DepthFreePureCallReturns.Find(depthFreeKey, _mode, _removedByTree) is { } dfAcross
+                && _helperEvalDepth <= dfAcross.Value.MaxValidDepth)
+            {
+                _ = _depthFreePureCallReturns.TryAdd(depthFreeKey, dfAcross);
+                entry = dfAcross.Value.Entry;
+                return true;
+            }
+
+            var pureKey = new CallKey(definition, arguments, Backing: null, _helperEvalDepth);
+            if (!_pureCallReturns.TryGetValue(pureKey, out Tracked<PureCallEntry>? hit))
+            {
+                hit = _across.PureCallReturns.Find(pureKey, _mode, _removedByTree) is { } acrossHit
+                    ? _pureCallReturns.GetOrAdd(pureKey, acrossHit)
+                    : null;
+            }
+
+            entry = hit?.Value;
+            return entry is not null;
+        }
+
         private bool TryFindPureCallReturn(CallKey pureKey, ISymbolFacts backingFacts, out ValueFact? fact)
         {
-            if (!_pureCallReturns.TryGetValue(pureKey, out Tracked<PureCallEntry>? hit))
+            var depthFreeKey = new CallKey(pureKey.Method, pureKey.Arguments, Backing: null, Depth: 0);
+            Tracked<PureCallEntry>? hit = null;
+            if (_depthFreePureCallReturns.TryGetValue(depthFreeKey, out Tracked<DepthFreePureCallEntry>? dfHit)
+                && pureKey.Depth <= dfHit.Value.MaxValidDepth)
+            {
+                hit = new Tracked<PureCallEntry>(dfHit.Value.Entry, dfHit.Reads);
+            }
+            else if (_across.DepthFreePureCallReturns.Find(depthFreeKey, _mode, _removedByTree) is { } dfAcross
+                && pureKey.Depth <= dfAcross.Value.MaxValidDepth)
+            {
+                _ = _depthFreePureCallReturns.TryAdd(depthFreeKey, dfAcross);
+                hit = new Tracked<PureCallEntry>(dfAcross.Value.Entry, dfAcross.Reads);
+            }
+            else if (!_pureCallReturns.TryGetValue(pureKey, out hit))
             {
                 hit = _across.PureCallReturns.Find(pureKey, _mode, _removedByTree) is { } acrossHit
                     ? _pureCallReturns.GetOrAdd(pureKey, acrossHit)
@@ -230,6 +302,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             BodyReturnInfo returnInfo,
             CallKey pureKey)
         {
+            int entryDepth = _helperEvalDepth;
+            int outerMinMargin = _minHelperMargin;
+            _minHelperMargin = int.MaxValue;
             _helperEvalDepth++;
             int touchesBefore = _untrackedCompFactsTouches;
             PureCallReceipt.Builder? outerReceipt = _activeReceipt;
@@ -252,33 +327,67 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
 
                 outerDials?.AddEngineHits(callDials.RefinementDepth, callDials.NonConvergence);
-                if (!receiptBuilder.Uncacheable && _untrackedCompFactsTouches == touchesBefore)
-                {
-                    PureCallReceipt builtReceipt = receiptBuilder.Build();
-                    outerReceipt?.Merge(builtReceipt);
-                    var tracked = new Tracked<PureCallEntry>(new PureCallEntry(returned, callDials.RefinementDepth, callDials.NonConvergence, builtReceipt), reads);
-                    _pureCallReturns.TryAdd(pureKey, tracked);
-                    if (outerDials is not null)
-                    {
-                        _across.PureCallReturns.Add(pureKey, _mode, tracked, reads);
-                    }
-                }
-                else
-                {
-                    if (outerReceipt is not null)
-                    {
-                        outerReceipt.Uncacheable = true;
-                    }
-
-                    _untrackedCompFactsTouches++;
-                }
-
+                PublishPureCallReturn(pureKey, entryDepth, _minHelperMargin, returned, callDials, receiptBuilder, outerReceipt, touchesBefore, outerDials, reads);
                 return returned;
             }
             finally
             {
+                if (_minHelperMargin < outerMinMargin)
+                {
+                    outerMinMargin = _minHelperMargin;
+                }
+
+                _minHelperMargin = outerMinMargin;
                 _activeReceipt = outerReceipt;
                 _helperEvalDepth--;
+            }
+        }
+
+        private void PublishPureCallReturn(
+            CallKey pureKey,
+            int entryDepth,
+            int subtreeMargin,
+            ValueFact? returned,
+            Analysis.DialHits callDials,
+            PureCallReceipt.Builder receiptBuilder,
+            PureCallReceipt.Builder? outerReceipt,
+            int touchesBefore,
+            Analysis.DialHits? outerDials,
+            Footprint reads)
+        {
+            if (!receiptBuilder.Uncacheable && _untrackedCompFactsTouches == touchesBefore)
+            {
+                PureCallReceipt builtReceipt = receiptBuilder.Build();
+                outerReceipt?.Merge(builtReceipt);
+                var pureEntry = new PureCallEntry(returned, callDials.RefinementDepth, callDials.NonConvergence, builtReceipt);
+                var tracked = new Tracked<PureCallEntry>(pureEntry, reads);
+                _pureCallReturns.TryAdd(pureKey, tracked);
+                if (outerDials is not null)
+                {
+                    _across.PureCallReturns.Add(pureKey, _mode, tracked, reads);
+                }
+
+                if (subtreeMargin >= 0)
+                {
+                    const int MaxValidCap = sizeof(short);
+                    int maxValid = subtreeMargin == int.MaxValue ? MaxValidCap : System.Math.Min(MaxValidCap, entryDepth + subtreeMargin);
+                    var dfKey = new CallKey(pureKey.Method, pureKey.Arguments, Backing: null, Depth: 0);
+                    var dfTracked = new Tracked<DepthFreePureCallEntry>(new DepthFreePureCallEntry(pureEntry, maxValid), reads);
+                    _depthFreePureCallReturns[dfKey] = dfTracked;
+                    if (outerDials is not null)
+                    {
+                        _across.DepthFreePureCallReturns.Add(dfKey, _mode, dfTracked, reads);
+                    }
+                }
+            }
+            else
+            {
+                if (outerReceipt is not null)
+                {
+                    outerReceipt.Uncacheable = true;
+                }
+
+                _untrackedCompFactsTouches++;
             }
         }
 

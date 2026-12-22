@@ -1,0 +1,313 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
+
+namespace UnnecessaryGuardGuard.Facts.Engine
+{
+    /// <summary>
+    /// Records every outside query a <see cref="MethodFacts"/> dataflow solve makes, normalized to the effective fact the engine
+    /// consumes, so a solved body can be reused across modes, requests and wrappers whenever those queries still match.
+    /// </summary>
+    internal sealed class SolveReceipt
+    {
+        [ThreadStatic]
+        private static Builder? _current;
+
+        public static SolveReceipt Empty { get; } = new(
+            ImmutableArray<(ISymbol, ValueFact, DialCuts)>.Empty,
+            ImmutableArray<(IMethodSymbol, bool, DialCuts)>.Empty,
+            ImmutableArray<(IFieldSymbol, bool)>.Empty,
+            ImmutableArray<(IParameterSymbol, IPropertySymbol, ValueFact)>.Empty,
+            ImmutableArray<(IMethodSymbol, ImmutableArray<ValueFact>, ValueFact?)>.Empty,
+            ImmutableArray<(IMethodSymbol, ImmutableArray<ValueFact>, ImmutableDictionary<int, ValueFact>?)>.Empty,
+            ImmutableArray<IMethodSymbol>.Empty);
+
+        public SolveReceipt(
+            ImmutableArray<(ISymbol Symbol, ValueFact EffectiveFact, DialCuts Cuts)> facts,
+            ImmutableArray<(IMethodSymbol Method, bool IsPure, DialCuts Cuts)> pure,
+            ImmutableArray<(IFieldSymbol Field, bool IsShared)> sharedFields,
+            ImmutableArray<(IParameterSymbol Parameter, IPropertySymbol Member, ValueFact EffectiveFact)> memberFacts,
+            ImmutableArray<(IMethodSymbol Method, ImmutableArray<ValueFact> Arguments, ValueFact? Returned)> calls,
+            ImmutableArray<(IMethodSymbol Method, ImmutableArray<ValueFact> Arguments, ImmutableDictionary<int, ValueFact>? OutFacts)> outCalls,
+            ImmutableArray<IMethodSymbol> throwHelpers)
+        {
+            Facts = facts;
+            Pure = pure;
+            SharedFields = sharedFields;
+            MemberFacts = memberFacts;
+            Calls = calls;
+            OutCalls = outCalls;
+            ThrowHelpers = throwHelpers;
+        }
+
+        public static Builder? Current => _current;
+
+        public ImmutableArray<(ISymbol Symbol, ValueFact EffectiveFact, DialCuts Cuts)> Facts { get; }
+
+        public ImmutableArray<(IMethodSymbol Method, bool IsPure, DialCuts Cuts)> Pure { get; }
+
+        public ImmutableArray<(IFieldSymbol Field, bool IsShared)> SharedFields { get; }
+
+        public ImmutableArray<(IParameterSymbol Parameter, IPropertySymbol Member, ValueFact EffectiveFact)> MemberFacts { get; }
+
+        public ImmutableArray<(IMethodSymbol Method, ImmutableArray<ValueFact> Arguments, ValueFact? Returned)> Calls { get; }
+
+        public ImmutableArray<(IMethodSymbol Method, ImmutableArray<ValueFact> Arguments, ImmutableDictionary<int, ValueFact>? OutFacts)> OutCalls { get; }
+
+        public ImmutableArray<IMethodSymbol> ThrowHelpers { get; }
+
+        public bool IsEmpty =>
+            Facts.IsEmpty
+            && Pure.IsEmpty
+            && SharedFields.IsEmpty
+            && MemberFacts.IsEmpty
+            && Calls.IsEmpty
+            && OutCalls.IsEmpty
+            && ThrowHelpers.IsEmpty;
+
+        public bool IsLocalOnly =>
+            Facts.IsEmpty
+            && Pure.IsEmpty
+            && MemberFacts.IsEmpty
+            && Calls.IsEmpty
+            && OutCalls.IsEmpty;
+
+        public static Scope Enter(Builder? builder)
+        {
+            Builder? previous = _current;
+            _current = builder;
+            return new Scope(previous);
+        }
+
+        public static Scope Suspend() => Enter(null);
+
+        public static void NoteUncacheable()
+        {
+            if (_current is { } active)
+            {
+                active.Uncacheable = true;
+            }
+        }
+
+        public static ValueFact EffectiveFactOf(ISymbol symbol, ValueFact raw)
+        {
+            ITypeSymbol? type = symbol switch
+            {
+                IParameterSymbol parameter => parameter.Type,
+                IFieldSymbol field => field.Type,
+                IPropertySymbol property => property.Type,
+                IMethodSymbol method => method.ReturnType,
+                _ => null,
+            };
+            return type is null ? raw : FactTypes.TopOf(type).Meet(raw);
+        }
+
+        public static bool SameArguments(ImmutableArray<ValueFact> first, ImmutableArray<ValueFact> second)
+        {
+            if (first.Length != second.Length)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < first.Length; i++)
+            {
+                if (!first[i].SameAs(second[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        public static bool SameNullableFact(ValueFact? first, ValueFact? second) =>
+            first is null ? second is null : second is not null && first.SameAs(second);
+
+        public static bool SameOutFacts(ImmutableDictionary<int, ValueFact>? first, ImmutableDictionary<int, ValueFact>? second)
+        {
+            if (ReferenceEquals(first, second))
+            {
+                return true;
+            }
+
+            if (first is null || second is null || first.Count != second.Count)
+            {
+                return false;
+            }
+
+            foreach (KeyValuePair<int, ValueFact> pair in first)
+            {
+                if (!second.TryGetValue(pair.Key, out ValueFact? other) || !pair.Value.SameAs(other))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        internal readonly struct Scope : IDisposable
+        {
+            private readonly Builder? _previous;
+
+            public Scope(Builder? previous) => _previous = previous;
+
+            public void Dispose() => _current = _previous;
+        }
+
+        internal sealed class Builder
+        {
+            private HashSet<ISymbol>? _seenFacts;
+            private List<(ISymbol Symbol, ValueFact EffectiveFact, DialCuts Cuts)>? _facts;
+            private HashSet<IMethodSymbol>? _seenPure;
+            private List<(IMethodSymbol Method, bool IsPure, DialCuts Cuts)>? _pure;
+            private HashSet<IFieldSymbol>? _seenShared;
+            private List<(IFieldSymbol Field, bool IsShared)>? _shared;
+            private HashSet<(ISymbol Parameter, ISymbol Member)>? _seenMembers;
+            private List<(IParameterSymbol Parameter, IPropertySymbol Member, ValueFact EffectiveFact)>? _members;
+            private List<(IMethodSymbol Method, ImmutableArray<ValueFact> Arguments, ValueFact? Returned)>? _calls;
+            private List<(IMethodSymbol Method, ImmutableArray<ValueFact> Arguments, ImmutableDictionary<int, ValueFact>? OutFacts)>? _outCalls;
+            private HashSet<IMethodSymbol>? _seenHelpers;
+            private List<IMethodSymbol>? _helpers;
+
+            public bool Uncacheable { get; set; }
+
+            public void RecordFact(ISymbol symbol, ValueFact rawFact, DialCuts cuts)
+            {
+                if (Uncacheable)
+                {
+                    return;
+                }
+
+                ISymbol key = symbol.OriginalDefinition;
+                if ((_seenFacts ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(key))
+                {
+                    (_facts ??= new List<(ISymbol, ValueFact, DialCuts)>()).Add((key, EffectiveFactOf(key, rawFact), cuts));
+                }
+            }
+
+            public void RecordPure(IMethodSymbol method, bool isPure, DialCuts cuts)
+            {
+                if (Uncacheable)
+                {
+                    return;
+                }
+
+                IMethodSymbol key = method.OriginalDefinition;
+                if ((_seenPure ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default)).Add(key))
+                {
+                    (_pure ??= new List<(IMethodSymbol, bool, DialCuts)>()).Add((key, isPure, cuts));
+                }
+            }
+
+            public void RecordShared(IFieldSymbol field, bool isShared)
+            {
+                if (Uncacheable)
+                {
+                    return;
+                }
+
+                IFieldSymbol key = field.OriginalDefinition;
+                if ((_seenShared ??= new HashSet<IFieldSymbol>(SymbolEqualityComparer.Default)).Add(key))
+                {
+                    (_shared ??= new List<(IFieldSymbol, bool)>()).Add((key, isShared));
+                }
+            }
+
+            public void RecordMemberFact(IParameterSymbol parameter, IPropertySymbol member, ValueFact rawFact)
+            {
+                if (Uncacheable)
+                {
+                    return;
+                }
+
+                IParameterSymbol paramKey = parameter.OriginalDefinition;
+                IPropertySymbol memberKey = member.OriginalDefinition;
+                if ((_seenMembers ??= new HashSet<(ISymbol, ISymbol)>(CompilationFacts.MemberFactKeyComparer.Instance)).Add((paramKey, memberKey)))
+                {
+                    (_members ??= new List<(IParameterSymbol, IPropertySymbol, ValueFact)>()).Add((paramKey, memberKey, EffectiveFactOf(memberKey, rawFact)));
+                }
+            }
+
+            public void RecordCall(IMethodSymbol definition, ImmutableArray<ValueFact> arguments, ValueFact? returned)
+            {
+                if (Uncacheable)
+                {
+                    return;
+                }
+
+                List<(IMethodSymbol Method, ImmutableArray<ValueFact> Arguments, ValueFact? Returned)> list =
+                    _calls ??= new List<(IMethodSymbol, ImmutableArray<ValueFact>, ValueFact?)>();
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (SymbolEqualityComparer.Default.Equals(list[i].Method, definition) && SameArguments(list[i].Arguments, arguments))
+                    {
+                        return;
+                    }
+                }
+
+                list.Add((definition, arguments, returned));
+            }
+
+            public void RecordOutCall(IMethodSymbol definition, ImmutableArray<ValueFact> arguments, ImmutableDictionary<int, ValueFact>? outFacts)
+            {
+                if (Uncacheable)
+                {
+                    return;
+                }
+
+                List<(IMethodSymbol Method, ImmutableArray<ValueFact> Arguments, ImmutableDictionary<int, ValueFact>? OutFacts)> list =
+                    _outCalls ??= new List<(IMethodSymbol, ImmutableArray<ValueFact>, ImmutableDictionary<int, ValueFact>?)>();
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (SymbolEqualityComparer.Default.Equals(list[i].Method, definition) && SameArguments(list[i].Arguments, arguments))
+                    {
+                        return;
+                    }
+                }
+
+                list.Add((definition, arguments, outFacts));
+            }
+
+            public void RecordThrowHelper(IMethodSymbol method)
+            {
+                if (Uncacheable)
+                {
+                    return;
+                }
+
+                IMethodSymbol key = method.OriginalDefinition;
+                if ((_seenHelpers ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default)).Add(key))
+                {
+                    (_helpers ??= new List<IMethodSymbol>()).Add(key);
+                }
+            }
+
+            public SolveReceipt Build()
+            {
+                if (_facts is null
+                    && _pure is null
+                    && _shared is null
+                    && _members is null
+                    && _calls is null
+                    && _outCalls is null
+                    && _helpers is null)
+                {
+                    return Empty;
+                }
+
+                return new SolveReceipt(
+                    _facts is null ? ImmutableArray<(ISymbol, ValueFact, DialCuts)>.Empty : _facts.ToImmutableArray(),
+                    _pure is null ? ImmutableArray<(IMethodSymbol, bool, DialCuts)>.Empty : _pure.ToImmutableArray(),
+                    _shared is null ? ImmutableArray<(IFieldSymbol, bool)>.Empty : _shared.ToImmutableArray(),
+                    _members is null ? ImmutableArray<(IParameterSymbol, IPropertySymbol, ValueFact)>.Empty : _members.ToImmutableArray(),
+                    _calls is null ? ImmutableArray<(IMethodSymbol, ImmutableArray<ValueFact>, ValueFact?)>.Empty : _calls.ToImmutableArray(),
+                    _outCalls is null ? ImmutableArray<(IMethodSymbol, ImmutableArray<ValueFact>, ImmutableDictionary<int, ValueFact>?)>.Empty : _outCalls.ToImmutableArray(),
+                    _helpers is null ? ImmutableArray<IMethodSymbol>.Empty : _helpers.ToImmutableArray());
+            }
+        }
+    }
+}

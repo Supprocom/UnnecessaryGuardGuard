@@ -90,7 +90,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             ForEachCandidate(
                 ordered,
                 state,
-                index => found[index] = Probe(ordered[index], removedFor(ordered[index]), state),
+                index => found[index] = Probe(ordered[index], removedFor(ordered[index]), state, includeInfoRoutes: true),
                 cancellationToken);
             foreach (System.Action<System.Action<Diagnostic>> effect in found.SelectMany(static result => result.Effects))
             {
@@ -140,7 +140,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                     ? Probe(
                         ordered[index],
                         tentativeByBlock[ordered[index].Block].IsEmpty ? fullTentative : BuildMapExcluding(tentativeByBlock, ordered[index].Block),
-                        state).RemovedSpans
+                        state,
+                        includeInfoRoutes: false).RemovedSpans
                     : ImmutableArray<TextSpan>.Empty,
                 cancellationToken);
             var committedByBlock = new Dictionary<IOperation, ImmutableArray<TextSpan>>();
@@ -170,7 +171,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             {
                 using var limitScope = AnalysisLimits.Enter(state.LimitsFor(candidate.Block.Syntax.SyntaxTree));
                 using var dialScope = state.Dials.Enter();
-                ProbeResult current = Probe(candidate, BuildMapExcluding(committedByBlock, candidate.Block), state);
+                ProbeResult current = Probe(candidate, BuildMapExcluding(committedByBlock, candidate.Block), state, includeInfoRoutes: false);
                 if (!SameSpans(current.RemovedSpans, committedByBlock[candidate.Block]))
                 {
                     ImmutableArray<TextSpan> previous = committedByBlock[candidate.Block];
@@ -242,7 +243,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                         Footprint reads;
                         using (Footprint.Record(out reads))
                         {
-                            probe = EvaluateGuards(block, owner, guards, nonPrimary, state, state.Facts);
+                            probe = EvaluateGuards(block, owner, guards, nonPrimary, state, state.Facts, includeInfoRoutes: true);
                         }
 
                         if (probe.HasAnyCandidate)
@@ -375,7 +376,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     ImmutableArray<TextSpan> expected = committedByBlock[earlier.Block];
                     using var limitScope = AnalysisLimits.Enter(state.LimitsFor(earlier.Block.Syntax.SyntaxTree));
                     using var dialScope = state.Dials.Enter();
-                    ProbeResult actual = Probe(earlier, BuildMapExcluding(committedByBlock, earlier.Block), state);
+                    ProbeResult actual = Probe(earlier, BuildMapExcluding(committedByBlock, earlier.Block), state, includeInfoRoutes: false);
                     if (!ContainsAll(actual.RemovedSpans, expected))
                     {
                         return false;
@@ -391,11 +392,14 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static ProbeResult Probe(
             CandidateBlock candidate,
             Dictionary<SyntaxTree, ImmutableArray<TextSpan>>? removedByTree,
-            UggCompilationState state)
+            UggCompilationState state,
+            bool includeInfoRoutes)
         {
             foreach ((ProbeResult known, Footprint holds) in candidate.Probes)
             {
-                if (known.ReportsAs(removedByTree is not { Count: > 0 }) && holds.Holds(removedByTree))
+                if ((!includeInfoRoutes || known.IncludesInfoRoutes)
+                    && known.ReportsAs(removedByTree is not { Count: > 0 })
+                    && holds.Holds(removedByTree))
                 {
                     return known;
                 }
@@ -405,7 +409,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             Footprint reads;
             using (Footprint.Record(out reads))
             {
-                result = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, candidate.NonPrimary, state, state.FactsWithRemoved(removedByTree));
+                result = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, candidate.NonPrimary, state, state.FactsWithRemoved(removedByTree), includeInfoRoutes);
             }
 
             candidate.Probes.Add((result, reads));
@@ -466,7 +470,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             ImmutableArray<GuardSite> guards,
             ImmutableHashSet<GuardSite> nonPrimary,
             UggCompilationState state,
-            CompilationFacts factsView)
+            CompilationFacts factsView,
+            bool includeInfoRoutes)
         {
             IOperation top = block;
             while (top.Parent is { } parent)
@@ -477,7 +482,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             List<AnalyzableGuard> analyzable = CollectAnalyzableGuards(guards, top);
             if (analyzable.Count == 0)
             {
-                return new ProbeResult(false, ImmutableArray<TextSpan>.Empty, ImmutableArray<System.Action<System.Action<Diagnostic>>>.Empty, false, ReferenceEquals(factsView, state.Facts));
+                return new ProbeResult(false, ImmutableArray<TextSpan>.Empty, ImmutableArray<System.Action<System.Action<Diagnostic>>>.Empty, false, ReferenceEquals(factsView, state.Facts), IncludesInfoRoutes: true);
             }
 
             var context = new BlockEvalContext(
@@ -487,7 +492,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 StatementGuardsOf(guards),
                 nonPrimary,
                 AskedOperationsByFunction(analyzable, exclude: null),
-                AskedOperationsByFunction(analyzable, exclude: nonPrimary));
+                AskedOperationsByFunction(analyzable, exclude: nonPrimary),
+                includeInfoRoutes);
 
             Dictionary<GuardSite, (ImmutableArray<ClassOneFinding> Findings, Footprint Reads)>? initialResults = null;
             Dictionary<IOperation, List<TextSpan>>? precommitted = analyzable.Count >= sizeof(short)
@@ -508,7 +514,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 context.AllRemoved.ToImmutable(),
                 context.Effects.ToImmutableArray(),
                 context.NamesRoutes,
-                ReferenceEquals(factsView, state.Facts));
+                ReferenceEquals(factsView, state.Facts),
+                !context.SkippedInfoRoutes);
         }
 
         private static ImmutableArray<ClassOneFinding> AnalyzePartsWithFootprint(
@@ -655,13 +662,9 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             int reportedCount = ReportFindings(findings, guard, facts, context.State, context.Effects);
-
-            if (findings.IsEmpty
-                && !context.NonPrimary.Contains(guard)
-                && context.State.ProofMode == RouteMode.Strict
-                && EvaluateInfoRoutes(guard, parts, facts, proofReads, key, removedSpans, context))
+            if (findings.IsEmpty)
             {
-                context.HasAnyCandidate = true;
+                CheckInfoRoutesForGuard(guard, parts, facts, proofReads, key, removedSpans, context);
             }
 
             if (reportedCount <= 0)
@@ -690,6 +693,30 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
         }
 
+        private static void CheckInfoRoutesForGuard(
+            GuardSite guard,
+            ImmutableArray<FirePart> parts,
+            MethodFacts facts,
+            Footprint proofReads,
+            EngineKey key,
+            List<TextSpan>? removedSpans,
+            BlockEvalContext context)
+        {
+            if (context.NonPrimary.Contains(guard) || context.State.ProofMode != RouteMode.Strict)
+            {
+                return;
+            }
+
+            if (!context.IncludeInfoRoutes)
+            {
+                context.SkippedInfoRoutes = true;
+            }
+            else if (EvaluateInfoRoutes(guard, parts, facts, proofReads, key, removedSpans, context))
+            {
+                context.HasAnyCandidate = true;
+            }
+        }
+
         private static bool EvaluateInfoRoutes(
             GuardSite guard,
             ImmutableArray<FirePart> parts,
@@ -703,12 +730,12 @@ namespace UnnecessaryGuardGuard.ClassOne
             bool canDifferWhenMissed = facts.SolveReads is not { DiffersWhenMissed: false } || proofReads.DiffersWhenMissed;
             bool reportedInfo = canDifferWhenMissed
                 && context.FactsView.Routes.HasUnresolved
-                && ReportPotentiallyNecessary(context.Owner, context.State, context.FactsView, guard, parts, facts, key, removedSpans, asked, context.AssumedEngines, context.StatementGuards, context.Effects);
+                && ReportPotentiallyNecessary(context.Owner, context.State, context.FactsView, guard, parts, facts, proofReads, key, removedSpans, asked, context.AssumedEngines, context.StatementGuards, context.Effects);
             bool canDifferWhenClosed = facts.SolveReads is not { DiffersWhenClosed: false } || proofReads.DiffersWhenClosed;
             bool closedInfo = !reportedInfo
                 && canDifferWhenClosed
                 && context.FactsView.HasClosedEntryCandidate(facts.Queried)
-                && ReportEntriesClosedInfo(context.Owner, context.State, context.FactsView, guard, parts, facts, key, removedSpans, asked, context.ClosedEngines, context.StatementGuards, context.Effects);
+                && ReportEntriesClosedInfo(context.Owner, context.State, context.FactsView, guard, parts, facts, proofReads, key, removedSpans, asked, context.ClosedEngines, context.StatementGuards, context.Effects);
             context.NamesRoutes |= reportedInfo || closedInfo;
             return reportedInfo || closedInfo;
         }
@@ -725,7 +752,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 Dictionary<IOperation, GuardSite> statementGuards,
                 ImmutableHashSet<GuardSite> nonPrimary,
                 IReadOnlyDictionary<IOperation, List<IOperation>> askedByFunction,
-                IReadOnlyDictionary<IOperation, List<IOperation>> primaryAskedByFunction)
+                IReadOnlyDictionary<IOperation, List<IOperation>> primaryAskedByFunction,
+                bool includeInfoRoutes)
             {
                 Owner = owner;
                 State = state;
@@ -734,7 +762,12 @@ namespace UnnecessaryGuardGuard.ClassOne
                 NonPrimary = nonPrimary;
                 _askedByFunction = askedByFunction;
                 _primaryAskedByFunction = primaryAskedByFunction;
+                IncludeInfoRoutes = includeInfoRoutes;
             }
+
+            public bool IncludeInfoRoutes { get; }
+
+            public bool SkippedInfoRoutes { get; set; }
 
             public IMethodSymbol Owner { get; }
 
@@ -886,6 +919,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             GuardSite guard,
             ImmutableArray<FirePart> parts,
             MethodFacts strictFacts,
+            Footprint proofReads,
             EngineKey key,
             IReadOnlyList<TextSpan>? removedSpans,
             IReadOnlyList<IOperation>? asked,
@@ -901,7 +935,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 assumedEngines[key] = assumedFacts;
             }
 
-            if (assumedFacts is null)
+            if (assumedFacts is null
+                || (assumedFacts.SharesSolvedStatesWith(strictFacts) && !proofReads.DiffersWhenMissed && state.Facts.ProofObserver is null))
             {
                 return false;
             }
@@ -935,6 +970,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             GuardSite guard,
             ImmutableArray<FirePart> parts,
             MethodFacts strictFacts,
+            Footprint proofReads,
             EngineKey key,
             IReadOnlyList<TextSpan>? removedSpans,
             IReadOnlyList<IOperation>? asked,
@@ -950,7 +986,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 closedEngines[key] = closedFacts;
             }
 
-            if (closedFacts is null)
+            if (closedFacts is null
+                || (closedFacts.SharesSolvedStatesWith(strictFacts) && !proofReads.DiffersWhenClosed && state.Facts.ProofObserver is null))
             {
                 return false;
             }
@@ -1137,7 +1174,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             ImmutableArray<TextSpan> RemovedSpans,
             ImmutableArray<System.Action<System.Action<Diagnostic>>> Effects,
             bool NamesRoutes,
-            bool OnSharedFacts)
+            bool OnSharedFacts,
+            bool IncludesInfoRoutes)
         {
             // A text that names routes lists what the facts it was proven on hold: the compilation's own facts keep the answers a
             // proof asked for and so name what those rest on, a view with checks removed names what the proof asked itself.

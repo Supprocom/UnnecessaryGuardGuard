@@ -183,12 +183,18 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <inheritdoc />
         public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method)
         {
-            if (method.OriginalDefinition.DeclaringSyntaxReferences.IsEmpty)
+            IMethodSymbol original = method.OriginalDefinition;
+            if (original.DeclaringSyntaxReferences.IsEmpty)
             {
                 return null;
             }
 
-            Tracked<ThrowHelperSummary?> helper = _helpers.GetOrAdd(method.OriginalDefinition, TrackThrowHelper);
+            SolveReceipt.Current?.RecordThrowHelper(original);
+            Tracked<ThrowHelperSummary?> helper = _helpers.GetOrAdd(original, target =>
+            {
+                using SolveReceipt.Scope suspended = SolveReceipt.Suspend();
+                return TrackThrowHelper(target);
+            });
             Footprint.Current?.Add(helper.Reads);
             return helper.Value;
         }

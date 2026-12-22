@@ -32,9 +32,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly int? _stepLimit;
         private readonly IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> _removedConditions;
         private readonly NeededBlocks _needed;
+        private readonly object _stateOriginId;
 
         private MethodFacts(BodyShape shape, ControlFlowGraph graph, FactContext context, RecordedSymbolFacts recordedFacts, int? stepLimit, IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> removedConditions, NeededBlocks needed)
         {
+            _stateOriginId = new object();
             _stepLimit = stepLimit;
             _removedConditions = removedConditions;
             _shape = shape;
@@ -53,6 +55,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // A second run over the same graph, with the same engines and its own states: see RunForward.
         private MethodFacts(MethodFacts source, HashSet<int> stops)
         {
+            _stateOriginId = new object();
             _stepLimit = source._stepLimit;
             _removedConditions = source._removedConditions;
             _shape = source._shape;
@@ -80,24 +83,43 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>What solving this body read of the compilation's removed checks and route mode.</summary>
         internal CrossMethod.Footprint? SolveReads => _solveReads;
 
+        /// <summary>True when both instances hold the exact same solved basic-block entry states.</summary>
+        internal bool SharesSolvedStatesWith(MethodFacts other) => ReferenceEquals(_stateOriginId, other._stateOriginId);
+
         // The solved states of a run whose solve reads the same under the mode of the other outside facts.
-        private MethodFacts(MethodFacts source, ISymbolFacts symbolFacts)
+        private MethodFacts(MethodFacts source, ISymbolFacts symbolFacts, NeededBlocks needed, CrossMethod.Footprint? solveReads = null)
         {
+            _stateOriginId = source._stateOriginId;
             _stepLimit = source._stepLimit;
             _removedConditions = source._removedConditions;
             _shape = source._shape;
             _graph = source._graph;
-            _needed = source._needed;
+            _needed = needed;
             _recordedFacts = new RecordedSymbolFacts(symbolFacts, source._solveQueried.Copy(), source._solveCuts);
             _context = source._context.With(_recordedFacts);
             _evaluator = new FactEvaluator(_context);
             _assumer = new FactAssumer(_context, _evaluator);
             _transfer = new FactTransfer(_context, _evaluator, IsRemoved);
-            _inStates = (FactState?[])source._inStates.Clone();
+            _inStates = RebindStates(source._inStates, _context);
             _visits = (int[])source._visits.Clone();
             _backVisits = (int[])source._backVisits.Clone();
+            _solveQueried = source._solveQueried;
+            _solveAsked = source._solveAsked;
+            _solveCuts = source._solveCuts;
+            _solveReads = solveReads;
             Converged = source.Converged;
             Steps = source.Steps;
+        }
+
+        private static FactState?[] RebindStates(FactState?[] sourceStates, FactContext context)
+        {
+            var copy = new FactState?[sourceStates.Length];
+            for (int i = 0; i < sourceStates.Length; i++)
+            {
+                copy[i] = sourceStates[i]?.WithContext(context);
+            }
+
+            return copy;
         }
 
         /// <summary>
@@ -113,7 +135,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
-            var copy = new MethodFacts(this, symbolFacts);
+            var copy = new MethodFacts(this, symbolFacts, _needed, _solveReads);
             foreach (ISymbol symbol in _solveAsked)
             {
                 _ = symbolFacts.FactOf(symbol);
@@ -333,7 +355,59 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
+            bool useBank = CrossMethod.CompilationFacts.SupportsSolveBank(symbolFacts);
+            SolveBankKey bankKey = useBank ? MakeBankKey(stepLimit, removedConditions, symbolFacts.SeedsFields) : default;
+            if (useBank && TryReuseFromSolveBank(shape, bankKey, symbolFacts, needed) is { } reused)
+            {
+                return reused;
+            }
+
+            return SolveAndPublishBody(method, root, shape, graph, symbolFacts, stepLimit, removedConditions, needed, useBank, bankKey);
+        }
+
+        private static MethodFacts SolveAndPublishBody(
+            IMethodSymbol method,
+            IOperation root,
+            BodyShape shape,
+            ControlFlowGraph graph,
+            ISymbolFacts symbolFacts,
+            int? stepLimit,
+            IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan>? removedConditions,
+            NeededBlocks needed,
+            bool useBank,
+            SolveBankKey bankKey)
+        {
             var recordedFacts = new RecordedSymbolFacts(symbolFacts);
+            FactContext context = CreateSolveContext(method, root, shape, recordedFacts);
+            var facts = new MethodFacts(shape, graph, context, recordedFacts, stepLimit, removedConditions ?? Array.Empty<Microsoft.CodeAnalysis.Text.TextSpan>(), needed);
+            SolveReceipt.Builder? receiptBuilder = useBank ? new SolveReceipt.Builder() : null;
+            DialHits? dials = DialHits.Current;
+            // UGG override: UGG7001
+            // Why: the 0 is the neutral hit count when no DialHits counter is active on the calling thread, used only in a delta across Solve().
+            int refBefore = dials?.RefinementDepth ?? 0;
+            // UGG override: UGG7001
+            // Why: the 0 is the neutral hit count when no DialHits counter is active on the calling thread, used only in a delta across Solve().
+            int nonConvBefore = dials?.NonConvergence ?? 0;
+            ISymbol[] solveAsked = RunBodySolve(facts, context, recordedFacts, receiptBuilder);
+            facts._solveQueried = recordedFacts.Queried.Copy();
+            facts._solveAsked = solveAsked;
+            facts._solveCuts = facts.Cuts;
+            // UGG override: UGG7001
+            // Why: the 0 is the neutral hit count when no DialHits counter is active on the calling thread, used only in a delta across Solve().
+            int refDelta = (dials?.RefinementDepth ?? 0) - refBefore;
+            // UGG override: UGG7001
+            // Why: the 0 is the neutral hit count when no DialHits counter is active on the calling thread, used only in a delta across Solve().
+            int nonConvDelta = (dials?.NonConvergence ?? 0) - nonConvBefore;
+            if (receiptBuilder is { Uncacheable: false } && refDelta == 0 && nonConvDelta == 0)
+            {
+                StoreInSolveBank(shape, bankKey, needed, receiptBuilder.Build(), facts);
+            }
+
+            return facts;
+        }
+
+        private static FactContext CreateSolveContext(IMethodSymbol method, IOperation root, BodyShape shape, RecordedSymbolFacts recordedFacts)
+        {
             var context = new FactContext(method, recordedFacts, shape.Untracked, root.SemanticModel?.Compilation)
             {
                 Root = root,
@@ -349,10 +423,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 context.RegisterLocationCapture(location.Key, location.Value);
             }
 
-            var facts = new MethodFacts(shape, graph, context, recordedFacts, stepLimit, removedConditions ?? Array.Empty<Microsoft.CodeAnalysis.Text.TextSpan>(), needed);
+            return context;
+        }
+
+        private static ISymbol[] RunBodySolve(
+            MethodFacts facts,
+            FactContext context,
+            RecordedSymbolFacts recordedFacts,
+            SolveReceipt.Builder? receiptBuilder)
+        {
             recordedFacts.BeginSolve();
             context.BeginSolve();
-            ISymbol[] solveAsked;
+            using SolveReceipt.Scope receiptScope = SolveReceipt.Enter(receiptBuilder);
             try
             {
                 using (CrossMethod.Footprint.Record(out CrossMethod.Footprint reads))
@@ -364,13 +446,87 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             finally
             {
                 context.EndSolve();
-                solveAsked = recordedFacts.EndSolve();
             }
 
-            facts._solveQueried = recordedFacts.Queried.Copy();
-            facts._solveAsked = solveAsked;
-            facts._solveCuts = facts.Cuts;
-            return facts;
+            return recordedFacts.EndSolve();
+        }
+
+        private static SolveBankKey MakeBankKey(
+            int? stepLimit,
+            IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan>? removedConditions,
+            bool seedsFields)
+        {
+            AnalysisLimits current = AnalysisLimits.Current;
+            var engineLimits = new EngineLimitsKey(
+                current.StepsPerBlock,
+                current.MinimumSteps,
+                current.RefinementDepth,
+                current.RefineSteps,
+                current.DifferenceVariables,
+                current.SmallSetSize,
+                current.WidenAfterVisits,
+                current.WidenEverywhereAfterVisits);
+            string removedKey = removedConditions is not { Count: > 0 }
+                ? string.Empty
+                : string.Join(
+                    ",",
+                    removedConditions.OrderBy(static s => s.Start).ThenBy(static s => s.Length)
+                        .Select(static s => s.Start.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + s.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            return new SolveBankKey(stepLimit, engineLimits, removedKey, seedsFields);
+        }
+
+        private static MethodFacts? TryReuseFromSolveBank(
+            BodyShape shape,
+            SolveBankKey bankKey,
+            ISymbolFacts symbolFacts,
+            NeededBlocks needed)
+        {
+            if (!shape.SolveBank.TryGetValue(bankKey, out ImmutableArray<CachedSolve> entries) || entries.IsDefaultOrEmpty)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < entries.Length; i++)
+            {
+                CachedSolve entry = entries[i];
+                if (entry.Needed.Equals(needed)
+                    && CrossMethod.CompilationFacts.TryMatchAndReplaySolveReceipt(symbolFacts, entry.Receipt, exactNeeded: true, out CrossMethod.Footprint? replayReads))
+                {
+                    return new MethodFacts(entry.SolvedFacts, symbolFacts, needed, replayReads);
+                }
+            }
+
+            for (int i = 0; i < entries.Length; i++)
+            {
+                CachedSolve entry = entries[i];
+                if (!entry.Needed.Equals(needed)
+                    && entry.Needed.Covers(needed)
+                    && CrossMethod.CompilationFacts.TryMatchAndReplaySolveReceipt(symbolFacts, entry.Receipt, exactNeeded: false, out CrossMethod.Footprint? replayReads))
+                {
+                    return new MethodFacts(entry.SolvedFacts, symbolFacts, needed, replayReads);
+                }
+            }
+
+            return null;
+        }
+
+        private static void StoreInSolveBank(
+            BodyShape shape,
+            SolveBankKey bankKey,
+            NeededBlocks needed,
+            SolveReceipt receipt,
+            MethodFacts solved)
+        {
+            const int MaxEntriesPerBodyKey = sizeof(long) * sizeof(short);
+            var candidate = new CachedSolve(needed, receipt, solved);
+            _ = ImmutableInterlocked.Update(
+                ref shape.SolveBankRef(bankKey).Entries,
+                static (existing, item) =>
+                {
+                    ImmutableArray<CachedSolve> current = existing.IsDefault ? ImmutableArray<CachedSolve>.Empty : existing;
+                    return current.Length >= MaxEntriesPerBodyKey ? current : current.Add(item);
+                },
+                candidate);
         }
 
         /// <summary>
@@ -855,7 +1011,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             var locations = new List<KeyValuePair<CaptureId, IOperation>>();
             if (graph is null)
             {
-                return new BodyShape(null, positions, new ConcurrentDictionary<SyntaxNode, BlockPosition?>(), new HashSet<ISymbol>(SymbolEqualityComparer.Default), thisCaptures, locations, Array.Empty<bool>(), ImmutableDictionary<ISymbol, ImmutableArray<(ILocalSymbol, IConditionalOperation)>>.Empty);
+                return new BodyShape(null, positions, new ConcurrentDictionary<SyntaxNode, BlockPosition?>(), new HashSet<ISymbol>(SymbolEqualityComparer.Default), thisCaptures, locations, Array.Empty<bool>(), ImmutableDictionary<ISymbol, ImmutableArray<(ILocalSymbol, IConditionalOperation)>>.Empty, new ConcurrentDictionary<SolveBankKey, SolveBankBucket>());
             }
 
             var inCatch = new bool[graph.Blocks.Length];
@@ -874,7 +1030,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             FindCaptures(graph, thisCaptures, locations);
-            return new BodyShape(graph, positions, new ConcurrentDictionary<SyntaxNode, BlockPosition?>(), UntrackedScanner.Scan(root), thisCaptures, locations, inCatch, ScanWriteOnceTernaries(root));
+            return new BodyShape(graph, positions, new ConcurrentDictionary<SyntaxNode, BlockPosition?>(), UntrackedScanner.Scan(root), thisCaptures, locations, inCatch, ScanWriteOnceTernaries(root), new ConcurrentDictionary<SolveBankKey, SolveBankBucket>());
         }
 
         internal static IReadOnlyDictionary<ISymbol, ImmutableArray<(ILocalSymbol Dependent, IConditionalOperation Ternary)>> ScanWriteOnceTernaries(IOperation root)
@@ -945,7 +1101,31 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
         }
 
-        // What every run over one body shares: it depends on the body alone, and nothing in it is written after it is built.
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
+        private readonly record struct EngineLimitsKey(
+            int StepsPerBlock,
+            int MinimumSteps,
+            int RefinementDepth,
+            int RefineSteps,
+            int DifferenceVariables,
+            int SmallSetSize,
+            int WidenAfterVisits,
+            int WidenEverywhereAfterVisits);
+
+        private readonly record struct SolveBankKey(
+            int? StepLimit,
+            EngineLimitsKey Limits,
+            string RemovedKey,
+            bool SeedsFields);
+
+        private sealed record CachedSolve(NeededBlocks Needed, SolveReceipt Receipt, MethodFacts SolvedFacts);
+
+        private sealed class SolveBankBucket
+        {
+            public ImmutableArray<CachedSolve> Entries = ImmutableArray<CachedSolve>.Empty;
+        }
+
+        // What every run over one body shares: it depends on the body alone, and nothing in it is written after it is built (except the concurrent SolveBank).
         private sealed record BodyShape(
             ControlFlowGraph? Graph,
             IReadOnlyDictionary<SyntaxNode, BlockPosition> Positions,
@@ -954,7 +1134,32 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             IReadOnlyList<CaptureId> ThisCaptures,
             IReadOnlyList<KeyValuePair<CaptureId, IOperation>> Locations,
             bool[] InCatch,
-            IReadOnlyDictionary<ISymbol, ImmutableArray<(ILocalSymbol Dependent, IConditionalOperation Ternary)>>? WriteOnceTernaries);
+            IReadOnlyDictionary<ISymbol, ImmutableArray<(ILocalSymbol Dependent, IConditionalOperation Ternary)>>? WriteOnceTernaries,
+            ConcurrentDictionary<SolveBankKey, SolveBankBucket> SolveBankMap)
+        {
+            public SolveBankBucket SolveBankRef(SolveBankKey key) => SolveBankMap.GetOrAdd(key, static _ => new SolveBankBucket());
+
+            public SolveBankFacade SolveBank => new(SolveBankMap);
+        }
+
+        private readonly struct SolveBankFacade
+        {
+            private readonly ConcurrentDictionary<SolveBankKey, SolveBankBucket> _map;
+
+            public SolveBankFacade(ConcurrentDictionary<SolveBankKey, SolveBankBucket> map) => _map = map;
+
+            public bool TryGetValue(SolveBankKey key, out ImmutableArray<CachedSolve> entries)
+            {
+                if (_map.TryGetValue(key, out SolveBankBucket? bucket))
+                {
+                    entries = bucket.Entries;
+                    return !entries.IsDefaultOrEmpty;
+                }
+
+                entries = ImmutableArray<CachedSolve>.Empty;
+                return false;
+            }
+        }
 
         private void Solve()
         {
@@ -1163,28 +1368,45 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             public ValueFact FactOf(ISymbol symbol)
             {
+                SolveReceipt.Builder? receipt = SolveReceipt.Current;
                 if (_solveFacts is { } cache)
                 {
                     ISymbol key = symbol.OriginalDefinition;
                     if (cache.TryGetValue(key, out (ValueFact Fact, DialCuts Cuts) hit))
                     {
+                        receipt?.RecordFact(key, hit.Fact, hit.Cuts);
                         return hit.Fact;
                     }
 
                     Queried.RecordFact(symbol);
                     _ = _solveAsked?.Add(symbol);
-                    ValueFact computed = _inner.FactOf(symbol);
-                    DialCuts cuts = _inner.CutsOfFact(symbol);
+                    ValueFact computed;
+                    DialCuts cuts;
+                    using (SolveReceipt.Suspend())
+                    {
+                        computed = _inner.FactOf(symbol);
+                        cuts = _inner.CutsOfFact(symbol);
+                    }
+
                     AddCuts(cuts);
                     cache[key] = (computed, cuts);
+                    receipt?.RecordFact(key, computed, cuts);
                     return computed;
                 }
 
                 Queried.RecordFact(symbol);
                 _ = _solveAsked?.Add(symbol);
 
-                ValueFact fact = _inner.FactOf(symbol);
-                AddCuts(_inner.CutsOfFact(symbol));
+                ValueFact fact;
+                DialCuts reqCuts;
+                using (SolveReceipt.Suspend())
+                {
+                    fact = _inner.FactOf(symbol);
+                    reqCuts = _inner.CutsOfFact(symbol);
+                }
+
+                AddCuts(reqCuts);
+                receipt?.RecordFact(symbol, fact, reqCuts);
                 return fact;
             }
 
@@ -1195,23 +1417,40 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             public bool IsPure(IMethodSymbol method)
             {
+                SolveReceipt.Builder? receipt = SolveReceipt.Current;
                 if (_solvePure is { } cache)
                 {
                     IMethodSymbol key = method.OriginalDefinition;
                     if (cache.TryGetValue(key, out (bool Pure, DialCuts Cuts) hit))
                     {
+                        receipt?.RecordPure(key, hit.Pure, hit.Cuts);
                         return hit.Pure;
                     }
 
-                    bool computed = _inner.IsPure(method);
-                    DialCuts cuts = _inner.CutsOfPure(method);
+                    bool computed;
+                    DialCuts cuts;
+                    using (SolveReceipt.Suspend())
+                    {
+                        computed = _inner.IsPure(method);
+                        cuts = _inner.CutsOfPure(method);
+                    }
+
                     AddCuts(cuts);
                     cache[key] = (computed, cuts);
+                    receipt?.RecordPure(key, computed, cuts);
                     return computed;
                 }
 
-                bool pure = _inner.IsPure(method);
-                AddCuts(_inner.CutsOfPure(method));
+                bool pure;
+                DialCuts reqCuts;
+                using (SolveReceipt.Suspend())
+                {
+                    pure = _inner.IsPure(method);
+                    reqCuts = _inner.CutsOfPure(method);
+                }
+
+                AddCuts(reqCuts);
+                receipt?.RecordPure(method, pure, reqCuts);
                 return pure;
             }
 
@@ -1223,25 +1462,53 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             public ValueFact ElementFactOf(ISymbol symbol)
             {
                 Queried.RecordElement(symbol);
-                return _inner.ElementFactOf(symbol);
+                if (_inner.UnderlyingCompilationFacts?.HasContractAttributes != false)
+                {
+                    SolveReceipt.NoteUncacheable();
+                }
+
+                using (SolveReceipt.Suspend())
+                {
+                    return _inner.ElementFactOf(symbol);
+                }
             }
 
             public ValueFact MemberFactOf(IParameterSymbol parameter, IPropertySymbol member)
             {
                 Queried.RecordFact(parameter);
-                return _inner.MemberFactOf(parameter, member);
+                SolveReceipt.Builder? receipt = SolveReceipt.Current;
+                ValueFact fact;
+                using (SolveReceipt.Suspend())
+                {
+                    fact = _inner.MemberFactOf(parameter, member);
+                }
+
+                receipt?.RecordMemberFact(parameter, member, fact);
+                return fact;
             }
 
             public ValueFact? ReturnFactOfCall(IMethodSymbol method, System.Collections.Immutable.ImmutableArray<ValueFact> arguments)
             {
                 Queried.RecordFact(method);
-                return _inner.ReturnFactOfCall(method, arguments);
+                SolveReceipt.NoteUncacheable();
+                using (SolveReceipt.Suspend())
+                {
+                    return _inner.ReturnFactOfCall(method, arguments);
+                }
             }
 
             public bool IsShared(IFieldSymbol field)
             {
                 Queried.RecordField(field);
-                return _inner.IsShared(field);
+                SolveReceipt.Builder? receipt = SolveReceipt.Current;
+                bool shared;
+                using (SolveReceipt.Suspend())
+                {
+                    shared = _inner.IsShared(field);
+                }
+
+                receipt?.RecordShared(field, shared);
+                return shared;
             }
 
             private void AddCuts(DialCuts added)

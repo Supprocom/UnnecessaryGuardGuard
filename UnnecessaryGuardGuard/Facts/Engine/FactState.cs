@@ -50,6 +50,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The method the state belongs to.</summary>
         public FactContext Context { get; }
 
+        /// <summary>This state bound to <paramref name="context"/>, sharing all underlying immutable fact and constraint tables.</summary>
+        internal FactState WithContext(FactContext context) =>
+            ReferenceEquals(Context, context)
+                ? this
+                : new FactState(context, IsBottom, _facts, _aliases, _definitions, _constraints, _predicates, _taint, _unsettled);
+
         /// <summary>True when no execution reaches this point.</summary>
         public bool IsBottom { get; }
 

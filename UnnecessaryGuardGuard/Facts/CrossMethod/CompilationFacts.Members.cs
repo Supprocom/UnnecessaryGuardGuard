@@ -291,7 +291,23 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             public bool SeedsFields => false;
 
+            public ISymbolFacts InnerFacts => _inner;
+
             public bool TouchedBacking { get; private set; }
+
+            public bool IsOwnParameterSymbol(IParameterSymbol parameter) => IsOwnParameter(parameter);
+
+            public bool TryPeekOwnParameter(ISymbol symbol, out ValueFact fact)
+            {
+                if (IsOwnParameter(symbol))
+                {
+                    fact = ArgumentFact(symbol);
+                    return true;
+                }
+
+                fact = ValueFact.Top;
+                return false;
+            }
 
             public ValueFact FactOf(ISymbol symbol)
             {
@@ -404,6 +420,21 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             public CompilationFacts? UnderlyingCompilationFacts => _inner;
 
             public bool SeedsFields => true;
+
+            public bool TryPeekSeeded(ISymbol symbol, out ValueFact fact)
+            {
+                if (symbol is IFieldSymbol field
+                    && field.IsStatic == _isStatic
+                    && SymbolEqualityComparer.Default.Equals(field.ContainingType, _type)
+                    && IsWriteOnce(field))
+                {
+                    fact = _seed(field) ?? ValueFact.Top;
+                    return true;
+                }
+
+                fact = ValueFact.Top;
+                return false;
+            }
 
             public SeededFacts(CompilationFacts inner, INamedTypeSymbol type, bool isStatic, System.Func<IFieldSymbol, ValueFact?> seed)
             {
