@@ -263,6 +263,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return IsOpenToOutside(method) || Contract.Of(parameter) is not { } own || !IsHeldByEveryCaller(parameter, method, own) ? null : own;
                 case IFieldSymbol { AssociatedSymbol: IPropertySymbol property }:
                     return Contract.Of(property);
+                case IPropertySymbol property:
+                    return IsHeldByEveryImplementation(property) ? Contract.Of(property) : null;
                 case IParameterSymbol:
                     return null;
                 default:
@@ -297,6 +299,32 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     || !ContractVisible(there)
                     || Contract.Of(there) is not { } asked
                     || !asked.IsAtLeastAsTightAs(own))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // What an implementation returns and what is written into it are checked against the interface property's contract. That can't
+        // be done for one this compilation does not have the source of, one that hands out a reference to write through, or one
+        // that reflection or a deserializer writes.
+        private bool IsHeldByEveryImplementation(IPropertySymbol property)
+        {
+            if (property.ContainingType is not { TypeKind: TypeKind.Interface } || property.GetMethod is not { } getter)
+            {
+                return true;
+            }
+
+            foreach (IMethodSymbol implementation in InterfaceImplementations.ImplementationsOf(_compilation, getter))
+            {
+                if (implementation.AssociatedSymbol is not IPropertySymbol held
+                    || implementation.IsExtern
+                    || held.RefKind != RefKind.None
+                    || !SymbolEqualityComparer.Default.Equals(held.ContainingAssembly, _compilation.Assembly)
+                    || IsReached(held)
+                    || Routes.Uninvited.ContainsKey(held.ContainingType.OriginalDefinition))
                 {
                     return false;
                 }
