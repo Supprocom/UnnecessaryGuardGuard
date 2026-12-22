@@ -13,6 +13,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
     internal sealed partial class CompilationFacts
     {
         private readonly ConcurrentDictionary<INamedTypeSymbol, Lazy<List<IOperation>>> _typeBodies = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<IMethodSymbol, bool> _pureOwnCtors = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<IFieldSymbol, bool> _thisOnlyFields = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<(ISymbol Field, ISymbol Callee), bool> _fieldNeverWrittenByCallee = new(new MemberFactKeyComparer());
+        private readonly ConcurrentDictionary<CallKey, Lazy<ImmutableDictionary<int, ValueFact>?>> _outCallFacts = new(new CallKeyComparer());
         private readonly ConcurrentDictionary<(ISymbol Method, ISymbol Field), Lazy<Tracked<ValueFact>>> _receiverFieldFacts = new(new MemberFactKeyComparer());
         private readonly ConcurrentDictionary<IMethodSymbol, Lazy<Tracked<ImmutableArray<(IPropertySymbol Property, ValueFact Fact)>>>> _validatorFacts = new(SymbolEqualityComparer.Default);
         private readonly ConcurrentDictionary<IMethodSymbol, Lazy<Tracked<ImmutableArray<(int First, int Second)>>>> _equalLengthParams = new(SymbolEqualityComparer.Default);
@@ -45,7 +49,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            return BodyRootOf(original) is { } root && ConstructorOnlyWritesOwnMembers(root);
+            return _pureOwnCtors.GetOrAdd(original, ctor => BodyRootOf(ctor) is { } root && ConstructorOnlyWritesOwnMembers(root));
         }
 
         private bool ConstructorOnlyWritesOwnMembers(IOperation root)
@@ -197,13 +201,16 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return new ValueFact(next.Nullness, widened, next.Floats, next.FloatRange, SmallSet.Top, next.Length, floor);
         }
 
-        private bool AllFieldReferencesAreThisOnly(INamedTypeSymbol ownerType, IFieldSymbol field)
+        private bool AllFieldReferencesAreThisOnly(INamedTypeSymbol ownerType, IFieldSymbol field) =>
+            _thisOnlyFields.GetOrAdd(field.OriginalDefinition, targetField => ComputeAllFieldReferencesAreThisOnly(ownerType, targetField));
+
+        private bool ComputeAllFieldReferencesAreThisOnly(INamedTypeSymbol ownerType, IFieldSymbol field)
         {
             foreach (IOperation body in BodiesOfType(ownerType))
             {
                 foreach (IFieldReferenceOperation fRef in body.DescendantsAndSelf().OfType<IFieldReferenceOperation>())
                 {
-                    if (SymbolEqualityComparer.Default.Equals(fRef.Field.OriginalDefinition, field.OriginalDefinition))
+                    if (SymbolEqualityComparer.Default.Equals(fRef.Field.OriginalDefinition, field))
                     {
                         if (fRef.Instance is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
                             || fRef.Parent is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out }
@@ -598,7 +605,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         internal bool MethodNeverWritesPrivateField(IMethodSymbol method, IFieldSymbol field) =>
-            MethodNeverWritesPrivateField(method.OriginalDefinition, field.OriginalDefinition, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default));
+            _fieldNeverWrittenByCallee.GetOrAdd(
+                (field.OriginalDefinition, method.OriginalDefinition),
+                pair => MethodNeverWritesPrivateField((IMethodSymbol)pair.Callee, (IFieldSymbol)pair.Field, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default)));
 
         private bool MethodNeverWritesPrivateField(IMethodSymbol method, IFieldSymbol field, HashSet<IMethodSymbol> visited)
         {
@@ -887,6 +896,24 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return null;
             }
 
+            if (CurrentRequest is not null || IsAnswering)
+            {
+                return ComputeOutFactsOfCall(def, body, inArguments);
+            }
+
+            var key = new CallKey(def, inArguments, null, _helperEvalDepth);
+            return _outCallFacts.GetOrAdd(
+                key,
+                asked => new Lazy<ImmutableDictionary<int, ValueFact>?>(
+                    () => ComputeOutFactsOfCall(asked.Method, body, asked.Arguments),
+                    System.Threading.LazyThreadSafetyMode.PublicationOnly)).Value;
+        }
+
+        private ImmutableDictionary<int, ValueFact>? ComputeOutFactsOfCall(
+            IMethodSymbol def,
+            IOperation body,
+            ImmutableArray<ValueFact> inArguments)
+        {
             _helperEvalDepth++;
             try
             {

@@ -499,8 +499,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private FactState KillNonLocalsPreservingFields(FactState state, CrossMethod.CompilationFacts compFacts, IMethodSymbol callee) =>
             state
                 .TaintFieldArrays()
-                .KillWhere(k => k.IsNonLocal && !(k is { Kind: TrackedKind.Field, Symbol: IFieldSymbol f } && compFacts.CanPreservePrivateFieldAcrossCall(f, callee)))
-                .MapFacts((key, fact) => HasImmutableLength(key, _context.Compilation) ? fact : fact.WithLength(Interval.Top));
+                .KillNonLocalKeys(f => compFacts.CanPreservePrivateFieldAcrossCall(f, callee))
+                .ForgetMutableLengths(key => HasImmutableLength(key, _context.Compilation));
 
         private FactState KillTargets(FactState state, IOperation target)
         {
@@ -612,8 +612,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private FactState KillNonLocals(FactState state) =>
             state
                 .TaintFieldArrays()
-                .KillWhere(static k => k.IsNonLocal)
-                .MapFacts((key, fact) => HasImmutableLength(key, _context.Compilation) ? fact : fact.WithLength(Interval.Top));
+                .KillNonLocalKeys(preserveField: null)
+                .ForgetMutableLengths(key => HasImmutableLength(key, _context.Compilation));
 
         private static bool HasImmutableLength(TrackedValue key, Compilation? compilation) =>
             key.Type is IArrayTypeSymbol

@@ -21,6 +21,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // engine. Only ever added to: a state is asked what it really holds, so an entry it does not have costs a lookup.
         private readonly Dictionary<TrackedValue, HashSet<TrackedValue>> _derived = new();
         private readonly Dictionary<TrackedValue, HashSet<TrackedValue>> _readers = new();
+        private readonly HashSet<TrackedValue> _nonLocalSet = new();
+        private readonly List<TrackedValue> _nonLocalList = new();
         private readonly HashSet<CaptureId> _thisCaptures = new();
         private readonly Dictionary<CaptureId, IOperation> _locations = new();
 
@@ -32,6 +34,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             SymbolFacts = symbolFacts;
             _untracked = untracked;
         }
+
 
         /// <summary>The compilation of the body, to resolve the .NET APIs by symbol; null when the body has no semantic model.</summary>
         public Compilation? Compilation { get; }
@@ -126,6 +129,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>Notes a key a state holds, so that an element or member key is found from the keys it is built on.</summary>
         public void Note(TrackedValue key)
         {
+            if (key.IsNonLocal)
+            {
+                lock (_derived)
+                {
+                    if (_nonLocalSet.Add(key))
+                    {
+                        _nonLocalList.Add(key);
+                    }
+                }
+            }
+
             if (key.Array is null && key.Index is null && key.Instance is null)
             {
                 return;
@@ -146,6 +160,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 if (key.Instance is { } instance)
                 {
                     Link(_derived, instance, key);
+                }
+            }
+        }
+
+        /// <summary>The non-local keys (mutable fields and array/span elements) any state of this engine has noted.</summary>
+        public TrackedValue[] NonLocalKeys
+        {
+            get
+            {
+                lock (_derived)
+                {
+                    return _nonLocalList.Count == 0 ? System.Array.Empty<TrackedValue>() : _nonLocalList.ToArray();
                 }
             }
         }

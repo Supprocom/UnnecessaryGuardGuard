@@ -19,9 +19,12 @@ namespace UnnecessaryGuardGuard.ClassOne
     /// </summary>
     internal static class CalleeEffects
     {
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<IMethodSymbol, bool>> SilentCache = new();
+
         /// <summary>True when a call to the method is silent (see the type); false for a library, interface, abstract or virtual member.</summary>
         public static bool IsSilent(Compilation compilation, IMethodSymbol method) =>
-            IsSilent(compilation, method, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default));
+            SilentCache.GetValue(compilation, static _ => new System.Collections.Concurrent.ConcurrentDictionary<IMethodSymbol, bool>(SymbolEqualityComparer.Default))
+                .GetOrAdd(method.OriginalDefinition, target => IsSilent(compilation, target, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default)));
 
         /// <summary>
         /// True when a call to the method is silent in <paramref name="callerState"/>: every basic block reachable under the

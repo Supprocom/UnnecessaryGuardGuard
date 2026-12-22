@@ -191,6 +191,74 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return KillSelected(selected, resetUnsettled: false);
         }
 
+        /// <summary>Forgets every non-local key this engine has seen except those <paramref name="preserveField"/> keeps.</summary>
+        public FactState KillNonLocalKeys(Func<IFieldSymbol, bool>? preserveField)
+        {
+            if (IsBottom)
+            {
+                return this;
+            }
+
+            TrackedValue[] nonLocals = Context.NonLocalKeys;
+            if (nonLocals.Length == 0)
+            {
+                return this;
+            }
+
+            HashSet<TrackedValue>? selected = null;
+            for (int i = 0; i < nonLocals.Length; i++)
+            {
+                TrackedValue candidate = nonLocals[i];
+                bool keep = preserveField is not null
+                    && candidate is { Kind: TrackedKind.Field, Symbol: IFieldSymbol field }
+                    && preserveField(field);
+                if (!keep)
+                {
+                    selected ??= new HashSet<TrackedValue>();
+                    if (selected.Add(candidate))
+                    {
+                        foreach (TrackedValue derived in Context.DerivedFrom(candidate))
+                        {
+                            selected.Add(derived);
+                        }
+                    }
+                }
+            }
+
+            return selected is null ? this : KillSelected(selected, resetUnsettled: true);
+        }
+
+        /// <summary>Clears any narrowed mutable collection length without rebuilding or querying defaults for keys whose length is already Top or immutable.</summary>
+        public FactState ForgetMutableLengths(Func<TrackedValue, bool> hasImmutableLength)
+        {
+            if (IsBottom || _facts.IsEmpty)
+            {
+                return this;
+            }
+
+            ImmutableDictionary<TrackedValue, ValueFact>.Builder? builder = null;
+            foreach (KeyValuePair<TrackedValue, ValueFact> pair in _facts)
+            {
+                if (!pair.Value.Length.IsTop && !hasImmutableLength(pair.Key))
+                {
+                    builder ??= _facts.ToBuilder();
+                    ValueFact mapped = pair.Value.WithLength(Interval.Top);
+                    if (mapped.SameAs(Context.DefaultFor(pair.Key)))
+                    {
+                        builder.Remove(pair.Key);
+                    }
+                    else
+                    {
+                        builder[pair.Key] = mapped;
+                    }
+                }
+            }
+
+            return builder is null
+                ? this
+                : new FactState(Context, isBottom: false, builder.ToImmutable(), _aliases, _definitions, _constraints, _predicates, _taint, unsettled: null);
+        }
+
         private FactState KillSelected(HashSet<TrackedValue> selected, bool resetUnsettled)
         {
             bool Selected(TrackedValue k) => selected.Contains(k) || selected.Any(k.DependsOn);
