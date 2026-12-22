@@ -27,6 +27,9 @@ namespace UnnecessaryGuardGuard.Limits
         /// <summary>The values that are no finding because .NET gives them their meaning: an Information each.</summary>
         public ConcurrentBag<IOperation> DotNetValues { get; } = new();
 
+        /// <summary>The zeros that are no finding because indexes start there: an Information each.</summary>
+        public ConcurrentBag<IOperation> IndexStarts { get; } = new();
+
         /// <summary>
         /// Writes of a field or property outside constructors and object initializers, with the truth value written; null when the
         /// write gives no constant one.

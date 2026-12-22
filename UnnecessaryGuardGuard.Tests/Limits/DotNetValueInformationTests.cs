@@ -18,6 +18,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public static void M(int x) { if (x != System.Threading.Timeout.Infinite) Console.WriteLine(x); }", "This is System.Threading.Timeout.Infinite, a value .NET")]
         [InlineData("public static int M(int? x) => x ?? int.MaxValue;", "This is int.MaxValue, a value .NET")]
         [InlineData("private static void Take(int[] a, int max = int.MaxValue) { if (a.Length > max) throw new ArgumentException(\"e\"); }\npublic static void M(int[] a) => Take(a);", "This is int.MaxValue, a value .NET")]
+        [InlineData("public static void M(int x) { if (x < 0) throw new ArgumentException(\"e\"); }", "This is 0, where indexes start, a value .NET")]
+        [InlineData("public static void M(int[] a) { if (a.Length <= 0) throw new ArgumentException(\"e\"); }", "This is 0, where indexes start, a value .NET")]
         public async Task TheValueIsNamedAsync(string members, string expected)
         {
             var all = await RunAsync(members).ConfigureAwait(true);

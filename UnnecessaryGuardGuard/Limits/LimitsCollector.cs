@@ -360,6 +360,15 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        // A zero that bounds an integer from the side where indexes start.
+        private void NoteIndexStart(IOperation value, IOperation origin)
+        {
+            if (Literals.IsZero(origin) && IsIntegerType(value.Type) && IsBareIntegerLiteralOrigin(origin))
+            {
+                _store.IndexStarts.Add(origin);
+            }
+        }
+
         private void RecordComparisonPartBound(
             IOperation left,
             IOperation right,
@@ -1748,6 +1757,11 @@ namespace UnnecessaryGuardGuard.Limits
             foreach (var bound in bounds)
             {
                 NoteDotNetNamed(bound);
+                if (value is not null)
+                {
+                    NoteIndexStart(value, bound);
+                }
+
                 BoundOfGuard(guard, flow.Classify(bound), narrowedFrom, "clamp");
             }
         }
@@ -1836,7 +1850,13 @@ namespace UnnecessaryGuardGuard.Limits
                 return (false, false);
             }
 
-            if (!isEquality || !IsBareIntegerLiteralOrigin(origin))
+            if (!isEquality)
+            {
+                NoteIndexStart(value, origin);
+                return (true, false);
+            }
+
+            if (!IsBareIntegerLiteralOrigin(origin))
             {
                 return (true, false);
             }
@@ -2255,6 +2275,11 @@ namespace UnnecessaryGuardGuard.Limits
             }
             else if (bound.IsLiteral && bound.Origin is { } origin)
             {
+                if (!isEquality)
+                {
+                    NoteIndexStart(valueOperation, origin);
+                }
+
                 if (Literals.IsZero(origin)
                     || MatchesDeclaredInRangeContract(valueOperation, origin)
                     || DefinedByDotNet(DotNetMeaning.IsDefinedComparison(valueOperation, origin, flow, memberBlocks, _state.Compilation, out var comparedParameter, out var comparedLiteral), origin))
