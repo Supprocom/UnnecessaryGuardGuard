@@ -21,11 +21,13 @@ namespace UnnecessaryGuardGuard.Guards
         private static readonly ConditionalWeakTable<Compilation, ProgramIndex> OfCompilation = new();
 
         private readonly Lazy<TreeNodes[]> _trees;
+        private readonly Lazy<Dictionary<SyntaxTree, TreeNodes>> _byTree;
         private readonly Lazy<Dictionary<string, List<IdentifierNameSyntax>>> _names;
 
         private ProgramIndex(Compilation compilation)
         {
             _trees = new Lazy<TreeNodes[]>(() => InParallel(compilation.SyntaxTrees.ToArray(), TreeNodes.Read), LazyThreadSafetyMode.ExecutionAndPublication);
+            _byTree = new Lazy<Dictionary<SyntaxTree, TreeNodes>>(() => _trees.Value.ToDictionary(static t => t.Tree), LazyThreadSafetyMode.ExecutionAndPublication);
             _names = new Lazy<Dictionary<string, List<IdentifierNameSyntax>>>(BuildNames, LazyThreadSafetyMode.ExecutionAndPublication);
         }
 
@@ -36,6 +38,12 @@ namespace UnnecessaryGuardGuard.Guards
 
         /// <summary>Every simple name of the compilation by its text.</summary>
         public Dictionary<string, List<IdentifierNameSyntax>> Names => _names.Value;
+
+        /// <summary>Every simple name in <paramref name="tree"/> with the given identifier text, in source order.</summary>
+        public IReadOnlyList<IdentifierNameSyntax> NamesInTree(SyntaxTree tree, string name) =>
+            _byTree.Value.TryGetValue(tree, out TreeNodes? nodes)
+                ? nodes.NamesOf(name)
+                : Array.Empty<IdentifierNameSyntax>();
 
         /// <summary>
         /// <paramref name="map"/> of every item, run in parallel, the results by the item's index. Each call runs under the
@@ -78,6 +86,8 @@ namespace UnnecessaryGuardGuard.Guards
         /// <summary>The nodes of one tree that a whole-program question starts from.</summary>
         internal sealed class TreeNodes
         {
+            private readonly Lazy<Dictionary<string, List<IdentifierNameSyntax>>> _byName;
+
             private TreeNodes(SyntaxTree tree, ImmutableArray<IdentifierNameSyntax> identifiers, ImmutableArray<InvocationExpressionSyntax> invocations, ImmutableArray<ForEachStatementSyntax> forEachLoops, ImmutableArray<AssignmentExpressionSyntax> spreadAssignments)
             {
                 Tree = tree;
@@ -85,6 +95,7 @@ namespace UnnecessaryGuardGuard.Guards
                 Invocations = invocations;
                 ForEachLoops = forEachLoops;
                 SpreadAssignments = spreadAssignments;
+                _byName = new Lazy<Dictionary<string, List<IdentifierNameSyntax>>>(BuildByName, LazyThreadSafetyMode.ExecutionAndPublication);
             }
 
             public SyntaxTree Tree { get; }
@@ -97,6 +108,28 @@ namespace UnnecessaryGuardGuard.Guards
 
             /// <summary>The assignments whose value is a collection expression with a spread.</summary>
             public ImmutableArray<AssignmentExpressionSyntax> SpreadAssignments { get; }
+
+            public IReadOnlyList<IdentifierNameSyntax> NamesOf(string name) =>
+                _byName.Value.TryGetValue(name, out List<IdentifierNameSyntax>? list)
+                    ? list
+                    : Array.Empty<IdentifierNameSyntax>();
+
+            private Dictionary<string, List<IdentifierNameSyntax>> BuildByName()
+            {
+                var map = new Dictionary<string, List<IdentifierNameSyntax>>(StringComparer.Ordinal);
+                foreach (IdentifierNameSyntax identifier in Identifiers)
+                {
+                    if (!map.TryGetValue(identifier.Identifier.ValueText, out List<IdentifierNameSyntax>? list))
+                    {
+                        list = new List<IdentifierNameSyntax>();
+                        map[identifier.Identifier.ValueText] = list;
+                    }
+
+                    list.Add(identifier);
+                }
+
+                return map;
+            }
 
             public static TreeNodes Read(SyntaxTree tree)
             {

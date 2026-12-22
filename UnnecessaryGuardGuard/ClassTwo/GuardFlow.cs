@@ -36,13 +36,9 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
             try
             {
-                var graph = root switch
-                {
-                    IMethodBodyOperation method => ControlFlowGraph.Create(method),
-                    IConstructorBodyOperation constructor => ControlFlowGraph.Create(constructor),
-                    IBlockOperation block => ControlFlowGraph.Create(block),
-                    _ => null,
-                };
+                ControlFlowGraph? graph = root is IMethodBodyOperation or IConstructorBodyOperation or IBlockOperation
+                    ? Facts.Engine.MethodFacts.GraphOf(root)
+                    : null;
                 return graph is null ? null : new GuardFlow(graph);
             }
             catch (ArgumentException)

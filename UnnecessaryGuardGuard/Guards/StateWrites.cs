@@ -56,17 +56,36 @@ namespace UnnecessaryGuardGuard.Guards
 
         private sealed record KnownMembers(HashSet<ISymbol> Changing, HashSet<ISymbol> Adding);
 
+        private static readonly ConditionalWeakTable<IOperation, StateWrite[]> ScopeWrites = new();
+
         /// <summary>Every write in <paramref name="scope"/> except those inside <paramref name="excluded"/>: assignments, increments, mutating calls on a receiver, ref and out arguments.</summary>
         public static List<StateWrite> Of(IOperation scope, IOperation? excluded)
+        {
+            StateWrite[] all = ScopeWrites.GetValue(scope, static key => CollectAllWrites(key));
+            if (excluded is null)
+            {
+                return new List<StateWrite>(all);
+            }
+
+            Microsoft.CodeAnalysis.Text.TextSpan excludedSpan = excluded.Syntax.Span;
+            var filtered = new List<StateWrite>(all.Length);
+            for (int i = 0; i < all.Length; i++)
+            {
+                StateWrite write = all[i];
+                if (!excludedSpan.Contains(write.Node.Syntax.Span) || !IsInside(write.Node, excluded))
+                {
+                    filtered.Add(write);
+                }
+            }
+
+            return filtered;
+        }
+
+        private static StateWrite[] CollectAllWrites(IOperation scope)
         {
             var result = new List<StateWrite>();
             foreach (var node in scope.DescendantsAndSelf())
             {
-                if (excluded is not null && IsInside(node, excluded))
-                {
-                    continue;
-                }
-
                 switch (node)
                 {
                     case IAssignmentOperation assignment:
@@ -95,7 +114,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
             }
 
-            return result;
+            return result.ToArray();
         }
 
         /// <summary>True when <paramref name="node"/> is <paramref name="ancestor"/> or lies under it.</summary>

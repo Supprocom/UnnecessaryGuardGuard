@@ -1003,6 +1003,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private static BodyShape ShapeOf(IOperation root) => Shapes.GetValue(root, static key => BuildShape(key));
 
+        internal static ControlFlowGraph? GraphOf(IOperation root) => ShapeOf(root).Graph;
+
         private static BodyShape BuildShape(IOperation root)
         {
             ControlFlowGraph? graph = CreateGraph(root);

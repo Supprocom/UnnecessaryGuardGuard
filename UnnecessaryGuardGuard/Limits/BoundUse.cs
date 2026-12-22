@@ -150,13 +150,15 @@ namespace UnnecessaryGuardGuard.Limits
 
         private IEnumerable<IdentifierNameSyntax> MatchingIdentifiers(ISymbol symbol)
         {
+            ProgramIndex index = ProgramIndex.Of(_compilation);
             if (symbol is ILocalSymbol or IParameterSymbol)
             {
                 foreach (var scope in LocalScopesOf(symbol))
                 {
-                    foreach (var name in scope.DescendantNodes().OfType<IdentifierNameSyntax>())
+                    Microsoft.CodeAnalysis.Text.TextSpan scopeSpan = scope.Span;
+                    foreach (var name in index.NamesInTree(scope.SyntaxTree, symbol.Name))
                     {
-                        if (string.Equals(name.Identifier.ValueText, symbol.Name, StringComparison.Ordinal))
+                        if (scopeSpan.Contains(name.Span))
                         {
                             yield return name;
                         }
@@ -166,7 +168,7 @@ namespace UnnecessaryGuardGuard.Limits
                 yield break;
             }
 
-            if (ProgramIndex.Of(_compilation).Names.TryGetValue(symbol.Name, out var candidates))
+            if (index.Names.TryGetValue(symbol.Name, out var candidates))
             {
                 foreach (var name in candidates)
                 {

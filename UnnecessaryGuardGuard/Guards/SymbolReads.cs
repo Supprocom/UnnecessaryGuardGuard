@@ -646,22 +646,43 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static List<IdentifierNameSyntax> FindReferencesInRoots(Compilation compilation, ISymbol definition, List<SyntaxNode> roots)
         {
-            var targetName = definition.Name;
+            string targetName = definition.Name;
+            ProgramIndex index = ProgramIndex.Of(compilation);
             var references = new List<IdentifierNameSyntax>();
-            foreach (var root in roots)
+            foreach (SyntaxNode root in roots)
             {
-                var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, root.SyntaxTree);
-                foreach (var name in root.DescendantNodes().OfType<IdentifierNameSyntax>())
+                IReadOnlyList<IdentifierNameSyntax> candidates = index.NamesInTree(root.SyntaxTree, targetName);
+                if (candidates.Count > 0)
                 {
-                    if (string.Equals(name.Identifier.ValueText, targetName, StringComparison.Ordinal)
-                        && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, definition))
+                    SemanticModel model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, root.SyntaxTree);
+                    Microsoft.CodeAnalysis.Text.TextSpan rootSpan = root.Span;
+                    for (int i = 0; i < candidates.Count; i++)
                     {
-                        references.Add(name);
+                        IdentifierNameSyntax name = candidates[i];
+                        if (rootSpan.Contains(name.Span)
+                            && IsStrictDescendant(name, root)
+                            && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, definition))
+                        {
+                            references.Add(name);
+                        }
                     }
                 }
             }
 
             return references;
+        }
+
+        private static bool IsStrictDescendant(SyntaxNode node, SyntaxNode ancestor)
+        {
+            for (SyntaxNode? current = node.Parent; current is not null; current = current.Parent)
+            {
+                if (ReferenceEquals(current, ancestor))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         // A use that only writes the symbol (the assigned target, a counted operand, an out argument, a discarded Interlocked
