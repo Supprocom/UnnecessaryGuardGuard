@@ -100,7 +100,8 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
             Assert.Contains("public required int MaxCancelsPerRun { get; init; }", PublicPages.Block(PublicPages.Readme, "MaxCancelsPerRun"), StringComparison.Ordinal);
 
             Assert.Throws<System.Text.Json.JsonException>(() => System.Text.Json.JsonSerializer.Deserialize<ReadmeCancelOptions>("{}"));
-            Assert.Equal(7, System.Text.Json.JsonSerializer.Deserialize<ReadmeCancelOptions>("{\"MaxCancelsPerRun\":7}")!.MaxCancelsPerRun);
+            var expected = new ReadmeCancelOptions { MaxCancelsPerRun = 7 };
+            Assert.Equal(expected.MaxCancelsPerRun, System.Text.Json.JsonSerializer.Deserialize<ReadmeCancelOptions>("{\"MaxCancelsPerRun\":7}")!.MaxCancelsPerRun);
         }
 
         /// <summary>The attribute declaration of docs/narrowings-and-limits.md makes a type configuration, so a bound read from it is no finding.</summary>
