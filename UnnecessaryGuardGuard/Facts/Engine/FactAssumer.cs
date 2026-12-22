@@ -845,13 +845,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
                 if (!changed)
                 {
-                    FactState synced = SynchronizeEqualLengthParameters(current);
-                    if (synced.SameAs(current))
-                    {
-                        break;
-                    }
-
-                    current = synced;
+                    break;
                 }
             }
 
@@ -877,74 +871,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
             }
 
-            if (stored.Range.Equals(Interval.Point(0)) && TryExtractPairCountLengthOwner(expression) is { } pairLenOwner)
-            {
-                ValueFact ownerFact = current.Get(pairLenOwner);
-                ValueFact narrowedPairOwner = ownerFact.WithLength(ownerFact.Length.Meet(Interval.Range(0, sizeof(byte))));
-                if (!narrowedPairOwner.SameAs(ownerFact))
-                {
-                    updated = current.With(pairLenOwner, narrowedPairOwner);
-                    return true;
-                }
-            }
-
             return false;
         }
-
-        private TrackedValue? TryExtractPairCountLengthOwner(IOperation expr)
-        {
-            IOperation core = expr is IConversionOperation outerConv ? outerConv.Operand : expr;
-            if (FactContext.Unwrap(core) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Divide } div
-                || div.RightOperand.ConstantValue is not { HasValue: true } twoCv
-                || Analysis.ConstantReads.IntegerOfConstant(twoCv.Value) != sizeof(short)
-                || FactContext.Unwrap(div.LeftOperand) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Multiply } mul)
-            {
-                return null;
-            }
-
-            if (_context.TryGetTarget(mul.LeftOperand, FactFamily.Integer) is not { IsLength: true } firstLen
-                || FactContext.Unwrap(mul.RightOperand) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Subtract } sub
-                || sub.RightOperand.ConstantValue is not { HasValue: true } oneCv
-                || Analysis.ConstantReads.IntegerOfConstant(oneCv.Value) != sizeof(byte)
-                || _context.TryGetTarget(sub.LeftOperand, FactFamily.Integer) is not { IsLength: true } secondLen
-                || !firstLen.Key.Equals(secondLen.Key))
-            {
-                return null;
-            }
-
-            return firstLen.Key;
-        }
-
-        private FactState SynchronizeEqualLengthParameters(FactState state)
-        {
-            if (state.IsBottom
-                || _context.CompilationFacts is not { } compFacts
-                || compFacts.EqualLengthParameterPairsOf(_context.Method) is { IsDefaultOrEmpty: true }
-                || HasReassignedParameters(_context.Root))
-            {
-                return state;
-            }
-
-            FactState current = state;
-            foreach (var (first, second) in compFacts.EqualLengthParameterPairsOf(_context.Method))
-            {
-                TrackedValue k1 = TrackedValue.ForParameter(_context.Method.Parameters[first]);
-                TrackedValue k2 = TrackedValue.ForParameter(_context.Method.Parameters[second]);
-                ValueFact f1 = current.Get(k1);
-                ValueFact f2 = current.Get(k2);
-                Interval shared = f1.Length.Meet(f2.Length);
-                current = current.With(k1, f1.WithLength(shared)).With(k2, f2.WithLength(shared));
-            }
-
-            return current;
-        }
-
-        private static bool HasReassignedParameters(IOperation? root) =>
-            root is not null
-            && root.DescendantsAndSelf().Any(static n =>
-                n is IAssignmentOperation { Target: IParameterReferenceOperation }
-                or IIncrementOrDecrementOperation { Target: IParameterReferenceOperation }
-                or IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: IParameterReferenceOperation });
 
         private static FloatClass Complement(FloatClass classes) =>
             FloatClass.FromBits(FloatClass.AllBits & ~classes.Bits);
