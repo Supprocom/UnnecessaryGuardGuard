@@ -72,6 +72,53 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly HashSet<int>? _stops;
         private static readonly ConditionalWeakTable<IOperation, BodyShape> Shapes = new();
 
+        private QueriedSymbols _solveQueried = new();
+        private ISymbol[] _solveAsked = Array.Empty<ISymbol>();
+        private DialCuts _solveCuts;
+        private CrossMethod.Footprint? _solveReads;
+
+        // The solved states of a run whose solve reads the same under the mode of the other outside facts.
+        private MethodFacts(MethodFacts source, ISymbolFacts symbolFacts)
+        {
+            _stepLimit = source._stepLimit;
+            _removedConditions = source._removedConditions;
+            _shape = source._shape;
+            _graph = source._graph;
+            _needed = source._needed;
+            _recordedFacts = new RecordedSymbolFacts(symbolFacts, source._solveQueried.Copy(), source._solveCuts);
+            _context = source._context.With(_recordedFacts);
+            _evaluator = new FactEvaluator(_context);
+            _assumer = new FactAssumer(_context, _evaluator);
+            _transfer = new FactTransfer(_context, _evaluator, IsRemoved);
+            _inStates = (FactState?[])source._inStates.Clone();
+            _visits = (int[])source._visits.Clone();
+            _backVisits = (int[])source._backVisits.Clone();
+            Converged = source.Converged;
+            Steps = source.Steps;
+        }
+
+        /// <summary>
+        /// What solving this body over <paramref name="symbolFacts"/>, the facts of another route mode, would give, without solving
+        /// it again; null when the solve here read something the two modes answer differently.
+        /// </summary>
+        public MethodFacts? ForOtherMode(CrossMethod.CompilationFacts symbolFacts)
+        {
+            if (_solveReads is null
+                || _context.CompilationFacts is not { } solvedOver
+                || !_solveReads.Serves(solvedOver.Mode, symbolFacts.Mode))
+            {
+                return null;
+            }
+
+            var copy = new MethodFacts(this, symbolFacts);
+            foreach (ISymbol symbol in _solveAsked)
+            {
+                _ = symbolFacts.FactOf(symbol);
+            }
+
+            return copy;
+        }
+
         /// <summary>
         /// False when the iteration ran out of steps. The result is then no knowledge at all: every query answers with
         /// the declarations only.
@@ -291,7 +338,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             var facts = new MethodFacts(shape, graph, context, recordedFacts, stepLimit, removedConditions ?? Array.Empty<Microsoft.CodeAnalysis.Text.TextSpan>(), needed);
-            facts.Solve();
+            using (CrossMethod.Footprint.Record(out CrossMethod.Footprint reads))
+            {
+                facts.Solve();
+                facts._solveReads = reads;
+            }
+
+            facts._solveQueried = recordedFacts.Queried.Copy();
+            facts._solveAsked = recordedFacts.Asked;
+            facts._solveCuts = facts.Cuts;
             return facts;
         }
 
@@ -451,6 +506,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         /// <summary>The state when a condition has the given truth.</summary>
         public FactState Assume(FactState state, IOperation condition, bool truth) => _assumer.Assume(state, condition, truth);
+
 
         /// <summary>Re-evaluates the state's definitions against its current facts.</summary>
         public FactState Refine(FactState state) => _assumer.Refine(state);
@@ -965,9 +1021,23 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private sealed class RecordedSymbolFacts : ISymbolFacts
         {
             private readonly ISymbolFacts _inner;
+            private readonly ConcurrentDictionary<ISymbol, byte> _asked = new(SymbolEqualityComparer.Default);
             private int _cuts;
 
-            public RecordedSymbolFacts(ISymbolFacts inner) => _inner = inner;
+            public RecordedSymbolFacts(ISymbolFacts inner)
+                : this(inner, new QueriedSymbols(), DialCuts.None)
+            {
+            }
+
+            public RecordedSymbolFacts(ISymbolFacts inner, QueriedSymbols queried, DialCuts cuts)
+            {
+                _inner = inner;
+                Queried = queried;
+                _cuts = (int)cuts;
+            }
+
+            /// <summary>The symbols whose fact was read.</summary>
+            public ISymbol[] Asked => _asked.Keys.ToArray();
 
             public System.Action<ClassOne.ProofReason>? ProofObserver => _inner.ProofObserver;
 
@@ -978,11 +1048,16 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             public DialCuts Cuts => (DialCuts)System.Threading.Volatile.Read(ref _cuts);
 
             /// <summary>The symbols the engine asked the outside facts about.</summary>
-            public QueriedSymbols Queried { get; } = new();
+            public QueriedSymbols Queried { get; }
 
             public ValueFact FactOf(ISymbol symbol)
             {
                 Queried.RecordFact(symbol);
+                if (!_asked.ContainsKey(symbol))
+                {
+                    _ = _asked.TryAdd(symbol, 0);
+                }
+
                 ValueFact fact = _inner.FactOf(symbol);
                 AddCuts(_inner.CutsOfFact(symbol));
                 return fact;

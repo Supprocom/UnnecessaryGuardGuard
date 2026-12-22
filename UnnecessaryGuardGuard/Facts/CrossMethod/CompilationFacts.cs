@@ -145,7 +145,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         internal bool IsOpenToOutside(ISymbol member)
         {
             bool reachable = FactContext.IsReachableFromOutside(member, _hasInternalsVisibleTo);
-            Footprint.Current?.ReadMode(differs: reachable);
+            Footprint.Current?.ReadMode(strict: reachable, missed: reachable, closed: false);
             return reachable && _mode != RouteMode.AssumeEntriesClosed;
         }
 
