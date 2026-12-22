@@ -1063,6 +1063,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return true;
         }
 
+        // Two get-only instance properties of a sealed class with one constructor. A struct counts as sealed, but default(T) and an
+        // array element are instances no constructor made.
+        private static bool AreSetOnlyByTheOneConstructor(INamedTypeSymbol type, IPropertySymbol first, IPropertySymbol second) =>
+            type is { TypeKind: TypeKind.Class, IsSealed: true }
+            && first is { SetMethod: null, IsStatic: false }
+            && second is { SetMethod: null, IsStatic: false }
+            && type.InstanceConstructors.Length == sizeof(byte);
+
         internal ValueFact ConditionalPropertyFactOf(
             INamedTypeSymbol closedType,
             IPropertySymbol constrainedProp,
@@ -1072,13 +1080,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             NoteHelperMargin(sizeof(short));
             if (CurrentRequest is not null
                 || _helperEvalDepth >= sizeof(short)
-                // A struct counts as sealed, but default(T) and an array element are instances no constructor made.
-                || closedType is not { TypeKind: TypeKind.Class, IsSealed: true }
-                || constrainedProp.SetMethod is not null
-                || queriedProp.SetMethod is not null
-                || constrainedProp.IsStatic
-                || queriedProp.IsStatic
-                || closedType.InstanceConstructors.Length != sizeof(byte)
+                || !AreSetOnlyByTheOneConstructor(closedType, constrainedProp, queriedProp)
                 || !HasNoUnknownCallers(closedType.InstanceConstructors[0])
                 || Routes.Uninvited.ContainsKey(closedType.OriginalDefinition)
                 || TrackedValue.BackingFieldOf(constrainedProp) is not { } constrainedBacking
@@ -1442,13 +1444,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // or a lambda or local function, which an argument could run.
         private static bool StaysAcrossArguments(CallSite site, IOperation length)
         {
-            ISymbol? held = length switch
-            {
-                ILocalReferenceOperation { Local: { RefKind: RefKind.None } local } => local,
-                IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } parameter } => parameter,
-                _ => null,
-            };
-            return held is not null
+            return PlainVariableReadBy(length) is { } held
                 && site.FunctionRoot is { } root
                 && !Outermost(root).Descendants().Any(use =>
                     SymbolEqualityComparer.Default.Equals(
@@ -1465,6 +1461,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         || IsInNestedFunction(use)
                         || site.Arguments.Any(argument => argument.Syntax.Span.Contains(use.Syntax.Span))));
         }
+
+        // The local or parameter the expression reads; null for a ref local, a ref parameter and any other expression.
+        private static ISymbol? PlainVariableReadBy(IOperation value) =>
+            value switch
+            {
+                ILocalReferenceOperation { Local: { RefKind: RefKind.None } local } => local,
+                IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } parameter } => parameter,
+                _ => null,
+            };
 
         // `&n` and `ref n` handed to a call can leave another name for n behind: a pointer, a returned ref or a ref field.
         private static bool IsAddressOrRefArgument(SyntaxNode use) =>
