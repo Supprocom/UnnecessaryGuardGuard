@@ -48,10 +48,24 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [InlineData("2 => size * (size - 1),", "2 => size * size * size,")]
         [InlineData("(high - low + 1) / 2", "(high - low) / 2")]
         [InlineData("long high = int.MaxValue;", "long high = int.MaxValue - 1;")]
+        [InlineData("Cost(kind - 1, size) + (2 * size)", "Cost(kind - 1, size) + size * (size - 1)")]
+        [InlineData("Cost(kind - 1, size) + (2 * size)", "2 * Cost(kind - 1, size)")]
+        [InlineData("Cost(kind - 1, size) + (2 * size)", "Cost(kind - 1, size) + Cost(kind - 2, size)")]
         public async Task AShortcutTheSearchMayNotReachIsKeptAsync(string from, string to)
         {
             var changed = Search.Replace(from, to, StringComparison.Ordinal);
             Assert.NotEqual(Search, changed, StringComparer.Ordinal);
+            Assert.False(await ReportsAsync(changed).ConfigureAwait(true));
+        }
+
+        // An int cost whose term for each trip round the cycle is large enough to wrap it within the frames of a stack.
+        [Fact]
+        public async Task AShortcutAheadOfACostThatCanWrapAnIntIsKeptAsync()
+        {
+            var changed = Search
+                .Replace("private static long Cost(", "private static int Cost(", StringComparison.Ordinal)
+                .Replace("Cost(kind - 1, size) + (2 * size)", "Cost(kind - 1, size) + 100", StringComparison.Ordinal)
+                .Replace("2 => size * (size - 1),", "2 => 1,", StringComparison.Ordinal);
             Assert.False(await ReportsAsync(changed).ConfigureAwait(true));
         }
 
