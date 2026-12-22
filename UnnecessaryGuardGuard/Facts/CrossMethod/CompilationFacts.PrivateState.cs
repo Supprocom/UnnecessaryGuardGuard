@@ -643,7 +643,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             if (writeOp is IIncrementOrDecrementOperation { OperatorMethod: null } inc)
             {
-                ValueFact one = FactTypes.TopOf(field.Type).WithRange(Interval.Point(sizeof(byte)));
+                ValueFact one = FactTypes.TopOf(field.Type).WithRange(Interval.Point(1));
                 BinaryOperatorKind op = inc.Kind == OperationKind.Increment ? BinaryOperatorKind.Add : BinaryOperatorKind.Subtract;
                 return FactArithmetic.Binary(op, before.Get(key), one, field.Type, inc.IsChecked);
             }
@@ -1080,7 +1080,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             IReadOnlyList<CallSite> creations = Index.SitesOf(ctor);
-            if (creations.Count != sizeof(byte) || _bodies.BodyOf(ctor)?.Root is not { } ctorBody)
+            if (creations.Count != 1 || _bodies.BodyOf(ctor)?.Root is not { } ctorBody)
             {
                 return ValueFact.Top;
             }
@@ -1395,7 +1395,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             var builder = ImmutableArray.CreateBuilder<(int, int)>();
             for (int i = 0; i < method.Parameters.Length; i++)
             {
-                for (int j = i + sizeof(byte); j < method.Parameters.Length; j++)
+                for (int j = i + 1; j < method.Parameters.Length; j++)
                 {
                     if (FactContext.IsSpanType(method.Parameters[i].Type, _compilation)
                         && FactContext.IsSpanType(method.Parameters[j].Type, _compilation)
@@ -1478,9 +1478,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private static IOperation? TryExtractSpanSliceLength(IOperation expr) =>
             FactContext.Unwrap(expr) is IInvocationOperation sliceCall
             && string.Equals(sliceCall.TargetMethod.Name, "Slice", StringComparison.Ordinal)
-            && sliceCall.Arguments.Length == sizeof(short)
+            && sliceCall.Arguments.Length == 2
             && WellKnown.IsLibraryType(sliceCall.TargetMethod.ContainingType, "System.Span`1", "System.ReadOnlySpan`1")
-                ? FactContext.Unwrap(sliceCall.Arguments[sizeof(byte)].Value)
+                ? FactContext.Unwrap(sliceCall.Arguments[1].Value)
                 : null;
 
         private static bool StatementSafetySymbolEquals(IOperation first, IOperation second) =>

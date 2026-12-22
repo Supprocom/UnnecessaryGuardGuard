@@ -14,8 +14,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     /// </summary>
     internal static class HalfRelation
     {
-        private const long SingleExactCeiling = (long)sizeof(byte) << ((sizeof(short) + sizeof(byte)) * Limits.LimitsCollector.BitsPerByte);
-        private const long DoubleExactCeiling = (long)sizeof(byte) << ((sizeof(int) + sizeof(short)) * Limits.LimitsCollector.BitsPerByte + sizeof(int) + sizeof(byte));
+        // UGG override: UGG7001
+        // Why: the source of 16777216 (2^24) is IEEE 754 binary32: its significand is 24 bits wide (23 stored and one implicit), so every integer up to 2^24 is exactly a float; .NET has no named constant for it.
+        private const long SingleExactCeiling = 16_777_216;
+
+        // UGG override: UGG7001
+        // Why: the source of 9007199254740992 (2^53) is IEEE 754 binary64: its significand is 53 bits wide (52 stored and one implicit), so every integer up to 2^53 is exactly a double; .NET has no named constant for it.
+        private const long DoubleExactCeiling = 9_007_199_254_740_992;
 
         /// <summary>The tag a store of <paramref name="value"/> into <paramref name="key"/> leaves in the state, or null when the store is not such a Min.</summary>
         public static PredicateKey? TagOfStore(FactContext context, FactEvaluator evaluator, FactState before, TrackedValue key, IOperation value)

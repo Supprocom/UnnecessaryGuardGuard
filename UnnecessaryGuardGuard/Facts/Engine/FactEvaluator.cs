@@ -106,7 +106,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (onlyAdds
                 && WellKnown.IsLibraryType(creation.Type, "System.Collections.Generic.List`1")
                 && (creation.Arguments.IsEmpty
-                    || (creation.Arguments.Length == sizeof(byte) && creation.Arguments[0].Parameter?.Type.SpecialType == SpecialType.System_Int32)))
+                    || creation.Arguments.All(argument => argument.Parameter?.Type.SpecialType == SpecialType.System_Int32)))
             {
                 return result.WithLength(Interval.Point(written.Length));
             }
@@ -131,12 +131,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private ValueFact EvaluateStackAlloc(FactState state, IOperation alloc)
         {
             if (alloc.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.StackAllocArrayCreationExpressionSyntax { Type: Microsoft.CodeAnalysis.CSharp.Syntax.ArrayTypeSyntax { RankSpecifiers: var ranks } }
-                && ranks.Count == sizeof(byte)
-                && ranks[0].Sizes.Count == sizeof(byte))
+                && ranks.Count == 1
+                && ranks[0].Sizes.Count == 1)
             {
                 SyntaxNode sizeSyntax = ranks[0].Sizes[0];
                 IOperation? countOp = alloc.Descendants().FirstOrDefault(child => child.Syntax == sizeSyntax)
-                    ?? (alloc.ChildOperations.Count == sizeof(byte) ? alloc.ChildOperations.First() : null);
+                    ?? (alloc.ChildOperations.Count == 1 ? alloc.ChildOperations.First() : null);
                 if (countOp is not null)
                 {
                     return NotNullOf(alloc.Type).WithLength(Evaluate(state, countOp).Range.Meet(LengthRange));
@@ -549,12 +549,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             if (WellKnown.IsLibraryType(owner, "System.MemoryExtensions")
                 && FactCalls.NameIs(method.Name, "AsSpan")
-                && invocation.Arguments.Length == sizeof(byte))
+                && invocation.Arguments.Length == 1)
             {
                 return NotNullOf(invocation.Type).WithLength(Evaluate(state, invocation.Arguments[0].Value).Length);
             }
 
-            if (!WellKnown.IsLibraryType(owner, "System.BitConverter") || invocation.Arguments.Length != sizeof(byte))
+            if (!WellKnown.IsLibraryType(owner, "System.BitConverter") || invocation.Arguments.Length != 1)
             {
                 return null;
             }

@@ -399,12 +399,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             foreach (IInvocationOperation inv in block.DescendantsAndSelf().OfType<IInvocationOperation>())
             {
-                if (inv.Arguments.Length == sizeof(short)
-                    && FactCalls.IsMathMember(inv.TargetMethod, "Min", "Max")
-                    && !inv.Arguments[0].Value.ConstantValue.HasValue
-                    && !inv.Arguments[sizeof(byte)].Value.ConstantValue.HasValue
-                    && IsSourcePropertyRead(inv.Arguments[0].Value)
-                    && IsSourcePropertyRead(inv.Arguments[sizeof(byte)].Value)
+                if (FactCalls.IsMathMember(inv.TargetMethod, "Min", "Max")
+                    && inv.Arguments.All(argument => !argument.Value.ConstantValue.HasValue && IsSourcePropertyRead(argument.Value))
                     && seenNodes.Add(inv.Syntax))
                 {
                     var clampSite = new GuardSite(
@@ -621,7 +617,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
-            if (initialWhole.Count < sizeof(short) || initialWhole.All(static item => item.AllNever))
+            if (initialWhole.Count < 2 || initialWhole.All(static item => item.AllNever))
             {
                 return null;
             }

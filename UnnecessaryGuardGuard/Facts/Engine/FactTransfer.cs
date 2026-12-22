@@ -60,7 +60,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static bool IsFreshOutDeclarationOnly(IOperation root, IArgumentOperation arg) =>
             arg.Parameter is { RefKind: RefKind.Out }
             && arg.Value is IDeclarationExpressionOperation { Expression: ILocalReferenceOperation outLoc }
-            && root.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Count(r => SymbolEqualityComparer.Default.Equals(r.Local, outLoc.Local)) == sizeof(byte);
+            && root.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Count(r => SymbolEqualityComparer.Default.Equals(r.Local, outLoc.Local)) == 1;
 
         private static bool IsStableNode(IOperation node) =>
             node switch
@@ -476,7 +476,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     && _context.TryGetKey(FactContext.Unwrap(idxArg.Value)) is { } idxKey
                     && IsPreservedAcrossCall(idxKey, compFacts, inv.TargetMethod))
                 {
-                    Interval valid = Interval.Range(-offset, maxLen - sizeof(byte) - offset);
+                    Interval valid = Interval.Range(-offset, maxLen - 1 - offset);
                     ValueFact cur = narrowed.Get(idxKey);
                     narrowed = narrowed.With(idxKey, FactReduction.Reduce(cur.WithRange(cur.Range.Meet(valid))));
                 }
@@ -554,8 +554,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 nonKillingSummary = true;
                 if (!removed
-                    && helper.Conditions.Length == sizeof(byte)
-                    && inv.Arguments.Length == sizeof(byte)
+                    && helper.Conditions.Length == 1
+                    && inv.Arguments.Length == 1
                     && helper.Conditions[0] is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not, Operand: IParameterReferenceOperation })
                 {
                     return _evaluator.AssumeInTransfer(state, inv.Arguments[0].Value, truth: true);
@@ -608,7 +608,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 if (FactCalls.NameIs(method.Name, "ThrowIfNegativeOrZero") && _context.TryGetKey(FactContext.Unwrap(first)) is { } posKey && FactTypes.FamilyOf(posKey.Type) == FactFamily.Integer)
                 {
                     ValueFact cur = state.Get(posKey);
-                    return state.With(posKey, FactReduction.Reduce(cur.WithRange(cur.Range.Meet(Interval.AtLeast(sizeof(byte))))));
+                    return state.With(posKey, FactReduction.Reduce(cur.WithRange(cur.Range.Meet(Interval.AtLeast(1)))));
                 }
 
                 if (FactCalls.NameIs(method.Name, "ThrowIfNegative") && _context.TryGetKey(FactContext.Unwrap(first)) is { } nonNegKey && FactTypes.FamilyOf(nonNegKey.Type) == FactFamily.Integer)

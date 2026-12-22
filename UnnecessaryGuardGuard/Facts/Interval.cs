@@ -31,7 +31,7 @@ namespace UnnecessaryGuardGuard.Facts
         public static Interval Top => default;
 
         /// <summary>No integer.</summary>
-        public static Interval Empty => new(sizeof(byte), 0);
+        public static Interval Empty => new(1, 0);
 
         /// <summary>True when no integer is in the range.</summary>
         public bool IsEmpty => Lo is { } lo && Hi is { } hi && lo > hi;
