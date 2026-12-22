@@ -43,11 +43,11 @@ namespace UnnecessaryGuardGuard.Limits
 
         private bool IsApi(IMethodSymbol method, IEnumerable<(string Type, string[] Members)> apis)
         {
+            string methodName = method.Name;
+            INamedTypeSymbol? owner = method.ContainingType;
             foreach (var (type, members) in apis)
             {
-                if (_compilation.GetTypeByMetadataName(type) is { } known
-                    && SymbolEqualityComparer.Default.Equals(method.ContainingType.OriginalDefinition, known)
-                    && members.Contains(method.Name, StringComparer.Ordinal))
+                if (Array.IndexOf(members, methodName) >= 0 && Facts.Engine.WellKnown.IsType(owner, _compilation, type))
                 {
                     return true;
                 }

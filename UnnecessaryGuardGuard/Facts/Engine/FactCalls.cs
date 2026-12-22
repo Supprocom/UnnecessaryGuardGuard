@@ -7,6 +7,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     /// <summary>Which operations count as a call for the rule that calls remove facts about fields and elements.</summary>
     internal static class FactCalls
     {
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<IMethodSymbol, bool>> NonKillingMethodCache = new();
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<IPropertySymbol, bool>> NonKillingPropertyCache = new();
+
         /// <summary>
         /// True when the operation can run code of the program or change what other code sees: an invocation outside
         /// the operation table, a constructor, a property access, <c>await</c> and <c>lock</c>.
@@ -14,18 +17,62 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public static bool IsKillingCall(IOperation operation, Compilation? compilation = null) =>
             operation switch
             {
-                IInvocationOperation invocation => !IsOperationTable(invocation.TargetMethod)
-                    && !IsPureEnumerableQuery(invocation, compilation ?? WellKnown.CompilationOf(invocation))
-                    && !IsReadOnlySdkOrThrowHelperCall(invocation, compilation ?? WellKnown.CompilationOf(invocation)),
+                IInvocationOperation invocation => IsKillingInvocation(invocation, compilation ?? WellKnown.CompilationOf(invocation)),
                 IObjectCreationOperation creation => creation.Constructor is { } constructor
                     && !IsOperationTable(constructor)
                     && !IsEmptyListCreation(creation),
-                IPropertyReferenceOperation property => !IsLibraryProperty(property.Property, compilation ?? WellKnown.CompilationOf(property)) && !IsPlainAutoProperty(property.Property),
+                IPropertyReferenceOperation property => !IsNonKillingProperty(property.Property, compilation ?? WellKnown.CompilationOf(property)),
                 IEventReferenceOperation => true,
                 IAwaitOperation => true,
                 ILockOperation => true,
                 _ => false,
             };
+
+        private static bool IsKillingInvocation(IInvocationOperation invocation, Compilation? compilation)
+        {
+            IMethodSymbol method = invocation.TargetMethod;
+            if (IsOperationTable(method))
+            {
+                return false;
+            }
+
+            if (compilation is not null && WellKnown.IsSdkType(compilation, method.ContainingType, "System.Linq.Enumerable"))
+            {
+                return !IsPureEnumerableQuery(invocation, compilation);
+            }
+
+            if (compilation is null)
+            {
+                return !IsReadOnlySdkOrThrowHelperCall(invocation, compilation: null);
+            }
+
+            var cache = NonKillingMethodCache.GetValue(
+                compilation,
+                static _ => new System.Collections.Concurrent.ConcurrentDictionary<IMethodSymbol, bool>(SymbolEqualityComparer.Default));
+            IMethodSymbol original = method.OriginalDefinition;
+            if (!cache.TryGetValue(original, out bool nonKilling))
+            {
+                nonKilling = cache.GetOrAdd(original, _ => IsReadOnlySdkOrThrowHelperCall(invocation, compilation));
+            }
+
+            return !nonKilling;
+        }
+
+        private static bool IsNonKillingProperty(IPropertySymbol property, Compilation? compilation)
+        {
+            if (compilation is null)
+            {
+                return IsLibraryProperty(property, compilation: null) || IsPlainAutoProperty(property);
+            }
+
+            var cache = NonKillingPropertyCache.GetValue(
+                compilation,
+                static _ => new System.Collections.Concurrent.ConcurrentDictionary<IPropertySymbol, bool>(SymbolEqualityComparer.Default));
+            IPropertySymbol original = property.OriginalDefinition;
+            return cache.TryGetValue(original, out bool nonKilling)
+                ? nonKilling
+                : cache.GetOrAdd(original, target => IsLibraryProperty(target, compilation) || IsPlainAutoProperty(target));
+        }
 
         private static bool IsEmptyListCreation(IObjectCreationOperation creation) =>
             (creation.Initializer is null || creation.Initializer.Initializers.IsEmpty)
