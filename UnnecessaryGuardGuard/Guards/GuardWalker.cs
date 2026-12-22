@@ -1219,6 +1219,7 @@ namespace UnnecessaryGuardGuard.Guards
             var region = RegionOf(conditional);
             if (dropExit is null || dropBranch is null || IsSearchResultBreak(conditional, divertsWhenFalse, loops)
                 || IsExistenceAnswer(conditional, dropBranch)
+                || ReturnsTheElement(dropBranch, loops)
                 || ReportOnlyBypass.OnlyReports(conditional, region)
                 || (LastBranchOperation(dropBranch) is { BranchKind: BranchKind.Continue } && BypassedOnlyFeedsResult(region)))
             {
@@ -1238,6 +1239,26 @@ namespace UnnecessaryGuardGuard.Guards
                 _containing,
                 _insideBoundary,
                 dropColumns with { UnprovenMaybe = unprovenDrop }));
+        }
+
+        /// <summary>The <c>return</c> the branch ends with, or null when it does not end with one.</summary>
+        internal static IReturnOperation? ReturnOf(IOperation branch) => branch switch
+        {
+            IBlockOperation block => block.Operations.IsEmpty ? null : ReturnOf(block.Operations[block.Operations.Length - 1]),
+            IReturnOperation { Kind: OperationKind.Return } returned => returned,
+            _ => null,
+        };
+
+        // A return that hands back the loop's element, or a member read from it, is the method's answer: a search, which passes nothing over.
+        private static bool ReturnsTheElement(IOperation branch, ImmutableArray<LoopContext> loops)
+        {
+            var value = ValidityTests.StripConversions(ReturnOf(branch)?.ReturnedValue);
+            while (value is IMemberReferenceOperation { Instance: { } instance } && !loops.Any(loop => ReadsElementOf(value, loop)))
+            {
+                value = ValidityTests.StripConversions(instance);
+            }
+
+            return value is not null && loops.Any(loop => ReadsElementOf(value, loop));
         }
 
         // A branch that only exits (a bare return, continue, break or yield break) is a skip whatever its condition tests. It is a
