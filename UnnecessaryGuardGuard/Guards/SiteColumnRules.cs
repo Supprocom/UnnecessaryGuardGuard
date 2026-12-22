@@ -644,7 +644,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return true;
             }
 
-            if (node is not IInvocationOperation call)
+            if (node is not IInvocationOperation call || IsCompiledOut(compilation, call))
             {
                 return false;
             }
@@ -1250,7 +1250,7 @@ namespace UnnecessaryGuardGuard.Guards
         // A call is logging by what it does. A known logging API: Microsoft.Extensions.Logging, System.Console (also through Console.Out
         // and Console.Error), a [LoggerMessage] method. A callee whose source UGG has counts only when it reaches such a call on every
         // path from its entry (its control flow graph); on some paths only, the call is an unproven trace. Followed to the cross-method
-        // depth. A call below Information level, or [Conditional], is not.
+        // depth. A call at LogLevel.None, or one [Conditional] leaves out of the build, is not.
         internal static bool IsLogging(Compilation compilation, IInvocationOperation call, int depth) =>
             FollowCall(compilation, call, depth).Level == CallSink.Every;
 
@@ -1265,7 +1265,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (IsKnownLoggingApi(compilation, call))
             {
-                return IsBelowInformation(compilation, call) ? CallSinkResult.None : new CallSinkResult(CallSink.Every, PlaceOf(call.Syntax.GetLocation()), 0);
+                return IsAtNoLevel(compilation, call) ? CallSinkResult.None : new CallSinkResult(CallSink.Every, PlaceOf(call.Syntax.GetLocation()), 0);
             }
 
             if (!CanInspectHelperBody(compilation, method, out var helperOp) || helperOp is not { } inspected)
@@ -1342,7 +1342,7 @@ namespace UnnecessaryGuardGuard.Guards
             var graph = GraphOf(helperOp);
             var calls = graph is null
                 ? Nodes(helperOp).OfType<IInvocationOperation>().Select(inner => (Block: (BasicBlock?)null, Inner: inner))
-                : graph.Blocks.SelectMany(block => block.Operations.Concat(block.BranchValue is { } value ? new[] { value } : Array.Empty<IOperation>())
+                : graph.Blocks.Where(static block => block.IsReachable).SelectMany(block => block.Operations.Concat(block.BranchValue is { } value ? new[] { value } : Array.Empty<IOperation>())
                     .SelectMany(operation => operation.DescendantsAndSelf()).OfType<IInvocationOperation>().Select(inner => (Block: (BasicBlock?)block, Inner: inner)));
             var sinkBlocks = new HashSet<BasicBlock>();
             var chain = string.Empty;
@@ -1405,7 +1405,7 @@ namespace UnnecessaryGuardGuard.Guards
 
                 foreach (var next in new[] { block.FallThroughSuccessor?.Destination, block.ConditionalSuccessor?.Destination })
                 {
-                    if (next is not null)
+                    if (next is { IsReachable: true })
                     {
                         pending.Push(next);
                     }
@@ -1547,25 +1547,24 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsConsole(Compilation compilation, INamedTypeSymbol? type) =>
             Facts.Engine.WellKnown.IsType(type, compilation, "System.Console");
 
-        // The level is below Information when its enum is Microsoft.Extensions.Logging.LogLevel, found by its full name, and its value is below the value
-        // that enum gives to its own Information member. A user enum that is also called LogLevel is not that enum.
+        // The level is None when its enum is Microsoft.Extensions.Logging.LogLevel, found by its full name, and its value is the one that enum gives to
+        // its own None member. A user enum that is also called LogLevel is not that enum.
         // The value comes from IOperation.ConstantValue or an attribute argument's TypedConstant.Value, both untyped objects, and this is where it is read.
         [GuardBoundary]
-        private static bool IsLevelBelowInformation(Compilation compilation, ITypeSymbol? type, object? value) =>
+        private static bool IsNoneLevel(Compilation compilation, ITypeSymbol? type, object? value) =>
             type is INamedTypeSymbol { TypeKind: TypeKind.Enum } named
             && Facts.Engine.WellKnown.IsType(named, compilation, "Microsoft.Extensions.Logging.LogLevel")
             && value is int level
-            && named.GetMembers("Information").OfType<IFieldSymbol>().Select(field => field.ConstantValue).OfType<int>().Any(information => level < information);
+            && named.GetMembers("None").OfType<IFieldSymbol>().Select(field => field.ConstantValue).OfType<int>().Any(none => level == none);
 
-
-        // LogTrace, LogDebug, Log(LogLevel.Trace, ...) and a [LoggerMessage] method whose level is Trace or Debug.
-        private static bool IsBelowInformation(Compilation compilation, IInvocationOperation call) =>
-            (Facts.Engine.WellKnown.IsType(call.TargetMethod.ContainingType, compilation, "Microsoft.Extensions.Logging.LoggerExtensions") && call.TargetMethod.Name is "LogTrace" or "LogDebug")
-            || call.Arguments.Any(argument => IsLevelBelowInformation(compilation, argument.Value.Type, argument.Value.ConstantValue.Value))
+        // Log(LogLevel.None, ...) and a [LoggerMessage] method at that level: no configuration turns it on. Every other level is a trace,
+        // switched on or not.
+        private static bool IsAtNoLevel(Compilation compilation, IInvocationOperation call) =>
+            call.Arguments.Any(argument => IsNoneLevel(compilation, argument.Value.Type, argument.Value.ConstantValue.Value))
             || call.TargetMethod.GetAttributes()
                 .Where(attribute => Facts.Engine.WellKnown.IsType(attribute.AttributeClass, compilation, "Microsoft.Extensions.Logging.LoggerMessageAttribute"))
                 .SelectMany(attribute => attribute.ConstructorArguments.Concat(attribute.NamedArguments.Select(named => named.Value)))
-                .Any(argument => IsLevelBelowInformation(compilation, argument.Type, argument.Value));
+                .Any(argument => IsNoneLevel(compilation, argument.Type, argument.Value));
 
         private static bool IsEmptyValue(IOperation? value) =>
             value is ICollectionExpressionOperation { Elements.IsEmpty: true }
