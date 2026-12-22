@@ -36,7 +36,7 @@ namespace UnnecessaryGuardGuard.Tests.Defer
 
         private const string ElseGone = Head + "if (x == 1) { return 1; }\nelse if (x == 2) { return 2; }\nreturn 0;" + Tail;
 
-        private const string Enum = "#nullable enable\ninternal enum E { A, B }\ninternal enum F { A, B, C }\ninternal static class C\n{\n";
+        private const string Enums = "#nullable enable\ninternal enum E { A, B }\ninternal enum F { A, B, C }\ninternal static class C\n{\n";
 
         private const string EnumUse = "\n    internal static int Use() => M(E.A) + M(E.B) + N(F.A) + N(F.B);\n}\n";
 
@@ -56,7 +56,7 @@ namespace UnnecessaryGuardGuard.Tests.Defer
             { Argument, ArgumentGone, "CA1062,S3900" },
             { Default, DefaultGone, "IDE0010,S131" },
             { Else, ElseGone, "S126" },
-            { Enum + AllNamed + Unused + EnumUse, Enum + AllNamed.Replace(Discard, string.Empty, StringComparison.Ordinal) + Unused + EnumUse, "IDE0072" },
+            { Enums + AllNamed + Unused + EnumUse, Enums + AllNamed.Replace(Discard, string.Empty, StringComparison.Ordinal) + Unused + EnumUse, "IDE0072" },
         };
 
         [Theory]
@@ -107,7 +107,7 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         [InlineData("private static int M(E e) => e switch { E.A => 1, E.B => 2, };\n" + Unused, "E.B => 2,", "CS8509")]
         public async Task UggReportsNothingOnTheArmTheCompilerDemandsAsync(string members, string arm, string id)
         {
-            var source = Enum + members + EnumUse;
+            var source = Enums + members + EnumUse;
             var without = source.Replace(arm, string.Empty, StringComparison.Ordinal);
 
             Assert.DoesNotContain(CompilerIds(source), found => string.Equals(found, id, StringComparison.Ordinal));

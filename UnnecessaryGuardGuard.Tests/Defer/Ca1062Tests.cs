@@ -383,7 +383,7 @@ namespace UnnecessaryGuardGuard.Tests.Defer
             var tree = compilation.SyntaxTrees.Single();
             var start = source.IndexOf(check, StringComparison.Ordinal);
             var node = tree.GetRoot(TestContext.Current.CancellationToken).FindNode(new TextSpan(start, check.Length), getInnermostNodeForTie: true);
-            return rule.WouldReportAt(new Place(compilation.GetSemanticModel(tree), node)) is not null;
+            return rule.WouldReportAt(new Place(compilation.GetSemanticModel(tree), node, node)) is not null;
         }
 
         private sealed class ConfigTreeOptions : SyntaxTreeOptionsProvider

@@ -14,7 +14,7 @@ namespace UnnecessaryGuardGuard.Defer
         public override Location? WouldReportAt(Place place)
         {
             // The final else goes with its throw.
-            var node = place.Code;
+            var node = place.Found;
             if (node is not ThrowStatementSyntax)
             {
                 return null;
