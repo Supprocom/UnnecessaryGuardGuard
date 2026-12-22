@@ -84,7 +84,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             // Every creation sets a required member, except through a constructor that says it has done so.
-            bool required = member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true };
+            // A derived type's constructor that says it has set them lets its creations leave the member out.
+            bool required = member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true }
+                && !SourceNamedTypes().Any(other => !SymbolEqualityComparer.Default.Equals(other, owner)
+                    && IsOrDerivesFrom(other, owner)
+                    && other.InstanceConstructors.Any(SaysItSetsRequiredMembers));
             // A record's own copy constructor only copies what another instance already holds.
             IMethodSymbol[] constructors = owner.InstanceConstructors
                 .Where(constructor => !(owner.IsRecord && constructor.IsImplicitlyDeclared && constructor.Parameters.Length == 1

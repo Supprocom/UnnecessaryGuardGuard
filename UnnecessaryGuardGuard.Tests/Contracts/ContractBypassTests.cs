@@ -65,5 +65,12 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         [InlineData("internal static class K { [InRange(1, 5)] internal static int P = 2; internal static readonly int Late = Peek(); private static int Peek() { if (P < 1) { throw new InvalidOperationException(); } return P; } }", true)]
         public async Task AStaticMemberReadByAnEarlierInitializerGivesNoRangeAsync(string members, bool reported) =>
             Assert.Equal(reported, await FoundAsync(members, "UGG1001").ConfigureAwait(true));
+
+        // D says it has set what it has not, so P is 0 there.
+        [Theory]
+        [InlineData("internal class K { [InRange(1, 5)] internal required int P { get; set; } }\ninternal static K Make() => new K { P = 2 };\ninternal int Run(K k) { if (k.P < 1) { throw new InvalidOperationException(); } return k.P; }", true)]
+        [InlineData("internal class K { [InRange(1, 5)] internal required int P { get; set; } }\ninternal static K Make() => new K { P = 2 };\ninternal sealed class D : K { [System.Diagnostics.CodeAnalysis.SetsRequiredMembers] internal D() { } }\ninternal static K Bare() => new D();\ninternal int Run(K k) { if (k.P < 1) { throw new InvalidOperationException(); } return k.P; }", false)]
+        public async Task ARequiredMemberThatADerivedConstructorSkipsGivesNoRangeAsync(string members, bool reported) =>
+            Assert.Equal(reported, await FoundAsync(members, "UGG1001").ConfigureAwait(true));
     }
 }
