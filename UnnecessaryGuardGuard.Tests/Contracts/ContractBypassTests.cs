@@ -42,5 +42,14 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         [InlineData("internal sealed class K { private int _p; [InRange(0, 10)] internal int this[int i] { get => _p; set => _p = value; } }\ninternal void Set(K k) { k[0] = 99; }\ninternal int Run(K k) { if (k[0] > 10) { throw new InvalidOperationException(); } return k[0]; }", false)]
         public async Task AReferenceOrAnIndexerThatIsWrittenWithoutACheckGivesNoRangeAsync(string members, bool reported) =>
             Assert.Equal(reported, await FoundAsync(members, "UGG1001").ConfigureAwait(true));
+
+        // The call with 99 is checked by nothing but the throw; a method's call is checked.
+        [Theory]
+        [InlineData("internal sealed class K { internal int Take([InRange(0, 10)] int v) { if (v > 10) { throw new InvalidOperationException(); } return v; } }\ninternal int Run(K k) => k.Take(9);", true)]
+        [InlineData("internal sealed class K { internal int this[[InRange(0, 10)] int v] { get { if (v > 10) { throw new InvalidOperationException(); } return v; } } }\ninternal int Run(K k) => k[99];", false)]
+        [InlineData("internal sealed class K { public static int operator +(K k, [InRange(0, 10)] int v) { if (v > 10) { throw new InvalidOperationException(); } return v; } }\ninternal int Run(K k) => k + 99;", false)]
+        [InlineData("internal sealed class K { public static explicit operator K([InRange(0, 10)] int v) { if (v > 10) { throw new InvalidOperationException(); } return new K(); } }\ninternal K Run() => (K)99;", false)]
+        public async Task AParameterWhoseCallIsNotCheckedGivesNoRangeAsync(string members, bool reported) =>
+            Assert.Equal(reported, await FoundAsync(members, "UGG1001").ConfigureAwait(true));
     }
 }

@@ -334,7 +334,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // it can be called through asks at least as much; a delegate asks nothing.
         private bool IsHeldByEveryCaller(IParameterSymbol parameter, IMethodSymbol method, Contract own)
         {
-            if (method.MethodKind == MethodKind.AnonymousFunction)
+            // Only invocations and creations are checked: not an operator, a conversion or an indexer's arguments.
+            if (method.MethodKind is MethodKind.AnonymousFunction or MethodKind.UserDefinedOperator or MethodKind.Conversion
+                || method.AssociatedSymbol is IPropertySymbol { IsIndexer: true })
             {
                 return false;
             }
