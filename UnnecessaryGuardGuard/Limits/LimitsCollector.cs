@@ -1728,7 +1728,11 @@ namespace UnnecessaryGuardGuard.Limits
                         && (flow.Classify(leftArgument).IsLiteral != flow.Classify(rightArgument).IsLiteral
                             || Literals.DotNetValuesIn(leftArgument).Any() || Literals.DotNetValuesIn(rightArgument).Any()))
                     {
-                        var firstIsLiteral = flow.Classify(leftArgument).IsLiteral || Literals.DotNetValuesIn(leftArgument).Any();
+                        // A literal side is the bound; a side written by a .NET name is the bound only when the other is no literal.
+                        var firstIsLiteral = flow.Classify(leftArgument).IsLiteral
+                            || (!flow.Classify(rightArgument).IsLiteral && Literals.DotNetValuesIn(leftArgument).Any());
+                        NoteDotNetNamed(leftArgument);
+                        NoteDotNetNamed(rightArgument);
                         bounds.Add(firstIsLiteral ? leftArgument : rightArgument);
                         value = firstIsLiteral ? rightArgument : leftArgument;
                     }
