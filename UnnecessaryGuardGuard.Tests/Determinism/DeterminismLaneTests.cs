@@ -24,6 +24,7 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
     /// </summary>
     [Trait("Lane", "Determinism")]
     [Trait("Slow", "true")]
+    [Collection(Cost.FootprintTests.LateReadsAreCounted)]
     public sealed class DeterminismLaneTests
     {
         private const string DialCutContractProbe = """
@@ -108,7 +109,11 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         public async Task FiveRunsOnUggsOwnSourceGiveTheSameFindingsAsync()
         {
             var compilation = OwnSource();
+            var lateReads = UnnecessaryGuardGuard.Facts.CrossMethod.Footprint.LateReads;
             var runs = await RunFiveVariationsAsync(compilation, analyzerFactory: () => new UggAnalyzer()).ConfigureAwait(true);
+
+            // No answer was used before what it read was complete.
+            Assert.Equal(lateReads, UnnecessaryGuardGuard.Facts.CrossMethod.Footprint.LateReads);
 
             var first = runs[0];
             Assert.Contains(first.Findings, line => line.StartsWith("UGG0001 ", StringComparison.Ordinal));

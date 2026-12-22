@@ -1,8 +1,10 @@
 using System;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.NullSafety
@@ -17,7 +19,7 @@ namespace UnnecessaryGuardGuard.NullSafety
         public void Register(CompilationStartAnalysisContext context)
         {
             context.RegisterSyntaxNodeAction(AnalyzeMemberAccess, SyntaxKind.SimpleMemberAccessExpression);
-            context.RegisterSyntaxNodeAction(AnalyzeInvocation, SyntaxKind.InvocationExpression);
+            context.RegisterOperationAction(AnalyzeInvocation, OperationKind.Invocation);
             context.RegisterSyntaxNodeAction(AnalyzeElementAccess, SyntaxKind.ElementAccessExpression);
             context.RegisterSyntaxNodeAction(AnalyzeForEach, SyntaxKind.ForEachStatement, SyntaxKind.ForEachVariableStatement);
             context.RegisterSyntaxNodeAction(AnalyzeAwait, SyntaxKind.AwaitExpression);
@@ -72,26 +74,30 @@ namespace UnnecessaryGuardGuard.NullSafety
                 or SyntaxKind.FalseLiteralExpression;
 
         // d.Invoke(): the member access names the delegate's Invoke method itself, so the dereference of d is the member access's own.
-        private static bool IsExplicitDelegateInvoke(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax invocation) =>
+        private static bool IsExplicitDelegateInvoke(SemanticModel model, InvocationExpressionSyntax invocation, CancellationToken cancellationToken) =>
             invocation.Expression is MemberAccessExpressionSyntax access
-            && context.SemanticModel.GetSymbolInfo(access.Name, context.CancellationToken).Symbol is IMethodSymbol { MethodKind: MethodKind.DelegateInvoke };
+            && model.GetSymbolInfo(access.Name, cancellationToken).Symbol is IMethodSymbol { MethodKind: MethodKind.DelegateInvoke };
 
-        private void AnalyzeInvocation(SyntaxNodeAnalysisContext context)
+        // Only a call of a delegate value dereferences the called expression. The operation the compiler hands over says which calls
+        // those are, so no other call asks for a flow state.
+        private void AnalyzeInvocation(OperationAnalysisContext context)
         {
-            var invocation = (InvocationExpressionSyntax)context.Node;
-            if (invocation.Expression is MemberBindingExpressionSyntax
+            var operation = (IInvocationOperation)context.Operation;
+            if (operation.TargetMethod.MethodKind != MethodKind.DelegateInvoke
+                || operation.Syntax is not InvocationExpressionSyntax invocation
+                || invocation.Expression is MemberBindingExpressionSyntax
                 || CannotBeNull(invocation.Expression)
-                || !_state.IsAnalyzed(invocation.SyntaxTree))
+                || !_state.IsAnalyzed(invocation.SyntaxTree)
+                || operation.SemanticModel is not { } model
+                || IsExplicitDelegateInvoke(model, invocation, context.CancellationToken))
             {
                 return;
             }
 
-            // Calling a delegate value: the delegate itself is dereferenced. The flow state is checked first so normal calls skip overload resolution.
-            if (NullFlow.IsMaybeNullReference(context.SemanticModel, invocation.Expression, context.CancellationToken)
-                && context.SemanticModel.GetSymbolInfo(invocation, context.CancellationToken).Symbol is IMethodSymbol { MethodKind: MethodKind.DelegateInvoke }
-                && !IsExplicitDelegateInvoke(context, invocation))
+            if (NullFlow.IsMaybeNullReference(model, invocation.Expression, context.CancellationToken))
             {
-                Report(context, invocation.Expression);
+                var receiver = invocation.Expression;
+                _state.Sink.Report(Diagnostic.Create(UggDescriptors.MaybeNullDereference, receiver.GetLocation(), MessageFor(receiver)), context.ReportDiagnostic);
             }
         }
 
@@ -129,10 +135,10 @@ namespace UnnecessaryGuardGuard.NullSafety
             }
         }
 
-        private void Report(SyntaxNodeAnalysisContext context, ExpressionSyntax receiver)
-        {
-            var message = $"'{SyntaxSnippet.Of(receiver)}' may be null here, and this dereferences it. Make the value non-null where it comes from.";
-            _state.Sink.Report(Diagnostic.Create(UggDescriptors.MaybeNullDereference, receiver.GetLocation(), message), context.ReportDiagnostic);
-        }
+        private static string MessageFor(ExpressionSyntax receiver) =>
+            $"'{SyntaxSnippet.Of(receiver)}' may be null here, and this dereferences it. Make the value non-null where it comes from.";
+
+        private void Report(SyntaxNodeAnalysisContext context, ExpressionSyntax receiver) =>
+            _state.Sink.Report(Diagnostic.Create(UggDescriptors.MaybeNullDereference, receiver.GetLocation(), MessageFor(receiver)), context.ReportDiagnostic);
     }
 }

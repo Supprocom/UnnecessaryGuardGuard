@@ -6,6 +6,7 @@ using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -31,8 +32,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // The whole of it, gathered on first need; an immutable object published once.
         private Flat? _flat;
 
+        private static int _lateReads;
+        private volatile bool _missedARead;
+
         // Its own cuts and those of what it used, copied as they are added, so a finished footprint has all of them without gathering.
         private HashSet<DialHit>? _cuts;
+
+        /// <summary>The reads that arrived after their footprint was gathered, in this process. Zero unless a footprint is used before it is finished.</summary>
+        public static int LateReads => Volatile.Read(ref _lateReads);
 
         /// <summary>The footprint of the computation running on this thread, or null.</summary>
         public static Footprint? Current => _current;
@@ -84,7 +91,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>Records that the removed checks of <paramref name="region"/> were read, and which there were.</summary>
         public void Read(SyntaxTree tree, TextSpan region, IReadOnlyList<TextSpan>? removed)
         {
-            ThrowIfGathered();
+            if (IsLate())
+            {
+                return;
+            }
+
             _regions ??= new Dictionary<SyntaxTree, HashSet<TextSpan>>();
             if (!_regions.TryGetValue(tree, out HashSet<TextSpan>? regions))
             {
@@ -112,7 +123,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>Adds what a finished computation read to this one.</summary>
         public void Add(Footprint other)
         {
-            ThrowIfGathered();
+            if (IsLate())
+            {
+                return;
+            }
+
+            // What rests on an answer that missed a read misses it too.
+            _missedARead |= other._missedARead;
             DiffersWhenMissed |= other.DiffersWhenMissed;
             DiffersWhenClosed |= other.DiffersWhenClosed;
             if (other._cuts is not null && !ReferenceEquals(other, this))
@@ -135,6 +152,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>True when the regions read have exactly the removed spans in <paramref name="removedByTree"/> that they had when they were read.</summary>
         public bool Holds(IReadOnlyDictionary<SyntaxTree, ImmutableArray<TextSpan>>? removedByTree)
         {
+            if (_missedARead)
+            {
+                return false;
+            }
+
             if (removedByTree is null)
             {
                 return !_hasSeen;
@@ -176,12 +198,20 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return true;
         }
 
-        private void ThrowIfGathered()
+        // A read that arrives after the reads were gathered cannot join them: an answer kept with them would miss a dependency. So the
+        // answer is not given out again: this footprint no longer holds anywhere, and a solve being recorded is not kept. Nothing is
+        // thrown, since a throw in an analyzer is a failed analysis.
+        private bool IsLate()
         {
-            if (Volatile.Read(ref _flat) is not null)
+            if (Volatile.Read(ref _flat) is null)
             {
-                throw new InvalidOperationException("A footprint whose reads were gathered is finished; nothing more can be read into it.");
+                return false;
             }
+
+            _missedARead = true;
+            _ = Interlocked.Increment(ref _lateReads);
+            SolveReceipt.NoteUncacheable();
+            return true;
         }
 
         private Flat Gather()

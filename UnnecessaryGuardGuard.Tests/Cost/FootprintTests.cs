@@ -1,19 +1,23 @@
-using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
+using UnnecessaryGuardGuard.Facts.Engine;
 using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.Cost
 {
-    /// <summary>A footprint gathers its reads once; a read added afterwards would be missed, so it throws.</summary>
+    /// <summary>A footprint gathers its reads once; a read that arrives afterwards cannot join them, so nothing is kept on it.</summary>
+    [Collection(LateReadsAreCounted)]
     public sealed class FootprintTests
     {
+        /// <summary>The collection of the tests that read the process's count of late reads; they run one at a time.</summary>
+        public const string LateReadsAreCounted = "late footprint reads";
+
         [Fact]
-        public void NothingCanBeReadIntoAFootprintOnceItsReadsWereGathered()
+        public void AReadAfterTheReadsWereGatheredIsCountedAndKeepsTheAnswerFromBeingKept()
         {
             SyntaxTree tree = CSharpSyntaxTree.ParseText("class C { }", cancellationToken: TestContext.Current.CancellationToken);
             var removed = new Dictionary<SyntaxTree, ImmutableArray<TextSpan>> { [tree] = ImmutableArray<TextSpan>.Empty };
@@ -31,8 +35,18 @@ namespace UnnecessaryGuardGuard.Tests.Cost
 
             Assert.True(outer.Holds(removed));
 
-            Assert.Throws<InvalidOperationException>(() => outer.Read(tree, new TextSpan(6, 2), removed: null));
-            Assert.Throws<InvalidOperationException>(() => outer.Add(inner));
+            var before = Footprint.LateReads;
+            var receipt = new SolveReceipt.Builder();
+            using (SolveReceipt.Enter(receipt))
+            {
+                outer.Read(tree, new TextSpan(6, 2), removed: null);
+                outer.Add(inner);
+            }
+
+            Assert.Equal(before + 2, Footprint.LateReads);
+            Assert.True(receipt.Uncacheable);
+            Assert.False(outer.Holds(removed));
+            Assert.False(outer.Holds(null));
         }
     }
 }
