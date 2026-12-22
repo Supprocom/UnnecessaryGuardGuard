@@ -1378,9 +1378,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 rootSlot = baseSlot.OriginalDefinition;
             }
 
+            // The method's own openness counts its containing types; an open type doesn't open a method outside code can't call.
             if (rootSlot.Parameters.Length < sizeof(short)
                 || IsOpenToOutside(rootSlot)
-                || (rootSlot.ContainingType is { } owner && IsOpenToOutside(owner))
                 || Index.IsEscaped(rootSlot)
                 || Index.IsEscaped(method))
             {
