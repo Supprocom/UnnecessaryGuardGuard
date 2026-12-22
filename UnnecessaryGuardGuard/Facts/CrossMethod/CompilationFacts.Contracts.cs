@@ -14,6 +14,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private readonly ConcurrentDictionary<IAssemblySymbol, bool> _marked = new(SymbolEqualityComparer.Default);
 
+        internal bool HasContractAttributes => _hasContractAttributes;
+
         /// <summary>
         /// True when the symbol's contract attributes count: it is declared in this compilation, or in an assembly that
         /// carries the analyzed marker (spec 18). Otherwise they are ignored: no fact and no error.
@@ -143,6 +145,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// </summary>
         public bool HasClosedEntryCandidate(QueriedSymbols queried)
         {
+            if (_isPackable && !_hasInternalsVisibleTo)
+            {
+                return false;
+            }
+
             foreach (ISymbol symbol in queried.Facts.Concat(queried.Elements))
             {
                 switch (symbol.OriginalDefinition)

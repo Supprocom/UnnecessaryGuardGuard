@@ -181,7 +181,28 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
             }
 
+            for (int i = 0; i < receipt.MemberFacts.Length; i++)
+            {
+                (IParameterSymbol parameter, IPropertySymbol member, ValueFact expectedFact) = receipt.MemberFacts[i];
+                if (!CanPeekMemberFact(parameter, member, expectedFact))
+                {
+                    return false;
+                }
+            }
+
             return true;
+        }
+
+        private bool CanPeekMemberFact(IParameterSymbol parameter, IPropertySymbol member, ValueFact expectedFact)
+        {
+            var key = ((ISymbol)parameter.OriginalDefinition, (ISymbol)member.OriginalDefinition);
+            if (_memberFacts.TryGetValue(key, out Lazy<Tracked<MemberFactAnswer>>? existing) && existing.IsValueCreated)
+            {
+                return existing.Value.Value.Fact.SameAs(expectedFact);
+            }
+
+            return _across.MemberFacts.Find(key, _mode, _removedByTree) is { } acrossHit
+                && acrossHit.Value.Fact.SameAs(expectedFact);
         }
 
         private bool CanPeekFactInRequest(Request running, ISymbol key, ValueFact expectedFact, DialCuts expectedCuts, ref long projectedSteps)
@@ -191,21 +212,95 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return seen.Value.SameAs(expectedFact) && seen.Cuts == expectedCuts;
             }
 
-            if (_factSlot.Shared.TryGetValue(key, out Shared<ValueFact>? shared) && running.CanReuseAtSteps(shared, projectedSteps))
+            if (!_factSlot.Shared.TryGetValue(key, out Shared<ValueFact>? shared))
+            {
+                shared = _factSlot.Across?.Find(key, _mode, _removedByTree) is { } fromAcross
+                    ? _factSlot.Shared.GetOrAdd(key, fromAcross)
+                    : null;
+            }
+
+            if (shared is not null && running.CanReuseAtSteps(shared, projectedSteps))
             {
                 projectedSteps += shared.Cost;
                 return shared.Value.SameAs(expectedFact) && expectedCuts == DialCuts.None;
             }
 
-            if (IsProvablyTopSymbolFact(key)
-                && running.Depth < _limits.CrossMethodDepth
-                && projectedSteps + sizeof(byte) < _limits.CrossMethodSteps
-                && !running.Active.Contains(ClosureKey.OfSymbol(KindFact, key)))
+            if (projectedSteps == running.Steps
+                && _factSlot.SharedAtDepth.TryGetValue((key, running.Depth), out SharedAtDepth<ValueFact>? depthCached)
+                && running.CanReuseAtDepth(depthCached))
             {
-                projectedSteps += sizeof(byte);
-                return expectedFact.SameAs(ValueFact.Top) && expectedCuts == DialCuts.None;
+                projectedSteps += running.ProjectedCostAtDepth(depthCached);
+                return depthCached.Value.SameAs(expectedFact) && depthCached.SubCuts == expectedCuts;
             }
 
+            return CanPeekCutOrImmediateFactInRequest(running, key, expectedFact, expectedCuts, ref projectedSteps);
+        }
+
+        private bool CanPeekCutOrImmediateFactInRequest(
+            Request running,
+            ISymbol key,
+            ValueFact expectedFact,
+            DialCuts expectedCuts,
+            ref long projectedSteps)
+        {
+            if (!_hasContractAttributes && running.Depth >= _limits.CrossMethodDepth)
+            {
+                return expectedFact.SameAs(ValueFact.Top) && expectedCuts == running.Cuts;
+            }
+
+            var closureId = ClosureKey.OfSymbol(KindFact, key);
+            if (!_hasContractAttributes
+                && running.Depth < _limits.CrossMethodDepth
+                && projectedSteps < _limits.CrossMethodSteps
+                && running.Active.Contains(closureId))
+            {
+                return expectedFact.SameAs(ValueFact.Top) && expectedCuts == running.Cuts;
+            }
+
+            if (running.Depth < _limits.CrossMethodDepth
+                && projectedSteps + sizeof(byte) < _limits.CrossMethodSteps
+                && !running.Active.Contains(closureId)
+                && TryPeekImmediateRequestFact(key, out ValueFact immediateFact))
+            {
+                projectedSteps += sizeof(byte);
+                return expectedFact.SameAs(immediateFact) && expectedCuts == DialCuts.None;
+            }
+
+            return false;
+        }
+
+        private bool TryPeekImmediateRequestFact(ISymbol key, out ValueFact fact)
+        {
+            if (IsProvablyTopSymbolFact(key))
+            {
+                fact = ValueFact.Top;
+                return true;
+            }
+
+            if (!_hasContractAttributes && _index.IsValueCreated)
+            {
+                if (key is IParameterSymbol or IFieldSymbol or IPropertySymbol
+                    && TypeOf(key) is { } uType
+                    && Routes.UnresolvedSitesOf(key).Count > 0
+                    && _mode != RouteMode.AssumeUnresolvedMiss)
+                {
+                    fact = FactTypes.TopOf(uType);
+                    return true;
+                }
+
+                if (key is IParameterSymbol param
+                    && Routes.UnresolvedSitesOf(param).Count == 0
+                    && Routes.EdgesOf(param).Count == 0
+                    && (param.RefKind != RefKind.None
+                        || param.ContainingSymbol is not IMethodSymbol ownerMethod
+                        || (FactContext.IsReachableFromOutside(ownerMethod, _hasInternalsVisibleTo) && _mode != RouteMode.AssumeEntriesClosed)))
+                {
+                    fact = ValueFact.Top;
+                    return true;
+                }
+            }
+
+            fact = ValueFact.Top;
             return false;
         }
 
@@ -216,10 +311,27 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return seen.Value == expectedPure && seen.Cuts == expectedCuts;
             }
 
-            if (_pureSlot.Shared.TryGetValue(key, out Shared<bool>? shared) && running.CanReuseAtSteps(shared, projectedSteps))
+            if (!_pureSlot.Shared.TryGetValue(key, out Shared<bool>? shared))
+            {
+                shared = _pureSlot.Across?.Find(key, _mode, _removedByTree) is { } fromAcross
+                    ? _pureSlot.Shared.GetOrAdd(key, fromAcross)
+                    : null;
+            }
+
+            if (shared is not null && running.CanReuseAtSteps(shared, projectedSteps))
             {
                 projectedSteps += shared.Cost;
                 return shared.Value == expectedPure && expectedCuts == DialCuts.None;
+            }
+
+            if (running.Depth >= _limits.CrossMethodDepth)
+            {
+                return !expectedPure && expectedCuts == running.Cuts;
+            }
+
+            if (projectedSteps < _limits.CrossMethodSteps && running.Active.Contains(ClosureKey.OfSymbol(KindPure, key)))
+            {
+                return !expectedPure && expectedCuts == running.Cuts;
             }
 
             return false;
@@ -261,6 +373,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 (IFieldSymbol field, bool expectedShared) = receipt.SharedFields[i];
                 if (backingFacts.IsShared(field) != expectedShared)
+                {
+                    return false;
+                }
+            }
+
+            for (int i = 0; i < receipt.MemberFacts.Length; i++)
+            {
+                (IParameterSymbol parameter, IPropertySymbol member, ValueFact expectedFact) = receipt.MemberFacts[i];
+                if (!backingFacts.MemberFactOf(parameter, member).SameAs(expectedFact))
                 {
                     return false;
                 }
@@ -545,6 +666,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // takes such a route to miss).
         private ValueFact Gated(Request request, ISymbol key)
         {
+            if (!_hasContractAttributes
+                && key is IParameterSymbol or IFieldSymbol or IPropertySymbol
+                && TypeOf(key) is { } preType
+                && HasUnresolvedRouteTo(key))
+            {
+                return FactTypes.TopOf(preType);
+            }
+
             ValueFact fact = WithContract(Compute(request, key), key);
             if (key is not (IParameterSymbol or IFieldSymbol or IPropertySymbol) || TypeOf(key) is not { } type)
             {
@@ -1430,6 +1559,17 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
             }
 
+            public long ProjectedCostAtDepth<T>(SharedAtDepth<T> cached) =>
+                (cached.HasUpperBoundCost || HasLocalIn(cached.Closure)) ? cached.FreshCost : cached.Cost;
+
+            public bool AllowUpperBoundReuse => _allowUpperBoundReuse;
+
+            public void MarkUpperBoundReuse()
+            {
+                UsedUpperBoundReuse = true;
+                _frameUsedUpperBound = true;
+            }
+
             /// <summary>Replays a depth-keyed context-free result and every intra-request entry it produced.</summary>
             public void ReuseAtDepth<T>(SharedAtDepth<T> cached)
             {
@@ -1544,6 +1684,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             public AcrossViews<CallKey, Tracked<ValueFact?>> InstanceFieldReturns { get; } = new(new CallKeyComparer());
 
+            public AcrossViews<CallKey, Tracked<PureOutCallEntry>> PureOutCallFacts { get; } = new(new CallKeyComparer());
+
             public AcrossViews<CallKey, Tracked<ImmutableDictionary<int, ValueFact>?>> OutCallFacts { get; } = new(new CallKeyComparer());
 
             public AcrossViews<ISymbol, TopFactEntry> TopFacts { get; } = new(SymbolEqualityComparer.Default);
@@ -1556,7 +1698,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             public AcrossViews<IMethodSymbol, Shared<ConstructorExit>> Exits { get; } = new(SymbolEqualityComparer.Default);
 
-            public AcrossViews<(ISymbol Parameter, ISymbol Member), Tracked<ValueFact>> MemberFacts { get; } = new(new MemberFactKeyComparer());
+            public AcrossViews<(ISymbol Parameter, ISymbol Member), Tracked<MemberFactAnswer>> MemberFacts { get; } = new(MemberFactKeyComparer.Instance);
 
             public AcrossViews<(ISymbol Method, ISymbol Field), Tracked<ValueFact>> ReceiverFieldFacts { get; } = new(new MemberFactKeyComparer());
 

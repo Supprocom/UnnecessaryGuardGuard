@@ -129,44 +129,87 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return map;
         }
 
-        private readonly ConcurrentDictionary<(ISymbol Parameter, ISymbol Member), System.Lazy<Tracked<ValueFact>>> _memberFacts = new(new MemberFactKeyComparer());
+        internal readonly record struct MemberFactAnswer(ValueFact Fact, int RefHits, int NonConvHits);
+
+        private readonly ConcurrentDictionary<(ISymbol Parameter, ISymbol Member), System.Lazy<Tracked<MemberFactAnswer>>> _memberFacts = new(MemberFactKeyComparer.Instance);
 
         [System.ThreadStatic]
         private static System.Collections.Generic.HashSet<(ISymbol Parameter, ISymbol Member)>? _activeMemberQueries;
+
+        [System.ThreadStatic]
+        private static int _activeMemberCuts;
 
         /// <inheritdoc />
         public ValueFact MemberFactOf(IParameterSymbol parameter, IPropertySymbol member)
         {
             var key = (parameter.OriginalDefinition, member.OriginalDefinition);
-            if (_memberFacts.TryGetValue(key, out System.Lazy<Tracked<ValueFact>>? cached) && cached.IsValueCreated)
+            if (_memberFacts.TryGetValue(key, out System.Lazy<Tracked<MemberFactAnswer>>? cached) && cached.IsValueCreated)
             {
-                Footprint.Current?.Add(cached.Value.Reads);
-                return cached.Value.Value;
+                Tracked<MemberFactAnswer> ready = cached.Value;
+                Footprint.Current?.Add(ready.Reads);
+                Analysis.DialHits.Current?.AddEngineHits(ready.Value.RefHits, ready.Value.NonConvHits);
+                return ready.Value.Fact;
             }
 
-            System.Collections.Generic.HashSet<(ISymbol Parameter, ISymbol Member)> active = _activeMemberQueries ??= new(new MemberFactKeyComparer());
+            System.Collections.Generic.HashSet<(ISymbol Parameter, ISymbol Member)> active = _activeMemberQueries ??= new(MemberFactKeyComparer.Instance);
             if (active.Count >= sizeof(int) || !active.Add(key))
             {
+                _activeMemberCuts++;
                 return ValueFact.Top;
             }
 
             try
             {
-                if (CurrentRequest is not null || active.Count > sizeof(byte))
+                if (active.Count == sizeof(byte))
                 {
-                    return ComputeMemberFact((IParameterSymbol)key.Item1, (IPropertySymbol)key.Item2);
+                    MemberFactAnswer answer = Remembered(
+                        _memberFacts,
+                        _across.MemberFacts,
+                        key,
+                        k => ComputeMemberFactWithDials((IParameterSymbol)k.Item1, (IPropertySymbol)k.Item2));
+                    Analysis.DialHits.Current?.AddEngineHits(answer.RefHits, answer.NonConvHits);
+                    return answer.Fact;
                 }
 
-                return Remembered(
-                    _memberFacts,
-                    _across.MemberFacts,
-                    key,
-                    k => ComputeMemberFact((IParameterSymbol)k.Item1, (IPropertySymbol)k.Item2));
+                return ComputeNestedMemberFact(key);
             }
             finally
             {
                 active.Remove(key);
             }
+        }
+
+        private MemberFactAnswer ComputeMemberFactWithDials(IParameterSymbol parameter, IPropertySymbol member)
+        {
+            Analysis.DialHits? outerDials = Analysis.DialHits.Current;
+            var memberDials = new Analysis.DialHits(outerDials);
+            using Analysis.DialHits.Scope dialScope = memberDials.Enter();
+            ValueFact fact = ComputeMemberFact(parameter, member);
+            return new MemberFactAnswer(fact, memberDials.RefinementDepth, memberDials.NonConvergence);
+        }
+
+        private ValueFact ComputeNestedMemberFact((ISymbol Parameter, ISymbol Member) key)
+        {
+            int cutsBefore = _activeMemberCuts;
+            MemberFactAnswer answer;
+            Footprint reads;
+            using (Footprint.Record(out reads))
+            {
+                answer = ComputeMemberFactWithDials((IParameterSymbol)key.Parameter, (IPropertySymbol)key.Member);
+            }
+
+            Analysis.DialHits.Current?.AddEngineHits(answer.RefHits, answer.NonConvHits);
+            if (_activeMemberCuts == cutsBefore)
+            {
+                var tracked = new Tracked<MemberFactAnswer>(answer, reads);
+                _ = _memberFacts.TryAdd(key, new System.Lazy<Tracked<MemberFactAnswer>>(() => tracked));
+                if (Analysis.DialHits.Current is not null)
+                {
+                    _across.MemberFacts.Add(key, _mode, tracked, reads);
+                }
+            }
+
+            return answer.Fact;
         }
 
         private ValueFact ComputeMemberFact(IParameterSymbol parameter, IPropertySymbol member)
@@ -237,8 +280,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     : null;
         }
 
-        private sealed class MemberFactKeyComparer : System.Collections.Generic.IEqualityComparer<(ISymbol Parameter, ISymbol Member)>
+        internal sealed class MemberFactKeyComparer : System.Collections.Generic.IEqualityComparer<(ISymbol Parameter, ISymbol Member)>
         {
+            public static MemberFactKeyComparer Instance { get; } = new();
+
             public bool Equals((ISymbol Parameter, ISymbol Member) x, (ISymbol Parameter, ISymbol Member) y) =>
                 SymbolEqualityComparer.Default.Equals(x.Parameter, y.Parameter) && SymbolEqualityComparer.Default.Equals(x.Member, y.Member);
 

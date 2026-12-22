@@ -17,8 +17,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly ConcurrentDictionary<IFieldSymbol, bool> _thisOnlyFields = new(SymbolEqualityComparer.Default);
         private readonly ConcurrentDictionary<(ISymbol Field, ISymbol Callee), bool> _fieldNeverWrittenByCallee = new(new MemberFactKeyComparer());
         private readonly ConcurrentDictionary<IMethodSymbol, ImmutableArray<IFieldSymbol>> _readableInstanceFields = new(SymbolEqualityComparer.Default);
+        internal sealed record PureOutCallEntry(ImmutableDictionary<int, ValueFact>? Facts, int RefHits, int NonConvHits, PureCallReceipt Receipt);
+
         private readonly ConcurrentDictionary<CallKey, Tracked<PureCallEntry>> _pureInstanceFieldReturns = new(new CallKeyComparer());
         private readonly ConcurrentDictionary<CallKey, Lazy<Tracked<ValueFact?>>> _instanceFieldReturns = new(new CallKeyComparer());
+        private readonly ConcurrentDictionary<CallKey, Tracked<PureOutCallEntry>> _pureOutCallFacts = new(new CallKeyComparer());
         private readonly ConcurrentDictionary<CallKey, Lazy<Tracked<ImmutableDictionary<int, ValueFact>?>>> _outCallFacts = new(new CallKeyComparer());
         private readonly ConcurrentDictionary<(ISymbol Method, ISymbol Field), Lazy<Tracked<ValueFact>>> _receiverFieldFacts = new(new MemberFactKeyComparer());
         private readonly ConcurrentDictionary<IMethodSymbol, Lazy<Tracked<ImmutableArray<(IPropertySymbol Property, ValueFact Fact)>>>> _validatorFacts = new(SymbolEqualityComparer.Default);
@@ -950,7 +953,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return ImmutableArray<(IPropertySymbol, ValueFact)>.Empty;
             }
 
-            _untrackedCompFactsTouches++;
             HashSet<IMethodSymbol> active = _activeValidatorQueries ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
             if (!active.Add(key))
             {
@@ -959,7 +961,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             try
             {
-                return Remembered(_validatorFacts, _across.ValidatorFacts, key, ComputeValidatorPostFacts);
+                ImmutableArray<(IPropertySymbol Property, ValueFact Fact)> result = Remembered(_validatorFacts, _across.ValidatorFacts, key, ComputeValidatorPostFacts);
+                if (!result.IsDefaultOrEmpty)
+                {
+                    _untrackedCompFactsTouches++;
+                }
+
+                return result;
             }
             finally
             {
@@ -1029,7 +1037,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             ValueFact constrainedFact,
             IPropertySymbol queriedProp)
         {
-            _untrackedCompFactsTouches++;
             if (CurrentRequest is not null
                 || _helperEvalDepth >= sizeof(short)
                 || !closedType.IsSealed
@@ -1070,9 +1077,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     ctorKey,
                     _ => EvaluateConditionalConstructorExit(ctor, ctorBody, site, callerMethod, callerRoot, callerOwnerParam, callerOwnerProp, constrainedFact))
                 : EvaluateConditionalConstructorExit(ctor, ctorBody, site, callerMethod, callerRoot, callerOwnerParam, callerOwnerProp, constrainedFact);
-            return ctorExit is { IsBottom: false }
+            ValueFact narrowed = ctorExit is { IsBottom: false }
                 ? ctorExit.Get(TrackedValue.ForField(queriedBacking))
                 : ValueFact.Top;
+            if (!narrowed.SameAs(ValueFact.Top))
+            {
+                _untrackedCompFactsTouches++;
+            }
+
+            return narrowed;
         }
 
         private FactState? EvaluateConditionalConstructorExit(
@@ -1163,49 +1176,133 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return null;
             }
 
-            _untrackedCompFactsTouches++;
-            if (CurrentRequest is not null || DialHits.Current is null || IsAnswering)
+            var key = new CallKey(def, inArguments, null, _helperEvalDepth);
+            if (TryFindPureOutCallFacts(key, out ImmutableDictionary<int, ValueFact>? pureFacts))
             {
-                return ComputeOutFactsOfCall(def, body, inArguments);
+                return pureFacts;
             }
 
-            var key = new CallKey(def, inArguments, null, _helperEvalDepth);
+            if (CurrentRequest is not null || DialHits.Current is null || IsAnswering)
+            {
+                return ComputeOutFactsOfCall(def, body, inArguments, key);
+            }
+
             return Remembered(
                 _outCallFacts,
                 _across.OutCallFacts,
                 key,
-                asked => ComputeOutFactsOfCall(asked.Method, body, asked.Arguments));
+                asked => ComputeOutFactsOfCall(asked.Method, body, asked.Arguments, asked));
+        }
+
+        private bool TryFindPureOutCallFacts(CallKey key, out ImmutableDictionary<int, ValueFact>? outFacts)
+        {
+            if (!_pureOutCallFacts.TryGetValue(key, out Tracked<PureOutCallEntry>? hit))
+            {
+                hit = _across.PureOutCallFacts.Find(key, _mode, _removedByTree) is { } acrossHit
+                    ? _pureOutCallFacts.GetOrAdd(key, acrossHit)
+                    : null;
+            }
+
+            if (hit is null || !TryReplayPureReceipt(this, hit.Value.Receipt))
+            {
+                outFacts = null;
+                return false;
+            }
+
+            Footprint.Current?.Add(hit.Reads);
+            DialHits.Current?.AddEngineHits(hit.Value.RefHits, hit.Value.NonConvHits);
+            outFacts = hit.Value.Facts;
+            return true;
         }
 
         private ImmutableDictionary<int, ValueFact>? ComputeOutFactsOfCall(
             IMethodSymbol def,
             IOperation body,
-            ImmutableArray<ValueFact> inArguments)
+            ImmutableArray<ValueFact> inArguments,
+            CallKey pureKey)
         {
             _helperEvalDepth++;
+            int touchesBefore = _untrackedCompFactsTouches;
+            PureCallReceipt.Builder? outerReceipt = _activeReceipt;
+            var receiptBuilder = new PureCallReceipt.Builder();
+            _activeReceipt = receiptBuilder;
+            DialHits? outerDials = DialHits.Current;
+            var callDials = new DialHits(outerDials);
+            using DialHits.Scope dialScope = callDials.Enter();
             try
             {
                 using var scope = AnalysisLimits.Enter(_limits);
-                MethodFacts? facts = MethodFacts.Create(def, body, _isPackable, new OpenParameterFacts(this, def, inArguments), stepLimit: null, RemovedConditionsIn(body));
-                if (facts is not { Converged: true } || !facts.TryGetExitState(out FactState? exit) || exit is not { IsBottom: false })
+                Footprint reads;
+                ImmutableDictionary<int, ValueFact>? computed;
+                using (Footprint.Record(out reads))
                 {
-                    return null;
+                    computed = SolveOutFactsBody(def, body, inArguments, receiptBuilder);
                 }
 
-                var builder = ImmutableDictionary.CreateBuilder<int, ValueFact>();
-                foreach (IParameterSymbol param in def.Parameters)
-                {
-                    if (param.RefKind == RefKind.Out)
-                    {
-                        builder[param.Ordinal] = exit.Get(TrackedValue.ForParameter(param));
-                    }
-                }
-
-                return builder.ToImmutable();
+                outerDials?.AddEngineHits(callDials.RefinementDepth, callDials.NonConvergence);
+                PublishPureOutCallResult(pureKey, computed, callDials, receiptBuilder, outerReceipt, touchesBefore, outerDials, reads);
+                return computed;
             }
             finally
             {
+                _activeReceipt = outerReceipt;
                 _helperEvalDepth--;
+            }
+        }
+
+        private ImmutableDictionary<int, ValueFact>? SolveOutFactsBody(
+            IMethodSymbol def,
+            IOperation body,
+            ImmutableArray<ValueFact> inArguments,
+            PureCallReceipt.Builder receiptBuilder)
+        {
+            MethodFacts? facts = MethodFacts.Create(def, body, _isPackable, new OpenParameterFacts(this, def, inArguments, receiptBuilder), stepLimit: null, RemovedConditionsIn(body));
+            if (facts is not { Converged: true } || !facts.TryGetExitState(out FactState? exit) || exit is not { IsBottom: false })
+            {
+                return null;
+            }
+
+            var builder = ImmutableDictionary.CreateBuilder<int, ValueFact>();
+            foreach (IParameterSymbol param in def.Parameters)
+            {
+                if (param.RefKind == RefKind.Out)
+                {
+                    builder[param.Ordinal] = exit.Get(TrackedValue.ForParameter(param));
+                }
+            }
+
+            return builder.ToImmutable();
+        }
+
+        private void PublishPureOutCallResult(
+            CallKey pureKey,
+            ImmutableDictionary<int, ValueFact>? computed,
+            DialHits callDials,
+            PureCallReceipt.Builder receiptBuilder,
+            PureCallReceipt.Builder? outerReceipt,
+            int touchesBefore,
+            DialHits? outerDials,
+            Footprint reads)
+        {
+            if (!receiptBuilder.Uncacheable && _untrackedCompFactsTouches == touchesBefore)
+            {
+                PureCallReceipt builtReceipt = receiptBuilder.Build();
+                outerReceipt?.Merge(builtReceipt);
+                var tracked = new Tracked<PureOutCallEntry>(new PureOutCallEntry(computed, callDials.RefinementDepth, callDials.NonConvergence, builtReceipt), reads);
+                _pureOutCallFacts.TryAdd(pureKey, tracked);
+                if (outerDials is not null)
+                {
+                    _across.PureOutCallFacts.Add(pureKey, _mode, tracked, reads);
+                }
+            }
+            else
+            {
+                if (outerReceipt is not null)
+                {
+                    outerReceipt.Uncacheable = true;
+                }
+
+                _untrackedCompFactsTouches++;
             }
         }
 

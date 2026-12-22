@@ -347,12 +347,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
 
                 TouchedBacking = true;
-                if (_receipt is not null)
-                {
-                    _receipt.Uncacheable = true;
-                }
-
-                return _inner.MemberFactOf(parameter, member);
+                ValueFact fact = _inner.MemberFactOf(parameter, member);
+                _receipt?.RecordMemberFact(parameter, member, fact);
+                return fact;
             }
 
             public ValueFact? ReturnFactOfCall(IMethodSymbol method, System.Collections.Immutable.ImmutableArray<ValueFact> arguments)

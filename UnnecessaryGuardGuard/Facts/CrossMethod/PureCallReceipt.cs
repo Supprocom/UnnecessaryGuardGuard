@@ -15,16 +15,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public static PureCallReceipt Empty { get; } = new(
             ImmutableArray<(ISymbol, ValueFact, DialCuts)>.Empty,
             ImmutableArray<(IMethodSymbol, bool, DialCuts)>.Empty,
-            ImmutableArray<(IFieldSymbol, bool)>.Empty);
+            ImmutableArray<(IFieldSymbol, bool)>.Empty,
+            ImmutableArray<(IParameterSymbol, IPropertySymbol, ValueFact)>.Empty);
 
         public PureCallReceipt(
             ImmutableArray<(ISymbol Symbol, ValueFact Fact, DialCuts Cuts)> facts,
             ImmutableArray<(IMethodSymbol Method, bool IsPure, DialCuts Cuts)> pure,
-            ImmutableArray<(IFieldSymbol Field, bool IsShared)> sharedFields)
+            ImmutableArray<(IFieldSymbol Field, bool IsShared)> sharedFields,
+            ImmutableArray<(IParameterSymbol Parameter, IPropertySymbol Member, ValueFact Fact)> memberFacts)
         {
             Facts = facts;
             Pure = pure;
             SharedFields = sharedFields;
+            MemberFacts = memberFacts;
         }
 
         public ImmutableArray<(ISymbol Symbol, ValueFact Fact, DialCuts Cuts)> Facts { get; }
@@ -33,7 +36,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         public ImmutableArray<(IFieldSymbol Field, bool IsShared)> SharedFields { get; }
 
-        public bool IsEmpty => Facts.IsEmpty && Pure.IsEmpty && SharedFields.IsEmpty;
+        public ImmutableArray<(IParameterSymbol Parameter, IPropertySymbol Member, ValueFact Fact)> MemberFacts { get; }
+
+        public bool IsEmpty => Facts.IsEmpty && Pure.IsEmpty && SharedFields.IsEmpty && MemberFacts.IsEmpty;
 
         internal sealed class Builder
         {
@@ -43,6 +48,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             private List<(IMethodSymbol Method, bool IsPure, DialCuts Cuts)>? _pure;
             private HashSet<IFieldSymbol>? _seenShared;
             private List<(IFieldSymbol Field, bool IsShared)>? _shared;
+            private HashSet<(ISymbol Parameter, ISymbol Member)>? _seenMembers;
+            private List<(IParameterSymbol Parameter, IPropertySymbol Member, ValueFact Fact)>? _members;
 
             public bool Uncacheable { get; set; }
 
@@ -88,6 +95,21 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
             }
 
+            public void RecordMemberFact(IParameterSymbol parameter, IPropertySymbol member, ValueFact fact)
+            {
+                if (Uncacheable)
+                {
+                    return;
+                }
+
+                IParameterSymbol paramKey = parameter.OriginalDefinition;
+                IPropertySymbol memberKey = member.OriginalDefinition;
+                if ((_seenMembers ??= new HashSet<(ISymbol, ISymbol)>(CompilationFacts.MemberFactKeyComparer.Instance)).Add((paramKey, memberKey)))
+                {
+                    (_members ??= new List<(IParameterSymbol, IPropertySymbol, ValueFact)>()).Add((paramKey, memberKey, fact));
+                }
+            }
+
             public void Merge(PureCallReceipt child)
             {
                 if (Uncacheable || child.IsEmpty)
@@ -112,11 +134,17 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     (IFieldSymbol field, bool isShared) = child.SharedFields[i];
                     RecordShared(field, isShared);
                 }
+
+                for (int i = 0; i < child.MemberFacts.Length; i++)
+                {
+                    (IParameterSymbol parameter, IPropertySymbol member, ValueFact fact) = child.MemberFacts[i];
+                    RecordMemberFact(parameter, member, fact);
+                }
             }
 
             public PureCallReceipt Build()
             {
-                if (_facts is null && _pure is null && _shared is null)
+                if (_facts is null && _pure is null && _shared is null && _members is null)
                 {
                     return Empty;
                 }
@@ -124,7 +152,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return new PureCallReceipt(
                     _facts is null ? ImmutableArray<(ISymbol, ValueFact, DialCuts)>.Empty : _facts.ToImmutableArray(),
                     _pure is null ? ImmutableArray<(IMethodSymbol, bool, DialCuts)>.Empty : _pure.ToImmutableArray(),
-                    _shared is null ? ImmutableArray<(IFieldSymbol, bool)>.Empty : _shared.ToImmutableArray());
+                    _shared is null ? ImmutableArray<(IFieldSymbol, bool)>.Empty : _shared.ToImmutableArray(),
+                    _members is null ? ImmutableArray<(IParameterSymbol, IPropertySymbol, ValueFact)>.Empty : _members.ToImmutableArray());
             }
         }
     }
