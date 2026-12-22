@@ -779,6 +779,13 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void Bound(BoundCandidate candidate, ValueFlow flow)
         {
+            // A call that leaves out an optional parameter holds no literal. A default that is a chosen bound is reported at the
+            // parameter's declaration (CollectParameter, and the uses of the parameter in its method).
+            if (IsOmittedArgument(candidate.Value))
+            {
+                return;
+            }
+
             var provenance = flow.Classify(candidate.Value);
             if (!provenance.Parameters.IsEmpty)
             {
@@ -832,6 +839,17 @@ namespace UnnecessaryGuardGuard.Limits
                             Origin: subOrigin));
                 }
             }
+        }
+
+        private static bool IsOmittedArgument(IOperation value)
+        {
+            var current = value;
+            while (current.Parent is IConversionOperation or IParenthesizedOperation)
+            {
+                current = current.Parent;
+            }
+
+            return current.Parent is IArgumentOperation { ArgumentKind: ArgumentKind.DefaultValue };
         }
 
         // "timeout" is the position of any TimeSpan by its type: whether it is a time limit depends on what takes it. Returns true when
