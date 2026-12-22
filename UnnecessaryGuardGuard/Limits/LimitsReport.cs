@@ -130,6 +130,34 @@ namespace UnnecessaryGuardGuard.Limits
             DeclaredConstants();
         }
 
+        // A zero handed to a TimeSpan of the analysed code is a chosen time limit only if the value reaches one.
+        private void ResolveOwnTimeZeros()
+        {
+            if (_store.OwnTimeZeros.IsEmpty)
+            {
+                return;
+            }
+
+            var limits = TimeLimitFlow.Resolve(_store, _state.Compilation);
+            foreach (var (target, zero, parameterDefault) in _store.OwnTimeZeros)
+            {
+                if (!TimeLimitFlow.Reaches(limits, target))
+                {
+                    continue;
+                }
+
+                if (zero is not null)
+                {
+                    _store.LiteralBounds.Add(zero);
+                }
+
+                if (parameterDefault is not null)
+                {
+                    _store.ParameterDefaults.Add(parameterDefault);
+                }
+            }
+        }
+
         private readonly List<(Location At, string Message)> _unprovenRefusalLiterals = new();
         private readonly List<Location> _unprovenRefusalInfos = new();
 
@@ -447,6 +475,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void LiteralBounds(List<(IPropertySymbol Property, Location At, string Text, string How, Location? Guard, IOperation? Origin)> narrowings)
         {
+            ResolveOwnTimeZeros();
             foreach (var site in _store.LiteralBounds
                 .Where(site => Resolved(site.PendingFields))
                 .OrderBy(site => Order(site.At))

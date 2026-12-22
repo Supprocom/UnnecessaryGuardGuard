@@ -1,0 +1,126 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using UnnecessaryGuardGuard.Tests.Harness;
+using Xunit;
+
+namespace UnnecessaryGuardGuard.Tests.Limits
+{
+    /// <summary>
+    /// TimeSpan.Zero is a chosen time limit only where the value can reach something that waits: not where a .NET time value takes it
+    /// (an offset, an amount of time arithmetic), where the declared type is a type parameter, or where the analysed code's own member never
+    /// hands it to a time limit.
+    /// </summary>
+    public sealed class TimeSpanZeroTargetTests
+    {
+        private static async Task<string[]> FindingsAsync(string members, string statement)
+        {
+            var source = "using System;\nusing System.Collections.Concurrent;\nusing System.Collections.Generic;\nusing System.Threading;\nusing System.Threading.Tasks;\n"
+                + members + "\npublic static class C\n{\n    public static void M(CancellationTokenSource s, Task t, WaitHandle h, DateTime now, DateTimeOffset at, TimeOnly time, TimeSpan span)\n    {\n        "
+                + statement + "\n    }\n}\n";
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
+            return all.Where(d => d.Id.StartsWith("UGG7", StringComparison.Ordinal)).Select(d => d.Id).ToArray();
+        }
+
+        [Theory]
+        [InlineData("_ = new DateTimeOffset(now, TimeSpan.Zero);")]
+        [InlineData("_ = new DateTimeOffset(now, default(TimeSpan));")]
+        [InlineData("_ = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);")]
+        [InlineData("_ = at.ToOffset(TimeSpan.Zero);")]
+        [InlineData("_ = TimeZoneInfo.CreateCustomTimeZone(\"z\", TimeSpan.Zero, \"z\", \"z\");")]
+        [InlineData("_ = TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(now, now, TimeSpan.Zero, default, default);")]
+        public async Task AZeroOffsetIsNoLimitAsync(string statement) =>
+            Assert.Empty(await FindingsAsync(string.Empty, statement).ConfigureAwait(true));
+
+        [Theory]
+        [InlineData("_ = now.Add(TimeSpan.Zero);")]
+        [InlineData("_ = now.Subtract(TimeSpan.Zero);")]
+        [InlineData("_ = at.Add(TimeSpan.Zero);")]
+        [InlineData("_ = at.Subtract(TimeSpan.Zero);")]
+        [InlineData("_ = time.Add(TimeSpan.Zero);")]
+        [InlineData("_ = span.Add(TimeSpan.Zero);")]
+        [InlineData("_ = span.Subtract(TimeSpan.Zero);")]
+        [InlineData("_ = span.CompareTo(TimeSpan.Zero);")]
+        [InlineData("_ = span.Equals(TimeSpan.Zero);")]
+        [InlineData("_ = TimeSpan.Compare(span, TimeSpan.Zero);")]
+        [InlineData("_ = TimeSpan.Equals(span, TimeSpan.Zero);")]
+        public async Task AZeroAmountOfTimeArithmeticIsNoLimitAsync(string statement) =>
+            Assert.Empty(await FindingsAsync(string.Empty, statement).ConfigureAwait(true));
+
+        [Theory]
+        [InlineData("new List<TimeSpan>().Add(TimeSpan.Zero);")]
+        [InlineData("_ = new List<TimeSpan>().Contains(TimeSpan.Zero);")]
+        [InlineData("new Dictionary<string, TimeSpan>().Add(\"a\", TimeSpan.Zero);")]
+        [InlineData("_ = new Dictionary<string, TimeSpan>().TryAdd(\"a\", TimeSpan.Zero);")]
+        [InlineData("new Dictionary<string, TimeSpan>()[\"a\"] = TimeSpan.Zero;")]
+        [InlineData("new Queue<TimeSpan>().Enqueue(TimeSpan.Zero);")]
+        [InlineData("_ = EqualityComparer<TimeSpan>.Default.Equals(span, TimeSpan.Zero);")]
+        [InlineData("_ = Comparer<TimeSpan>.Default.Compare(span, TimeSpan.Zero);")]
+        [InlineData("_ = System.Linq.Enumerable.Repeat(TimeSpan.Zero, span.Days);")]
+        [InlineData("_ = Task.FromResult(TimeSpan.Zero);")]
+        [InlineData("_ = new KeyValuePair<string, TimeSpan>(\"a\", TimeSpan.Zero);")]
+        [InlineData("_ = Array.IndexOf(new TimeSpan[span.Days], TimeSpan.Zero);")]
+        [InlineData("_ = ((TimeSpan?)null).GetValueOrDefault(TimeSpan.Zero);")]
+        [InlineData("new ConcurrentDictionary<string, TimeSpan>().GetOrAdd(\"a\", TimeSpan.Zero);")]
+        public async Task AZeroForATypeParameterIsNoLimitAsync(string statement) =>
+            Assert.Empty(await FindingsAsync(string.Empty, statement).ConfigureAwait(true));
+
+        [Theory]
+        [InlineData("public static class R { public static void Record(string name, TimeSpan elapsed) => Console.WriteLine(name + elapsed); }", "R.Record(\"a\", TimeSpan.Zero);")]
+        [InlineData("public sealed class R { public TimeSpan Elapsed { get; set; } public void Reset() => Elapsed = TimeSpan.Zero; }", "new R().Reset();")]
+        [InlineData("public sealed class R { public TimeSpan Elapsed { get; set; } }", "_ = new R { Elapsed = TimeSpan.Zero };")]
+        [InlineData("public sealed record R(TimeSpan Elapsed);", "_ = new R(TimeSpan.Zero);")]
+        [InlineData("public sealed class R { private TimeSpan _total; public R(TimeSpan start) => _total = start; public void Add(TimeSpan by) => _total += by; public TimeSpan Total => _total; }", "var r = new R(TimeSpan.Zero); r.Add(TimeSpan.Zero);")]
+        [InlineData("public static class R { public static void Wait(WaitHandle handle, TimeSpan timeout) => handle.WaitOne(timeout); }", "R.Wait(h, TimeSpan.Zero);")]
+        [InlineData("public static class R { public static DateTimeOffset At(DateTime when, TimeSpan offset) => new(when, offset); }", "_ = R.At(now, TimeSpan.Zero);")]
+        [InlineData("public static class R { public static void Outer(TimeSpan by) => Inner(by); private static void Inner(TimeSpan by) => Console.WriteLine(by); }", "R.Outer(TimeSpan.Zero);")]
+        [InlineData("public static class R { public static void Keep(List<TimeSpan> all, TimeSpan one = default) => all.Add(one); }", "R.Keep(new List<TimeSpan>());")]
+        [InlineData("public sealed class R { private TimeSpan _longest; public void Seen(TimeSpan one) { if (one > _longest) { _longest = one; } } }", "new R().Seen(TimeSpan.Zero);")]
+        [InlineData("public static class R { public static Task Pause(TimeSpan by, TimeSpan seen) { Console.WriteLine(seen); return Task.Delay(by); } }", "_ = R.Pause(span, TimeSpan.Zero);")]
+        public async Task AZeroForAnOwnMemberThatReachesNoTimeLimitIsNoLimitAsync(string members, string statement) =>
+            Assert.Empty(await FindingsAsync(members, statement).ConfigureAwait(true));
+
+        [Theory]
+        [InlineData("", "_ = t.Wait(TimeSpan.Zero);")]
+        [InlineData("", "_ = Task.Delay(TimeSpan.Zero);")]
+        [InlineData("", "_ = new BlockingCollection<int>().TryTake(out _, TimeSpan.Zero);")]
+        [InlineData("", "_ = new System.Net.Http.HttpClient { Timeout = TimeSpan.Zero };")]
+        [InlineData("public static class R { public static Task Pause(TimeSpan by) => Task.Delay(by); }", "_ = R.Pause(TimeSpan.Zero);")]
+        [InlineData("public static class R { public static void Stop(CancellationTokenSource s, TimeSpan after) => s.CancelAfter(after); }", "R.Stop(s, TimeSpan.Zero);")]
+        [InlineData("public static class R { public static Task Pause(TimeSpan by) { var delay = by; return Task.Delay(delay); } }", "_ = R.Pause(TimeSpan.Zero);")]
+        [InlineData("public static class R { public static Task Pause(TimeSpan? by, TimeSpan other) => Task.Delay(by ?? other); }", "_ = R.Pause(null, TimeSpan.Zero);")]
+        [InlineData("public static class R { public static Task Pause(bool first, TimeSpan by, TimeSpan other) => Task.Delay(first ? other : by); }", "_ = R.Pause(true, TimeSpan.Zero, span);")]
+        [InlineData("public static class R { public static Task Outer(TimeSpan by) => Inner(by); private static Task Inner(TimeSpan by) => Task.Delay(by); }", "_ = R.Outer(TimeSpan.Zero);")]
+        [InlineData("public sealed class R { private readonly TimeSpan _by; public R(TimeSpan by) => _by = by; public Task Pause() => Task.Delay(_by); }", "_ = new R(TimeSpan.Zero).Pause();")]
+        [InlineData("public sealed class R { private TimeSpan _by; public void Set(TimeSpan by) { _by = by; } public Task Pause() => Task.Delay(_by); }", "new R().Set(TimeSpan.Zero);")]
+        [InlineData("public sealed class R { public TimeSpan By { get; set; } public Task Pause() => Task.Delay(By); }", "_ = new R { By = TimeSpan.Zero };")]
+        [InlineData("public sealed record R(TimeSpan By) { public Task Pause() => Task.Delay(By); }", "_ = new R(TimeSpan.Zero);")]
+        [InlineData("public sealed class R { private TimeSpan _by; public TimeSpan By { get => _by; set => _by = value; } public Task Pause() => Task.Delay(_by); }", "new R().By = TimeSpan.Zero;")]
+        [InlineData("public sealed class R { private readonly TimeSpan _by; public R(TimeSpan by) => _by = by; private TimeSpan By => _by; public Task Pause() => Task.Delay(By); }", "_ = new R(TimeSpan.Zero);")]
+        [InlineData("public static class R { private static TimeSpan Same(TimeSpan by) => by; public static Task Pause(TimeSpan by) => Task.Delay(Same(by)); }", "_ = R.Pause(TimeSpan.Zero);")]
+        [InlineData("public interface IPause { Task Pause(TimeSpan by); } public sealed class R : IPause { public Task Pause(TimeSpan by) => Task.Delay(by); }", "IPause p = new R(); _ = p.Pause(TimeSpan.Zero);")]
+        [InlineData("public abstract class B { public abstract Task Pause(TimeSpan by); } public sealed class R : B { public override Task Pause(TimeSpan by) => Task.Delay(by); }", "B p = new R(); _ = p.Pause(TimeSpan.Zero);")]
+        [InlineData("public static class R { public static Task Pause(TimeSpan by) => new System.Net.Http.HttpClient { Timeout = by }.GetStringAsync(\"a\"); }", "_ = R.Pause(TimeSpan.Zero);")]
+        [InlineData("public static class R { public static Task Pause(TimeSpan by) => Task.Delay((int)by.TotalMilliseconds); }", "_ = R.Pause(TimeSpan.Zero);")]
+        [InlineData("public static class R { public static Task Pause(TimeSpan by) => Task.Delay(TimeSpan.FromTicks(by.Ticks)); }", "_ = R.Pause(TimeSpan.Zero);")]
+        [InlineData("public static class R { public static Task Pause(TimeSpan by) { TimeSpan? maybe = by; return maybe is { } some ? Task.Delay(some) : Task.CompletedTask; } }", "_ = R.Pause(TimeSpan.Zero);")]
+        [InlineData("public static class R { public static Task Pause(TimeSpan by) { Task Go() => Task.Delay(by); return Go(); } }", "_ = R.Pause(TimeSpan.Zero);")]
+        [InlineData("public static class R { public static bool Late(System.Diagnostics.Stopwatch watch, TimeSpan after) => watch.Elapsed > after; }", "_ = R.Late(new(), TimeSpan.Zero);")]
+        [InlineData("public static class R { public static bool Old(DateTime made, TimeSpan age) => DateTime.UtcNow - made >= age; }", "_ = R.Old(now, TimeSpan.Zero);")]
+        [InlineData("public static class R { public static void Spin(TimeSpan budget) { var until = DateTime.UtcNow + budget; while (DateTime.UtcNow < until) { } } }", "R.Spin(TimeSpan.Zero);")]
+        [InlineData("public static class R { public static Task Pause(TimeSpan by = default) => Task.Delay(by); }", "_ = R.Pause();")]
+        [InlineData("public static class R { public static Task Outer(TimeSpan by = default) => Inner(by); private static Task Inner(TimeSpan by) => Task.Delay(by); }", "_ = R.Outer();")]
+        public async Task AZeroThatReachesATimeLimitStaysAFindingAsync(string members, string statement) =>
+            Assert.NotEmpty(await FindingsAsync(members, statement).ConfigureAwait(true));
+
+        [Theory]
+        [InlineData("", "_ = new DateTimeOffset(now, TimeSpan.FromHours(2));")]
+        [InlineData("", "_ = at.ToOffset(TimeSpan.FromHours(2));")]
+        [InlineData("", "_ = now.Add(TimeSpan.FromSeconds(30));")]
+        [InlineData("", "_ = span.CompareTo(TimeSpan.FromSeconds(30));")]
+        [InlineData("", "new List<TimeSpan>().Add(TimeSpan.FromSeconds(30));")]
+        [InlineData("public static class R { public static void Record(TimeSpan elapsed) => Console.WriteLine(elapsed); }", "R.Record(TimeSpan.FromSeconds(30));")]
+        public async Task ANonZeroAmountStaysAFindingAsync(string members, string statement) =>
+            Assert.NotEmpty(await FindingsAsync(members, statement).ConfigureAwait(true));
+    }
+}
