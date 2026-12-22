@@ -342,7 +342,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             var facts = new MethodFacts(shape, graph, context, recordedFacts, stepLimit, removedConditions ?? Array.Empty<Microsoft.CodeAnalysis.Text.TextSpan>(), needed);
+            recordedFacts.BeginSolve();
             context.BeginSolve();
+            ISymbol[] solveAsked;
             try
             {
                 using (CrossMethod.Footprint.Record(out CrossMethod.Footprint reads))
@@ -354,10 +356,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             finally
             {
                 context.EndSolve();
+                solveAsked = recordedFacts.EndSolve();
             }
 
             facts._solveQueried = recordedFacts.Queried.Copy();
-            facts._solveAsked = recordedFacts.Asked;
+            facts._solveAsked = solveAsked;
             facts._solveCuts = facts.Cuts;
             return facts;
         }
@@ -1097,7 +1100,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private sealed class RecordedSymbolFacts : ISymbolFacts
         {
             private readonly ISymbolFacts _inner;
-            private readonly ConcurrentDictionary<ISymbol, byte> _asked = new(SymbolEqualityComparer.Default);
+            private HashSet<ISymbol>? _solveAsked;
             private int _cuts;
 
             public RecordedSymbolFacts(ISymbolFacts inner)
@@ -1112,8 +1115,19 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 _cuts = (int)cuts;
             }
 
-            /// <summary>The symbols whose fact was read.</summary>
-            public ISymbol[] Asked => _asked.Keys.ToArray();
+            public void BeginSolve()
+            {
+                _solveAsked = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+                Queried.BeginSolve();
+            }
+
+            public ISymbol[] EndSolve()
+            {
+                Queried.EndSolve();
+                ISymbol[] asked = _solveAsked is { Count: > 0 } ? _solveAsked.ToArray() : Array.Empty<ISymbol>();
+                _solveAsked = null;
+                return asked;
+            }
 
             public System.Action<ClassOne.ProofReason>? ProofObserver => _inner.ProofObserver;
 
@@ -1129,10 +1143,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             public ValueFact FactOf(ISymbol symbol)
             {
                 Queried.RecordFact(symbol);
-                if (!_asked.ContainsKey(symbol))
-                {
-                    _ = _asked.TryAdd(symbol, 0);
-                }
+                _ = _solveAsked?.Add(symbol);
 
                 ValueFact fact = _inner.FactOf(symbol);
                 AddCuts(_inner.CutsOfFact(symbol));
