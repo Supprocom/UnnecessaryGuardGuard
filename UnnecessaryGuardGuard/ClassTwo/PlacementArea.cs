@@ -35,9 +35,19 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 state.Sink.Report(Diagnostic.Create(descriptor, guard.Location, message), context.ReportDiagnostic);
             }
 
-            foreach (var block in blocks)
+            // Each block is decided by itself, in parallel; what it found is reported in the blocks' order.
+            var sameInMethod = ProgramIndex.InParallel(blocks, block =>
             {
-                SameGuardInMethod.Run(block, reported, (guard, message) => Report(guard, UggDescriptors.SameGuardOnEveryPath, message));
+                var found = new List<(GuardSite Guard, string Message)>();
+                SameGuardInMethod.Run(block, new HashSet<GuardSite>(), (guard, message) => found.Add((guard, message)));
+                return found;
+            });
+            foreach (var (guard, message) in sameInMethod.SelectMany(found => found))
+            {
+                if (reported.Add(guard))
+                {
+                    Report(guard, UggDescriptors.SameGuardOnEveryPath, message);
+                }
             }
 
             SameGuardAcrossCalls.Run(blocks, state, reported, (guard, message) => Report(guard, UggDescriptors.SameGuardOnEveryPath, message));
