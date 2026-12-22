@@ -151,13 +151,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // The local or parameter an expression reads, when nothing writes it after it got its value.
         private static ISymbol? HeldBy(IOperation root, IOperation value)
         {
-            ISymbol? held = value switch
+            return (value switch
             {
                 ILocalReferenceOperation { Local: { RefKind: RefKind.None } local } => local,
                 IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } parameter } => parameter,
-                _ => null,
-            };
-            return held is not null
+                _ => (ISymbol?)null,
+            }) is { } held
                 && !Outermost(root).Descendants().Any(use => SymbolEqualityComparer.Default.Equals(
                         use switch
                         {

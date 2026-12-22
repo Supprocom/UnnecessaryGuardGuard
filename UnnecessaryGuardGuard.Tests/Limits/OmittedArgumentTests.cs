@@ -10,6 +10,15 @@ namespace UnnecessaryGuardGuard.Tests.Limits
     /// <summary>A call that leaves out an optional parameter holds no literal; a chosen default is reported once, at the parameter.</summary>
     public sealed class OmittedArgumentTests
     {
+        private static readonly string[] TheChosenOnes =
+        [
+            "UGG7001 public static Task Chosen() => Task.Delay(TimeSpan.FromMilliseconds(20));",
+            "UGG7002 public sealed record Count(int Rule, long Cycles = 0);",
+        ];
+
+        private static readonly string[] TheChosenDefault =
+            ["UGG7002 public static Task Run(int timeoutMs = 5000) => Task.Delay(timeoutMs);"];
+
         private const string Head = "using System;\nusing System.Threading;\nusing System.Threading.Tasks;\n";
 
         private static async Task<string[]> FindingsAsync(string source)
@@ -39,13 +48,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 }
                 """;
             var findings = await FindingsAsync(Source).ConfigureAwait(true);
-            Assert.Equal(
-                new[]
-                {
-                    "UGG7001 public static Task Chosen() => Task.Delay(TimeSpan.FromMilliseconds(20));",
-                    "UGG7002 public sealed record Count(int Rule, long Cycles = 0);",
-                },
-                findings.Order(StringComparer.Ordinal));
+            Assert.Equal(TheChosenOnes, findings.Order(StringComparer.Ordinal), StringComparer.Ordinal);
         }
 
         [Fact]
@@ -73,7 +76,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 }
                 """;
             var findings = await FindingsAsync(Source).ConfigureAwait(true);
-            Assert.Equal(new[] { "UGG7002 public static Task Run(int timeoutMs = 5000) => Task.Delay(timeoutMs);" }, findings);
+            Assert.Equal(TheChosenDefault, findings, StringComparer.Ordinal);
         }
     }
 }

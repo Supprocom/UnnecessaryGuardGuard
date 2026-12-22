@@ -81,86 +81,86 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         [Fact]
         public async Task AMovedGuardTakesItsWayOutAsync()
         {
-            await AssertEndsAsync(Movable, "UGG1002", "Move that guard up to this point, delete this check and write 'name!'" + Way).ConfigureAwait(false);
+            await AssertEndsAsync(Movable, "UGG1002", "Move that guard up to this point, delete this check and write 'name!'" + Way).ConfigureAwait(true);
 
             var followed = Replace(Replace(Movable, Later, string.Empty), "if (name == null) " + Throw, Later);
-            await AssertCleanAsync(followed).ConfigureAwait(false);
+            await AssertCleanAsync(followed).ConfigureAwait(true);
         }
 
         [Fact]
         public async Task ACoveredPartTakesItsWayOutAsync()
         {
-            await AssertEndsAsync(CoveredPart, "UGG1002", "Delete this check and write 'name!'" + Way).ConfigureAwait(false);
-            await AssertCleanAsync(Replace(CoveredPart, "name == null || ", string.Empty)).ConfigureAwait(false);
+            await AssertEndsAsync(CoveredPart, "UGG1002", "Delete this check and write 'name!'" + Way).ConfigureAwait(true);
+            await AssertCleanAsync(Replace(CoveredPart, "name == null || ", string.Empty)).ConfigureAwait(true);
         }
 
         [Fact]
         public async Task AnAlwaysTrueBranchDeclaresWithoutTheMarkAsync()
         {
-            await AssertEndsAsync(AlwaysFromLiteral, "UGG1005", "Make the branch unconditional, delete the code after it and declare 'name' without '?'.").ConfigureAwait(false);
+            await AssertEndsAsync(AlwaysFromLiteral, "UGG1005", "Make the branch unconditional, delete the code after it and declare 'name' without '?'.").ConfigureAwait(true);
 
             var followed = Replace(Replace(AlwaysFromLiteral, Branch, "return name.Length;\n"), "string? name", "string name");
-            await AssertCleanAsync(followed).ConfigureAwait(false);
+            await AssertCleanAsync(followed).ConfigureAwait(true);
         }
 
         [Fact]
         public async Task AnAlwaysTrueBranchTakesTheOverriddenForgivenessAsync()
         {
-            await AssertEndsAsync(AlwaysFromMarkedField, "UGG1005", "Make the branch unconditional, delete the code after it and write 'name!'" + Way).ConfigureAwait(false);
-            await AssertCleanAsync(Replace(AlwaysFromMarkedField, Branch, Forgiven + "return name!.Length;\n")).ConfigureAwait(false);
+            await AssertEndsAsync(AlwaysFromMarkedField, "UGG1005", "Make the branch unconditional, delete the code after it and write 'name!'" + Way).ConfigureAwait(true);
+            await AssertCleanAsync(Replace(AlwaysFromMarkedField, Branch, Forgiven + "return name!.Length;\n")).ConfigureAwait(true);
         }
 
         [Fact]
         public async Task ANullDefaultIsAWriteAsync()
         {
-            await AssertEndsAsync(WithNullDefault, "UGG1001", "Delete this check and write 'name!'" + Way).ConfigureAwait(false);
-            await AssertCleanAsync(Replace(Replace(WithNullDefault, Check, string.Empty), "return name.Length;\n", Forgiven + "return name!.Length;\n")).ConfigureAwait(false);
+            await AssertEndsAsync(WithNullDefault, "UGG1001", "Delete this check and write 'name!'" + Way).ConfigureAwait(true);
+            await AssertCleanAsync(Replace(Replace(WithNullDefault, Check, string.Empty), "return name.Length;\n", Forgiven + "return name!.Length;\n")).ConfigureAwait(true);
         }
 
         [Fact]
         public async Task OneTestForBothBranchesLeavesNoWarningAsync()
         {
-            await AssertEndsAsync(BothBranches, "UGG2002", "does the work of all.").ConfigureAwait(false);
-            await AssertCleanAsync(Replace(Replace(BothBranches, Test, string.Empty), "if (c)\n", Test + "if (c)\n")).ConfigureAwait(false);
+            await AssertEndsAsync(BothBranches, "UGG2002", "does the work of all.").ConfigureAwait(true);
+            await AssertCleanAsync(Replace(Replace(BothBranches, Test, string.Empty), "if (c)\n", Test + "if (c)\n")).ConfigureAwait(true);
         }
 
         [Fact]
         public async Task ATestMovedBeforeItsLoopLeavesNoWarningAsync()
         {
-            await AssertEndsAsync(InLoop, "UGG2001", ".").ConfigureAwait(false);
-            await AssertCleanAsync(Replace(Replace(InLoop, Test, string.Empty), Loop, Test + Loop)).ConfigureAwait(false);
+            await AssertEndsAsync(InLoop, "UGG2001", ".").ConfigureAwait(true);
+            await AssertCleanAsync(Replace(Replace(InLoop, Test, string.Empty), Loop, Test + Loop)).ConfigureAwait(true);
         }
 
         [Fact]
         public async Task ATestMovedToTheCallerDeclaresWithoutTheMarkAsync()
         {
-            await AssertEndsAsync(Across, "UGG2002", "The one test belongs in the caller, before the calls, and 's' is declared without '?'.").ConfigureAwait(false);
+            await AssertEndsAsync(Across, "UGG2002", "The one test belongs in the caller, before the calls, and 's' is declared without '?'.").ConfigureAwait(true);
 
             var followed = Replace(Replace(Replace(Across, "if (s == null) " + Throw, string.Empty), "string? s", "string s"), Calls, Test + Calls);
-            await AssertCleanAsync(followed).ConfigureAwait(false);
+            await AssertCleanAsync(followed).ConfigureAwait(true);
         }
 
         [Fact]
         public async Task ATestMovedToTheCallerTakesTheOverriddenForgivenessAsync()
         {
             var source = Replace(Across, "string? s", "string? s = null");
-            await AssertEndsAsync(source, "UGG2002", "The one test belongs in the caller, before the calls, and 's!' is written" + Way).ConfigureAwait(false);
+            await AssertEndsAsync(source, "UGG2002", "The one test belongs in the caller, before the calls, and 's!' is written" + Way).ConfigureAwait(true);
 
             var followed = Replace(Replace(source, "if (s == null) " + Throw, string.Empty), Calls, Test + Calls);
             followed = Replace(followed, "return s.Length;\n", Forgiven + "return s!.Length;\n");
             followed = Replace(followed, "return s.Length + s.Length;\n", Forgiven + "return s!.Length + s.Length;\n");
-            await AssertCleanAsync(followed).ConfigureAwait(false);
+            await AssertCleanAsync(followed).ConfigureAwait(true);
         }
 
         [Fact]
         public async Task ABoundMovedIntoItsBoundaryTakesTheOverriddenForgivenessAsync()
         {
-            var all = await AnalyzerHarness.RunAsync(Bounded).ConfigureAwait(false);
-            var message = Assert.Single(all, d => d.Id == "UGG2003").GetMessage(CultureInfo.InvariantCulture);
+            var all = await AnalyzerHarness.RunAsync(Bounded).ConfigureAwait(true);
+            var message = Assert.Single(all, d => string.Equals(d.Id, "UGG2003", StringComparison.Ordinal)).GetMessage(CultureInfo.InvariantCulture);
             Assert.Contains("The bound belongs there, and 'w.Name!' is written" + Way, message, StringComparison.Ordinal);
 
             var followed = Replace(Replace(Bounded, "if (w.Name == null) " + Throw, string.Empty), "return w.Name.Length;\n", Forgiven + "return w.Name!.Length;\n");
-            await AssertCleanAsync(Replace(followed, Made, Test + Made)).ConfigureAwait(false);
+            await AssertCleanAsync(Replace(followed, Made, Test + Made)).ConfigureAwait(true);
         }
 
         private static string Replace(string source, string old, string with)
@@ -189,39 +189,39 @@ namespace UnnecessaryGuardGuard.Tests.Defer
             var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, source);
             Assert.DoesNotContain(compilation.GetDiagnostics(TestContext.Current.CancellationToken), d => d.Id.StartsWith("CS86", StringComparison.Ordinal) || d.Severity == DiagnosticSeverity.Error);
             var found = await AnalyzerHarness.RunAsync(source).ConfigureAwait(false);
-            Assert.DoesNotContain(found, d => d.Id != "UGG0001");
+            Assert.DoesNotContain(found, d => !string.Equals(d.Id, "UGG0001", StringComparison.Ordinal));
         }
 
         [Fact]
         public async Task EveryWriteNonNullDeclareWithoutTheMarkAsync()
         {
-            Assert.EndsWith(WayA, await MessageAsync(Private).ConfigureAwait(false), StringComparison.Ordinal);
+            Assert.EndsWith(WayA, await MessageAsync(Private).ConfigureAwait(true), StringComparison.Ordinal);
 
-            await AssertCleanAsync(Private.Replace(Check, string.Empty, StringComparison.Ordinal).Replace("string? name", "string name", StringComparison.Ordinal)).ConfigureAwait(false);
+            await AssertCleanAsync(Private.Replace(Check, string.Empty, StringComparison.Ordinal).Replace("string? name", "string name", StringComparison.Ordinal)).ConfigureAwait(true);
         }
 
         [Fact]
         public async Task AMaybeNullWriteTakesTheOverriddenForgivenessAsync()
         {
-            Assert.EndsWith(WayB, await MessageAsync(FromMarkedField).ConfigureAwait(false), StringComparison.Ordinal);
+            Assert.EndsWith(WayB, await MessageAsync(FromMarkedField).ConfigureAwait(true), StringComparison.Ordinal);
 
             var followed = FromMarkedField.Replace(Check, string.Empty, StringComparison.Ordinal).Replace(
                 "        return name.Length;\n",
                 "        // UGG override: UGG4003\n        // Why: the one caller passes a field that holds \"a\".\n        return name!.Length;\n",
                 StringComparison.Ordinal);
-            await AssertCleanAsync(followed).ConfigureAwait(false);
+            await AssertCleanAsync(followed).ConfigureAwait(true);
         }
 
         [Fact]
         public async Task ASignatureAnInterfaceGivesTakesTheOverriddenForgivenessAsync()
         {
-            Assert.EndsWith(WayB, await MessageAsync(FromInterface).ConfigureAwait(false), StringComparison.Ordinal);
+            Assert.EndsWith(WayB, await MessageAsync(FromInterface).ConfigureAwait(true), StringComparison.Ordinal);
 
             var followed = FromInterface.Replace(Check, string.Empty, StringComparison.Ordinal).Replace(
                 "        return name.Length;\n",
                 "        // UGG override: UGG4003\n        // Why: the one caller passes a literal.\n        return name!.Length;\n",
                 StringComparison.Ordinal);
-            await AssertCleanAsync(followed).ConfigureAwait(false);
+            await AssertCleanAsync(followed).ConfigureAwait(true);
         }
     }
 }

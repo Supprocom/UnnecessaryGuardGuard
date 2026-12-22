@@ -780,8 +780,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void Bound(BoundCandidate candidate, ValueFlow flow)
         {
-            // A call that leaves out an optional parameter holds no literal. A default that is a chosen bound is reported at the
-            // parameter's declaration (CollectParameter, and the uses of the parameter in its method).
+            // An omitted argument holds no literal: a chosen default is reported at the parameter (CollectParameter and its uses).
             if (IsOmittedArgument(candidate.Value))
             {
                 return;

@@ -52,18 +52,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             MethodFacts facts = context.Facts;
-            if (loop is not null && !seed.IsBottom && FalseLoopConditionExit.Holds(facts, scope, conditional, loop, seed))
-            {
-                return Covered(part, exit);
-            }
-
-            if (exit.Kind == ExitKind.ReturnConstant && !seed.IsBottom
-                && (UpperEndSearch.Holds(facts, scope, conditional) || BitBoundedShortcut.Holds(facts, scope, conditional)))
-            {
-                return Covered(part, exit);
-            }
-
-            if (LeavesAllThatFollows(exit.Kind, scope) && !seed.IsBottom && InertWalk.Holds(facts, scope, part.Source))
+            if (!seed.IsBottom && CoveredWithoutARun(facts, scope, conditional, loop, exit.Kind, seed, part))
             {
                 return Covered(part, exit);
             }
@@ -92,6 +81,13 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             return Covered(part, exit);
         }
+
+        // The proofs about one shape of code below, tried before the run forward from the guard.
+        private static bool CoveredWithoutARun(
+            MethodFacts facts, GuardScope scope, IConditionalOperation conditional, ILoopOperation? loop, ExitKind kind, FactState seed, FirePart part) =>
+            (loop is not null && FalseLoopConditionExit.Holds(facts, scope, conditional, loop, seed))
+            || (kind == ExitKind.ReturnConstant && (UpperEndSearch.Holds(facts, scope, conditional) || BitBoundedShortcut.Holds(facts, scope, conditional)))
+            || (LeavesAllThatFollows(kind, scope) && InertWalk.Holds(facts, scope, part.Source));
 
         // The statements after the guard in its list are all the exit skips: the list is a loop's body, or a method's with a bare return.
         private static bool LeavesAllThatFollows(ExitKind kind, GuardScope scope) =>
@@ -662,10 +658,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return arrayCreate.DimensionSizes.Length == sizeof(byte)
                         && facts.Evaluate(state, arrayCreate.DimensionSizes[0]).Range.Lo is >= 0;
                 case IObjectCreationOperation objectCreate:
-                    return WellKnown.IsLibraryType(objectCreate.Type, "System.Collections.Generic.List`1")
-                        && (objectCreate.Initializer is null || objectCreate.Initializer.Initializers.IsEmpty)
-                        && (objectCreate.Arguments.IsEmpty
-                            || (objectCreate.Arguments.Length == sizeof(byte) && facts.Evaluate(state, objectCreate.Arguments[0].Value).Range.Lo is >= 0));
+                    return IsNewEmptyList(objectCreate, facts, state);
                 case IDelegateCreationOperation or IMethodReferenceOperation:
                     return true;
                 case IInvocationOperation invocation:
@@ -684,6 +677,13 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return false;
             }
         }
+
+        // `new List<T>()`, or with a capacity that is not negative: it throws for no input and changes nothing.
+        private static bool IsNewEmptyList(IObjectCreationOperation creation, MethodFacts facts, FactState state) =>
+            WellKnown.IsLibraryType(creation.Type, "System.Collections.Generic.List`1")
+            && (creation.Initializer is null || creation.Initializer.Initializers.IsEmpty)
+            && (creation.Arguments.IsEmpty
+                || (creation.Arguments.Length == sizeof(byte) && facts.Evaluate(state, creation.Arguments[0].Value).Range.Lo is >= 0));
 
         private static bool ReceiverIsNotNull(IOperation? instance, MethodFacts facts, FactState state) =>
             instance is null

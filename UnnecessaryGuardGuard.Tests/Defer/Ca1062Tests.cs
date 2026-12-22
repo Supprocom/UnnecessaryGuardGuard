@@ -93,7 +93,7 @@ namespace UnnecessaryGuardGuard.Tests.Defer
                 .ToList();
 
         private static async Task<bool> RealReportsAsync(string source, Settings settings) =>
-            (await RunAsync(source, settings, RealRule.Value).ConfigureAwait(false)).Any(d => d.Id == "CA1062" && d.Severity != DiagnosticSeverity.Hidden);
+            (await RunAsync(source, settings, RealRule.Value).ConfigureAwait(false)).Any(d => string.Equals(d.Id, "CA1062", StringComparison.Ordinal) && d.Severity != DiagnosticSeverity.Hidden);
 
         public static TheoryData<string, string, bool, bool> SettingCases() => new()
         {
@@ -120,8 +120,8 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         {
             var settings = new Settings { EditorConfig = editorConfig, GlobalConfig = globalConfig, NoWarn = noWarn };
 
-            Assert.Equal(shown, await RealReportsAsync(Source("return name.Length;"), settings).ConfigureAwait(false));
-            var ugg = await UggAsync(Source(Check + "\n        return name.Length;"), settings).ConfigureAwait(false);
+            Assert.Equal(shown, await RealReportsAsync(Source("return name.Length;"), settings).ConfigureAwait(true));
+            var ugg = await UggAsync(Source(Check + "\n        return name.Length;"), settings).ConfigureAwait(true);
             Assert.Equal(!shown, ugg.Count > 0);
         }
 
@@ -129,17 +129,17 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         public async Task AnalysisModeAllIsTheSdksGlobalConfigAsync()
         {
             var path = Path.Combine(SdkAnalyzers, "build", "config", "analysislevel_10_all.globalconfig");
-            var all = string.Join("\n", (await File.ReadAllLinesAsync(path, TestContext.Current.CancellationToken).ConfigureAwait(false))
+            var all = string.Join("\n", (await File.ReadAllLinesAsync(path, TestContext.Current.CancellationToken).ConfigureAwait(true))
                 .Where(line => !line.StartsWith("is_global", StringComparison.Ordinal) && !line.StartsWith("global_level", StringComparison.Ordinal)));
             var settings = new Settings { EditorConfig = string.Empty, GlobalConfig = all };
 
-            Assert.True(await RealReportsAsync(Source("return name.Length;"), settings).ConfigureAwait(false));
-            Assert.Empty(await UggAsync(Source(Check + "\n        return name.Length;"), settings).ConfigureAwait(false));
+            Assert.True(await RealReportsAsync(Source("return name.Length;"), settings).ConfigureAwait(true));
+            Assert.Empty(await UggAsync(Source(Check + "\n        return name.Length;"), settings).ConfigureAwait(true));
         }
 
         [Fact]
         public async Task AnAnalyzerThatIsNotLoadedDemandsNothingAsync() =>
-            Assert.NotEmpty(await UggAsync(Source(Check + "\n        return name.Length;"), new Settings { Loaded = false }).ConfigureAwait(false));
+            Assert.NotEmpty(await UggAsync(Source(Check + "\n        return name.Length;"), new Settings { Loaded = false }).ConfigureAwait(true));
 
         public static TheoryData<string, string> DemandedBodies() => new()
         {
@@ -156,9 +156,9 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         [MemberData(nameof(DemandedBodies))]
         public async Task TheCheckIsDemandedSoNeitherWayGetsBothReportsAsync(string with, string without)
         {
-            Assert.Empty(await UggAsync(Source(with), new Settings()).ConfigureAwait(false));
-            Assert.False(await RealReportsAsync(Source(with), new Settings()).ConfigureAwait(false));
-            Assert.True(await RealReportsAsync(Source(without), new Settings()).ConfigureAwait(false));
+            Assert.Empty(await UggAsync(Source(with), new Settings()).ConfigureAwait(true));
+            Assert.False(await RealReportsAsync(Source(with), new Settings()).ConfigureAwait(true));
+            Assert.True(await RealReportsAsync(Source(without), new Settings()).ConfigureAwait(true));
         }
 
         public static TheoryData<string> NotDemandedBodies() => new()
@@ -174,8 +174,8 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         [MemberData(nameof(NotDemandedBodies))]
         public async Task ACheckNoUseNeedsIsStillReportedAsync(string body)
         {
-            var off = await UggAsync(Source(body), new Settings { EditorConfig = string.Empty }).ConfigureAwait(false);
-            Assert.Equal(off, await UggAsync(Source(body), new Settings()).ConfigureAwait(false));
+            var off = await UggAsync(Source(body), new Settings { EditorConfig = string.Empty }).ConfigureAwait(true);
+            Assert.Equal(off, await UggAsync(Source(body), new Settings()).ConfigureAwait(true));
         }
 
         [Fact]
@@ -183,12 +183,12 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         {
             var source = Source(Throw + "\n        " + Check + "\n        return name.Length;");
 
-            var ugg = await UggAsync(source, new Settings()).ConfigureAwait(false);
+            var ugg = await UggAsync(source, new Settings()).ConfigureAwait(true);
 
             var finding = Assert.Single(ugg);
             Assert.Contains(" line 7: ", finding, StringComparison.Ordinal);
-            Assert.False(await RealReportsAsync(source, new Settings()).ConfigureAwait(false));
-            Assert.False(await RealReportsAsync(Source(Throw + "\n        return name.Length;"), new Settings()).ConfigureAwait(false));
+            Assert.False(await RealReportsAsync(source, new Settings()).ConfigureAwait(true));
+            Assert.False(await RealReportsAsync(Source(Throw + "\n        return name.Length;"), new Settings()).ConfigureAwait(true));
         }
 
         public static TheoryData<string, string, string> UncoveredCases() => new()
@@ -208,8 +208,8 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         {
             var settings = new Settings { EditorConfig = On + setting };
 
-            Assert.False(await RealReportsAsync(Source("return name.Length;", method, before), settings).ConfigureAwait(false));
-            Assert.NotEmpty(await UggAsync(Source(Check + "\n        return name.Length;", method, before), settings).ConfigureAwait(false));
+            Assert.False(await RealReportsAsync(Source("return name.Length;", method, before), settings).ConfigureAwait(true));
+            Assert.NotEmpty(await UggAsync(Source(Check + "\n        return name.Length;", method, before), settings).ConfigureAwait(true));
         }
 
         [Theory]
@@ -221,8 +221,8 @@ namespace UnnecessaryGuardGuard.Tests.Defer
             var before = access + " int M(string name)";
             var source = "#nullable enable\npublic class C\n{\n    " + before + "\n    {\n        BODY\n    }\n    internal static int Use() => new C().M(\"a\");\n}\n";
 
-            Assert.True(await RealReportsAsync(source.Replace("BODY", "return name.Length;", StringComparison.Ordinal), settings).ConfigureAwait(false));
-            Assert.Empty(await UggAsync(source.Replace("BODY", Check + " return name.Length;", StringComparison.Ordinal), settings).ConfigureAwait(false));
+            Assert.True(await RealReportsAsync(source.Replace("BODY", "return name.Length;", StringComparison.Ordinal), settings).ConfigureAwait(true));
+            Assert.Empty(await UggAsync(source.Replace("BODY", Check + " return name.Length;", StringComparison.Ordinal), settings).ConfigureAwait(true));
         }
 
         private const string Lead = "#nullable enable\npublic class C\n{\n";
@@ -317,7 +317,7 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         [MemberData(nameof(Rows))]
         public async Task TheMirrorAgreesWithTheRealRuleAsync(string with, string without, string check, string setting)
         {
-            await AssertAgreesAsync(Lead + with + "}\n", Lead + without + "}\n", check, setting).ConfigureAwait(false);
+            await AssertAgreesAsync(Lead + with + "}\n", Lead + without + "}\n", check, setting).ConfigureAwait(true);
         }
 
         [Fact]
@@ -325,7 +325,7 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         {
             const string Header = "// <auto-generated/>\n";
 
-            await AssertAgreesAsync(Header + Lead + Member(Get + "\nreturn name.Length;") + "}\n", Header + Lead + Member("return name.Length;") + "}\n", "name == null", string.Empty).ConfigureAwait(false);
+            await AssertAgreesAsync(Header + Lead + Member(Get + "\nreturn name.Length;") + "}\n", Header + Lead + Member("return name.Length;") + "}\n", "name == null", string.Empty).ConfigureAwait(true);
         }
 
         // The check is demanded exactly when the real rule is silent with it and reports without it.
