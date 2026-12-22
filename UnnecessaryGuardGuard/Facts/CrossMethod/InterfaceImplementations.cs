@@ -27,6 +27,21 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public static bool IncludesOutside(Compilation compilation, IMethodSymbol method) =>
             Cache.GetValue(compilation, Collect).Outside.Contains(method.OriginalDefinition);
 
+        /// <summary>
+        /// The method and every member it can be called through: each slot it overrides, and what some type gives any of them to.
+        /// </summary>
+        public static IEnumerable<IMethodSymbol> CalledThrough(Compilation compilation, IMethodSymbol method)
+        {
+            for (IMethodSymbol? slot = method.OriginalDefinition; slot is not null; slot = slot.OverriddenMethod?.OriginalDefinition)
+            {
+                yield return slot;
+                foreach (IMethodSymbol member in MembersOf(compilation, slot))
+                {
+                    yield return member;
+                }
+            }
+        }
+
         private static Found Collect(Compilation compilation)
         {
             var found = new Found();

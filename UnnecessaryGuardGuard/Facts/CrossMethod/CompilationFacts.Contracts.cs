@@ -260,7 +260,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             switch (key)
             {
                 case IParameterSymbol { RefKind: RefKind.None, ContainingSymbol: IMethodSymbol method } parameter:
-                    return IsOpenToOutside(method) ? null : Contract.Of(parameter);
+                    return IsOpenToOutside(method) || Contract.Of(parameter) is not { } own || !IsHeldByEveryCaller(parameter, method, own) ? null : own;
                 case IFieldSymbol { AssociatedSymbol: IPropertySymbol property }:
                     return Contract.Of(property);
                 case IParameterSymbol:
@@ -268,6 +268,41 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 default:
                     return Contract.Of(key);
             }
+        }
+
+        // A caller is checked against the member it names. The body may take the parameter's contract as given only when every member
+        // it can be called through asks at least as much; a delegate asks nothing.
+        private bool IsHeldByEveryCaller(IParameterSymbol parameter, IMethodSymbol method, Contract own)
+        {
+            if (method.MethodKind == MethodKind.AnonymousFunction)
+            {
+                return false;
+            }
+
+            foreach (IMethodSymbol member in InterfaceImplementations.CalledThrough(_compilation, method))
+            {
+                if (Index.IsEscaped(member))
+                {
+                    return false;
+                }
+
+                if (SymbolEqualityComparer.Default.Equals(member, method.OriginalDefinition))
+                {
+                    continue;
+                }
+
+                IParameterSymbol there = member.Parameters[parameter.Ordinal].OriginalDefinition;
+                if (IsOpenToOutside(member)
+                    || IsReached(there)
+                    || !ContractVisible(there)
+                    || Contract.Of(there) is not { } asked
+                    || !asked.IsAtLeastAsTightAs(own))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private static ITypeSymbol? TypeOf(ISymbol key) =>
