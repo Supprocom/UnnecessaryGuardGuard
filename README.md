@@ -112,7 +112,7 @@ The missing rate now throws, so UGG reports no finding.
 | UGG1004 | A guard that looks unnecessary, but UGG can't rule out a route that would need it; the message names the route | Information |
 | UGG1005 | A part of a guard that is always true when it's reached | Error |
 | UGG2001-UGG2003 | A guard in the wrong place: inside a loop it doesn't depend on, repeated on every path from one point, or outside the boundary that creates the value | Error |
-| UGG3102 | A reject that leaves no trace: a guard, `catch` or `switch` arm that returns `false`, or `null` where the result may be null (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Warning |
+| UGG3102 | A reject that leaves no trace: a guard or `switch` arm that returns `false`, or `null` where the result may be null (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Information |
 | UGG3103-UGG3106, UGG3002 | A replace, clamp, skip, swallow or drop that leaves no trace (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Warning |
 | UGG3003, UGG3004 | An override missing a line its ID requires; an override that is no longer needed | Error |
 | UGG4001-UGG4003 | Dynamic dispatch; an untyped value read outside a boundary; type checking switched off (`#nullable disable`, `!`) | Error |
