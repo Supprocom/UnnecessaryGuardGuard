@@ -243,11 +243,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private FactState AssumeInteger(FactState state, IOperation left, BinaryOperatorKind kind, IOperation right, bool lifted)
         {
-            if (!lifted && IsImpossibleCeilingExceedsLength(state, left, kind, right))
-            {
-                return state.AsBottom();
-            }
-
             FactState narrowed = NarrowInteger(state, left, kind, _evaluator.Evaluate(state, right), lifted);
             if (narrowed.IsBottom)
             {
@@ -256,56 +251,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             narrowed = NarrowInteger(narrowed, right, FactRelations.Mirror(kind), _evaluator.Evaluate(narrowed, left), lifted);
             return narrowed.IsBottom ? narrowed : AddConstraint(narrowed, left, kind, right);
-        }
-
-        private bool IsImpossibleCeilingExceedsLength(FactState state, IOperation left, BinaryOperatorKind kind, IOperation right)
-        {
-            if (kind == BinaryOperatorKind.LessThan)
-            {
-                return IsImpossibleCeilingExceedsLength(state, right, BinaryOperatorKind.GreaterThan, left);
-            }
-
-            if (kind != BinaryOperatorKind.GreaterThan)
-            {
-                return false;
-            }
-
-            IOperation lhs = FactContext.Unwrap(left);
-            IOperation rhs = FactContext.Unwrap(right);
-            if (lhs is IBinaryOperation { OperatorKind: BinaryOperatorKind.Subtract } lSub
-                && rhs is IBinaryOperation { OperatorKind: BinaryOperatorKind.Subtract } rSub
-                && lSub.RightOperand.ConstantValue is { HasValue: true } lc
-                && rSub.RightOperand.ConstantValue is { HasValue: true } rc
-                && Equals(lc.Value, rc.Value))
-            {
-                lhs = FactContext.Unwrap(lSub.LeftOperand);
-                rhs = FactContext.Unwrap(rSub.LeftOperand);
-            }
-
-            if (lhs is not IConversionOperation { Type.SpecialType: SpecialType.System_Int32, Operand: var ceilOp }
-                || FactContext.Unwrap(ceilOp) is not IInvocationOperation ceilCall
-                || !FactCalls.IsMathMember(ceilCall.TargetMethod, "Ceiling")
-                || ceilCall.Arguments.Length != sizeof(byte)
-                || FactContext.Unwrap(ceilCall.Arguments[0].Value) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Multiply } mul)
-            {
-                return false;
-            }
-
-            bool leftMatchesLen = Microsoft.CodeAnalysis.CSharp.SyntaxFactory.AreEquivalent(FactContext.Unwrap(mul.LeftOperand).Syntax, rhs.Syntax, topLevel: false);
-            bool rightMatchesLen = Microsoft.CodeAnalysis.CSharp.SyntaxFactory.AreEquivalent(FactContext.Unwrap(mul.RightOperand).Syntax, rhs.Syntax, topLevel: false);
-            if (!leftMatchesLen && !rightMatchesLen)
-            {
-                return false;
-            }
-
-            IOperation ratioOp = leftMatchesLen ? mul.RightOperand : mul.LeftOperand;
-            ValueFact ratioFact = _evaluator.Evaluate(state, ratioOp);
-            ValueFact lenFact = _evaluator.Evaluate(state, rhs);
-            return ratioFact.Floats.Intersect(FloatClass.NaN).IsEmpty
-                && !ratioFact.FloatRange.IsEmpty
-                && ratioFact.FloatRange.Lo >= 0.0
-                && ratioFact.FloatRange.Hi <= sizeof(byte)
-                && lenFact.Range.Lo is >= 0;
         }
 
         private FactState NarrowInteger(FactState state, IOperation operand, BinaryOperatorKind kind, ValueFact otherFact, bool lifted)
