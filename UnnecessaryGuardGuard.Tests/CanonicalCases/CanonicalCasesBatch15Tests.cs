@@ -5815,7 +5815,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
                         
                         ref var value17 = ref Unsafe.Add(ref value14, value16);
-                        if ((Unsafe.ReadUnaligned<ulong>(ref value17) | Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref value17, 8))   // <- MUST-FIRE here
+                        if ((Unsafe.ReadUnaligned<ulong>(ref value17) | Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref value17, 8))   // <- MUST-NOT-FIRE here: with an empty value1 the skip decides between 0 and a NullReferenceException (ruling of 2026-12-22)
                             | Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref value17, 16)) | Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref value17, 24))) == 0UL)
                         {
                             continue;
@@ -6271,8 +6271,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0689Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0689",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.OtherFindingClass12NotClass3,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass123,
                 Source0689);
     }
 }
