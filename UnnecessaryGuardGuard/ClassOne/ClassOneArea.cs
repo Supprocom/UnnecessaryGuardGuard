@@ -647,7 +647,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             foreach (ClassOneFinding finding in findings)
             {
                 if (!string.Equals(finding.Id, DiagnosticIds.AlwaysTrue, System.StringComparison.Ordinal)
-                    && !state.Sink.IsHeldBack(CreateDiagnostic(finding)))
+                    && !state.Sink.IsCoveredByOverride(CreateDiagnostic(finding)))
                 {
                     removable++;
                     if (string.Equals(finding.Id, DiagnosticIds.NeverFires, System.StringComparison.Ordinal))
@@ -898,7 +898,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static bool HasUnoverriddenRemovableFinding(ImmutableArray<ClassOneFinding> findings, UggCompilationState state) =>
             findings.Any(finding =>
                 !string.Equals(finding.Id, DiagnosticIds.AlwaysTrue, System.StringComparison.Ordinal)
-                && !state.Sink.IsHeldBack(CreateDiagnostic(finding)));
+                && !state.Sink.IsCoveredByOverride(CreateDiagnostic(finding)));
 
         // Counts the findings no override covers and records their reporting.
         private static int ReportFindings(
@@ -913,7 +913,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             {
                 Diagnostic diagnostic = CreateDiagnostic(finding, NullableEnding.Message(finding, state));
                 bool mark = false;
-                if (!state.Sink.IsHeldBack(diagnostic))
+                if (!state.Sink.IsCoveredByOverride(diagnostic))
                 {
                     reportedCount++;
                     bool crossMethodRefusal = guard.Kind == GuardKind.Refuse
