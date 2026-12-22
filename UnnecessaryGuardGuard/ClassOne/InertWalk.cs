@@ -52,7 +52,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             IOperation[] below = list.Operations.SkipWhile(operation => operation != scope.Statement).Where(operation => operation != scope.Statement).ToArray();
             if (below is not [IVariableDeclarationGroupOperation { Declarations: [{ Declarators: [var declarator] }] }, IExpressionStatementOperation { Operation: IInvocationOperation walk } statement]
                 || declarator.GetVariableInitializer()?.Value is not { } initial
-                || FactContext.Unwrap(initial) is not IObjectCreationOperation { Initializer: null, Constructor: { } constructor, Type: INamedTypeSymbol type } creation
+                || Made(initial) is not IObjectCreationOperation { Initializer: null, Constructor: { } constructor, Type: INamedTypeSymbol type } creation
                 || walk.Instance is not { } walker
                 || FactContext.Unwrap(walker) is not ILocalReferenceOperation receiver
                 || !SymbolEqualityComparer.Default.Equals(receiver.Local, declarator.Symbol)
@@ -67,6 +67,13 @@ namespace UnnecessaryGuardGuard.ClassOne
             return IsSafeRead(walked.Value, facts, statement)
                 && new InertWalk(compilation).Walks(type, constructor, creation, empty);
         }
+
+        // A target-typed `new` stands in a conversion to its own type, which is neither an identity nor a reference conversion.
+        private static IOperation Made(IOperation initial) =>
+            initial is IConversionOperation { OperatorMethod: null, Operand: IObjectCreationOperation made } conversion
+                && SymbolEqualityComparer.Default.Equals(made.Type, conversion.Type)
+                ? made
+                : FactContext.Unwrap(initial);
 
         // The array local or parameter that "x.Length == 0" tests.
         private static ISymbol? EmptyArray(IOperation test) =>

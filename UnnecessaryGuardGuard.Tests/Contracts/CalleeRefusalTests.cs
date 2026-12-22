@@ -1,4 +1,6 @@
+using System.Linq;
 using System.Threading.Tasks;
+using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 using static UnnecessaryGuardGuard.Tests.Contracts.ContractTestSupport;
 
@@ -43,6 +45,24 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
                 Items(items);
             }
             """);
+
+        // CalleeRefusal. Reported at the call: the deconstruction changes the parameter before the check, so the check refuses another value.
+        [Fact]
+        public async Task ADeconstructionIntoTheParameterEndsItsRefusalAsync() =>
+            Assert.True(await ReportsTheCallAsync("(v, w) = (w, v);").ConfigureAwait(true));
+
+        // Not reported: the same deconstruction writes a local, so the check still refuses what the caller passed.
+        [Fact]
+        public async Task ADeconstructionIntoALocalKeepsTheRefusalAsync() =>
+            Assert.False(await ReportsTheCallAsync("int u; (u, w) = (w, v); Console.WriteLine(u);").ConfigureAwait(true));
+
+        private static async Task<bool> ReportsTheCallAsync(string write)
+        {
+            var source = Wrap("static void Take([InRange(0, 10)] int v, int w) { " + write
+                + " if (v <= 0 || v >= 10) throw new ArgumentOutOfRangeException(nameof(v)); Console.WriteLine(w); }\npublic void A(int k) => Take(k, k);");
+            var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(false);
+            return diagnostics.Any(d => d.Id is "UGG6001");
+        }
 
         [Fact]
         public Task ACheckTheContractRulesOutDoesNotDefendTheCallAsync() => VerifyAsync("""

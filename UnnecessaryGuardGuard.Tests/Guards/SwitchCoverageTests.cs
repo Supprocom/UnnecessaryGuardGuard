@@ -431,5 +431,42 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 Use();
             }
             """);
+
+        private const string ValidatedSwitch = """
+            using System;
+            public enum Mode { A, B, C }
+            public static class P
+            {
+                private static void Check(Mode mode)
+                {
+                    if (mode is not (Mode.A or Mode.B)) { throw new ArgumentOutOfRangeException(nameof(mode)); }
+                }
+
+                public static int Run(Mode mode, Mode next)
+                {
+                    Check(mode);
+                    WRITE
+                    switch (mode)
+                    {
+                        case Mode.A:
+                            return 1;
+                        default:
+                            return (int)next;
+                    }
+                }
+            }
+            """;
+
+        // A deconstruction into the switched value undoes the validator, so the default narrows; into another value it stays closed.
+        [Theory]
+        [InlineData("(mode, next) = (next, mode);", true)]
+        [InlineData("(next, _) = (Mode.C, 0);", false)]
+        public async Task ADeconstructionIsAWriteOfTheSwitchedValueAsync(string write, bool narrows)
+        {
+            var diagnostics = await UnnecessaryGuardGuard.Tests.Harness.AnalyzerHarness.RunAsync(ValidatedSwitch.Replace("WRITE", write, System.StringComparison.Ordinal)).ConfigureAwait(true);
+            Assert.Equal(narrows, System.Linq.Enumerable.Any(diagnostics, d => DiagnosticIds.IsNarrowing(d.Id)
+                && d.Location.SourceTree is { } tree
+                && tree.GetText().Lines[d.Location.GetLineSpan().StartLinePosition.Line].ToString().Contains("default", System.StringComparison.Ordinal)));
+        }
     }
 }

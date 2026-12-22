@@ -101,14 +101,14 @@ namespace UnnecessaryGuardGuard.ClassOne
             // The later guard reads a value that does not exist, or is changed, at this point: it can't stand here.
             if (ReadsValueMadeBetween(later.List, scope.Index, later.Index, later.Site))
             {
-                return new ProofResult(ProofStatus.CoveredByGuard, coverer, start);
+                return new ProofResult(ProofStatus.CoveredByGuard, coverer, start, later.Site);
             }
 
             // The later guard could stand here. When it catches nothing more, the earliest of the two stays and the later one
             // is judged by its own proof; when it catches more, it is the one to move up.
             return Equivalent(context, start, part, later.Site)
                 ? new ProofResult(ProofStatus.Needed, coverer: null, start)
-                : new ProofResult(ProofStatus.CoveredByMovableGuard, coverer, start);
+                : new ProofResult(ProofStatus.CoveredByMovableGuard, coverer, start, later.Site);
         }
 
         // True when a condition of the later guard reads a local, parameter or field that a statement between the two guards
@@ -150,17 +150,23 @@ namespace UnnecessaryGuardGuard.ClassOne
                         ?? ArmAnalysis.Check(context, scope, part, remaining);
                 case ProofStatus.CoveredByParts:
                 case ProofStatus.CoveredByGuard:
-                    return new ClassOneFinding(DiagnosticIds.CoveredByLaterCheck, part, CoveredMessage(part, result, scope.Parts, context.Facts.Context), Removal.Delete);
+                    return new ClassOneFinding(DiagnosticIds.CoveredByLaterCheck, part, CoveredMessage(part, result, scope.Parts, context.Facts.Context), Removal.Delete,
+                        kept: new KeptTest(result.Guard ?? scope.Site, Removed(scope, part, remaining), result.Guard is null ? null : scope.Site.Node));
                 case ProofStatus.CoveredByMovableGuard:
                     return new ClassOneFinding(
                         DiagnosticIds.CoveredByLaterCheck,
                         part,
                         "'" + part.Text + "' is covered by " + result.Coverer + ", which reads only values that exist here.",
-                        Removal.MoveAndDelete);
+                        Removal.MoveAndDelete,
+                        kept: result.Guard is null ? null : new KeptTest(result.Guard, Removed(scope, part, remaining)));
                 default:
                     throw new System.Diagnostics.UnreachableException("A ProofStatus member has no branch here.");
             }
         }
+
+        // This part and the parts that earlier findings of the guard take out.
+        private static List<Microsoft.CodeAnalysis.SyntaxNode> Removed(GuardScope scope, FirePart part, IReadOnlyList<FirePart> remaining) =>
+            scope.Parts.Where(other => ReferenceEquals(other, part) || !remaining.Contains(other)).Select(other => other.Syntax).ToList();
 
         // A type limit says why by itself and asks for nothing to be deleted.
         private static ClassOneFinding NeverTrue(ProofContext context, FactState start, FirePart part)

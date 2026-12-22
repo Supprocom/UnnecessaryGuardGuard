@@ -24,15 +24,11 @@ namespace UnnecessaryGuardGuard.ClassOne
             Several,
         }
 
-        // Probe only, to be taken out again: each step of the proof and why it refuses.
-        internal static System.Action<string>? Trace;
-
         /// <summary>The state with what the loops before the guard say about their counters.</summary>
         public static FactState Seed(MethodFacts facts, GuardScope scope, FactState seed)
         {
             if (seed.IsBottom || scope.List is not { } list)
             {
-                Trace?.Invoke($"seed: skipped, bottom={seed.IsBottom}");
                 return seed;
             }
 
@@ -40,18 +36,18 @@ namespace UnnecessaryGuardGuard.ClassOne
             {
                 if (list.Operations[index] is IForLoopOperation loop)
                 {
-                    seed = SeedOf(facts, list, index, loop, seed);
+                    seed = SeedOf(facts, list, (index, scope.Index), loop, seed);
                 }
             }
 
             return seed;
         }
 
-        private static FactState SeedOf(MethodFacts facts, IBlockOperation list, int loopIndex, IForLoopOperation loop, FactState seed)
+        private static FactState SeedOf(MethodFacts facts, IBlockOperation list, (int Loop, int Guard) at, IForLoopOperation loop, FactState seed)
         {
+            int loopIndex = at.Loop;
             if (TripCountOf(loop) is not { } trips)
             {
-                Trace?.Invoke("loop: no trip count over a parameter");
                 return seed;
             }
 
@@ -65,21 +61,40 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (counters.Count == 0)
             {
-                Trace?.Invoke("loop: no counter starts at zero and grows in it");
                 return seed;
             }
 
             var set = new HashSet<ILocalSymbol>(counters, SymbolEqualityComparer.Default);
-            Trace?.Invoke($"loop: counters={string.Join(",", counters.Select(c => c.Name))} paths={(Paths(loop.Body, set) is { } all ? string.Join(";", all) : "unfollowed")} grownOnlyInLoop={GrownOnlyIn(RootOf(list), loop.Body, set)} tripCountUntouched={LeavesTripCountAlone(facts, loop, trips.Parameter)}");
             if (Paths(loop.Body, set) is not { } paths
                 || paths.Any(path => path.Grown != Growth.One)
                 || !GrownOnlyIn(RootOf(list), loop.Body, set)
-                || !LeavesTripCountAlone(facts, loop, trips.Parameter))
+                || !LeavesTripCountAlone(facts, loop, trips.Parameter, set)
+                || !list.Operations.Skip(loopIndex + 1).Take(at.Guard - loopIndex - 1).All(between => KeepsTripCount(facts, between, trips.Parameter, set)))
             {
                 return seed;
             }
 
-            return Related(facts, counters, trips.Read, seed);
+            FactState related = Related(facts, counters, trips.Read, seed);
+
+            return ReferenceEquals(related, seed) ? seed : WithTheCountBefore(facts, loop, trips.Read, related);
+        }
+
+        // What is known of the trip count where the loop is first reached still holds at the guard: the loop and what stands between it
+        // and the guard leave the count alone. The loop's own calls make the forward facts forget it.
+        private static FactState WithTheCountBefore(MethodFacts facts, IForLoopOperation loop, IPropertyReferenceOperation trips, FactState seed)
+        {
+            if (loop.Condition is not { } condition
+                // An `in` parameter is another name for the caller's variable, which a write of that variable moves to another collection.
+                || trips.Instance is not IParameterReferenceOperation { Parameter.RefKind: RefKind.None } instance
+                || facts.Context.TryGetKey(instance) is not { } owner
+                || facts.PreHeaderFacts(condition) is not { IsBottom: false } before)
+            {
+                return seed;
+            }
+
+            ValueFact current = seed.Get(owner);
+
+            return seed.With(owner, current.WithLength(current.Length.Meet(facts.Evaluate(before, trips).Range)));
         }
 
         // All counters but one are zero in the state: that one equals the trip count.
@@ -107,11 +122,6 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
-            if (open is null)
-            {
-                Trace?.Invoke("related: no counter is left open");
-            }
-
             if (open is null
                 || open.Type.SpecialType != SpecialType.System_Int32
                 || facts.Context.KeyOfLocal(open) is not { } openKey
@@ -121,8 +131,6 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             TrackedValue tripKey = facts.Context.TryGetKey(trips) ?? TrackedValue.ForMember(ownerKey, trips.Property);
-
-            Trace?.Invoke($"related: {open.Name} equals {tripKey}; trips has own key={facts.Context.TryGetKey(trips) is not null}; value of trips={seed.Get(tripKey).Range}; evaluated={facts.Evaluate(seed, trips).Range}; counter={seed.Get(openKey).Range}");
 
             return seed.WithConstraint(openKey, tripKey, 0).WithConstraint(tripKey, openKey, 0);
         }
@@ -221,23 +229,57 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         // True when nothing in the loop can change the trip count: the parameter is written nowhere in the method, and the body runs no
         // code of the analysed code but the constructors of values that keep what they are given in themselves. It calls only the
-        // counters' own Add, and reads only .NET properties and plain auto-properties.
-        private static bool LeavesTripCountAlone(MethodFacts facts, IForLoopOperation loop, IParameterSymbol parameter) =>
+        // counters' own Add (no other local's), and reads only .NET properties and plain auto-properties.
+        private static bool LeavesTripCountAlone(MethodFacts facts, IForLoopOperation loop, IParameterSymbol parameter, HashSet<ILocalSymbol> counters) =>
             !RootOf(loop).DescendantsAndSelf().Any(node => WrittenBy(node).Contains(parameter, SymbolEqualityComparer.Default))
-            && loop.Body.DescendantsAndSelf().All(node => node switch
+            && KeepsTripCount(facts, loop.Body, parameter, counters);
+
+        // True when the statement runs no code that could change a collection the method was given: see LeavesTripCountAlone.
+        private static bool KeepsTripCount(MethodFacts facts, IOperation statement, IParameterSymbol parameter, HashSet<ILocalSymbol> counters) =>
+            statement.DescendantsAndSelf().All(node => !WriteTargets.TargetsOf(node).Any(target => CanChangeTheCount(target, parameter, counters)) && node switch
             {
-                IInvocationOperation invocation => invocation.Parent is { } statement && GrownBy(statement) is not null,
+                // Only a counter is known to be a new list with no other name: any other local may be the counted list itself.
+                IInvocationOperation invocation => invocation.Parent is { } parent && GrownBy(parent) is { } grown && counters.Contains(grown),
                 IObjectCreationOperation creation => KeepsToItself(facts, creation),
-                IPropertyReferenceOperation read => !WellKnown.HasSourceLocation(read.Property) || FactCalls.IsPlainAutoProperty(read.Property),
+                IPropertyReferenceOperation read => FactCalls.IsLibraryProperty(read.Property, facts.Context.Compilation) || FactCalls.IsPlainAutoProperty(read.Property),
+                // `"" + value` and a positional pattern call ToString and Deconstruct with no invocation to show it.
+                IBinaryOperation { Type.SpecialType: SpecialType.System_String } joined => IsReadAsText(joined.LeftOperand) && IsReadAsText(joined.RightOperand),
+                IRecursivePatternOperation { DeconstructSymbol: { } deconstruct } => !WellKnown.HasSourceLocation(deconstruct),
                 IBinaryOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method),
                 IUnaryOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method),
                 IConversionOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method),
                 ICompoundAssignmentOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method),
                 IIncrementOrDecrementOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method),
                 IAwaitOperation or IDynamicInvocationOperation or IForEachLoopOperation or IUsingOperation or IUsingDeclarationOperation
-                    or IInterpolatedStringOperation or IDeconstructionAssignmentOperation or IEventAssignmentOperation or IWithOperation => false,
+                    or IInterpolatedStringOperation or ISpreadOperation or IDeconstructionAssignmentOperation or IEventAssignmentOperation or IWithOperation => false,
                 _ => true,
             });
+
+        // A string, or a value whose text .NET writes itself.
+        private static bool IsReadAsText(IOperation operand)
+        {
+            while (operand is IConversionOperation { OperatorMethod: null } conversion)
+            {
+                operand = conversion.Operand;
+            }
+
+            return operand.Type?.SpecialType is SpecialType.System_String or SpecialType.System_Char or SpecialType.System_Boolean
+                or SpecialType.System_Byte or SpecialType.System_Int32 or SpecialType.System_Int64
+                or SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal;
+        }
+
+        // A write through a `ref` local of the parameter's type may move the parameter to another collection, and a library property
+        // that is set may add to one: a dictionary's indexer does. A list's indexer and a ref-returning one change no count.
+        private static bool CanChangeTheCount(IOperation target, IParameterSymbol parameter, HashSet<ILocalSymbol> counters) =>
+            CalleeEffects.Unwrap(target) switch
+            {
+                ILocalReferenceOperation { Local: { RefKind: not RefKind.None } local } => SymbolEqualityComparer.Default.Equals(local.Type, parameter.Type),
+                IPropertyReferenceOperation { Instance: ILocalReferenceOperation list } when counters.Contains(list.Local) => false,
+                IPropertyReferenceOperation { Property: { ReturnsByRef: false, ReturnsByRefReadonly: false } property } =>
+                    !WellKnown.HasSourceLocation(property)
+                    && !FrameworkApi.IsAny(property, "System.Collections.Generic.List<T>.this[int]", "System.Collections.Generic.IList<T>.this[int]"),
+                _ => false,
+            };
 
         // A struct of the compilation given only values, with no member initializer: a positional record struct, or a constructor
         // that only stores its parameters in its own fields and auto-properties.

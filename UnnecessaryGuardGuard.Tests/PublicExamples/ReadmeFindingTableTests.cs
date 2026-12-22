@@ -68,6 +68,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         [InlineData("public static bool M(object? o) { if (o == null) return false; return true; }")]
         [InlineData("public static string? M(object? o) { if (o == null) return null; return \"a\"; }")]
         [InlineData("public static string? M(int i) => i switch { int.MaxValue => \"a\", _ => null };")]
+        [InlineData("public static string? M(string s) { try { return int.Parse(s).ToString(); } catch (System.FormatException) { return null; } }")]
         public async Task ARejectIsReportedByDefaultAsInformationAsync(string member) =>
             Assert.Contains(await FoundInAsync(member).ConfigureAwait(true), d => string.Equals(d.Id, "UGG3102", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Info);
 

@@ -80,6 +80,16 @@ namespace UnnecessaryGuardGuard.Limits
         {
             var step = new Step();
             step.Next.AddRange(AlsoHolding(symbol));
+
+            // What is put into an `out` or `ref` parameter lands in what each call passes there.
+            if (symbol is IParameterSymbol { RefKind: RefKind.Out or RefKind.Ref, ContainingSymbol: IMethodSymbol method } handedBack)
+            {
+                foreach (var argument in ArgumentsTo(method.OriginalDefinition).Where(argument => argument.Parameter?.Ordinal == handedBack.Ordinal))
+                {
+                    AddEachStorage(argument.Value, step);
+                }
+            }
+
             foreach (var use in UsesOf(symbol))
             {
                 Follow(use, step);
@@ -125,6 +135,10 @@ namespace UnnecessaryGuardGuard.Limits
                     case ICoalesceAssignmentOperation assignment when ReferenceEquals(assignment.Value, current):
                         AddStorage(assignment.Target, step);
                         return;
+                    // `total += by` carries the value into what is added to.
+                    case ICompoundAssignmentOperation assignment when ReferenceEquals(assignment.Value, current):
+                        AddStorage(assignment.Target, step);
+                        return;
                     case IDeconstructionAssignmentOperation deconstruction when ReferenceEquals(deconstruction.Value, current):
                         AddEachStorage(deconstruction.Target, step);
                         return;
@@ -160,6 +174,18 @@ namespace UnnecessaryGuardGuard.Limits
                     || (property.Property.IsIndexer && ReferenceEquals(property.Instance, value)),
                 IInvocationOperation invocation => IsComputation(invocation.TargetMethod),
                 IObjectCreationOperation creation => IsTimeOrNullable(creation.Type),
+                IUnaryOperation => true,
+                IWithOperation copy => ReferenceEquals(copy.Operand, value),
+                IConditionalAccessOperation access => ReferenceEquals(access.WhenNotNull, value) || KeepsItsReceiver(access.WhenNotNull),
+                _ => false,
+            };
+
+        // What follows `?.` computes with its receiver, so the receiver's value goes on in the result.
+        private static bool KeepsItsReceiver(IOperation access) =>
+            access switch
+            {
+                IInvocationOperation invocation => IsComputation(invocation.TargetMethod),
+                IPropertyReferenceOperation property => IsTimeOrNullable(property.Property.ContainingType),
                 _ => false,
             };
 
