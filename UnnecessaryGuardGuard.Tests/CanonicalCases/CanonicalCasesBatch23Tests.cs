@@ -5164,7 +5164,6 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using Microsoft.CodeAnalysis.Text;
             namespace CanonicalCase_1075
             {
-                internal static class OpaqueStub { internal static extern T Value<T>(); }
                 internal static unsafe partial class Name17
                 {
                     internal static readonly global::Microsoft.CodeAnalysis.DiagnosticDescriptor Name18 = Name40(
@@ -5252,15 +5251,411 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         private void Name211(ControlFlowGraph value310)
                         {
                             Name212(value310);
-                            Dictionary<BasicBlock, Name1> value311 = new();
-                            Name41 = true;
-                            foreach (BasicBlock value312 in value310.Blocks)
+                            if (Name43.Name375 is IMethodSymbol owningMethod)
                             {
-                                value311[value312] = Name317();
+                                foreach (IParameterSymbol p in owningMethod.Parameters)
+                                {
+                                    if (Name202(p.Type) && !Name303.ContainsKey(p))
+                                    {
+                                        SyntaxNode pSyntax = p.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() ?? value310.OriginalOperation.Syntax;
+                                        Name318(p, p.Type, Name301.Name365(p.Type, Name45.Name348.Name350), false, Name301.Name365(p.Type, Name45.Name348.Name352), pSyntax);
+                                    }
+                                }
+                            }
+
+                            Name1 initial = Name317();
+                            Dictionary<BasicBlock, Name1> entryStates = new();
+                            Dictionary<BasicBlock, Name1> value311 = new();
+                            Queue<BasicBlock> work = new();
+                            foreach (BasicBlock b in value310.Blocks)
+                            {
+                                if (b.Kind == BasicBlockKind.Entry)
+                                {
+                                    work.Enqueue(b);
+                                }
+                            }
+
+                            Name41 = true;
+                            while (work.Count != 0)
+                            {
+                                Name43.Name305.ThrowIfCancellationRequested();
+                                BasicBlock value312 = work.Dequeue();
+                                Name1 incoming;
+                                if (value312.Kind == BasicBlockKind.Entry)
+                                {
+                                    incoming = Name217(initial);
+                                }
+                                else
+                                {
+                                    Name1[] preds = value312.Predecessors
+                                        .Where(br => br.Source is not null && value311.ContainsKey(br.Source))
+                                        .Select(br => Name216(value310, br, value311[br.Source!], false))
+                                        .ToArray();
+                                    if (preds.Length == 0)
+                                    {
+                                        continue;
+                                    }
+
+                                    incoming = MergeFlowSnapshots(preds);
+                                }
+
+                                if (entryStates.TryGetValue(value312, out Name1? prevEntry) && FlowSnapshotsEqual(prevEntry, incoming))
+                                {
+                                    continue;
+                                }
+
+                                entryStates[value312] = incoming;
+                                Name319(incoming);
+                                VisitFlowBlock(value312);
+                                Name1 outgoing = Name317();
+                                bool changed = !value311.TryGetValue(value312, out Name1? prevExit) || !FlowSnapshotsEqual(prevExit, outgoing);
+                                value311[value312] = outgoing;
+                                if (changed)
+                                {
+                                    if (value312.FallThroughSuccessor?.Destination is { } fallDest)
+                                    {
+                                        work.Enqueue(fallDest);
+                                    }
+
+                                    if (value312.ConditionalSuccessor?.Destination is { } condDest)
+                                    {
+                                        work.Enqueue(condDest);
+                                    }
+                                }
                             }
 
                             Name41 = false;
                             Name213(value310, value311);
+                            foreach (BasicBlock block in value310.Blocks)
+                            {
+                                Name43.Name305.ThrowIfCancellationRequested();
+                                if (!entryStates.TryGetValue(block, out Name1? stableIncoming))
+                                {
+                                    continue;
+                                }
+
+                                Name319(stableIncoming);
+                                VisitFlowBlock(block);
+                            }
+                        }
+
+                        private void VisitFlowBlock(BasicBlock block)
+                        {
+                            foreach (IOperation op in block.Operations)
+                            {
+                                Visit(op);
+                            }
+
+                            if (block.BranchValue is not null)
+                            {
+                                Visit(block.BranchValue);
+                            }
+                        }
+
+                        private static bool FlowSnapshotsEqual(Name1 left, Name1 right)
+                        {
+                            if (left.Name11.Count != right.Name11.Count || left.Name5.Count != right.Name5.Count || left.Name28.Count != right.Name28.Count)
+                            {
+                                return false;
+                            }
+
+                            foreach (KeyValuePair<ISymbol, Name12> pair in left.Name11)
+                            {
+                                if (!right.Name11.TryGetValue(pair.Key, out Name12? other)
+                                    || pair.Value.Name21 != other.Name21
+                                    || pair.Value.Name13 != other.Name13
+                                    || pair.Value.Name342 != other.Name342
+                                    || pair.Value.Name343 != other.Name343)
+                                {
+                                    return false;
+                                }
+                            }
+
+                            foreach (KeyValuePair<ISymbol, Name4> pair in left.Name5)
+                            {
+                                if (!right.Name5.TryGetValue(pair.Key, out Name4? other)
+                                    || pair.Value.Name7 != other.Name7
+                                    || pair.Value.Name372 != other.Name372
+                                    || pair.Value.Name373 != other.Name373
+                                    || pair.Value.Name335 != other.Name335)
+                                {
+                                    return false;
+                                }
+                            }
+
+                            foreach (KeyValuePair<ISymbol, Name27> pair in left.Name28)
+                            {
+                                if (!right.Name28.TryGetValue(pair.Key, out Name27? other)
+                                    || pair.Value.Name32 != other.Name32
+                                    || pair.Value.Name30 != other.Name30
+                                    || pair.Value.Name31 != other.Name31)
+                                {
+                                    return false;
+                                }
+                            }
+
+                            return true;
+                        }
+
+                        private static Name1 MergeFlowSnapshots(Name1[] states)
+                        {
+                            Name1 merged = Name217(states[0]);
+                            for (int i = 1; i < states.Length; i++)
+                            {
+                                Name1 next = states[i];
+                                foreach (KeyValuePair<ISymbol, Name12> pair in next.Name11)
+                                {
+                                    if (!merged.Name11.TryGetValue(pair.Key, out Name12? cur))
+                                    {
+                                        merged.Name11[pair.Key] = pair.Value.Name344();
+                                    }
+                                    else
+                                    {
+                                        if (cur.Name21 != pair.Value.Name21)
+                                        {
+                                            cur.Name342 = true;
+                                        }
+
+                                        cur.Name21 &= pair.Value.Name21;
+                                        cur.Name13 |= pair.Value.Name13;
+                                    }
+                                }
+
+                                foreach (KeyValuePair<ISymbol, Name4> pair in next.Name5)
+                                {
+                                    if (!merged.Name5.TryGetValue(pair.Key, out Name4? cur))
+                                    {
+                                        Name12 ownerCopy = merged.Name11.TryGetValue(pair.Value.Name8.Name9 ?? pair.Key, out Name12? mapped) ? mapped : pair.Value.Name8.Name344();
+                                        merged.Name5[pair.Key] = pair.Value.Name337(ownerCopy);
+                                    }
+                                    else
+                                    {
+                                        if (cur.Name372 != pair.Value.Name372)
+                                        {
+                                            cur.Name373 = true;
+                                        }
+
+                                        cur.Name372 &= pair.Value.Name372;
+                                        cur.Name7 |= pair.Value.Name7;
+                                    }
+                                }
+
+                                foreach (KeyValuePair<ISymbol, Name27> pair in next.Name28)
+                                {
+                                    if (!merged.Name28.TryGetValue(pair.Key, out Name27? cur))
+                                    {
+                                        merged.Name28[pair.Key] = pair.Value.Name366();
+                                    }
+                                    else if (cur.Name32 != pair.Value.Name32)
+                                    {
+                                        cur.Name32 = Name33.Name35;
+                                    }
+                                }
+                            }
+
+                            return merged;
+                        }
+
+                        private static IOperation? UnwrapFlowOp(IOperation? op)
+                        {
+                            while (op is IConversionOperation { IsImplicit: true } conv)
+                            {
+                                op = conv.Operand;
+                            }
+
+                            return op;
+                        }
+
+                        private static ISymbol? GetFlowSymbol(IOperation? op) =>
+                            op switch
+                            {
+                                ILocalReferenceOperation l => l.Local,
+                                IParameterReferenceOperation p => p.Parameter,
+                                IFieldReferenceOperation f => f.Field,
+                                IPropertyReferenceOperation pr => pr.Property,
+                                _ => null,
+                            };
+
+                        private static ISymbol? GetPreparedOutSymbol(IOperation op) =>
+                            op is IDeclarationExpressionOperation decl
+                                ? GetFlowSymbol(UnwrapFlowOp(decl.Expression))
+                                : GetFlowSymbol(UnwrapFlowOp(op));
+
+                        private static bool IsUsingSyntaxNode(SyntaxNode syntax, ISymbol? symbol) =>
+                            symbol is ILocalSymbol
+                            && syntax.AncestorsAndSelf().OfType<LocalDeclarationStatementSyntax>().Any(d => d.UsingKeyword.RawKind != 0);
+
+                        private static bool IsDirectScopedLocalInit(SyntaxNode syntax, ISymbol? symbol) =>
+                            symbol is ILocalSymbol
+                            && syntax.Parent is EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax };
+
+                        private Name12? GetFlowOwner(IOperation? op) =>
+                            GetFlowSymbol(op) is { } sym && Name303.TryGetValue(sym, out Name12? owner) ? owner : null;
+
+                        public override void VisitVariableDeclarator(IVariableDeclaratorOperation operation)
+                        {
+                            if (operation.Initializer?.Value is { } init)
+                            {
+                                BindFlowAssignment(operation.Symbol, operation.Symbol.Type, UnwrapFlowOp(init), operation.Syntax);
+                            }
+
+                            base.VisitVariableDeclarator(operation);
+                        }
+
+                        public override void VisitSimpleAssignment(ISimpleAssignmentOperation operation)
+                        {
+                            ISymbol? sym = GetFlowSymbol(UnwrapFlowOp(operation.Target));
+                            if (sym is not null && operation.Target.Type is { } targetType)
+                            {
+                                BindFlowAssignment(sym, targetType, UnwrapFlowOp(operation.Value), operation.Syntax);
+                            }
+
+                            base.VisitSimpleAssignment(operation);
+                        }
+
+                        private void BindFlowAssignment(ISymbol targetSym, ITypeSymbol targetType, IOperation? value, SyntaxNode syntax)
+                        {
+                            if (Name202(targetType))
+                            {
+                                Name318(
+                                    targetSym,
+                                    targetType,
+                                    Name301.Name365(targetType, Name45.Name348.Name350),
+                                    IsUsingSyntaxNode(syntax, targetSym),
+                                    Name301.Name365(targetType, Name45.Name348.Name352),
+                                    syntax);
+                            }
+                            else if (Name205(targetType))
+                            {
+                                if (value is IDefaultValueOperation
+                                    or IObjectCreationOperation { Constructor.IsImplicitlyDeclared: true, Arguments.IsEmpty: true })
+                                {
+                                    if (targetSym is ILocalSymbol localSym)
+                                    {
+                                        Name12 defaultOwner = new(null, targetType, Name301.Name365(targetType, Name45.Name348.Name350), false, false, false, false, syntax);
+                                        Name302[localSym] = new Name4(localSym, defaultOwner, 0, isUsing: false, syntax) { Name372 = true };
+                                    }
+                                }
+                                else if (value is IInvocationOperation acq)
+                                {
+                                    RegisterAcquiredHandle(targetSym, acq);
+                                }
+                            }
+                            else if (Name207(targetType))
+                            {
+                                Name304[targetSym] = new Name27
+                                {
+                                    Name29 = targetSym,
+                                    Name30 = targetSym is ILocalSymbol,
+                                    Name31 = IsUsingSyntaxNode(syntax, targetSym),
+                                    Name32 = Name33.Name34,
+                                    Name37 = syntax,
+                                };
+                            }
+                        }
+
+                        private void RegisterAcquiredHandle(ISymbol targetSym, IInvocationOperation acq)
+                        {
+                            Name12? owner = GetFlowOwner(UnwrapFlowOp(acq.Instance));
+                            if (owner is null)
+                            {
+                                return;
+                            }
+
+                            bool scoped = acq.TargetMethod.Parameters.Any(p => p.ScopedKind != ScopedKind.None)
+                                || acq.TargetMethod.ReturnType.IsRefLikeType;
+                            Name4 handle = new(targetSym, owner, owner.Name343, IsUsingSyntaxNode(acq.Syntax, targetSym), acq.Syntax);
+                            if (scoped && owner.Name341 && IsDirectScopedLocalInit(acq.Syntax, targetSym))
+                            {
+                                handle.Name7 = true;
+                                owner.Name342 = false;
+                                owner.Name13 = true;
+                            }
+
+                            Name302[targetSym] = handle;
+                        }
+
+                        private void RegisterScopedGroupFlowHandles(IInvocationOperation invocation)
+                        {
+                            Name12? owner = GetFlowOwner(UnwrapFlowOp(invocation.Instance ?? invocation.Arguments.FirstOrDefault()?.Value));
+                            if (owner is null)
+                            {
+                                return;
+                            }
+
+                            foreach (IArgumentOperation argument in invocation.Arguments)
+                            {
+                                if (argument.Parameter?.RefKind != RefKind.Out || !Name205(argument.Value.Type))
+                                {
+                                    continue;
+                                }
+
+                                ISymbol? sym = GetPreparedOutSymbol(argument.Value);
+                                if (sym is not ILocalSymbol)
+                                {
+                                    Name16(Name17.Name18, argument.Syntax, invocation.TargetMethod.Name);
+                                    continue;
+                                }
+
+                                Name4 handle = new(sym, owner, owner.Name343, isUsing: false, argument.Syntax)
+                                {
+                                    Name7 = true,
+                                };
+                                Name302[sym] = handle;
+                                owner.Name342 = false;
+                                owner.Name13 = true;
+                            }
+                        }
+
+                        public override void VisitInvocation(IInvocationOperation operation)
+                        {
+                            if (operation.TargetMethod.ReturnType.SpecialType == SpecialType.System_Boolean
+                                && operation.Arguments.Any(a => a.Parameter?.RefKind == RefKind.Out && Name205(a.Parameter.Type)))
+                            {
+                                bool group = operation.Arguments.Length >= 11;
+                                IOperation? ownerOp = group
+                                    ? operation.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == 1)?.Value
+                                    : operation.Instance;
+                                if (GetFlowOwner(UnwrapFlowOp(ownerOp)) is { } owner)
+                                {
+                                    Name224(operation, owner, group);
+                                }
+                            }
+                            else if (operation.TargetMethod.ReturnsVoid
+                                && operation.Arguments.Any(a => a.Parameter?.RefKind == RefKind.Out && Name205(a.Parameter.Type)))
+                            {
+                                RegisterScopedGroupFlowHandles(operation);
+                            }
+                            else if (operation.Instance is { } inst && GetFlowSymbol(UnwrapFlowOp(inst)) is { } recvSym)
+                            {
+                                if (operation.TargetMethod.Parameters.IsEmpty && operation.TargetMethod.ReturnsVoid)
+                                {
+                                    if (Name302.TryGetValue(recvSym, out Name4? h))
+                                    {
+                                        h.Name372 = true;
+                                    }
+
+                                    if (Name303.TryGetValue(recvSym, out Name12? o))
+                                    {
+                                        if (o.Name13)
+                                        {
+                                            o.Name13 = false;
+                                            o.Name343++;
+                                        }
+                                        else
+                                        {
+                                            o.Name21 = true;
+                                        }
+                                    }
+
+                                    if (Name304.TryGetValue(recvSym, out Name27? t))
+                                    {
+                                        t.Name32 = Name33.Name49;
+                                    }
+                                }
+                            }
+
+                            base.VisitInvocation(operation);
                         }
 
                         private Name1 Name317() =>
@@ -5460,7 +5855,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                                     continue;
                                 }
 
-                                ISymbol? value368 = OpaqueStub.Value<ISymbol?>();
+                                ISymbol? value368 = GetPreparedOutSymbol(value367.Value);
                                 if (value368 is not ILocalSymbol)
                                 {
                                     continue;
@@ -5599,10 +5994,30 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         return value3;
                     }
             // END_CITED
-                        private bool Name10(Name45.Name46.Name4 value35, global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock value36, global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock? value37) { return default!; }
-                        private static bool Name24(Name45.Name46.Name12 value38) { return default!; }
-                        private void Name36(Name45.Name46.Name27 value41, global::Microsoft.CodeAnalysis.SyntaxNode value42) { }
-                        private void Name14(Name45.Name46.Name12 value43, global::Microsoft.CodeAnalysis.SyntaxNode value44) { }
+                        private bool Name10(Name45.Name46.Name4 value35, global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock value36, global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock? value37)
+                        {
+                            if (value35.Name7)
+                            {
+                                return value35.Name372 && !value35.Name373;
+                            }
+
+                            if (value35.Name371 || (value35.Name372 && !value35.Name373))
+                            {
+                                return true;
+                            }
+
+                            return value35.Name8.Name339
+                                || (value35.Name8.Name23
+                                    && value35.Name8.Name9 is not null
+                                    && Name2.TryGetValue(value35.Name8.Name9, out ControlFlowRegion? reg)
+                                    && Name3(reg, value36.Ordinal)
+                                    && (value37 is null || !Name3(reg, value37.Ordinal)));
+                        }
+                        private static bool Name24(Name45.Name46.Name12 value38) => value38.Name21 && !value38.Name342;
+                        private void Name36(Name45.Name46.Name27 value41, global::Microsoft.CodeAnalysis.SyntaxNode value42) =>
+                            Name16(Name17.Name18, value42, value41.Name29?.Name ?? "…");
+                        private void Name14(Name45.Name46.Name12 value43, global::Microsoft.CodeAnalysis.SyntaxNode value44) =>
+                            Name16(Name17.Name18, value44, value43.Name26);
                                 private void Name16(DiagnosticDescriptor value15, SyntaxNode value16, params object[] value17) =>
                         Name39(value15, value16, value18: null, value17);
                                 private void Name39(
@@ -6189,7 +6604,6 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using Microsoft.CodeAnalysis.Text;
             namespace CanonicalCase_1077
             {
-                internal static class OpaqueStub { internal static extern T Value<T>(); }
                 internal static unsafe partial class Name17
                 {
                     internal static readonly global::Microsoft.CodeAnalysis.DiagnosticDescriptor Name18 = Name40(
@@ -6277,15 +6691,411 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         private void Name211(ControlFlowGraph value310)
                         {
                             Name212(value310);
-                            Dictionary<BasicBlock, Name1> value311 = new();
-                            Name41 = true;
-                            foreach (BasicBlock value312 in value310.Blocks)
+                            if (Name43.Name375 is IMethodSymbol owningMethod)
                             {
-                                value311[value312] = Name317();
+                                foreach (IParameterSymbol p in owningMethod.Parameters)
+                                {
+                                    if (Name202(p.Type) && !Name303.ContainsKey(p))
+                                    {
+                                        SyntaxNode pSyntax = p.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() ?? value310.OriginalOperation.Syntax;
+                                        Name318(p, p.Type, Name301.Name365(p.Type, Name45.Name348.Name350), false, Name301.Name365(p.Type, Name45.Name348.Name352), pSyntax);
+                                    }
+                                }
+                            }
+
+                            Name1 initial = Name317();
+                            Dictionary<BasicBlock, Name1> entryStates = new();
+                            Dictionary<BasicBlock, Name1> value311 = new();
+                            Queue<BasicBlock> work = new();
+                            foreach (BasicBlock b in value310.Blocks)
+                            {
+                                if (b.Kind == BasicBlockKind.Entry)
+                                {
+                                    work.Enqueue(b);
+                                }
+                            }
+
+                            Name41 = true;
+                            while (work.Count != 0)
+                            {
+                                Name43.Name305.ThrowIfCancellationRequested();
+                                BasicBlock value312 = work.Dequeue();
+                                Name1 incoming;
+                                if (value312.Kind == BasicBlockKind.Entry)
+                                {
+                                    incoming = Name217(initial);
+                                }
+                                else
+                                {
+                                    Name1[] preds = value312.Predecessors
+                                        .Where(br => br.Source is not null && value311.ContainsKey(br.Source))
+                                        .Select(br => Name216(value310, br, value311[br.Source!], false))
+                                        .ToArray();
+                                    if (preds.Length == 0)
+                                    {
+                                        continue;
+                                    }
+
+                                    incoming = MergeFlowSnapshots(preds);
+                                }
+
+                                if (entryStates.TryGetValue(value312, out Name1? prevEntry) && FlowSnapshotsEqual(prevEntry, incoming))
+                                {
+                                    continue;
+                                }
+
+                                entryStates[value312] = incoming;
+                                Name319(incoming);
+                                VisitFlowBlock(value312);
+                                Name1 outgoing = Name317();
+                                bool changed = !value311.TryGetValue(value312, out Name1? prevExit) || !FlowSnapshotsEqual(prevExit, outgoing);
+                                value311[value312] = outgoing;
+                                if (changed)
+                                {
+                                    if (value312.FallThroughSuccessor?.Destination is { } fallDest)
+                                    {
+                                        work.Enqueue(fallDest);
+                                    }
+
+                                    if (value312.ConditionalSuccessor?.Destination is { } condDest)
+                                    {
+                                        work.Enqueue(condDest);
+                                    }
+                                }
                             }
 
                             Name41 = false;
                             Name213(value310, value311);
+                            foreach (BasicBlock block in value310.Blocks)
+                            {
+                                Name43.Name305.ThrowIfCancellationRequested();
+                                if (!entryStates.TryGetValue(block, out Name1? stableIncoming))
+                                {
+                                    continue;
+                                }
+
+                                Name319(stableIncoming);
+                                VisitFlowBlock(block);
+                            }
+                        }
+
+                        private void VisitFlowBlock(BasicBlock block)
+                        {
+                            foreach (IOperation op in block.Operations)
+                            {
+                                Visit(op);
+                            }
+
+                            if (block.BranchValue is not null)
+                            {
+                                Visit(block.BranchValue);
+                            }
+                        }
+
+                        private static bool FlowSnapshotsEqual(Name1 left, Name1 right)
+                        {
+                            if (left.Name11.Count != right.Name11.Count || left.Name5.Count != right.Name5.Count || left.Name28.Count != right.Name28.Count)
+                            {
+                                return false;
+                            }
+
+                            foreach (KeyValuePair<ISymbol, Name12> pair in left.Name11)
+                            {
+                                if (!right.Name11.TryGetValue(pair.Key, out Name12? other)
+                                    || pair.Value.Name21 != other.Name21
+                                    || pair.Value.Name13 != other.Name13
+                                    || pair.Value.Name342 != other.Name342
+                                    || pair.Value.Name343 != other.Name343)
+                                {
+                                    return false;
+                                }
+                            }
+
+                            foreach (KeyValuePair<ISymbol, Name4> pair in left.Name5)
+                            {
+                                if (!right.Name5.TryGetValue(pair.Key, out Name4? other)
+                                    || pair.Value.Name7 != other.Name7
+                                    || pair.Value.Name372 != other.Name372
+                                    || pair.Value.Name373 != other.Name373
+                                    || pair.Value.Name335 != other.Name335)
+                                {
+                                    return false;
+                                }
+                            }
+
+                            foreach (KeyValuePair<ISymbol, Name27> pair in left.Name28)
+                            {
+                                if (!right.Name28.TryGetValue(pair.Key, out Name27? other)
+                                    || pair.Value.Name32 != other.Name32
+                                    || pair.Value.Name30 != other.Name30
+                                    || pair.Value.Name31 != other.Name31)
+                                {
+                                    return false;
+                                }
+                            }
+
+                            return true;
+                        }
+
+                        private static Name1 MergeFlowSnapshots(Name1[] states)
+                        {
+                            Name1 merged = Name217(states[0]);
+                            for (int i = 1; i < states.Length; i++)
+                            {
+                                Name1 next = states[i];
+                                foreach (KeyValuePair<ISymbol, Name12> pair in next.Name11)
+                                {
+                                    if (!merged.Name11.TryGetValue(pair.Key, out Name12? cur))
+                                    {
+                                        merged.Name11[pair.Key] = pair.Value.Name344();
+                                    }
+                                    else
+                                    {
+                                        if (cur.Name21 != pair.Value.Name21)
+                                        {
+                                            cur.Name342 = true;
+                                        }
+
+                                        cur.Name21 &= pair.Value.Name21;
+                                        cur.Name13 |= pair.Value.Name13;
+                                    }
+                                }
+
+                                foreach (KeyValuePair<ISymbol, Name4> pair in next.Name5)
+                                {
+                                    if (!merged.Name5.TryGetValue(pair.Key, out Name4? cur))
+                                    {
+                                        Name12 ownerCopy = merged.Name11.TryGetValue(pair.Value.Name8.Name9 ?? pair.Key, out Name12? mapped) ? mapped : pair.Value.Name8.Name344();
+                                        merged.Name5[pair.Key] = pair.Value.Name337(ownerCopy);
+                                    }
+                                    else
+                                    {
+                                        if (cur.Name372 != pair.Value.Name372)
+                                        {
+                                            cur.Name373 = true;
+                                        }
+
+                                        cur.Name372 &= pair.Value.Name372;
+                                        cur.Name7 |= pair.Value.Name7;
+                                    }
+                                }
+
+                                foreach (KeyValuePair<ISymbol, Name27> pair in next.Name28)
+                                {
+                                    if (!merged.Name28.TryGetValue(pair.Key, out Name27? cur))
+                                    {
+                                        merged.Name28[pair.Key] = pair.Value.Name366();
+                                    }
+                                    else if (cur.Name32 != pair.Value.Name32)
+                                    {
+                                        cur.Name32 = Name33.Name35;
+                                    }
+                                }
+                            }
+
+                            return merged;
+                        }
+
+                        private static IOperation? UnwrapFlowOp(IOperation? op)
+                        {
+                            while (op is IConversionOperation { IsImplicit: true } conv)
+                            {
+                                op = conv.Operand;
+                            }
+
+                            return op;
+                        }
+
+                        private static ISymbol? GetFlowSymbol(IOperation? op) =>
+                            op switch
+                            {
+                                ILocalReferenceOperation l => l.Local,
+                                IParameterReferenceOperation p => p.Parameter,
+                                IFieldReferenceOperation f => f.Field,
+                                IPropertyReferenceOperation pr => pr.Property,
+                                _ => null,
+                            };
+
+                        private static ISymbol? GetPreparedOutSymbol(IOperation op) =>
+                            op is IDeclarationExpressionOperation decl
+                                ? GetFlowSymbol(UnwrapFlowOp(decl.Expression))
+                                : GetFlowSymbol(UnwrapFlowOp(op));
+
+                        private static bool IsUsingSyntaxNode(SyntaxNode syntax, ISymbol? symbol) =>
+                            symbol is ILocalSymbol
+                            && syntax.AncestorsAndSelf().OfType<LocalDeclarationStatementSyntax>().Any(d => d.UsingKeyword.RawKind != 0);
+
+                        private static bool IsDirectScopedLocalInit(SyntaxNode syntax, ISymbol? symbol) =>
+                            symbol is ILocalSymbol
+                            && syntax.Parent is EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax };
+
+                        private Name12? GetFlowOwner(IOperation? op) =>
+                            GetFlowSymbol(op) is { } sym && Name303.TryGetValue(sym, out Name12? owner) ? owner : null;
+
+                        public override void VisitVariableDeclarator(IVariableDeclaratorOperation operation)
+                        {
+                            if (operation.Initializer?.Value is { } init)
+                            {
+                                BindFlowAssignment(operation.Symbol, operation.Symbol.Type, UnwrapFlowOp(init), operation.Syntax);
+                            }
+
+                            base.VisitVariableDeclarator(operation);
+                        }
+
+                        public override void VisitSimpleAssignment(ISimpleAssignmentOperation operation)
+                        {
+                            ISymbol? sym = GetFlowSymbol(UnwrapFlowOp(operation.Target));
+                            if (sym is not null && operation.Target.Type is { } targetType)
+                            {
+                                BindFlowAssignment(sym, targetType, UnwrapFlowOp(operation.Value), operation.Syntax);
+                            }
+
+                            base.VisitSimpleAssignment(operation);
+                        }
+
+                        private void BindFlowAssignment(ISymbol targetSym, ITypeSymbol targetType, IOperation? value, SyntaxNode syntax)
+                        {
+                            if (Name202(targetType))
+                            {
+                                Name318(
+                                    targetSym,
+                                    targetType,
+                                    Name301.Name365(targetType, Name45.Name348.Name350),
+                                    IsUsingSyntaxNode(syntax, targetSym),
+                                    Name301.Name365(targetType, Name45.Name348.Name352),
+                                    syntax);
+                            }
+                            else if (Name205(targetType))
+                            {
+                                if (value is IDefaultValueOperation
+                                    or IObjectCreationOperation { Constructor.IsImplicitlyDeclared: true, Arguments.IsEmpty: true })
+                                {
+                                    if (targetSym is ILocalSymbol localSym)
+                                    {
+                                        Name12 defaultOwner = new(null, targetType, Name301.Name365(targetType, Name45.Name348.Name350), false, false, false, false, syntax);
+                                        Name302[localSym] = new Name4(localSym, defaultOwner, 0, isUsing: false, syntax) { Name372 = true };
+                                    }
+                                }
+                                else if (value is IInvocationOperation acq)
+                                {
+                                    RegisterAcquiredHandle(targetSym, acq);
+                                }
+                            }
+                            else if (Name207(targetType))
+                            {
+                                Name304[targetSym] = new Name27
+                                {
+                                    Name29 = targetSym,
+                                    Name30 = targetSym is ILocalSymbol,
+                                    Name31 = IsUsingSyntaxNode(syntax, targetSym),
+                                    Name32 = Name33.Name34,
+                                    Name37 = syntax,
+                                };
+                            }
+                        }
+
+                        private void RegisterAcquiredHandle(ISymbol targetSym, IInvocationOperation acq)
+                        {
+                            Name12? owner = GetFlowOwner(UnwrapFlowOp(acq.Instance));
+                            if (owner is null)
+                            {
+                                return;
+                            }
+
+                            bool scoped = acq.TargetMethod.Parameters.Any(p => p.ScopedKind != ScopedKind.None)
+                                || acq.TargetMethod.ReturnType.IsRefLikeType;
+                            Name4 handle = new(targetSym, owner, owner.Name343, IsUsingSyntaxNode(acq.Syntax, targetSym), acq.Syntax);
+                            if (scoped && owner.Name341 && IsDirectScopedLocalInit(acq.Syntax, targetSym))
+                            {
+                                handle.Name7 = true;
+                                owner.Name342 = false;
+                                owner.Name13 = true;
+                            }
+
+                            Name302[targetSym] = handle;
+                        }
+
+                        private void RegisterScopedGroupFlowHandles(IInvocationOperation invocation)
+                        {
+                            Name12? owner = GetFlowOwner(UnwrapFlowOp(invocation.Instance ?? invocation.Arguments.FirstOrDefault()?.Value));
+                            if (owner is null)
+                            {
+                                return;
+                            }
+
+                            foreach (IArgumentOperation argument in invocation.Arguments)
+                            {
+                                if (argument.Parameter?.RefKind != RefKind.Out || !Name205(argument.Value.Type))
+                                {
+                                    continue;
+                                }
+
+                                ISymbol? sym = GetPreparedOutSymbol(argument.Value);
+                                if (sym is not ILocalSymbol)
+                                {
+                                    Name16(Name17.Name18, argument.Syntax, invocation.TargetMethod.Name);
+                                    continue;
+                                }
+
+                                Name4 handle = new(sym, owner, owner.Name343, isUsing: false, argument.Syntax)
+                                {
+                                    Name7 = true,
+                                };
+                                Name302[sym] = handle;
+                                owner.Name342 = false;
+                                owner.Name13 = true;
+                            }
+                        }
+
+                        public override void VisitInvocation(IInvocationOperation operation)
+                        {
+                            if (operation.TargetMethod.ReturnType.SpecialType == SpecialType.System_Boolean
+                                && operation.Arguments.Any(a => a.Parameter?.RefKind == RefKind.Out && Name205(a.Parameter.Type)))
+                            {
+                                bool group = operation.Arguments.Length >= 11;
+                                IOperation? ownerOp = group
+                                    ? operation.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == 1)?.Value
+                                    : operation.Instance;
+                                if (GetFlowOwner(UnwrapFlowOp(ownerOp)) is { } owner)
+                                {
+                                    Name224(operation, owner, group);
+                                }
+                            }
+                            else if (operation.TargetMethod.ReturnsVoid
+                                && operation.Arguments.Any(a => a.Parameter?.RefKind == RefKind.Out && Name205(a.Parameter.Type)))
+                            {
+                                RegisterScopedGroupFlowHandles(operation);
+                            }
+                            else if (operation.Instance is { } inst && GetFlowSymbol(UnwrapFlowOp(inst)) is { } recvSym)
+                            {
+                                if (operation.TargetMethod.Parameters.IsEmpty && operation.TargetMethod.ReturnsVoid)
+                                {
+                                    if (Name302.TryGetValue(recvSym, out Name4? h))
+                                    {
+                                        h.Name372 = true;
+                                    }
+
+                                    if (Name303.TryGetValue(recvSym, out Name12? o))
+                                    {
+                                        if (o.Name13)
+                                        {
+                                            o.Name13 = false;
+                                            o.Name343++;
+                                        }
+                                        else
+                                        {
+                                            o.Name21 = true;
+                                        }
+                                    }
+
+                                    if (Name304.TryGetValue(recvSym, out Name27? t))
+                                    {
+                                        t.Name32 = Name33.Name49;
+                                    }
+                                }
+                            }
+
+                            base.VisitInvocation(operation);
                         }
 
                         private Name1 Name317() =>
@@ -6485,7 +7295,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                                     continue;
                                 }
 
-                                ISymbol? value368 = OpaqueStub.Value<ISymbol?>();
+                                ISymbol? value368 = GetPreparedOutSymbol(value367.Value);
                                 if (value368 is not ILocalSymbol)
                                 {
                                     continue;
@@ -6624,10 +7434,30 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         return value3;
                     }
             // END_CITED
-                        private bool Name10(Name45.Name46.Name4 value35, global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock value36, global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock? value37) { return default!; }
-                        private static bool Name24(Name45.Name46.Name12 value38) { return default!; }
-                        private void Name36(Name45.Name46.Name27 value41, global::Microsoft.CodeAnalysis.SyntaxNode value42) { }
-                        private void Name14(Name45.Name46.Name12 value43, global::Microsoft.CodeAnalysis.SyntaxNode value44) { }
+                        private bool Name10(Name45.Name46.Name4 value35, global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock value36, global::Microsoft.CodeAnalysis.FlowAnalysis.BasicBlock? value37)
+                        {
+                            if (value35.Name7)
+                            {
+                                return value35.Name372 && !value35.Name373;
+                            }
+
+                            if (value35.Name371 || (value35.Name372 && !value35.Name373))
+                            {
+                                return true;
+                            }
+
+                            return value35.Name8.Name339
+                                || (value35.Name8.Name23
+                                    && value35.Name8.Name9 is not null
+                                    && Name2.TryGetValue(value35.Name8.Name9, out ControlFlowRegion? reg)
+                                    && Name3(reg, value36.Ordinal)
+                                    && (value37 is null || !Name3(reg, value37.Ordinal)));
+                        }
+                        private static bool Name24(Name45.Name46.Name12 value38) => value38.Name21 && !value38.Name342;
+                        private void Name36(Name45.Name46.Name27 value41, global::Microsoft.CodeAnalysis.SyntaxNode value42) =>
+                            Name16(Name17.Name18, value42, value41.Name29?.Name ?? "…");
+                        private void Name14(Name45.Name46.Name12 value43, global::Microsoft.CodeAnalysis.SyntaxNode value44) =>
+                            Name16(Name17.Name18, value44, value43.Name26);
                                 private void Name16(DiagnosticDescriptor value15, SyntaxNode value16, params object[] value17) =>
                         Name39(value15, value16, value18: null, value17);
                                 private void Name39(
@@ -6961,7 +7791,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                     }
             // END_CITED
-                        // NativeAllocationAnalyzer.cs:347 (initialiser) at NAM 9349e57; the writer is BuildOwnershipRelevantBlocks :966-980 with OperationRequiresOwnershipVisit :981-991.
+
                         // The four role tests are _symbols.HasRole(type, role) (:7241-7244), a table built from the compilation: a value from outside the analysed code.
                         private readonly global::System.Collections.Generic.HashSet<int> Name1 = [];
                         private static extern bool Name7(global::Microsoft.CodeAnalysis.ITypeSymbol? value10, int value11);

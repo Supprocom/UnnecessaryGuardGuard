@@ -269,6 +269,93 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static class Math
+                    {
+                        private const ulong SignMask = 0x8000_0000_0000_0000ul;
+                        private const int ExponentShift = 52;
+                        private const int Bias = 1023;
+                        private const ulong ExponentMask = 0x7ff0_0000_0000_0000ul;
+                        private const ulong MantissaMask = 0x000f_ffff_ffff_fffful;
+                        private const ulong ImplicitBit = 0x0010_0000_0000_0000ul;
+                        private const ulong MagnitudeMask = 0x7fff_ffff_ffff_fffful;
+                        private static ulong ToBits(double v) => (ulong)System.BitConverter.DoubleToInt64Bits(v);
+                        private static double FromBits(ulong b) => System.BitConverter.Int64BitsToDouble((long)b);
+                        public static bool IsNaN(double v) => (ToBits(v) & MagnitudeMask) > ExponentMask;
+                        public static double Abs(double v) => FromBits(ToBits(v) & MagnitudeMask);
+                        public static int Min(int a, int b) => a < b ? a : b;
+                        public static int Max(int a, int b) => a > b ? a : b;
+                        public static double Truncate(double v)
+                        {
+                            var bits = ToBits(v);
+                            var exp = (int)((bits >> ExponentShift) & 0x7fful) - Bias;
+                            if (exp < 0) return FromBits(bits & SignMask);
+                            if (exp >= 52) return v;
+                            var mask = (1ul << (52 - exp)) - 1ul;
+                            return FromBits(bits & ~mask);
+                        }
+                        public static double Floor(double v)
+                        {
+                            var bits = ToBits(v);
+                            var exp = (int)((bits >> ExponentShift) & 0x7fful) - Bias;
+                            if (exp >= 52) return v;
+                            var neg = (bits & SignMask) != 0ul;
+                            if (exp < 0) return (bits & MagnitudeMask) == 0ul ? v : FromBits(neg ? 0xbff0_0000_0000_0000ul : 0ul);
+                            var unit = 1ul << (52 - exp);
+                            var frac = bits & (unit - 1ul);
+                            if (frac == 0ul) return v;
+                            var trunc = bits & ~(unit - 1ul);
+                            return FromBits(neg ? trunc + unit : trunc);
+                        }
+                        public static double Round(double v)
+                        {
+                            var bits = ToBits(v);
+                            var sign = bits & SignMask;
+                            var exp = (int)((bits >> ExponentShift) & 0x7fful) - Bias;
+                            if (exp >= 52) return v;
+                            if (exp < 0) return FromBits(exp == -1 && (bits & MagnitudeMask) > 0x3fe0_0000_0000_0000ul ? sign | 0x3ff0_0000_0000_0000ul : sign);
+                            var unit = 1ul << (52 - exp);
+                            var half = unit >> 1;
+                            var frac = bits & (unit - 1ul);
+                            var trunc = bits & ~(unit - 1ul);
+                            var odd = exp == 0 || (trunc & unit) != 0ul;
+                            if (frac > half || (frac == half && odd)) trunc += unit;
+                            return FromBits(trunc);
+                        }
+                        private static int LeadingZeros(ulong v)
+                        {
+                            if (v == 0ul) return 64;
+                            var c = 0;
+                            if ((v >> 32) == 0ul) { c += 32; v <<= 32; }
+                            if ((v >> 48) == 0ul) { c += 16; v <<= 16; }
+                            if ((v >> 56) == 0ul) { c += 8; v <<= 8; }
+                            if ((v >> 60) == 0ul) { c += 4; v <<= 4; }
+                            if ((v >> 62) == 0ul) { c += 2; v <<= 2; }
+                            if ((v >> 63) == 0ul) c += 1;
+                            return c;
+                        }
+                        public static double ScaleB(double v, int e)
+                        {
+                            var bits = ToBits(v);
+                            if ((bits & MagnitudeMask) == 0ul || (bits & ExponentMask) == ExponentMask) return v;
+                            var sign = bits & SignMask;
+                            long biased = (long)((bits >> ExponentShift) & 0x7fful);
+                            var sig = bits & MantissaMask;
+                            if (biased == 0L) { var sh = LeadingZeros(sig) - 11; sig <<= sh; biased = 1L - sh; }
+                            else sig |= ImplicitBit;
+                            var target = biased + e;
+                            if (target >= 0x7ffL) return FromBits(sign | ExponentMask);
+                            if (target >= 1L) return FromBits(sign | ((ulong)target << ExponentShift) | (sig & MantissaMask));
+                            var right = 1L - target;
+                            if (right >= 54L) return FromBits(sign);
+                            var cnt = (int)right;
+                            var q = sig >> cnt;
+                            var rem = sig & ((1ul << cnt) - 1ul);
+                            var half = 1ul << (cnt - 1);
+                            if (rem > half || (rem == half && (q & 1ul) != 0ul)) q++;
+                            return FromBits(sign | q);
+                        }
+                    }
+
             // BEGIN_CITED
             private const int Name1 = 4096;   // <- MUST-FIRE here
             // END_CITED
@@ -844,6 +931,93 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal static class Holder
                 {
+                    private static class Math
+                    {
+                        private const ulong SignMask = 0x8000_0000_0000_0000ul;
+                        private const int ExponentShift = 52;
+                        private const int Bias = 1023;
+                        private const ulong ExponentMask = 0x7ff0_0000_0000_0000ul;
+                        private const ulong MantissaMask = 0x000f_ffff_ffff_fffful;
+                        private const ulong ImplicitBit = 0x0010_0000_0000_0000ul;
+                        private const ulong MagnitudeMask = 0x7fff_ffff_ffff_fffful;
+                        private static ulong ToBits(double v) => (ulong)System.BitConverter.DoubleToInt64Bits(v);
+                        private static double FromBits(ulong b) => System.BitConverter.Int64BitsToDouble((long)b);
+                        public static bool IsNaN(double v) => (ToBits(v) & MagnitudeMask) > ExponentMask;
+                        public static double Abs(double v) => FromBits(ToBits(v) & MagnitudeMask);
+                        public static int Min(int a, int b) => a < b ? a : b;
+                        public static int Max(int a, int b) => a > b ? a : b;
+                        public static double Truncate(double v)
+                        {
+                            var bits = ToBits(v);
+                            var exp = (int)((bits >> ExponentShift) & 0x7fful) - Bias;
+                            if (exp < 0) return FromBits(bits & SignMask);
+                            if (exp >= 52) return v;
+                            var mask = (1ul << (52 - exp)) - 1ul;
+                            return FromBits(bits & ~mask);
+                        }
+                        public static double Floor(double v)
+                        {
+                            var bits = ToBits(v);
+                            var exp = (int)((bits >> ExponentShift) & 0x7fful) - Bias;
+                            if (exp >= 52) return v;
+                            var neg = (bits & SignMask) != 0ul;
+                            if (exp < 0) return (bits & MagnitudeMask) == 0ul ? v : FromBits(neg ? 0xbff0_0000_0000_0000ul : 0ul);
+                            var unit = 1ul << (52 - exp);
+                            var frac = bits & (unit - 1ul);
+                            if (frac == 0ul) return v;
+                            var trunc = bits & ~(unit - 1ul);
+                            return FromBits(neg ? trunc + unit : trunc);
+                        }
+                        public static double Round(double v)
+                        {
+                            var bits = ToBits(v);
+                            var sign = bits & SignMask;
+                            var exp = (int)((bits >> ExponentShift) & 0x7fful) - Bias;
+                            if (exp >= 52) return v;
+                            if (exp < 0) return FromBits(exp == -1 && (bits & MagnitudeMask) > 0x3fe0_0000_0000_0000ul ? sign | 0x3ff0_0000_0000_0000ul : sign);
+                            var unit = 1ul << (52 - exp);
+                            var half = unit >> 1;
+                            var frac = bits & (unit - 1ul);
+                            var trunc = bits & ~(unit - 1ul);
+                            var odd = exp == 0 || (trunc & unit) != 0ul;
+                            if (frac > half || (frac == half && odd)) trunc += unit;
+                            return FromBits(trunc);
+                        }
+                        private static int LeadingZeros(ulong v)
+                        {
+                            if (v == 0ul) return 64;
+                            var c = 0;
+                            if ((v >> 32) == 0ul) { c += 32; v <<= 32; }
+                            if ((v >> 48) == 0ul) { c += 16; v <<= 16; }
+                            if ((v >> 56) == 0ul) { c += 8; v <<= 8; }
+                            if ((v >> 60) == 0ul) { c += 4; v <<= 4; }
+                            if ((v >> 62) == 0ul) { c += 2; v <<= 2; }
+                            if ((v >> 63) == 0ul) c += 1;
+                            return c;
+                        }
+                        public static double ScaleB(double v, int e)
+                        {
+                            var bits = ToBits(v);
+                            if ((bits & MagnitudeMask) == 0ul || (bits & ExponentMask) == ExponentMask) return v;
+                            var sign = bits & SignMask;
+                            long biased = (long)((bits >> ExponentShift) & 0x7fful);
+                            var sig = bits & MantissaMask;
+                            if (biased == 0L) { var sh = LeadingZeros(sig) - 11; sig <<= sh; biased = 1L - sh; }
+                            else sig |= ImplicitBit;
+                            var target = biased + e;
+                            if (target >= 0x7ffL) return FromBits(sign | ExponentMask);
+                            if (target >= 1L) return FromBits(sign | ((ulong)target << ExponentShift) | (sig & MantissaMask));
+                            var right = 1L - target;
+                            if (right >= 54L) return FromBits(sign);
+                            var cnt = (int)right;
+                            var q = sig >> cnt;
+                            var rem = sig & ((1ul << cnt) - 1ul);
+                            var half = 1ul << (cnt - 1);
+                            if (rem > half || (rem == half && (q & 1ul) != 0ul)) q++;
+                            return FromBits(sign | q);
+                        }
+                    }
+
                     private static void Name1(bool cond, string p, string msg) { }
                     internal static void Run(int value1, int value2, string value3, double value4)
                     {

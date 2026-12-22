@@ -734,7 +734,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private const double Name2 = 5.960464477539063E-08d;
                     private static int Name1(int value31) { return default!; }
                     private static double Name7(int value32) { return default!; }
-            // 20 Dec 2026 (Overwatch ruling, b8): the one caller, carried in from the real code (MathBlocks 2b123eac, RemPio2 line 584): e0 = (ix >> 20) - 1046 with ix >= 0x413921fc.
+            // 20 Dec 2026 (Overwatch ruling, b8): the one caller, carried in from the real code (carried generic callers/callees): e0 = (ix >> 20) - 1046 with ix >= 0x413921fc.
             internal static int Name10(int value40, out double value41, out double value42)
             {
                 value41 = 0;
@@ -1931,9 +1931,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class OpaqueStub { internal static extern T Value<T>(); }
                 internal static unsafe partial class Name1
                 {
-                    public static int Name2(double value12) { return (int)(BitConverter.DoubleToInt64Bits(value12) >> 32); } // MathBlockDoubleWords.cs:8 at MB 2b123eac
-                    public static uint Name3(double value13) { return (uint)BitConverter.DoubleToInt64Bits(value13); } // MathBlockDoubleWords.cs:11
-                    public static double Name6() { return BitConverter.UInt64BitsToDouble(0x7ff8_0000_0000_0000UL); } // QuietNaN, MathBlockDoubleWords.cs:28 with MathBlockBits64.cs:20
+                    public static int Name2(double value12) { return (int)(BitConverter.DoubleToInt64Bits(value12) >> 32); }
+                    public static uint Name3(double value13) { return (uint)BitConverter.DoubleToInt64Bits(value13); }
+                    public static double Name6() { return BitConverter.UInt64BitsToDouble(0x7ff8_0000_0000_0000UL); }
                 }
                 internal static unsafe partial class Name17
                 {
@@ -2051,9 +2051,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class OpaqueStub { internal static extern T Value<T>(); }
                 internal static unsafe partial class Name1
                 {
-                    public static int Name2(double value12) { return (int)(BitConverter.DoubleToInt64Bits(value12) >> 32); } // MathBlockDoubleWords.cs:8 at MB 2b123eac
-                    public static uint Name3(double value13) { return (uint)BitConverter.DoubleToInt64Bits(value13); } // MathBlockDoubleWords.cs:11
-                    public static double Name6() { return BitConverter.UInt64BitsToDouble(0x7ff8_0000_0000_0000UL); } // QuietNaN, MathBlockDoubleWords.cs:28 with MathBlockBits64.cs:20
+                    public static int Name2(double value12) { return (int)(BitConverter.DoubleToInt64Bits(value12) >> 32); }
+                    public static uint Name3(double value13) { return (uint)BitConverter.DoubleToInt64Bits(value13); }
+                    public static double Name6() { return BitConverter.UInt64BitsToDouble(0x7ff8_0000_0000_0000UL); }
                 }
                 internal static unsafe partial class Name17
                 {
@@ -2774,7 +2774,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public const ulong Name1 = 9223372036854775808UL;
                     public static int Name5(ulong value17)
                     {
-                        // Clz64, MathBlockSoftDouble.cs:31-41 at MB 2b123eac.
+
                         int value60 = 0;
                         if ((value17 >> 32) == 0UL) { value60 += 32; value17 <<= 32; }
                         if ((value17 >> 48) == 0UL) { value60 += 16; value17 <<= 16; }
@@ -2784,7 +2784,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         if ((value17 >> 63) == 0UL) { value60 += 1; }
                         return value60;
                     }
-                    // ShiftRightJam, MathBlockSoftDouble.cs:44-50.
+
                     public static ulong Name4(ulong value18, int value19)
                     {
                         if (value19 <= 0) return value18;
@@ -2792,8 +2792,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         ulong value61 = value18 & ((1UL << value19) - 1UL);
                         return (value18 >> value19) | (value61 != 0UL ? 1UL : 0UL);
                     }
-                    public static bool Name2(ulong value20) { return (value20 & 0x7FFFFFFFFFFFFFFFUL) > 0x7FF0000000000000UL; } // IsNaN, MathBlockSoftDouble.cs:97
-                    // RoundPack, MathBlockSoftDouble.cs:100-110.
+                    public static bool Name2(ulong value20) { return (value20 & 0x7FFFFFFFFFFFFFFFUL) > 0x7FF0000000000000UL; }
+
                     public static ulong Name6(ulong value21, int value22, ulong value23)
                     {
                         if (value22 >= 0x7FF) return value21 | 0x7FF0000000000000UL;
@@ -3268,7 +3268,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public const ulong Name3 = 9223372036854775808UL;
                     public static int Name5(ulong value40)
                     {
-                        // Clz64, MathBlockSoftDouble.cs:31-41 at MB 2b123eac.
+
                         int value60 = 0;
                         if ((value40 >> 32) == 0UL) { value60 += 32; value40 <<= 32; }
                         if ((value40 >> 48) == 0UL) { value60 += 16; value40 <<= 16; }
@@ -3278,7 +3278,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         if ((value40 >> 63) == 0UL) { value60 += 1; }
                         return value60;
                     }
-                    // ShiftRightJam128, MathBlockSoftDouble.cs:53-70.
+
                     private static void Name8(ulong value41, ulong value42, int value43, scoped out ulong value44, scoped out ulong value45)
                     {
                         if (value43 <= 0) { value44 = value41; value45 = value42; return; }
@@ -3295,7 +3295,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         value44 = value41 >> value43;
                         value45 = (value42 >> value43) | (value41 << (64 - value43)) | (value66 != 0UL ? 1UL : 0UL);
                     }
-                    // MulHi (MathBlockSoftDouble.cs:73-85): the high word of a 64x64 product and its low word.
+
                     public static ulong Name7(ulong value46, ulong value47, scoped out ulong value48)
                     {
                         value48 = value46 * value47;
@@ -3304,7 +3304,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         ulong value75 = (value71 >> 32) + (value72 & 0xFFFFFFFFUL) + (value73 & 0xFFFFFFFFUL);
                         return value74 + (value72 >> 32) + (value73 >> 32) + (value75 >> 32);
                     }
-                    // MulHiWords (MathBlockSoftDouble.cs:88-96): the same product from 32-bit words.
+
                     public static ulong Name6(ulong value49, ulong value50, scoped out ulong value51)
                     {
                         uint value76 = (uint)value49, value77 = (uint)(value49 >> 32), value78 = (uint)value50, value79 = (uint)(value50 >> 32);
@@ -3313,8 +3313,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         value51 = (value84 << 32) | (uint)value80;
                         return value83 + (value81 >> 32) + (value82 >> 32) + (value84 >> 32);
                     }
-                    public static bool Name1(ulong value52) { return (value52 & 0x7FFFFFFFFFFFFFFFUL) > 0x7FF0000000000000UL; } // IsNaN, MathBlockSoftDouble.cs:97
-                    // RoundPack, MathBlockSoftDouble.cs:100-110.
+                    public static bool Name1(ulong value52) { return (value52 & 0x7FFFFFFFFFFFFFFFUL) > 0x7FF0000000000000UL; }
+
                     public static ulong Name9(ulong value53, int value54, ulong value55)
                     {
                         if (value54 >= 0x7FF) return value53 | 0x7FF0000000000000UL;
@@ -3401,7 +3401,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     return value5;
                 }
             // END_CITED
-                    // WindowCudaBlockCatalog.cs:171-181 at MB 2b123eac (ScratchDoubles), :19 (FirstMaskedSource), :183-197 (MaskedScratchDoubles, SeriesCount :178).
+
                     // The table of masked sources (MaskedSources, :151) is computed from the catalog at run time: a value from outside the analysed code.
                     internal static class OpaqueStub { internal static extern T Value<T>(); }
                     internal static readonly int[] Name20 = OpaqueStub.Value<int[]>();
@@ -5926,7 +5926,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.InfoOnlyClass3,
                 Source0554);
 
-        // Overwatch 20 Dec: removing the single guard sends m=0/m=1 to -Pi (MathBlocks 2b123eac MathBlockDoubleTrigonometric.cs:848-852), so it is not unnecessary.
+        // Overwatch 20 Dec: removing the single guard sends m=0/m=1 to -Pi (carried generic callers/callees), so it is not unnecessary.
         [Fact(DisplayName = "CC-0555")]
         public Task CC0555Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -5935,7 +5935,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source0555);
 
-        // Overwatch 20 Dec: removing the single guard sends m=0/m=1 to -Pi (MathBlocks 2b123eac MathBlockDoubleTrigonometric.cs:848-852), so it is not unnecessary.
+        // Overwatch 20 Dec: removing the single guard sends m=0/m=1 to -Pi (carried generic callers/callees), so it is not unnecessary.
         [Fact(DisplayName = "CC-0556")]
         public Task CC0556Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -6107,9 +6107,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0577")]
         public Task CC0577Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                // Recorded miss "per-object writer fact: only Add(float) feeds the accumulator ReadQuotient reads" (b8, 21 Dec 2026, MathBlocks 2b123eac): the
+                // Recorded miss "per-object writer fact: only Add(float) feeds the accumulator ReadQuotient reads" (carried generic callers/callees): the
                 // class writes lowest from Add(float) (index >= 6) and from AddSquare(float) (index down to 0 for 0x80000001), but ReadQuotient is called
-                // only on `sum` (MathBlockWindowAccurate.cs:77), which receives only Add(float) (:67, :69); the type and methods are internal and the
+
                 // assembly has no InternalsVisibleTo. The proof needs a fact per object, which UGG does not have.
                 "CC-0577",
                 CanonicalCaseHarness.Verdict.MustFire,

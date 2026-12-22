@@ -5673,7 +5673,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0591Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 // 21 Dec 2026 (b8): the stub `return default!` was a value (0) the code below was judged on, and a right shift by a known count now keeps it, so the case carried
-                // the stub's answer instead of the real one; the stub below is the real callee, copied: MathBlockBits32.ToBits (Core/Bits/MathBlockBits32.cs:22 at MathBlocks 2b123eac).
+
                 "CC-0591",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.InfoOnlyClass3,

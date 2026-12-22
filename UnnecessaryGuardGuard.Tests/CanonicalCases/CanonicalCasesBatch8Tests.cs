@@ -444,7 +444,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             namespace CanonicalCase_0362
             {
                 internal static class Name1 { public static readonly object Name2 = new(); }
-                // MathBlockValue as TryVector / TryScalar read it (MathBlockSpanKernels.cs:77-100 at MB 4eb24e7).
+
                 internal struct InputSlot
                 {
                     internal bool Name20;
@@ -455,7 +455,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal static class Holder
                 {
-                    // TryArgument, MathBlockSpanKernels.cs:448-454 at MB 4eb24e7.
+
                     private static bool Name3(in InputSlot slot, out ReadOnlySpan<float> span, out float scalar, out bool isVec)
                     {
                         span = default;

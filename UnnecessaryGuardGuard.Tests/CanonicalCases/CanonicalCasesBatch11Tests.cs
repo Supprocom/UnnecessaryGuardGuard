@@ -5638,7 +5638,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     return value8;
                 }
             // END_CITED
-                    // MathBlockElementwiseForm.cs:10-17 at MB 2b123eac: `source` is a readonly field assigned in the constructor from outside the analysed code.
+
                     private readonly Name24 Name2;
                     internal Name23(Name24 value40) { Name2 = value40; }
                 }

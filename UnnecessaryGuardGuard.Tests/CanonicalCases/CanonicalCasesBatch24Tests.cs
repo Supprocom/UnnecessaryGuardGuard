@@ -8444,7 +8444,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                     }
             // END_CITED
-                    // The only caller of the method above (NativeAllocationAnalyzer.cs:4620-4627 at NAM 9349e57, the loop body of ReportTransferViewEscapes).
+
                     private void Name14(IInvocationOperation value17)
                     {
                         foreach (IArgumentOperation value18 in value17.Arguments)

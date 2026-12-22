@@ -154,6 +154,24 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.True(ids.Length == 0, ids);
         }
 
+        [Fact]
+        public async Task ALaterShortCircuitedPartIsNotCountedAsAlreadyRunAsync()
+        {
+            string ids = await ClassOneIdsAsync("""
+                public int M(int divisor)
+                {
+                    if (divisor == 0 || (10 / divisor) * divisor == 0)
+                    {
+                        return 0;
+                    }
+
+                    return 10 / divisor;
+                }
+                """).ConfigureAwait(true);
+
+            Assert.True(ids.Length == 0, ids);
+        }
+
         private static async Task<string> ClassOneIdsAsync(string members)
         {
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(members)).ConfigureAwait(true);

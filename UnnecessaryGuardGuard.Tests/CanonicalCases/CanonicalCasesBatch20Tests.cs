@@ -26293,7 +26293,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     return value1[value3];
                 }
             // END_CITED
-                // 20 Dec 2026 (Overwatch ruling, b8): the callers, carried in from the real code (NAM 9349e57, ContainerCacheBenchmark.cs:626-629): constants in (0, 1).
+                // 20 Dec 2026 (Overwatch ruling, b8): the callers, carried in from the real code (carried generic callers/callees): constants in (0, 1).
                 private static double Name9()
                 {
                     double[] value9 = [1.0, 2.0, 3.0];

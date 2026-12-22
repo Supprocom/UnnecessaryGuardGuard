@@ -4332,7 +4332,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                     }
             // END_CITED
-                        private readonly global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.ISymbol, global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowRegion> Name1 = new(SymbolEqualityComparer.Default); // NativeAllocationAnalyzer.cs:331 at NAM 9349e57 (the only other writes are :703 Clear and :718, in the cited method)
+                        private readonly global::System.Collections.Generic.Dictionary<global::Microsoft.CodeAnalysis.ISymbol, global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowRegion> Name1 = new(SymbolEqualityComparer.Default);
                         private static global::System.Collections.Generic.IEnumerable<global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowRegion> Name2(global::Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowRegion value5) { return default!; }
                         private bool Name3(global::Microsoft.CodeAnalysis.ITypeSymbol? value6) { return default!; }
                         private bool Name4(global::Microsoft.CodeAnalysis.ITypeSymbol? value7) { return default!; }

@@ -2263,7 +2263,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static unsafe partial class Name1
                 {
-                    // MathBlockPrimitives.Min(float, float), Primitives/MathBlockPrimitives.cs:48-53 at 2b123eac; the CPU choice table (MinSingle, IsNaNSingle) is opaque.
+
                     public static float Name2(float value9, float value10)
                     {
                         if (OpaqueStub.Value<bool>())
@@ -2271,10 +2271,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         return Name22(value9, value10);
                     }
                     
-                    // MathBlockPrimitives.IsNaN, MathBlockPrimitives.cs:138-140.
+
                     public static bool Name23(float value) => OpaqueStub.Value<bool>() ? float.IsNaN(value) : Name25(value);
                     
-                    // MathBlockBits32.Min, Core/Bits/MathBlockBits32.cs:88-93.
+
                     public static float Name22(float value9, float value10)
                     {
                         if (Name25(value9) || Name25(value10))
@@ -2282,7 +2282,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         return Name26(value9) <= Name26(value10) ? value9 : value10;
                     }
                     
-                    // MathBlockBits32.IsNaN (:28), FromBits (:24), TotalOrderKey (:60-64).
+
                     public static bool Name25(float value) => ((uint)System.BitConverter.SingleToInt32Bits(value) & 0x7fff_ffffu) > 0x7f80_0000u;
                     public static float Name24(uint bits) => System.BitConverter.Int32BitsToSingle((int)bits);
                     public static int Name26(float value)
@@ -3456,7 +3456,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 public static unsafe partial class Name4
                 {
-                    // MinimumSpanningEdges, GraphMinimumSpanningForestV1Block.Cpu.cs:14-47 at MB 2b123eac; Find is GraphMathBlocks.cs:19-26.
+
                     internal static global::System.Collections.Generic.List<Name2> Name5(int value13, global::System.Collections.Generic.IReadOnlyList<Name2> value14)
                     {
                         var value15 = Name7.Name10(value13);
@@ -3509,7 +3509,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static unsafe partial class Name7
                 {
                     public static int Name9(float value15, float value16) { return value15 < value16 ? -1 : value15 > value16 ? 1 : 0; }
-                    // MathBlockCollectionPrimitives.cs:88-93 (Range), :114-119 (SortedCopy), :12-17 (Copy), :163-203 (StableMergeSort) at MB 2b123eac.
+
                     public static int[] Name10(int value30)
                     {
                         var value31 = new int[value30];
@@ -4849,7 +4849,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.InfoOnlyClass3,
                 Source0512);
 
-        // Overwatch 21 Dec: without the guard the fallback loop (index <= k, int) never ends at k = int.MaxValue (MathBlocks 2b123eac, BinomialCoefficient Cpu.cs:17, :44).
+        // Overwatch 21 Dec: without the guard the fallback loop (index <= k, int) never ends at k = int.MaxValue (carried generic callers/callees).
         [Fact(DisplayName = "CC-0513")]
         public Task CC0513Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -4982,7 +4982,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0529Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 // 21 Dec 2026 (b8): the stub `return default!` was a value (0) the code below was judged on, and a right shift by a known count now keeps it, so the case carried
-                // the stub's answer instead of the real one; the stubs below are the real callees, copied: MathBlockBits32.ToBits (Core/Bits/MathBlockBits32.cs:22 at MathBlocks 2b123eac) and LeadingZeros (:111-143).
+
                 "CC-0529",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.InfoOnlyClass3,

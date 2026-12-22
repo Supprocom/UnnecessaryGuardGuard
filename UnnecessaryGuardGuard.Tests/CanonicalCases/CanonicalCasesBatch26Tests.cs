@@ -3767,7 +3767,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
             // END_CITED
                         private readonly Name6 Name5;
-                        // PooledPerformanceRegression.cs:621 and :872 at NAM 9349e57: _workload = workload, the workload comes in through the constructor from outside the analysed code.
+
                         private readonly Name18.Name24 Name2;
                         private readonly Name18.Name25 Name10;
                         public Name23(Name6 value30, Name18.Name24 value31, Name18.Name25 value32) { Name5 = value30; Name2 = value31; Name10 = value32; }
@@ -3940,7 +3940,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
             // END_CITED
                         private readonly Name6 Name5;
-                        // PooledPerformanceRegression.cs:621 and :872 at NAM 9349e57: _workload = workload, the workload comes in through the constructor from outside the analysed code.
+
                         private readonly Name18.Name24 Name2;
                         private readonly Name18.Name25 Name10;
                         public Name23(Name6 value30, Name18.Name24 value31, Name18.Name25 value32) { Name5 = value30; Name2 = value31; Name10 = value32; }

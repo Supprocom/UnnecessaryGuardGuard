@@ -45,9 +45,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static class Name2
                 {
-                    public static bool IsNaN(double x) => double.IsNaN(x);
-                    public static double Abs(double x) => Math.Abs(x);
-                    public static double Name8(double x, int n) => Math.ScaleB(x, n);
+                    public static bool IsNaN(double x) => Holder.MathRefIsNaN(x);
+                    public static double Abs(double x) => Holder.MathRefAbs(x);
+                    public static double Name8(double x, int n) => Holder.MathRefScaleB(x, n);
                 }
                 internal static class Name3
                 {
@@ -56,6 +56,96 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal static class Holder
                 {
+                    private static class Math
+                    {
+                        private const ulong SignMask = 0x8000_0000_0000_0000ul;
+                        private const int ExponentShift = 52;
+                        private const int Bias = 1023;
+                        private const ulong ExponentMask = 0x7ff0_0000_0000_0000ul;
+                        private const ulong MantissaMask = 0x000f_ffff_ffff_fffful;
+                        private const ulong ImplicitBit = 0x0010_0000_0000_0000ul;
+                        private const ulong MagnitudeMask = 0x7fff_ffff_ffff_fffful;
+                        private static ulong ToBits(double v) => (ulong)System.BitConverter.DoubleToInt64Bits(v);
+                        private static double FromBits(ulong b) => System.BitConverter.Int64BitsToDouble((long)b);
+                        public static bool IsNaN(double v) => (ToBits(v) & MagnitudeMask) > ExponentMask;
+                        public static double Abs(double v) => FromBits(ToBits(v) & MagnitudeMask);
+                        public static int Min(int a, int b) => a < b ? a : b;
+                        public static int Max(int a, int b) => a > b ? a : b;
+                        public static double Truncate(double v)
+                        {
+                            var bits = ToBits(v);
+                            var exp = (int)((bits >> ExponentShift) & 0x7fful) - Bias;
+                            if (exp < 0) return FromBits(bits & SignMask);
+                            if (exp >= 52) return v;
+                            var mask = (1ul << (52 - exp)) - 1ul;
+                            return FromBits(bits & ~mask);
+                        }
+                        public static double Floor(double v)
+                        {
+                            var bits = ToBits(v);
+                            var exp = (int)((bits >> ExponentShift) & 0x7fful) - Bias;
+                            if (exp >= 52) return v;
+                            var neg = (bits & SignMask) != 0ul;
+                            if (exp < 0) return (bits & MagnitudeMask) == 0ul ? v : FromBits(neg ? 0xbff0_0000_0000_0000ul : 0ul);
+                            var unit = 1ul << (52 - exp);
+                            var frac = bits & (unit - 1ul);
+                            if (frac == 0ul) return v;
+                            var trunc = bits & ~(unit - 1ul);
+                            return FromBits(neg ? trunc + unit : trunc);
+                        }
+                        public static double Round(double v)
+                        {
+                            var bits = ToBits(v);
+                            var sign = bits & SignMask;
+                            var exp = (int)((bits >> ExponentShift) & 0x7fful) - Bias;
+                            if (exp >= 52) return v;
+                            if (exp < 0) return FromBits(exp == -1 && (bits & MagnitudeMask) > 0x3fe0_0000_0000_0000ul ? sign | 0x3ff0_0000_0000_0000ul : sign);
+                            var unit = 1ul << (52 - exp);
+                            var half = unit >> 1;
+                            var frac = bits & (unit - 1ul);
+                            var trunc = bits & ~(unit - 1ul);
+                            var odd = exp == 0 || (trunc & unit) != 0ul;
+                            if (frac > half || (frac == half && odd)) trunc += unit;
+                            return FromBits(trunc);
+                        }
+                        private static int LeadingZeros(ulong v)
+                        {
+                            if (v == 0ul) return 64;
+                            var c = 0;
+                            if ((v >> 32) == 0ul) { c += 32; v <<= 32; }
+                            if ((v >> 48) == 0ul) { c += 16; v <<= 16; }
+                            if ((v >> 56) == 0ul) { c += 8; v <<= 8; }
+                            if ((v >> 60) == 0ul) { c += 4; v <<= 4; }
+                            if ((v >> 62) == 0ul) { c += 2; v <<= 2; }
+                            if ((v >> 63) == 0ul) c += 1;
+                            return c;
+                        }
+                        public static double ScaleB(double v, int e)
+                        {
+                            var bits = ToBits(v);
+                            if ((bits & MagnitudeMask) == 0ul || (bits & ExponentMask) == ExponentMask) return v;
+                            var sign = bits & SignMask;
+                            long biased = (long)((bits >> ExponentShift) & 0x7fful);
+                            var sig = bits & MantissaMask;
+                            if (biased == 0L) { var sh = LeadingZeros(sig) - 11; sig <<= sh; biased = 1L - sh; }
+                            else sig |= ImplicitBit;
+                            var target = biased + e;
+                            if (target >= 0x7ffL) return FromBits(sign | ExponentMask);
+                            if (target >= 1L) return FromBits(sign | ((ulong)target << ExponentShift) | (sig & MantissaMask));
+                            var right = 1L - target;
+                            if (right >= 54L) return FromBits(sign);
+                            var cnt = (int)right;
+                            var q = sig >> cnt;
+                            var rem = sig & ((1ul << cnt) - 1ul);
+                            var half = 1ul << (cnt - 1);
+                            if (rem > half || (rem == half && (q & 1ul) != 0ul)) q++;
+                            return FromBits(sign | q);
+                        }
+                    }
+
+                    internal static bool MathRefIsNaN(double x) => Math.IsNaN(x);
+                    internal static double MathRefAbs(double x) => Math.Abs(x);
+                    internal static double MathRefScaleB(double x, int n) => Math.ScaleB(x, n);
                     private const double Name6 = 0.693147180369123816490d;
                     private const double Name7 = 1.90821492927058770002e-10d;
                     private static double Name5(double x) => Math.Round(x);
@@ -370,6 +460,64 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal sealed class Name2 { public int[] Name7 = []; }
                 internal static class Holder
                 {
+                    private static class Math
+                    {
+                        private static class OpaqueChoice { internal static extern T Value<T>(); }
+                        private static uint ToBits(float v) => (uint)System.BitConverter.SingleToInt32Bits(v);
+                        private static float FromBits(uint b) => System.BitConverter.Int32BitsToSingle((int)b);
+                        private static bool BitsIsNaN(float v) => (ToBits(v) & 0x7fff_ffffu) > 0x7f80_0000u;
+                        private static int OrderKey(float v) { var b = System.BitConverter.SingleToInt32Bits(v); return b >= 0 ? b : b ^ 0x7fff_ffff; }
+                        public static float PositiveInfinity => FromBits(0x7f80_0000u);
+                        public static float NaN => FromBits(0x7fc0_0000u);
+                        public const float Name4 = 3.14159265f;
+                        public static bool IsFinite(float v) => (ToBits(v) & 0x7f80_0000u) != 0x7f80_0000u;
+                        public static bool IsNaN(float v) => OpaqueChoice.Value<bool>() ? float.IsNaN(v) : BitsIsNaN(v);
+                        public static float Abs(float v) => FromBits(ToBits(v) & 0x7fff_ffffu);
+                        public static int Min(int a, int b) => a < b ? a : b;
+                        public static int Max(int a, int b) => a > b ? a : b;
+                        public static float Min(float a, float b)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Min(a, b);
+                            if (BitsIsNaN(a) || BitsIsNaN(b))
+                                return FromBits(0x7fc0_0000u);
+                            return OrderKey(a) <= OrderKey(b) ? a : b;
+                        }
+                        public static float Max(float a, float b)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Max(a, b);
+                            if (BitsIsNaN(a) || BitsIsNaN(b))
+                                return FromBits(0x7fc0_0000u);
+                            return OrderKey(a) >= OrderKey(b) ? a : b;
+                        }
+                        public static float Floor(float v)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return BitsIsNaN(v) ? v : System.MathF.Floor(v);
+                            var bits = ToBits(v);
+                            var exp = (int)((bits >> 23) & 0xffu) - 127;
+                            if (exp >= 23) return v;
+                            var neg = (bits & 0x8000_0000u) != 0u;
+                            if (exp < 0) return (bits & 0x7fff_ffffu) == 0u ? v : FromBits(neg ? 0xbf80_0000u : 0u);
+                            var unit = 1u << (23 - exp);
+                            var frac = bits & (unit - 1u);
+                            if (frac == 0u) return v;
+                            var trunc = bits & ~(unit - 1u);
+                            return FromBits(neg ? trunc + unit : trunc);
+                        }
+                        public static int Name6(uint v)
+                        {
+                            var r = 0;
+                            while (v != 0u)
+                            {
+                                v &= v - 1u;
+                                r++;
+                            }
+                            return r;
+                        }
+                    }
+
             // BEGIN_CITED
             private static int Name1(
                 Name2 value1,
@@ -627,6 +775,64 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static class Holder
                 {
+                    private static class Math
+                    {
+                        private static class OpaqueChoice { internal static extern T Value<T>(); }
+                        private static uint ToBits(float v) => (uint)System.BitConverter.SingleToInt32Bits(v);
+                        private static float FromBits(uint b) => System.BitConverter.Int32BitsToSingle((int)b);
+                        private static bool BitsIsNaN(float v) => (ToBits(v) & 0x7fff_ffffu) > 0x7f80_0000u;
+                        private static int OrderKey(float v) { var b = System.BitConverter.SingleToInt32Bits(v); return b >= 0 ? b : b ^ 0x7fff_ffff; }
+                        public static float PositiveInfinity => FromBits(0x7f80_0000u);
+                        public static float NaN => FromBits(0x7fc0_0000u);
+                        public const float Name4 = 3.14159265f;
+                        public static bool IsFinite(float v) => (ToBits(v) & 0x7f80_0000u) != 0x7f80_0000u;
+                        public static bool IsNaN(float v) => OpaqueChoice.Value<bool>() ? float.IsNaN(v) : BitsIsNaN(v);
+                        public static float Abs(float v) => FromBits(ToBits(v) & 0x7fff_ffffu);
+                        public static int Min(int a, int b) => a < b ? a : b;
+                        public static int Max(int a, int b) => a > b ? a : b;
+                        public static float Min(float a, float b)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Min(a, b);
+                            if (BitsIsNaN(a) || BitsIsNaN(b))
+                                return FromBits(0x7fc0_0000u);
+                            return OrderKey(a) <= OrderKey(b) ? a : b;
+                        }
+                        public static float Max(float a, float b)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Max(a, b);
+                            if (BitsIsNaN(a) || BitsIsNaN(b))
+                                return FromBits(0x7fc0_0000u);
+                            return OrderKey(a) >= OrderKey(b) ? a : b;
+                        }
+                        public static float Floor(float v)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return BitsIsNaN(v) ? v : System.MathF.Floor(v);
+                            var bits = ToBits(v);
+                            var exp = (int)((bits >> 23) & 0xffu) - 127;
+                            if (exp >= 23) return v;
+                            var neg = (bits & 0x8000_0000u) != 0u;
+                            if (exp < 0) return (bits & 0x7fff_ffffu) == 0u ? v : FromBits(neg ? 0xbf80_0000u : 0u);
+                            var unit = 1u << (23 - exp);
+                            var frac = bits & (unit - 1u);
+                            if (frac == 0u) return v;
+                            var trunc = bits & ~(unit - 1u);
+                            return FromBits(neg ? trunc + unit : trunc);
+                        }
+                        public static int Name6(uint v)
+                        {
+                            var r = 0;
+                            while (v != 0u)
+                            {
+                                v &= v - 1u;
+                                r++;
+                            }
+                            return r;
+                        }
+                    }
+
                     private static float Name2(long a, int b)
                     {
                         var r = 1f;
@@ -804,10 +1010,62 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     private static class Math
                     {
-                        public const float PositiveInfinity = float.PositiveInfinity;
-                        public static int Name6(uint v) => 0;
-                        public static bool IsFinite(float v) => float.IsFinite(v);
+                        private static class OpaqueChoice { internal static extern T Value<T>(); }
+                        private static uint ToBits(float v) => (uint)System.BitConverter.SingleToInt32Bits(v);
+                        private static float FromBits(uint b) => System.BitConverter.Int32BitsToSingle((int)b);
+                        private static bool BitsIsNaN(float v) => (ToBits(v) & 0x7fff_ffffu) > 0x7f80_0000u;
+                        private static int OrderKey(float v) { var b = System.BitConverter.SingleToInt32Bits(v); return b >= 0 ? b : b ^ 0x7fff_ffff; }
+                        public static float PositiveInfinity => FromBits(0x7f80_0000u);
+                        public static float NaN => FromBits(0x7fc0_0000u);
+                        public const float Name4 = 3.14159265f;
+                        public static bool IsFinite(float v) => (ToBits(v) & 0x7f80_0000u) != 0x7f80_0000u;
+                        public static bool IsNaN(float v) => OpaqueChoice.Value<bool>() ? float.IsNaN(v) : BitsIsNaN(v);
+                        public static float Abs(float v) => FromBits(ToBits(v) & 0x7fff_ffffu);
+                        public static int Min(int a, int b) => a < b ? a : b;
+                        public static int Max(int a, int b) => a > b ? a : b;
+                        public static float Min(float a, float b)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Min(a, b);
+                            if (BitsIsNaN(a) || BitsIsNaN(b))
+                                return FromBits(0x7fc0_0000u);
+                            return OrderKey(a) <= OrderKey(b) ? a : b;
+                        }
+                        public static float Max(float a, float b)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Max(a, b);
+                            if (BitsIsNaN(a) || BitsIsNaN(b))
+                                return FromBits(0x7fc0_0000u);
+                            return OrderKey(a) >= OrderKey(b) ? a : b;
+                        }
+                        public static float Floor(float v)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return BitsIsNaN(v) ? v : System.MathF.Floor(v);
+                            var bits = ToBits(v);
+                            var exp = (int)((bits >> 23) & 0xffu) - 127;
+                            if (exp >= 23) return v;
+                            var neg = (bits & 0x8000_0000u) != 0u;
+                            if (exp < 0) return (bits & 0x7fff_ffffu) == 0u ? v : FromBits(neg ? 0xbf80_0000u : 0u);
+                            var unit = 1u << (23 - exp);
+                            var frac = bits & (unit - 1u);
+                            if (frac == 0u) return v;
+                            var trunc = bits & ~(unit - 1u);
+                            return FromBits(neg ? trunc + unit : trunc);
+                        }
+                        public static int Name6(uint v)
+                        {
+                            var r = 0;
+                            while (v != 0u)
+                            {
+                                v &= v - 1u;
+                                r++;
+                            }
+                            return r;
+                        }
                     }
+
             // BEGIN_CITED
             public static float[] Name1(Name2 value1)
             {
@@ -868,10 +1126,62 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     private static class Math
                     {
-                        public const float PositiveInfinity = float.PositiveInfinity;
-                        public static int Name6(uint v) => 0;
-                        public static bool IsFinite(float v) => float.IsFinite(v);
+                        private static class OpaqueChoice { internal static extern T Value<T>(); }
+                        private static uint ToBits(float v) => (uint)System.BitConverter.SingleToInt32Bits(v);
+                        private static float FromBits(uint b) => System.BitConverter.Int32BitsToSingle((int)b);
+                        private static bool BitsIsNaN(float v) => (ToBits(v) & 0x7fff_ffffu) > 0x7f80_0000u;
+                        private static int OrderKey(float v) { var b = System.BitConverter.SingleToInt32Bits(v); return b >= 0 ? b : b ^ 0x7fff_ffff; }
+                        public static float PositiveInfinity => FromBits(0x7f80_0000u);
+                        public static float NaN => FromBits(0x7fc0_0000u);
+                        public const float Name4 = 3.14159265f;
+                        public static bool IsFinite(float v) => (ToBits(v) & 0x7f80_0000u) != 0x7f80_0000u;
+                        public static bool IsNaN(float v) => OpaqueChoice.Value<bool>() ? float.IsNaN(v) : BitsIsNaN(v);
+                        public static float Abs(float v) => FromBits(ToBits(v) & 0x7fff_ffffu);
+                        public static int Min(int a, int b) => a < b ? a : b;
+                        public static int Max(int a, int b) => a > b ? a : b;
+                        public static float Min(float a, float b)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Min(a, b);
+                            if (BitsIsNaN(a) || BitsIsNaN(b))
+                                return FromBits(0x7fc0_0000u);
+                            return OrderKey(a) <= OrderKey(b) ? a : b;
+                        }
+                        public static float Max(float a, float b)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Max(a, b);
+                            if (BitsIsNaN(a) || BitsIsNaN(b))
+                                return FromBits(0x7fc0_0000u);
+                            return OrderKey(a) >= OrderKey(b) ? a : b;
+                        }
+                        public static float Floor(float v)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return BitsIsNaN(v) ? v : System.MathF.Floor(v);
+                            var bits = ToBits(v);
+                            var exp = (int)((bits >> 23) & 0xffu) - 127;
+                            if (exp >= 23) return v;
+                            var neg = (bits & 0x8000_0000u) != 0u;
+                            if (exp < 0) return (bits & 0x7fff_ffffu) == 0u ? v : FromBits(neg ? 0xbf80_0000u : 0u);
+                            var unit = 1u << (23 - exp);
+                            var frac = bits & (unit - 1u);
+                            if (frac == 0u) return v;
+                            var trunc = bits & ~(unit - 1u);
+                            return FromBits(neg ? trunc + unit : trunc);
+                        }
+                        public static int Name6(uint v)
+                        {
+                            var r = 0;
+                            while (v != 0u)
+                            {
+                                v &= v - 1u;
+                                r++;
+                            }
+                            return r;
+                        }
                     }
+
             // BEGIN_CITED
             public static float[] Name1(Name2 value1)
             {
@@ -1006,6 +1316,64 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal static class Holder
                 {
+                    private static class Math
+                    {
+                        private static class OpaqueChoice { internal static extern T Value<T>(); }
+                        private static uint ToBits(float v) => (uint)System.BitConverter.SingleToInt32Bits(v);
+                        private static float FromBits(uint b) => System.BitConverter.Int32BitsToSingle((int)b);
+                        private static bool BitsIsNaN(float v) => (ToBits(v) & 0x7fff_ffffu) > 0x7f80_0000u;
+                        private static int OrderKey(float v) { var b = System.BitConverter.SingleToInt32Bits(v); return b >= 0 ? b : b ^ 0x7fff_ffff; }
+                        public static float PositiveInfinity => FromBits(0x7f80_0000u);
+                        public static float NaN => FromBits(0x7fc0_0000u);
+                        public const float Name4 = 3.14159265f;
+                        public static bool IsFinite(float v) => (ToBits(v) & 0x7f80_0000u) != 0x7f80_0000u;
+                        public static bool IsNaN(float v) => OpaqueChoice.Value<bool>() ? float.IsNaN(v) : BitsIsNaN(v);
+                        public static float Abs(float v) => FromBits(ToBits(v) & 0x7fff_ffffu);
+                        public static int Min(int a, int b) => a < b ? a : b;
+                        public static int Max(int a, int b) => a > b ? a : b;
+                        public static float Min(float a, float b)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Min(a, b);
+                            if (BitsIsNaN(a) || BitsIsNaN(b))
+                                return FromBits(0x7fc0_0000u);
+                            return OrderKey(a) <= OrderKey(b) ? a : b;
+                        }
+                        public static float Max(float a, float b)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Max(a, b);
+                            if (BitsIsNaN(a) || BitsIsNaN(b))
+                                return FromBits(0x7fc0_0000u);
+                            return OrderKey(a) >= OrderKey(b) ? a : b;
+                        }
+                        public static float Floor(float v)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return BitsIsNaN(v) ? v : System.MathF.Floor(v);
+                            var bits = ToBits(v);
+                            var exp = (int)((bits >> 23) & 0xffu) - 127;
+                            if (exp >= 23) return v;
+                            var neg = (bits & 0x8000_0000u) != 0u;
+                            if (exp < 0) return (bits & 0x7fff_ffffu) == 0u ? v : FromBits(neg ? 0xbf80_0000u : 0u);
+                            var unit = 1u << (23 - exp);
+                            var frac = bits & (unit - 1u);
+                            if (frac == 0u) return v;
+                            var trunc = bits & ~(unit - 1u);
+                            return FromBits(neg ? trunc + unit : trunc);
+                        }
+                        public static int Name6(uint v)
+                        {
+                            var r = 0;
+                            while (v != 0u)
+                            {
+                                v &= v - 1u;
+                                r++;
+                            }
+                            return r;
+                        }
+                    }
+
             // BEGIN_CITED
             internal static float[] Name1(Name2 value1, int value2, out bool value3)
             {
@@ -1267,6 +1635,64 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal static class Holder
                 {
+                    private static class Math
+                    {
+                        private static class OpaqueChoice { internal static extern T Value<T>(); }
+                        private static uint ToBits(float v) => (uint)System.BitConverter.SingleToInt32Bits(v);
+                        private static float FromBits(uint b) => System.BitConverter.Int32BitsToSingle((int)b);
+                        private static bool BitsIsNaN(float v) => (ToBits(v) & 0x7fff_ffffu) > 0x7f80_0000u;
+                        private static int OrderKey(float v) { var b = System.BitConverter.SingleToInt32Bits(v); return b >= 0 ? b : b ^ 0x7fff_ffff; }
+                        public static float PositiveInfinity => FromBits(0x7f80_0000u);
+                        public static float NaN => FromBits(0x7fc0_0000u);
+                        public const float Name4 = 3.14159265f;
+                        public static bool IsFinite(float v) => (ToBits(v) & 0x7f80_0000u) != 0x7f80_0000u;
+                        public static bool IsNaN(float v) => OpaqueChoice.Value<bool>() ? float.IsNaN(v) : BitsIsNaN(v);
+                        public static float Abs(float v) => FromBits(ToBits(v) & 0x7fff_ffffu);
+                        public static int Min(int a, int b) => a < b ? a : b;
+                        public static int Max(int a, int b) => a > b ? a : b;
+                        public static float Min(float a, float b)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Min(a, b);
+                            if (BitsIsNaN(a) || BitsIsNaN(b))
+                                return FromBits(0x7fc0_0000u);
+                            return OrderKey(a) <= OrderKey(b) ? a : b;
+                        }
+                        public static float Max(float a, float b)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Max(a, b);
+                            if (BitsIsNaN(a) || BitsIsNaN(b))
+                                return FromBits(0x7fc0_0000u);
+                            return OrderKey(a) >= OrderKey(b) ? a : b;
+                        }
+                        public static float Floor(float v)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return BitsIsNaN(v) ? v : System.MathF.Floor(v);
+                            var bits = ToBits(v);
+                            var exp = (int)((bits >> 23) & 0xffu) - 127;
+                            if (exp >= 23) return v;
+                            var neg = (bits & 0x8000_0000u) != 0u;
+                            if (exp < 0) return (bits & 0x7fff_ffffu) == 0u ? v : FromBits(neg ? 0xbf80_0000u : 0u);
+                            var unit = 1u << (23 - exp);
+                            var frac = bits & (unit - 1u);
+                            if (frac == 0u) return v;
+                            var trunc = bits & ~(unit - 1u);
+                            return FromBits(neg ? trunc + unit : trunc);
+                        }
+                        public static int Name6(uint v)
+                        {
+                            var r = 0;
+                            while (v != 0u)
+                            {
+                                v &= v - 1u;
+                                r++;
+                            }
+                            return r;
+                        }
+                    }
+
                     private static void Name5(ReadOnlySpan<float> a, ReadOnlySpan<bool> b, ReadOnlySpan<float> c, int[] d) { }
                     private static void Name9(ReadOnlySpan<float> a, int[] b, int c, long d, int e, int f, int g, int h, int i, int j, int k) { }
                     private static int Name10(ReadOnlySpan<float> a, int[] b, int c, long d, int e, int f, int g, int h, int i, int j, long k) => j;
@@ -1332,6 +1758,64 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal static class Holder
                 {
+                    private static class Math
+                    {
+                        private static class OpaqueChoice { internal static extern T Value<T>(); }
+                        private static uint ToBits(float v) => (uint)System.BitConverter.SingleToInt32Bits(v);
+                        private static float FromBits(uint b) => System.BitConverter.Int32BitsToSingle((int)b);
+                        private static bool BitsIsNaN(float v) => (ToBits(v) & 0x7fff_ffffu) > 0x7f80_0000u;
+                        private static int OrderKey(float v) { var b = System.BitConverter.SingleToInt32Bits(v); return b >= 0 ? b : b ^ 0x7fff_ffff; }
+                        public static float PositiveInfinity => FromBits(0x7f80_0000u);
+                        public static float NaN => FromBits(0x7fc0_0000u);
+                        public const float Name4 = 3.14159265f;
+                        public static bool IsFinite(float v) => (ToBits(v) & 0x7f80_0000u) != 0x7f80_0000u;
+                        public static bool IsNaN(float v) => OpaqueChoice.Value<bool>() ? float.IsNaN(v) : BitsIsNaN(v);
+                        public static float Abs(float v) => FromBits(ToBits(v) & 0x7fff_ffffu);
+                        public static int Min(int a, int b) => a < b ? a : b;
+                        public static int Max(int a, int b) => a > b ? a : b;
+                        public static float Min(float a, float b)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Min(a, b);
+                            if (BitsIsNaN(a) || BitsIsNaN(b))
+                                return FromBits(0x7fc0_0000u);
+                            return OrderKey(a) <= OrderKey(b) ? a : b;
+                        }
+                        public static float Max(float a, float b)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Max(a, b);
+                            if (BitsIsNaN(a) || BitsIsNaN(b))
+                                return FromBits(0x7fc0_0000u);
+                            return OrderKey(a) >= OrderKey(b) ? a : b;
+                        }
+                        public static float Floor(float v)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return BitsIsNaN(v) ? v : System.MathF.Floor(v);
+                            var bits = ToBits(v);
+                            var exp = (int)((bits >> 23) & 0xffu) - 127;
+                            if (exp >= 23) return v;
+                            var neg = (bits & 0x8000_0000u) != 0u;
+                            if (exp < 0) return (bits & 0x7fff_ffffu) == 0u ? v : FromBits(neg ? 0xbf80_0000u : 0u);
+                            var unit = 1u << (23 - exp);
+                            var frac = bits & (unit - 1u);
+                            if (frac == 0u) return v;
+                            var trunc = bits & ~(unit - 1u);
+                            return FromBits(neg ? trunc + unit : trunc);
+                        }
+                        public static int Name6(uint v)
+                        {
+                            var r = 0;
+                            while (v != 0u)
+                            {
+                                v &= v - 1u;
+                                r++;
+                            }
+                            return r;
+                        }
+                    }
+
                     private static void Name2(ReadOnlySpan<float> a, ReadOnlySpan<bool> b, ReadOnlySpan<float> c, int d, int e, bool f, Span<bool> g) { }
             // BEGIN_CITED
             internal static void Name1(
@@ -1460,6 +1944,64 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal static class Holder
                 {
+                    private static class Math
+                    {
+                        private static class OpaqueChoice { internal static extern T Value<T>(); }
+                        private static uint ToBits(float v) => (uint)System.BitConverter.SingleToInt32Bits(v);
+                        private static float FromBits(uint b) => System.BitConverter.Int32BitsToSingle((int)b);
+                        private static bool BitsIsNaN(float v) => (ToBits(v) & 0x7fff_ffffu) > 0x7f80_0000u;
+                        private static int OrderKey(float v) { var b = System.BitConverter.SingleToInt32Bits(v); return b >= 0 ? b : b ^ 0x7fff_ffff; }
+                        public static float PositiveInfinity => FromBits(0x7f80_0000u);
+                        public static float NaN => FromBits(0x7fc0_0000u);
+                        public const float Name4 = 3.14159265f;
+                        public static bool IsFinite(float v) => (ToBits(v) & 0x7f80_0000u) != 0x7f80_0000u;
+                        public static bool IsNaN(float v) => OpaqueChoice.Value<bool>() ? float.IsNaN(v) : BitsIsNaN(v);
+                        public static float Abs(float v) => FromBits(ToBits(v) & 0x7fff_ffffu);
+                        public static int Min(int a, int b) => a < b ? a : b;
+                        public static int Max(int a, int b) => a > b ? a : b;
+                        public static float Min(float a, float b)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Min(a, b);
+                            if (BitsIsNaN(a) || BitsIsNaN(b))
+                                return FromBits(0x7fc0_0000u);
+                            return OrderKey(a) <= OrderKey(b) ? a : b;
+                        }
+                        public static float Max(float a, float b)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Max(a, b);
+                            if (BitsIsNaN(a) || BitsIsNaN(b))
+                                return FromBits(0x7fc0_0000u);
+                            return OrderKey(a) >= OrderKey(b) ? a : b;
+                        }
+                        public static float Floor(float v)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return BitsIsNaN(v) ? v : System.MathF.Floor(v);
+                            var bits = ToBits(v);
+                            var exp = (int)((bits >> 23) & 0xffu) - 127;
+                            if (exp >= 23) return v;
+                            var neg = (bits & 0x8000_0000u) != 0u;
+                            if (exp < 0) return (bits & 0x7fff_ffffu) == 0u ? v : FromBits(neg ? 0xbf80_0000u : 0u);
+                            var unit = 1u << (23 - exp);
+                            var frac = bits & (unit - 1u);
+                            if (frac == 0u) return v;
+                            var trunc = bits & ~(unit - 1u);
+                            return FromBits(neg ? trunc + unit : trunc);
+                        }
+                        public static int Name6(uint v)
+                        {
+                            var r = 0;
+                            while (v != 0u)
+                            {
+                                v &= v - 1u;
+                                r++;
+                            }
+                            return r;
+                        }
+                    }
+
                     private static bool Name2(ReadOnlySpan<float> s) => true;
                     private static void Name7(ReadOnlySpan<bool> a, int[] b) { }
                     private static void Name11(ReadOnlySpan<float> a, int[] b, int c, int d, int e, int f, Span<bool> g) { }
@@ -1522,6 +2064,64 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Name2 { public const int Name3 = 4; }
                 internal static class Holder
                 {
+                    private static class Math
+                    {
+                        private static class OpaqueChoice { internal static extern T Value<T>(); }
+                        private static uint ToBits(float v) => (uint)System.BitConverter.SingleToInt32Bits(v);
+                        private static float FromBits(uint b) => System.BitConverter.Int32BitsToSingle((int)b);
+                        private static bool BitsIsNaN(float v) => (ToBits(v) & 0x7fff_ffffu) > 0x7f80_0000u;
+                        private static int OrderKey(float v) { var b = System.BitConverter.SingleToInt32Bits(v); return b >= 0 ? b : b ^ 0x7fff_ffff; }
+                        public static float PositiveInfinity => FromBits(0x7f80_0000u);
+                        public static float NaN => FromBits(0x7fc0_0000u);
+                        public const float Name4 = 3.14159265f;
+                        public static bool IsFinite(float v) => (ToBits(v) & 0x7f80_0000u) != 0x7f80_0000u;
+                        public static bool IsNaN(float v) => OpaqueChoice.Value<bool>() ? float.IsNaN(v) : BitsIsNaN(v);
+                        public static float Abs(float v) => FromBits(ToBits(v) & 0x7fff_ffffu);
+                        public static int Min(int a, int b) => a < b ? a : b;
+                        public static int Max(int a, int b) => a > b ? a : b;
+                        public static float Min(float a, float b)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Min(a, b);
+                            if (BitsIsNaN(a) || BitsIsNaN(b))
+                                return FromBits(0x7fc0_0000u);
+                            return OrderKey(a) <= OrderKey(b) ? a : b;
+                        }
+                        public static float Max(float a, float b)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Max(a, b);
+                            if (BitsIsNaN(a) || BitsIsNaN(b))
+                                return FromBits(0x7fc0_0000u);
+                            return OrderKey(a) >= OrderKey(b) ? a : b;
+                        }
+                        public static float Floor(float v)
+                        {
+                            if (OpaqueChoice.Value<bool>())
+                                return BitsIsNaN(v) ? v : System.MathF.Floor(v);
+                            var bits = ToBits(v);
+                            var exp = (int)((bits >> 23) & 0xffu) - 127;
+                            if (exp >= 23) return v;
+                            var neg = (bits & 0x8000_0000u) != 0u;
+                            if (exp < 0) return (bits & 0x7fff_ffffu) == 0u ? v : FromBits(neg ? 0xbf80_0000u : 0u);
+                            var unit = 1u << (23 - exp);
+                            var frac = bits & (unit - 1u);
+                            if (frac == 0u) return v;
+                            var trunc = bits & ~(unit - 1u);
+                            return FromBits(neg ? trunc + unit : trunc);
+                        }
+                        public static int Name6(uint v)
+                        {
+                            var r = 0;
+                            while (v != 0u)
+                            {
+                                v &= v - 1u;
+                                r++;
+                            }
+                            return r;
+                        }
+                    }
+
             // BEGIN_CITED
             private static long Name1(
                 ReadOnlySpan<float> value1,
@@ -1772,17 +2372,17 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal sealed class Name1
                 {
-                    public Name1(Name2 opts) => Options = opts;
-                    public Name2 Options { get; }
+                    public Name1(Name2 opts) => Name9 = opts;
+                    public Name2 Name9 { get; }
                 }
-                internal sealed class ConfigSource
+                internal sealed class Name10
                 {
                     public object? Name3 { get; init; }
                     public bool? Name4 { get; init; }
                 }
                 internal static class Holder
                 {
-                    internal static Name1 Build(object value1, ConfigSource value3)
+                    internal static Name1 Build(object value1, Name10 value3)
                     {
             // BEGIN_CITED
             var value2 = new Name1(new Name2

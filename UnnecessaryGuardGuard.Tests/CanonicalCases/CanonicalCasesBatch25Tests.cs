@@ -342,7 +342,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         internal global::Microsoft.CodeAnalysis.INamedTypeSymbol? Name14 { get; } = OpaqueStub.Value<global::Microsoft.CodeAnalysis.INamedTypeSymbol?>();
                         internal global::Microsoft.CodeAnalysis.INamedTypeSymbol? Name15 { get; } = OpaqueStub.Value<global::Microsoft.CodeAnalysis.INamedTypeSymbol?>();
                         internal global::Microsoft.CodeAnalysis.INamedTypeSymbol? Name16 { get; } = OpaqueStub.Value<global::Microsoft.CodeAnalysis.INamedTypeSymbol?>();
-                        // NativeSymbols.Is, NativeAllocationAnalyzer.cs:254-265 at NAM 9349e57.
+
                         internal static bool Name11(global::Microsoft.CodeAnalysis.ITypeSymbol? value35, global::Microsoft.CodeAnalysis.INamedTypeSymbol? value36)
                         {
                             if (value35 is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } value66)
