@@ -47,9 +47,16 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public async Task AnArrayHandedAsAnObjectLeavesTheCalleeSilentAsync() =>
             Assert.Contains(await IdsAsync("System.GC.KeepAlive(values);").ConfigureAwait(true), id => id is "UGG1002");
 
-        private static async Task<string[]> IdsAsync(string extra)
+        // Silent guard kept: an object of an own class is handed as `object`, and it holds a delegate the library may call.
+        [Fact]
+        public async Task AnOwnObjectHoldingADelegateKeepsTheGuardAsync() =>
+            Assert.DoesNotContain(
+                await IdsAsync("System.GC.KeepAlive(_holder);", " private sealed class Holder { public System.Action? Run; } private readonly Holder _holder = new Holder();").ConfigureAwait(true),
+                id => id is "UGG1002");
+
+        private static async Task<string[]> IdsAsync(string extra, string members = "")
         {
-            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Method("items.Count <= 1", extra))).ConfigureAwait(false);
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Method("items.Count <= 1", extra) + members)).ConfigureAwait(false);
             return diagnostics.Select(d => d.Id).ToArray();
         }
 

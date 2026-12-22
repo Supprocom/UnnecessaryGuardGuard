@@ -260,7 +260,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return (conv.OperatorMethod is null || StatementSafety.IsSpanImplicitConversion(conv))
                         && !StatementSafety.MayThrowInState(conv, facts, state);
                 // A library method given a delegate may call it, and then what the delegate does happens here. A parameter typed
-                // object or Delegate can hold one.
+                // object or Delegate can hold one, unless the value's own type can hold no delegate and runs no code of the analysed assembly.
                 case IInvocationOperation { TargetMethod.OriginalDefinition.DeclaringSyntaxReferences.IsEmpty: true } outside
                     when outside.Arguments.Any(CanHandOverADelegate):
                     return false;
@@ -283,8 +283,23 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             return value is IDelegateCreationOperation
                 || value.Type?.TypeKind == TypeKind.Delegate
-                || argument.Parameter?.Type.SpecialType is SpecialType.System_Object or SpecialType.System_Delegate or SpecialType.System_MulticastDelegate;
+                || (argument.Parameter?.Type.SpecialType is SpecialType.System_Object or SpecialType.System_Delegate or SpecialType.System_MulticastDelegate
+                    && !IsPlainData(value.Type));
         }
+
+        // A number, bool, char, enum or string, or an array of those.
+        private static bool IsPlainData(ITypeSymbol? type) =>
+            type switch
+            {
+                null => false,
+                IArrayTypeSymbol array => IsPlainData(array.ElementType),
+                { TypeKind: TypeKind.Enum } => true,
+                _ => type.SpecialType is SpecialType.System_Boolean or SpecialType.System_Char or SpecialType.System_String
+                    or SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16
+                    or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64
+                    or SpecialType.System_IntPtr or SpecialType.System_UIntPtr
+                    or SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal,
+            };
 
         private static bool IsNonNullReceiver(IOperation? instance, MethodFacts facts, FactState state) =>
             instance is null or IInstanceReferenceOperation
