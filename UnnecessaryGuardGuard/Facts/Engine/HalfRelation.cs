@@ -38,17 +38,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
-            // A call that is not known to be a Min but hands back one of its arguments still stays below a bound both are within.
-            var candidate = ReadMin(context, invocation);
-            var isMin = candidate is not null;
-            if (!isMin
-                && MayPickAnArgument(invocation.TargetMethod)
-                && IsArgumentPick(context, invocation.TargetMethod)
-                && invocation.Arguments is [{ Parameter.Ordinal: 0 } leftArgument, var rightArgument])
-            {
-                candidate = (invocation.TargetMethod.OriginalDefinition, leftArgument.Value, rightArgument.Value, ExactCeilingOf(invocation.TargetMethod.ReturnType));
-            }
-
+            var (candidate, isMin) = ReadMinOrPick(context, invocation);
             if (candidate is not { } read)
             {
                 return null;
@@ -91,6 +81,25 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return PredicateKey.CreateHalfRelation(read.Min, key, total, read.MaxExactExclusive);
+        }
+
+        // The two values the call picks between: a Min's, or else those of a call that hands back one of its arguments.
+        private static ((IMethodSymbol Min, IOperation First, IOperation Second, long? MaxExactExclusive)? Call, bool IsMin) ReadMinOrPick(
+            FactContext context,
+            IInvocationOperation invocation)
+        {
+            // A call that is not known to be a Min but hands back one of its arguments still stays below a bound both are within.
+            var candidate = ReadMin(context, invocation);
+            var isMin = candidate is not null;
+            if (!isMin
+                && MayPickAnArgument(invocation.TargetMethod)
+                && IsArgumentPick(context, invocation.TargetMethod)
+                && invocation.Arguments is [{ Parameter.Ordinal: 0 } leftArgument, var rightArgument])
+            {
+                candidate = (invocation.TargetMethod.OriginalDefinition, leftArgument.Value, rightArgument.Value, ExactCeilingOf(invocation.TargetMethod.ReturnType));
+            }
+
+            return (candidate, isMin);
         }
 
         // The cheap part of the question, from the signature alone.
