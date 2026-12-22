@@ -72,12 +72,24 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1002");
         }
 
+        // Run hands in the list that reading the lazy value adds to.
+        [Theory]
+        [InlineData("", "var once = Once.Value;")]
+        [InlineData("var once = Once.Value;", "")]
+        public async Task ALazyValueThatGrowsTheListKeepsTheGuardAsync(string beforeGrow, string after)
+        {
+            string method = Method("rest.Count == 0", beforeGrow, string.Empty, after) + "\npublic float Run() => M(Shared);";
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(method)).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1002");
+        }
+
         // `items` names the caller's variable, so writing that variable changes which count is read.
         [Fact]
         public async Task AnInParameterTheCallerCanMoveKeepsTheGuardAsync()
         {
             string method = Method("rest.Count == 0", string.Empty, string.Empty, "Held = System.Array.Empty<float>();")
-                .Replace("float M(System", "float M(in System", System.StringComparison.Ordinal);
+                .Replace("float M(System", "float M(in System", System.StringComparison.Ordinal)
+                + "\npublic float Run() => M(in Held);";
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(method)).ConfigureAwait(true);
             Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1002");
         }
@@ -95,8 +107,6 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [InlineData("", "", "var same = (System.Collections.Generic.List<float>)items; same.Add(1f);")]
         [InlineData("", "", "zeros++;")]
         [InlineData("", "", "ref var same = ref items; same = _source;")]
-        [InlineData("", "", "var once = Once.Value;")]
-        [InlineData("var once = Once.Value;", "", "")]
         public async Task ABrokenPartitionKeepsTheGuardAsync(string beforeGrow, string other, string after)
         {
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Method("rest.Count == 0", beforeGrow, other, after))).ConfigureAwait(true);
