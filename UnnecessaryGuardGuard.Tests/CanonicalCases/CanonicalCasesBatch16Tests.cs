@@ -6690,6 +6690,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal unsafe partial class Name9
                 {
             // BEGIN_CITED
+                /// <summary>Returns the methods found behind the arguments of the given call.</summary>
                 private ImmutableArray<IMethodSymbol> Name8(IInvocationOperation value1, HashSet<ISymbol> value2, CancellationToken value3)
                 {
                     if (!Name1(value1.TargetMethod))
@@ -6853,6 +6854,127 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
                 }
                 internal static class OpaqueStub { internal static extern T Value<T>(); }
+            }
+
+            """";
+
+        // Why (Overwatch ruling for 0.1.3): CC-0738 without the summary; a filter in an undocumented method keeps its Warning.
+        private const string Source1580 =
+            """"
+            using System;
+            using System.Buffers;
+            using System.Buffers.Binary;
+            using System.Collections;
+            using System.Collections.Concurrent;
+            using System.Collections.Frozen;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.ComponentModel;
+            using System.Diagnostics;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.IO;
+            using System.IO.MemoryMappedFiles;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.ExceptionServices;
+            using System.Runtime.InteropServices;
+            using System.Runtime.Intrinsics;
+            using System.Runtime.Intrinsics.X86;
+            using System.Security.Cryptography;
+            using System.Text;
+            using System.Text.Json;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using System.Xml;
+            using Microsoft.CodeAnalysis;
+            using Microsoft.CodeAnalysis.CSharp;
+            using Microsoft.CodeAnalysis.CSharp.Syntax;
+            using Microsoft.CodeAnalysis.Diagnostics;
+            using Microsoft.CodeAnalysis.FlowAnalysis;
+            using Microsoft.CodeAnalysis.Operations;
+            using Microsoft.CodeAnalysis.Text;
+            namespace CanonicalCase_1580
+            {
+                public unsafe partial class Name3 : global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer
+                {
+                    public override global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.DiagnosticDescriptor> SupportedDiagnostics { get; }
+                    public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value6) { }
+                    internal unsafe partial class Name4
+                    {
+                        internal static bool Name5(global::Microsoft.CodeAnalysis.ITypeSymbol? value7, global::Microsoft.CodeAnalysis.INamedTypeSymbol? value8) { return default!; }
+                    }
+                }
+                internal unsafe partial class Name9
+                {
+            // BEGIN_CITED
+                private ImmutableArray<IMethodSymbol> Name8(IInvocationOperation value1, HashSet<ISymbol> value2, CancellationToken value3)
+                {
+                    if (!Name1(value1.TargetMethod))
+                    {
+                        return Name2(
+                            value1,
+                            value3,
+                            value2);
+                    }
+
+                    ImmutableArray<IMethodSymbol>.Builder value4 =
+                        ImmutableArray.CreateBuilder<IMethodSymbol>();
+                    foreach (IArgumentOperation value5 in value1.Arguments)
+                    {
+                        if (!Name3.Name4.Name5(   // <- MUST-FIRE here
+                                value5.Parameter?.Type,
+                                Name6))
+                        {
+                            continue;
+                        }
+
+                        value4.AddRange(Name7(
+                            value5.Value,
+                            value3,
+                            value2));
+                    }
+
+                    return value4
+                        .Distinct<IMethodSymbol>(SymbolEqualityComparer.Default)
+                        .ToImmutableArray();
+                }
+            // END_CITED
+                    private readonly global::Microsoft.CodeAnalysis.INamedTypeSymbol? Name6 = default!;
+                    private bool Name1(global::Microsoft.CodeAnalysis.IMethodSymbol value9) { return default!; }
+                    private global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.IMethodSymbol> Name2(global::Microsoft.CodeAnalysis.Operations.IInvocationOperation value10, global::System.Threading.CancellationToken value11, global::System.Collections.Generic.HashSet<global::Microsoft.CodeAnalysis.ISymbol>? value12 = default) { return default!; }
+                    private global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.IMethodSymbol> Name7(global::Microsoft.CodeAnalysis.IOperation? value13, global::System.Threading.CancellationToken value14, global::System.Collections.Generic.HashSet<global::Microsoft.CodeAnalysis.ISymbol>? value15 = default)
+                    {
+                        if (value13 is global::Microsoft.CodeAnalysis.Operations.IDelegateCreationOperation { Target: global::Microsoft.CodeAnalysis.Operations.IMethodReferenceOperation value16 })
+                        {
+                            return [value16.Method];
+                        }
+
+                        if (value13 is global::Microsoft.CodeAnalysis.Operations.ILocalReferenceOperation value17)
+                        {
+                            value15 ??= new global::System.Collections.Generic.HashSet<global::Microsoft.CodeAnalysis.ISymbol>(global::Microsoft.CodeAnalysis.SymbolEqualityComparer.Default);
+                            if (!value15.Add(value17.Local))
+                            {
+                                return [];
+                            }
+
+                            try
+                            {
+                                return Name20(value17.Local, value15, value14);
+                            }
+                            finally
+                            {
+                                value15.Remove(value17.Local);
+                            }
+                        }
+
+                        return [];
+                    }
+                    private static global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.IMethodSymbol> Name20(global::Microsoft.CodeAnalysis.ILocalSymbol value18, global::System.Collections.Generic.HashSet<global::Microsoft.CodeAnalysis.ISymbol> value19, global::System.Threading.CancellationToken value20) => [];
+                }
             }
 
             """";
@@ -7275,6 +7397,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.RightDropWarning,
                 Source0739,
+                roslynReferences: true);
+
+        [Fact(DisplayName = "CC-1580")]
+        public Task CC1580Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1580",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightDropWarning,
+                Source1580,
                 roslynReferences: true);
     }
 }
