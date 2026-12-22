@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
@@ -119,6 +120,41 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             for (int i = 0; i < kept.Length; i++)
             {
                 if (!ReferenceEquals(kept[i], now[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// True when both solves were asked the same and told the same. Solves that get the same answers ask in the same order, so the
+        /// lists are compared place by place.
+        /// </summary>
+        public bool SameAnswers(SolveReceipt other)
+        {
+            SymbolEqualityComparer symbols = SymbolEqualityComparer.Default;
+            return Same(Facts, other.Facts, (a, b) => symbols.Equals(a.Symbol, b.Symbol) && a.EffectiveFact.SameAs(b.EffectiveFact) && a.Cuts == b.Cuts)
+                && Same(Pure, other.Pure, (a, b) => symbols.Equals(a.Method, b.Method) && a.IsPure == b.IsPure && a.Cuts == b.Cuts)
+                && Same(SharedFields, other.SharedFields, (a, b) => symbols.Equals(a.Field, b.Field) && a.IsShared == b.IsShared)
+                && Same(MemberFacts, other.MemberFacts, (a, b) => symbols.Equals(a.Parameter, b.Parameter) && symbols.Equals(a.Member, b.Member) && a.EffectiveFact.SameAs(b.EffectiveFact))
+                && Same(Calls, other.Calls, (a, b) => symbols.Equals(a.Method, b.Method) && SameArguments(a.Arguments, b.Arguments) && SameNullableFact(a.Returned, b.Returned))
+                && Same(OutCalls, other.OutCalls, (a, b) => symbols.Equals(a.Method, b.Method) && SameArguments(a.Arguments, b.Arguments) && SameOutFacts(a.OutFacts, b.OutFacts))
+                && Same(ThrowHelpers, other.ThrowHelpers, (a, b) => symbols.Equals(a.Method, b.Method) && a.Conditions.SequenceEqual(b.Conditions))
+                && Same(ValidatorsWithoutFacts, other.ValidatorsWithoutFacts, (a, b) => symbols.Equals(a, b));
+        }
+
+        private static bool Same<T>(ImmutableArray<T> first, ImmutableArray<T> second, Func<T, T, bool> same)
+        {
+            if (first.Length != second.Length)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < first.Length; i++)
+            {
+                if (!same(first[i], second[i]))
                 {
                     return false;
                 }

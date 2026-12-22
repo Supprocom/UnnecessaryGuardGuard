@@ -569,7 +569,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 static (existing, item) =>
                 {
                     ImmutableArray<CachedSolve> current = existing.IsDefault ? ImmutableArray<CachedSolve>.Empty : existing;
-                    return current.Add(item);
+                    // Two threads that could not wait for each other solve the same: one entry stands for both.
+                    return current.Any(kept => kept.Needed.Equals(item.Needed) && kept.Receipt.SameAnswers(item.Receipt)) ? current : current.Add(item);
                 },
                 candidate);
         }

@@ -31,5 +31,23 @@ namespace UnnecessaryGuardGuard.Tests.Cost
 
             Assert.Equal(Expected, receipt.Order.Select(query => (query.Kind, query.Index)));
         }
+
+        [Fact]
+        public void ReceiptsAreTheSameOnlyWhenEveryAnswerIs()
+        {
+            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, "class C { int first; }");
+            var field = compilation.GetTypeByMetadataName("C")!.GetMembers().OfType<IFieldSymbol>().Single();
+
+            SolveReceipt Told(bool shared)
+            {
+                var builder = new SolveReceipt.Builder();
+                builder.RecordShared(field, shared);
+                return builder.Build();
+            }
+
+            Assert.True(Told(shared: true).SameAnswers(Told(shared: true)));
+            Assert.False(Told(shared: true).SameAnswers(Told(shared: false)));
+            Assert.False(Told(shared: true).SameAnswers(SolveReceipt.Empty));
+        }
     }
 }
