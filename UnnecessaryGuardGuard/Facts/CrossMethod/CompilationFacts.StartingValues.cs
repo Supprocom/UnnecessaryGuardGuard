@@ -33,9 +33,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             // Anything else holds no value of its own: what it hands out is checked where it is returned. A member of another
             // assembly is that build's business.
             ITypeSymbol? type = field?.Type;
-            if (field is null || type is null || member.DeclaringSyntaxReferences.IsEmpty || DefaultMeets(type, contract))
+            bool isPositional = member.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is ParameterSyntax;
+            if (field is null || type is null || member.DeclaringSyntaxReferences.IsEmpty || (!isPositional && DefaultMeets(type, contract)))
             {
                 return true;
+            }
+
+            // A positional member is assigned from its parameter with no statement to check: only the parameter's own contract,
+            // checked at each creation, holds what arrives.
+            if (member.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is ParameterSyntax positional)
+            {
+                return CompilationModels.Of(_compilation, positional.SyntaxTree).GetDeclaredSymbol(positional) is IParameterSymbol given
+                    && Contract.Of(given) is { } asked
+                    && asked.IsAtLeastAsTightAs(contract);
             }
 
             INamedTypeSymbol owner = member.ContainingType;
@@ -45,7 +55,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             if (member.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax()
-                is VariableDeclaratorSyntax { Initializer: not null } or PropertyDeclarationSyntax { Initializer: not null } or ParameterSyntax)
+                is VariableDeclaratorSyntax { Initializer: not null } or PropertyDeclarationSyntax { Initializer: not null })
             {
                 return true;
             }

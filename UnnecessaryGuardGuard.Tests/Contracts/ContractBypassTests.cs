@@ -51,5 +51,12 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         [InlineData("internal sealed class K { public static explicit operator K([InRange(0, 10)] int v) { if (v > 10) { throw new InvalidOperationException(); } return new K(); } }\ninternal K Run() => (K)99;", false)]
         public async Task AParameterWhoseCallIsNotCheckedGivesNoRangeAsync(string members, bool reported) =>
             Assert.Equal(reported, await FoundAsync(members, "UGG1001").ConfigureAwait(true));
+
+        // A contract on the property alone leaves the creation with 99 unchecked.
+        [Theory]
+        [InlineData("internal sealed record K([property: InRange(0, 10)] int P);\ninternal K Make() => new K(99);\ninternal int Run(K k) { if (k.P > 10) { throw new InvalidOperationException(); } return k.P; }", false)]
+        [InlineData("internal sealed record K([InRange(0, 10)][property: InRange(0, 10)] int P);\ninternal K Make() => new K(9);\ninternal int Run(K k) { if (k.P > 10) { throw new InvalidOperationException(); } return k.P; }", true)]
+        public async Task APositionalMemberHoldsWhatItsParameterIsAskedForAsync(string members, bool reported) =>
+            Assert.Equal(reported, await FoundAsync(members, "UGG1001").ConfigureAwait(true));
     }
 }
