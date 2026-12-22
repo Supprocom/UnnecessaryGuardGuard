@@ -1722,7 +1722,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             public ValueFact ElementFactOf(ISymbol symbol)
             {
-                if (_receipt is not null)
+                // Without contract attributes the answer is Top under every view, so it does not make the read unrepeatable.
+                if (_receipt is not null && _inner.UnderlyingCompilationFacts?.HasContractAttributes != false)
                 {
                     _receipt.Uncacheable = true;
                 }

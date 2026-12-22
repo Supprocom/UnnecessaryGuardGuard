@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 
@@ -16,9 +17,17 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         [ThreadStatic]
         private static Footprint? _current;
 
-        private readonly Dictionary<SyntaxTree, HashSet<TextSpan>> _regions = new();
-        private readonly HashSet<(SyntaxTree Tree, TextSpan Span)> _seen = new();
-        private HashSet<Footprint>? _merged;
+        // What this computation read itself. What the computations inside it read is kept by reference: a finished footprint
+        // never changes, and copying its reads into every computation around it cost more than the rare walk over them.
+        private Dictionary<SyntaxTree, HashSet<TextSpan>>? _regions;
+        private HashSet<(SyntaxTree Tree, TextSpan Span)>? _seen;
+        private List<Footprint>? _inner;
+        private HashSet<Footprint>? _innerSet;
+        private bool _hasRegions;
+        private bool _hasSeen;
+
+        // The whole of it, gathered on first need; an immutable object published once.
+        private Flat? _flat;
 
         /// <summary>The footprint of the computation running on this thread, or null.</summary>
         public static Footprint? Current => _current;
@@ -54,6 +63,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>Records that the removed checks of <paramref name="region"/> were read, and which there were.</summary>
         public void Read(SyntaxTree tree, TextSpan region, IReadOnlyList<TextSpan>? removed)
         {
+            _regions ??= new Dictionary<SyntaxTree, HashSet<TextSpan>>();
             if (!_regions.TryGetValue(tree, out HashSet<TextSpan>? regions))
             {
                 regions = new HashSet<TextSpan>();
@@ -61,6 +71,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             _ = regions.Add(region);
+            _hasRegions = true;
             if (removed is null)
             {
                 return;
@@ -70,7 +81,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 if (span.OverlapsWith(region))
                 {
-                    _ = _seen.Add((tree, span));
+                    _ = (_seen ??= new HashSet<(SyntaxTree Tree, TextSpan Span)>()).Add((tree, span));
+                    _hasSeen = true;
                 }
             }
         }
@@ -78,55 +90,47 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>Adds what a finished computation read to this one.</summary>
         public void Add(Footprint other)
         {
+            DiffersWhenMissed |= other.DiffersWhenMissed;
+            DiffersWhenClosed |= other.DiffersWhenClosed;
             if (ReferenceEquals(other, this)
-                || (!other.DiffersWhenMissed && !other.DiffersWhenClosed && other._regions.Count == 0 && other._seen.Count == 0)
-                || !(_merged ??= new HashSet<Footprint>()).Add(other))
+                || (!other._hasRegions && !other._hasSeen)
+                || !(_innerSet ??= new HashSet<Footprint>()).Add(other))
             {
                 return;
             }
 
-            DiffersWhenMissed |= other.DiffersWhenMissed;
-            DiffersWhenClosed |= other.DiffersWhenClosed;
-            foreach (KeyValuePair<SyntaxTree, HashSet<TextSpan>> entry in other._regions)
-            {
-                if (!_regions.TryGetValue(entry.Key, out HashSet<TextSpan>? regions))
-                {
-                    regions = new HashSet<TextSpan>();
-                    _regions[entry.Key] = regions;
-                }
-
-                regions.UnionWith(entry.Value);
-            }
-
-            _seen.UnionWith(other._seen);
+            _hasRegions |= other._hasRegions;
+            _hasSeen |= other._hasSeen;
+            (_inner ??= new List<Footprint>()).Add(other);
         }
 
         /// <summary>True when the regions read have exactly the removed spans in <paramref name="removedByTree"/> that they had when they were read.</summary>
         public bool Holds(IReadOnlyDictionary<SyntaxTree, ImmutableArray<TextSpan>>? removedByTree)
         {
-            foreach ((SyntaxTree tree, TextSpan span) in _seen)
+            if (removedByTree is null)
             {
-                if (removedByTree is null || !removedByTree.TryGetValue(tree, out ImmutableArray<TextSpan> spans) || !spans.Contains(span))
+                return !_hasSeen;
+            }
+
+            Flat flat = Volatile.Read(ref _flat) ?? Gather();
+            foreach ((SyntaxTree tree, TextSpan span) in flat.Seen)
+            {
+                if (!removedByTree.TryGetValue(tree, out ImmutableArray<TextSpan> spans) || !spans.Contains(span))
                 {
                     return false;
                 }
             }
 
-            if (removedByTree is null)
-            {
-                return true;
-            }
-
             foreach (KeyValuePair<SyntaxTree, ImmutableArray<TextSpan>> entry in removedByTree)
             {
-                if (!_regions.TryGetValue(entry.Key, out HashSet<TextSpan>? regions))
+                if (!flat.Regions.TryGetValue(entry.Key, out HashSet<TextSpan>? regions))
                 {
                     continue;
                 }
 
                 foreach (TextSpan span in entry.Value)
                 {
-                    if (_seen.Contains((entry.Key, span)))
+                    if (flat.Seen.Contains((entry.Key, span)))
                     {
                         continue;
                     }
@@ -142,6 +146,62 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             return true;
+        }
+
+        private Flat Gather()
+        {
+            var flat = new Flat(new Dictionary<SyntaxTree, HashSet<TextSpan>>(), new HashSet<(SyntaxTree Tree, TextSpan Span)>());
+            var visited = new HashSet<Footprint> { this };
+            var pending = new Stack<Footprint>();
+            pending.Push(this);
+            while (pending.Count > 0)
+            {
+                Footprint next = pending.Pop();
+                if (next._regions is not null)
+                {
+                    foreach (KeyValuePair<SyntaxTree, HashSet<TextSpan>> entry in next._regions)
+                    {
+                        if (!flat.Regions.TryGetValue(entry.Key, out HashSet<TextSpan>? regions))
+                        {
+                            regions = new HashSet<TextSpan>();
+                            flat.Regions[entry.Key] = regions;
+                        }
+
+                        regions.UnionWith(entry.Value);
+                    }
+                }
+
+                if (next._seen is not null)
+                {
+                    flat.Seen.UnionWith(next._seen);
+                }
+
+                if (next._inner is not null)
+                {
+                    foreach (Footprint inner in next._inner)
+                    {
+                        if (visited.Add(inner))
+                        {
+                            pending.Push(inner);
+                        }
+                    }
+                }
+            }
+
+            return Interlocked.CompareExchange(ref _flat, flat, null) ?? flat;
+        }
+
+        private sealed class Flat
+        {
+            public Flat(Dictionary<SyntaxTree, HashSet<TextSpan>> regions, HashSet<(SyntaxTree Tree, TextSpan Span)> seen)
+            {
+                Regions = regions;
+                Seen = seen;
+            }
+
+            public Dictionary<SyntaxTree, HashSet<TextSpan>> Regions { get; }
+
+            public HashSet<(SyntaxTree Tree, TextSpan Span)> Seen { get; }
         }
 
         /// <summary>The running footprint; disposing restores the one around it and adds this one to it unless discarded.</summary>

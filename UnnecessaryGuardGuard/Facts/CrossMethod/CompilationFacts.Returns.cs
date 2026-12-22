@@ -10,7 +10,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IOperation, BodyReturnInfo> ReturnInfos = new();
 
         private readonly System.Collections.Concurrent.ConcurrentDictionary<CallKey, System.Lazy<Tracked<ValueFact?>>> _callReturns = new(new CallKeyComparer());
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<CallKey, Tracked<PureCallEntry>> _pureCallReturns = new(new CallKeyComparer());
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<CallKey, System.Collections.Immutable.ImmutableArray<Tracked<PureCallEntry>>> _pureCallReturns = new(new CallKeyComparer());
         private readonly System.Collections.Concurrent.ConcurrentDictionary<CallKey, Tracked<DepthFreePureCallEntry>> _depthFreePureCallReturns = new(new CallKeyComparer());
 
         [System.ThreadStatic]
@@ -221,70 +221,102 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 asked => ReadCall(definition, body, asked.Arguments, backingFacts, returnInfo, pureKey));
         }
 
-        private bool TryPeekPureCallEntry(
-            IMethodSymbol definition,
-            System.Collections.Immutable.ImmutableArray<ValueFact> arguments,
-            out PureCallEntry? entry)
+        // One call can have been read under several sets of outside answers (a read cut deeper down knows less than one near the top),
+        // so every read is kept and the one that still matches is taken.
+        private bool TryPeekPureCall(IMethodSymbol definition, System.Collections.Immutable.ImmutableArray<ValueFact> arguments, out ValueFact? returned)
         {
             var depthFreeKey = new CallKey(definition, arguments, Backing: null, Depth: 0);
-            if (_depthFreePureCallReturns.TryGetValue(depthFreeKey, out Tracked<DepthFreePureCallEntry>? dfHit)
-                && _helperEvalDepth <= dfHit.Value.MaxValidDepth)
+            if (FindDepthFreePureCall(depthFreeKey, _helperEvalDepth) is { } depthFree && CanPeekPureReceipt(depthFree.Value.Entry.Receipt))
             {
-                entry = dfHit.Value.Entry;
-                return true;
-            }
-
-            if (_across.DepthFreePureCallReturns.Find(depthFreeKey, _mode, _removedByTree) is { } dfAcross
-                && _helperEvalDepth <= dfAcross.Value.MaxValidDepth)
-            {
-                _ = _depthFreePureCallReturns.TryAdd(depthFreeKey, dfAcross);
-                entry = dfAcross.Value.Entry;
+                returned = depthFree.Value.Entry.Fact;
                 return true;
             }
 
             var pureKey = new CallKey(definition, arguments, Backing: null, _helperEvalDepth);
-            if (!_pureCallReturns.TryGetValue(pureKey, out Tracked<PureCallEntry>? hit))
+            foreach (Tracked<PureCallEntry> hit in PureCallsOf(pureKey))
             {
-                hit = _across.PureCallReturns.Find(pureKey, _mode, _removedByTree) is { } acrossHit
-                    ? _pureCallReturns.GetOrAdd(pureKey, acrossHit)
-                    : null;
+                if (CanPeekPureReceipt(hit.Value.Receipt))
+                {
+                    returned = hit.Value.Fact;
+                    return true;
+                }
             }
 
-            entry = hit?.Value;
-            return entry is not null;
+            returned = null;
+            return false;
+        }
+
+        private Tracked<DepthFreePureCallEntry>? FindDepthFreePureCall(CallKey depthFreeKey, int depth)
+        {
+            if (_depthFreePureCallReturns.TryGetValue(depthFreeKey, out Tracked<DepthFreePureCallEntry>? own)
+                && depth <= own.Value.MaxValidDepth)
+            {
+                return own;
+            }
+
+            if (_across.DepthFreePureCallReturns.Find(depthFreeKey, _mode, _removedByTree) is { } other
+                && depth <= other.Value.MaxValidDepth)
+            {
+                _ = _depthFreePureCallReturns.TryAdd(depthFreeKey, other);
+                return other;
+            }
+
+            return null;
+        }
+
+        private System.Collections.Immutable.ImmutableArray<Tracked<PureCallEntry>> PureCallsOf(CallKey pureKey)
+        {
+            if (_pureCallReturns.TryGetValue(pureKey, out System.Collections.Immutable.ImmutableArray<Tracked<PureCallEntry>> held))
+            {
+                return held;
+            }
+
+            return _across.PureCallReturns.Find(pureKey, _mode, _removedByTree) is { } other
+                ? _pureCallReturns.GetOrAdd(pureKey, System.Collections.Immutable.ImmutableArray.Create(other))
+                : System.Collections.Immutable.ImmutableArray<Tracked<PureCallEntry>>.Empty;
+        }
+
+        private void KeepPureCall(CallKey pureKey, Tracked<PureCallEntry> read)
+        {
+            const int MaxReadsPerCall = sizeof(long) * sizeof(short);
+            _ = _pureCallReturns.AddOrUpdate(
+                pureKey,
+                _ => System.Collections.Immutable.ImmutableArray.Create(read),
+                (_, held) => held.Length >= MaxReadsPerCall ? held : held.Add(read));
         }
 
         private bool TryFindPureCallReturn(CallKey pureKey, ISymbolFacts backingFacts, out ValueFact? fact)
         {
             var depthFreeKey = new CallKey(pureKey.Method, pureKey.Arguments, Backing: null, Depth: 0);
-            Tracked<PureCallEntry>? hit = null;
-            if (_depthFreePureCallReturns.TryGetValue(depthFreeKey, out Tracked<DepthFreePureCallEntry>? dfHit)
-                && pureKey.Depth <= dfHit.Value.MaxValidDepth)
+            if (FindDepthFreePureCall(depthFreeKey, pureKey.Depth) is { } depthFree
+                && TryTakePureCall(backingFacts, depthFree.Value.Entry, depthFree.Reads, out fact))
             {
-                hit = new Tracked<PureCallEntry>(dfHit.Value.Entry, dfHit.Reads);
-            }
-            else if (_across.DepthFreePureCallReturns.Find(depthFreeKey, _mode, _removedByTree) is { } dfAcross
-                && pureKey.Depth <= dfAcross.Value.MaxValidDepth)
-            {
-                _ = _depthFreePureCallReturns.TryAdd(depthFreeKey, dfAcross);
-                hit = new Tracked<PureCallEntry>(dfAcross.Value.Entry, dfAcross.Reads);
-            }
-            else if (!_pureCallReturns.TryGetValue(pureKey, out hit))
-            {
-                hit = _across.PureCallReturns.Find(pureKey, _mode, _removedByTree) is { } acrossHit
-                    ? _pureCallReturns.GetOrAdd(pureKey, acrossHit)
-                    : null;
+                return true;
             }
 
-            if (hit is null || !TryReplayPureReceipt(backingFacts, hit.Value.Receipt))
+            foreach (Tracked<PureCallEntry> hit in PureCallsOf(pureKey))
+            {
+                if (TryTakePureCall(backingFacts, hit.Value, hit.Reads, out fact))
+                {
+                    return true;
+                }
+            }
+
+            fact = null;
+            return false;
+        }
+
+        private bool TryTakePureCall(ISymbolFacts backingFacts, PureCallEntry entry, Footprint reads, out ValueFact? fact)
+        {
+            if (!TryReplayPureReceipt(backingFacts, entry.Receipt))
             {
                 fact = null;
                 return false;
             }
 
-            Footprint.Current?.Add(hit.Reads);
-            Analysis.DialHits.Current?.AddEngineHits(hit.Value.RefHits, hit.Value.NonConvHits);
-            fact = hit.Value.Fact;
+            Footprint.Current?.Add(reads);
+            Analysis.DialHits.Current?.AddEngineHits(entry.RefHits, entry.NonConvHits);
+            fact = entry.Fact;
             return true;
         }
 
@@ -361,7 +393,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 outerReceipt?.Merge(builtReceipt);
                 var pureEntry = new PureCallEntry(returned, callDials.RefinementDepth, callDials.NonConvergence, builtReceipt);
                 var tracked = new Tracked<PureCallEntry>(pureEntry, reads);
-                _pureCallReturns.TryAdd(pureKey, tracked);
+                KeepPureCall(pureKey, tracked);
                 if (outerDials is not null)
                 {
                     _across.PureCallReturns.Add(pureKey, _mode, tracked, reads);

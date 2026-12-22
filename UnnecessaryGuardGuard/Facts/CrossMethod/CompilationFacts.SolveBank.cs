@@ -236,13 +236,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            if (TryPeekPureCallEntry(definition, arguments, out PureCallEntry? pureEntry) && pureEntry is not null)
+            if (TryPeekPureCall(definition, arguments, out returned))
             {
-                if (CanPeekPureReceipt(pureEntry.Receipt))
-                {
-                    returned = pureEntry.Fact;
-                    return true;
-                }
+                return true;
             }
 
             if (CurrentRequest is null && !IsAnswering)

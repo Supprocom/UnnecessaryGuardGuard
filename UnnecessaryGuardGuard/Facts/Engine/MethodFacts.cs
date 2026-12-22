@@ -551,7 +551,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             var mask = new bool[graph.Blocks.Length];
-            var queue = new Queue<int>();
+            var queue = new Queue<int>(graph.Blocks.Length);
             int count = 0;
             EnqueueNeeded(mask, queue, ref count, 0);
             SeedAskedBlocks(shape, asked, mask, queue, ref count);
