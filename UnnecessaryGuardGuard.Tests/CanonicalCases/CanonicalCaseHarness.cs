@@ -20,6 +20,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         {
             MustFire,
             MustNotFire,
+
+            /// <summary>
+            /// A MUST-NOT-FIRE case whose marked line is a guard that is needed or might be needed, and whose expectation
+            /// forbids Class 1 and 2 there. The README states their number.
+            /// </summary>
+            MustNotFireNeededGuard,
         }
 
         internal enum Expectation
@@ -83,6 +89,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             bool roslynReferences = false,
             bool eitherMarkedLine = false)
         {
+            CheckNeededGuard(caseId, verdict, expectation);
             var extraRefs = new List<MetadataReference>();
             if (externAlias)
             {
@@ -115,6 +122,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             Conclude(caseId, verdict, expectation, diagnostics, source, RecordedMissIds.Value, eitherMarkedLine);
         }
+
+        private static void CheckNeededGuard(string caseId, Verdict verdict, Expectation expectation) =>
+            Assert.True(
+                verdict != Verdict.MustNotFireNeededGuard
+                    || expectation is Expectation.NoClass1Or2 or Expectation.NoErrorOrWarning or Expectation.NoFindingAtAnySeverity or Expectation.NoClass123,
+                caseId + " is counted as a needed guard but its expectation does not forbid Class 1 and 2");
 
         /// <summary>Case IDs that fired as expected misses in this run (a listed MUST-FIRE case whose finding is absent).</summary>
         internal static readonly ConcurrentQueue<string> ExpectedMisses = new();

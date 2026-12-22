@@ -13126,7 +13126,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // 20 Dec 2026 correction (Overwatch ruling, b8): the claim "the clamp never acts" is false. In the real code n = int.Parse(args[4])
                 // (SharedRingBenchmark.cs:92 at 9349e57) can be 0, and then Ceiling(p * 0) - 1 = -1 < 0. The case is a MUST-NOT-FIRE for Class 1/2.
                 "CC-0951",
-                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source0951);
 
