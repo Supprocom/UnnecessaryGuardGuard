@@ -476,6 +476,7 @@ namespace UnnecessaryGuardGuard.Limits
         private void LiteralBounds(List<(IPropertySymbol Property, Location At, string Text, string How, Location? Guard, IOperation? Origin)> narrowings)
         {
             ResolveOwnTimeZeros();
+            var laterWrites = _store.LaterWrites.ToLookup(write => write.Member, write => write.Value, SymbolEqualityComparer.Default);
             foreach (var site in _store.LiteralBounds
                 .Where(site => Resolved(site.PendingFields))
                 .OrderBy(site => Order(site.At))
@@ -485,9 +486,11 @@ namespace UnnecessaryGuardGuard.Limits
                     || _state.IsInsideClassOnePart(site.At)
                     || (site.ComparedParameter is { } comparedParam && site.LiteralValue is { } literalVal && _dotNetParameters.Contains((comparedParam, literalVal)))
                     || (_identityUse.IsIdentityOnlyConstant(site.Origin))
-                    || (string.Equals(site.Position, "choice", StringComparison.Ordinal) && site.ContainingType is { } choiceOwner && _resolver.IsConfigurationType(choiceOwner)))
+                    || (string.Equals(site.Position, "choice", StringComparison.Ordinal) && site.ContainingType is { } choiceOwner && _resolver.IsConfigurationType(choiceOwner))
+                    || (site.InitializedMember is { } member && site.Origin?.ConstantValue.Value is bool initial && laterWrites[member].Any(written => written != initial)))
                 {
-                    // Class 1 already reported this guard or condition part as useless, a .NET API defines the value, or the value is a named constant used only for identity.
+                    // Class 1 already reported this guard or condition part as useless, a .NET API defines the value, the value is a named
+                    // constant used only for identity, or it is the first state of a member the code later gives another one.
                     continue;
                 }
 

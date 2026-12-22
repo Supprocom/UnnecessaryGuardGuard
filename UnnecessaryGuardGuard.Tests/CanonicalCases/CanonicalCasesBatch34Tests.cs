@@ -77,5 +77,42 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source1556);
+
+        private const string Source1557 =
+            """"
+            using System;
+            using System.IO;
+            namespace CanonicalCase_1557
+            {
+                // BEGIN_CITED
+                public sealed class NewFile(string path) : IDisposable
+                {
+                    public bool IsTemporary { get; set; }
+
+                    public static NewFile Create(string path)
+                    {
+                        File.WriteAllText(path, "half");
+                        return new NewFile(path) { IsTemporary = true };   // <- MUST-NOT-FIRE here
+                    }
+
+                    public static void PutInPlace(NewFile file) => file.IsTemporary = false;
+
+                    public void Dispose()
+                    {
+                        if (IsTemporary)
+                            File.Delete(path);
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1557")]
+        public Task CC1557Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1557",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source1557);
     }
 }
