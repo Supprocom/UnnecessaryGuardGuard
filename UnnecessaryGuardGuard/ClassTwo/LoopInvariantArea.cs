@@ -57,9 +57,26 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             using var dials = state.Dials.Enter();
-            var engines = new Dictionary<IOperation, MethodFacts?>();
-            foreach (LoopCandidate candidate in ordered)
+
+            // The candidates of one operation tree share its engines and stay on one thread; the trees run in parallel.
+            var hoistable = new bool[ordered.Count];
+            var byTop = Enumerable.Range(0, ordered.Count).GroupBy(index => ordered[index].Top).Select(group => group.ToArray()).ToList();
+            ProgramIndex.InParallel(byTop, indices => Decide(indices, ordered, state, hoistable));
+            for (var index = 0; index < ordered.Count; index++)
             {
+                if (hoistable[index])
+                {
+                    state.Sink.Report(CreateDiagnostic(ordered[index].Guard, ordered[index].Loop), context.ReportDiagnostic);
+                }
+            }
+        }
+
+        private static bool Decide(int[] indices, List<LoopCandidate> ordered, UggCompilationState state, bool[] hoistable)
+        {
+            var engines = new Dictionary<IOperation, MethodFacts?>();
+            foreach (var index in indices)
+            {
+                LoopCandidate candidate = ordered[index];
                 using var limitScope = AnalysisLimits.Enter(state.LimitsFor(candidate.Block.Syntax.SyntaxTree));
                 MethodFacts? FactsFor(IOperation operation)
                 {
@@ -73,11 +90,10 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     return facts;
                 }
 
-                if (IsInvariantAndHoistable(candidate.Guard, candidate.Loop, () => FactsFor(candidate.Loop), state.CurrentFacts))
-                {
-                    state.Sink.Report(CreateDiagnostic(candidate.Guard, candidate.Loop), context.ReportDiagnostic);
-                }
+                hoistable[index] = IsInvariantAndHoistable(candidate.Guard, candidate.Loop, () => FactsFor(candidate.Loop), state.CurrentFacts);
             }
+
+            return true;
         }
 
         private void AnalyzeBlocks(OperationBlockAnalysisContext context, UggCompilationState state)

@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Guards;
 using System.Linq;
 
 namespace UnnecessaryGuardGuard.Contracts
@@ -38,17 +40,33 @@ namespace UnnecessaryGuardGuard.Contracts
             }
 
             using var dials = state.Dials.Enter();
-            foreach (var (block, owningSymbol) in _blocks
+            var ordered = _blocks
                 .OrderBy(item => item.Block.Syntax.SyntaxTree.FilePath, System.StringComparer.Ordinal)
-                .ThenBy(item => item.Block.Syntax.SpanStart))
+                .ThenBy(item => item.Block.Syntax.SpanStart)
+                .ToList();
+
+            // Which block proves a method's propagating parameters is chosen in order, before the blocks are checked in parallel.
+            var proofs = ordered
+                .Select(item => item.OwningSymbol is IMethodSymbol method
+                    && item.Block.Kind is OperationKind.Block or OperationKind.MethodBody or OperationKind.ConstructorBody
+                    && _propagationChecked.TryAdd(method, 0))
+                .ToArray();
+            var found = ProgramIndex.InParallel(Enumerable.Range(0, ordered.Count).ToList(), index =>
             {
+                var (block, owningSymbol) = ordered[index];
+                var diagnostics = new List<Diagnostic>();
                 using var limitScope = AnalysisLimits.Enter(state.LimitsFor(block.Syntax.SyntaxTree));
-                var checker = new ContractChecker(state, owningSymbol, block, context.ReportDiagnostic);
-                checker.Run();
-                if (owningSymbol is IMethodSymbol method && block.Kind is OperationKind.Block or OperationKind.MethodBody or OperationKind.ConstructorBody && _propagationChecked.TryAdd(method, 0))
+                new ContractChecker(state, owningSymbol, block, diagnostics.Add).Run();
+                if (proofs[index])
                 {
-                    NonFiniteProof.Run(state, method, block, context.ReportDiagnostic);
+                    NonFiniteProof.Run(state, (IMethodSymbol)owningSymbol, block, diagnostics.Add);
                 }
+
+                return diagnostics;
+            });
+            foreach (var diagnostic in found.SelectMany(diagnostics => diagnostics))
+            {
+                context.ReportDiagnostic(diagnostic);
             }
         }
 
