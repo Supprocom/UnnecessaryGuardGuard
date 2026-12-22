@@ -17,18 +17,44 @@ namespace UnnecessaryGuardGuard.Facts
 
         private const long Unknown = long.MaxValue;
 
-        private readonly int _size = Analysis.AnalysisLimits.Current.DifferenceVariables;
-        private readonly int[] _ids;
-        private readonly long[] _bounds;
+        private static readonly int DefaultLimit = Analysis.AnalysisLimits.Defaults.DifferenceVariables;
+        private static readonly long[] DefaultEmptyBounds = CreateBounds(DefaultLimit);
+
+        private readonly int _size;
+        private int[] _ids;
+        private long[] _bounds;
         private int _count;
         private bool _closed = true;
         private bool _infeasible;
+        private bool _shared;
 
-        /// <summary>An empty store, sized by the current limit.</summary>
+        /// <summary>An empty store, sized by the current limit, sharing immutable empty backing arrays until written.</summary>
         public DifferenceConstraints()
         {
-            _ids = new int[_size];
-            _bounds = CreateBounds(_size);
+            _size = Analysis.AnalysisLimits.Current.DifferenceVariables;
+            _ids = Array.Empty<int>();
+            _bounds = _size == DefaultLimit ? DefaultEmptyBounds : CreateBounds(_size);
+            _shared = true;
+        }
+
+        private DifferenceConstraints(
+            int size,
+            int[] ids,
+            long[] bounds,
+            int count,
+            bool closed,
+            bool infeasible,
+            bool hasDropped,
+            bool shared)
+        {
+            _size = size;
+            _ids = ids;
+            _bounds = bounds;
+            _count = count;
+            _closed = closed;
+            _infeasible = infeasible;
+            HasDroppedConstraints = hasDropped;
+            _shared = shared;
         }
 
         /// <summary>True when a constraint was dropped because the store was full.</summary>
@@ -39,6 +65,9 @@ namespace UnnecessaryGuardGuard.Facts
 
         /// <summary>The number of variables in the store.</summary>
         public int VariableCount => _count;
+
+        /// <summary>True when variable <paramref name="id"/> is present in the store.</summary>
+        public bool ContainsVariable(int id) => IndexOf(id) >= 0;
 
         /// <summary>True when no assignment satisfies the constraints (a negative cycle). Closes the store first.</summary>
         public bool IsInfeasible
@@ -53,20 +82,30 @@ namespace UnnecessaryGuardGuard.Facts
         /// <summary>Adds <c>x - y &lt;= c</c>. Returns false when the constraint was dropped.</summary>
         public bool Add(int x, int y, long c)
         {
-            int needed = (IndexOf(x) < 0 ? 1 : 0) + (y != x && IndexOf(y) < 0 ? 1 : 0);
+            int ix = IndexOf(x);
+            int iy = y == x ? ix : IndexOf(y);
+            int needed = (ix < 0 ? sizeof(byte) : 0) + (y != x && iy < 0 ? sizeof(byte) : 0);
             if (_count + needed > _size)
             {
                 HasDroppedConstraints = true;
                 return false;
             }
 
-            int ix = IndexOf(x);
+            if (ix >= 0 && iy >= 0 && c >= _bounds[(ix * _size) + iy])
+            {
+                return true;
+            }
+
+            EnsureWritable();
             if (ix < 0)
             {
                 ix = Register(x);
+                if (y == x)
+                {
+                    iy = ix;
+                }
             }
 
-            int iy = IndexOf(y);
             if (iy < 0)
             {
                 iy = Register(y);
@@ -105,6 +144,23 @@ namespace UnnecessaryGuardGuard.Facts
         public long? GetBound(int x, int y)
         {
             Close();
+            return ReadClosedBound(x, y);
+        }
+
+        /// <summary>Reads <see cref="GetBound"/> without mutating a shared store.</summary>
+        public long? ReadBound(int x, int y)
+        {
+            if (_closed)
+            {
+                return ReadClosedBound(x, y);
+            }
+
+            DifferenceConstraints copy = CopyUnshared();
+            return copy.GetBound(x, y);
+        }
+
+        private long? ReadClosedBound(int x, int y)
+        {
             int ix = IndexOf(x);
             int iy = IndexOf(y);
             if (ix < 0 || iy < 0)
@@ -124,6 +180,7 @@ namespace UnnecessaryGuardGuard.Facts
                 return;
             }
 
+            EnsureWritable();
             for (int k = 0; k < _count; k++)
             {
                 for (int i = 0; i < _count; i++)
@@ -143,17 +200,47 @@ namespace UnnecessaryGuardGuard.Facts
             _closed = true;
         }
 
-        /// <summary>An independent copy of the store.</summary>
+        /// <summary>An independent copy of the store, sharing backing arrays copy-on-write once closed.</summary>
         public DifferenceConstraints Clone()
         {
-            var copy = new DifferenceConstraints();
-            Array.Copy(_ids, copy._ids, _ids.Length);
-            Array.Copy(_bounds, copy._bounds, _bounds.Length);
-            copy._count = _count;
-            copy._closed = _closed;
-            copy._infeasible = _infeasible;
-            copy.HasDroppedConstraints = HasDroppedConstraints;
-            return copy;
+            if (!_closed)
+            {
+                Close();
+            }
+
+            _shared = true;
+            return new DifferenceConstraints(_size, _ids, _bounds, _count, _closed, _infeasible, HasDroppedConstraints, shared: true);
+        }
+
+        private DifferenceConstraints CopyUnshared()
+        {
+            var nextIds = new int[_size];
+            if (_ids.Length > 0)
+            {
+                Array.Copy(_ids, nextIds, _count);
+            }
+
+            var nextBounds = (long[])_bounds.Clone();
+            return new DifferenceConstraints(_size, nextIds, nextBounds, _count, _closed, _infeasible, HasDroppedConstraints, shared: false);
+        }
+
+        private void EnsureWritable()
+        {
+            if (!_shared)
+            {
+                return;
+            }
+
+            var nextIds = new int[_size];
+            if (_ids.Length > 0)
+            {
+                Array.Copy(_ids, nextIds, _count);
+            }
+
+            var nextBounds = (long[])_bounds.Clone();
+            _ids = nextIds;
+            _bounds = nextBounds;
+            _shared = false;
         }
 
         /// <summary>
@@ -172,7 +259,37 @@ namespace UnnecessaryGuardGuard.Facts
                 return Clone();
             }
 
-            var result = new DifferenceConstraints { HasDroppedConstraints = HasDroppedConstraints || other.HasDroppedConstraints };
+            int sharedCount = CountSharedIds(other);
+            bool dropped = HasDroppedConstraints || other.HasDroppedConstraints;
+            if (sharedCount == 0)
+            {
+                long[] emptyBounds = _size == DefaultLimit ? DefaultEmptyBounds : CreateBounds(_size);
+                return new DifferenceConstraints(_size, Array.Empty<int>(), emptyBounds, 0, closed: true, infeasible: false, dropped, shared: true);
+            }
+
+            var result = new DifferenceConstraints { HasDroppedConstraints = dropped };
+            result.EnsureWritable();
+            PopulateJoinedBounds(other, result);
+            result._closed = true;
+            return result;
+        }
+
+        private int CountSharedIds(DifferenceConstraints other)
+        {
+            int sharedCount = 0;
+            for (int i = 0; i < _count; i++)
+            {
+                if (other.IndexOf(_ids[i]) >= 0)
+                {
+                    sharedCount++;
+                }
+            }
+
+            return sharedCount;
+        }
+
+        private void PopulateJoinedBounds(DifferenceConstraints other, DifferenceConstraints result)
+        {
             for (int i = 0; i < _count; i++)
             {
                 if (other.IndexOf(_ids[i]) >= 0)
@@ -196,18 +313,24 @@ namespace UnnecessaryGuardGuard.Facts
                     result._bounds[(i * _size) + k] = WeakerBound(_bounds[(own[i] * _size) + own[k]], other._bounds[(others[i] * _size) + others[k]]);
                 }
             }
-
-            // Both stores are closed, and the weaker bound of two closed stores is closed: there is nothing left to derive.
-            result._closed = true;
-            return result;
         }
 
         /// <summary>True when both stores hold the same constraints once closed.</summary>
         public bool SameAs(DifferenceConstraints other)
         {
+            if (ReferenceEquals(this, other))
+            {
+                return true;
+            }
+
             if (IsInfeasible != other.IsInfeasible || _count != other._count)
             {
                 return false;
+            }
+
+            if (ReferenceEquals(_ids, other._ids) && ReferenceEquals(_bounds, other._bounds))
+            {
+                return true;
             }
 
             var map = new int[_count];
@@ -244,35 +367,41 @@ namespace UnnecessaryGuardGuard.Facts
                 return;
             }
 
-            long[] old = _bounds.ToArray();
-            for (int i = 0; i < _bounds.Length; i++)
-            {
-                _bounds[i] = Unknown;
-            }
+            EnsureWritable();
+            CompactWithout(index);
+        }
 
+        private void CompactWithout(int removedIndex)
+        {
+            int last = _count - sizeof(byte);
             int ni = 0;
             for (int i = 0; i < _count; i++)
             {
-                if (i == index)
+                if (i != removedIndex)
                 {
-                    continue;
-                }
-
-                int nk = 0;
-                for (int k = 0; k < _count; k++)
-                {
-                    if (k != index)
+                    int nk = 0;
+                    for (int k = 0; k < _count; k++)
                     {
-                        _bounds[(ni * _size) + nk] = old[(i * _size) + k];
-                        nk++;
+                        if (k != removedIndex)
+                        {
+                            _bounds[(ni * _size) + nk] = _bounds[(i * _size) + k];
+                            nk++;
+                        }
                     }
-                }
 
-                _ids[ni] = _ids[i];
-                ni++;
+                    _ids[ni] = _ids[i];
+                    ni++;
+                }
             }
 
-            _count--;
+            for (int k = 0; k < _count; k++)
+            {
+                _bounds[(last * _size) + k] = Unknown;
+                _bounds[(k * _size) + last] = Unknown;
+            }
+
+            _ids[last] = 0;
+            _count = last;
         }
 
         private static long WeakerBound(long first, long second) =>
@@ -289,37 +418,17 @@ namespace UnnecessaryGuardGuard.Facts
             for (int i = 0; i < _count; i++)
             {
                 long toEdge = _bounds[(i * _size) + x];
-                if (toEdge == Unknown)
+                if (toEdge != Unknown)
                 {
-                    continue;
-                }
-
-                if (!IsFarFromOverflow(toEdge))
-                {
-                    _closed = false;
-                    return;
-                }
-
-                long start = SaturatingAdd(toEdge, edge);
-                for (int j = 0; j < _count; j++)
-                {
-                    long fromEdge = _bounds[(y * _size) + j];
-                    if (fromEdge == Unknown)
-                    {
-                        continue;
-                    }
-
-                    if (!IsFarFromOverflow(fromEdge))
+                    if (!IsFarFromOverflow(toEdge))
                     {
                         _closed = false;
                         return;
                     }
 
-                    long candidate = SaturatingAdd(start, fromEdge);
-                    int slot = (i * _size) + j;
-                    if (candidate < _bounds[slot])
+                    if (!PropagateFromStart(i, y, SaturatingAdd(toEdge, edge)))
                     {
-                        _bounds[slot] = candidate;
+                        return;
                     }
                 }
             }
@@ -331,6 +440,31 @@ namespace UnnecessaryGuardGuard.Facts
                     _infeasible = true;
                 }
             }
+        }
+
+        private bool PropagateFromStart(int i, int y, long start)
+        {
+            for (int j = 0; j < _count; j++)
+            {
+                long fromEdge = _bounds[(y * _size) + j];
+                if (fromEdge != Unknown)
+                {
+                    if (!IsFarFromOverflow(fromEdge))
+                    {
+                        _closed = false;
+                        return false;
+                    }
+
+                    long candidate = SaturatingAdd(start, fromEdge);
+                    int slot = (i * _size) + j;
+                    if (candidate < _bounds[slot])
+                    {
+                        _bounds[slot] = candidate;
+                    }
+                }
+            }
+
+            return true;
         }
 
         private static long[] CreateBounds(int size)
@@ -367,16 +501,14 @@ namespace UnnecessaryGuardGuard.Facts
             for (int j = 0; j < _count; j++)
             {
                 long viaEnd = _bounds[(k * _size) + j];
-                if (viaEnd == Unknown)
+                if (viaEnd != Unknown)
                 {
-                    continue;
-                }
-
-                long candidate = SaturatingAdd(viaStart, viaEnd);
-                int slot = (i * _size) + j;
-                if (candidate < _bounds[slot])
-                {
-                    _bounds[slot] = candidate;
+                    long candidate = SaturatingAdd(viaStart, viaEnd);
+                    int slot = (i * _size) + j;
+                    if (candidate < _bounds[slot])
+                    {
+                        _bounds[slot] = candidate;
+                    }
                 }
             }
         }
