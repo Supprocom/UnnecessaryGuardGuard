@@ -13,8 +13,6 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
     /// </summary>
     public sealed class ContractRouteTests
     {
-        private const string Take = "int Take(int v) { if (v > 10) { throw new ArgumentOutOfRangeException(nameof(v)); } return v; }";
-
         private const string Taken = "int Take([InRange(0, 10)] int v) { if (v > 10) { throw new ArgumentOutOfRangeException(nameof(v)); } return v; }";
 
         // Where the other member asks less, a call of it with 99 is checked by nothing but the throw.
