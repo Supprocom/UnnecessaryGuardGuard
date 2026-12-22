@@ -135,10 +135,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                 && type.GetMembers().OfType<IMethodSymbol>().Where(static method => method.IsOverride).All(IsInertOverride);
         }
 
-        // Each statement of the constructor stores a parameter in a field.
+        // Each statement of the constructor stores a parameter in a field. An initializer the compiler wrote calls the walker's own
+        // constructor, which takes nothing.
         private bool Constructs(IMethodSymbol constructor, Dictionary<ISymbol, Known> passed)
         {
-            if (RootOf(constructor) is not IConstructorBodyOperation { Initializer: null } body
+            if (RootOf(constructor) is not IConstructorBodyOperation { Initializer: null or { IsImplicit: true } } body
                 || (body.BlockBody ?? body.ExpressionBody) is not { } block)
             {
                 return false;
