@@ -24,15 +24,11 @@ namespace UnnecessaryGuardGuard.ClassOne
             Several,
         }
 
-        // Probe only, to be taken out again: each step of the proof and why it refuses.
-        internal static System.Action<string>? Trace;
-
         /// <summary>The state with what the loops before the guard say about their counters.</summary>
         public static FactState Seed(MethodFacts facts, GuardScope scope, FactState seed)
         {
             if (seed.IsBottom || scope.List is not { } list)
             {
-                Trace?.Invoke($"seed: skipped, bottom={seed.IsBottom}");
                 return seed;
             }
 
@@ -52,7 +48,6 @@ namespace UnnecessaryGuardGuard.ClassOne
             int loopIndex = at.Loop;
             if (TripCountOf(loop) is not { } trips)
             {
-                Trace?.Invoke("loop: no trip count over a parameter");
                 return seed;
             }
 
@@ -66,12 +61,10 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (counters.Count == 0)
             {
-                Trace?.Invoke("loop: no counter starts at zero and grows in it");
                 return seed;
             }
 
             var set = new HashSet<ILocalSymbol>(counters, SymbolEqualityComparer.Default);
-            Trace?.Invoke($"loop: counters={string.Join(",", counters.Select(c => c.Name))} paths={(Paths(loop.Body, set) is { } all ? string.Join(";", all) : "unfollowed")} grownOnlyInLoop={GrownOnlyIn(RootOf(list), loop.Body, set)} tripCountUntouched={LeavesTripCountAlone(facts, loop, trips.Parameter, set)}");
             if (Paths(loop.Body, set) is not { } paths
                 || paths.Any(path => path.Grown != Growth.One)
                 || !GrownOnlyIn(RootOf(list), loop.Body, set)
@@ -128,11 +121,6 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
-            if (open is null)
-            {
-                Trace?.Invoke("related: no counter is left open");
-            }
-
             if (open is null
                 || open.Type.SpecialType != SpecialType.System_Int32
                 || facts.Context.KeyOfLocal(open) is not { } openKey
@@ -142,8 +130,6 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             TrackedValue tripKey = facts.Context.TryGetKey(trips) ?? TrackedValue.ForMember(ownerKey, trips.Property);
-
-            Trace?.Invoke($"related: {open.Name} equals {tripKey}; trips has own key={facts.Context.TryGetKey(trips) is not null}; value of trips={seed.Get(tripKey).Range}; evaluated={facts.Evaluate(seed, trips).Range}; counter={seed.Get(openKey).Range}");
 
             return seed.WithConstraint(openKey, tripKey, 0).WithConstraint(tripKey, openKey, 0);
         }
