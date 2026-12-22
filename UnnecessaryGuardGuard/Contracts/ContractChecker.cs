@@ -186,7 +186,10 @@ namespace UnnecessaryGuardGuard.Contracts
                 return facts;
             }
 
-            var unproven = ReturnContracts(method).FirstOrDefault(contract => !Proven(contract, method.ReturnType, value, LazyFacts(), functionRoot));
+            var unproven = ReturnContracts(method).FirstOrDefault(contract => !Proven(contract, method.ReturnType, value, LazyFacts(), functionRoot)
+                && !(value is IFieldReferenceOperation read
+                    && SymbolEqualityComparer.Default.Equals(read.Field.Type, method.ReturnType)
+                    && HeldMembers.FieldHolds(_state, read.Field, contract)));
             if (unproven is not null)
             {
                 ReportContractFinding(
@@ -234,7 +237,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 return;
             }
 
-            Contract[] claims = WriteContracts(symbol).ToArray();
+            Contract[] claims = HeldMembers.WriteContracts(_state, symbol).ToArray();
             if (claims.Length == 0)
             {
                 return;
@@ -290,29 +293,25 @@ namespace UnnecessaryGuardGuard.Contracts
         {
             IMethodSymbol[] members = InterfaceImplementations.CalledThrough(_state.Compilation, method).ToArray();
 
-            // A getter also returns the value of the properties it overrides or implements.
+            // A getter also returns the value of its property and of those it overrides or implements.
             IEnumerable<ISymbol> properties = method.MethodKind == MethodKind.PropertyGet
-                ? members.Skip(1).Select(static member => (ISymbol?)member.AssociatedSymbol).OfType<ISymbol>().Where(_state.Facts.ContractVisible)
+                ? members.Select(static member => (ISymbol?)member.AssociatedSymbol).OfType<ISymbol>().Where(_state.Facts.ContractVisible)
                 : Enumerable.Empty<ISymbol>();
             return members.Concat(properties).Select(static member => Contract.Of(member)).OfType<Contract>().Where(static contract => contract.HasClaim);
         }
 
-        // The member's own contract on what is written into it and, for a property, that of every property it overrides or implements.
-        // An interface may declare only one of the two accessors, so both are asked.
-        private IEnumerable<Contract> WriteContracts(ISymbol member)
+        // The value a member has before anything writes it is a write no statement shows.
+        public static void ReportUnmetDefaults(UggCompilationState state, Action<Diagnostic> report)
         {
-            IEnumerable<ISymbol> members = member is IPropertySymbol property
-                ? new[] { property.GetMethod, property.SetMethod }
-                    .OfType<IMethodSymbol>()
-                    .SelectMany(accessor => InterfaceImplementations.CalledThrough(_state.Compilation, accessor))
-                    .Select(static held => (ISymbol?)held.AssociatedSymbol)
-                    .OfType<ISymbol>()
-                    .Distinct(SymbolEqualityComparer.Default)
-                : new[] { member };
-            return members.Where(_state.Facts.ContractVisible)
-                .Select(static held => Contract.Of(held))
-                .OfType<Contract>()
-                .Where(static contract => contract.HasClaim);
+            foreach ((ISymbol member, Contract contract) in HeldMembers.UnmetDefaults(state))
+            {
+                state.Sink.Report(
+                    Diagnostic.Create(
+                        UggDescriptors.MemberContractUnproven,
+                        member.Locations[0],
+                        $"This write into '{member.Name}' must meet {Describe(contract)}, and nothing here proves it."),
+                    report);
+            }
         }
 
         private static string Describe(Contract contract)
