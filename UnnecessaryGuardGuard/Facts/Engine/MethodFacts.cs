@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
@@ -25,13 +26,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly FactState?[] _inStates;
         private readonly int[] _visits;
         private readonly int[] _backVisits;
-        private readonly Dictionary<SyntaxNode, BlockPosition> _positions;
+        private readonly IReadOnlyDictionary<SyntaxNode, BlockPosition> _positions;
         private readonly SortedSet<int> _pending = new();
         private readonly int? _stepLimit;
         private readonly IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> _removedConditions;
-        private (int[] Starts, int[] Reach)? _removedIndex;
+        private Tuple<int[], int[]>? _removedIndex;
 
-        private MethodFacts(ControlFlowGraph graph, FactContext context, RecordedSymbolFacts recordedFacts, int? stepLimit, IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> removedConditions)
+        private MethodFacts(ControlFlowGraph graph, IReadOnlyDictionary<SyntaxNode, BlockPosition> positions, FactContext context, RecordedSymbolFacts recordedFacts, int? stepLimit, IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> removedConditions)
         {
             _stepLimit = stepLimit;
             _removedConditions = removedConditions;
@@ -44,7 +45,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _inStates = new FactState?[graph.Blocks.Length];
             _visits = new int[graph.Blocks.Length];
             _backVisits = new int[graph.Blocks.Length];
-            _positions = new Dictionary<SyntaxNode, BlockPosition>();
+            _positions = positions;
         }
 
         // A second run over the same graph, with the same engines and its own states: see RunForward.
@@ -66,6 +67,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         private readonly HashSet<int>? _stops;
+        private static readonly ConditionalWeakTable<IOperation, BodyShape> Shapes = new();
 
         /// <summary>
         /// False when the iteration ran out of steps. The result is then no knowledge at all: every query answers with
@@ -249,17 +251,25 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// </summary>
         public static MethodFacts? Create(IMethodSymbol method, IOperation root, bool isPackable, ISymbolFacts symbolFacts, int? stepLimit, IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan>? removedConditions)
         {
-            ControlFlowGraph? graph = CreateGraph(root);
-            if (graph is null)
+            BodyShape shape = ShapeOf(root);
+            if (shape.Graph is not { } graph)
             {
                 return null;
             }
 
             var recordedFacts = new RecordedSymbolFacts(symbolFacts);
-            var context = new FactContext(method, recordedFacts, UntrackedScanner.Scan(root), root.SemanticModel?.Compilation) { Root = root };
-            RegisterThisCaptures(graph, context);
-            var facts = new MethodFacts(graph, context, recordedFacts, stepLimit, removedConditions ?? Array.Empty<Microsoft.CodeAnalysis.Text.TextSpan>());
-            facts.IndexOperations();
+            var context = new FactContext(method, recordedFacts, shape.Untracked, root.SemanticModel?.Compilation) { Root = root };
+            foreach (CaptureId id in shape.ThisCaptures)
+            {
+                context.RegisterThisCapture(id);
+            }
+
+            foreach (KeyValuePair<CaptureId, IOperation> location in shape.Locations)
+            {
+                context.RegisterLocationCapture(location.Key, location.Value);
+            }
+
+            var facts = new MethodFacts(graph, shape.Positions, context, recordedFacts, stepLimit, removedConditions ?? Array.Empty<Microsoft.CodeAnalysis.Text.TextSpan>());
             facts.Solve();
             return facts;
         }
@@ -404,6 +414,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return false;
             }
 
+            // One reference, so that a thread sharing the engine sees the whole index or none.
             (int[] starts, int[] reach) = _removedIndex ??= IndexRemoved(_removedConditions);
             int found = Array.BinarySearch(starts, span.Start);
             if (found < 0)
@@ -426,7 +437,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         // The starts in order, and at each the furthest end of the conditions up to it: a span is contained in one of them when the
         // furthest end of those that start at or before it reaches its end.
-        private static (int[] Starts, int[] Reach) IndexRemoved(IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> removed)
+        private static Tuple<int[], int[]> IndexRemoved(IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> removed)
         {
             Microsoft.CodeAnalysis.Text.TextSpan[] ordered = removed.OrderBy(static span => span.Start).ToArray();
             var starts = new int[ordered.Length];
@@ -439,7 +450,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 reach[i] = furthest;
             }
 
-            return (starts, reach);
+            return Tuple.Create(starts, reach);
         }
 
         private FactState? OutgoingEdgeState(BasicBlock source, ControlFlowBranch branch)
@@ -469,7 +480,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return branch.FinallyRegions.IsEmpty ? edge : HavocFinally(edge, branch.FinallyRegions);
         }
 
-        private static void RegisterThisCaptures(ControlFlowGraph graph, FactContext context)
+        private static void FindCaptures(ControlFlowGraph graph, List<CaptureId> thisCaptures, List<KeyValuePair<CaptureId, IOperation>> locations)
         {
             var captured = new Dictionary<CaptureId, IOperation>();
             var written = new HashSet<CaptureId>();
@@ -481,7 +492,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     switch (node)
                     {
                         case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } capture:
-                            context.RegisterThisCapture(capture.Id);
+                            thisCaptures.Add(capture.Id);
                             captured[capture.Id] = capture.Value;
                             break;
                         case IFlowCaptureOperation other:
@@ -503,7 +514,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 if (captured.TryGetValue(id, out IOperation? location))
                 {
-                    context.RegisterLocationCapture(id, location);
+                    locations.Add(new KeyValuePair<CaptureId, IOperation>(id, location));
                 }
             }
         }
@@ -535,7 +546,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 top = parent;
             }
 
-            ControlFlowGraph? outer = top is IMethodBodyOperation or IConstructorBodyOperation or IBlockOperation ? CreateGraph(top) : null;
+            ControlFlowGraph? outer = top is IMethodBodyOperation or IConstructorBodyOperation or IBlockOperation ? ShapeOf(top).Graph : null;
             return outer is null ? null : FindNested(outer, nested);
         }
 
@@ -651,29 +662,51 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return null;
         }
 
-        private void IndexOperations()
+        private static BodyShape ShapeOf(IOperation root) => Shapes.GetValue(root, static key => BuildShape(key));
+
+        private static BodyShape BuildShape(IOperation root)
         {
-            foreach (BasicBlock block in _graph.Blocks)
+            ControlFlowGraph? graph = CreateGraph(root);
+            var positions = new Dictionary<SyntaxNode, BlockPosition>();
+            var thisCaptures = new List<CaptureId>();
+            var locations = new List<KeyValuePair<CaptureId, IOperation>>();
+            if (graph is null)
+            {
+                return new BodyShape(null, positions, new HashSet<ISymbol>(SymbolEqualityComparer.Default), thisCaptures, locations);
+            }
+
+            foreach (BasicBlock block in graph.Blocks)
             {
                 for (int i = 0; i < block.Operations.Length; i++)
                 {
-                    Remember(block.Operations[i].Syntax, block.Ordinal, i);
+                    Remember(positions, block.Operations[i].Syntax, block.Ordinal, i);
                 }
 
                 if (block.BranchValue is { } branchValue)
                 {
-                    Remember(branchValue.Syntax, block.Ordinal, block.Operations.Length);
+                    Remember(positions, branchValue.Syntax, block.Ordinal, block.Operations.Length);
                 }
+            }
+
+            FindCaptures(graph, thisCaptures, locations);
+            return new BodyShape(graph, positions, UntrackedScanner.Scan(root), thisCaptures, locations);
+        }
+
+        private static void Remember(Dictionary<SyntaxNode, BlockPosition> positions, SyntaxNode syntax, int block, int index)
+        {
+            if (!positions.ContainsKey(syntax))
+            {
+                positions.Add(syntax, new BlockPosition(block, index));
             }
         }
 
-        private void Remember(SyntaxNode syntax, int block, int index)
-        {
-            if (!_positions.ContainsKey(syntax))
-            {
-                _positions.Add(syntax, new BlockPosition(block, index));
-            }
-        }
+        // What every run over one body shares: it depends on the body alone, and nothing in it is written after it is built.
+        private sealed record BodyShape(
+            ControlFlowGraph? Graph,
+            IReadOnlyDictionary<SyntaxNode, BlockPosition> Positions,
+            HashSet<ISymbol> Untracked,
+            IReadOnlyList<CaptureId> ThisCaptures,
+            IReadOnlyList<KeyValuePair<CaptureId, IOperation>> Locations);
 
         private void Solve()
         {
