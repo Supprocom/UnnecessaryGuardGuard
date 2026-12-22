@@ -284,6 +284,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void VisitMutation(IOperation operation, ValueFlow flow, ISymbol owner)
         {
+            RecordLaterWrite(operation, owner);
             switch (operation)
             {
                 case ISimpleAssignmentOperation assignment:
@@ -779,15 +780,20 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void Bound(BoundCandidate candidate, ValueFlow flow)
         {
+            // An omitted argument holds no literal: a chosen default is reported at the parameter (CollectParameter and its uses).
+            if (IsOmittedArgument(candidate.Value))
+            {
+                return;
+            }
+
             var provenance = flow.Classify(candidate.Value);
             if (!provenance.Parameters.IsEmpty)
             {
                 _store.ParameterBounds.Add(new ParameterBoundSite(provenance, candidate.Position, candidate.Value.Syntax.GetLocation()));
             }
 
-            if (ZeroTimeSpanBound(candidate) is { } zeroTimeSpan)
+            if (BoundByTimeTarget(candidate, provenance))
             {
-                AddZeroTimeSpanSite(candidate, zeroTimeSpan);
                 return;
             }
 
@@ -835,6 +841,52 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        private static bool IsOmittedArgument(IOperation value)
+        {
+            var current = value;
+            while (current.Parent is IConversionOperation or IParenthesizedOperation)
+            {
+                current = current.Parent;
+            }
+
+            return current.Parent is IArgumentOperation { ArgumentKind: ArgumentKind.DefaultValue };
+        }
+
+        // "timeout" is the position of any TimeSpan by its type: whether it is a time limit depends on what takes it. Returns true when
+        // the candidate is a zero of a TimeSpan, or a parameter whose default is one, and nothing more is to be done with it here.
+        private bool BoundByTimeTarget(BoundCandidate candidate, Provenance provenance)
+        {
+            var target = string.Equals(candidate.Position, "timeout", StringComparison.Ordinal) ? TimeLimitFlow.TargetOf(candidate.Value) : null;
+            var ownTarget = target is not null && TimeLimitFlow.IsOwn(target, _state.Compilation);
+            var canBeLimit = target is null || TimeLimitFlow.CanBeTimeLimit(target, _state.Compilation);
+            if (ZeroTimeSpanBound(candidate) is { } zeroTimeSpan)
+            {
+                if (ownTarget && canBeLimit)
+                {
+                    _store.OwnTimeZeros.Add((target!, ZeroTimeSpanSite(candidate, zeroTimeSpan), null));
+                }
+                else if (canBeLimit)
+                {
+                    _store.LiteralBounds.Add(ZeroTimeSpanSite(candidate, zeroTimeSpan));
+                }
+
+                return true;
+            }
+
+            if ((ownTarget || !canBeLimit) && provenance.DefaultOf is { } parameter && IsZeroTimeSpanDefault(parameter))
+            {
+                if (canBeLimit)
+                {
+                    _store.OwnTimeZeros.Add((target!, null, new ParameterDefaultSite(parameter, candidate.Position)));
+                }
+
+                AddReached(provenance);
+                return true;
+            }
+
+            return false;
+        }
+
         // TimeSpan.Zero and default(TimeSpan) as a time limit where zero makes a choice and no documentation gives it a meaning: a limit of the caller's own.
         // (They are .NET-named values, so they never reach the literal branch of Bound.)
         private IOperation? ZeroTimeSpanBound(BoundCandidate candidate)
@@ -848,8 +900,8 @@ namespace UnnecessaryGuardGuard.Limits
                     : null;
         }
 
-        private void AddZeroTimeSpanSite(BoundCandidate candidate, IOperation origin) =>
-            _store.LiteralBounds.Add(new LiteralBoundSite(
+        private static LiteralBoundSite ZeroTimeSpanSite(BoundCandidate candidate, IOperation origin) =>
+            new(
                 origin.Syntax.GetLocation(),
                 Literals.TextOf(origin),
                 candidate.Position,
@@ -857,7 +909,12 @@ namespace UnnecessaryGuardGuard.Limits
                 Provenance.Unknown,
                 GuardLocation: null,
                 candidate.WrittenProperty,
-                Origin: origin));
+                Origin: origin);
+
+        // `TimeSpan t = default`: the zero of a TimeSpan written as a parameter default.
+        private static bool IsZeroTimeSpanDefault(IParameterSymbol parameter) =>
+            parameter is { HasExplicitDefaultValue: true, ExplicitDefaultValue: null }
+            && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(parameter.Type, "System.TimeSpan");
 
         private void SteppedClampWindow(IInvocationOperation invocation, ValueFlow flow)
         {
@@ -1235,7 +1292,54 @@ namespace UnnecessaryGuardGuard.Limits
                 GuardLocation: null,
                 WrittenProperty: null,
                 ContainingType: member.ContainingType?.OriginalDefinition,
-                Origin: boolLit));
+                Origin: boolLit,
+                InitializedMember: member));
+        }
+
+        // A member the code writes again after the object is made holds a state, which the initializer only starts.
+        private void RecordLaterWrite(IOperation operation, ISymbol owner)
+        {
+            (IOperation? target, IOperation? value) = operation switch
+            {
+                ISimpleAssignmentOperation assignment => (assignment.Target, assignment.Value),
+                IAssignmentOperation assignment => (assignment.Target, null),
+                IIncrementOrDecrementOperation increment => (increment.Target, null),
+                IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => (argument.Value, null),
+                _ => (default(IOperation), default(IOperation)),
+            };
+            if (target is null || operation.Parent is IObjectOrCollectionInitializerOperation || IsConstructing(operation, owner))
+            {
+                return;
+            }
+
+            var written = value?.ConstantValue is { HasValue: true, Value: bool constant } ? constant : default(bool?);
+            foreach (var member in MembersWritten(target))
+            {
+                _store.LaterWrites.Add((member, written));
+            }
+        }
+
+        // The members a write target names; a deconstruction names one by each element.
+        private static IEnumerable<ISymbol> MembersWritten(IOperation target) =>
+            ValidityTests.StripConversions(target) is ITupleOperation tuple ? tuple.Elements.SelectMany(MembersWritten) : MembersOf(target);
+
+        // Code a constructor runs itself: a lambda or a local function it holds may run at any later time.
+        private static bool IsConstructing(IOperation operation, ISymbol owner)
+        {
+            if (owner is not IMethodSymbol { MethodKind: MethodKind.Constructor or MethodKind.StaticConstructor })
+            {
+                return false;
+            }
+
+            for (var parent = operation.Parent; parent is not null; parent = parent.Parent)
+            {
+                if (parent is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private void CheckedAffineSizeBound(IBinaryOperation binary, ValueFlow flow)
@@ -1685,7 +1789,7 @@ namespace UnnecessaryGuardGuard.Limits
             || position.StartsWith("Timer ", StringComparison.Ordinal);
 
         // Stopwatch.ElapsedMilliseconds and its siblings, by the owner type.
-        private static bool IsStopwatchElapsed(IPropertySymbol property, Compilation compilation) =>
+        internal static bool IsStopwatchElapsed(IPropertySymbol property, Compilation compilation) =>
             property.Name is "Elapsed" or "ElapsedMilliseconds" or "ElapsedTicks"
             && IdentityUse.IsMetadataType(property.ContainingType, compilation, "System.Diagnostics.Stopwatch");
 

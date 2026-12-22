@@ -6,6 +6,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -137,7 +138,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         VisitAddressOf(address, function);
                         break;
                     case IAssignmentOperation assignment:
-                        VisitAssignment(assignment, assignment.Target, assignment as ISimpleAssignmentOperation, function, root);
+                        foreach (IOperation target in WriteTargets.AssignedBy(assignment))
+                        {
+                            VisitAssignment(assignment, target, assignment as ISimpleAssignmentOperation, function, root);
+                        }
+
                         break;
                     case IIncrementOrDecrementOperation increment:
                         VisitAssignment(increment, increment.Target, null, function, root);

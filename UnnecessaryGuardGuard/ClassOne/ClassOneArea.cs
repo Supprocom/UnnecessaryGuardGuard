@@ -647,7 +647,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             foreach (ClassOneFinding finding in findings)
             {
                 if (!string.Equals(finding.Id, DiagnosticIds.AlwaysTrue, System.StringComparison.Ordinal)
-                    && !state.Sink.IsCoveredByOverride(CreateDiagnostic(finding)))
+                    && !state.Sink.IsHeldBack(CreateDiagnostic(finding)))
                 {
                     removable++;
                     if (string.Equals(finding.Id, DiagnosticIds.NeverFires, System.StringComparison.Ordinal))
@@ -898,7 +898,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static bool HasUnoverriddenRemovableFinding(ImmutableArray<ClassOneFinding> findings, UggCompilationState state) =>
             findings.Any(finding =>
                 !string.Equals(finding.Id, DiagnosticIds.AlwaysTrue, System.StringComparison.Ordinal)
-                && !state.Sink.IsCoveredByOverride(CreateDiagnostic(finding)));
+                && !state.Sink.IsHeldBack(CreateDiagnostic(finding)));
 
         // Counts the findings no override covers and records their reporting.
         private static int ReportFindings(
@@ -911,9 +911,9 @@ namespace UnnecessaryGuardGuard.ClassOne
             int reportedCount = 0;
             foreach (ClassOneFinding finding in findings)
             {
-                Diagnostic diagnostic = CreateDiagnostic(finding);
+                Diagnostic diagnostic = CreateDiagnostic(finding, NullableEnding.Message(finding, state));
                 bool mark = false;
-                if (!state.Sink.IsCoveredByOverride(diagnostic))
+                if (!state.Sink.IsHeldBack(diagnostic))
                 {
                     reportedCount++;
                     bool crossMethodRefusal = guard.Kind == GuardKind.Refuse
@@ -1292,7 +1292,9 @@ namespace UnnecessaryGuardGuard.ClassOne
             return localRemoved.Concat(treeRemoved).ToArray();
         }
 
-        private static Diagnostic CreateDiagnostic(ClassOneFinding finding)
+        private static Diagnostic CreateDiagnostic(ClassOneFinding finding) => CreateDiagnostic(finding, NullableEnding.Message(finding, state: null));
+
+        private static Diagnostic CreateDiagnostic(ClassOneFinding finding, string message)
         {
             DiagnosticDescriptor descriptor = finding.Id switch
             {
@@ -1302,7 +1304,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 DiagnosticIds.AlwaysTrue => UggDescriptors.AlwaysTrue,
                 _ => throw new System.Diagnostics.UnreachableException(),
             };
-            return Diagnostic.Create(descriptor, finding.Syntax.GetLocation(), finding.Properties, finding.Message);
+            return Diagnostic.Create(descriptor, finding.Syntax.GetLocation(), finding.Properties, message);
         }
     }
 }

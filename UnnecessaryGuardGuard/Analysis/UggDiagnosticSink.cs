@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Defer;
 
 namespace UnnecessaryGuardGuard.Analysis
 {
@@ -16,6 +17,7 @@ namespace UnnecessaryGuardGuard.Analysis
     {
         private readonly IOverrideIndex _overrides;
         private readonly SeverityPolicy? _policy;
+        private readonly OtherAnalyzers? _others;
         private readonly ConcurrentDictionary<string, int> _overrideCounts = new(StringComparer.Ordinal);
         private readonly ConcurrentQueue<Diagnostic> _deferred = new();
         private readonly ConcurrentQueue<Diagnostic> _overridden = new();
@@ -26,8 +28,9 @@ namespace UnnecessaryGuardGuard.Analysis
         {
         }
 
-        public UggDiagnosticSink(IOverrideIndex overrides, SeverityPolicy? policy)
+        public UggDiagnosticSink(IOverrideIndex overrides, SeverityPolicy? policy, OtherAnalyzers? others = null)
         {
+            _others = others;
             _overrides = overrides;
             _policy = policy;
         }
@@ -39,7 +42,13 @@ namespace UnnecessaryGuardGuard.Analysis
         public bool IsCoveredByOverride(Diagnostic diagnostic) =>
             IsOverridable(diagnostic.Id) && diagnostic.Location.IsInSource && _overrides.WouldCover(diagnostic);
 
-        /// <summary>Reports a finding unless an override covers it. Returns true when an override covered it (it is counted, not reported).</summary>
+        /// <summary>True when the finding will not be reported: an override covers it, or another analyzer demands the code.</summary>
+        public bool IsHeldBack(Diagnostic diagnostic) => IsCoveredByOverride(diagnostic) || _others?.Demands(diagnostic) == true;
+
+        /// <summary>
+        /// Reports a finding unless an override covers it (it is counted) or another analyzer demands the code it calls
+        /// unnecessary. Returns true when it was held back for either reason.
+        /// </summary>
         public bool Report(Diagnostic diagnostic, Action<Diagnostic> report)
         {
             if (IsOverridable(diagnostic.Id) && diagnostic.Location.IsInSource && _overrides.TryCover(diagnostic))
@@ -50,6 +59,11 @@ namespace UnnecessaryGuardGuard.Analysis
                     _overridden.Enqueue(diagnostic);
                 }
 
+                return true;
+            }
+
+            if (_others?.Demands(diagnostic) == true)
+            {
                 return true;
             }
 

@@ -39,6 +39,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return false;
                 case ISimpleAssignmentOperation assignment:
                     return IsLocalTarget(assignment.Target) && !assignment.IsRef;
+                case ICoalesceAssignmentOperation coalesce:
+                    return IsLocalTarget(coalesce.Target);
                 case ICompoundAssignmentOperation compound:
                     return IsLocalTarget(compound.Target) && IsPureOperator(compound.OperatorMethod);
                 case IIncrementOrDecrementOperation increment:

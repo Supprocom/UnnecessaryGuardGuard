@@ -52,7 +52,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private static bool HasLocalSideEffects(IOperation operation) =>
             operation.DescendantsAndSelf().Any(node =>
-                node is ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation or IDeconstructionAssignmentOperation
+                node is IAssignmentOperation or IIncrementOrDecrementOperation
                 || (node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } arg && !IsFreshOutDeclarationOnly(operation, arg)));
 
         private static bool IsFreshOutDeclarationOnly(IOperation root, IArgumentOperation arg) =>
@@ -70,7 +70,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                             || FactContext.IsSpanType(property.Instance?.Type, WellKnown.CompilationOf(property))
                             || property.Property.ContainingType.SpecialType == SpecialType.System_String)),
                 IObjectCreationOperation or IAwaitOperation or IEventReferenceOperation or IFlowCaptureOperation => false,
-                ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation => false,
+                IAssignmentOperation or IIncrementOrDecrementOperation => false,
                 _ => true,
             };
 
@@ -103,6 +103,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return CompoundAssign(state, compound, havoc);
                 case IIncrementOrDecrementOperation increment:
                     return Increment(state, increment, havoc);
+                // The graph lowers `??=`; where it is met as it is, what it may have written is forgotten.
+                case ICoalesceAssignmentOperation coalesce:
+                    return KillTarget(state, coalesce.Target);
                 case IDeconstructionAssignmentOperation deconstruction:
                     return KillTargets(state, deconstruction.Target);
                 case IVariableDeclaratorOperation declarator:
@@ -599,6 +602,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             switch (FactContext.Unwrap(target))
             {
+                // A `ref readonly` local moves to another element: what was read through it is gone.
+                case ILocalReferenceOperation { Local: { RefKind: RefKind.RefReadOnly } moved }:
+                    return state.Kill(TrackedValue.ForLocal(moved));
                 case IArrayElementReferenceOperation:
                     return state.KillWhere(static k => k.Kind == TrackedKind.Element);
                 case IPropertyReferenceOperation spanIndexer when FactContext.IsSpanIndexer(spanIndexer):

@@ -3,6 +3,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -88,11 +89,12 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 switch (node)
                 {
-                    case IAssignmentOperation assignment:
-                        AddTarget(result, assignment.Target, node, content: false);
-                        break;
-                    case IIncrementOrDecrementOperation increment:
-                        AddTarget(result, increment.Target, node, content: false);
+                    case IAssignmentOperation or IIncrementOrDecrementOperation:
+                        foreach (var target in WriteTargets.AssignedBy(node))
+                        {
+                            AddTarget(result, target, node, content: false);
+                        }
+
                         break;
                     case IInvocationOperation call:
                         if (call.Instance is { } instance && ChangesItsReceiver(call))

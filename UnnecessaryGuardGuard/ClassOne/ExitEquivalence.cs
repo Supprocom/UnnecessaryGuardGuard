@@ -52,6 +52,12 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             MethodFacts facts = context.Facts;
+            if (!seed.IsBottom && CoveredWithoutARun(facts, scope, conditional, loop, exit.Kind, seed, part))
+            {
+                return Covered(part, exit);
+            }
+
+            seed = CounterPartition.Seed(facts, scope, seed);
             if (seed.IsBottom || !TryFindBlocks(facts, scope, ifStatement, loop, seed, out int seedBlock, out int fireBlock))
             {
                 return null;
@@ -73,11 +79,31 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
-            return new ClassOneFinding(
+            return Covered(part, exit);
+        }
+
+        // The proofs about one shape of code below, tried before the run forward from the guard.
+        private static bool CoveredWithoutARun(
+            MethodFacts facts, GuardScope scope, IConditionalOperation conditional, ILoopOperation? loop, ExitKind kind, FactState seed, FirePart part) =>
+            (loop is not null && FalseLoopConditionExit.Holds(facts, scope, conditional, loop, seed))
+            || (kind == ExitKind.ReturnConstant && (UpperEndSearch.Holds(facts, scope, conditional) || BitBoundedShortcut.Holds(facts, scope, conditional)))
+            || (LeavesAllThatFollows(kind, scope) && InertWalk.Holds(facts, scope, part.Source));
+
+        // The statements after the guard in its list are all the exit skips: the list is a loop's body, or a method's with a bare return.
+        private static bool LeavesAllThatFollows(ExitKind kind, GuardScope scope) =>
+            kind switch
+            {
+                ExitKind.Continue => scope.List?.Parent is ILoopOperation,
+                ExitKind.ReturnVoid => scope.List?.Parent is IMethodBodyOperation,
+                _ => false,
+            };
+
+        private static ClassOneFinding Covered(FirePart part, Exit exit) =>
+            new(
                 DiagnosticIds.CoveredByLaterCheck,
                 part,
-                "'" + part.Text + "' is covered by the code below it: when it is true, that code " + exit.Describe() + " too. Delete this check.");
-        }
+                "'" + part.Text + "' is covered by the code below it: when it is true, that code " + exit.Describe() + " too.",
+                Removal.Delete);
 
         // The block of the code that follows the guard and the block the guard's own exit leads to. A break leaves to the statement after its loop,
         // and only a loop that ends by itself is a loop the guard can be compared with.
@@ -219,22 +245,15 @@ namespace UnnecessaryGuardGuard.ClassOne
             var countedWrites = 0;
             foreach (IOperation node in loop.Body.DescendantsAndSelf().Concat(step.DescendantsAndSelf()))
             {
-                ILocalSymbol? target = node switch
-                {
-                    IAssignmentOperation { Target: ILocalReferenceOperation local } => local.Local,
-                    IIncrementOrDecrementOperation { Target: ILocalReferenceOperation local } => local.Local,
-                    IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: ILocalReferenceOperation local } => local.Local,
-                    _ => null,
-                };
                 if (node is ILoopOperation or ILabeledOperation or IBranchOperation { BranchKind: BranchKind.GoTo } or IAwaitOperation or IReturnOperation { Kind: OperationKind.YieldReturn })
                 {
                     return false;
                 }
 
-                if (target is not null)
+                foreach (ILocalReferenceOperation target in WriteTargets.TargetsOf(node).OfType<ILocalReferenceOperation>())
                 {
-                    written.Add(target);
-                    if (SymbolEqualityComparer.Default.Equals(target, counter))
+                    written.Add(target.Local);
+                    if (SymbolEqualityComparer.Default.Equals(target.Local, counter))
                     {
                         countedWrites++;
                     }
@@ -634,10 +653,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return arrayCreate.DimensionSizes.Length == sizeof(byte)
                         && facts.Evaluate(state, arrayCreate.DimensionSizes[0]).Range.Lo is >= 0;
                 case IObjectCreationOperation objectCreate:
-                    return WellKnown.IsLibraryType(objectCreate.Type, "System.Collections.Generic.List`1")
-                        && (objectCreate.Initializer is null || objectCreate.Initializer.Initializers.IsEmpty)
-                        && (objectCreate.Arguments.IsEmpty
-                            || (objectCreate.Arguments.Length == sizeof(byte) && facts.Evaluate(state, objectCreate.Arguments[0].Value).Range.Lo is >= 0));
+                    return IsNewEmptyList(objectCreate, facts, state);
                 case IDelegateCreationOperation or IMethodReferenceOperation:
                     return true;
                 case IInvocationOperation invocation:
@@ -656,6 +672,13 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return false;
             }
         }
+
+        // `new List<T>()`, or with a capacity that is not negative: it throws for no input and changes nothing.
+        private static bool IsNewEmptyList(IObjectCreationOperation creation, MethodFacts facts, FactState state) =>
+            WellKnown.IsLibraryType(creation.Type, "System.Collections.Generic.List`1")
+            && (creation.Initializer is null || creation.Initializer.Initializers.IsEmpty)
+            && (creation.Arguments.IsEmpty
+                || (creation.Arguments.Length == sizeof(byte) && facts.Evaluate(state, creation.Arguments[0].Value).Range.Lo is >= 0));
 
         private static bool ReceiverIsNotNull(IOperation? instance, MethodFacts facts, FactState state) =>
             instance is null

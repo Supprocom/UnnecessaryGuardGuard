@@ -628,6 +628,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return facts.Evaluate(before, rhs);
             }
 
+            // `??=` leaves the old value, already joined, or writes the new one.
+            if (writeOp is ICoalesceAssignmentOperation && rhs is not null)
+            {
+                return facts.Evaluate(before, rhs);
+            }
+
             if (writeOp is ICompoundAssignmentOperation { OperatorMethod: null } compound && rhs is not null)
             {
                 return FactArithmetic.Binary(compound.OperatorKind, before.Get(key), facts.Evaluate(before, rhs), field.Type, compound.IsChecked);
@@ -655,6 +661,21 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             if (op is ICompoundAssignmentOperation { Target: IFieldReferenceOperation f2 } c && SymbolEqualityComparer.Default.Equals(f2.Field.OriginalDefinition, field.OriginalDefinition))
             {
                 rhs = c.Value;
+                return true;
+            }
+
+            if (op is ICoalesceAssignmentOperation { Target: IFieldReferenceOperation f4 } n && SymbolEqualityComparer.Default.Equals(f4.Field.OriginalDefinition, field.OriginalDefinition))
+            {
+                rhs = n.Value;
+                return true;
+            }
+
+            // A deconstruction writes the field a value nothing here follows.
+            if (op is ITupleOperation tuple
+                && tuple.Elements.Any(element => element is IFieldReferenceOperation written
+                    && SymbolEqualityComparer.Default.Equals(written.Field.OriginalDefinition, field.OriginalDefinition)
+                    && WriteTargets.IsTarget(written)))
+            {
                 return true;
             }
 
@@ -1514,9 +1535,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             IParameterSymbol target = parameter.OriginalDefinition;
             foreach (IOperation node in body.DescendantsAndSelf())
             {
-                if (WrittenParameterTargetOf(node) is { } written
-                    && FactContext.Unwrap(written) is IParameterReferenceOperation pRef
-                    && SymbolEqualityComparer.Default.Equals(pRef.Parameter.OriginalDefinition, target))
+                IEnumerable<IOperation> writtenOrAddressed = node is IAddressOfOperation address
+                    ? new[] { address.Reference }
+                    : WriteTargets.TargetsOf(node);
+                if (writtenOrAddressed.Any(written => FactContext.Unwrap(written) is IParameterReferenceOperation pRef
+                    && SymbolEqualityComparer.Default.Equals(pRef.Parameter.OriginalDefinition, target)))
                 {
                     return true;
                 }
@@ -1524,16 +1547,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             return false;
         }
-
-        private static IOperation? WrittenParameterTargetOf(IOperation node) =>
-            node switch
-            {
-                IAssignmentOperation assign => assign.Target,
-                IIncrementOrDecrementOperation inc => inc.Target,
-                IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } arg => arg.Value,
-                IAddressOfOperation addr => addr.Reference,
-                _ => null,
-            };
 
         private sealed class FieldAndParameterSeededFacts : ISymbolFacts
         {

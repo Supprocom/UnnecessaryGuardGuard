@@ -4,12 +4,13 @@ namespace UnnecessaryGuardGuard.ClassOne
     internal sealed class ClassOneFinding
     {
         /// <summary>Builds a finding.</summary>
-        public ClassOneFinding(string id, FirePart part, string message, System.Collections.Immutable.ImmutableDictionary<string, string?>? properties = null)
+        public ClassOneFinding(string id, FirePart part, string reason, Removal removal = Removal.None, System.Collections.Immutable.ImmutableDictionary<string, string?>? properties = null)
         {
             Properties = properties ?? System.Collections.Immutable.ImmutableDictionary<string, string?>.Empty;
             Id = id;
             Part = part;
-            Message = message;
+            Reason = reason;
+            Removal = removal;
         }
 
         /// <summary>UGG1001, UGG1002 or UGG1003.</summary>
@@ -24,7 +25,10 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// <summary>The diagnostic properties of the finding (UGG1003: the C# condition of its covered and its needed arms).</summary>
         public System.Collections.Immutable.ImmutableDictionary<string, string?> Properties { get; }
 
-        /// <summary>The message, with the proof.</summary>
-        public string Message { get; }
+        /// <summary>The message's proof, without what to do about it.</summary>
+        public string Reason { get; }
+
+        /// <summary>What the message tells the user to take out.</summary>
+        public Removal Removal { get; }
     }
 }
