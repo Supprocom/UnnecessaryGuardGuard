@@ -54,5 +54,55 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             Assert.False(outer.Holds(removed));
             Assert.False(outer.Holds(null));
         }
+
+        [Fact]
+        public void AFootprintHeldByReferenceThatMissedAReadKeepsTheOneAroundItFromHolding()
+        {
+            SyntaxTree tree = CSharpSyntaxTree.ParseText("class C { }", cancellationToken: TestContext.Current.CancellationToken);
+            var removed = new Dictionary<SyntaxTree, ImmutableArray<TextSpan>> { [tree] = ImmutableArray<TextSpan>.Empty };
+            Footprint child;
+            using (Footprint.Record(out child))
+            {
+                child.Read(tree, new TextSpan(0, 5), removed: null);
+            }
+
+            Footprint parent;
+            using (Footprint.Record(out parent))
+            {
+                parent.Add(child);
+            }
+
+            Assert.True(child.Holds(removed));
+            Assert.True(parent.Holds(removed));
+
+            child.Read(tree, new TextSpan(6, 2), removed: null);
+
+            Assert.False(parent.Holds(removed));
+            Assert.False(parent.Holds(null));
+        }
+
+        [Fact]
+        public void AReadOfAFootprintThatOnlyTheOneAroundItGatheredIsLateToo()
+        {
+            SyntaxTree tree = CSharpSyntaxTree.ParseText("class C { }", cancellationToken: TestContext.Current.CancellationToken);
+            var removed = new Dictionary<SyntaxTree, ImmutableArray<TextSpan>> { [tree] = ImmutableArray<TextSpan>.Empty };
+            Footprint child;
+            using (Footprint.Record(out child))
+            {
+                child.Read(tree, new TextSpan(0, 5), removed: null);
+            }
+
+            Footprint parent;
+            using (Footprint.Record(out parent))
+            {
+                parent.Add(child);
+            }
+
+            Assert.True(parent.Holds(removed));
+
+            child.Read(tree, new TextSpan(6, 2), removed: null);
+
+            Assert.False(parent.Holds(removed));
+        }
     }
 }

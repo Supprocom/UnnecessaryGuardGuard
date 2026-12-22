@@ -35,6 +35,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private static int _lateReads;
         private volatile bool _missedARead;
 
+        // True once these reads are part of some gathered whole, its own or that of a footprint around it.
+        private volatile bool _gathered;
+
         // Its own cuts and those of what it used, copied as they are added, so a finished footprint has all of them without gathering.
         private HashSet<DialHit>? _cuts;
 
@@ -152,7 +155,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>True when the regions read have exactly the removed spans in <paramref name="removedByTree"/> that they had when they were read.</summary>
         public bool Holds(IReadOnlyDictionary<SyntaxTree, ImmutableArray<TextSpan>>? removedByTree)
         {
-            if (_missedARead)
+            // A footprint that holds this one by reference gathers no flag with its reads, so it is looked for, once any read at all was late.
+            if (_missedARead || (LateReads != 0 && Reachable().Any(static next => next._missedARead)))
             {
                 return false;
             }
@@ -204,7 +208,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // thrown, since a throw in an analyzer is a failed analysis.
         private bool IsLate()
         {
-            if (Volatile.Read(ref _flat) is null)
+            if (!_gathered)
             {
                 return false;
             }
@@ -216,15 +220,35 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return true;
         }
 
-        private Flat Gather()
+        // This footprint and every one it holds by reference, each once.
+        private IEnumerable<Footprint> Reachable()
         {
-            var flat = new Flat(new Dictionary<SyntaxTree, HashSet<TextSpan>>(), new HashSet<(SyntaxTree Tree, TextSpan Span)>());
             var visited = new HashSet<Footprint> { this };
             var pending = new Stack<Footprint>();
             pending.Push(this);
             while (pending.Count > 0)
             {
                 Footprint next = pending.Pop();
+                yield return next;
+                if (next._inner is not null)
+                {
+                    foreach (Footprint inner in next._inner)
+                    {
+                        if (visited.Add(inner))
+                        {
+                            pending.Push(inner);
+                        }
+                    }
+                }
+            }
+        }
+
+        private Flat Gather()
+        {
+            var flat = new Flat(new Dictionary<SyntaxTree, HashSet<TextSpan>>(), new HashSet<(SyntaxTree Tree, TextSpan Span)>());
+            foreach (Footprint next in Reachable())
+            {
+                next._gathered = true;
                 if (next._regions is not null)
                 {
                     foreach (KeyValuePair<SyntaxTree, HashSet<TextSpan>> entry in next._regions)
@@ -242,17 +266,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 if (next._seen is not null)
                 {
                     flat.Seen.UnionWith(next._seen);
-                }
-
-                if (next._inner is not null)
-                {
-                    foreach (Footprint inner in next._inner)
-                    {
-                        if (visited.Add(inner))
-                        {
-                            pending.Push(inner);
-                        }
-                    }
                 }
             }
 
