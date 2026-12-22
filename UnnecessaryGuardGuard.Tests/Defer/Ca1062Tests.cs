@@ -178,6 +178,21 @@ namespace UnnecessaryGuardGuard.Tests.Defer
             Assert.Equal(off, await UggAsync(Source(body), new Settings()).ConfigureAwait(true));
         }
 
+        // The real rule says which side a body is on: demanded when it reports the body without the check.
+        [Theory]
+        [InlineData("var u = name?.Length;\n        return name.Length;")]
+        [InlineData("return name?.Length ?? name.Length;")]
+        public async Task ANullTestOfAnAccessIsNoRepeatOfTheCheckAsync(string body)
+        {
+            var source = Source(Check + "\n        " + body);
+            var demanded = await RealReportsAsync(Source(body), new Settings()).ConfigureAwait(true);
+            var off = await UggAsync(source, new Settings { EditorConfig = string.Empty }).ConfigureAwait(true);
+            var on = await UggAsync(source, new Settings()).ConfigureAwait(true);
+
+            Assert.NotEmpty(off);
+            Assert.Equal(demanded ? new List<string>() : off, on);
+        }
+
         [Fact]
         public async Task OfTwoChecksTheSecondAloneIsReportedAsync()
         {
