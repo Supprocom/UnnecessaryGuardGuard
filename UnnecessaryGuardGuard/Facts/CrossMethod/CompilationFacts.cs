@@ -96,7 +96,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// A method is read under its own file's limits, so what is known of it does not depend on who asks. A question itself
         /// runs under the compilation's, whatever body it was asked from.
         /// </summary>
-        private AnalysisLimits.Scope EnterLimitsOf(IOperation body) =>
+        internal AnalysisLimits.Scope EnterLimitsOf(IOperation body) =>
             AnalysisLimits.Enter(TreeLimits?.Invoke(body.Syntax.SyntaxTree) ?? _limits);
 
         /// <summary>Told of every reason a message builds in this compilation's analysis (a test of the reasons); null in a build.</summary>

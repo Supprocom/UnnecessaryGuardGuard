@@ -33,10 +33,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> _removedConditions;
         private readonly NeededBlocks _needed;
         private readonly object _stateOriginId;
+        // The limits the body was solved with: what is asked of it later runs under them too, whoever asks.
+        private readonly AnalysisLimits _limits;
 
         private MethodFacts(BodyShape shape, ControlFlowGraph graph, FactContext context, RecordedSymbolFacts recordedFacts, int? stepLimit, IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> removedConditions, NeededBlocks needed)
         {
             _stateOriginId = new object();
+            _limits = AnalysisLimits.Current;
             _stepLimit = stepLimit;
             _removedConditions = removedConditions;
             _shape = shape;
@@ -56,6 +59,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private MethodFacts(MethodFacts source, HashSet<int> stops)
         {
             _stateOriginId = new object();
+            _limits = source._limits;
             _stepLimit = source._stepLimit;
             _removedConditions = source._removedConditions;
             _shape = source._shape;
@@ -90,6 +94,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private MethodFacts(MethodFacts source, ISymbolFacts symbolFacts, NeededBlocks needed, CrossMethod.Footprint? solveReads = null)
         {
             _stateOriginId = source._stateOriginId;
+            _limits = source._limits;
             _stepLimit = source._stepLimit;
             _removedConditions = source._removedConditions;
             _shape = source._shape;
@@ -268,6 +273,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// </summary>
         public ForwardRun? RunForward(int seed, FactState state, int stop, Func<BasicBlock, bool>? canReachBlock = null)
         {
+            using AnalysisLimits.Scope own = AnalysisLimits.Enter(_limits);
             if (!Converged || (seed != stop && canReachBlock is not null && !canReachBlock(_graph.Blocks[seed])))
             {
                 return null;
@@ -644,26 +650,46 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public FactContext Context => _context;
 
         /// <summary>The state when <c>left op right</c> has the given truth.</summary>
-        public FactState AssumeRelation(FactState state, IOperation left, BinaryOperatorKind kind, IOperation right, bool truth) =>
-            _assumer.AssumeRelation(state, left, kind, right, truth);
+        public FactState AssumeRelation(FactState state, IOperation left, BinaryOperatorKind kind, IOperation right, bool truth)
+        {
+            using AnalysisLimits.Scope own = AnalysisLimits.Enter(_limits);
+            return _assumer.AssumeRelation(state, left, kind, right, truth);
+        }
 
         /// <summary>The state when <c>operand op other</c> has the given truth, the other side known as a fact only.</summary>
-        public FactState AssumeAgainst(FactState state, IOperation operand, BinaryOperatorKind kind, ValueFact other, bool truth) =>
-            _assumer.AssumeAgainst(state, operand, kind, other, truth);
+        public FactState AssumeAgainst(FactState state, IOperation operand, BinaryOperatorKind kind, ValueFact other, bool truth)
+        {
+            using AnalysisLimits.Scope own = AnalysisLimits.Enter(_limits);
+            return _assumer.AssumeAgainst(state, operand, kind, other, truth);
+        }
 
         /// <summary>The state when the operand is (or is not) null.</summary>
-        public FactState AssumeNull(FactState state, IOperation operand, bool wantNull) => _assumer.AssumeNullTest(state, operand, wantNull);
+        public FactState AssumeNull(FactState state, IOperation operand, bool wantNull)
+        {
+            using AnalysisLimits.Scope own = AnalysisLimits.Enter(_limits);
+            return _assumer.AssumeNullTest(state, operand, wantNull);
+        }
 
         /// <summary>The state when the value matches (or does not match) the pattern.</summary>
-        public FactState AssumePattern(FactState state, IOperation value, IPatternOperation pattern, bool truth) =>
-            _assumer.AssumePatternTest(state, value, pattern, truth);
+        public FactState AssumePattern(FactState state, IOperation value, IPatternOperation pattern, bool truth)
+        {
+            using AnalysisLimits.Scope own = AnalysisLimits.Enter(_limits);
+            return _assumer.AssumePatternTest(state, value, pattern, truth);
+        }
 
         /// <summary>The state when <c>string.IsNullOrEmpty</c> or <c>IsNullOrWhiteSpace</c> of the argument has the given truth.</summary>
-        public FactState AssumeStringTest(FactState state, IOperation argument, string name, bool truth) =>
-            _assumer.AssumeStringTest(state, argument, name, truth);
+        public FactState AssumeStringTest(FactState state, IOperation argument, string name, bool truth)
+        {
+            using AnalysisLimits.Scope own = AnalysisLimits.Enter(_limits);
+            return _assumer.AssumeStringTest(state, argument, name, truth);
+        }
 
         /// <summary>The state after one straight-line operation ran.</summary>
-        public FactState TransferOne(FactState state, IOperation operation) => _transfer.Apply(state, operation);
+        public FactState TransferOne(FactState state, IOperation operation)
+        {
+            using AnalysisLimits.Scope own = AnalysisLimits.Enter(_limits);
+            return _transfer.Apply(state, operation);
+        }
 
         /// <summary>
         /// The state after the operations ran in order. The operations must be straight-line code (no branch, loop,
@@ -671,6 +697,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// </summary>
         public FactState TransferThrough(FactState state, IEnumerable<IOperation> operations)
         {
+            using AnalysisLimits.Scope own = AnalysisLimits.Enter(_limits);
             FactState current = state;
             foreach (IOperation operation in operations)
             {
@@ -681,20 +708,39 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         /// <summary>The state after the tracked value was assigned the value of an expression.</summary>
-        public FactState AssignKey(FactState state, TrackedValue key, IOperation value) => _transfer.AssignKey(state, key, value);
+        public FactState AssignKey(FactState state, TrackedValue key, IOperation value)
+        {
+            using AnalysisLimits.Scope own = AnalysisLimits.Enter(_limits);
+            return _transfer.AssignKey(state, key, value);
+        }
 
         /// <summary>The fact of an expression in a state.</summary>
-        public ValueFact Evaluate(FactState state, IOperation expression) => _evaluator.Evaluate(state, expression);
+        public ValueFact Evaluate(FactState state, IOperation expression)
+        {
+            using AnalysisLimits.Scope own = AnalysisLimits.Enter(_limits);
+            return _evaluator.Evaluate(state, expression);
+        }
 
         /// <summary>The state when a condition has the given truth.</summary>
-        public FactState Assume(FactState state, IOperation condition, bool truth) => _assumer.Assume(state, condition, truth);
+        public FactState Assume(FactState state, IOperation condition, bool truth)
+        {
+            using AnalysisLimits.Scope own = AnalysisLimits.Enter(_limits);
+            return _assumer.Assume(state, condition, truth);
+        }
 
         /// <summary>Thread-isolated <see cref="Assume"/> for a shared helper engine called concurrently across worker threads.</summary>
-        internal FactState AssumeIsolated(FactState state, IOperation condition, bool truth) =>
-            new FactAssumer(_context, _evaluator).Assume(state, condition, truth);
+        internal FactState AssumeIsolated(FactState state, IOperation condition, bool truth)
+        {
+            using AnalysisLimits.Scope own = AnalysisLimits.Enter(_limits);
+            return new FactAssumer(_context, _evaluator).Assume(state, condition, truth);
+        }
 
         /// <summary>Re-evaluates the state's definitions against its current facts.</summary>
-        public FactState Refine(FactState state) => _assumer.Refine(state);
+        public FactState Refine(FactState state)
+        {
+            using AnalysisLimits.Scope own = AnalysisLimits.Enter(_limits);
+            return _assumer.Refine(state);
+        }
 
         /// <summary>
         /// The state just before an operation runs: the state at the entry of its basic block, then the effect of the
@@ -703,6 +749,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// </summary>
         public FactState? FactsBefore(IOperation operation)
         {
+            using AnalysisLimits.Scope own = AnalysisLimits.Enter(_limits);
             // An `if` or a `?:` is reached where its condition is evaluated, and a `??` where its value is. The graph may number the block of a
             // branch (a throw) below the block of the condition, so the earliest block among the parts of the statement is not the place it is reached.
             BlockPosition? position = Locate(ReachedSyntaxOf(operation));
@@ -737,6 +784,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// </summary>
         public FactState? PreHeaderFacts(IOperation operation)
         {
+            using AnalysisLimits.Scope own = AnalysisLimits.Enter(_limits);
             BlockPosition? position = Locate(operation.Syntax);
             if (position is null)
             {
