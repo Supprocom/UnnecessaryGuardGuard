@@ -68,6 +68,26 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public async Task AZeroCountThatSkipsOnlyAWriteOfLocalsIsNoNarrowingAsync() =>
             Assert.Empty(await SkipsAsync("public static void Add(int count) { if (count == 0) return; int used; int last; (used, last) = (1, count); Console.WriteLine(used + last); }").ConfigureAwait(true));
 
+        // No narrowing site: the leaving branch writes, by deconstruction, the flag and the value that are read after the loop.
+        [Fact]
+        public async Task ABreakThatHandsItsFindingToTheCodeAfterTheLoopIsNoNarrowingAsync() =>
+            Assert.Empty(await SkipsAsync("public static int Find(IEnumerable<int> xs) { var sum = 0; var at = 0; var bad = false; foreach (var x in xs) { if (x < 0) { (at, bad) = (x, true); break; } sum += x; } return bad ? at : sum; }").ConfigureAwait(true));
+
+        // A narrowing: the same deconstruction writes locals nothing reads after the loop, so the rest of the input is dropped unsaid.
+        [Fact]
+        public async Task ABreakThatWritesOnlyUnreadLocalsIsANarrowingAsync() =>
+            Assert.NotEmpty(await SkipsAsync("public static int Find(IEnumerable<int> xs) { var sum = 0; var at = 0; var bad = false; foreach (var x in xs) { if (x < 0) { (at, bad) = (x, true); break; } sum += x; } return sum; }").ConfigureAwait(true));
+
+        // No narrowing: what the skip bypasses moves, by deconstruction, the field a later throw is guarded by.
+        [Fact]
+        public async Task ASkipWhoseBypassedDeconstructionFeedsALaterThrowIsTracedAsync() =>
+            Assert.Empty(await SkipsAsync("private static int _kept; private static int _other; public static void Run(IEnumerable<int> xs) { foreach (var x in xs) { if (x < 0) continue; (_kept, _) = (_kept + 1, x); } if (_kept == 0) throw new InvalidOperationException(); }").ConfigureAwait(true));
+
+        // A narrowing: the same deconstruction moves another field, so the later throw says nothing about what was skipped.
+        [Fact]
+        public async Task ASkipWhoseBypassedDeconstructionFeedsNoLaterThrowIsANarrowingAsync() =>
+            Assert.NotEmpty(await SkipsAsync("private static int _kept; private static int _other; public static void Run(IEnumerable<int> xs) { foreach (var x in xs) { if (x < 0) continue; (_other, _) = (_other + 1, x); } if (_kept == 0) throw new InvalidOperationException(); }").ConfigureAwait(true));
+
         private static readonly int[] AllFour = { 0, 1, 2, 3 };
 
         private static readonly int[] OnlyFirst = { 0 };

@@ -66,6 +66,30 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             Assert.Equal(unneeded, diagnostics.Any(d => string.Equals(d.Id, "UGG1001", StringComparison.Ordinal)));
         }
 
+        private const string Twice = """
+            using System;
+            public static class P
+            {
+                public static void Run(int a, int b)
+                {
+                    if (a < 0) { throw new ArgumentOutOfRangeException(nameof(a)); }
+                    WRITE
+                    if (a < 0) { throw new ArgumentOutOfRangeException(nameof(a)); }
+                    Console.WriteLine(a + b);
+                }
+            }
+            """;
+
+        // A swap by deconstruction between two checks gives the second a new value; a deconstruction into the other variable does not.
+        [Theory]
+        [InlineData("(a, b) = (b, a);", false)]
+        [InlineData("(b, _) = (a, 0);", true)]
+        public async Task ADeconstructionBetweenTwoChecksIsAWriteAsync(string write, bool unneeded)
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(Twice.Replace("WRITE", write, StringComparison.Ordinal)).ConfigureAwait(true);
+            Assert.Equal(unneeded, diagnostics.Any(d => d.Id is "UGG1001" or "UGG1002"));
+        }
+
         [Theory]
         [InlineData("a = 1;", "a")]
         [InlineData("a += 1;", "a")]
