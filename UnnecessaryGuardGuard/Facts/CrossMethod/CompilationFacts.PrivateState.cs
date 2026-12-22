@@ -1071,13 +1071,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             NoteHelperMargin(sizeof(short));
             if (CurrentRequest is not null
                 || _helperEvalDepth >= sizeof(short)
-                || !closedType.IsSealed
+                // A struct counts as sealed, but default(T) and an array element are instances no constructor made.
+                || closedType is not { TypeKind: TypeKind.Class, IsSealed: true }
                 || constrainedProp.SetMethod is not null
                 || queriedProp.SetMethod is not null
                 || constrainedProp.IsStatic
                 || queriedProp.IsStatic
                 || closedType.InstanceConstructors.Length != sizeof(byte)
-                || IsOpenToOutside(closedType.InstanceConstructors[0])
+                || !HasNoUnknownCallers(closedType.InstanceConstructors[0])
+                || Routes.Uninvited.ContainsKey(closedType.OriginalDefinition)
                 || TrackedValue.BackingFieldOf(constrainedProp) is not { } constrainedBacking
                 || TrackedValue.BackingFieldOf(queriedProp) is not { } queriedBacking)
             {
@@ -1085,6 +1087,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             IMethodSymbol ctor = closedType.InstanceConstructors[0];
+            // Reflection that writes what the constructor is given, or what it leaves.
+            if (ctor.Parameters.Cast<ISymbol>().Append(constrainedProp).Append(queriedProp).Append(constrainedBacking).Append(queriedBacking)
+                .Any(key => Routes.EdgesOf(key.OriginalDefinition).Count > 0 || HasUnresolvedRouteTo(key.OriginalDefinition)))
+            {
+                return ValueFact.Top;
+            }
+
             IReadOnlyList<CallSite> creations = Index.SitesOf(ctor);
             if (creations.Count != sizeof(byte) || _bodies.BodyOf(ctor)?.Root is not { } ctorBody)
             {
