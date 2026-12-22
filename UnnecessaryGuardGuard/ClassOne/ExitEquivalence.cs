@@ -28,14 +28,12 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// <summary>The finding for a part whose exit is the same as what the code below does, or null.</summary>
         public static ClassOneFinding? Check(ProofContext context, GuardScope scope, FactState start, FirePart part, IReadOnlyList<FirePart> remaining)
         {
-            CounterPartition.Trace?.Invoke($"check: {scope.Site?.Node}".Split('\n')[0]);
             if (scope.Site is not { Operation: IConditionalOperation conditional, Node: IfStatementSyntax ifStatement }
                 || scope.List is null
                 || scope.Index < 0
                 || !GuardActions.ContinuesImmediately(scope.Site)
                 || ExitOf(scope.Site, conditional) is not { } exit)
             {
-                CounterPartition.Trace?.Invoke("check: not an exit this proof reads");
                 return null;
             }
 
@@ -54,26 +52,17 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             MethodFacts facts = context.Facts;
-            CounterPartition.Trace?.Invoke($"check: exit={exit.Kind} seed bottom={seed.IsBottom}");
-            if (CounterPartition.Trace is { } counts && facts.Context.Method is { } solved)
-            {
-                counts($"check: in {solved.Name} listParent={scope.List.Parent?.Kind} after the check: {string.Join(" ", solved.Parameters.Select(p => $"{p.Name}={seed.Get(TrackedValue.ForParameter(p)).Range}"))}");
-            }
-
             if (!seed.IsBottom && CoveredWithoutARun(facts, scope, conditional, loop, exit.Kind, seed, part))
             {
-                CounterPartition.Trace?.Invoke("check: covered without a run");
                 return Covered(part, exit);
             }
 
             seed = CounterPartition.Seed(facts, scope, seed);
             if (seed.IsBottom || !TryFindBlocks(facts, scope, ifStatement, loop, seed, out int seedBlock, out int fireBlock))
             {
-                CounterPartition.Trace?.Invoke($"check: no run, seed bottom={seed.IsBottom} or blocks not found");
                 return null;
             }
 
-            CounterPartition.Trace?.Invoke("check: blocks found");
             TextSpan? written = WrittenSpanOf(exit.Kind, ifStatement);
             if (exit.Kind != ExitKind.ReturnVoid && exit.Kind != ExitKind.ReturnConstant && exit.Kind != ExitKind.ReturnEmptyArray && written is null)
             {
@@ -85,18 +74,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 ? block => !facts.IsInCatch(block.Ordinal) && BlockCanEverBeQuiet(block, facts, exit, written)
                 : null;
             MethodFacts.ForwardRun? run = facts.RunForward(seedBlock, seed, fireBlock, canReachBlock);
-            if (CounterPartition.Trace is { } trace)
-            {
-                trace($"run: converged={run?.Converged} seedBlock={seedBlock} fireBlock={fireBlock}");
-                if (run is { Converged: true })
-                {
-                    TraceBlocks(trace, facts, run, exit, written, seedBlock, known);
-                }
-            }
-
             if (run is not { Converged: true } || !Equivalent(facts, run, exit, written, seedBlock, known, loop, seed))
             {
-                CounterPartition.Trace?.Invoke($"check: not equivalent, converged={run?.Converged} stopped={run?.Stopped.Count}");
                 return null;
             }
 
@@ -538,36 +517,6 @@ namespace UnnecessaryGuardGuard.ClassOne
             || ExitModels.CanBeQuietModelledCallShape(invocation)
             || ((invocation.Instance is null || invocation.Instance is IInstanceReferenceOperation)
                 && !invocation.TargetMethod.OriginalDefinition.DeclaringSyntaxReferences.IsEmpty);
-
-        // Probe only: each reached block, the first operation in it that is not quiet, and what it returns.
-        private static void TraceBlocks(System.Action<string> trace, MethodFacts facts, MethodFacts.ForwardRun run, Exit exit, TextSpan? written, int seedBlock, KnownTypes? known)
-        {
-            foreach (MethodFacts.ForwardBlock reached in KnownTypes.Live(run, seedBlock, known))
-            {
-                FactState state = reached.In;
-                IEnumerable<IOperation> operations = reached.Block.BranchValue is { } branch ? reached.Block.Operations.Append(branch) : reached.Block.Operations;
-                foreach (IOperation operation in operations)
-                {
-                    bool quiet = IsQuiet(operation, facts, state, written);
-                    string node = quiet ? string.Empty : string.Join(" / ", operation.DescendantsAndSelf().Where(n => !IsQuietNode(n, facts, state, written)).Select(n => $"{n.Kind} {n.Syntax}"));
-                    trace($"  block {reached.Block.Ordinal} quiet={quiet} [{operation.Syntax}] {node}");
-                    foreach (IOperation read in operation.DescendantsAndSelf().Where(static n => n is IFieldReferenceOperation or ILocalReferenceOperation))
-                    {
-                        TrackedValue? key = facts.Context.TryGetKey(read);
-                        string fact = key is null ? "no key" : $"{key.Kind} {key.Symbol?.Name} of={key.Instance?.Symbol?.Name} range={state.Get(key).Range}";
-                        trace($"    before: {read.Syntax}: {fact}");
-                    }
-                    if (ReferenceEquals(operation, reached.Block.BranchValue))
-                    {
-                        trace($"  block {reached.Block.Ordinal} value={facts.Evaluate(state, operation)}");
-                    }
-
-                    state = facts.TransferOne(state, operation);
-                }
-
-                trace($"  block {reached.Block.Ordinal} quietBlock={BlockIsQuiet(facts, reached, exit, written)}");
-            }
-        }
 
         private static bool BlockIsQuiet(MethodFacts facts, MethodFacts.ForwardBlock reached, Exit exit, TextSpan? writable)
         {
