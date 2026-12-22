@@ -135,7 +135,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             return core switch
             {
                 ICollectionExpressionOperation { Elements.IsEmpty: true } => expr.Type is IArrayTypeSymbol,
-                IArrayCreationOperation { DimensionSizes: var dims } when dims.Length == sizeof(byte) =>
+                IArrayCreationOperation { Type: IArrayTypeSymbol { IsSZArray: true }, DimensionSizes: var dims } =>
                     dims[0].ConstantValue is { HasValue: true, Value: 0 },
                 IInvocationOperation { TargetMethod: { Name: "Empty", IsStatic: true } emptyMethod } =>
                     ArgumentsIsEmpty(emptyMethod, core) && WellKnown.IsLibraryType(emptyMethod.ContainingType, "System.Array"),
@@ -474,11 +474,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                             && (FactCalls.IsLibraryProperty(property.Property, facts.Context.Compilation ?? WellKnown.CompilationOf(property))
                                 || FactCalls.IsPlainAutoProperty(property.Property)));
                 case IArrayCreationOperation arrayCreate:
-                    return arrayCreate.DimensionSizes.Length == sizeof(byte);
+                    return arrayCreate.Type is IArrayTypeSymbol { IsSZArray: true };
                 case IObjectCreationOperation objectCreate:
                     return WellKnown.IsLibraryType(objectCreate.Type, "System.Collections.Generic.List`1")
                         && (objectCreate.Initializer is null || objectCreate.Initializer.Initializers.IsEmpty)
-                        && objectCreate.Arguments.Length <= sizeof(byte);
+                        && objectCreate.Arguments.All(argument => argument.Parameter?.Type.SpecialType == SpecialType.System_Int32);
                 case IInvocationOperation invocation:
                     return InvocationCanEverBeQuiet(invocation);
                 case IArgumentOperation argument:
@@ -640,13 +640,12 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IArrayElementReferenceOperation element:
                     return StatementSafety.IndexIsInRange(element, facts, state);
                 case IArrayCreationOperation arrayCreate:
-                    return arrayCreate.DimensionSizes.Length == sizeof(byte)
+                    return arrayCreate.Type is IArrayTypeSymbol { IsSZArray: true }
                         && facts.Evaluate(state, arrayCreate.DimensionSizes[0]).Range.Lo is >= 0;
                 case IObjectCreationOperation objectCreate:
                     return WellKnown.IsLibraryType(objectCreate.Type, "System.Collections.Generic.List`1")
                         && (objectCreate.Initializer is null || objectCreate.Initializer.Initializers.IsEmpty)
-                        && (objectCreate.Arguments.IsEmpty
-                            || (objectCreate.Arguments.Length == sizeof(byte) && facts.Evaluate(state, objectCreate.Arguments[0].Value).Range.Lo is >= 0));
+                        && objectCreate.Arguments.All(argument => argument.Parameter?.Type.SpecialType == SpecialType.System_Int32 && facts.Evaluate(state, argument.Value).Range.Lo is >= 0);
                 case IDelegateCreationOperation or IMethodReferenceOperation:
                     return true;
                 case IInvocationOperation invocation:

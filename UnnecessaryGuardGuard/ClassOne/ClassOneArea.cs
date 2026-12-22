@@ -387,12 +387,12 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             foreach (IInvocationOperation inv in block.DescendantsAndSelf().OfType<IInvocationOperation>())
             {
-                if (inv.Arguments.Length == sizeof(short)
-                    && FactCalls.IsMathMember(inv.TargetMethod, "Min", "Max")
-                    && !inv.Arguments[0].Value.ConstantValue.HasValue
-                    && !inv.Arguments[sizeof(byte)].Value.ConstantValue.HasValue
-                    && IsSourcePropertyRead(inv.Arguments[0].Value)
-                    && IsSourcePropertyRead(inv.Arguments[sizeof(byte)].Value)
+                if (FactCalls.IsMathMember(inv.TargetMethod, "Min", "Max")
+                    && ClampCalls.TryGetOperands(inv, out var first, out var second)
+                    && !first.Value.ConstantValue.HasValue
+                    && !second.Value.ConstantValue.HasValue
+                    && IsSourcePropertyRead(first.Value)
+                    && IsSourcePropertyRead(second.Value)
                     && seenNodes.Add(inv.Syntax))
                 {
                     var clampSite = new GuardSite(
@@ -552,9 +552,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 includeInfoRoutes);
 
             Dictionary<GuardSite, (ImmutableArray<ClassOneFinding> Findings, Footprint Reads)>? initialResults = null;
-            Dictionary<IOperation, List<TextSpan>>? precommitted = analyzable.Count >= sizeof(short)
-                ? ResolveMutualGuardOrderIfNeeded(analyzable, context, out initialResults)
-                : null;
+            Dictionary<IOperation, List<TextSpan>>? precommitted = analyzable.All(item => ReferenceEquals(item.Site, analyzable[0].Site))
+                ? null
+                : ResolveMutualGuardOrderIfNeeded(analyzable, context, out initialResults);
             foreach (AnalyzableGuard item in analyzable)
             {
                 if (precommitted is not null)
@@ -609,7 +609,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
-            if (initialWhole.Count < sizeof(short) || initialWhole.All(static item => item.AllNever))
+            // An order between removals matters only among different guards, and not when none of them ever fires.
+            if (initialWhole.All(item => ReferenceEquals(item.Guard, initialWhole[0].Guard)) || initialWhole.All(static item => item.AllNever))
             {
                 return null;
             }

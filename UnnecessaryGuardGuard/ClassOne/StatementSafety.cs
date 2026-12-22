@@ -442,8 +442,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             Interval idxRange = facts.Evaluate(state, spanIndexer.Arguments[0].Value).Range;
-            Interval valid = Interval.Range(0, minLength - sizeof(byte));
-            return !idxRange.IsEmpty && idxRange.Lo is { } lo && idxRange.Hi is { } hi && valid.Contains(lo) && valid.Contains(hi);
+            return !idxRange.IsEmpty && idxRange.Lo is { } lo && idxRange.Hi is { } hi && lo >= 0 && hi < minLength;
         }
 
         /// <summary>True when the array is known not to be null and every index is within the length the facts guarantee.</summary>
@@ -527,13 +526,15 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (WellKnown.IsLibraryType(type, "System.MemoryExtensions") && FactCalls.NameIs(method.Name, "AsSpan"))
             {
-                return invocation.Arguments.Length == sizeof(byte);
+                // The overloads that can throw are those that take a position: a start, a length, an Index or a Range.
+                return !method.Parameters.Any(parameter => parameter.Type.SpecialType == SpecialType.System_Int32
+                    || WellKnown.IsLibraryType(parameter.Type, "System.Index", "System.Range"));
             }
 
             if (WellKnown.IsLibraryType(type, "System.BitConverter")
                 && method.Name is "SingleToInt32Bits" or "Int32BitsToSingle" or "DoubleToInt64Bits" or "Int64BitsToDouble")
             {
-                return invocation.Arguments.Length == sizeof(byte);
+                return true;
             }
 
             if (WellKnown.IsLibraryType(type, "System.Runtime.Intrinsics.Vector128") && FactCalls.NameIs(method.Name, "Create"))
