@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis.CSharp;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 using static UnnecessaryGuardGuard.Tests.Guards.GuardTestSupport;
@@ -43,6 +44,28 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.NotEqual(Product, changed, StringComparer.Ordinal);
             Assert.False(await ReportsAsync(changed).ConfigureAwait(true));
         }
+
+        // The same caller, and a second compilation where only the body of Pick differs.
+        [Fact]
+        public async Task TheAnswerAboutPickIsReadAgainWhenOnlyItsBodyChangesAsync()
+        {
+            var caller = Wrap(Product.Replace("Pick(k, n - k)", "Picker.Pick(k, n - k)", StringComparison.Ordinal));
+            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, caller, Picker("a <= b ? a : b"));
+            Assert.Empty(AnalyzerHarness.CompilerErrors(compilation));
+            var pickTree = compilation.SyntaxTrees.Last();
+            var changed = compilation.ReplaceSyntaxTree(
+                pickTree,
+                CSharpSyntaxTree.ParseText(Picker("a <= b ? a : b + 1f"), (CSharpParseOptions)pickTree.Options, pickTree.FilePath, cancellationToken: TestContext.Current.CancellationToken));
+
+            var analyzer = new UggAnalyzer();
+            var first = await AnalyzerHarness.RunOnAsync(compilation, HarnessOptions.Default, analyzer).ConfigureAwait(true);
+            var second = await AnalyzerHarness.RunOnAsync(changed, HarnessOptions.Default, analyzer).ConfigureAwait(true);
+
+            Assert.Contains(first, d => string.Equals(d.Id, "UGG1002", StringComparison.Ordinal));
+            Assert.DoesNotContain(second, d => string.Equals(d.Id, "UGG1002", StringComparison.Ordinal));
+        }
+
+        private static string Picker(string body) => "public static class Picker { public static float Pick(float a, float b) => " + body + "; }";
 
         private static async Task<bool> ReportsAsync(string members)
         {
