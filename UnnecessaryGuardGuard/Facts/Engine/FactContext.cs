@@ -628,19 +628,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 : null;
         }
 
-        private readonly Dictionary<ILocalSymbol, bool> _stableElements = new(SymbolEqualityComparer.Default);
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<ILocalSymbol, bool> _stableElements = new(SymbolEqualityComparer.Default);
 
-        // The walk over the method and the loop's body is done once for a local.
-        private bool HasStableElements(ILocalSymbol local)
-        {
-            if (!_stableElements.TryGetValue(local, out bool stable))
-            {
-                stable = Root is { } root && StableElements.Holds(root, local);
-                _stableElements.Add(local, stable);
-            }
-
-            return stable;
-        }
+        // The walk over the method and the loop's body is done once for a local. A solved context is read by several threads, and each
+        // of them gets the same answer.
+        private bool HasStableElements(ILocalSymbol local) =>
+            _stableElements.GetOrAdd(local, key => Root is { } root && StableElements.Holds(root, key));
 
         /// <summary>The key of a local, or null when the engine does not track it.</summary>
         public TrackedValue? KeyOfLocal(ILocalSymbol local)
