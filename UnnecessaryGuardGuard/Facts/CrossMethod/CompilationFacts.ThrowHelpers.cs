@@ -77,7 +77,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private Tracked<(MethodFacts? Facts, ImmutableArray<ValueFact> ParameterDefaults)> BuildThrowHelperFacts(IMethodSymbol method, IOperation root)
         {
-            using var scope = AnalysisLimits.Enter(_limits);
+            using var scope = EnterLimitsOf(root);
             using Footprint.Recording recording = Footprint.Record(out Footprint reads);
             MethodFacts? helper = MethodFacts.Create(method, root, _isPackable, this, stepLimit: null, RemovedConditionsIn(root), Array.Empty<IOperation>());
             if (helper is null)

@@ -315,7 +315,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             using Analysis.DialHits.Scope dialScope = callDials.Enter();
             try
             {
-                using var limitScope = Analysis.AnalysisLimits.Enter(_limits);
+                using var limitScope = EnterLimitsOf(body.Root);
                 var openParams = new OpenParameterFacts(backingFacts, definition, arguments, receiptBuilder);
                 System.Collections.Generic.IReadOnlyList<IOperation>? asked = returnInfo.ValueOperations.Count > 0 ? returnInfo.ValueOperations : null;
                 Footprint reads;

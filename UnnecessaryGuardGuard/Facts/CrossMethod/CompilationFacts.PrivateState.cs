@@ -407,7 +407,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            using var scope = AnalysisLimits.Enter(_limits);
+            using var scope = EnterLimitsOf(callerRoot);
             MethodFacts? callerFacts = MethodFacts.Create(callerMethod, callerRoot, _isPackable, this, stepLimit: null, RemovedConditionsIn(callerRoot), matchingCalls);
             if (callerFacts is not { Converged: true })
             {
@@ -505,7 +505,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            using var scope = AnalysisLimits.Enter(_limits);
+            using var scope = EnterLimitsOf(body);
             var seeded = new OpenParameterFacts(this, method, args);
             MethodFacts? facts = MethodFacts.Create(method, body, _isPackable, seeded, stepLimit: null, RemovedConditionsIn(body), thisCalls);
             if (facts is not { Converged: true })
@@ -557,10 +557,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             ValueFact initialFact)
         {
             ValueFact joined = initialFact;
-            using var scope = AnalysisLimits.Enter(_limits);
             for (int i = 0; i < writers.Count; i++)
             {
                 (IMethodSymbol method, ImmutableArray<ValueFact> args, IOperation body, List<IOperation> writeOps) = writers[i];
+                using var scope = EnterLimitsOf(body);
                 var seeded = new FieldAndParameterSeededFacts(this, method, args, field, currentFieldFact);
                 MethodFacts? facts = MethodFacts.Create(method, body, _isPackable, seeded, stepLimit: null, RemovedConditionsIn(body), writeOps);
                 if (facts is not { Converged: true })
@@ -924,7 +924,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             using DialHits.Scope dialScope = callDials.Enter();
             try
             {
-                using var scope = AnalysisLimits.Enter(_limits);
+                using var scope = EnterLimitsOf(body);
                 var seeded = new SnapshotThisFieldSeededFacts(this, def, fields, fieldFacts, receiptBuilder);
                 IReadOnlyList<IOperation>? asked = returnInfo.ValueOperations.Count > 0 ? returnInfo.ValueOperations : null;
                 Footprint reads;
@@ -1021,7 +1021,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return ImmutableArray<(IPropertySymbol, ValueFact)>.Empty;
             }
 
-            using var scope = AnalysisLimits.Enter(_limits);
+            using var scope = EnterLimitsOf(body);
             var openFields = new SeededFacts(this, ownerType, isStatic: false, f => FactTypes.TopOf(f.Type));
             MethodFacts? facts = MethodFacts.Create(method, body, _isPackable, openFields, stepLimit: null, RemovedConditionsIn(body));
             if (facts is not { Converged: true } || !facts.TryGetExitState(out FactState? exit) || exit is null || exit.IsBottom)
@@ -1149,7 +1149,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return null;
                 }
 
-                using var scope = AnalysisLimits.Enter(_limits);
+                using var scope = EnterLimitsOf(callerRoot);
                 var seededCaller = new MemberSeededFacts(this, callerOwnerParam, callerOwnerProp, constrainedFact);
                 MethodFacts? callerFacts = MethodFacts.Create(callerMethod, callerRoot, _isPackable, seededCaller, stepLimit: null, RemovedConditionsIn(callerRoot), new IOperation[] { creationOp });
                 if (callerFacts is not { Converged: true }
@@ -1172,6 +1172,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     }
                 }
 
+                using var ctorScope = EnterLimitsOf(ctorBody);
                 MethodFacts? ctorFacts = MethodFacts.Create(ctor, ctorBody, _isPackable, new OpenParameterFacts(this, ctor, ImmutableArray.Create(ctorArgs)), stepLimit: null, RemovedConditionsIn(ctorBody));
                 return ctorFacts is { Converged: true } && ctorFacts.TryGetExitState(out FactState? ctorExit) && ctorExit is { IsBottom: false }
                     ? ctorExit
@@ -1287,7 +1288,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             using DialHits.Scope dialScope = callDials.Enter();
             try
             {
-                using var scope = AnalysisLimits.Enter(_limits);
+                using var scope = EnterLimitsOf(body);
                 Footprint reads;
                 ImmutableDictionary<int, ValueFact>? computed;
                 using (Footprint.Record(out reads))

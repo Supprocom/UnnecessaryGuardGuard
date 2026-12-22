@@ -82,11 +82,22 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             _mode = mode;
             _removedByTree = removedByTree is { Count: > 0 } ? removedByTree : null;
             ProofObserver = core.ProofObserver;
+            TreeLimits = core.TreeLimits;
             _across = core._across;
             _viewsByMode = sharedModeGroup ?? new ConcurrentDictionary<RouteMode, CompilationFacts>();
             _viewsByMode[mode] = this;
             ShareSlots();
         }
+
+        /// <summary>The limits of one tree of the compilation; null outside an analysis, where every body has the compilation's.</summary>
+        public System.Func<SyntaxTree, AnalysisLimits>? TreeLimits { get; init; }
+
+        /// <summary>
+        /// A method is read under its own file's limits, so what is known of it does not depend on who asks. A question itself
+        /// runs under the compilation's, whatever body it was asked from.
+        /// </summary>
+        private AnalysisLimits.Scope EnterLimitsOf(IOperation body) =>
+            AnalysisLimits.Enter(TreeLimits?.Invoke(body.Syntax.SyntaxTree) ?? _limits);
 
         /// <summary>Told of every reason a message builds in this compilation's analysis (a test of the reasons); null in a build.</summary>
         public System.Action<ClassOne.ProofReason>? ProofObserver { get; set; }
