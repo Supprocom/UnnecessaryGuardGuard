@@ -90,6 +90,29 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             Assert.Equal(unneeded, diagnostics.Any(d => d.Id is "UGG1001" or "UGG1002"));
         }
 
+        private const string Moved = """
+            public static class P
+            {
+                public static int Run(string?[] names)
+                {
+                    ref readonly string? name = ref names[0];
+                    if (name is null) { return 0; }
+                    var first = name.Length;
+                    name = ref names[1];
+                    if (name is null) { return first; }
+                    return first + name.Length;
+                }
+            }
+            """;
+
+        // No "unnecessary" finding: a `ref readonly` local moved to another element holds another value at the second check.
+        [Fact]
+        public async Task ARefReadOnlyLocalMovedToAnotherElementKeepsItsSecondCheckAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(Moved).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003");
+        }
+
         [Theory]
         [InlineData("a = 1;", "a")]
         [InlineData("a += 1;", "a")]
