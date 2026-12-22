@@ -41,6 +41,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 IInvocationOperation invocation => EvaluateInvocation(state, invocation),
                 IPropertyReferenceOperation property => EvaluateProperty(state, property),
                 IObjectCreationOperation creation => EvaluateObjectCreation(creation),
+                // `new T()` of a type parameter that is a class is never null; of any other it can be, T being `int?`.
+                ITypeParameterObjectCreationOperation { Type.IsReferenceType: true } => NotNullOf(operation.Type),
                 ICollectionExpressionOperation collection => EvaluateCollectionExpression(collection),
                 IAnonymousObjectCreationOperation or IDelegateCreationOperation
                     or IInterpolatedStringOperation or ITypeOfOperation => NotNullOf(operation.Type),
@@ -81,10 +83,19 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return result;
         }
 
-        private static ValueFact EvaluateCollectionExpression(ICollectionExpressionOperation collection) =>
-            collection.Elements.All(static el => el is not ISpreadOperation)
+        private ValueFact EvaluateCollectionExpression(ICollectionExpressionOperation collection)
+        {
+            // A [CollectionBuilder] type gets its value from a Create method, and one that is not .NET's may return null.
+            if (collection.ConstructMethod is { MethodKind: not MethodKind.Constructor } builder
+                && (_context.Compilation is not { } compilation || !DotNetAssemblies.ShipsWithSdk(compilation, builder)))
+            {
+                return FactTypes.TopOfExpression(collection.Type);
+            }
+
+            return collection.Elements.All(static el => el is not ISpreadOperation)
                 ? NotNullOf(collection.Type).WithLength(Interval.Point(collection.Elements.Length))
                 : NotNullOf(collection.Type);
+        }
 
         private ValueFact EvaluateStackAlloc(FactState state, IOperation alloc)
         {
@@ -239,7 +250,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return NullState.NotNull;
             }
 
-            if (conversion.IsIdentity || conversion.IsReference)
+            // Between reference types the reference itself is passed on, as around a target-typed new or a collection expression, which are
+            // neither identity nor reference conversions. From dynamic a user's operator can run.
+            if (conversion.IsIdentity || conversion.IsReference
+                || (from.IsReferenceType && to.IsReferenceType && from.TypeKind != TypeKind.Dynamic))
             {
                 return source.Nullness;
             }
@@ -296,6 +310,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return false;
             }
 
+            UnnecessaryGuardGuard.ClassOne.CounterPartition.Trace?.Invoke($"divide: {binary.Syntax} x={x} y={y} atMost={state.HoldsDifferenceAtMost(x, y, 0)} atLeast={state.HoldsDifferenceAtMost(y, x, 0)} divisor={Evaluate(state, divisor).Range}");
             Interval range = Evaluate(state, divisor).Range;
             return !range.IsEmpty && (range.Lo > 0 || range.Hi < 0);
         }
