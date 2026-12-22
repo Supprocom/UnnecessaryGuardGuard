@@ -621,7 +621,8 @@ namespace UnnecessaryGuardGuard.Guards
             return _method.Parameters.Any(parameter =>
                 parameter.RefKind != RefKind.Out
                 && !SymbolEqualityComparer.Default.Equals(parameter, collection)
-                && reads.Exists(read => SymbolEqualityComparer.Default.Equals(read.Parameter, parameter))
+                && reads.Exists(read => SymbolEqualityComparer.Default.Equals(read.Parameter, parameter)
+                    && !(read.Parent is ISimpleAssignmentOperation or ITupleOperation && WriteTargets.IsTarget(read)))
                 && !reads.Exists(read => SymbolEqualityComparer.Default.Equals(read.Parameter, parameter) && OnPath(read, path)));
         }
 

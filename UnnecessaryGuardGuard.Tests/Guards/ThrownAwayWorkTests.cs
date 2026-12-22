@@ -153,5 +153,11 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("public void M(IReadOnlyList<Item> items, float[] data) { try { _last = null; } catch (Exception) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return; } } Store(string.Empty, data); }")]
         public async Task AnEffectInTheTryAheadOfTheCheckInItsCatchIsNotReportedAsync(string member) =>
             Assert.DoesNotContain("UGG8001", await IdsAsync(member).ConfigureAwait(true));
+
+        // A ref parameter that only receives a result.
+        [Theory]
+        [InlineData("public void M(IReadOnlyList<Item> items, ref int total) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return; } total = 1; _last = first; }")]
+        public async Task AParameterThatIsOnlyWrittenIsNotSomethingTheMethodWasGivenToUseAsync(string member) =>
+            Assert.DoesNotContain("UGG8001", await IdsAsync(member).ConfigureAwait(true));
     }
 }
