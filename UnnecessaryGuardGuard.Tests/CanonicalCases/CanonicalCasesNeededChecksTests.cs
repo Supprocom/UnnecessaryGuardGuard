@@ -393,5 +393,469 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source1590);
+
+        // CC-1591: Run adds to the list after making the iterator and before asking it, so without the check an empty list is read.
+        private const string Source1591 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            namespace CanonicalCase_1591
+            {
+                // BEGIN_CITED
+                public static class Entry
+                {
+                    public static int Run()
+                    {
+                        var items = new List<int> { 1 };
+                        IEnumerable<int> later = Values(items);
+                        items.Clear();
+                        return later.Count();
+                    }
+
+                    private static IEnumerable<int> Values(List<int> items)
+                    {
+                        if (items.Count == 0)   // <- MUST-NOT-FIRE here
+                            yield break;
+                        yield return items[0];
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1591")]
+        public Task CC1591Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1591",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1591);
+
+        // CC-1592: The + operator adds to the empty list Run passes; a check taken for always true would be replaced by its return.
+        private const string Source1592 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_1592
+            {
+                // BEGIN_CITED
+                internal struct Adder
+                {
+                    public static int operator +(Adder adder, List<int> items)
+                    {
+                        items.Add(1);
+                        return 0;
+                    }
+                }
+
+                public static class Entry
+                {
+                    public static int Run() => First(new List<int>());
+
+                    private static int First(List<int> items)
+                    {
+                        var sum = default(Adder) + items;
+                        if (items.Count == 0)   // <- MUST-NOT-FIRE here
+                            return sum;
+                        return items[0];
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1592")]
+        public Task CC1592Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1592",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1592);
+
+        // CC-1593: An empty collection gets a key, and without the check 2 is returned where 1 is due.
+        private const string Source1593 =
+            """"
+            using System;
+            using System.Collections.Specialized;
+            namespace CanonicalCase_1593
+            {
+                // BEGIN_CITED
+                public static class Entry
+                {
+                    public static int Mark(NameValueCollection items)
+                    {
+                        if (items.Count != 0)
+                            return 0;
+                        items["a"] = "b";
+                        if (items.Count > 0)   // <- MUST-NOT-FIRE here
+                            return 1;
+                        return 2;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1593")]
+        public Task CC1593Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1593",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1593);
+
+        // CC-1594: The box is empty where the lambda is written and has an element where it runs, so the check must not be called always true.
+        private const string Source1594 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_1594
+            {
+                // BEGIN_CITED
+                internal sealed class Box { public List<int> Items { get; } = new List<int>(); }
+                public static class Entry
+                {
+                    public static void Run()
+                    {
+                        var box = new Box();
+                        if (box.Items.Count == 0)
+                            Check(box);
+                    }
+
+                    private static void Check(Box box)
+                    {
+                        Action check = () =>
+                        {
+                            if (box.Items.Count == 0)   // <- MUST-NOT-FIRE here
+                                return;
+                            Console.WriteLine(box.Items[0]);
+                        };
+                        box.Items.Add(1);
+                        check();
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1594")]
+        public Task CC1594Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1594",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1594);
+
+        // CC-1608: With DEBUG not defined Require is never called, so Measure(null) needs the check.
+        private const string Source1608 =
+            """"
+            using System;
+            namespace CanonicalCase_1608
+            {
+                // BEGIN_CITED
+                public static class Entry
+                {
+                    [System.Diagnostics.Conditional("DEBUG")]
+                    private static void Require(string? text)
+                    {
+                        if (text is null)
+                            throw new ArgumentNullException(nameof(text));
+                    }
+
+                    public static int Measure(string? text)
+                    {
+                        Require(text);
+                        if (text is null)   // <- MUST-NOT-FIRE here
+                            return 0;
+                        return text.Length;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1608")]
+        public Task CC1608Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1608",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1608);
+
+        // CC-1614: The write after the loop adds a key, so the counters no longer add up to Count and 1 is not the answer.
+        private const string Source1614 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_1614
+            {
+                // BEGIN_CITED
+                public static class Entry
+                {
+                    private static readonly List<float> Shared = new List<float> { 0f };
+                    public static float Run() => Share(new Dictionary<int, float> { [0] = 0f });
+
+                    private static float Share(IDictionary<int, float> items)
+                    {
+                        if (items.Count == 0)
+                            return 0f;
+                        var zeros = 0;
+                        var rest = new List<float>(items.Count);
+                        for (var i = 0; i < items.Count; i++)
+                        {
+                            if (items[i] == 0f)
+                            {
+                                zeros++;
+                                continue;
+                            }
+
+                            rest.Add(items[i]);
+                        }
+
+                        items[-1] = 1f;
+                        if (rest.Count == 0)   // <- MUST-NOT-FIRE here
+                            return 1f;
+                        var most = 0;
+                        for (var j = 0; j < rest.Count; j++)
+                            most++;
+                        return (float)(zeros + rest.Count - most) / items.Count;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1614")]
+        public Task CC1614Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1614",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1614);
+
+        // CC-1615: Items names the field Held, which is emptied after the loop, so without the check 1 replaces 0f / 0.
+        private const string Source1615 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_1615
+            {
+                // BEGIN_CITED
+                public static class Entry
+                {
+                    private static readonly List<float> Shared = new List<float> { 0f };
+                    private static IReadOnlyList<float> Held = new float[1];
+
+                    public static float Run() => Share(in Held);
+
+                    private static float Share(in IReadOnlyList<float> items)
+                    {
+                        if (items.Count == 0)
+                            return 0f;
+                        var zeros = 0;
+                        var rest = new List<float>(items.Count);
+                        for (var i = 0; i < items.Count; i++)
+                        {
+                            if (items[i] == 0f)
+                            {
+                                zeros++;
+                                continue;
+                            }
+
+                            rest.Add(items[i]);
+                        }
+
+                        Held = Array.Empty<float>();
+                        if (rest.Count == 0)   // <- MUST-NOT-FIRE here
+                            return 1f;
+                        var most = 0;
+                        for (var j = 0; j < rest.Count; j++)
+                            most++;
+                        return (float)(zeros + rest.Count - most) / items.Count;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1615")]
+        public Task CC1615Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1615",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1615);
+
+        // CC-1616: The alias points items at an empty array after the loop, so without the check 1 replaces 0f / 0.
+        private const string Source1616 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_1616
+            {
+                // BEGIN_CITED
+                public static class Entry
+                {
+                    private static readonly List<float> Shared = new List<float> { 0f };
+                    public static float Run() => Share(Shared);
+
+                    private static float Share(IReadOnlyList<float> items)
+                    {
+                        if (items.Count == 0)
+                            return 0f;
+                        var zeros = 0;
+                        var rest = new List<float>(items.Count);
+                        for (var i = 0; i < items.Count; i++)
+                        {
+                            if (items[i] == 0f)
+                            {
+                                zeros++;
+                                continue;
+                            }
+
+                            rest.Add(items[i]);
+                        }
+
+                        ref IReadOnlyList<float> same = ref items;
+                        same = Array.Empty<float>();
+                        if (rest.Count == 0)   // <- MUST-NOT-FIRE here
+                            return 1f;
+                        var most = 0;
+                        for (var j = 0; j < rest.Count; j++)
+                            most++;
+                        return (float)(zeros + rest.Count - most) / items.Count;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1616")]
+        public Task CC1616Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1616",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1616);
+
+        // CC-1617: Reading Once adds to the list Run passes, so the counters no longer add up to Count.
+        private const string Source1617 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_1617
+            {
+                // BEGIN_CITED
+                public static class Entry
+                {
+                    private static readonly List<float> Shared = new List<float> { 0f };
+                    private static readonly Lazy<int> Once = new Lazy<int>(static () =>
+                    {
+                        Shared.Add(0f);
+                        return 1;
+                    });
+
+                    public static float Run() => Share(Shared);
+
+                    private static float Share(IReadOnlyList<float> items)
+                    {
+                        if (items.Count == 0)
+                            return 0f;
+                        var zeros = 0;
+                        var rest = new List<float>(items.Count);
+                        for (var i = 0; i < items.Count; i++)
+                        {
+                            if (items[i] == 0f)
+                            {
+                                zeros++;
+                                continue;
+                            }
+
+                            rest.Add(items[i]);
+                        }
+
+                        Console.WriteLine(Once.Value);
+                        if (rest.Count == 0)   // <- MUST-NOT-FIRE here
+                            return 1f;
+                        var most = 0;
+                        for (var j = 0; j < rest.Count; j++)
+                            most++;
+                        return (float)(zeros + rest.Count - most) / items.Count;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1617")]
+        public Task CC1617Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1617",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1617);
+
+        // CC-1618: Concatenating Loud runs ToString, which adds to the list Run passes.
+        private const string Source1618 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_1618
+            {
+                // BEGIN_CITED
+                public static class Entry
+                {
+                    private static readonly List<float> Shared = new List<float> { 0f };
+                    private sealed class Noisy
+                    {
+                        public override string ToString()
+                        {
+                            Shared.Add(0f);
+                            return "noisy";
+                        }
+                    }
+
+                    private static readonly Noisy Loud = new Noisy();
+
+                    public static float Run() => Share(Shared);
+
+                    private static float Share(IReadOnlyList<float> items)
+                    {
+                        if (items.Count == 0)
+                            return 0f;
+                        var zeros = 0;
+                        var rest = new List<float>(items.Count);
+                        for (var i = 0; i < items.Count; i++)
+                        {
+                            if (items[i] == 0f)
+                            {
+                                zeros++;
+                                continue;
+                            }
+
+                            rest.Add(items[i]);
+                        }
+
+                        Console.WriteLine("after " + Loud);
+                        if (rest.Count == 0)   // <- MUST-NOT-FIRE here
+                            return 1f;
+                        var most = 0;
+                        for (var j = 0; j < rest.Count; j++)
+                            most++;
+                        return (float)(zeros + rest.Count - most) / items.Count;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1618")]
+        public Task CC1618Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1618",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1618);
     }
 }
