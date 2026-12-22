@@ -24,7 +24,12 @@ namespace UnnecessaryGuardGuard.Overrides
             foreach (var tree in _orderedTrees)
             {
                 var captured = tree;
-                _byTree[tree] = new Lazy<TreeOverrides>(() => new TreeOverrides(OverrideParser.Parse(captured)));
+                _byTree[tree] = new Lazy<TreeOverrides>(() =>
+                {
+                    var misplaced = ImmutableArray.CreateBuilder<MisplacedHeader>();
+                    var blocks = OverrideParser.Parse(captured, misplaced);
+                    return new TreeOverrides(blocks, misplaced.ToImmutable());
+                });
             }
         }
 
@@ -35,6 +40,18 @@ namespace UnnecessaryGuardGuard.Overrides
             foreach (var tree in _orderedTrees)
             {
                 all.AddRange(_byTree[tree].Value.Blocks);
+            }
+
+            return all;
+        }
+
+        /// <inheritdoc />
+        public IReadOnlyList<MisplacedHeader> MisplacedHeaders()
+        {
+            var all = new List<MisplacedHeader>();
+            foreach (var tree in _orderedTrees)
+            {
+                all.AddRange(_byTree[tree].Value.Misplaced);
             }
 
             return all;
@@ -79,8 +96,9 @@ namespace UnnecessaryGuardGuard.Overrides
 
         private sealed class TreeOverrides
         {
-            public TreeOverrides(ImmutableArray<OverrideBlock> blocks)
+            public TreeOverrides(ImmutableArray<OverrideBlock> blocks, ImmutableArray<MisplacedHeader> misplaced)
             {
+                Misplaced = misplaced;
                 Blocks = blocks;
                 foreach (var block in blocks)
                 {
@@ -92,6 +110,8 @@ namespace UnnecessaryGuardGuard.Overrides
             }
 
             public ImmutableArray<OverrideBlock> Blocks { get; }
+
+            public ImmutableArray<MisplacedHeader> Misplaced { get; }
 
             public Dictionary<TargetKey, OverrideBlock> ByTarget { get; } = new();
         }

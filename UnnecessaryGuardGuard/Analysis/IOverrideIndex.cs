@@ -19,5 +19,8 @@ namespace UnnecessaryGuardGuard.Analysis
 
         /// <summary>Every override block of the analyzed trees, in file path and source order.</summary>
         IReadOnlyList<OverrideBlock> AllBlocks();
+
+        /// <summary>Every header of the analyzed trees that covers nothing because of where it stands, in file path and source order.</summary>
+        IReadOnlyList<MisplacedHeader> MisplacedHeaders();
     }
 }

@@ -86,6 +86,14 @@ namespace UnnecessaryGuardGuard.Overrides
 
         private static void ReportOverrideProblems(CompilationAnalysisContext context, UggCompilationState state)
         {
+            foreach (var header in state.Overrides.MisplacedHeaders())
+            {
+                var problem = header.AfterCode
+                    ? "This override header covers nothing: it stands after code on its line. Put the comment on its own lines directly above the statement."
+                    : "This override header covers nothing: it isn't the first line of its comment block. Move it, with the lines under it, to the top of the block, or put a blank line above it.";
+                state.Sink.Report(Diagnostic.Create(UggDescriptors.StaleOverride, Location.Create(header.Tree, header.Span), problem), context.ReportDiagnostic);
+            }
+
             var blocks = state.Overrides.AllBlocks();
             foreach (var block in blocks)
             {

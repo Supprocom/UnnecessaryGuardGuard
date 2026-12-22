@@ -49,13 +49,77 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                 void M(int x)
                 {
                     // note
-                    // UGG override: UGG1002
+                    {|UGG3004:// UGG override: UGG1002|}
                     // Why: fast-math build
                     if ({|UGG1002:x > 0|}) { }
                 }
             }
             """,
             ProbeAnalyzer.OnIfConditions("UGG1002"));
+
+        [Fact]
+        public Task AHeaderAfterCodeOnItsLineIsReportedAndCoversNothing() => ProbeRun.VerifyAsync(
+            """
+            class C
+            {
+                void M(int x)
+                {
+                    x++; {|UGG3004:// UGG override: UGG1002|}
+                    if ({|UGG1002:x > 0|}) { }
+                }
+            }
+            """,
+            ProbeAnalyzer.OnIfConditions("UGG1002"));
+
+        [Fact]
+        public async Task AMisplacedHeaderSaysWhereItStands()
+        {
+            const string source = """
+                class C
+                {
+                    void M(int x)
+                    {
+                        // note
+                        // UGG override: UGG1002
+                        // Why: fast-math build
+                        x++; // UGG override: UGG1002
+                    }
+                }
+                """;
+            var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnIfConditions("UGG1002")).ConfigureAwait(true);
+            var messages = diagnostics.Where(d => string.Equals(d.Id, "UGG3004", StringComparison.Ordinal))
+                .OrderBy(d => d.Location.SourceSpan.Start)
+                .Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture))
+                .ToList();
+            Assert.Equal(2, messages.Count);
+            Assert.Contains("isn't the first line of its comment block", messages[0], StringComparison.Ordinal);
+            Assert.Contains("stands after code on its line", messages[1], StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task OnlyABlockThatCoversNothingIsReportedAsMisplaced()
+        {
+            const string source = """
+                class C
+                {
+                    /// <summary>Write '// UGG override: UGG1002' above the statement.</summary>
+                    void M(int x)
+                    {
+                        // Write "// UGG override: UGG1002" above the statement.
+                        // UGG override: UGG1002
+                        x++;
+
+                        // UGG override: UGG1002
+                        // Why: fast-math build
+                        // UGG override: UGG1002
+                        if (x > 0) { }
+                    }
+                }
+                """;
+            var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnIfConditions("UGG1002")).ConfigureAwait(true);
+            var reported = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG3004", StringComparison.Ordinal));
+            Assert.Equal(6, reported.Location.GetLineSpan().StartLinePosition.Line);
+        }
 
         [Fact]
         public Task ABlockSeparatedByABlankLineCoversNothing() => ProbeRun.VerifyAsync(

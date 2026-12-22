@@ -17,8 +17,11 @@ namespace UnnecessaryGuardGuard.Overrides
 
         private static readonly char[] IdSeparator = { ',' };
 
-        /// <summary>Every override block of the tree, in source order.</summary>
-        public static ImmutableArray<OverrideBlock> Parse(SyntaxTree tree)
+        /// <summary>
+        /// Every override block of the tree, in source order. <paramref name="misplaced"/>, when given, gets every header that covers
+        /// nothing because of where it stands: below another line of its comment block, or after code on its line.
+        /// </summary>
+        public static ImmutableArray<OverrideBlock> Parse(SyntaxTree tree, ImmutableArray<MisplacedHeader>.Builder? misplaced = null)
         {
             var builder = ImmutableArray.CreateBuilder<OverrideBlock>();
             var text = tree.GetText().ToString();
@@ -40,7 +43,12 @@ namespace UnnecessaryGuardGuard.Overrides
                     last = token;
                     if (token.HasLeadingTrivia)
                     {
-                        ScanLeadingTrivia(tree, token, lines, builder);
+                        ScanLeadingTrivia(tree, token, lines, builder, misplaced);
+                    }
+
+                    if (misplaced is not null && token.HasTrailingTrivia)
+                    {
+                        misplaced.AddRange(token.TrailingTrivia.Where(IsHeader).Select(comment => new MisplacedHeader(tree, comment.Span, AfterCode: true)));
                     }
                 }
 
@@ -74,7 +82,15 @@ namespace UnnecessaryGuardGuard.Overrides
             return null;
         }
 
-        private static void ScanLeadingTrivia(SyntaxTree tree, SyntaxToken token, List<SyntaxTrivia> lines, ImmutableArray<OverrideBlock>.Builder builder)
+        private static bool IsHeader(SyntaxTrivia trivia) =>
+            trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) && trivia.ToString().StartsWith(HeaderPrefix, StringComparison.Ordinal);
+
+        private static void ScanLeadingTrivia(
+            SyntaxTree tree,
+            SyntaxToken token,
+            List<SyntaxTrivia> lines,
+            ImmutableArray<OverrideBlock>.Builder builder,
+            ImmutableArray<MisplacedHeader>.Builder? misplaced)
         {
             lines.Clear();
             var lineBreaks = 0;
@@ -92,7 +108,7 @@ namespace UnnecessaryGuardGuard.Overrides
                         // Why: the source of the 1 is the override syntax (spec): the comment block sits directly above its statement, so one line break (the end of the comment line) is allowed and a second one is a blank line that ends the block.
                         if (lines.Count > 0 && lineBreaks > 1)
                         {
-                            AddBlock(tree, lines, null, builder);
+                            AddBlock(tree, lines, null, builder, misplaced);
                             lines.Clear();
                         }
 
@@ -105,7 +121,7 @@ namespace UnnecessaryGuardGuard.Overrides
                             // UGG override: UGG7001
                             // Why: the source of the 1 is the override syntax (spec): the comment block sits directly above its target, so one line break (the end of the comment line) is allowed between them and no more.
                             var directive = trivia.IsDirective && lineBreaks <= 1 ? trivia.GetStructure() : null;
-                            AddBlock(tree, lines, directive is null ? null : KeyOf(directive), builder);
+                            AddBlock(tree, lines, directive is null ? null : KeyOf(directive), builder, misplaced);
                             lines.Clear();
                         }
 
@@ -118,17 +134,24 @@ namespace UnnecessaryGuardGuard.Overrides
             {
                 // UGG override: UGG7001
                 // Why: the source of the 1 is the override syntax (spec): the comment block sits directly above its target, so one line break (the end of the comment line) is allowed between them and no more.
-                AddBlock(tree, lines, lineBreaks <= 1 ? TargetOfToken(token) : null, builder);
+                AddBlock(tree, lines, lineBreaks <= 1 ? TargetOfToken(token) : null, builder, misplaced);
                 lines.Clear();
             }
         }
 
-        private static void AddBlock(SyntaxTree tree, List<SyntaxTrivia> lines, TargetKey? target, ImmutableArray<OverrideBlock>.Builder builder)
+        private static void AddBlock(
+            SyntaxTree tree,
+            List<SyntaxTrivia> lines,
+            TargetKey? target,
+            ImmutableArray<OverrideBlock>.Builder builder,
+            ImmutableArray<MisplacedHeader>.Builder? misplaced)
         {
             var header = lines[0];
             var headerText = header.ToString();
             if (!headerText.StartsWith(HeaderPrefix, StringComparison.Ordinal))
             {
+                // The block covers nothing. A header further down in it was meant to.
+                misplaced?.AddRange(lines.Where(IsHeader).Select(comment => new MisplacedHeader(tree, comment.Span, AfterCode: false)));
                 return;
             }
 

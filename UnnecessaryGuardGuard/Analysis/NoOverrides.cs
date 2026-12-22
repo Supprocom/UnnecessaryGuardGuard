@@ -14,5 +14,7 @@ namespace UnnecessaryGuardGuard.Analysis
         public bool WouldCover(Diagnostic diagnostic) => false;
 
         public IReadOnlyList<OverrideBlock> AllBlocks() => new List<OverrideBlock>();
+
+        public IReadOnlyList<MisplacedHeader> MisplacedHeaders() => new List<MisplacedHeader>();
     }
 }
