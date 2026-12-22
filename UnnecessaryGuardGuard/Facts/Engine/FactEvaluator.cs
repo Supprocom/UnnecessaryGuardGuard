@@ -453,7 +453,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             switch (FactTypes.FamilyOf(invocation.TargetMethod.ReturnType))
             {
                 case FactFamily.Float:
-                    return typed.WithFloats(FloatMath(state, invocation)).WithFloatRange(FloatRangeMath(state, invocation));
+                    return EvaluateFloatMath(state, invocation, typed);
                 case FactFamily.Integer:
                     return typed.WithRange(IntegerMath(state, invocation));
                 case FactFamily.Other:
@@ -463,86 +463,80 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
         }
 
-        // The range of Abs, Min, Max and Sqrt; every other function gives the whole range of its classes.
-        private FloatInterval FloatRangeMath(FactState state, IInvocationOperation invocation)
+        private ValueFact EvaluateFloatMath(FactState state, IInvocationOperation invocation, ValueFact typed)
         {
             ImmutableArray<IArgumentOperation> arguments = invocation.Arguments;
             string name = invocation.TargetMethod.Name;
             bool single = FactTypes.IsSingle(invocation.Type);
             // UGG override: UGG7001
-            // Why: the source of the 1 is the .NET unary System.Math / System.MathF signatures (`Abs(x)`, `Sqrt(x)`), which take one argument; the count is of the call's arguments.
-            if (arguments is [var onlyArgument] && FactTypes.FamilyOf(onlyArgument.Value.Type) == FactFamily.Float)
-            {
-                FloatInterval a = Evaluate(state, onlyArgument.Value).FloatRange;
-                return name switch
-                {
-                    "Abs" => FloatInterval.Abs(a),
-                    "Ceiling" => FloatInterval.Ceiling(a),
-                    "Sqrt" => FloatInterval.Sqrt(a, single),
-                    _ => FloatInterval.Top,
-                };
-            }
-
-            // UGG override: UGG7001
-            // Why: the source of the 2 is the .NET binary System.Math / System.MathF signatures (`Min(a, b)`, `Max(a, b)`), which take two arguments; the count is of the call's arguments.
-            if (arguments is [var firstArgument, var secondArgument] && arguments.All(argument => FactTypes.FamilyOf(argument.Value.Type) == FactFamily.Float))
-            {
-                FloatInterval a = Evaluate(state, firstArgument.Value).FloatRange;
-                FloatInterval b = Evaluate(state, secondArgument.Value).FloatRange;
-                return name switch
-                {
-                    "Min" => FloatInterval.Min(a, b),
-                    "Max" => FloatInterval.Max(a, b),
-                    _ => FloatInterval.Top,
-                };
-            }
-
-            return FloatInterval.Top;
-        }
-
-        private FloatClass FloatMath(FactState state, IInvocationOperation invocation)
-        {
-            ImmutableArray<IArgumentOperation> arguments = invocation.Arguments;
-            string name = invocation.TargetMethod.Name;
-            // UGG override: UGG7001
             // Why: the source of the 1 is the .NET unary System.Math / System.MathF signatures (`Abs`, `Sqrt`, `Log`, `Floor`, `Round`, `Sin`, `Cos`, `Exp`, `Atan`, `Tanh`), which take one argument.
             if (arguments is [var onlyArgument])
             {
-                FloatClass a = Evaluate(state, onlyArgument.Value).Floats;
-                return name switch
-                {
-                    "Abs" => FloatOps.Abs(a),
-                    "Ceiling" => FloatOps.Ceiling(a),
-                    "Sqrt" => FloatOps.Sqrt(a),
-                    "Log" => FloatOps.Log(a),
-                    "Floor" => FloatOps.Floor(a),
-                    "Round" => FloatOps.Round(a),
-                    "Sin" => FloatOps.Sin(a),
-                    "Cos" => FloatOps.Cos(a),
-                    "Exp" => FloatOps.Exp(a),
-                    "Atan" => FloatOps.Atan(a),
-                    "Tanh" => FloatOps.Tanh(a),
-                    _ => FloatClass.All,
-                };
+                ValueFact a = Evaluate(state, onlyArgument.Value);
+                FloatInterval range = FactTypes.FamilyOf(onlyArgument.Value.Type) == FactFamily.Float
+                    ? FloatUnaryRange(name, a.FloatRange, single)
+                    : FloatInterval.Top;
+                return typed.WithFloats(FloatUnaryClass(name, a.Floats)).WithFloatRange(range);
             }
 
             // UGG override: UGG7001
             // Why: the source of the 2 is the .NET binary System.Math / System.MathF signatures (`Pow(x, y)`, `Min(a, b)`, `Max(a, b)`), which take two arguments.
             if (arguments is [var firstArgument, var secondArgument])
             {
-                FloatClass a = Evaluate(state, firstArgument.Value).Floats;
-                FloatClass b = Evaluate(state, secondArgument.Value).Floats;
-                return name switch
-                {
-                    "Pow" => FloatOps.Pow(a, b),
-                    "Min" => FloatOps.Min(a, b),
-                    "Max" => FloatOps.Max(a, b),
-                    _ => FloatClass.All,
-                };
+                ValueFact a = Evaluate(state, firstArgument.Value);
+                ValueFact b = Evaluate(state, secondArgument.Value);
+                FloatInterval range = FactTypes.FamilyOf(firstArgument.Value.Type) == FactFamily.Float
+                    && FactTypes.FamilyOf(secondArgument.Value.Type) == FactFamily.Float
+                        ? FloatBinaryRange(name, a.FloatRange, b.FloatRange)
+                        : FloatInterval.Top;
+                return typed.WithFloats(FloatBinaryClass(name, a.Floats, b.Floats)).WithFloatRange(range);
             }
 
-            return FloatClass.All;
+            return typed.WithFloats(FloatClass.All).WithFloatRange(FloatInterval.Top);
         }
+
+        private static FloatInterval FloatUnaryRange(string name, FloatInterval a, bool single) =>
+            name switch
+            {
+                "Abs" => FloatInterval.Abs(a),
+                "Ceiling" => FloatInterval.Ceiling(a),
+                "Sqrt" => FloatInterval.Sqrt(a, single),
+                _ => FloatInterval.Top,
+            };
+
+        private static FloatInterval FloatBinaryRange(string name, FloatInterval a, FloatInterval b) =>
+            name switch
+            {
+                "Min" => FloatInterval.Min(a, b),
+                "Max" => FloatInterval.Max(a, b),
+                _ => FloatInterval.Top,
+            };
+
+        private static FloatClass FloatUnaryClass(string name, FloatClass a) =>
+            name switch
+            {
+                "Abs" => FloatOps.Abs(a),
+                "Ceiling" => FloatOps.Ceiling(a),
+                "Sqrt" => FloatOps.Sqrt(a),
+                "Log" => FloatOps.Log(a),
+                "Floor" => FloatOps.Floor(a),
+                "Round" => FloatOps.Round(a),
+                "Sin" => FloatOps.Sin(a),
+                "Cos" => FloatOps.Cos(a),
+                "Exp" => FloatOps.Exp(a),
+                "Atan" => FloatOps.Atan(a),
+                "Tanh" => FloatOps.Tanh(a),
+                _ => FloatClass.All,
+            };
+
+        private static FloatClass FloatBinaryClass(string name, FloatClass a, FloatClass b) =>
+            name switch
+            {
+                "Pow" => FloatOps.Pow(a, b),
+                "Min" => FloatOps.Min(a, b),
+                "Max" => FloatOps.Max(a, b),
+                _ => FloatClass.All,
+            };
 
         private Interval IntegerMath(FactState state, IInvocationOperation invocation)
         {

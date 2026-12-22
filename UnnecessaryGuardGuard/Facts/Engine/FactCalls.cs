@@ -36,15 +36,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static bool IsReadOnlySdkOrThrowHelperCall(IInvocationOperation invocation, Compilation? compilation)
         {
             IMethodSymbol method = invocation.TargetMethod;
+            INamedTypeSymbol? owner = method.ContainingType;
+            if (owner is null || !WellKnown.IsDeclaredInMetadata(owner))
+            {
+                return false;
+            }
+
             if (compilation is not null && Guards.GuardWalker.IsThrowHelper(compilation, invocation))
             {
                 return true;
-            }
-
-            INamedTypeSymbol? owner = method.ContainingType;
-            if (owner is null)
-            {
-                return false;
             }
 
             if (WellKnown.IsLibraryType(owner, "System.BitConverter", "System.Numerics.BitOperations"))
@@ -170,20 +170,19 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             // UGG override: UGG7001
             // Why: the source of the 1 is the .NET signature of System.Numerics.BitOperations.Log2: it takes exactly one argument (the value whose bit width is read); the count is of the method's parameters.
-            if (invocation.SemanticModel?.Compilation.GetTypeByMetadataName("System.Numerics.BitOperations") is not { } bitOperations
-                || !SymbolEqualityComparer.Default.Equals(method.ContainingType, bitOperations)
-                || method.Parameters.Length != 1)
+            if (!NameIs(method.Name, "Log2")
+                || method.Parameters.Length != 1
+                || !WellKnown.IsType(method.ContainingType, invocation.SemanticModel?.Compilation, "System.Numerics.BitOperations"))
             {
                 return null;
             }
 
-            int? width = method.Parameters[0].Type.SpecialType switch
+            return method.Parameters[0].Type.SpecialType switch
             {
-                SpecialType.System_UInt32 => 32,
-                SpecialType.System_UInt64 => 64,
+                SpecialType.System_UInt32 => sizeof(uint) * Limits.LimitsCollector.BitsPerByte,
+                SpecialType.System_UInt64 => sizeof(ulong) * Limits.LimitsCollector.BitsPerByte,
                 _ => null,
             };
-            return width is not null && bitOperations.GetMembers(method.Name).Contains(method.OriginalDefinition, SymbolEqualityComparer.Default) ? width : null;
         }
 
         /// <summary>Ordinal equality of two names.</summary>

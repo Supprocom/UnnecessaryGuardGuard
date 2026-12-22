@@ -458,6 +458,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             && _constraints.ReadBound(ix, iy) is { } bound
             && bound <= c;
 
+        /// <summary>True when at least one pure predicate or half-relation tag is held in this state.</summary>
+        public bool HasPredicates => !_predicates.IsEmpty;
+
         /// <summary>True when a tag the match accepts is held as true.</summary>
         public bool HasPredicate(Func<PredicateKey, bool> match) => _predicates.Any(pair => pair.Value && match(pair.Key));
 

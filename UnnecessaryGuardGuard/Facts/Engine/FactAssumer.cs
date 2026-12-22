@@ -300,15 +300,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private FactState AssumeFloat(FactState state, IOperation left, BinaryOperatorKind kind, IOperation right, bool truth)
         {
-            FloatClass leftClasses = _evaluator.Evaluate(state, left).Floats;
-            FloatClass rightClasses = _evaluator.Evaluate(state, right).Floats;
+            ValueFact leftFact = _evaluator.Evaluate(state, left);
+            ValueFact rightFact = _evaluator.Evaluate(state, right);
+            FloatClass leftClasses = leftFact.Floats;
+            FloatClass rightClasses = rightFact.Floats;
             FloatClass newLeft = FactRelations.NarrowFloat(leftClasses, kind, rightClasses, truth);
             FloatClass newRight = FactRelations.NarrowFloat(rightClasses, FactRelations.Mirror(kind), leftClasses, truth);
-            FactState narrowed = NarrowFloats(state, left, newLeft);
-            narrowed = NarrowFloats(narrowed, right, newRight);
+            FactState narrowed = NarrowFloats(state, left, newLeft, leftClasses);
+            narrowed = NarrowFloats(narrowed, right, newRight, ReferenceEquals(narrowed, state) ? rightClasses : null);
             BinaryOperatorKind effective = truth ? kind : FactRelations.Negate(kind);
-            FloatInterval leftRange = _evaluator.Evaluate(state, left).FloatRange;
-            FloatInterval rightRange = _evaluator.Evaluate(state, right).FloatRange;
+            FloatInterval leftRange = leftFact.FloatRange;
+            FloatInterval rightRange = rightFact.FloatRange;
             if (truth || rightClasses.Intersect(FloatClass.NaN).IsEmpty)
             {
                 narrowed = NarrowFloatRange(narrowed, left, RangeAllowed(effective, rightRange));
@@ -356,7 +358,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return Narrow(state, target.Key, current.WithFloatRange(current.FloatRange.Meet(allowed)));
         }
 
-        private FactState NarrowFloats(FactState state, IOperation operand, FloatClass allowed)
+        private FactState NarrowFloats(FactState state, IOperation operand, FloatClass allowed, FloatClass? preEvaluated = null)
         {
             if (state.IsBottom)
             {
@@ -366,7 +368,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             FactTarget? target = _context.TryGetTarget(operand, FactFamily.Float);
             if (target is null || target.IsLength)
             {
-                bool possible = !_evaluator.Evaluate(state, operand).Floats.Intersect(allowed).IsEmpty;
+                FloatClass evaluated = preEvaluated ?? _evaluator.Evaluate(state, operand).Floats;
+                bool possible = !evaluated.Intersect(allowed).IsEmpty;
                 return possible ? state : state.AsBottom();
             }
 

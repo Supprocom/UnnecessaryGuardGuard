@@ -24,7 +24,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>1 when the invocation is a <c>ToArray()</c> of the chain above, so that it holds at least one element; null otherwise.</summary>
         public static long? MinimumLength(IInvocationOperation invocation, IOperation? root, ISymbolFacts symbolFacts, Compilation? compilation)
         {
-            if (!FrameworkApi.Is(invocation.TargetMethod, "System.Linq.Enumerable.ToArray<TSource>(System.Collections.Generic.IEnumerable<TSource>)")
+            if (!string.Equals(invocation.TargetMethod.Name, "ToArray", System.StringComparison.Ordinal)
+                || !FrameworkApi.Is(invocation.TargetMethod, "System.Linq.Enumerable.ToArray<TSource>(System.Collections.Generic.IEnumerable<TSource>)")
                 || root is null
                 || OriginalOf(invocation, root) is not { } toArray
                 || toArray.Arguments is not [{ Value: var ofTypeValue }]
@@ -48,7 +49,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// </summary>
         public static IOperation? CountPreservingSource(IInvocationOperation invocation, IOperation? root, Compilation? compilation)
         {
-            if (!FrameworkApi.Is(invocation.TargetMethod, "System.Linq.Enumerable.ToArray<TSource>(System.Collections.Generic.IEnumerable<TSource>)")
+            if (!string.Equals(invocation.TargetMethod.Name, "ToArray", System.StringComparison.Ordinal)
+                || !FrameworkApi.Is(invocation.TargetMethod, "System.Linq.Enumerable.ToArray<TSource>(System.Collections.Generic.IEnumerable<TSource>)")
                 || root is null
                 || OriginalOf(invocation, root) is not { } toArray
                 || toArray.Arguments.Length != toArray.TargetMethod.Parameters.Length)

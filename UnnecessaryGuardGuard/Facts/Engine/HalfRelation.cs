@@ -155,7 +155,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// </summary>
         public static Interval? SumRange(FactContext context, FactEvaluator evaluator, FactState state, IBinaryOperation sum)
         {
-            if (sum.OperatorMethod is not null || FactTypes.FamilyOf(sum.Type) != FactFamily.Integer)
+            if (!state.HasPredicates || sum.OperatorMethod is not null || FactTypes.FamilyOf(sum.Type) != FactFamily.Integer)
             {
                 return null;
             }
@@ -205,7 +205,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// </summary>
         public static Interval? DifferenceFloor(FactContext context, FactEvaluator evaluator, FactState state, IBinaryOperation subtract)
         {
-            if (subtract.OperatorMethod is not null
+            if (!state.HasPredicates
+                || subtract.OperatorMethod is not null
                 || FactTypes.FamilyOf(subtract.Type) != FactFamily.Integer
                 || context.TryGetKey(FactContext.Unwrap(subtract.LeftOperand)) is not { } total
                 || context.TryGetKey(FactContext.Unwrap(subtract.RightOperand)) is not { } small)
