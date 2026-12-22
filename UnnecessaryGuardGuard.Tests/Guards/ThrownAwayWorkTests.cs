@@ -99,5 +99,21 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("public async Task M(IReadOnlyList<Item> items, float[] data) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return; } if (first is not null) { await Task.Yield(); Store(first, data); } }")]
         public async Task EveryShapeOfTheLoopIsReportedAsync(string member) =>
             Assert.Contains("UGG8001", await IdsAsync(member).ConfigureAwait(true));
+
+        // The method has answered: the element, a member of it, or where it is.
+        [Theory]
+        [InlineData("public Item? M(IReadOnlyList<Item> items, float[] data) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return item; } Store(first!, data); return null; }")]
+        [InlineData("public string? M(IReadOnlyList<Item> items, float[] data) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return item.Name; } Store(first!, data); return null; }")]
+        [InlineData("public int M(IReadOnlyList<Item> items, float[] data) { var first = items[0].Name; for (var i = 1; i < items.Count; i++) { if (items[i].Name != first) return i; } Store(first, data); return -1; }")]
+        public async Task AnExitThatHandsBackWhatDiffersIsAnAnswerAsync(string member) =>
+            Assert.DoesNotContain("UGG8001", await IdsAsync(member).ConfigureAwait(true));
+
+        // Nothing, false or an empty array says nothing about the collection.
+        [Theory]
+        [InlineData("public bool M(IReadOnlyList<Item> items, float[] data) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return false; } Store(first!, data); return true; }")]
+        [InlineData("public string? M(IReadOnlyList<Item> items, float[] data) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return null; } Store(first!, data); return first; }")]
+        [InlineData("public float[] M(IReadOnlyList<Item> items, float[] data) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return []; } Store(first!, data); return data; }")]
+        public async Task AnExitThatHandsBackNothingIsReportedAsync(string member) =>
+            Assert.Contains("UGG8001", await IdsAsync(member).ConfigureAwait(true));
     }
 }

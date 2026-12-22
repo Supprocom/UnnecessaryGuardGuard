@@ -64,7 +64,7 @@ namespace UnnecessaryGuardGuard.Guards
             foreach (IReturnOperation exit in Walk(_body, intoFunctions: false).OfType<IReturnOperation>())
             {
                 if (exit.Kind != OperationKind.Return || exit.IsImplicit || CheckOf(exit) is not { } check
-                    || LoopThatDiffers(exit, check, loops) is not { } loop)
+                    || !SaysNothing(exit.ReturnedValue) || LoopThatDiffers(exit, check, loops) is not { } loop)
                 {
                     continue;
                 }
@@ -84,6 +84,30 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return found;
+        }
+
+        // Nothing, a constant or something empty. Any other value may be the method's answer: the element that differs, or where it is.
+        private bool SaysNothing(IOperation? returned)
+        {
+            if (returned is null)
+            {
+                return true;
+            }
+
+            IOperation value = FactContext.Unwrap(returned);
+            return value.ConstantValue.HasValue
+                || value switch
+                {
+                    IDefaultValueOperation => true,
+                    IArrayCreationOperation array => array.DimensionSizes.All(static size => size.ConstantValue is { HasValue: true, Value: 0 }),
+                    ICollectionExpressionOperation collection => collection.Elements.IsEmpty,
+                    IObjectCreationOperation { Arguments.IsEmpty: true, Initializer: null } creation => WellKnown.IsLibraryType(creation.Type, "System.Collections.Generic.List`1"),
+                    IInvocationOperation { Arguments.IsEmpty: true, TargetMethod: { Name: "Empty" } empty } =>
+                        WellKnown.IsSdkType(_compilation, empty.ContainingType, "System.Array") || WellKnown.IsSdkType(_compilation, empty.ContainingType, "System.Linq.Enumerable"),
+                    IFieldReferenceOperation { Field: { Name: "Empty", ContainingType.SpecialType: SpecialType.System_String } } => true,
+                    IPropertyReferenceOperation { Property.Name: "CompletedTask" } task => WellKnown.IsSdkType(_compilation, task.Property.ContainingType, "System.Threading.Tasks.Task"),
+                    _ => false,
+                };
         }
 
         // The if whose then-branch the return ends, with only blocks between.
