@@ -57,6 +57,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return Covered(part, exit);
             }
 
+            seed = CounterPartition.Seed(facts, scope, seed);
             if (seed.IsBottom || !TryFindBlocks(facts, scope, ifStatement, loop, seed, out int seedBlock, out int fireBlock))
             {
                 return null;
