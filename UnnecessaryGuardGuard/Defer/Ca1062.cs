@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.FlowAnalysis;
@@ -323,7 +324,7 @@ namespace UnnecessaryGuardGuard.Defer
                     var validated = only[block.Ordinal];
                     foreach (var step in _steps[block.Ordinal])
                     {
-                        if (validated && !step.IsUse && !inCheck(step.Syntax))
+                        if (validated && !step.IsUse && !inCheck(step.Syntax) && !IsTestOfAnAccess(step.Syntax))
                         {
                             repeated.Add(step.Syntax);
                         }
@@ -331,13 +332,30 @@ namespace UnnecessaryGuardGuard.Defer
                         validated = After(validated, step, inCheck, usesValidate: false);
                     }
 
-                    if (validated && _branches[block.Ordinal] is { } branch && !inCheck(branch.Syntax))
+                    if (validated && _branches[block.Ordinal] is { } branch && !inCheck(branch.Syntax) && !IsTestOfAnAccess(branch.Syntax))
                     {
                         repeated.Add(branch.Syntax);
                     }
                 }
 
                 return repeated;
+            }
+
+            // The null test of a `?.`, `??` or `??=` is part of that expression: it stays when the check goes, so it is no repeat of it.
+            private static bool IsTestOfAnAccess(SyntaxNode syntax)
+            {
+                while (syntax.Parent is ParenthesizedExpressionSyntax parenthesized)
+                {
+                    syntax = parenthesized;
+                }
+
+                return syntax.Parent switch
+                {
+                    ConditionalAccessExpressionSyntax access => access.Expression == syntax,
+                    BinaryExpressionSyntax coalesce => coalesce.IsKind(SyntaxKind.CoalesceExpression) && coalesce.Left == syntax,
+                    AssignmentExpressionSyntax assignment => assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression) && assignment.Left == syntax,
+                    _ => false,
+                };
             }
 
             private static bool After(bool validated, Step step, Func<SyntaxNode, bool> enabled, bool usesValidate) =>
