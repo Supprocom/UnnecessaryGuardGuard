@@ -8,12 +8,26 @@
     <ToolCommandName>ugg</ToolCommandName>
     <IsPackable>true</IsPackable>
     <PackageId>Supprocom.UnnecessaryGuardGuard.Tool</PackageId>
+    <Authors>Supprocom</Authors>
+    <Company>Supprocom</Company>
+    <Copyright>Copyright (C) 2026 mkn8rn</Copyright>
+    <PackageLicenseFile>PACKAGE-LICENSE.txt</PackageLicenseFile>
+    <Description>Commercial or AGPL-3.0. The ugg command: builds a solution with UnnecessaryGuardGuard and prints how many findings there are, by ID and by project, with UnnecessaryGuardGuard's share of compile time.</Description>
+    <PackageProjectUrl>https://github.com/Supprocom/UnnecessaryGuardGuard</PackageProjectUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>dotnet-tool;roslyn-analyzer;static-analysis;code-quality;unnecessary-guards</PackageTags>
+    <PackageReleaseNotes>First release. The ugg report command counts the findings of a solution, by ID and by project.
+Dual-licensed: Commercial or AGPL-3.0. The Supprocom Commercial License 4.0 comes with a subscription (https://supprocom.mkn8rn.com/); see the COMMERCIAL-LICENSE file.
+Security support until December 2031</PackageReleaseNotes>
   </PropertyGroup>
   <ItemGroup>
     <None Include="../UnnecessaryGuardGuard/build/UnnecessaryGuardGuard.targets" Link="inject/UnnecessaryGuardGuard.targets" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="UnnecessaryGuardGuard.Tests" />
+    <None Include="../README.md" Pack="true" PackagePath="README.md" />
+    <None Include="../LICENSE" Pack="true" PackagePath="" />
+    <None Include="../NOTICE" Pack="true" PackagePath="" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../UnnecessaryGuardGuard/UnnecessaryGuardGuard.csproj" />
@@ -24,4 +38,5 @@
     <PackageReference Include="Microsoft.Build.Locator" Version="[1.11.2]" />
     <PackageReference Include="Microsoft.Build.Framework" Version="[17.11.48]" ExcludeAssets="runtime" PrivateAssets="all" />
   </ItemGroup>
+  <Import Project="../build/PackageLicense.targets" />
 </Project>

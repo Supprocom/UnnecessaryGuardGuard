@@ -7,6 +7,17 @@
     <IsRoslynComponent>true</IsRoslynComponent>
     <IsPackable>true</IsPackable>
     <PackageId>Supprocom.UnnecessaryGuardGuard</PackageId>
+    <Authors>Supprocom</Authors>
+    <Company>Supprocom</Company>
+    <Copyright>Copyright (C) 2026 mkn8rn</Copyright>
+    <PackageLicenseFile>PACKAGE-LICENSE.txt</PackageLicenseFile>
+    <Description>Commercial or AGPL-3.0. A Roslyn analyzer for C# that reports checks that never fire, narrowings that leave no trace, literal limits that should be configuration, and gaps in type and null safety.</Description>
+    <PackageProjectUrl>https://github.com/Supprocom/UnnecessaryGuardGuard</PackageProjectUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>roslyn-analyzer;static-analysis;code-quality;unnecessary-guards;silent-narrowing;nullable;ai-generated-code</PackageTags>
+    <PackageReleaseNotes>First release. Reports checks that never fire, narrowings that leave no trace, and literal limits.
+Dual-licensed: Commercial or AGPL-3.0. The Supprocom Commercial License 4.0 comes with a subscription (https://supprocom.mkn8rn.com/); see the COMMERCIAL-LICENSE file.
+Security support until December 2031</PackageReleaseNotes>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <DevelopmentDependency>true</DevelopmentDependency>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
@@ -26,5 +37,9 @@
     <None Include="$(OutputPath)$(AssemblyName).dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
     <None Include="build/UnnecessaryGuardGuard.targets" Pack="true" PackagePath="build/$(PackageId).targets" />
     <None Include="build/UnnecessaryGuardGuard.targets" Pack="true" PackagePath="buildTransitive/$(PackageId).targets" />
+    <None Include="../README.md" Pack="true" PackagePath="README.md" />
+    <None Include="../LICENSE" Pack="true" PackagePath="" />
+    <None Include="../NOTICE" Pack="true" PackagePath="" />
   </ItemGroup>
+  <Import Project="../build/PackageLicense.targets" />
 </Project>
