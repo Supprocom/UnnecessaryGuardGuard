@@ -20,6 +20,25 @@ namespace UnnecessaryGuardGuard.ClassOne
     internal static class CalleeEffects
     {
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<IMethodSymbol, bool>> SilentCache = new();
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CompilationFacts, System.Collections.Concurrent.ConcurrentDictionary<SilentInStateKey, bool>> SilentInStateCache = new();
+
+        private readonly record struct SilentInStateKey(IMethodSymbol Method, ImmutableArray<ValueFact> Arguments, int Depth);
+
+        private sealed class SilentInStateKeyComparer : IEqualityComparer<SilentInStateKey>
+        {
+            public static SilentInStateKeyComparer Instance { get; } = new();
+
+            public bool Equals(SilentInStateKey x, SilentInStateKey y) =>
+                x.Depth == y.Depth
+                && SymbolEqualityComparer.Default.Equals(x.Method, y.Method)
+                && x.Arguments.Length == y.Arguments.Length
+                && x.Arguments.Zip(y.Arguments, static (a, b) => a.SameAs(b)).All(static same => same);
+
+            public int GetHashCode(SilentInStateKey obj) =>
+                obj.Arguments.Aggregate(
+                    unchecked((SymbolEqualityComparer.Default.GetHashCode(obj.Method) * 397) ^ obj.Depth),
+                    static (h, f) => unchecked((h * 31) + (f.Range.GetHashCode() * 7) + f.Length.GetHashCode() + (int)f.Nullness));
+        }
 
         /// <summary>True when a call to the method is silent (see the type); false for a library, interface, abstract or virtual member.</summary>
         public static bool IsSilent(Compilation compilation, IMethodSymbol method) =>
@@ -55,15 +74,29 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             ImmutableArray<ValueFact> passedArgs = EvaluatePassedArgs(invocation, definition, callerFacts, callerState);
+            var key = new SilentInStateKey(definition, passedArgs, depth);
+            var cache = SilentInStateCache.GetValue(compFacts, static _ => new System.Collections.Concurrent.ConcurrentDictionary<SilentInStateKey, bool>(SilentInStateKeyComparer.Instance));
+            if (cache.TryGetValue(key, out bool cached))
+            {
+                return cached;
+            }
+
             using var limitScope = Analysis.AnalysisLimits.Enter(Analysis.AnalysisLimits.Current);
+            var openParams = new CompilationFacts.OpenParameterFacts(compFacts, definition, passedArgs);
             MethodFacts? calleeFacts = MethodFacts.Create(
                 definition,
                 body,
                 isPackable: false,
-                new CompilationFacts.OpenParameterFacts(compFacts, definition, passedArgs),
+                openParams,
                 stepLimit: null,
                 compFacts.RemovedConditionsIn(body));
-            return calleeFacts is { Converged: true } && AllReachableBlocksAreSilent(calleeFacts, body, depth);
+            bool result = calleeFacts is { Converged: true } && AllReachableBlocksAreSilent(calleeFacts, body, depth);
+            if (!openParams.TouchedBacking && compFacts.RemovedConditionsIn(body) is null)
+            {
+                cache.TryAdd(key, result);
+            }
+
+            return result;
         }
 
         private static ImmutableArray<ValueFact> EvaluatePassedArgs(

@@ -129,22 +129,31 @@ namespace UnnecessaryGuardGuard.Facts
         }
 
         /// <summary>The same fact with another null state.</summary>
-        public ValueFact WithNullness(NullState nullness) => new(nullness, Range, Floats, FloatRange, Set, Length, NonNegativeFloor);
+        public ValueFact WithNullness(NullState nullness) =>
+            nullness == Nullness ? this : new(nullness, Range, Floats, FloatRange, Set, Length, NonNegativeFloor);
 
         /// <summary>The same fact with another integer range.</summary>
-        public ValueFact WithRange(Interval range) => new(Nullness, range, Floats, FloatRange, Set, Length, NonNegativeFloor);
+        public ValueFact WithRange(Interval range) =>
+            range == Range && NonNegativeFloor is null ? this : new(Nullness, range, Floats, FloatRange, Set, Length, NonNegativeFloor);
 
         /// <summary>The same fact with other float classes.</summary>
-        public ValueFact WithFloats(FloatClass floats) => new(Nullness, Range, floats, FloatRange, Set, Length, NonNegativeFloor);
+        public ValueFact WithFloats(FloatClass floats) =>
+            floats == Floats ? this : new(Nullness, Range, floats, FloatRange, Set, Length, NonNegativeFloor);
 
         /// <summary>The same fact with another float range.</summary>
-        public ValueFact WithFloatRange(FloatInterval floatRange) => new(Nullness, Range, Floats, floatRange, Set, Length, NonNegativeFloor);
+        public ValueFact WithFloatRange(FloatInterval floatRange) =>
+            floatRange == FloatRange ? this : new(Nullness, Range, Floats, floatRange, Set, Length, NonNegativeFloor);
 
         /// <summary>The same fact with another small set.</summary>
-        public ValueFact WithSet(SmallSet set) => new(Nullness, Range, Floats, FloatRange, set, Length, NonNegativeFloor);
+        public ValueFact WithSet(SmallSet set) =>
+            set.SameAs(Set) ? this : new(Nullness, Range, Floats, FloatRange, set, Length, NonNegativeFloor);
 
         /// <summary>The same fact with another length range.</summary>
-        public ValueFact WithLength(Interval length) => new(Nullness, Range, Floats, FloatRange, Set, length, NonNegativeFloor);
+        public ValueFact WithLength(Interval length)
+        {
+            Interval clamped = length.Meet(Interval.AtLeast(0));
+            return clamped == Length ? this : new(Nullness, Range, Floats, FloatRange, Set, clamped, NonNegativeFloor);
+        }
 
         /// <summary>True when both facts hold the same components.</summary>
         public bool SameAs(ValueFact other) =>

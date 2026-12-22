@@ -33,33 +33,43 @@ namespace UnnecessaryGuardGuard.Guards
                 var found = state.FindAll(block, model, owner);
                 foreach (var guard in found.NarrowingOnly.IsDefault ? found.Guards : found.Guards.AddRange(found.NarrowingOnly))
                 {
-                    var diagnostic = CreateGuardDiagnostic(guard);
                     if (guard.Columns.Reported && !guard.Exempt)
                     {
-                        ReportTraceless(diagnostic, guard, state, context.ReportDiagnostic);
+                        ReportTraceless(CreateGuardDiagnostic(guard), guard, state, context.ReportDiagnostic);
                     }
                     else
                     {
-                        NotReported(diagnostic, guard.Columns, state);
+                        CountNotReported(guard.Columns, state);
+                        if (state.SiteObserver is { } guardObserver)
+                        {
+                            guardObserver(new NarrowingSite(CreateGuardDiagnostic(guard), StatusOf(guard.Columns.Rule), guard.Columns.Rule));
+                        }
                     }
                 }
 
                 foreach (var drop in found.Drops)
                 {
-                    var diagnostic = CreateDropDiagnostic(drop);
                     if (drop.Columns.Reported)
                     {
-                        state.Sink.Report(diagnostic, context.ReportDiagnostic);
+                        state.Sink.Report(CreateDropDiagnostic(drop), context.ReportDiagnostic);
                     }
                     else
                     {
-                        NotReported(diagnostic, drop.Columns, state);
+                        CountNotReported(drop.Columns, state);
+                        if (state.SiteObserver is { } dropObserver)
+                        {
+                            dropObserver(new NarrowingSite(CreateDropDiagnostic(drop), StatusOf(drop.Columns.Rule), drop.Columns.Rule));
+                        }
                     }
                 }
 
                 foreach (var listed in found.Listed)
                 {
-                    NotReported(CreateListedDiagnostic(listed), listed.Columns, state);
+                    CountNotReported(listed.Columns, state);
+                    if (state.SiteObserver is { } listedObserver)
+                    {
+                        listedObserver(new NarrowingSite(CreateListedDiagnostic(listed), StatusOf(listed.Columns.Rule), listed.Columns.Rule));
+                    }
                 }
             }
         }
@@ -104,6 +114,12 @@ namespace UnnecessaryGuardGuard.Guards
         // the summary and listed by ugg report --sites; no override covers it, so an override at it is stale (UGG3004).
         internal static void NotReported(Diagnostic diagnostic, SiteColumns columns, UggCompilationState state)
         {
+            CountNotReported(columns, state);
+            state.SiteObserver?.Invoke(new NarrowingSite(diagnostic, StatusOf(columns.Rule), columns.Rule));
+        }
+
+        private static void CountNotReported(SiteColumns columns, UggCompilationState state)
+        {
             if (columns.Rule.StartsWith(TraceRule.TracedPrefix, System.StringComparison.Ordinal))
             {
                 state.TracedCounts.AddOrUpdate(columns.Trace, 1, (_, count) => count + 1);
@@ -112,8 +128,6 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 state.CountAssertion();
             }
-
-            state.SiteObserver?.Invoke(new NarrowingSite(diagnostic, StatusOf(columns.Rule), columns.Rule));
         }
 
         private static string StatusOf(string rule) =>

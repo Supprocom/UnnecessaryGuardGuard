@@ -100,6 +100,26 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
         }
 
+        private static readonly ValueFact NonNullOtherTop = new(NullState.NotNull, Interval.Top, FloatClass.All, SmallSet.Top, Interval.Top);
+        private static readonly ValueFact NonNullSByteTop = new(NullState.NotNull, Interval.Range(sbyte.MinValue, sbyte.MaxValue), FloatClass.All, SmallSet.Top, Interval.Top);
+        private static readonly ValueFact NonNullByteTop = new(NullState.NotNull, Interval.Range(byte.MinValue, byte.MaxValue), FloatClass.All, SmallSet.Top, Interval.Top);
+        private static readonly ValueFact NonNullInt16Top = new(NullState.NotNull, Interval.Range(short.MinValue, short.MaxValue), FloatClass.All, SmallSet.Top, Interval.Top);
+        private static readonly ValueFact NonNullUInt16Top = new(NullState.NotNull, Interval.Range(0, ushort.MaxValue), FloatClass.All, SmallSet.Top, Interval.Top);
+        private static readonly ValueFact NonNullInt32Top = new(NullState.NotNull, Interval.Range(int.MinValue, int.MaxValue), FloatClass.All, SmallSet.Top, Interval.Top);
+        private static readonly ValueFact NonNullUInt32Top = new(NullState.NotNull, Interval.Range(0, uint.MaxValue), FloatClass.All, SmallSet.Top, Interval.Top);
+        private static readonly ValueFact NonNullInt64Top = new(NullState.NotNull, Interval.Range(long.MinValue, long.MaxValue), FloatClass.All, SmallSet.Top, Interval.Top);
+        private static readonly ValueFact NonNullUInt64Top = new(NullState.NotNull, Interval.AtLeast(0), FloatClass.All, SmallSet.Top, Interval.Top);
+        private static readonly ValueFact NonNullBoolTop = new(NullState.NotNull, Interval.Range(0, 1), FloatClass.All, SmallSet.Top, Interval.Top);
+        private static readonly ValueFact EitherSByteTop = new(NullState.Either, Interval.Range(sbyte.MinValue, sbyte.MaxValue), FloatClass.All, SmallSet.Top, Interval.Top);
+        private static readonly ValueFact EitherByteTop = new(NullState.Either, Interval.Range(byte.MinValue, byte.MaxValue), FloatClass.All, SmallSet.Top, Interval.Top);
+        private static readonly ValueFact EitherInt16Top = new(NullState.Either, Interval.Range(short.MinValue, short.MaxValue), FloatClass.All, SmallSet.Top, Interval.Top);
+        private static readonly ValueFact EitherUInt16Top = new(NullState.Either, Interval.Range(0, ushort.MaxValue), FloatClass.All, SmallSet.Top, Interval.Top);
+        private static readonly ValueFact EitherInt32Top = new(NullState.Either, Interval.Range(int.MinValue, int.MaxValue), FloatClass.All, SmallSet.Top, Interval.Top);
+        private static readonly ValueFact EitherUInt32Top = new(NullState.Either, Interval.Range(0, uint.MaxValue), FloatClass.All, SmallSet.Top, Interval.Top);
+        private static readonly ValueFact EitherInt64Top = new(NullState.Either, Interval.Range(long.MinValue, long.MaxValue), FloatClass.All, SmallSet.Top, Interval.Top);
+        private static readonly ValueFact EitherUInt64Top = new(NullState.Either, Interval.AtLeast(0), FloatClass.All, SmallSet.Top, Interval.Top);
+        private static readonly ValueFact EitherBoolTop = new(NullState.Either, Interval.Range(0, 1), FloatClass.All, SmallSet.Top, Interval.Top);
+
         /// <summary>
         /// What a declaration of this type promises: not null only for a non-nullable value type (a reference's
         /// annotation is not a run-time fact), the type's range for integers, every class for floats.
@@ -111,26 +131,30 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return ValueFact.Top;
             }
 
-            NullState nullness = NullState.Either;
-            if (type.IsValueType && !IsNullableValue(type))
-            {
-                nullness = NullState.NotNull;
-            }
-
-            Interval range = TryGetRange(type, out Interval typeRange) ? typeRange : Interval.Top;
-            return ValueFact.Top.WithNullness(nullness).WithRange(range);
+            bool nonNullValue = type.IsValueType && !IsNullableValue(type);
+            return TopForSpecial(Unwrap(type).SpecialType, nonNullValue);
         }
 
         /// <summary>
         /// What an expression of this type can be: like <see cref="TopOf"/>, but a reference is never assumed not
         /// null, because the type of an expression carries no flow state.
         /// </summary>
-        public static ValueFact TopOfExpression(ITypeSymbol? type)
-        {
-            ValueFact fact = TopOf(type);
-            bool nonNullValue = type is { IsValueType: true } && !IsNullableValue(type);
-            return nonNullValue ? fact : fact.WithNullness(NullState.Either);
-        }
+        public static ValueFact TopOfExpression(ITypeSymbol? type) => TopOf(type);
+
+        private static ValueFact TopForSpecial(SpecialType special, bool nonNull) =>
+            special switch
+            {
+                SpecialType.System_Int32 => nonNull ? NonNullInt32Top : EitherInt32Top,
+                SpecialType.System_Int64 => nonNull ? NonNullInt64Top : EitherInt64Top,
+                SpecialType.System_UInt32 => nonNull ? NonNullUInt32Top : EitherUInt32Top,
+                SpecialType.System_UInt64 => nonNull ? NonNullUInt64Top : EitherUInt64Top,
+                SpecialType.System_Byte => nonNull ? NonNullByteTop : EitherByteTop,
+                SpecialType.System_SByte => nonNull ? NonNullSByteTop : EitherSByteTop,
+                SpecialType.System_Int16 => nonNull ? NonNullInt16Top : EitherInt16Top,
+                SpecialType.System_UInt16 or SpecialType.System_Char => nonNull ? NonNullUInt16Top : EitherUInt16Top,
+                SpecialType.System_Boolean => nonNull ? NonNullBoolTop : EitherBoolTop,
+                _ => nonNull ? NonNullOtherTop : ValueFact.Top,
+            };
 
         /// <summary>True when every integer in <paramref name="mathematical"/> is representable in <paramref name="type"/> without wrapping or overflow.</summary>
         public static bool FitsInType(Interval mathematical, ITypeSymbol? type)
