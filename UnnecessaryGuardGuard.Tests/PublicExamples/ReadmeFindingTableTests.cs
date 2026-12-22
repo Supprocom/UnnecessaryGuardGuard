@@ -68,12 +68,19 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         [InlineData("public static bool M(object? o) { if (o == null) return false; return true; }")]
         [InlineData("public static string? M(object? o) { if (o == null) return null; return \"a\"; }")]
         [InlineData("public static string? M(int i) => i switch { int.MaxValue => \"a\", _ => null };")]
-        [InlineData("public static bool M(string s) { try { _ = int.Parse(s); return true; } catch (System.FormatException) { return false; } }")]
-        public async Task ARejectIsReportedByDefaultAsAWarningAsync(string member)
+        public async Task ARejectIsReportedByDefaultAsInformationAsync(string member) =>
+            Assert.Contains(await FoundInAsync(member).ConfigureAwait(true), d => string.Equals(d.Id, "UGG3102", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Info);
+
+        [Fact]
+        public async Task ACatchThatReturnsFalseIsReportedByDefaultAsASwallowWarningAsync() =>
+            Assert.Contains(
+                await FoundInAsync("public static bool M(string s) { try { _ = int.Parse(s); return true; } catch (System.FormatException) { return false; } }").ConfigureAwait(true),
+                d => string.Equals(d.Id, "UGG3106", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Warning);
+
+        private static async Task<System.Collections.Immutable.ImmutableArray<Diagnostic>> FoundInAsync(string member)
         {
             var source = "public static class C\n{\n    " + member + "\n}\n";
-            var found = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
-            Assert.Contains(found, d => string.Equals(d.Id, "UGG3102", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Warning);
+            return await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
         }
     }
 }
