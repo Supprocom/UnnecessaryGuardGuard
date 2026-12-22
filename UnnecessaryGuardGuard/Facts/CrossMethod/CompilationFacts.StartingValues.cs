@@ -14,7 +14,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
     {
         private readonly ConcurrentDictionary<INamedTypeSymbol, bool> _calledBackByBase = new(SymbolEqualityComparer.Default);
 
-        private readonly ConcurrentDictionary<(IMethodSymbol Constructor, ISymbol Member), bool> _assignedFirst = new();
+        private readonly ConcurrentDictionary<ISymbol, bool> _setBeforeAnyRead = new(SymbolEqualityComparer.Default);
 
         /// <summary>
         /// True when nothing can read the field or auto-property before it holds a value that meets the contract. A contract
@@ -37,6 +37,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
+            return _setBeforeAnyRead.GetOrAdd(member, IsSetBeforeAnyRead);
+        }
+
+        // Whether an initializer or every way of creating the object gives the member a value before anything reads it.
+        private bool IsSetBeforeAnyRead(ISymbol member)
+        {
             INamedTypeSymbol owner = member.ContainingType;
             if (!member.IsStatic && (owner.TypeKind != TypeKind.Class || Routes.Uninvited.ContainsKey(owner.OriginalDefinition)))
             {
@@ -51,7 +57,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             if (member.IsStatic)
             {
-                return !owner.StaticConstructors.IsEmpty && owner.StaticConstructors.All(constructor => HasAssignedFirst(constructor, member));
+                return !owner.StaticConstructors.IsEmpty && owner.StaticConstructors.All(constructor => AssignsFirst(constructor, member));
             }
 
             if (_calledBackByBase.GetOrAdd(owner.OriginalDefinition, IsCalledBackByBase))
@@ -70,13 +76,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             // A constructor that leaves a required member to its caller must not read it itself.
             return required
                 ? constructors.All(constructor => SaysItSetsRequiredMembers(constructor)
-                    ? HasAssignedFirst(constructor, member)
+                    ? AssignsFirst(constructor, member)
                     : !MayReadAnywhere(constructor, member))
-                : constructors.Length > 0 && constructors.All(constructor => HasAssignedFirst(constructor, member));
+                : constructors.Length > 0 && constructors.All(constructor => AssignsFirst(constructor, member));
         }
-
-        private bool HasAssignedFirst(IMethodSymbol constructor, ISymbol member) =>
-            _assignedFirst.GetOrAdd((constructor, member), key => AssignsFirst(key.Constructor, key.Member));
 
         private bool MayReadAnywhere(IMethodSymbol constructor, ISymbol member)
         {
