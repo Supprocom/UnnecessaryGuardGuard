@@ -20,13 +20,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // Which element and member keys are built on a key, and which values' definitions read it, over every state of this
         // engine. Only ever added to: a state is asked what it really holds, so an entry it does not have costs a lookup.
         private readonly Dictionary<TrackedValue, HashSet<TrackedValue>> _derived = new();
+        private readonly Dictionary<TrackedValue, List<TrackedValue>> _derivedLists = new();
         private readonly Dictionary<TrackedValue, HashSet<TrackedValue>> _readers = new();
+        private readonly Dictionary<TrackedValue, List<TrackedValue>> _readerLists = new();
         private readonly HashSet<TrackedValue> _nonLocalSet = new();
         private readonly List<TrackedValue> _nonLocalList = new();
         private readonly HashSet<CaptureId> _thisCaptures = new();
         private readonly Dictionary<CaptureId, IOperation> _locations = new();
+        private readonly Dictionary<ILocalSymbol, TrackedValue?> _localKeys = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<IParameterSymbol, TrackedValue?> _paramKeys = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<IFieldSymbol, TrackedValue> _fieldKeys = new(SymbolEqualityComparer.Default);
 
         private Dictionary<TrackedValue, ValueFact>? _solveDefaults;
+        private Dictionary<IOperation, TrackedValue?>? _solveOpKeys;
+        private bool _solving;
 
         /// <summary>Builds the context of one method body.</summary>
         public FactContext(IMethodSymbol method, ISymbolFacts symbolFacts, HashSet<ISymbol> untracked, Compilation? compilation = null)
@@ -48,21 +55,36 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _ids = source._ids;
             _keys = source._keys;
             _derived = source._derived;
+            _derivedLists = source._derivedLists;
             _readers = source._readers;
+            _readerLists = source._readerLists;
             _nonLocalSet = source._nonLocalSet;
             _nonLocalList = source._nonLocalList;
             _thisCaptures = source._thisCaptures;
             _locations = source._locations;
+            _localKeys = source._localKeys;
+            _paramKeys = source._paramKeys;
+            _fieldKeys = source._fieldKeys;
         }
 
         /// <summary>This context with the outside facts taken from <paramref name="symbolFacts"/>.</summary>
         public FactContext With(ISymbolFacts symbolFacts) => new(this, symbolFacts);
 
-        /// <summary>Enables single-thread per-key default caching while <see cref="MethodFacts"/> solves this body.</summary>
-        internal void BeginSolve() => _solveDefaults = new Dictionary<TrackedValue, ValueFact>();
+        /// <summary>Enables single-thread per-key caching and lock-free tables while <see cref="MethodFacts"/> solves this body.</summary>
+        internal void BeginSolve()
+        {
+            _solving = true;
+            _solveDefaults = new Dictionary<TrackedValue, ValueFact>();
+            _solveOpKeys = new Dictionary<IOperation, TrackedValue?>(OperationReferenceComparer.Instance);
+        }
 
-        /// <summary>Clears the single-thread solve default cache before the engine is published.</summary>
-        internal void EndSolve() => _solveDefaults = null;
+        /// <summary>Clears the single-thread solve caches before the engine is published.</summary>
+        internal void EndSolve()
+        {
+            _solving = false;
+            _solveDefaults = null;
+            _solveOpKeys = null;
+        }
 
         /// <summary>The compilation of the body, to resolve the .NET APIs by symbol; null when the body has no semantic model.</summary>
         public Compilation? Compilation { get; }
@@ -123,22 +145,37 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public int IdOf(TrackedValue key)
         {
             Note(key);
+            if (_solving)
+            {
+                return GetOrCreateIdCore(key);
+            }
+
             lock (_ids)
             {
-                if (!_ids.TryGetValue(key, out int id))
-                {
-                    id = _ids.Count + 1;
-                    _ids.Add(key, id);
-                    _keys.Add(key);
-                }
-
-                return id;
+                return GetOrCreateIdCore(key);
             }
+        }
+
+        private int GetOrCreateIdCore(TrackedValue key)
+        {
+            if (!_ids.TryGetValue(key, out int id))
+            {
+                id = _ids.Count + 1;
+                _ids.Add(key, id);
+                _keys.Add(key);
+            }
+
+            return id;
         }
 
         /// <summary>The ID of a key that has one, without giving it one.</summary>
         public bool TryIdOf(TrackedValue key, out int id)
         {
+            if (_solving)
+            {
+                return _ids.TryGetValue(key, out id);
+            }
+
             lock (_ids)
             {
                 return _ids.TryGetValue(key, out id);
@@ -148,6 +185,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The key an ID stands for.</summary>
         public TrackedValue KeyOfId(int id)
         {
+            if (_solving)
+            {
+                return _keys[id - 1];
+            }
+
             lock (_ids)
             {
                 return _keys[id - 1];
@@ -157,46 +199,56 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>Notes a key a state holds, so that an element or member key is found from the keys it is built on.</summary>
         public void Note(TrackedValue key)
         {
-            if (key.IsNonLocal)
+            if (_solving)
             {
-                lock (_derived)
-                {
-                    if (_nonLocalSet.Add(key))
-                    {
-                        _nonLocalList.Add(key);
-                    }
-                }
+                NoteCore(key);
+                return;
             }
 
-            if (key.Array is null && key.Index is null && key.Instance is null)
+            if (!key.IsNonLocal && key.Array is null && key.Index is null && key.Instance is null)
             {
                 return;
             }
 
             lock (_derived)
             {
-                if (key.Array is { } array)
-                {
-                    Link(_derived, array, key);
-                }
+                NoteCore(key);
+            }
+        }
 
-                if (key.Index is { } index)
-                {
-                    Link(_derived, index, key);
-                }
+        private void NoteCore(TrackedValue key)
+        {
+            if (key.IsNonLocal && _nonLocalSet.Add(key))
+            {
+                _nonLocalList.Add(key);
+            }
 
-                if (key.Instance is { } instance)
-                {
-                    Link(_derived, instance, key);
-                }
+            if (key.Array is { } array)
+            {
+                Link(_derived, _derivedLists, array, key);
+            }
+
+            if (key.Index is { } index)
+            {
+                Link(_derived, _derivedLists, index, key);
+            }
+
+            if (key.Instance is { } instance)
+            {
+                Link(_derived, _derivedLists, instance, key);
             }
         }
 
         /// <summary>The non-local keys (mutable fields and array/span elements) any state of this engine has noted.</summary>
-        public TrackedValue[] NonLocalKeys
+        public IReadOnlyList<TrackedValue> NonLocalKeys
         {
             get
             {
+                if (_solving)
+                {
+                    return _nonLocalList.Count == 0 ? System.Array.Empty<TrackedValue>() : _nonLocalList;
+                }
+
                 lock (_derived)
                 {
                     return _nonLocalList.Count == 0 ? System.Array.Empty<TrackedValue>() : _nonLocalList.ToArray();
@@ -207,39 +259,67 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>Notes the definition a state holds for a key, so that it is found from the values it reads.</summary>
         public void NoteDefinition(TrackedValue key, FactDefinition definition)
         {
+            if (_solving)
+            {
+                NoteCore(key);
+                foreach (TrackedValue read in definition.Reads)
+                {
+                    NoteCore(read);
+                    Link(_readers, _readerLists, read, key);
+                }
+
+                return;
+            }
+
             Note(key);
             foreach (TrackedValue read in definition.Reads)
             {
                 Note(read);
                 lock (_derived)
                 {
-                    Link(_readers, read, key);
+                    Link(_readers, _readerLists, read, key);
                 }
             }
         }
 
         /// <summary>The noted element and member keys built on <paramref name="key"/>.</summary>
-        public TrackedValue[] DerivedFrom(TrackedValue key) => Linked(_derived, key);
+        public IReadOnlyList<TrackedValue> DerivedFrom(TrackedValue key) => Linked(_derivedLists, key);
 
         /// <summary>The keys that had, in some state, a definition that reads <paramref name="read"/>.</summary>
-        public TrackedValue[] ReadersOf(TrackedValue read) => Linked(_readers, read);
+        public IReadOnlyList<TrackedValue> ReadersOf(TrackedValue read) => Linked(_readerLists, read);
 
-        private static void Link(Dictionary<TrackedValue, HashSet<TrackedValue>> links, TrackedValue from, TrackedValue to)
+        private static void Link(
+            Dictionary<TrackedValue, HashSet<TrackedValue>> sets,
+            Dictionary<TrackedValue, List<TrackedValue>> lists,
+            TrackedValue from,
+            TrackedValue to)
         {
-            if (!links.TryGetValue(from, out HashSet<TrackedValue>? linked))
+            if (!sets.TryGetValue(from, out HashSet<TrackedValue>? set))
             {
-                linked = new HashSet<TrackedValue>();
-                links.Add(from, linked);
+                set = new HashSet<TrackedValue>();
+                sets.Add(from, set);
+                var list = new List<TrackedValue> { to };
+                lists.Add(from, list);
+                set.Add(to);
+                return;
             }
 
-            linked.Add(to);
+            if (set.Add(to))
+            {
+                lists[from].Add(to);
+            }
         }
 
-        private TrackedValue[] Linked(Dictionary<TrackedValue, HashSet<TrackedValue>> links, TrackedValue from)
+        private IReadOnlyList<TrackedValue> Linked(Dictionary<TrackedValue, List<TrackedValue>> lists, TrackedValue from)
         {
+            if (_solving)
+            {
+                return lists.TryGetValue(from, out List<TrackedValue>? list) ? list : System.Array.Empty<TrackedValue>();
+            }
+
             lock (_derived)
             {
-                return links.TryGetValue(from, out HashSet<TrackedValue>? linked) ? linked.ToArray() : System.Array.Empty<TrackedValue>();
+                return lists.TryGetValue(from, out List<TrackedValue>? linked) ? linked.ToArray() : System.Array.Empty<TrackedValue>();
             }
         }
 
@@ -314,14 +394,36 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The key of the value an operation reads, or null when the engine does not track it.</summary>
         public TrackedValue? TryGetKey(IOperation? operation)
         {
+            if (operation is null)
+            {
+                return null;
+            }
+
+            if (_solveOpKeys is { } cache)
+            {
+                if (cache.TryGetValue(operation, out TrackedValue? cached))
+                {
+                    return cached;
+                }
+
+                TrackedValue? resolved = ComputeKey(operation);
+                cache[operation] = resolved;
+                return resolved;
+            }
+
+            return ComputeKey(operation);
+        }
+
+        private TrackedValue? ComputeKey(IOperation operation)
+        {
             switch (operation)
             {
                 case ILocalReferenceOperation { Local: { } local }:
                     return KeyOfLocal(local);
                 case IParameterReferenceOperation { Parameter: { } parameter }:
-                    return IsTrackedParameter(parameter) ? TrackedValue.ForParameter(parameter) : null;
+                    return KeyOfParameter(parameter);
                 case IFieldReferenceOperation field:
-                    return IsTrackedField(field) ? TrackedValue.ForField(field.Field) : null;
+                    return IsTrackedField(field) ? InternFieldKey(field.Field) : null;
                 case IPropertyReferenceOperation property:
                     return IsSpanIndexer(property) ? TryGetSpanElementKey(property) : TryGetBackingKey(property) ?? TryGetMemberKey(property);
                 case IArrayElementReferenceOperation element:
@@ -351,7 +453,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             IFieldSymbol? backing = TrackedValue.BackingFieldOf(property);
-            return backing is null || _untracked.Contains(backing) ? null : TrackedValue.ForField(backing);
+            return backing is null || _untracked.Contains(backing) ? null : InternFieldKey(backing);
         }
 
         /// <summary>
@@ -385,7 +487,65 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         /// <summary>The key of a local, or null when the engine does not track it.</summary>
-        public TrackedValue? KeyOfLocal(ILocalSymbol local) => IsTrackedLocal(local) ? TrackedValue.ForLocal(local) : null;
+        public TrackedValue? KeyOfLocal(ILocalSymbol local)
+        {
+            if (_solving)
+            {
+                if (_localKeys.TryGetValue(local, out TrackedValue? cached))
+                {
+                    return cached;
+                }
+
+                TrackedValue? created = IsTrackedLocal(local) ? TrackedValue.ForLocal(local) : null;
+                _localKeys[local] = created;
+                return created;
+            }
+
+            return IsTrackedLocal(local) ? TrackedValue.ForLocal(local) : null;
+        }
+
+        private TrackedValue? KeyOfParameter(IParameterSymbol parameter)
+        {
+            if (_solving)
+            {
+                if (_paramKeys.TryGetValue(parameter, out TrackedValue? cached))
+                {
+                    return cached;
+                }
+
+                TrackedValue? created = IsTrackedParameter(parameter) ? TrackedValue.ForParameter(parameter) : null;
+                _paramKeys[parameter] = created;
+                return created;
+            }
+
+            return IsTrackedParameter(parameter) ? TrackedValue.ForParameter(parameter) : null;
+        }
+
+        private TrackedValue InternFieldKey(IFieldSymbol field)
+        {
+            if (_solving)
+            {
+                if (_fieldKeys.TryGetValue(field, out TrackedValue? cached))
+                {
+                    return cached;
+                }
+
+                var created = TrackedValue.ForField(field);
+                _fieldKeys[field] = created;
+                return created;
+            }
+
+            return TrackedValue.ForField(field);
+        }
+
+        private sealed class OperationReferenceComparer : IEqualityComparer<IOperation>
+        {
+            public static OperationReferenceComparer Instance { get; } = new();
+
+            public bool Equals(IOperation? x, IOperation? y) => ReferenceEquals(x, y);
+
+            public int GetHashCode(IOperation obj) => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj);
+        }
 
         /// <summary>The operation without conversions that keep the value: identity, reference, nullable and widening.</summary>
         public static IOperation Unwrap(IOperation operation)

@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 
@@ -7,11 +8,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     /// <summary>The key of a value the engine tracks.</summary>
     internal sealed class TrackedValue : IEquatable<TrackedValue>
     {
+        private static readonly ConditionalWeakTable<IPropertySymbol, StrongBox<IFieldSymbol?>> BackingFields = new();
+        private static readonly ConditionalWeakTable<IPropertySymbol, StrongBox<bool>> AutoPropertyFlags = new();
+
+        private readonly int _hash;
+
         private TrackedValue(TrackedKind kind, ISymbol symbol, ITypeSymbol type)
         {
             Kind = kind;
             Symbol = symbol;
             Type = type;
+            _hash = ComputeHash(kind, symbol, default, null, null, null);
         }
 
         private TrackedValue(TrackedValue array, TrackedValue index, ITypeSymbol? type)
@@ -20,6 +27,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             Array = array;
             Index = index;
             Type = type;
+            _hash = ComputeHash(TrackedKind.Element, null, default, array, null, index);
         }
 
         private TrackedValue(TrackedValue instance, IPropertySymbol property)
@@ -28,6 +36,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             Symbol = property;
             Instance = instance;
             Type = property.Type;
+            _hash = ComputeHash(TrackedKind.Member, property, default, null, instance, null);
         }
 
         private TrackedValue(CaptureId capture, ITypeSymbol? type)
@@ -35,6 +44,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             Kind = TrackedKind.Capture;
             Capture = capture;
             Type = type;
+            _hash = ComputeHash(TrackedKind.Capture, null, capture, null, null, null);
         }
 
         /// <summary>What the key stands for.</summary>
@@ -70,6 +80,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
+            return BackingFields.GetValue(property, static p => new StrongBox<IFieldSymbol?>(FindAssociatedField(p))).Value;
+        }
+
+        /// <summary>True when <paramref name="property"/> has a compiler-generated associated backing field on its containing type.</summary>
+        public static bool HasAssociatedBackingField(IPropertySymbol property) =>
+            AutoPropertyFlags.GetValue(property.OriginalDefinition, static p => new StrongBox<bool>(FindAssociatedField(p) is not null)).Value;
+
+        private static IFieldSymbol? FindAssociatedField(IPropertySymbol property)
+        {
             foreach (ISymbol member in property.ContainingType.GetMembers())
             {
                 if (member is IFieldSymbol field && SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property))
@@ -119,9 +138,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return true;
             }
 
-            return Kind == other.Kind
-                && SymbolEqualityComparer.Default.Equals(Symbol, other.Symbol)
+            return _hash == other._hash
+                && Kind == other.Kind
                 && Capture.Equals(other.Capture)
+                && SymbolEqualityComparer.Default.Equals(Symbol, other.Symbol)
                 && Equals(Array, other.Array)
                 && Equals(Index, other.Index)
                 && Equals(Instance, other.Instance);
@@ -131,16 +151,24 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public override bool Equals(object? obj) => obj is TrackedValue other && Equals(other);
 
         /// <inheritdoc />
-        public override int GetHashCode()
+        public override int GetHashCode() => _hash;
+
+        private static int ComputeHash(
+            TrackedKind kind,
+            ISymbol? symbol,
+            CaptureId capture,
+            TrackedValue? array,
+            TrackedValue? instance,
+            TrackedValue? index)
         {
             unchecked
             {
-                int hash = (int)Kind;
-                hash = (hash * 31) + (Symbol is null ? 0 : SymbolEqualityComparer.Default.GetHashCode(Symbol));
-                hash = (hash * 31) + Capture.GetHashCode();
-                hash = (hash * 31) + System.Collections.Generic.EqualityComparer<TrackedValue?>.Default.GetHashCode(Array);
-                hash = (hash * 31) + System.Collections.Generic.EqualityComparer<TrackedValue?>.Default.GetHashCode(Instance);
-                return (hash * 31) + System.Collections.Generic.EqualityComparer<TrackedValue?>.Default.GetHashCode(Index);
+                int hash = (int)kind;
+                hash = (hash * 31) + (symbol is null ? 0 : SymbolEqualityComparer.Default.GetHashCode(symbol));
+                hash = (hash * 31) + capture.GetHashCode();
+                hash = (hash * 31) + (array is null ? 0 : array._hash);
+                hash = (hash * 31) + (instance is null ? 0 : instance._hash);
+                return (hash * 31) + (index is null ? 0 : index._hash);
             }
         }
 

@@ -210,7 +210,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             && !property.IsAbstract
             && !property.IsOverride
             && property.ExplicitInterfaceImplementations.IsEmpty
-            && property.ContainingType.GetMembers().OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
+            && TrackedValue.HasAssociatedBackingField(property);
 
         /// <summary>True for a stateless property of an SDK-shipped library type other than the few that read changing state, such as Lazy.Value, Task.Result or IEnumerator.Current.</summary>
         public static bool IsLibraryProperty(IPropertySymbol property, Compilation? compilation) =>

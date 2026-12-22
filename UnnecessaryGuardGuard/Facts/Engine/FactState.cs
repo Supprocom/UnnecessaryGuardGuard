@@ -216,14 +216,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return this;
             }
 
-            TrackedValue[] nonLocals = Context.NonLocalKeys;
-            if (nonLocals.Length == 0)
+            IReadOnlyList<TrackedValue> nonLocals = Context.NonLocalKeys;
+            if (nonLocals.Count == 0)
             {
                 return this;
             }
 
             HashSet<TrackedValue>? selected = null;
-            for (int i = 0; i < nonLocals.Length; i++)
+            for (int i = 0; i < nonLocals.Count; i++)
             {
                 TrackedValue candidate = nonLocals[i];
                 bool keep = preserveField is not null
