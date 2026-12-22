@@ -40,7 +40,8 @@ namespace UnnecessaryGuardGuard.Contracts
             }
         }
 
-        public void Run() => Visit(_block, _owner as IMethodSymbol, _root);
+        // The block of an expression-bodied property belongs to the property, and it is the getter's.
+        public void Run() => Visit(_block, _owner as IMethodSymbol ?? (_owner as IPropertySymbol)?.GetMethod, _root);
 
         private MethodFacts? ResolveFacts(IMethodSymbol? function, IOperation functionRoot)
         {
@@ -85,7 +86,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 case IObjectCreationOperation creation:
                     CheckArguments(creation.Arguments, creation.Constructor, function, functionRoot);
                     break;
-                case IReturnOperation { Kind: OperationKind.Return } returned when function is not null && SymbolEqualityComparer.Default.Equals(function, _owner):
+                case IReturnOperation { Kind: OperationKind.Return } returned when function is not null && SymbolEqualityComparer.Default.Equals(function, _owner is IPropertySymbol owned ? owned.GetMethod : _owner):
                     CheckReturn(returned, function, functionRoot);
                     break;
                 case ISimpleAssignmentOperation assignment when !assignment.IsRef:
@@ -185,7 +186,10 @@ namespace UnnecessaryGuardGuard.Contracts
                 return facts;
             }
 
-            var unproven = ReturnContracts(_state.Compilation, method).FirstOrDefault(contract => !Proven(contract, method.ReturnType, value, LazyFacts(), functionRoot));
+            var unproven = ReturnContracts(method).FirstOrDefault(contract => !Proven(contract, method.ReturnType, value, LazyFacts(), functionRoot)
+                && !(value is IFieldReferenceOperation read
+                    && SymbolEqualityComparer.Default.Equals(read.Field.Type, method.ReturnType)
+                    && HeldMembers.FieldHolds(_state, read.Field, contract)));
             if (unproven is not null)
             {
                 ReportContractFinding(
@@ -228,13 +232,19 @@ namespace UnnecessaryGuardGuard.Contracts
         private void CheckMember(ISymbol member, ITypeSymbol? type, IOperation? value, IOperation site, IMethodSymbol? function, IOperation functionRoot)
         {
             var symbol = (member is IFieldSymbol { AssociatedSymbol: { } associated } ? associated : member).OriginalDefinition;
-            if (type is null || Contract.Of(symbol) is not { HasClaim: true } contract || !_state.Facts.ContractVisible(symbol))
+            if (type is null)
+            {
+                return;
+            }
+
+            Contract[] claims = HeldMembers.WriteContracts(_state, symbol).ToArray();
+            if (claims.Length == 0)
             {
                 return;
             }
 
             MethodFacts? facts = ResolveFacts(function, functionRoot);
-            if (value is null || !Proven(contract, type, value, facts, functionRoot))
+            if (claims.FirstOrDefault(claim => value is null || !Proven(claim, type, value, facts, functionRoot)) is { } contract)
             {
                 ReportContractFinding(
                     DiagnosticIds.MemberContractUnproven,
@@ -279,18 +289,15 @@ namespace UnnecessaryGuardGuard.Contracts
             };
 
         // The method's own contract on its return value, and that of every member it overrides or implements.
-        private static IEnumerable<Contract> ReturnContracts(Compilation compilation, IMethodSymbol method)
+        private IEnumerable<Contract> ReturnContracts(IMethodSymbol method)
         {
-            var members = new List<IMethodSymbol> { method.OriginalDefinition };
-            for (var current = method.OverriddenMethod; current is not null; current = current.OverriddenMethod)
-            {
-                members.Add(current.OriginalDefinition);
-            }
+            IMethodSymbol[] members = InterfaceImplementations.CalledThrough(_state.Compilation, method).ToArray();
 
-            // An interface may be given to the method by a derived class, which knows of it while the method's own class does not.
-            members.AddRange(InterfaceImplementations.MembersOf(compilation, method));
-
-            return members.Select(member => Contract.Of(member)).OfType<Contract>().Where(contract => contract.HasClaim);
+            // A getter also returns the value of its property and of those it overrides or implements.
+            IEnumerable<ISymbol> properties = method.MethodKind == MethodKind.PropertyGet
+                ? members.Select(static member => (ISymbol?)member.AssociatedSymbol).OfType<ISymbol>().Where(_state.Facts.ContractVisible)
+                : Enumerable.Empty<ISymbol>();
+            return members.Concat(properties).Select(static member => Contract.Of(member)).OfType<Contract>().Where(static contract => contract.HasClaim);
         }
 
         private static string Describe(Contract contract)
@@ -325,7 +332,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 || (Contract.ElementTypeOf(type) is { } element && new ElementProof(_state, contract, element, facts, functionRoot).Proven(value));
         }
 
-        private static bool ValueProven(Contract contract, ITypeSymbol type, IOperation value, MethodFacts? facts)
+        internal static bool ValueProven(Contract contract, ITypeSymbol type, IOperation value, MethodFacts? facts)
         {
             var fact = FactAt(value, facts, out var unreachable);
             return unreachable || (fact is not null && contract.ValueProven(type, fact));

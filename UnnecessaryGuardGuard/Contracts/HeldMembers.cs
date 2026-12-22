@@ -1,0 +1,190 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
+using UnnecessaryGuardGuard.Facts.Engine;
+
+namespace UnnecessaryGuardGuard.Contracts
+{
+    /// <summary>
+    /// What a field or property is known to hold: the contracts on what is written into it, and whether a private field is
+    /// filled only with values that meet one.
+    /// </summary>
+    internal static class HeldMembers
+    {
+        /// <summary>
+        /// The member's own contract on what is written into it and, for a property, that of every property it overrides or
+        /// implements. An interface may declare only one of the two accessors, so both are asked.
+        /// </summary>
+        public static IEnumerable<Contract> WriteContracts(UggCompilationState state, ISymbol member)
+        {
+            IEnumerable<ISymbol> members = member is IPropertySymbol property
+                ? new[] { property.GetMethod, property.SetMethod }
+                    .OfType<IMethodSymbol>()
+                    .SelectMany(accessor => InterfaceImplementations.CalledThrough(state.Compilation, accessor))
+                    .Select(static held => (ISymbol?)held.AssociatedSymbol)
+                    .OfType<ISymbol>()
+                    .Distinct(SymbolEqualityComparer.Default)
+                : new[] { member };
+            return members.Where(state.Facts.ContractVisible)
+                .Select(static held => Contract.Of(held))
+                .OfType<Contract>()
+                .Where(static contract => contract.HasClaim);
+        }
+
+        /// <summary>
+        /// True when every value the private field can hold meets the contract: what it starts with does, and each write is a
+        /// constant that does or a setter's <c>value</c> of a property whose every write is held to as much.
+        /// </summary>
+        public static bool FieldHolds(UggCompilationState state, IFieldSymbol field, Contract contract)
+        {
+            if (field.DeclaredAccessibility != Accessibility.Private
+                || field.IsConst
+                || field.AssociatedSymbol is not null
+                || !(field.Type.SpecialType == SpecialType.System_String || (field.Type.IsValueType && field.Type.SpecialType != SpecialType.None))
+                || contract.ClaimsElements(field.Type)
+                || state.Facts.IsWrittenBehindTheCode(field)
+                || field.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not VariableDeclaratorSyntax declarator
+                || !StartsMet(state, field, declarator, contract))
+            {
+                return false;
+            }
+
+            foreach (SyntaxReference declaration in field.ContainingType.DeclaringSyntaxReferences)
+            {
+                SyntaxNode type = declaration.GetSyntax();
+                SemanticModel model = CompilationModels.Of(state.Compilation, type.SyntaxTree);
+                foreach (IdentifierNameSyntax name in type.DescendantNodes().OfType<IdentifierNameSyntax>())
+                {
+                    if (string.Equals(name.Identifier.ValueText, field.Name, StringComparison.Ordinal)
+                        && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, field.OriginalDefinition)
+                        && !UseKeeps(state, model, name, field, contract))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        // A use of the field that only reads it, or writes it a value that meets the contract.
+        private static bool UseKeeps(UggCompilationState state, SemanticModel model, IdentifierNameSyntax name, IFieldSymbol field, Contract contract)
+        {
+            ExpressionSyntax use = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
+            if (use.Parent is RefExpressionSyntax
+                || use.Parent.IsKind(SyntaxKind.AddressOfExpression)
+                || use.Parent.IsKind(SyntaxKind.PreIncrementExpression)
+                || use.Parent.IsKind(SyntaxKind.PreDecrementExpression)
+                || use.Parent.IsKind(SyntaxKind.PostIncrementExpression)
+                || use.Parent.IsKind(SyntaxKind.PostDecrementExpression)
+                || model.GetOperation(use)?.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None }
+                || (use.Parent is ArgumentSyntax { Parent: TupleExpressionSyntax } && use.Ancestors().OfType<AssignmentExpressionSyntax>().Any(assigned => assigned.Left.Span.Contains(use.Span))))
+            {
+                return false;
+            }
+
+            if (use.Parent is not AssignmentExpressionSyntax assignment || assignment.Left != use)
+            {
+                return true;
+            }
+
+            if (!assignment.IsKind(SyntaxKind.SimpleAssignmentExpression))
+            {
+                return false;
+            }
+
+            // A setter's `value` is checked where the property is written, not where the setter passes it on.
+            return IsCheckedSettersValue(state, model, assignment, contract)
+                || ProvenAtTheWrite(state, model, assignment, field.Type, contract);
+        }
+
+        private static bool IsCheckedSettersValue(UggCompilationState state, SemanticModel model, AssignmentExpressionSyntax assignment, Contract contract) =>
+            model.GetSymbolInfo(assignment.Right).Symbol is IParameterSymbol
+            {
+                ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.PropertySet, AssociatedSymbol: IPropertySymbol { IsIndexer: false } property } setter,
+            } value
+            && assignment.FirstAncestorOrSelf<AccessorDeclarationSyntax>() is { } accessor
+            && !accessor.DescendantNodes().OfType<AssignmentExpressionSyntax>().Any(other => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(other.Left).Symbol, value))
+            && SetterHolds(state, property, setter, contract);
+
+        // Every way to write the property is checked against a contract at least as tight.
+        private static bool SetterHolds(UggCompilationState state, IPropertySymbol property, IMethodSymbol setter, Contract contract)
+        {
+            if (GivesNoRange(state, property) || state.Facts.IsWrittenBehindTheCode(property))
+            {
+                return false;
+            }
+
+            return InterfaceImplementations.CalledThrough(state.Compilation, setter).All(route =>
+                route.AssociatedSymbol is { } written
+                && (SymbolEqualityComparer.Default.Equals(written, property) || !state.Facts.IsOpenToOutside(written))
+                && WriteContracts(state, written).Any(asked => asked.IsAtLeastAsTightAs(contract)));
+        }
+
+        // Code outside a packable library writes what it likes into a member it can reach.
+        private static bool GivesNoRange(UggCompilationState state, ISymbol member) =>
+            member switch
+            {
+                IFieldSymbol { IsReadOnly: false } field => state.Facts.IsOpenInALibrary(field),
+                IPropertySymbol { SetMethod: { } setter } => state.Facts.IsOpenInALibrary(setter),
+                _ => false,
+            };
+
+        // The initializer puts a value in the range there, or nothing can read the field before it holds one.
+        private static bool StartsMet(UggCompilationState state, IFieldSymbol field, VariableDeclaratorSyntax declarator, Contract contract)
+        {
+            if (!state.Facts.StartsWithin(field, contract))
+            {
+                return false;
+            }
+
+            return declarator.Initializer is not { } initializer
+                || (Converted(CompilationModels.Of(state.Compilation, initializer.SyntaxTree), initializer.Value) is { ConstantValue.HasValue: true } constant
+                    && contract.ValueProven(field.Type, FactEvaluator.FromConstant(constant.Type, constant.ConstantValue.Value)));
+        }
+
+        // The value as the member receives it: an integer constant written into a floating-point member is a floating-point one.
+        private static IOperation? Converted(SemanticModel model, ExpressionSyntax expression)
+        {
+            IOperation? value = model.GetOperation(expression);
+            while (value?.Parent is IConversionOperation { IsImplicit: true } conversion && conversion.Syntax == value.Syntax)
+            {
+                value = conversion;
+            }
+
+            return value;
+        }
+
+        // The proof a write into a member under contract gets, with what is known at that write: a checked argument counts.
+        private static bool ProvenAtTheWrite(UggCompilationState state, SemanticModel model, AssignmentExpressionSyntax written, ITypeSymbol type, Contract contract)
+        {
+            if (model.GetOperation(written) is not ISimpleAssignmentOperation { IsRef: false } assignment)
+            {
+                return false;
+            }
+
+            IOperation root = assignment;
+            IMethodSymbol? function = null;
+            while (function is null && root.Parent is { } parent)
+            {
+                root = parent;
+                function = root switch
+                {
+                    IAnonymousFunctionOperation lambda => lambda.Symbol,
+                    ILocalFunctionOperation local => local.Symbol,
+                    _ => null,
+                };
+            }
+
+            function ??= model.GetEnclosingSymbol(written.SpanStart) as IMethodSymbol;
+            MethodFacts? facts = function is null ? null : state.GetOrCreateCurrentStrictMethodFacts(function, root);
+            return ContractChecker.ValueProven(contract, type, assignment.Value, facts);
+        }
+    }
+}
