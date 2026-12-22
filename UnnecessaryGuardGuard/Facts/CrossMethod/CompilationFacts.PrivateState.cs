@@ -28,7 +28,29 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private static HashSet<IMethodSymbol>? _activeEqualLengthQueries;
 
         [ThreadStatic]
-        private static int _helperEvalDepth;
+        private static HashSet<IMethodSymbol>? _activeHelperEvals;
+
+        // A helper body is evaluated inside the evaluation of another one: a method already being evaluated on this thread is a cycle (unproven), and
+        // as many as the cross-method depth setting allows is the longest chain; one more is a depth cut, recorded like the other cross-method cuts.
+        private bool TryEnterHelperEval(IMethodSymbol method)
+        {
+            HashSet<IMethodSymbol> active = _activeHelperEvals ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+            if (active.Contains(method))
+            {
+                return false;
+            }
+
+            if (active.Count >= _limits.CrossMethodDepth)
+            {
+                DialHits.Note(DialKind.CrossMethodDepth, method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax());
+                return false;
+            }
+
+            _ = active.Add(method);
+            return true;
+        }
+
+        private static void LeaveHelperEval(IMethodSymbol method) => _ = _activeHelperEvals?.Remove(method);
 
         internal IOperation? BodyRootOf(IMethodSymbol method) => _bodies.BodyOf(method.OriginalDefinition)?.Root;
 
@@ -149,8 +171,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return ValueFact.Top;
             }
 
+            // The rounds end when one changes nothing, or when the fact already holds everything the mutators write (it is then a sound answer, and
+            // the narrower fact those writes give is used when it holds by itself). Each other round joins what the mutators write into the fact and
+            // widens it: an end of a range that moved goes to the limit of its type at once, so every end of every range moves at most once and the
+            // fact can grow only in the finitely many steps of the null state and the float classes: the loop is finite.
             ValueFact current = init;
-            for (int round = 0; round < sizeof(short); round++)
+            bool first = true;
+            while (true)
             {
                 ValueFact next = JoinMutatorWritesToField(ownerType, field, mutatorCalls, current, init);
                 if (next.SameAs(current))
@@ -158,26 +185,35 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return current;
                 }
 
-                current = round == 0 ? next : WidenPrivateFieldFact(current, next, field.Type);
-            }
+                ValueFact joined = current.Join(next);
+                if (!first && joined.SameAs(current))
+                {
+                    return JoinMutatorWritesToField(ownerType, field, mutatorCalls, next, init).SameAs(next) ? next : current;
+                }
 
-            ValueFact verify = JoinMutatorWritesToField(ownerType, field, mutatorCalls, current, init);
-            if (verify.SameAs(current))
-            {
-                return current;
+                current = first ? next : WidenPrivateFieldFact(current, joined, field.Type);
+                first = false;
             }
-
-            return verify.Join(current).SameAs(current)
-                && JoinMutatorWritesToField(ownerType, field, mutatorCalls, verify, init).SameAs(verify)
-                    ? verify
-                    : WidenPrivateFieldFact(current, verify, field.Type);
         }
 
         private static ValueFact WidenPrivateFieldFact(ValueFact previous, ValueFact next, ITypeSymbol fieldType)
         {
             FactTypes.TryGetRange(fieldType, out Interval bounds);
-            long? lo = next.Range.Lo == previous.Range.Lo ? next.Range.Lo : bounds.Lo;
-            long? hi = next.Range.Hi == previous.Range.Hi ? next.Range.Hi : bounds.Hi;
+            Interval widened = WidenEnds(previous.Range, next.Range, bounds);
+            long? floor = previous.Range.Hi is < 0
+                ? next.NonNegativeFloor
+                : (next.NonNegativeFloor == previous.NonNegativeFloor ? next.NonNegativeFloor : null);
+            double floatLo = next.FloatRange.Lo.Equals(previous.FloatRange.Lo) ? next.FloatRange.Lo : double.NegativeInfinity;
+            double floatHi = next.FloatRange.Hi.Equals(previous.FloatRange.Hi) ? next.FloatRange.Hi : double.PositiveInfinity;
+            FloatInterval floatRange = next.FloatRange.IsEmpty ? next.FloatRange : FloatInterval.Range(floatLo, floatHi);
+            return new ValueFact(next.Nullness, widened, next.Floats, floatRange, SmallSet.Top, WidenEnds(previous.Length, next.Length, Interval.Top), floor);
+        }
+
+        // An end that did not move stays; an end that moved goes to the end of "bounds".
+        private static Interval WidenEnds(Interval previous, Interval next, Interval bounds)
+        {
+            long? lo = next.Lo == previous.Lo ? next.Lo : bounds.Lo;
+            long? hi = next.Hi == previous.Hi ? next.Hi : bounds.Hi;
             Interval widened = Interval.Top;
             if (lo is { } l)
             {
@@ -189,10 +225,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 widened = widened.Meet(Interval.AtMost(h));
             }
 
-            long? floor = previous.Range.Hi is < 0
-                ? next.NonNegativeFloor
-                : (next.NonNegativeFloor == previous.NonNegativeFloor ? next.NonNegativeFloor : null);
-            return new ValueFact(next.Nullness, widened, next.Floats, next.FloatRange, SmallSet.Top, next.Length, floor);
+            return widened;
         }
 
         private bool AllFieldReferencesAreThisOnly(INamedTypeSymbol ownerType, IFieldSymbol field)
@@ -563,15 +596,18 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             IMethodSymbol def = method.OriginalDefinition;
             bool replaceable = def.IsAbstract || def.IsVirtual || (def.IsOverride && !def.IsSealed);
-            if (_helperEvalDepth >= sizeof(short)
-                || replaceable
+            if (replaceable
                 || def.ReturnsVoid
                 || _bodies.BodyOf(def)?.Root is not { } body)
             {
                 return null;
             }
 
-            _helperEvalDepth++;
+            if (!TryEnterHelperEval(def))
+            {
+                return null;
+            }
+
             try
             {
                 using var scope = AnalysisLimits.Enter(_limits);
@@ -596,7 +632,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
             finally
             {
-                _helperEvalDepth--;
+                LeaveHelperEval(def);
             }
         }
 
@@ -684,7 +720,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             IPropertySymbol queriedProp)
         {
             if (CurrentRequest is not null
-                || _helperEvalDepth >= sizeof(short)
                 || !closedType.IsSealed
                 || closedType.InstanceConstructors.Length != sizeof(byte)
                 || IsOpenToOutside(closedType.InstanceConstructors[0])
@@ -734,7 +769,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             ValueFact constrainedFact,
             IFieldSymbol queriedBacking)
         {
-            _helperEvalDepth++;
+            if (!TryEnterHelperEval(callerMethod))
+            {
+                return ValueFact.Top;
+            }
+
             try
             {
                 using var scope = AnalysisLimits.Enter(_limits);
@@ -768,7 +807,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
             finally
             {
-                _helperEvalDepth--;
+                LeaveHelperEval(callerMethod);
             }
         }
 
@@ -794,8 +833,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             IMethodSymbol def = method.OriginalDefinition;
             bool replaceable = def.IsAbstract || def.IsVirtual || (def.IsOverride && !def.IsSealed);
-            if (_helperEvalDepth >= sizeof(short)
-                || replaceable
+            if (replaceable
                 || def.DeclaredAccessibility != Accessibility.Private
                 || !def.ReturnsVoid
                 || def.MethodKind != MethodKind.Ordinary
@@ -807,7 +845,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return null;
             }
 
-            _helperEvalDepth++;
+            if (!TryEnterHelperEval(def))
+            {
+                return null;
+            }
+
             try
             {
                 using var scope = AnalysisLimits.Enter(_limits);
@@ -830,7 +872,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
             finally
             {
-                _helperEvalDepth--;
+                LeaveHelperEval(def);
             }
         }
 

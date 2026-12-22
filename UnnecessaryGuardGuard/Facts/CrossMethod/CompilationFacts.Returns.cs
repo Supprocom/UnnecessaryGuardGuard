@@ -77,8 +77,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             System.Collections.Immutable.ImmutableArray<ValueFact> arguments,
             ISymbolFacts backingFacts)
         {
-            if (_helperEvalDepth >= sizeof(short) + sizeof(byte)
-                || method.OriginalDefinition is not { } definition
+            if (method.OriginalDefinition is not { } definition
                 || arguments.Length != definition.Parameters.Length)
             {
                 return null;
@@ -99,7 +98,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return null;
             }
 
-            _helperEvalDepth++;
+            if (!TryEnterHelperEval(definition))
+            {
+                return null;
+            }
+
             try
             {
                 using var limitScope = Analysis.AnalysisLimits.Enter(_limits);
@@ -108,7 +111,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
             finally
             {
-                _helperEvalDepth--;
+                LeaveHelperEval(definition);
             }
         }
 

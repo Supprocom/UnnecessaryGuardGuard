@@ -60,14 +60,23 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             System.Collections.Generic.HashSet<(ISymbol Parameter, ISymbol Member)> active = _activeMemberQueries ??= new(new MemberFactKeyComparer());
-            if (active.Count >= sizeof(int) || !active.Add(key))
+            if (active.Contains(key))
             {
                 return ValueFact.Top;
             }
 
+            if (active.Count >= _limits.CrossMethodDepth)
+            {
+                UnnecessaryGuardGuard.Analysis.DialHits.Note(UnnecessaryGuardGuard.Analysis.DialKind.CrossMethodDepth, parameter.ContainingSymbol.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax());
+                return ValueFact.Top;
+            }
+
+            // Another member query is already running on this thread: this one is not the outermost, so its answer is computed on its own and not cached.
+            bool nested = active.Count > 0;
+            _ = active.Add(key);
             try
             {
-                if (CurrentRequest is not null || active.Count > sizeof(byte))
+                if (CurrentRequest is not null || nested)
                 {
                     return ComputeMemberFact((IParameterSymbol)key.Item1, (IPropertySymbol)key.Item2);
                 }
