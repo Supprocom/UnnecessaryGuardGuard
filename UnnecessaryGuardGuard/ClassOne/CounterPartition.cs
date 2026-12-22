@@ -1,7 +1,7 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts;
 using UnnecessaryGuardGuard.Facts.Engine;
@@ -17,6 +17,13 @@ namespace UnnecessaryGuardGuard.ClassOne
     /// </summary>
     internal static class CounterPartition
     {
+        private enum Growth
+        {
+            None,
+            One,
+            Several,
+        }
+
         /// <summary>The state with what the loops before the guard say about their counters.</summary>
         public static FactState Seed(MethodFacts facts, GuardScope scope, FactState seed)
         {
@@ -58,9 +65,9 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             var set = new HashSet<ILocalSymbol>(counters, SymbolEqualityComparer.Default);
             if (Paths(loop.Body, set) is not { } paths
-                || paths.Any(path => path.Grown != 1)
+                || paths.Any(path => path.Grown != Growth.One)
                 || !GrownOnlyIn(RootOf(list), loop.Body, set)
-                || !LeavesTripCountAlone(loop, trips.Parameter))
+                || !LeavesTripCountAlone(facts, loop, trips.Parameter))
             {
                 return seed;
             }
@@ -109,11 +116,10 @@ namespace UnnecessaryGuardGuard.ClassOne
         // `for (var i = 0; i < p.Count; i++)` (or p.Length) over a parameter: the loop runs p.Count times when it ends by its condition.
         private static (IPropertyReferenceOperation Read, IParameterSymbol Parameter)? TripCountOf(IForLoopOperation loop)
         {
-            if (loop is not { Condition: IBinaryOperation { OperatorKind: BinaryOperatorKind.LessThan, OperatorMethod: null } condition, AtLoopBottom.Length: sizeof(byte) }
+            if (loop is not { Condition: IBinaryOperation { OperatorKind: BinaryOperatorKind.LessThan, OperatorMethod: null } condition, AtLoopBottom: [IExpressionStatementOperation { Operation: IIncrementOrDecrementOperation { Kind: OperationKind.Increment, Target: ILocalReferenceOperation stepped } }] }
                 || condition.LeftOperand is not ILocalReferenceOperation { Local: { } index }
                 || condition.RightOperand is not IPropertyReferenceOperation { Instance: IParameterReferenceOperation { Parameter: { RefKind: RefKind.None or RefKind.In } parameter } } read
                 || !IsLibraryCount(read.Property)
-                || loop.AtLoopBottom[0] is not IExpressionStatementOperation { Operation: IIncrementOrDecrementOperation { Kind: OperationKind.Increment, Target: ILocalReferenceOperation stepped } }
                 || !SymbolEqualityComparer.Default.Equals(stepped.Local, index)
                 || !loop.Before.SelectMany(before => before.DescendantsAndSelf()).OfType<IVariableDeclaratorOperation>()
                     .Any(declarator => SymbolEqualityComparer.Default.Equals(declarator.Symbol, index) && StartsAtZero(declarator))
@@ -205,51 +211,75 @@ namespace UnnecessaryGuardGuard.ClassOne
             return true;
         }
 
-        // True when nothing in the loop can change the trip count: the parameter is written nowhere in the method, and the body calls
-        // nothing but the counters' own Add and builds only values whose constructor keeps what it is given in itself.
-        private static bool LeavesTripCountAlone(IForLoopOperation loop, IParameterSymbol parameter) =>
+        // True when nothing in the loop can change the trip count: the parameter is written nowhere in the method, and the body runs no
+        // code of the analysed code but the constructors of values that keep what they are given in themselves. It calls only the
+        // counters' own Add, and reads only .NET properties and plain auto-properties.
+        private static bool LeavesTripCountAlone(MethodFacts facts, IForLoopOperation loop, IParameterSymbol parameter) =>
             !RootOf(loop).DescendantsAndSelf().Any(node => SymbolEqualityComparer.Default.Equals(WrittenBy(node), parameter))
             && loop.Body.DescendantsAndSelf().All(node => node switch
             {
                 IInvocationOperation invocation => invocation.Parent is { } statement && GrownBy(statement) is not null,
-                IObjectCreationOperation creation => KeepsToItself(creation),
-                IAwaitOperation or IDynamicInvocationOperation => false,
+                IObjectCreationOperation creation => KeepsToItself(facts, creation),
+                IPropertyReferenceOperation read => !WellKnown.HasSourceLocation(read.Property) || FactCalls.IsPlainAutoProperty(read.Property),
+                IBinaryOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method),
+                IUnaryOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method),
+                IConversionOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method),
+                ICompoundAssignmentOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method),
+                IIncrementOrDecrementOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method),
+                IAwaitOperation or IDynamicInvocationOperation or IForEachLoopOperation or IUsingOperation or IUsingDeclarationOperation
+                    or IInterpolatedStringOperation or IDeconstructionAssignmentOperation or IEventAssignmentOperation or IWithOperation => false,
                 _ => true,
             });
 
-        // A struct of the compilation given only values: a positional record struct, or a constructor that only assigns its own members.
-        private static bool KeepsToItself(IObjectCreationOperation creation) =>
-            creation is { Initializer: null, Constructor: { ContainingType.IsValueType: true } constructor }
-            && constructor.Parameters.All(parameter => parameter.RefKind == RefKind.None && parameter.Type.IsValueType)
-            && constructor.DeclaringSyntaxReferences.Length == sizeof(byte)
-            && constructor.DeclaringSyntaxReferences[0].GetSyntax() switch
+        // A struct of the compilation given only values, with no member initializer: a positional record struct, or a constructor
+        // that only stores its parameters in its own fields and auto-properties.
+        private static bool KeepsToItself(MethodFacts facts, IObjectCreationOperation creation)
+        {
+            if (creation is not { Initializer: null, Constructor: { ContainingType.IsValueType: true, DeclaringSyntaxReferences: [var declaration] } constructor }
+                || constructor.Parameters.Any(parameter => parameter.RefKind != RefKind.None || !parameter.Type.IsValueType)
+                || constructor.ContainingType.DeclaringSyntaxReferences.Any(type => HasMemberInitializer(type.GetSyntax())))
             {
-                Microsoft.CodeAnalysis.CSharp.Syntax.RecordDeclarationSyntax => true,
-                Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax { Initializer: null, Body: { } body } =>
-                    body.Statements.All(statement => statement is Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionStatementSyntax
-                    {
-                        Expression: Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax
-                        {
-                            Left: Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax left,
-                            Right: Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax right,
-                        },
-                    }
-                        && constructor.ContainingType.GetMembers(left.Identifier.ValueText).Any(member => member is IFieldSymbol { IsStatic: false } or IPropertySymbol { IsStatic: false, DeclaringSyntaxReferences.IsEmpty: false } && IsStored(member))
-                        && constructor.Parameters.Any(parameter => string.Equals(parameter.Name, right.Identifier.ValueText, StringComparison.Ordinal))),
+                return false;
+            }
+
+            if (declaration.GetSyntax() is RecordDeclarationSyntax)
+            {
+                return true;
+            }
+
+            return facts.Context.CompilationFacts?.BodyRootOf(constructor) is IConstructorBodyOperation { Initializer: null, BlockBody: { } body, ExpressionBody: null }
+                && body.Operations.All(statement => statement is IExpressionStatementOperation
+                {
+                    Operation: ISimpleAssignmentOperation { IsRef: false, Value: IParameterReferenceOperation } assignment,
+                }
+                    && IsOwnStorage(assignment.Target));
+        }
+
+        private static bool HasMemberInitializer(SyntaxNode type) =>
+            type is TypeDeclarationSyntax declaration
+            && declaration.Members.Any(member => member switch
+            {
+                BaseFieldDeclarationSyntax field => field.Declaration.Variables.Any(variable => variable.Initializer is not null),
+                PropertyDeclarationSyntax property => property.Initializer is not null,
+                _ => false,
+            });
+
+        // A field or an auto-property of the object being built: writing it runs no code.
+        private static bool IsOwnStorage(IOperation target) =>
+            target switch
+            {
+                IFieldReferenceOperation { Instance: IInstanceReferenceOperation } => true,
+                IPropertyReferenceOperation { Instance: IInstanceReferenceOperation } write => FactCalls.IsPlainAutoProperty(write.Property),
                 _ => false,
             };
 
-        // A field, or an auto-property: writing it runs no code.
-        private static bool IsStored(ISymbol member) =>
-            member is IFieldSymbol || (member is IPropertySymbol property && FactCalls.IsPlainAutoProperty(property));
-
         /// <summary>
-        /// How each way through the statement ends: how many times it grew a counter (two stands for more than one), and whether it
-        /// left the iteration by <c>continue</c>. Null when a way through cannot be followed. A way that leaves the method is not listed.
+        /// How each way through the statement ends: how often it grew a counter, and whether it left the iteration by
+        /// <c>continue</c>. Null when a way through cannot be followed. A way that leaves the method is not listed.
         /// </summary>
-        private static HashSet<(int Grown, bool Left)>? Paths(IOperation? operation, HashSet<ILocalSymbol> counters)
+        private static HashSet<(Growth Grown, bool Left)>? Paths(IOperation? operation, HashSet<ILocalSymbol> counters)
         {
-            var through = new HashSet<(int Grown, bool Left)> { (0, false) };
+            var through = new HashSet<(Growth Grown, bool Left)> { (Growth.None, false) };
             switch (operation)
             {
                 case null:
@@ -275,13 +305,13 @@ namespace UnnecessaryGuardGuard.ClassOne
                     whenTrue.UnionWith(whenFalse);
                     return whenTrue;
                 case IBranchOperation { BranchKind: BranchKind.Continue }:
-                    return new HashSet<(int Grown, bool Left)> { (0, true) };
+                    return new HashSet<(Growth Grown, bool Left)> { (Growth.None, true) };
                 case IReturnOperation { Kind: OperationKind.Return } leaving when !Grows(leaving, counters):
-                    return new HashSet<(int Grown, bool Left)>();
+                    return new HashSet<(Growth Grown, bool Left)>();
                 default:
                     if (GrownBy(operation) is { } grown && counters.Contains(grown))
                     {
-                        return new HashSet<(int Grown, bool Left)> { (1, false) };
+                        return new HashSet<(Growth Grown, bool Left)> { (Growth.One, false) };
                     }
 
                     return Grows(operation, counters) || operation.DescendantsAndSelf().Any(node => node is IBranchOperation or ILabeledOperation)
@@ -293,15 +323,25 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static bool Grows(IOperation operation, HashSet<ILocalSymbol> counters) =>
             operation.DescendantsAndSelf().Any(node => GrownBy(node) is { } grown && counters.Contains(grown));
 
-        private static HashSet<(int Grown, bool Left)> Then(HashSet<(int Grown, bool Left)> first, HashSet<(int Grown, bool Left)> second)
+        private static HashSet<(Growth Grown, bool Left)> Then(HashSet<(Growth Grown, bool Left)> first, HashSet<(Growth Grown, bool Left)> second)
         {
-            var result = new HashSet<(int Grown, bool Left)>(first.Where(path => path.Left));
-            foreach ((int Grown, bool Left) before in first.Where(path => !path.Left))
+            var result = new HashSet<(Growth Grown, bool Left)>(first.Where(path => path.Left));
+            foreach ((Growth Grown, bool Left) before in first.Where(path => !path.Left))
             {
-                result.UnionWith(second.Select(after => (Math.Min(before.Grown + after.Grown, sizeof(short)), after.Left)));
+                result.UnionWith(second.Select(after => (Sum(before.Grown, after.Grown), after.Left)));
             }
 
             return result;
+        }
+
+        private static Growth Sum(Growth first, Growth second)
+        {
+            if (first == Growth.None)
+            {
+                return second;
+            }
+
+            return second == Growth.None ? first : Growth.Several;
         }
 
         private static IOperation RootOf(IOperation operation)

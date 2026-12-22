@@ -38,6 +38,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
 
         [Theory]
         [InlineData("items.Count <= 1", "System.Array.ForEach(new int[1], x => _seen++);")]
+        [InlineData("items.Count <= 1", "_seen += new System.Lazy<int>(() => _seen++).Value;")]
         [InlineData("items.Count <= 2", "")]
         public async Task ACalleeThatDoesWorkKeepsTheGuardAsync(string guard, string extra)
         {

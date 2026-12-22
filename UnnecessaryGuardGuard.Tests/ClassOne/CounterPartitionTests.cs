@@ -31,6 +31,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 for (var j = 0; j < rest.Count; j++) most++;
                 return (float)(zeros + rest.Count - most) / items.Count;
             }
+            private readonly System.Collections.Generic.List<float> _source = new();
+            private int Touched { get { _source.Add(0f); return _source.Count; } }
             private static void Grow(System.Collections.Generic.List<float> list) => list.Add(0f);
             """;
 
@@ -41,6 +43,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [Theory]
         [InlineData("if (items[i] < 0f) continue;", "", "")]
         [InlineData("if (items[i] < 0f) break;", "", "")]
+        [InlineData("var touched = Touched;", "", "")]
         [InlineData("", "rest.Add(1f);", "")]
         [InlineData("", "", "rest.Add(1f);")]
         [InlineData("", "", "rest.Clear();")]
