@@ -33,9 +33,24 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 core = conversion.Operand;
             }
 
-            if (core is not IInvocationOperation invocation
-                || !HasTwoArguments(invocation)
-                || ReadMin(context, invocation) is not { } read)
+            if (core is not IInvocationOperation invocation || !HasTwoArguments(invocation))
+            {
+                return null;
+            }
+
+            // A call that is not known to be a Min but hands back one of its arguments still stays below a bound both are within.
+            (IMethodSymbol Min, IOperation First, IOperation Second, long? MaxExactExclusive) read;
+            var isMin = ReadMin(context, invocation) is { } min;
+            if (isMin)
+            {
+                read = ReadMin(context, invocation).GetValueOrDefault();
+            }
+            else if (ArgumentPick.Is(context, invocation.TargetMethod)
+                && invocation.Arguments is [{ Parameter.Ordinal: 0 } leftArgument, var rightArgument])
+            {
+                read = (invocation.TargetMethod.OriginalDefinition, leftArgument.Value, rightArgument.Value, ExactCeilingOf(invocation.TargetMethod.ReturnType));
+            }
+            else
             {
                 return null;
             }
@@ -60,6 +75,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 || !FactTypes.TryGetRange(difference.Type, out Interval typeRange) || typeRange.Lo is not < 0)
             {
                 return null;
+            }
+
+            if (!isMin)
+            {
+                // total - small is within total as small is not negative; small itself must be within it.
+                return before.HoldsDifferenceAtMost(small, total, 0)
+                    ? PredicateKey.CreateUpperBound(read.Min, key, total, read.MaxExactExclusive)
+                    : null;
             }
 
             Interval minimum = FactArithmetic.MinRange(smallFact.Range, evaluator.Evaluate(before, difference).Range);
@@ -149,6 +172,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return matched && (ceiling is not { } maxExact || (smallRange.Hi is { } hi && hi < maxExact));
         }
 
+        private static bool HoldsExactUpperBound(FactState state, TrackedValue small, TrackedValue total, Interval smallRange)
+        {
+            long? ceiling = null;
+            bool matched = state.HasPredicate(tag => tag.IsUpperBound(small, total, out ceiling));
+            return matched && (ceiling is not { } maxExact || (smallRange.Hi is { } hi && hi < maxExact));
+        }
+
         /// <summary>
         /// For <c>(n - k) + v</c> (either order of the sum) when the state holds <c>k + k &lt;= n</c> and <c>v - k &lt;= 0</c>: the sum is at most
         /// <c>n</c> and so does not overflow, and it is at least the least <c>k</c> plus the least <c>v</c>. Null when the state does not hold both.
@@ -178,14 +208,29 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             Interval least = evaluator.Evaluate(state, subtract.RightOperand).Range;
-            if (!HoldsExactHalfRelation(state, small, total, least))
+            Interval addedRange = evaluator.Evaluate(state, added).Range;
+            Interval totalRange = evaluator.Evaluate(state, subtract.LeftOperand).Range;
+            if (addedRange.Lo is not { } addedLow)
             {
                 return null;
             }
 
-            Interval addedRange = evaluator.Evaluate(state, added).Range;
-            Interval totalRange = evaluator.Evaluate(state, subtract.LeftOperand).Range;
-            if (least.Lo is not { } smallLow || smallLow < 0 || addedRange.Lo is not { } addedLow)
+            long smallLow;
+            if (HoldsExactHalfRelation(state, small, total, least))
+            {
+                if (least.Lo is not { } low || low < 0)
+                {
+                    return null;
+                }
+
+                smallLow = low;
+            }
+            else if (addedLow >= 0 && HoldsExactUpperBound(state, small, total, least))
+            {
+                // The added value is at most small and not negative, so small is not negative and total - small is at least 0.
+                smallLow = 0;
+            }
+            else
             {
                 return null;
             }
