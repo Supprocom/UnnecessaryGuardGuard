@@ -362,8 +362,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private static bool IsPreservedAcrossCall(TrackedValue key, CrossMethod.CompilationFacts compFacts, IMethodSymbol callee) =>
             !key.IsNonLocal
-            || (key is { Kind: TrackedKind.Field, Symbol: IFieldSymbol { DeclaredAccessibility: Accessibility.Private, IsStatic: false } field }
-                && compFacts.MethodNeverWritesPrivateField(callee, field));
+            || (key is { Kind: TrackedKind.Field, Symbol: IFieldSymbol field }
+                && compFacts.CanPreservePrivateFieldAcrossCall(field, callee));
 
         private bool TryApplyOutFacts(FactState beforeCall, IInvocationOperation inv, out FactState updated)
         {
@@ -550,7 +550,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private FactState KillNonLocalsPreservingFields(FactState state, CrossMethod.CompilationFacts compFacts, IMethodSymbol callee) =>
             state
                 .TaintFieldArrays()
-                .KillWhere(k => k.IsNonLocal && !(k is { Kind: TrackedKind.Field, Symbol: IFieldSymbol { DeclaredAccessibility: Accessibility.Private, IsStatic: false } f } && compFacts.MethodNeverWritesPrivateField(callee, f)))
+                .KillWhere(k => k.IsNonLocal && !(k is { Kind: TrackedKind.Field, Symbol: IFieldSymbol f } && compFacts.CanPreservePrivateFieldAcrossCall(f, callee)))
                 .MapFacts((key, fact) => HasImmutableLength(key, _context.Compilation) ? fact : fact.WithLength(Interval.Top));
 
         private FactState KillTargets(FactState state, IOperation target)

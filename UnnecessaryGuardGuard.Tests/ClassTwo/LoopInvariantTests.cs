@@ -40,6 +40,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                     {|UGG2001:if (s == null)|} throw new InvalidOperationException();
                     more = false;
                 }
+                Use();
             }
 
             public void D(string? s, bool more)

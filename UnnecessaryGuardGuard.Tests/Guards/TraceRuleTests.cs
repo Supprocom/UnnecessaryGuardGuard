@@ -78,7 +78,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             { "public void M(Row[] rows) { foreach (var row in rows) { if (row.IsPadding) continue; Use(); } }", "UGG3002", "traceless:drop" },
             { "public void M(Row[] rows) { foreach (var row in rows) { if (row.IsPadding) { _seen++; continue; } Use(); } }", "", "trace:counts" },
             { "public void M() { var pending = new List<int>(); if (pending.Count == 0) return; Use(); }", "", "own-meaning:not-an-input" },
-            { "public void M(int n) { var work = new List<int>(n); if (work.Count == 0) return; Use(); }", "UGG3105", "traceless:input-skip" },
+            { "public void M(IEnumerable<int> n) { var work = new List<int>(n); if (work.Count == 0) return; Use(); }", "UGG3105", "traceless:input-skip" },
             { "public void M(List<int> xs) { var work = xs; if (work.Count == 0) return; Use(); }", "UGG3105", "traceless:input-skip" },
             // shape 3: a catch that records nothing, whatever it returns
             { "public void M() { try { Use(); } catch (FormatException) { } }", "UGG3106", "traceless:swallow" },

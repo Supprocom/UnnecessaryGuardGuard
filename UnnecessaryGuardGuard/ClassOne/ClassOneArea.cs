@@ -111,22 +111,27 @@ namespace UnnecessaryGuardGuard.ClassOne
             Dictionary<IOperation, ImmutableArray<TextSpan>> committedByBlock,
             UggCompilationState state)
         {
-            foreach (CandidateBlock candidate in OrderCycleBreakersCallerFirst(ordered, state))
+            List<CandidateBlock> contested = ordered
+                .Where(candidate => candidate.HasRemovable && committedByBlock[candidate.Block].Length != candidate.TentativeRemoved.Length)
+                .ToList();
+            if (contested.Count == 0)
             {
-                if (candidate.HasRemovable && committedByBlock[candidate.Block].Length != candidate.TentativeRemoved.Length)
+                return;
+            }
+
+            foreach (CandidateBlock candidate in OrderCycleBreakersCallerFirst(contested, state))
+            {
+                using var limitScope = AnalysisLimits.Enter(state.LimitsFor(candidate.Block.Syntax.SyntaxTree));
+                using var dialScope = state.Dials.Enter();
+                CompilationFacts currentFacts = state.Facts.WithRemovedConditions(BuildMapExcluding(committedByBlock, candidate.Block));
+                ProbeResult current = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, candidate.NonPrimary, state, currentFacts, report: null);
+                if (!SameSpans(current.RemovedSpans, committedByBlock[candidate.Block]))
                 {
-                    using var limitScope = AnalysisLimits.Enter(state.LimitsFor(candidate.Block.Syntax.SyntaxTree));
-                    using var dialScope = state.Dials.Enter();
-                    CompilationFacts currentFacts = state.Facts.WithRemovedConditions(BuildMapExcluding(committedByBlock, candidate.Block));
-                    ProbeResult current = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, candidate.NonPrimary, state, currentFacts, report: null);
-                    if (!SameSpans(current.RemovedSpans, committedByBlock[candidate.Block]))
+                    ImmutableArray<TextSpan> previous = committedByBlock[candidate.Block];
+                    committedByBlock[candidate.Block] = current.RemovedSpans;
+                    if (!AllCommittedHold(ordered, committedByBlock, candidate.Block, state))
                     {
-                        ImmutableArray<TextSpan> previous = committedByBlock[candidate.Block];
-                        committedByBlock[candidate.Block] = current.RemovedSpans;
-                        if (!AllCommittedHold(ordered, committedByBlock, candidate.Block, state))
-                        {
-                            committedByBlock[candidate.Block] = previous;
-                        }
+                        committedByBlock[candidate.Block] = previous;
                     }
                 }
             }
@@ -681,7 +686,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                     IPropertyReferenceOperation prop => prop.Property,
                     _ => null,
                 };
-                if (sym is not null && !context.SymbolFacts.FactOf(sym).SameAs(Facts.ValueFact.Top))
+                if (sym is not null
+                    && Facts.CrossMethod.Contract.Of(sym)?.HasClaim != true
+                    && !context.SymbolFacts.FactOf(sym).SameAs(Facts.ValueFact.Top))
                 {
                     return true;
                 }

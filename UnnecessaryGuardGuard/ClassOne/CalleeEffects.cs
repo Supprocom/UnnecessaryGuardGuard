@@ -42,6 +42,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             if (replaceable
                 || definition.MethodKind != MethodKind.Ordinary
                 || definition.IsAsync || definition.IsExtern
+                || definition.Parameters.Any(static p => Contract.Of(p)?.HasClaim == true)
                 || compFacts.BodyRootOf(definition) is not { } body)
             {
                 return false;
@@ -218,6 +219,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             IMethodSymbol definition = method.OriginalDefinition;
             if (method.MethodKind is not MethodKind.Ordinary
+                || definition.Parameters.Any(static p => Contract.Of(p)?.HasClaim == true)
                 || !SiteColumnRules.CanInspectHelperBody(compilation, definition, out IOperation? body)
                 || body is null
                 || !inProgress.Add(definition))

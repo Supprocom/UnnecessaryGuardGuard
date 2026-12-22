@@ -168,11 +168,11 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Fact]
         public Task ThrowHelpersAreGuardsAsync() => VerifyAsync("""
-            public void M(string? s, bool disposed)
+            public void M(string? s, string? t, bool disposed)
             {
                 ArgumentNullException.ThrowIfNull(s);
                 ObjectDisposedException.ThrowIf(disposed, this);
-                Require(s != null);
+                Require(t != null);
             }
             """);
 

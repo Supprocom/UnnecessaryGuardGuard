@@ -512,6 +512,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 && SymbolEqualityComparer.Default.Equals(f3.Field.OriginalDefinition, field.OriginalDefinition);
         }
 
+        internal bool CanPreservePrivateFieldAcrossCall(IFieldSymbol field, IMethodSymbol callee) =>
+            field is { DeclaredAccessibility: Accessibility.Private, IsStatic: false, IsConst: false, IsVolatile: false, IsReadOnly: false }
+            && field.ContainingType is { TypeKind: TypeKind.Class, IsSealed: true } ownerType
+            && !IsShared(field)
+            && Routes.EdgesOf(field).Count == 0
+            && Routes.UnresolvedSitesOf(field).Count == 0
+            && AllFieldReferencesAreThisOnly(ownerType, field)
+            && MethodNeverWritesPrivateField(callee, field);
+
         internal bool MethodNeverWritesPrivateField(IMethodSymbol method, IFieldSymbol field) =>
             MethodNeverWritesPrivateField(method.OriginalDefinition, field.OriginalDefinition, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default));
 
@@ -528,7 +537,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            if (BodyTouchesField(body, field))
+            if (BodyTouchesField(body, field) || body.DescendantsAndSelf().Any(static n => n.Kind == OperationKind.DynamicInvocation))
             {
                 return false;
             }
@@ -536,7 +545,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             foreach (IInvocationOperation call in body.DescendantsAndSelf().OfType<IInvocationOperation>())
             {
                 IMethodSymbol target = call.TargetMethod.OriginalDefinition;
-                if (target.Locations.Any(static l => l.IsInSource) && !MethodNeverWritesPrivateField(target, field, visited))
+                bool safeTarget = target.Locations.Any(static l => l.IsInSource)
+                    ? MethodNeverWritesPrivateField(target, field, visited)
+                    : DotNetAssemblies.ShipsWithSdk(_compilation, target);
+                if (!safeTarget)
                 {
                     return false;
                 }
@@ -782,9 +794,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             bool replaceable = def.IsAbstract || def.IsVirtual || (def.IsOverride && !def.IsSealed);
             if (_helperEvalDepth >= sizeof(short)
                 || replaceable
+                || def.DeclaredAccessibility != Accessibility.Private
                 || !def.ReturnsVoid
                 || def.MethodKind != MethodKind.Ordinary
                 || def.IsAsync || def.IsExtern
+                || !def.Parameters.Any(static p => p.RefKind == RefKind.None)
                 || !def.Parameters.Any(static p => p.RefKind == RefKind.Out)
                 || _bodies.BodyOf(def)?.Root is not { } body)
             {

@@ -719,7 +719,9 @@ namespace UnnecessaryGuardGuard.Limits
 
                 var shouldReport = site.Property.IsStatic
                     ? (usedAsBound.Contains(site.Property) || _boundUse.Of(site.Property) == BoundKind.Bound)
-                    : (site.Property.SetMethod is { IsInitOnly: true } && !usedAsBound.Contains(site.Property));
+                    : (site.Property.SetMethod is { IsInitOnly: true }
+                        && !usedAsBound.Contains(site.Property)
+                        && Facts.CrossMethod.Contract.Of(site.Property)?.HasClaim != true);
                 if (!shouldReport || IsReportedAtDeclaration(site.Initializer))
                 {
                     continue;

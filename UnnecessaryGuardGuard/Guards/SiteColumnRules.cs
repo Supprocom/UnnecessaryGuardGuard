@@ -637,17 +637,22 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, bool>> EndPointUnreachableMemo = new();
 
-        [ThreadStatic]
-        private static HashSet<IMethodSymbol>? _helpersInProgress;
+        private sealed class HelperWalkState
+        {
+            public readonly HashSet<IMethodSymbol> InProgress = new(SymbolEqualityComparer.Default);
+            public readonly HashSet<IMethodSymbol> Explored = new(SymbolEqualityComparer.Default);
+            public bool CycleCut;
+        }
 
         [ThreadStatic]
-        private static HashSet<IMethodSymbol>? _helpersExplored;
+        private static HelperWalkState? _throwingWalk;
 
         [ThreadStatic]
-        private static bool _helperCycleCut;
+        private static HelperWalkState? _somePathsWalk;
 
-        // A helper chain is followed to its end, each helper once per top-level search (a call back into one already explored on
-        // this search answers cycleValue in O(V + E)). A verdict is kept for the compilation only when no cycle cut it short.
+        // A helper chain is followed to its end, each helper once per top-level search on the same table (a call back into one
+        // already explored on this search answers cycleValue in O(V + E)). Each table owns its own walk state so nested IsThrowing
+        // queries inside ReadHelperChain never mark helpers as explored in SomePathsMemo.
         private static bool FollowedOnce(ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, bool>> table, Compilation compilation, IMethodSymbol method, bool cycleValue, Func<bool> read)
         {
             var key = method.OriginalDefinition;
@@ -657,26 +662,27 @@ namespace UnnecessaryGuardGuard.Guards
                 return known;
             }
 
-            var inProgress = _helpersInProgress ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
-            var isRoot = inProgress.Count == 0;
-            var explored = _helpersExplored ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+            HelperWalkState walk = ReferenceEquals(table, ThrowingMemo)
+                ? (_throwingWalk ??= new HelperWalkState())
+                : (_somePathsWalk ??= new HelperWalkState());
+            var isRoot = walk.InProgress.Count == 0;
             if (isRoot)
             {
-                explored.Clear();
+                walk.Explored.Clear();
             }
 
-            if (!inProgress.Add(key) || !explored.Add(key))
+            if (!walk.InProgress.Add(key) || !walk.Explored.Add(key))
             {
-                _helperCycleCut = true;
+                walk.CycleCut = true;
                 return cycleValue;
             }
 
-            var outerCut = _helperCycleCut;
-            _helperCycleCut = false;
+            var outerCut = walk.CycleCut;
+            walk.CycleCut = false;
             try
             {
                 var verdict = read();
-                if (verdict || !_helperCycleCut)
+                if (verdict || !walk.CycleCut)
                 {
                     memo[key] = verdict;
                 }
@@ -685,13 +691,13 @@ namespace UnnecessaryGuardGuard.Guards
             }
             finally
             {
-                inProgress.Remove(key);
+                walk.InProgress.Remove(key);
                 if (isRoot)
                 {
-                    explored.Clear();
+                    walk.Explored.Clear();
                 }
 
-                _helperCycleCut |= outerCut;
+                walk.CycleCut |= outerCut;
             }
         }
 

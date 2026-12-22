@@ -3356,6 +3356,7 @@ namespace UnnecessaryGuardGuard.Guards
             var divertsWhenFalse = !ReferenceEquals(dropBranch, conditional.WhenTrue);
             if (dropExit.Kind != GuardKind.Skip
                 || region.Count == 0
+                || !RegionReferencesAnyStateOrInput(region)
                 || !loops.Any(loop => loop.IsForEach)
                 || IsGeneratorCompletionYieldBreak(conditional, divertsWhenFalse)
                 || IsPartialIdempotentRelaxationContinue(conditional, divertsWhenFalse)
@@ -3436,6 +3437,7 @@ namespace UnnecessaryGuardGuard.Guards
             SkipExit skipExit)
         {
             if (region.Count == 0
+                || !RegionReferencesAnyStateOrInput(region)
                 || IsIteratorYieldBreak(exitingBranch)
                 || IsConstantOutParameterReturn(conditional, firesWhenConditionFalse)
                 || ConditionHasDictionaryLookup(conditional.Condition)
@@ -3480,6 +3482,10 @@ namespace UnnecessaryGuardGuard.Guards
 
                 return false;
         }
+
+        private static bool RegionReferencesAnyStateOrInput(System.Collections.Generic.List<IOperation> region) =>
+            region.Any(static stmt => stmt.DescendantsAndSelf().Any(static n =>
+                n is IParameterReferenceOperation or ILocalReferenceOperation or IFieldReferenceOperation or IPropertyReferenceOperation or IInstanceReferenceOperation));
 
         private bool IsIncompleteOrResetBranchWork(IOperation exitingBranch, System.Collections.Generic.List<IOperation> region, SkipExit exit)
         {

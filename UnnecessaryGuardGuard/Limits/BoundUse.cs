@@ -260,15 +260,20 @@ namespace UnnecessaryGuardGuard.Limits
                     return false;
                 }
 
+                bool isGeometricOrShiftStep = assignment.IsKind(SyntaxKind.MultiplyAssignmentExpression)
+                    || assignment.IsKind(SyntaxKind.DivideAssignmentExpression)
+                    || assignment.IsKind(SyntaxKind.LeftShiftAssignmentExpression)
+                    || assignment.IsKind(SyntaxKind.RightShiftAssignmentExpression);
                 switch (ancestor)
                 {
                     case ForStatementSyntax forStmt:
-                        return forStmt.Incrementors.Any(inc => inc.Span.Contains(assignment.Span))
+                        return isGeometricOrShiftStep
+                            || forStmt.Incrementors.Any(inc => inc.Span.Contains(assignment.Span))
                             || LoopConditionReferencesTarget(forStmt.Condition, assignment.Left);
                     case WhileStatementSyntax whileStmt:
-                        return LoopConditionReferencesTarget(whileStmt.Condition, assignment.Left);
+                        return isGeometricOrShiftStep || LoopConditionReferencesTarget(whileStmt.Condition, assignment.Left);
                     case DoStatementSyntax doStmt:
-                        return LoopConditionReferencesTarget(doStmt.Condition, assignment.Left);
+                        return isGeometricOrShiftStep || LoopConditionReferencesTarget(doStmt.Condition, assignment.Left);
                     default:
                         break;
                 }

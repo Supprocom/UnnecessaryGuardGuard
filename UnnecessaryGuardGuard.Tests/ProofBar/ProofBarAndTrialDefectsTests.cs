@@ -390,10 +390,9 @@ namespace UnnecessaryGuardGuard.Tests.ProofBar
             Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, DiagnosticIds.ClampWithoutOverride, StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning);
             Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, DiagnosticIds.SkipWithoutOverride, StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning);
 
-            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, DiagnosticIds.ReplaceWithoutOverride, StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning);
-            var replaceInfos = diagnostics.Where(d => string.Equals(d.Id, DiagnosticIds.ReplaceWithoutOverride, StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Info
-                && SectionEProofBarSource.AsSpan(d.Location.SourceSpan.Start, d.Location.SourceSpan.Length).ToString().Contains("_ => 0", StringComparison.Ordinal)).ToList();
-            var exhaustiveReplace = Assert.Single(replaceInfos);
+            // Exhaustive enum switch whose catch-all arm returns a constant is a Warning (CC-0411, AO 1a9cbd2 / R-DEFAULT-ARM).
+            var replaceWarnings = diagnostics.Where(d => string.Equals(d.Id, DiagnosticIds.ReplaceWithoutOverride, StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning).ToList();
+            var exhaustiveReplace = Assert.Single(replaceWarnings);
             Assert.Contains("_ => 0", SectionEProofBarSource.AsSpan(exhaustiveReplace.Location.SourceSpan.Start, exhaustiveReplace.Location.SourceSpan.Length).ToString(), StringComparison.Ordinal);
         }
     }
