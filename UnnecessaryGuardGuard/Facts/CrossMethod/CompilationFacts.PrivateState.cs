@@ -675,7 +675,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 || !method.ReturnsVoid
                 || !method.Parameters.IsEmpty
                 || method.IsStatic
-                || method.ContainingType is not { TypeKind: TypeKind.Class } ownerType
+                || method.ContainingType is not { TypeKind: TypeKind.Class, IsSealed: true } ownerType
                 || _bodies.BodyOf(method)?.Root is not { } body
                 || !IsPureValidatorBody(body))
             {

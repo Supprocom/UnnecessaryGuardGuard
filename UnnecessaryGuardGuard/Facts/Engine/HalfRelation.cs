@@ -98,7 +98,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             IMethodSymbol method = invocation.TargetMethod;
             if (FactCalls.IsMathType(method.ContainingType))
             {
-                return FactCalls.NameIs(method.Name, "Min") && FactTypes.FamilyOf(method.ReturnType) is FactFamily.Integer or FactFamily.Float
+                return FactCalls.NameIs(method.Name, "Min") && FactTypes.FamilyOf(method.ReturnType) == FactFamily.Integer
                     ? (method.OriginalDefinition, invocation.Arguments[0].Value, invocation.Arguments[1].Value, ExactCeilingOf(method.ReturnType))
                     : null;
             }
@@ -107,7 +107,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 && HasTwoArguments(inner)
                 && FactCalls.IsMathType(inner.TargetMethod.ContainingType)
                 && FactCalls.NameIs(inner.TargetMethod.Name, "Min")
-                && FactTypes.FamilyOf(inner.TargetMethod.ReturnType) is FactFamily.Integer or FactFamily.Float
+                && FactTypes.FamilyOf(inner.TargetMethod.ReturnType) == FactFamily.Integer
                 && FactContext.Unwrap(inner.Arguments[0].Value) is IParameterReferenceOperation firstParameter
                 && FactContext.Unwrap(inner.Arguments[1].Value) is IParameterReferenceOperation secondParameter
                 && SymbolEqualityComparer.Default.Equals(firstParameter.Parameter.ContainingSymbol, method.OriginalDefinition)
@@ -118,129 +118,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return a0 is null || a1 is null ? null : (inner.TargetMethod.OriginalDefinition, a0.Value, a1.Value, ExactCeilingOf(inner.TargetMethod.ReturnType));
             }
 
-            return context.CompilationFacts is { } compFacts && IsNonNegativeMinBody(compFacts, method.OriginalDefinition, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default))
-                ? (method.OriginalDefinition, invocation.Arguments[0].Value, invocation.Arguments[sizeof(byte)].Value, ExactCeilingOf(method.ReturnType))
-                : null;
+            return null;
         }
-
-        private static bool IsNonNegativeMinBody(CompilationFacts compFacts, IMethodSymbol method, HashSet<IMethodSymbol> visited)
-        {
-            bool replaceable = method.IsAbstract || method.IsVirtual || (method.IsOverride && !method.IsSealed);
-            if (replaceable
-                || !method.IsStatic
-                || method.Parameters.Length != sizeof(short)
-                || FactTypes.FamilyOf(method.ReturnType) is not (FactFamily.Integer or FactFamily.Float)
-                || compFacts.BodyRootOf(method) is not { } body)
-            {
-                return false;
-            }
-
-            if (!visited.Add(method))
-            {
-                return true;
-            }
-
-            IParameterSymbol p0 = method.Parameters[0];
-            IParameterSymbol p1 = method.Parameters[sizeof(byte)];
-            var returns = body.DescendantsAndSelf().OfType<IReturnOperation>().ToList();
-            return returns.Count > 0 && returns.All(r => r.ReturnedValue is not null && IsReturnOfNonNegativeMin(compFacts, r, r.ReturnedValue, p0, p1, visited));
-        }
-
-        private static bool IsReturnOfNonNegativeMin(
-            CompilationFacts compFacts,
-            IReturnOperation retOp,
-            IOperation expr,
-            IParameterSymbol p0,
-            IParameterSymbol p1,
-            HashSet<IMethodSymbol> visited)
-        {
-            if (retOp.Parent is IConditionalOperation { WhenFalse: null } guardIf
-                && ReferenceEquals(guardIf.WhenTrue, retOp)
-                && IsNanCheckCondition(compFacts, guardIf.Condition))
-            {
-                return true;
-            }
-
-            IOperation u = FactContext.Unwrap(expr);
-            switch (u)
-            {
-                case IInvocationOperation call when HasTwoArguments(call):
-                    bool forwardsParams = (IsParam(call.Arguments[0].Value, p0) && IsParam(call.Arguments[sizeof(byte)].Value, p1))
-                        || (IsParam(call.Arguments[0].Value, p1) && IsParam(call.Arguments[sizeof(byte)].Value, p0));
-                    return forwardsParams
-                        && ((FactCalls.IsMathType(call.TargetMethod.ContainingType) && FactCalls.NameIs(call.TargetMethod.Name, "Min"))
-                            || IsNonNegativeMinBody(compFacts, call.TargetMethod.OriginalDefinition, visited));
-                case IConditionalOperation { WhenFalse: { } wf } cond:
-                    if (IsNanCheckCondition(compFacts, cond.Condition))
-                    {
-                        return IsReturnOfNonNegativeMin(compFacts, retOp, wf, p0, p1, visited);
-                    }
-
-                    return IsOrderedTernaryMin(compFacts, cond.Condition, cond.WhenTrue, wf, p0, p1);
-                default:
-                    return false;
-            }
-        }
-
-        private static bool IsOrderedTernaryMin(CompilationFacts compFacts, IOperation condition, IOperation whenTrue, IOperation whenFalse, IParameterSymbol p0, IParameterSymbol p1)
-        {
-            if (FactContext.Unwrap(condition) is not IBinaryOperation cmp)
-            {
-                return false;
-            }
-
-            if (cmp.OperatorKind is BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.LessThan)
-            {
-                return (IsOrderKeyOf(compFacts, cmp.LeftOperand, p0) && IsOrderKeyOf(compFacts, cmp.RightOperand, p1) && IsParam(whenTrue, p0) && IsParam(whenFalse, p1))
-                    || (IsOrderKeyOf(compFacts, cmp.LeftOperand, p1) && IsOrderKeyOf(compFacts, cmp.RightOperand, p0) && IsParam(whenTrue, p1) && IsParam(whenFalse, p0));
-            }
-
-            return false;
-        }
-
-        private static bool IsOrderKeyOf(CompilationFacts compFacts, IOperation expr, IParameterSymbol param)
-        {
-            if (IsParam(expr, param))
-            {
-                return true;
-            }
-
-            return FactContext.Unwrap(expr) is IInvocationOperation keyCall
-                && keyCall.Arguments.Length == sizeof(byte)
-                && IsParam(keyCall.Arguments[0].Value, param)
-                && IsMonotoneNonNegativeFloatKey(compFacts, keyCall.TargetMethod.OriginalDefinition);
-        }
-
-        private static bool IsMonotoneNonNegativeFloatKey(CompilationFacts compFacts, IMethodSymbol method) =>
-            compFacts.BodyRootOf(method) is { } body
-            && body.DescendantsAndSelf().OfType<IInvocationOperation>().Any(inv =>
-                WellKnown.IsLibraryType(inv.TargetMethod.ContainingType, "System.BitConverter")
-                && inv.TargetMethod.Name is "SingleToInt32Bits" or "DoubleToInt64Bits")
-            && body.DescendantsAndSelf().OfType<IReturnOperation>().All(r =>
-                r.ReturnedValue is IConditionalOperation { Condition: IBinaryOperation { OperatorKind: BinaryOperatorKind.GreaterThanOrEqual }, WhenTrue: ILocalReferenceOperation });
-
-        private static bool IsNanCheckCondition(CompilationFacts compFacts, IOperation condition)
-        {
-            IOperation u = FactContext.Unwrap(condition);
-            if (u is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr } orOp)
-            {
-                return IsNanCheckCondition(compFacts, orOp.LeftOperand) && IsNanCheckCondition(compFacts, orOp.RightOperand);
-            }
-
-            return u is IInvocationOperation call
-                && ((call.TargetMethod.ContainingType.SpecialType is SpecialType.System_Single or SpecialType.System_Double
-                        && FactCalls.NameIs(call.TargetMethod.Name, "IsNaN"))
-                    || (compFacts.ForwardedReturnOf(call.TargetMethod.OriginalDefinition) is { } body && ExprTestsNan(compFacts, body)));
-        }
-
-        private static bool ExprTestsNan(CompilationFacts compFacts, IOperation expr) =>
-            expr.DescendantsAndSelf().OfType<IInvocationOperation>().Any(inv =>
-                (inv.TargetMethod.ContainingType.SpecialType is SpecialType.System_Single or SpecialType.System_Double && FactCalls.NameIs(inv.TargetMethod.Name, "IsNaN"))
-                || (WellKnown.IsLibraryType(inv.TargetMethod.ContainingType, "System.BitConverter") && inv.TargetMethod.Name is "SingleToInt32Bits" or "DoubleToInt64Bits")
-                || (compFacts.ForwardedReturnOf(inv.TargetMethod.OriginalDefinition) is { } inner && ExprTestsNan(compFacts, inner)));
-
-        private static bool IsParam(IOperation expr, IParameterSymbol param) =>
-            FactContext.Unwrap(expr) is IParameterReferenceOperation p && SymbolEqualityComparer.Default.Equals(p.Parameter.OriginalDefinition, param);
 
         private static bool TryMatch(FactContext context, IOperation value, IOperation other, out TrackedValue? small, out TrackedValue? total, out IBinaryOperation? difference)
         {
