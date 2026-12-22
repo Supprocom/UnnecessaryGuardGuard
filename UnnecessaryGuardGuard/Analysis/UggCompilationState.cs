@@ -211,7 +211,7 @@ namespace UnnecessaryGuardGuard.Analysis
             if (_strictMethodFacts.TryGetValue(key, out Lazy<Tracked<MethodFacts?>>? existing) && existing.IsValueCreated)
             {
                 Tracked<MethodFacts?> ready = existing.Value;
-                Footprint.Current?.Add(ready.Reads);
+                Footprint.Use(ready.Reads);
                 return ready.Value;
             }
 
@@ -228,7 +228,7 @@ namespace UnnecessaryGuardGuard.Analysis
                     System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)).Value;
 
             // What solving it read is also read by whoever takes it from the cache.
-            Footprint.Current?.Add(solved.Reads);
+            Footprint.Use(solved.Reads);
             return solved.Value;
         }
 

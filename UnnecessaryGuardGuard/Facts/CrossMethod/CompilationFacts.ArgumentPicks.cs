@@ -19,7 +19,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public bool IsArgumentPick(IMethodSymbol method)
         {
             Tracked<bool> tracked = _argumentPicks.GetOrAdd(method.OriginalDefinition, TrackIsArgumentPick);
-            Footprint.Current?.Add(tracked.Reads);
+            Footprint.Use(tracked.Reads);
             return tracked.Value;
         }
 

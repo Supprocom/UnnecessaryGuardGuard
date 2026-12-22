@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -19,9 +21,26 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly Dictionary<SyntaxTree, HashSet<TextSpan>> _regions = new();
         private readonly HashSet<(SyntaxTree Tree, TextSpan Span)> _seen = new();
         private HashSet<Footprint>? _merged;
+        private HashSet<DialHit>? _cuts;
 
         /// <summary>The footprint of the computation running on this thread, or null.</summary>
         public static Footprint? Current => _current;
+
+        /// <summary>The dial cuts made while this was computed, its own and those of what it used; null when there was none.</summary>
+        public IReadOnlyCollection<DialHit>? Cuts => _cuts;
+
+        /// <summary>True when the computation was cut inside a solve: at the refinement depth or before it converged.</summary>
+        public bool HasEngineCut => _cuts?.Any(static cut => cut.Kind is DialKind.RefinementDepth or DialKind.NonConvergence) == true;
+
+        /// <summary>Records a cut made by this computation, so whoever takes its kept answer counts it too.</summary>
+        public void NoteCut(DialHit cut) => _ = (_cuts ??= new HashSet<DialHit>()).Add(cut);
+
+        /// <summary>Takes a kept answer's footprint: what it read joins the running computation, and its cuts are counted here.</summary>
+        public static void Use(Footprint kept)
+        {
+            _current?.Add(kept);
+            DialHits.Replay(kept);
+        }
 
         /// <summary>Starts the footprint of one computation; on dispose it is added to the computation around it.</summary>
         public static Recording Record(out Footprint footprint)
@@ -79,7 +98,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public void Add(Footprint other)
         {
             if (ReferenceEquals(other, this)
-                || (!other.DiffersWhenMissed && !other.DiffersWhenClosed && other._regions.Count == 0 && other._seen.Count == 0)
+                || (!other.DiffersWhenMissed && !other.DiffersWhenClosed && other._regions.Count == 0 && other._seen.Count == 0 && other._cuts is null)
                 || !(_merged ??= new HashSet<Footprint>()).Add(other))
             {
                 return;
@@ -99,6 +118,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             _seen.UnionWith(other._seen);
+            if (other._cuts is not null)
+            {
+                (_cuts ??= new HashSet<DialHit>()).UnionWith(other._cuts);
+            }
         }
 
         /// <summary>True when the regions read have exactly the removed spans in <paramref name="removedByTree"/> that they had when they were read.</summary>

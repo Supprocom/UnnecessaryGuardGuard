@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
 using System.Globalization;
 using System.Threading;
 
@@ -19,6 +20,7 @@ namespace UnnecessaryGuardGuard.Analysis
 
         private readonly DialHits _root;
         private readonly ConcurrentDictionary<DialHit, byte> _sites = new();
+        private readonly ConcurrentDictionary<Footprint, byte> _replayed = new();
         private int _classOne;
         private int _pathCap;
         private int _refinementDepth;
@@ -35,9 +37,31 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>Records that <paramref name="dial"/> was hit at <paramref name="at"/>, with the limit in force, for the compilation being analyzed on this thread.</summary>
         public static void Note(DialKind dial, SyntaxNode? at)
         {
-            if (_current is { } current && at is not null)
+            var footprint = Footprint.Current;
+            if (at is null || (_current is null && footprint is null))
             {
-                _ = current._root._sites.TryAdd(DialHit.Of(dial, at.SyntaxTree, at.Span, AnalysisLimits.Current), value: 0);
+                return;
+            }
+
+            var hit = DialHit.Of(dial, at.SyntaxTree, at.Span, AnalysisLimits.Current);
+            footprint?.NoteCut(hit);
+            _ = _current?._root._sites.TryAdd(hit, value: 0);
+        }
+
+        /// <summary>
+        /// Counts the cuts stored with a kept answer for the compilation being analyzed on this thread: a cut belongs to the computation that made
+        /// it, whichever thread ran it and whether or not that thread was counting.
+        /// </summary>
+        public static void Replay(Footprint kept)
+        {
+            if (_current is not { } current || kept.Cuts is not { } cuts || !current._root._replayed.TryAdd(kept, value: 0))
+            {
+                return;
+            }
+
+            foreach (var cut in cuts)
+            {
+                _ = current._root._sites.TryAdd(cut, value: 0);
             }
         }
 
