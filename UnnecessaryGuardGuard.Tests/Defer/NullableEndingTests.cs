@@ -25,7 +25,8 @@ namespace UnnecessaryGuardGuard.Tests.Defer
             + "    private static int M(string? name)\n    {\n" + Check + "        return name.Length;\n    }\n\n    internal static int Use() => M(Known);\n}\n";
 
         private const string FromInterface = "#nullable enable\ninternal static class C\n{\n    private interface IRead\n    {\n        int M(string? name);\n    }\n\n"
-            + "    private sealed class Read : IRead\n    {\n    public int M(string? name)\n    {\n" + Check + "        return name.Length;\n    }\n    }\n\n"
+            + "    private static readonly string? Known = \"a\";\n\n"
+            + "    private sealed class Read : IRead\n    {\n    public int M(string? name)\n    {\n        name = Known;\n" + Check + "        return name.Length;\n    }\n    }\n\n"
             + "    internal static int Use() => new Read().M(\"a\");\n}\n";
 
         private const string Way = " where the compiler then warns, with '// UGG override: UGG4003' and a Why: that says why it can't be null.";
@@ -39,18 +40,24 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         // A later guard covers the first and reads only what exists there.
         private const string Later = "if (name == null || loud) " + Throw;
 
-        private const string Movable = Head + "private static int M(string? name, bool loud)\n{\nif (name == null) " + Throw + "var one = name.Length;\n" + Later
+        private const string Movable = Head + "private static int M(string? name, bool loud)\n{\nif (name == null) " + Throw + "var one = 1;\n" + Later
             + "return name.Length + one;\n}\ninternal static int Use(string? any, bool loud) => M(any, loud);\n}\n";
 
-        private const string CoveredPart = Head + "private static int M(string? name)\n{\nif (name == null || name is not { Length: > 0 }) { return 0; }\nreturn name.Length;\n}\n"
+        private const string CoveredPart = Head + "private static int M(string? name)\n{\nif (name == null || string.IsNullOrEmpty(name)) " + Throw + "return name.Length;\n}\n"
             + "internal static int Use(string? any) => M(any);\n}\n";
 
-        private const string Branch = "if (name != null) { return name.Length; }\nreturn 0;\n";
+        // The branch always leaves and is always taken, so the code after it is dead. It uses the name, so the compiler has a place to warn.
+        private const string Unconditional = "throw new System.InvalidOperationException(name.Trim());\n";
 
-        private const string AlwaysFromLiteral = Head + "private static int M(string? name)\n{\n" + Branch + "}\ninternal static int Use() => M(\"a\");\n}\n";
+        private const string Branch = "if (name != null) { " + Unconditional + "}\nreturn other;\n";
+
+        private const string AlwaysTrue = "'name != null' is always true here: name is not null, has length 1. The code after it never runs. "
+            + "Make the branch unconditional, delete the code after it and ";
+
+        private const string AlwaysFromLiteral = Head + "private static int M(string? name, int other)\n{\n" + Branch + "}\ninternal static int Use(int other) => M(\"a\", other);\n}\n";
 
         private const string AlwaysFromMarkedField = Head + "private static readonly string? Known = \"a\";\n"
-            + "private static int M(string? name)\n{\n" + Branch + "}\ninternal static int Use() => M(Known);\n}\n";
+            + "private static int M(string? name, int other)\n{\n" + Branch + "}\ninternal static int Use(int other) => M(Known, other);\n}\n";
 
         // The default is a write of null, though no caller leaves the argument out.
         private const string WithNullDefault = Head + "private static int M(string? name = null)\n{\n" + Check + "return name.Length;\n}\ninternal static int Use() => M(\"a\");\n}\n";
@@ -60,9 +67,10 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         private const string BothBranches = Head + "private static int M(string? name, bool c)\n{\nif (c)\n{\n" + Test + "return name.Length;\n}\nelse\n{\n" + Test
             + "return name.Length + name.Length;\n}\n}\ninternal static int Use(string? any, bool c) => M(any, c);\n}\n";
 
-        private const string Loop = "for (var i = 0; i < count; i++)\n{\n";
+        // A do loop runs at least once, so a test moved before it runs no sooner than it does inside.
+        private const string Loop = "var i = 0;\ndo\n{\n";
 
-        private const string InLoop = Head + "private static int M(string? name, int count)\n{\nvar total = 0;\n" + Loop + Test + "total += name.Length;\n}\nreturn total;\n}\n"
+        private const string InLoop = Head + "private static int M(string? name, int count)\n{\nvar total = 0;\n" + Loop + Test + "total += name.Length;\ni++;\n} while (i < count);\nreturn total;\n}\n"
             + "internal static int Use(string? any, int count) => M(any, count);\n}\n";
 
         private const string Calls = "return First(name) + Second(name);\n";
@@ -97,17 +105,28 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         [Fact]
         public async Task AnAlwaysTrueBranchDeclaresWithoutTheMarkAsync()
         {
-            await AssertEndsAsync(AlwaysFromLiteral, "UGG1005", "Make the branch unconditional, delete the code after it and declare 'name' without '?'.").ConfigureAwait(true);
+            await AssertEndsAsync(AlwaysFromLiteral, "UGG1005", AlwaysTrue + "declare 'name' without '?'.").ConfigureAwait(true);
 
-            var followed = Replace(Replace(AlwaysFromLiteral, Branch, "return name.Length;\n"), "string? name", "string name");
+            var followed = Replace(Replace(AlwaysFromLiteral, Branch, Unconditional), "string? name", "string name");
             await AssertCleanAsync(followed).ConfigureAwait(true);
         }
 
         [Fact]
         public async Task AnAlwaysTrueBranchTakesTheOverriddenForgivenessAsync()
         {
-            await AssertEndsAsync(AlwaysFromMarkedField, "UGG1005", "Make the branch unconditional, delete the code after it and write 'name!'" + Way).ConfigureAwait(true);
-            await AssertCleanAsync(Replace(AlwaysFromMarkedField, Branch, Forgiven + "return name!.Length;\n")).ConfigureAwait(true);
+            await AssertEndsAsync(AlwaysFromMarkedField, "UGG1005", AlwaysTrue + "write 'name!'" + Way).ConfigureAwait(true);
+
+            var followed = Replace(AlwaysFromMarkedField, Branch, Forgiven + Replace(Unconditional, "name.Trim()", "name!.Trim()"));
+            await AssertCleanAsync(followed).ConfigureAwait(true);
+        }
+
+        // Moved up, the later guard would throw before the count; where it stands, it throws after it.
+        [Fact]
+        public async Task AGuardIsNotMovedPastASideEffectAsync()
+        {
+            var source = Replace(Replace(Movable, "var one = 1;\n", "_calls++;\nvar one = 1;\n"), "private static int M(", "private static int _calls;\nprivate static int M(");
+            var found = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
+            Assert.DoesNotContain(found, d => string.Equals(d.Id, "UGG1002", StringComparison.Ordinal));
         }
 
         [Fact]
@@ -127,7 +146,7 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         [Fact]
         public async Task ATestMovedBeforeItsLoopLeavesNoWarningAsync()
         {
-            await AssertEndsAsync(InLoop, "UGG2001", ".").ConfigureAwait(true);
+            await AssertEndsAsync(InLoop, "UGG2001", "Move it before the loop at line 8.").ConfigureAwait(true);
             await AssertCleanAsync(Replace(Replace(InLoop, Test, string.Empty), Loop, Test + Loop)).ConfigureAwait(true);
         }
 
