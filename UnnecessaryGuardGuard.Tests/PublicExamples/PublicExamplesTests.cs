@@ -79,13 +79,16 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
             AssertPageLine(PublicPages.Readme, "UGG7001", built);
         }
 
-        /// <summary>The README's fix, built exactly as the page shows it (its using lines on top, its class, its statements in a method): it compiles and UGG reports nothing.</summary>
+        /// <summary>
+        /// The README's fix, an excerpt like the page's other blocks: its using line on top, its record as a type of its own, its statements in an async
+        /// method, every line unchanged. <c>System.IO</c> comes with a new app's implicit usings. It compiles and UGG reports nothing.
+        /// </summary>
         [Fact]
         public async Task ReadmeLimitFixBuildsAsShownAndReportsNothingAsync()
         {
             var parts = PublicPages.Block(PublicPages.Readme, "MaxCancelsPerRun").Split("\n\n");
-            var source = Usings + parts[0] + "\npublic sealed class Order { }\n" + parts[1]
-                + "\npublic sealed class Canceller\n{\n    private static Task CancelAsync(Order order) => Task.CompletedTask;\n    public async Task RunAsync(List<Order> openOrders)\n    {\n" + parts[2] + "    }\n}\n";
+            var source = Usings + "using System.IO;\n" + parts[0] + "\npublic sealed class Order { }\n" + parts[1]
+                + "\npublic sealed class Canceller\n{\n    private static Task CancelAsync(Order order) => Task.CompletedTask;\n    public async Task RunAsync(List<Order> openOrders)\n    {\n" + parts[2] + "\n\n" + parts[3] + "    }\n}\n";
 
             var built = await PackedConsumer.BuildAsync(One(source)).ConfigureAwait(true);
 

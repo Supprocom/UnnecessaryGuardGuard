@@ -67,13 +67,9 @@ The 51st open order is never cancelled, and the code doesn't say why it stops at
 configuration:
 
 ```csharp
-using System.IO;
 using System.Text.Json;
 
-public sealed class CancelOptions
-{
-    public required int MaxCancelsPerRun { get; init; }
-}
+public sealed record CancelOptions { public required int MaxCancelsPerRun { get; init; } }
 
 var options = JsonSerializer.Deserialize<CancelOptions>(File.ReadAllText("cancel.json"))
     ?? throw new InvalidOperationException("cancel.json is empty.");
