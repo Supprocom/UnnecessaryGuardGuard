@@ -33,7 +33,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             ImmutableArray<ValueFact> arguments = Passed(caller, state, invocation, method);
             if (!_read.TryGetValue(method, out List<(ImmutableArray<ValueFact> Arguments, Interval? Length)>? known))
             {
-                _read[method] = known = new();
+                known = new();
+                _read.Add(method, known);
             }
 
             foreach ((ImmutableArray<ValueFact> held, Interval? length) in known)
