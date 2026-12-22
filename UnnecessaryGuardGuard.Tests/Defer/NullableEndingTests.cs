@@ -43,6 +43,10 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         private const string Movable = Head + "private static int M(string? name, bool loud)\n{\nif (name == null) " + Throw + "var one = 1;\n" + Later
             + "return name.Length + one;\n}\ninternal static int Use(string? any, bool loud) => M(any, loud);\n}\n";
 
+        private const string Require = "private static void Require(string? s, bool loud)\n{\nif (s == null || loud) " + Throw + "}\n";
+
+        private const string Required = "Require(name, loud);\n";
+
         private const string CoveredPart = Head + "private static int M(string? name)\n{\nif (name == null || string.IsNullOrEmpty(name)) " + Throw + "return name.Length;\n}\n"
             + "internal static int Use(string? any) => M(any);\n}\n";
 
@@ -89,7 +93,7 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         [Fact]
         public async Task AMovedGuardTakesItsWayOutAsync()
         {
-            await AssertEndsAsync(Movable, "UGG1002", "Move that guard up to this point, delete this check and write 'name!'" + Way).ConfigureAwait(true);
+            await AssertEndsAsync(Movable, "UGG1002", "Move that guard up to this point and delete this check.").ConfigureAwait(true);
 
             var followed = Replace(Replace(Movable, Later, string.Empty), "if (name == null) " + Throw, Later);
             await AssertCleanAsync(followed).ConfigureAwait(true);
@@ -98,8 +102,21 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         [Fact]
         public async Task ACoveredPartTakesItsWayOutAsync()
         {
-            await AssertEndsAsync(CoveredPart, "UGG1002", "Delete this check and write 'name!'" + Way).ConfigureAwait(true);
+            await AssertEndsAsync(CoveredPart, "UGG1002", "Delete this check.").ConfigureAwait(true);
             await AssertCleanAsync(Replace(CoveredPart, "name == null || ", string.Empty)).ConfigureAwait(true);
+        }
+
+        // The kept guard is a helper that no annotation describes, so the compiler does not follow it.
+        [Fact]
+        public async Task AMovedGuardTheCompilerDoesNotFollowKeepsTheWayOutAsync()
+        {
+            var source = Replace(Replace(Movable, Later, Required), "private static int M(", Require + "private static int M(");
+            await AssertEndsAsync(source, "UGG1002", "Move that guard up to this point, delete this check and write 'name!'" + Way).ConfigureAwait(true);
+
+            var moved = Replace(Replace(source, Required, string.Empty), "if (name == null) " + Throw, Required);
+            var warned = AnalyzerHarness.Compile(HarnessOptions.Default, moved).GetDiagnostics(TestContext.Current.CancellationToken);
+            Assert.Contains(warned, d => d.Id.StartsWith("CS86", StringComparison.Ordinal));
+            await AssertCleanAsync(Replace(moved, "return name.Length + one;\n", Forgiven + "return name!.Length + one;\n")).ConfigureAwait(true);
         }
 
         [Fact]
