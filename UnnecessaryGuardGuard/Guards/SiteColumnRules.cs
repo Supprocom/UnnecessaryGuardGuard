@@ -856,12 +856,11 @@ namespace UnnecessaryGuardGuard.Guards
                 : LoudSinkOutcome.ProvenSilent;
         }
 
-        // What a count moves: the target of `++` or `--`, of `+=` or `-=`, or of `n = n + x` and `n = n - x`. Text added to text is no count.
+        // What a count moves: the target of `++` or `--`, of `+=` or `-=`, or of `n = n + x` and `n = n - x` (not text joined this way).
         private static IOperation? CountedTarget(IOperation node) => node switch
         {
             IIncrementOrDecrementOperation increment => increment.Target,
-            ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } compound
-                when compound.Target.Type?.SpecialType != SpecialType.System_String => compound.Target,
+            ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } compound => compound.Target,
             ISimpleAssignmentOperation { Target: var target, Value: var value }
                 when target.Type?.SpecialType != SpecialType.System_String
                     && ValidityTests.StripConversions(value) is IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum
