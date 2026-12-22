@@ -190,9 +190,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 {
                     AttributeData? attribute = accessor.GetAttributes().FirstOrDefault(candidate =>
                         candidate.AttributeClass is { } cls && IsNamed(cls, "System.Runtime.CompilerServices.UnsafeAccessorAttribute"));
-                    // UGG override: UGG7001
-                    // Why: the source of the 1 is the constructor of System.Runtime.CompilerServices.UnsafeAccessorAttribute(UnsafeAccessorKind kind): it has exactly one positional argument, the kind; the number is that arity, not a limit.
-                    if (attribute is null || attribute.ConstructorArguments.Length < 1 || ConstantReads.TypedStructOf<int>(attribute.ConstructorArguments[0]) is not { } kind)
+                    if (attribute is null || attribute.ConstructorArguments.IsEmpty || ConstantReads.TypedStructOf<int>(attribute.ConstructorArguments[0]) is not { } kind)
                     {
                         continue;
                     }

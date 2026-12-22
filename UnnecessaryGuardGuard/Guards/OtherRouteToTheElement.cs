@@ -52,9 +52,7 @@ namespace UnnecessaryGuardGuard.Guards
                 ? StateWrites.Referenced(innerForEach.Collection).ToList()
                 : new List<ISymbol>();
             var arms = SplitOrArms(conditional.Condition);
-            // UGG override: UGG7001
-            // Why: the 1 skips the innermost loop, loops[0], which is the loop of the element itself; the outer loops are the rest of the list.
-            foreach (var outer in loops.Skip(1))
+            foreach (var outer in loops.Where(loop => !ReferenceEquals(loop, inner)))
             {
                 if (innerCollectionSymbols.Any(sym => sym.DeclaringSyntaxReferences.Any(r => outer.Syntax.Span.Contains(r.Span) && !inner.Syntax.Span.Contains(r.Span))))
                 {
