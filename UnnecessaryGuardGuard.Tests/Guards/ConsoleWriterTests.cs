@@ -41,6 +41,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("private static TextWriter _log = Console.Out; public static void ToFile(string path) => _log = new StreamWriter(path); public static void Run(int x) { if (x < 0) { _log.WriteLine(x); return; } Use(); }")]
         // Nothing is known of a writer built here.
         [InlineData("public static void Run(int x) { var text = new StringWriter(); if (x < 0) { text.WriteLine(x); return; } Use(); }")]
+        // A record's positional property holds what the constructor was given: here a file.
+        [InlineData("private sealed record Sink(TextWriter? W); private static readonly Sink Held = new Sink(new StreamWriter(\"log\")); public static void Run(int x) { if (x < 0) { (Held.W ?? Console.Out).WriteLine(x); return; } Use(); }")]
+        // A write inside a nested deconstruction.
+        [InlineData("private static TextWriter _log = Console.Out; public static void Change(string path) { int a; int b; ((_log, a), b) = ((new StreamWriter(path), 1), 2); } public static void Run(int x) { if (x < 0) { _log.WriteLine(x); return; } Use(); }")]
+        // Only ever the console, but null until then: nothing is printed behind `?.`.
+        [InlineData("private static TextWriter? _log; public static void On() => _log = Console.Out; public static void Run(int x) { if (x < 0) { _log?.WriteLine(x); return; } Use(); }")]
         public async Task AWriterThatMayBeSomethingElseIsNoTraceAsync(string members) =>
             Assert.True(await SkipIsReportedAsync(members).ConfigureAwait(true));
     }

@@ -21,10 +21,24 @@ namespace UnnecessaryGuardGuard.Guards
         /// <summary>Gives this class the answer on which methods have no unknown callers.</summary>
         public static void Register(Compilation compilation, CompilationFacts facts) => Callers.GetValue(compilation, _ => facts);
 
-        public static bool IsConsoleWrite(Compilation compilation, IInvocationOperation call) =>
-            IsTextWriterWrite(compilation, call.TargetMethod)
-            && Receiver(call) is { } writer
-            && new Search(compilation).Always(writer);
+        public static bool IsConsoleWrite(Compilation compilation, IInvocationOperation call)
+        {
+            if (!IsTextWriterWrite(compilation, call.TargetMethod) || call.Instance is null)
+            {
+                return false;
+            }
+
+            var accesses = Accesses(call);
+            if (accesses.Count == 0)
+            {
+                return new Search(compilation, neverNull: false).Always(call.Instance);
+            }
+
+            // Behind `?.` a null receiver prints nothing: only `writer?.WriteLine()` on a writer that can't be null is followed.
+            return accesses.Count == 1
+                && call.Instance is IConditionalAccessInstanceOperation
+                && new Search(compilation, neverNull: true).Always(accesses[0].Operation);
+        }
 
         private static bool IsTextWriterWrite(Compilation compilation, IMethodSymbol method)
         {
@@ -38,32 +52,33 @@ namespace UnnecessaryGuardGuard.Guards
                 && WellKnown.IsType(slot.ContainingType, compilation, "System.IO.TextWriter");
         }
 
-        // The object the call is made on; in `writer?.WriteLine()` it is what stands before the `?.`.
-        private static IOperation? Receiver(IInvocationOperation call)
+        // The `?.` accesses that decide whether the call is made at all.
+        private static List<IConditionalAccessOperation> Accesses(IInvocationOperation call)
         {
-            if (call.Instance is not IConditionalAccessInstanceOperation)
+            var found = new List<IConditionalAccessOperation>();
+            for (IOperation current = call; current.Parent is { } parent; current = parent)
             {
-                return call.Instance;
-            }
-
-            for (IOperation? current = call.Parent; current is not null; current = current.Parent)
-            {
-                if (current is IConditionalAccessOperation access)
+                if (parent is IConditionalAccessOperation access && access.WhenNotNull == current)
                 {
-                    return access.Operation;
+                    found.Add(access);
                 }
             }
 
-            return null;
+            return found;
         }
 
         private sealed class Search
         {
             private readonly Compilation _compilation;
+            private readonly bool _neverNull;
             private readonly HashSet<ISymbol> _visited = new(SymbolEqualityComparer.Default);
             private bool _console;
 
-            public Search(Compilation compilation) => _compilation = compilation;
+            public Search(Compilation compilation, bool neverNull)
+            {
+                _compilation = compilation;
+                _neverNull = neverNull;
+            }
 
             /// <summary>True when every value that reaches <paramref name="writer"/> is the console, and at least one does.</summary>
             public bool Always(IOperation writer) => Value(writer) && _console;
@@ -139,9 +154,23 @@ namespace UnnecessaryGuardGuard.Guards
                     return true;
                 }
 
+                var initialized = symbol is ILocalSymbol;
                 foreach (var reference in symbol.DeclaringSyntaxReferences)
                 {
                     var declaration = reference.GetSyntax();
+
+                    // A record's positional property takes what its constructor is given.
+                    if (symbol is IPropertySymbol && declaration is ParameterSyntax positional)
+                    {
+                        if (CompilationModels.Of(_compilation, positional.SyntaxTree).GetDeclaredSymbol(positional) is not { } parameter || !Parameter(parameter))
+                        {
+                            return false;
+                        }
+
+                        initialized = true;
+                        continue;
+                    }
+
                     var initializer = declaration switch
                     {
                         VariableDeclaratorSyntax variable => variable.Initializer,
@@ -155,10 +184,21 @@ namespace UnnecessaryGuardGuard.Guards
                         return false;
                     }
 
-                    if (initializer is not null && !Expression(initializer.Value))
+                    if (initializer is not null)
                     {
-                        return false;
+                        if (!Expression(initializer.Value))
+                        {
+                            return false;
+                        }
+
+                        initialized = true;
                     }
+                }
+
+                // Where null would print nothing, a field or property must hold its writer from the start; a struct's default skips that.
+                if (_neverNull && (!initialized || symbol is not ILocalSymbol && !symbol.IsStatic && symbol.ContainingType.IsValueType))
+                {
+                    return false;
                 }
 
                 return Writes(symbol);
@@ -171,16 +211,27 @@ namespace UnnecessaryGuardGuard.Guards
                     ExpressionSyntax written = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access
                         : name.Parent is MemberBindingExpressionSyntax binding && binding.Name == name ? binding
                         : name;
-                    if (written.Parent is AssignmentExpressionSyntax assignment && assignment.Left == written)
+
+                    // A reference taken is no write, but the writes through it are not followed.
+                    if (written.Parent is RefExpressionSyntax)
                     {
-                        if (!Expression(assignment.Right))
-                        {
-                            return false;
-                        }
+                        return false;
                     }
-                    else if (written.Parent is ArgumentSyntax argument
-                        && (argument.RefKindKeyword.RawKind != 0 || argument.Parent is TupleExpressionSyntax { Parent: AssignmentExpressionSyntax })
-                        || written.Parent is RefExpressionSyntax)
+
+                    if (CompilationModels.Of(_compilation, written.SyntaxTree).GetOperation(written) is not { } operation || !WriteTargets.IsTarget(operation))
+                    {
+                        continue;
+                    }
+
+                    var value = operation.Parent switch
+                    {
+                        ISimpleAssignmentOperation simple when simple.Target == operation => simple.Value,
+                        ICoalesceAssignmentOperation coalesce when coalesce.Target == operation => coalesce.Value,
+                        _ => null,
+                    };
+
+                    // A deconstruction, a ref or out argument and the like give a value that is not followed.
+                    if (value is null || !Value(value))
                     {
                         return false;
                     }
