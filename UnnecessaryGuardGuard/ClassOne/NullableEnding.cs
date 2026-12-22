@@ -6,6 +6,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.ClassOne
@@ -272,7 +273,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             var member = declared is IParameterSymbol or ILocalSymbol ? declared.ContainingSymbol : declared;
-            if (FixedElsewhere(member))
+            if (FixedElsewhere(member, state.Compilation))
             {
                 return false;
             }
@@ -302,16 +303,20 @@ namespace UnnecessaryGuardGuard.ClassOne
         };
 
         // A signature a base class, an interface or another part gives.
-        private static bool FixedElsewhere(ISymbol member)
+        private static bool FixedElsewhere(ISymbol member, Compilation compilation)
         {
             if (member.IsOverride || (member is IMethodSymbol method && (method.ExplicitInterfaceImplementations.Length > 0 || method.PartialDefinitionPart is not null || method.PartialImplementationPart is not null)))
             {
                 return true;
             }
 
-            return member.ContainingType is { } type && type.AllInterfaces
-                .SelectMany(face => face.GetMembers())
-                .Any(required => SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(required), member));
+            return member switch
+            {
+                IMethodSymbol implementation => InterfaceImplementations.Includes(compilation, implementation),
+                IPropertySymbol property => new[] { property.GetMethod, property.SetMethod }
+                    .Any(accessor => accessor is not null && InterfaceImplementations.Includes(compilation, accessor)),
+                _ => false,
+            };
         }
 
         private static bool ParameterTakesOnlyNonNull(IParameterSymbol parameter, SyntaxNode declaration, UggCompilationState state, bool argumentsChecked)

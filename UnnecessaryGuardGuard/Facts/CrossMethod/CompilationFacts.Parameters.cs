@@ -397,12 +397,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private static bool HasImplicitCalls(IMethodSymbol method) =>
             method.MethodKind == MethodKind.Constructor && method.Parameters.Any(p => p.IsOptional || p.IsParams);
 
-        private static bool IsInterfaceImplementation(IMethodSymbol method)
-        {
-            var owner = method.ContainingType;
-            return owner.AllInterfaces
-                .SelectMany(contract => contract.GetMembers().OfType<IMethodSymbol>())
-                .Any(member => SymbolEqualityComparer.Default.Equals(owner.FindImplementationForInterfaceMember(member), method));
-        }
+        private bool IsInterfaceImplementation(IMethodSymbol method) => InterfaceImplementations.Includes(_compilation, method);
     }
 }
