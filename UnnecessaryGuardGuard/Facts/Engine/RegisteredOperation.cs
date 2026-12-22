@@ -47,7 +47,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             return current is IArgumentOperation { Parent: IInvocationOperation call, Parameter: { } action }
                 && call.Arguments.Length > action.Ordinal
-                && action.Ordinal == default
+                && action.Ordinal == 0
                 && FactCalls.NameIs(call.TargetMethod.Name, "RegisterOperationAction")
                 && WellKnown.IsLibraryType(
                     call.TargetMethod.ContainingType,
@@ -66,6 +66,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 .All(use => use.Parent is IPropertyReferenceOperation or IInvocationOperation
                     or IArgumentOperation { Parameter.RefKind: RefKind.None or RefKind.In });
 
+        /// <summary>The interface Roslyn documents for the kind of this name, where there is one named after it; else null.</summary>
+        internal static INamedTypeSymbol? InterfaceOfKind(IAssemblySymbol roslyn, string kind) =>
+            roslyn.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.I" + kind + "Operation");
+
         private static List<INamedTypeSymbol>? InterfacesOfKinds(IInvocationOperation registration, IAssemblySymbol roslyn)
         {
             var interfaces = new List<INamedTypeSymbol>();
@@ -80,7 +84,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 {
                     if (element is not IFieldReferenceOperation { Field: var kind }
                         || !WellKnown.IsLibraryType(kind.ContainingType, "Microsoft.CodeAnalysis.OperationKind")
-                        || roslyn.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.I" + kind.Name + "Operation") is not { } documented)
+                        || InterfaceOfKind(roslyn, kind.Name) is not { } documented)
                     {
                         return null;
                     }
@@ -89,7 +93,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
             }
 
-            return interfaces.Count == default ? null : interfaces;
+            return interfaces.Count == 0 ? null : interfaces;
         }
     }
 }
