@@ -87,6 +87,10 @@ namespace UnnecessaryGuardGuard.Contracts
                 case IObjectCreationOperation creation:
                     CheckArguments(creation.Arguments, creation.Constructor, function, functionRoot);
                     break;
+                // A collection built by a constructor is filled through Add, a call the tree does not show.
+                case ICollectionExpressionOperation { ConstructMethod.MethodKind: MethodKind.Constructor } collection:
+                    CheckElements(collection, function, functionRoot);
+                    break;
                 case IReturnOperation { Kind: OperationKind.Return } returned when function is not null && SymbolEqualityComparer.Default.Equals(function, _owner is IPropertySymbol owned ? owned.GetMethod : _owner):
                     CheckReturn(returned, function, functionRoot);
                     break;
@@ -165,6 +169,70 @@ namespace UnnecessaryGuardGuard.Contracts
                         cutMessage: $"The argument for '{original.Name}' of '{original.ContainingSymbol.Name}' has contract {Describe(contract)} and UGG stopped at its analysis budget{CutReasonSuffix(facts)}; consider verifying that the value meets {Describe(contract)} where it comes from.");
                 }
             }
+        }
+
+        private void CheckElements(ICollectionExpressionOperation collection, IMethodSymbol? function, IOperation functionRoot)
+        {
+            if (collection.Type is not { } type || collection.SemanticModel is not { } model)
+            {
+                return;
+            }
+
+            IMethodSymbol[] adds = model.LookupSymbols(collection.Syntax.SpanStart, type, WellKnownMemberNames.CollectionInitializerAddMethodName, includeReducedExtensionMethods: true)
+                .OfType<IMethodSymbol>()
+                .Where(static add => !add.Parameters.IsEmpty)
+                .ToArray();
+            foreach (IOperation element in collection.Elements)
+            {
+                // What a spread puts in is not written out, so nothing proves it.
+                IOperation? value = element switch
+                {
+                    ISpreadOperation => null,
+                    IConversionOperation { IsImplicit: true, Type.SpecialType: SpecialType.System_Object } boxed => boxed.Operand,
+                    _ => element,
+                };
+                CheckElement(element, value, TakenBy(adds, value?.Type), function, functionRoot);
+            }
+        }
+
+        private void CheckElement(IOperation element, IOperation? value, IEnumerable<IMethodSymbol> adds, IMethodSymbol? function, IOperation functionRoot)
+        {
+            foreach (IMethodSymbol add in adds)
+            {
+                // An extension method's receiver is its own first parameter.
+                IParameterSymbol parameter = (add.ReducedFrom is { } whole ? whole.Parameters[1] : add.Parameters[0]).OriginalDefinition;
+                if (Contract.Of(parameter) is not { HasClaim: true } contract || !_state.Facts.ContractVisible(parameter))
+                {
+                    continue;
+                }
+
+                MethodFacts? facts = ResolveFacts(function, functionRoot);
+                if (value is null || (!Proven(contract, parameter.Type, value, facts, functionRoot) && !CalleeRefusal.Refuses(_state, add, parameter, contract)))
+                {
+                    ReportContractFinding(
+                        DiagnosticIds.ArgumentContractUnproven,
+                        UggDescriptors.ArgumentContractUnproven,
+                        element.Syntax.GetLocation(),
+                        facts,
+                        provenUnprovenMessage: $"The argument for '{parameter.Name}' of '{parameter.ContainingSymbol.Name}' must meet {Describe(contract)}, and nothing here proves it. Make the value meet it where it comes from.",
+                        cutMessage: $"The argument for '{parameter.Name}' of '{parameter.ContainingSymbol.Name}' has contract {Describe(contract)} and UGG stopped at its analysis budget{CutReasonSuffix(facts)}; consider verifying that the value meets {Describe(contract)} where it comes from.");
+                    return;
+                }
+            }
+        }
+
+        // The overloads an element can bind to: the one of its own type, or else every one it converts to.
+        private IEnumerable<IMethodSymbol> TakenBy(IMethodSymbol[] adds, ITypeSymbol? type)
+        {
+            if (type is null)
+            {
+                return adds;
+            }
+
+            IMethodSymbol[] own = adds.Where(add => SymbolEqualityComparer.Default.Equals(add.Parameters[0].Type, type)).ToArray();
+            return own.Length > 0
+                ? own
+                : adds.Where(add => _state.Compilation.ClassifyCommonConversion(type, add.Parameters[0].Type).IsImplicit);
         }
 
         private void CheckReturn(IReturnOperation returned, IMethodSymbol method, IOperation functionRoot)
