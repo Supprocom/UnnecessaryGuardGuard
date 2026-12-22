@@ -1242,6 +1242,36 @@ namespace UnnecessaryGuardGuard.Guards
                 leavesTheMethod: ReturnOf(dropBranch) is not null));
         }
 
+        // A `for` goes through a collection by index where the test reads the element at the index and the loop's bound, directly or
+        // through a local, reads a property of the same collection (its count or length).
+        private bool GoesThroughByIndex(IOperation condition, LoopContext loop)
+        {
+            if (loop.IsForEach || loop.IsWhileOrDo || loop.Collection is not { } bound)
+            {
+                return false;
+            }
+
+            var collections = condition.DescendantsAndSelf()
+                .Where(operation => ReadsElementOf(operation, loop))
+                .Select(operation => operation switch
+                {
+                    IArrayElementReferenceOperation element => element.ArrayReference,
+                    IPropertyReferenceOperation indexer => indexer.Instance,
+                    _ => null,
+                })
+                .SelectMany(collection => collection is null ? Enumerable.Empty<ISymbol>() : StateWrites.Referenced(collection))
+                .ToList();
+            var bounds = bound.DescendantsAndSelf()
+                .OfType<ILocalReferenceOperation>()
+                .Where(read => !loop.Declares(read.Local))
+                .SelectMany(read => WritesOf(read.Local).Select(write => write.Value))
+                .Append(bound);
+            return bounds.SelectMany(value => value.DescendantsAndSelf())
+                .OfType<IPropertyReferenceOperation>()
+                .Any(property => property is { Property.IsIndexer: false, Instance: { } instance }
+                    && StateWrites.Referenced(instance).Any(symbol => collections.Contains(symbol, SymbolEqualityComparer.Default)));
+        }
+
         /// <summary>The <c>return</c> the branch ends with, or null when it does not end with one.</summary>
         internal static IReturnOperation? ReturnOf(IOperation branch) => branch switch
         {
@@ -3356,7 +3386,7 @@ namespace UnnecessaryGuardGuard.Guards
             if (dropExit.Kind != GuardKind.Skip
                 || region.Count == 0
                 || !RegionReferencesAnyStateOrInput(region)
-                || !loops.Any(loop => loop.IsForEach)
+                || !loops.Any(loop => loop.IsForEach || (ReturnOf(dropBranch) is not null && GoesThroughByIndex(conditional.Condition, loop)))
                 || IsGeneratorCompletionYieldBreak(conditional, divertsWhenFalse)
                 || IsPartialIdempotentRelaxationContinue(conditional, divertsWhenFalse)
                 || IsAccumulatorOrMultiWriteLoopBreak(conditional, divertsWhenFalse, loops)
