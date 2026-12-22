@@ -739,10 +739,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             IPropertySymbol property = reference.Property;
             if (_context.TryGetKey(reference) is { } key)
             {
-                ValueFact held = state.Get(key);
-                return IsNonNullableMetadataReadOnlyProperty(property) && IsUnconditionalInstanceAccess(reference)
-                    ? held.WithNullness(held.Nullness.Meet(NullState.NotNull))
-                    : held;
+                return state.Get(key);
             }
 
             ValueFact typed = FactTypes.TopOfExpression(property.Type);
@@ -774,37 +771,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return Evaluate(state, instance).WithNullness(NullState.NotNull);
             }
 
-            if (IsNonNullableMetadataReadOnlyProperty(property) && IsUnconditionalInstanceAccess(reference))
-            {
-                return typed.WithNullness(NullState.NotNull);
-            }
-
             // A get-only or init-only auto-property of another instance: what every constructor leaves in it.
             return property.Parameters.IsEmpty ? typed.Meet(_context.SymbolFacts.FactOf(property)) : typed;
-        }
-
-        private static bool IsNonNullableMetadataReadOnlyProperty(IPropertySymbol property) =>
-            !property.Locations.Any(static l => l.IsInSource)
-            && property.SetMethod is null
-            && property.Type.IsReferenceType
-            && property.NullableAnnotation == NullableAnnotation.NotAnnotated;
-
-        private static bool IsUnconditionalInstanceAccess(IPropertyReferenceOperation reference)
-        {
-            if (reference.Instance is null or IConditionalAccessInstanceOperation)
-            {
-                return false;
-            }
-
-            for (IOperation? anc = reference.Parent; anc is not null and not IBlockOperation; anc = anc.Parent)
-            {
-                if (anc is IConditionalAccessOperation)
-                {
-                    return false;
-                }
-            }
-
-            return true;
         }
 
         private ValueFact EvaluateArrayCreation(FactState state, IArrayCreationOperation creation)
