@@ -97,8 +97,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 {
                     using var limitScope = AnalysisLimits.Enter(state.LimitsFor(candidate.Block.Syntax.SyntaxTree));
                     using var dialScope = state.Dials.Enter();
-                    CompilationFacts withoutOthers = state.Facts.WithRemovedConditions(BuildMapExcluding(tentativeByBlock, candidate.Block));
-                    committedByBlock[candidate.Block] = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, candidate.NonPrimary, state, withoutOthers, report: null).RemovedSpans;
+                    committedByBlock[candidate.Block] = Probe(candidate, BuildMapExcluding(tentativeByBlock, candidate.Block), state).RemovedSpans;
                 }
             }
 
@@ -123,8 +122,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             {
                 using var limitScope = AnalysisLimits.Enter(state.LimitsFor(candidate.Block.Syntax.SyntaxTree));
                 using var dialScope = state.Dials.Enter();
-                CompilationFacts currentFacts = state.Facts.WithRemovedConditions(BuildMapExcluding(committedByBlock, candidate.Block));
-                ProbeResult current = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, candidate.NonPrimary, state, currentFacts, report: null);
+                ProbeResult current = Probe(candidate, BuildMapExcluding(committedByBlock, candidate.Block), state);
                 if (!SameSpans(current.RemovedSpans, committedByBlock[candidate.Block]))
                 {
                     ImmutableArray<TextSpan> previous = committedByBlock[candidate.Block];
@@ -180,10 +178,18 @@ namespace UnnecessaryGuardGuard.ClassOne
                     ImmutableArray<GuardSite> guards = AllCandidatesOf(block, owner, state.FindAll(block, model, owner), out ImmutableHashSet<GuardSite> nonPrimary);
                     if (!guards.IsEmpty)
                     {
-                        ProbeResult probe = EvaluateGuards(block, owner, guards, nonPrimary, state, state.Facts, report: null);
+                        ProbeResult probe;
+                        Footprint reads;
+                        using (Footprint.Record(out reads))
+                        {
+                            probe = EvaluateGuards(block, owner, guards, nonPrimary, state, state.Facts, report: null);
+                        }
+
                         if (probe.HasAnyCandidate)
                         {
-                            _candidates.Add(new CandidateBlock(block, owner, guards, nonPrimary, probe.RemovedSpans, probe.RemovedSpans.Length > 0));
+                            var candidate = new CandidateBlock(block, owner, guards, nonPrimary, probe.RemovedSpans, probe.RemovedSpans.Length > 0);
+                            candidate.Probes.Add((probe, reads));
+                            _candidates.Add(candidate);
                         }
                     }
                 }
@@ -309,8 +315,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     ImmutableArray<TextSpan> expected = committedByBlock[earlier.Block];
                     using var limitScope = AnalysisLimits.Enter(state.LimitsFor(earlier.Block.Syntax.SyntaxTree));
                     using var dialScope = state.Dials.Enter();
-                    CompilationFacts checkFacts = state.Facts.WithRemovedConditions(BuildMapExcluding(committedByBlock, earlier.Block));
-                    ProbeResult actual = EvaluateGuards(earlier.Block, earlier.Owner, earlier.Guards, earlier.NonPrimary, state, checkFacts, report: null);
+                    ProbeResult actual = Probe(earlier, BuildMapExcluding(committedByBlock, earlier.Block), state);
                     if (!ContainsAll(actual.RemovedSpans, expected))
                     {
                         return false;
@@ -319,6 +324,32 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             return true;
+        }
+
+        // What the block's guards give with these checks removed. The answer of an earlier evaluation stands when everything it read
+        // has the same removed checks here.
+        private static ProbeResult Probe(
+            CandidateBlock candidate,
+            Dictionary<SyntaxTree, ImmutableArray<TextSpan>>? removedByTree,
+            UggCompilationState state)
+        {
+            foreach ((ProbeResult known, Footprint holds) in candidate.Probes)
+            {
+                if (holds.Holds(removedByTree))
+                {
+                    return known;
+                }
+            }
+
+            ProbeResult result;
+            Footprint reads;
+            using (Footprint.Record(out reads))
+            {
+                result = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, candidate.NonPrimary, state, state.Facts.WithRemovedConditions(removedByTree), report: null);
+            }
+
+            candidate.Probes.Add((result, reads));
+            return result;
         }
 
         private static bool SameSpans(ImmutableArray<TextSpan> first, ImmutableArray<TextSpan> second) =>
@@ -955,7 +986,11 @@ namespace UnnecessaryGuardGuard.ClassOne
             ImmutableArray<GuardSite> Guards,
             ImmutableHashSet<GuardSite> NonPrimary,
             ImmutableArray<TextSpan> TentativeRemoved,
-            bool HasRemovable);
+            bool HasRemovable)
+        {
+            /// <summary>The evaluations made of this block, each with what it read of the removed checks.</summary>
+            public List<(ProbeResult Result, Footprint Reads)> Probes { get; } = new();
+        }
 
         private readonly record struct ProbeResult(bool HasAnyCandidate, ImmutableArray<TextSpan> RemovedSpans);
 

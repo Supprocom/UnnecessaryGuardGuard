@@ -146,23 +146,30 @@ namespace UnnecessaryGuardGuard.Analysis
 
         private readonly ConcurrentDictionary<SyntaxNode, Lazy<GuardFindings>> _guardResults = new();
 
-        private readonly ConcurrentDictionary<SyntaxNode, Lazy<MethodFacts?>> _strictMethodFacts = new();
+        private readonly ConcurrentDictionary<SyntaxNode, Lazy<Tracked<MethodFacts?>>> _strictMethodFacts = new();
 
         /// <summary>The cached semantic model for <paramref name="tree"/>.</summary>
         public SemanticModel GetSemanticModel(SyntaxTree tree) => Facts.ModelOf(tree);
 
         /// <summary>The <see cref="RouteMode.Strict"/> flow facts of <paramref name="functionRoot"/>, solved at most once per compilation.</summary>
-        public MethodFacts? GetOrCreateStrictMethodFacts(IMethodSymbol symbol, IOperation functionRoot) =>
-            _strictMethodFacts.GetOrAdd(
+        public MethodFacts? GetOrCreateStrictMethodFacts(IMethodSymbol symbol, IOperation functionRoot)
+        {
+            Tracked<MethodFacts?> solved = _strictMethodFacts.GetOrAdd(
                 functionRoot.Syntax,
-                _ => new Lazy<MethodFacts?>(
+                _ => new Lazy<Tracked<MethodFacts?>>(
                     () =>
                     {
                         using var limitScope = AnalysisLimits.Enter(LimitsFor(functionRoot.Syntax.SyntaxTree));
                         using var dialScope = Dials.Enter();
-                        return MethodFacts.Create(symbol, functionRoot, Build.IsPackable, Facts);
+                        using Footprint.Recording recording = Footprint.Record(out Footprint reads);
+                        return new Tracked<MethodFacts?>(MethodFacts.Create(symbol, functionRoot, Build.IsPackable, Facts), reads);
                     },
                     System.Threading.LazyThreadSafetyMode.PublicationOnly)).Value;
+
+            // What solving it read is also read by whoever takes it from the cache.
+            Footprint.Current?.Add(solved.Reads);
+            return solved.Value;
+        }
 
         /// <summary>
         /// The <see cref="RouteMode.Strict"/> flow facts of <paramref name="functionRoot"/> with the checks whose conditions lie in

@@ -104,7 +104,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return running.Facts.TryGetValue(key, out Entry<ValueFact>? entry) ? entry.Cuts : running.Cuts;
             }
 
-            return _topFacts.TryGetValue(key, out Lazy<TopFactEntry>? lazy) ? lazy.Value.Cuts : DialCuts.None;
+            if (!_topFacts.TryGetValue(key, out Lazy<TopFactEntry>? lazy))
+            {
+                return DialCuts.None;
+            }
+
+            Footprint.Current?.Add(lazy.Value.Reads);
+            return lazy.Value.Cuts;
         }
 
         /// <inheritdoc />
@@ -128,13 +134,25 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return running.Pure.TryGetValue(key, out Entry<bool>? entry) ? entry.Cuts : running.Cuts;
             }
 
-            return _topPure.TryGetValue(key, out Lazy<TopPureEntry>? lazy) ? lazy.Value.Cuts : DialCuts.None;
+            if (!_topPure.TryGetValue(key, out Lazy<TopPureEntry>? lazy))
+            {
+                return DialCuts.None;
+            }
+
+            Footprint.Current?.Add(lazy.Value.Reads);
+            return lazy.Value.Cuts;
         }
 
-        private TopFactEntry GetTopFact(ISymbol key) =>
-            _topFacts.GetOrAdd(
+        private TopFactEntry GetTopFact(ISymbol key)
+        {
+            TopFactEntry answer = _topFacts.GetOrAdd(
                 key,
-                target => new Lazy<TopFactEntry>(() => ComputeTopFact(target), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+                target => new Lazy<TopFactEntry>(
+                    () => _across.TopFacts.Find(target, _removedByTree) ?? ComputeTopFact(target),
+                    LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+            Footprint.Current?.Add(answer.Reads);
+            return answer;
+        }
 
         private TopFactEntry ComputeTopFact(ISymbol key)
         {
@@ -143,21 +161,39 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             using DialHits.Scope dialScope = requestDials.Enter();
             DialCuts cuts = DialCuts.None;
             var closure = new HashSet<ClosureKey>();
-            ValueFact result = RunRequest(key, request =>
+            ValueFact result;
+            Footprint reads;
+            using (Footprint.Record(out reads))
             {
-                ValueFact computed = FactIn(request, key);
-                cuts = request.Cuts;
-                closure = request.Facts.TryGetValue(key, out Entry<ValueFact>? entry) ? entry.Closure : closure;
-                return computed;
-            });
+                result = RunRequest(key, request =>
+                {
+                    ValueFact computed = FactIn(request, key);
+                    cuts = request.Cuts;
+                    closure = request.Facts.TryGetValue(key, out Entry<ValueFact>? entry) ? entry.Closure : closure;
+                    return computed;
+                });
+            }
+
             outerDials?.AddEngineHits(requestDials.RefinementDepth, requestDials.NonConvergence);
-            return new TopFactEntry(result, cuts, closure);
+            var answer = new TopFactEntry(result, cuts, closure, reads);
+            if (outerDials is not null)
+            {
+                _across.TopFacts.Add(key, answer, reads);
+            }
+
+            return answer;
         }
 
-        private TopPureEntry GetTopPure(ISymbol key) =>
-            _topPure.GetOrAdd(
+        private TopPureEntry GetTopPure(ISymbol key)
+        {
+            TopPureEntry answer = _topPure.GetOrAdd(
                 key,
-                target => new Lazy<TopPureEntry>(() => ComputeTopPure(target), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+                target => new Lazy<TopPureEntry>(
+                    () => _across.TopPure.Find(target, _removedByTree) ?? ComputeTopPure(target),
+                    LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+            Footprint.Current?.Add(answer.Reads);
+            return answer;
+        }
 
         private TopPureEntry ComputeTopPure(ISymbol key)
         {
@@ -165,14 +201,26 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             var requestDials = new DialHits(outerDials);
             using DialHits.Scope dialScope = requestDials.Enter();
             DialCuts cuts = DialCuts.None;
-            bool result = RunRequest(key, request =>
+            bool result;
+            Footprint reads;
+            using (Footprint.Record(out reads))
             {
-                bool computed = PureIn(request, key);
-                cuts = request.Cuts;
-                return computed;
-            });
+                result = RunRequest(key, request =>
+                {
+                    bool computed = PureIn(request, key);
+                    cuts = request.Cuts;
+                    return computed;
+                });
+            }
+
             outerDials?.AddEngineHits(requestDials.RefinementDepth, requestDials.NonConvergence);
-            return new TopPureEntry(result, cuts);
+            var answer = new TopPureEntry(result, cuts, reads);
+            if (outerDials is not null)
+            {
+                _across.TopPure.Add(key, answer, reads);
+            }
+
+            return answer;
         }
 
         private T RunRequest<T>(ISymbol key, Func<Request, T> body)
@@ -310,7 +358,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return request.CheckBudget();
         }
 
-        private static T Evaluate<TKey, T>(
+        private T Evaluate<TKey, T>(
             Request request,
             CacheSlot<TKey, T> slot,
             TKey key,
@@ -321,20 +369,28 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             Dictionary<TKey, Entry<T>> local = slot.SelectLocal(request);
             if (local.TryGetValue(key, out Entry<T>? seen))
             {
+                Footprint.Current?.Add(seen.Reads);
                 request.Seen(seen);
                 return seen.Value;
             }
 
             var id = slot.MakeKey(key);
-            if (slot.Shared.TryGetValue(key, out Shared<T>? cached) && request.CanReuse(cached))
+            if (!slot.Shared.TryGetValue(key, out Shared<T>? cached))
             {
+                cached = slot.Across?.Find(key, _removedByTree) is { } fromAnotherView ? slot.Shared.GetOrAdd(key, fromAnotherView) : null;
+            }
+
+            if (cached is not null && request.CanReuse(cached))
+            {
+                Footprint.Current?.Add(cached.Reads);
                 request.Reuse(cached);
-                request.RecordLocal(slot.SelectLocal, id, key, new Entry<T>(cached.Value, Tainted: false, DialCuts.None, cached.Closure, request.NextOrder(), cached.Height, request.Depth, 0));
+                request.RecordLocal(slot.SelectLocal, id, key, new Entry<T>(cached.Value, Tainted: false, DialCuts.None, cached.Closure, request.NextOrder(), cached.Height, request.Depth, 0, cached.Reads));
                 return cached.Value;
             }
 
             if (slot.SharedAtDepth.TryGetValue((key, request.Depth), out SharedAtDepth<T>? depthCached) && request.CanReuseAtDepth(depthCached))
             {
+                Footprint.Current?.Add(depthCached.Reads);
                 request.ReuseAtDepth(depthCached);
                 return depthCached.Value;
             }
@@ -345,27 +401,31 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             T result;
-            try
+            using (Footprint.Record(out Footprint reads))
             {
-                result = compute();
-            }
-            finally
-            {
-                request.LeaveActive(id);
+                try
+                {
+                    result = compute();
+                }
+                finally
+                {
+                    request.LeaveActive(id);
+                }
+
+                if (request.Cyclic.Remove(id))
+                {
+                    result = cut;
+                }
+
+                request.FinishFrame(frame, slot, id, key, result, reads);
             }
 
-            if (request.Cyclic.Remove(id))
-            {
-                result = cut;
-            }
-
-            request.FinishFrame(frame, slot, id, key, result);
             return result;
         }
 
-        private sealed record TopFactEntry(ValueFact Fact, DialCuts Cuts, HashSet<ClosureKey> Closure);
+        private sealed record TopFactEntry(ValueFact Fact, DialCuts Cuts, HashSet<ClosureKey> Closure, Footprint Reads);
 
-        private sealed record TopPureEntry(bool IsPure, DialCuts Cuts);
+        private sealed record TopPureEntry(bool IsPure, DialCuts Cuts, Footprint Reads);
 
         private sealed class CacheSlot<TKey, T>
             where TKey : notnull
@@ -395,6 +455,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             public bool CyclicIsCut { get; }
 
             public ConcurrentDictionary<TKey, Shared<T>> Shared { get; }
+
+            /// <summary>The same answers as the other views of this mode left them; null for what a view can't share (method facts hold their view).</summary>
+            public AcrossViews<TKey, Shared<T>>? Across { get; set; }
 
             public ConcurrentDictionary<(TKey Key, int Depth), SharedAtDepth<T>> SharedAtDepth { get; }
         }
@@ -431,6 +494,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             private readonly int _height;
             private readonly int _startDepth;
             private readonly int _depthCuts;
+            private readonly Footprint _reads;
 
             public TypedLocalWrite(
                 Func<Request, Dictionary<TKey, Entry<T>>> selectLocal,
@@ -448,12 +512,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 _height = entry.Height;
                 _startDepth = entry.StartDepth;
                 _depthCuts = entry.DepthCuts;
+                _reads = entry.Reads;
             }
 
             public override void Replay(Request target)
             {
                 Dictionary<TKey, Entry<T>> local = _selectLocal(target);
-                local[_key] = new Entry<T>(_value, _tainted, _cuts, _closure, target.NextOrder(), _height, _startDepth, _depthCuts);
+                local[_key] = new Entry<T>(_value, _tainted, _cuts, _closure, target.NextOrder(), _height, _startDepth, _depthCuts, _reads);
                 if (_tainted)
                 {
                     target.Tainted.Add(_id);
@@ -659,7 +724,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             /// <summary>Ends a computation, records its intra-request entry, and publishes it to the appropriate shared cache.</summary>
-            public void FinishFrame<TKey, T>(Frame frame, CacheSlot<TKey, T> slot, ClosureKey id, TKey key, T result)
+            public void FinishFrame<TKey, T>(Frame frame, CacheSlot<TKey, T> slot, ClosureKey id, TKey key, T result, Footprint reads)
                 where TKey : notnull
             {
                 Depth--;
@@ -688,11 +753,16 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 // UGG override: UGG7001
                 // Why: the 0 is the neutral element of the hit counts: no DialHits instance means no dial was reached, which reads the same as a counter nothing hit (test ADialCounterNothingHitReadsZeroSoNoCounterIsZeroHitsToo), and the count only goes into a difference of two such counts.
                 int nonConvHits = (dials?.NonConvergence ?? 0) - frame.NonConvergenceBefore;
-                RecordLocal(slot.SelectLocal, id, key, new Entry<T>(result, tainted, subCuts, frame.Visited, NextOrder(), height, frame.StartDepth, depthCutsDelta));
+                RecordLocal(slot.SelectLocal, id, key, new Entry<T>(result, tainted, subCuts, frame.Visited, NextOrder(), height, frame.StartDepth, depthCutsDelta, reads));
 
                 if (!tainted)
                 {
-                    slot.Shared[key] = new Shared<T>(result, cost, height, peak, frame.Visited, refHits, nonConvHits);
+                    var shared = new Shared<T>(result, cost, height, peak, frame.Visited, refHits, nonConvHits, reads);
+                    slot.Shared[key] = shared;
+                    if (dials is not null)
+                    {
+                        slot.Across?.Add(key, shared, reads);
+                    }
                 }
                 else if (contextFree)
                 {
@@ -708,7 +778,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         slice,
                         refHits,
                         nonConvHits,
-                        depthCutsDelta);
+                        depthCutsDelta,
+                        reads);
                 }
             }
 
@@ -794,10 +865,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         /// <summary>An answer inside one request; <c>Tainted</c> when a cut-off shaped it.</summary>
-        private sealed record Entry<T>(T Value, bool Tainted, DialCuts Cuts, HashSet<ClosureKey> Closure, int Order, int Height, int StartDepth, int DepthCuts);
+        private sealed record Entry<T>(T Value, bool Tainted, DialCuts Cuts, HashSet<ClosureKey> Closure, int Order, int Height, int StartDepth, int DepthCuts, Footprint Reads);
 
         /// <summary>An answer no cut-off shaped, with what computing it used.</summary>
-        private sealed record Shared<T>(T Value, long Cost, int Height, long Peak, HashSet<ClosureKey> Closure, int RefinementHits, int NonConvergenceHits);
+        private sealed record Shared<T>(T Value, long Cost, int Height, long Peak, HashSet<ClosureKey> Closure, int RefinementHits, int NonConvergenceHits, Footprint Reads);
 
         /// <summary>A context-free answer at a fixed starting depth, with every intra-request entry and dial hit it produced.</summary>
         private sealed record SharedAtDepth<T>(
@@ -811,6 +882,76 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             ImmutableArray<LocalWrite> Writes,
             int RefinementHits,
             int NonConvergenceHits,
-            int DepthCuts);
+            int DepthCuts,
+            Footprint Reads);
+
+        private void ShareSlots()
+        {
+            _factSlot.Across = _across.Facts;
+            _pureSlot.Across = _across.Pure;
+            _exitSlot.Across = _across.Exits;
+        }
+
+        /// <summary>One mode's answers that all its views may use.</summary>
+        private sealed class Answers
+        {
+            public AcrossViews<ISymbol, TopFactEntry> TopFacts { get; } = new(SymbolEqualityComparer.Default);
+
+            public AcrossViews<ISymbol, TopPureEntry> TopPure { get; } = new(SymbolEqualityComparer.Default);
+
+            public AcrossViews<ISymbol, Shared<ValueFact>> Facts { get; } = new(SymbolEqualityComparer.Default);
+
+            public AcrossViews<ISymbol, Shared<bool>> Pure { get; } = new(SymbolEqualityComparer.Default);
+
+            public AcrossViews<IMethodSymbol, Shared<ConstructorExit>> Exits { get; } = new(SymbolEqualityComparer.Default);
+
+            public AcrossViews<(ISymbol Parameter, ISymbol Member), Tracked<ValueFact>> MemberFacts { get; } = new(new MemberFactKeyComparer());
+
+            public AcrossViews<(ISymbol Method, ISymbol Field), Tracked<ValueFact>> ReceiverFieldFacts { get; } = new(new MemberFactKeyComparer());
+
+            public AcrossViews<IMethodSymbol, Tracked<ImmutableArray<(IPropertySymbol Property, ValueFact Fact)>>> ValidatorFacts { get; } = new(SymbolEqualityComparer.Default);
+
+            public AcrossViews<IMethodSymbol, Tracked<ImmutableArray<(int First, int Second)>>> EqualLengthParams { get; } = new(SymbolEqualityComparer.Default);
+
+            public AcrossViews<IMethodSymbol, Tracked<ImmutableArray<(int ArrayOrdinal, int IndexOrdinal, int Offset)>>> ArrayIndexPostFacts { get; } = new(SymbolEqualityComparer.Default);
+        }
+
+        /// <summary>An answer of a cache of this view: taken from another view when its footprint holds here, computed otherwise.</summary>
+        private TValue Remembered<TKey, TValue>(
+            ConcurrentDictionary<TKey, Lazy<Tracked<TValue>>> own,
+            AcrossViews<TKey, Tracked<TValue>> across,
+            TKey key,
+            Func<TKey, TValue> compute)
+            where TKey : notnull
+        {
+            Tracked<TValue> answer = own.GetOrAdd(
+                key,
+                target => new Lazy<Tracked<TValue>>(
+                    () =>
+                    {
+                        if (across.Find(target, _removedByTree) is { } known)
+                        {
+                            return known;
+                        }
+
+                        TValue value;
+                        Footprint reads;
+                        using (Footprint.Record(out reads))
+                        {
+                            value = compute(target);
+                        }
+
+                        var computed = new Tracked<TValue>(value, reads);
+                        if (DialHits.Current is not null)
+                        {
+                            across.Add(target, computed, reads);
+                        }
+
+                        return computed;
+                    },
+                    LazyThreadSafetyMode.PublicationOnly)).Value;
+            Footprint.Current?.Add(answer.Reads);
+            return answer.Value;
+        }
     }
 }

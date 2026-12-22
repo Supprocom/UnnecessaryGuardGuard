@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 using UnnecessaryGuardGuard.Analysis;
@@ -29,7 +30,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly bool _hasInternalsVisibleTo;
         private readonly AnalysisLimits _limits;
         private readonly BodySource _bodies;
-        private readonly ConcurrentDictionary<ISymbol, ThrowHelperSummary?> _helpers = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<ISymbol, Tracked<ThrowHelperSummary?>> _helpers = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<RouteMode, Answers> _answersByMode;
+        private readonly Answers _across;
         private readonly Lazy<CallIndex> _index;
         private readonly RouteMode _mode;
         private readonly IReadOnlyDictionary<SyntaxTree, ImmutableArray<TextSpan>>? _removedByTree;
@@ -54,6 +57,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             _bodies = new BodySource(compilation);
             _index = new Lazy<CallIndex>(() => CallIndex.Build(compilation, _bodies, isPackable), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
             _mode = RouteMode.Strict;
+            _answersByMode = new ConcurrentDictionary<RouteMode, Answers>();
+            _across = _answersByMode.GetOrAdd(_mode, _ => new Answers());
+            ShareSlots();
         }
 
         // The same compilation, bodies and call index, asked under another mode or set of removed checks: its own answers, cached on its own.
@@ -68,6 +74,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             _mode = mode;
             _removedByTree = removedByTree is { Count: > 0 } ? removedByTree : null;
             ProofObserver = core.ProofObserver;
+            _answersByMode = core._answersByMode;
+            _across = _answersByMode.GetOrAdd(mode, _ => new Answers());
+            ShareSlots();
         }
 
         /// <summary>Told of every reason a message builds in this compilation's analysis (a test of the reasons); null in a build.</summary>
@@ -88,12 +97,29 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 ? (_removedByTree is null ? this : new CompilationFacts(this, _mode, removedByTree: null))
                 : new CompilationFacts(this, _mode, removedByTree);
 
-        internal IReadOnlyList<TextSpan>? RemovedConditionsIn(IOperation root) =>
-            _removedByTree is not null && _removedByTree.TryGetValue(root.Syntax.SyntaxTree, out ImmutableArray<TextSpan> spans) ? spans : null;
+        /// <summary>The removed checks that reach into <paramref name="root"/>, or null when none does.</summary>
+        internal IReadOnlyList<TextSpan>? RemovedConditionsIn(IOperation root)
+        {
+            SyntaxTree tree = root.Syntax.SyntaxTree;
+            TextSpan region = root.Syntax.Span;
+            ImmutableArray<TextSpan> spans = default;
+            bool any = _removedByTree is not null && _removedByTree.TryGetValue(tree, out spans);
+            Footprint.Current?.Read(tree, region, any ? spans : null);
+            if (!any)
+            {
+                return null;
+            }
+
+            TextSpan[] inside = spans.Where(span => span.OverlapsWith(region)).ToArray();
+            return inside.Length > 0 ? inside : null;
+        }
 
         internal bool IsRemovedCondition(SyntaxTree tree, TextSpan conditionSpan)
         {
-            if (_removedByTree is null || !_removedByTree.TryGetValue(tree, out ImmutableArray<TextSpan> spans))
+            ImmutableArray<TextSpan> spans = default;
+            bool any = _removedByTree is not null && _removedByTree.TryGetValue(tree, out spans);
+            Footprint.Current?.Read(tree, conditionSpan, any ? spans : null);
+            if (!any)
             {
                 return false;
             }
@@ -146,7 +172,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return null;
             }
 
-            return _helpers.GetOrAdd(method.OriginalDefinition, DetectThrowHelper);
+            Tracked<ThrowHelperSummary?> helper = _helpers.GetOrAdd(method.OriginalDefinition, TrackThrowHelper);
+            Footprint.Current?.Add(helper.Reads);
+            return helper.Value;
         }
 
         /// <inheritdoc />

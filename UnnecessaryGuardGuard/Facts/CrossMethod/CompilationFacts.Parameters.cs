@@ -45,7 +45,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return joined ?? ValueFact.Top;
         }
 
-        private readonly ConcurrentDictionary<(ISymbol Parameter, ISymbol Member), System.Lazy<ValueFact>> _memberFacts = new(new MemberFactKeyComparer());
+        private readonly ConcurrentDictionary<(ISymbol Parameter, ISymbol Member), System.Lazy<Tracked<ValueFact>>> _memberFacts = new(new MemberFactKeyComparer());
 
         [System.ThreadStatic]
         private static System.Collections.Generic.HashSet<(ISymbol Parameter, ISymbol Member)>? _activeMemberQueries;
@@ -54,9 +54,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public ValueFact MemberFactOf(IParameterSymbol parameter, IPropertySymbol member)
         {
             var key = (parameter.OriginalDefinition, member.OriginalDefinition);
-            if (_memberFacts.TryGetValue(key, out System.Lazy<ValueFact>? cached) && cached.IsValueCreated)
+            if (_memberFacts.TryGetValue(key, out System.Lazy<Tracked<ValueFact>>? cached) && cached.IsValueCreated)
             {
-                return cached.Value;
+                Footprint.Current?.Add(cached.Value.Reads);
+                return cached.Value.Value;
             }
 
             System.Collections.Generic.HashSet<(ISymbol Parameter, ISymbol Member)> active = _activeMemberQueries ??= new(new MemberFactKeyComparer());
@@ -72,9 +73,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return ComputeMemberFact((IParameterSymbol)key.Item1, (IPropertySymbol)key.Item2);
                 }
 
-                return _memberFacts.GetOrAdd(
+                return Remembered(
+                    _memberFacts,
+                    _across.MemberFacts,
                     key,
-                    _ => new System.Lazy<ValueFact>(() => ComputeMemberFact((IParameterSymbol)key.Item1, (IPropertySymbol)key.Item2), System.Threading.LazyThreadSafetyMode.PublicationOnly)).Value;
+                    k => ComputeMemberFact((IParameterSymbol)k.Item1, (IPropertySymbol)k.Item2));
             }
             finally
             {

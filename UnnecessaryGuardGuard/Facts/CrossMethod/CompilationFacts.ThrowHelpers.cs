@@ -12,6 +12,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
     internal sealed partial class CompilationFacts
     {
+        private Tracked<ThrowHelperSummary?> TrackThrowHelper(ISymbol symbol)
+        {
+            using Footprint.Recording recording = Footprint.Record(out Footprint reads);
+            return new Tracked<ThrowHelperSummary?>(DetectThrowHelper(symbol), reads);
+        }
+
         // Spec 15. A void method whose body is only tests that throw, written over its parameters.
         private ThrowHelperSummary? DetectThrowHelper(ISymbol symbol)
         {
@@ -64,10 +70,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 method,
                 conditions.ToImmutable(),
                 exceptionType,
-                new Lazy<MethodFacts?>(() => Detached(() =>
+                new Lazy<Tracked<MethodFacts?>>(() => Detached(() =>
                 {
                     using var scope = AnalysisLimits.Enter(_limits);
-                    return MethodFacts.Create(method, body.Root, _isPackable, this, stepLimit: null, RemovedConditionsIn(body.Root));
+                    using Footprint.Recording recording = Footprint.Record(out Footprint reads);
+                    return new Tracked<MethodFacts?>(
+                        MethodFacts.Create(method, body.Root, _isPackable, this, stepLimit: null, RemovedConditionsIn(body.Root)), reads);
                 })));
         }
 
