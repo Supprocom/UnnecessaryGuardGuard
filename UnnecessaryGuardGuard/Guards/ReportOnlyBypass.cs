@@ -193,7 +193,7 @@ namespace UnnecessaryGuardGuard.Guards
                             return false;
                         }
 
-                        var model = _compilation.GetSemanticModel(tree);
+                        var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_compilation, tree);
                         foreach (var reference in tree.GetRoot().DescendantNodes())
                         {
                             if (model.GetOperation(reference) is IFieldReferenceOperation use
@@ -331,7 +331,7 @@ namespace UnnecessaryGuardGuard.Guards
                         return false;
                     }
 
-                    var model = _compilation.GetSemanticModel(syntax.SyntaxTree);
+                    var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_compilation, syntax.SyntaxTree);
                     if (model.GetOperation(syntax) is not { } body || IsEmptyMethodBody(body))
                     {
                         Why = "unresolvable or empty method body: " + declared.Name;
@@ -487,7 +487,7 @@ namespace UnnecessaryGuardGuard.Guards
                             return false;
                         }
 
-                        SemanticModel model = _compilation.GetSemanticModel(tree);
+                        SemanticModel model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_compilation, tree);
                         foreach (SyntaxNode node in tree.GetRoot().DescendantNodes())
                         {
                             if (model.GetOperation(node) is IInvocationOperation inv
@@ -559,7 +559,7 @@ namespace UnnecessaryGuardGuard.Guards
                         return true;
                     }
 
-                    var model = _compilation.GetSemanticModel(tree);
+                    var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_compilation, tree);
                     foreach (var syntax in tree.GetRoot().DescendantNodes())
                     {
                         if (model.GetOperation(syntax) is IInvocationOperation call

@@ -252,7 +252,7 @@ namespace UnnecessaryGuardGuard.NullSafety
                 return false;
             }
 
-            var model = context.Compilation.GetSemanticModel(value.Syntax.SyntaxTree);
+            var model = value.SemanticModel ?? _state.GetSemanticModel(value.Syntax.SyntaxTree);
             if (requireMaybeNullState && !NullFlow.IsMaybeNullState(model, value.Syntax, context.CancellationToken))
             {
                 return false;

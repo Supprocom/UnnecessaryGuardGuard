@@ -343,7 +343,7 @@ namespace UnnecessaryGuardGuard.Guards
             .SelectMany(reference =>
             {
                 var syntax = reference.GetSyntax();
-                var model = compilation.GetSemanticModel(syntax.SyntaxTree);
+                var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, syntax.SyntaxTree);
                 var initializers = syntax is TypeDeclarationSyntax type
                     ? type.Members.SelectMany(member => member.ChildNodes().OfType<EqualsValueClauseSyntax>().Concat(member.DescendantNodes().OfType<EqualsValueClauseSyntax>())).Select(clause => clause.Value)
                     : Enumerable.Empty<SyntaxNode>();
@@ -353,7 +353,7 @@ namespace UnnecessaryGuardGuard.Guards
         // R1 for a tuple returned from a method: an element that holds a reason, followed through every caller to a loud sink.
         private static LoudSinkOutcome TupleReasonOutcome(Compilation compilation, IOperation raw, ITupleOperation tuple)
         {
-            var model = compilation.GetSemanticModel(raw.Syntax.SyntaxTree);
+            var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, raw.Syntax.SyntaxTree);
             if (!FlowsOut(raw.Syntax) || model.GetEnclosingSymbol(raw.Syntax.SpanStart) is not IMethodSymbol method)
             {
                 return LoudSinkOutcome.ProvenSilent;
@@ -437,7 +437,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         // The call is ConfigureAwait of Task, Task<T>, ValueTask or ValueTask<T>.
         private static bool IsConfigureAwait(Compilation compilation, InvocationExpressionSyntax invocation) =>
-            compilation.GetSemanticModel(invocation.SyntaxTree).GetSymbolInfo(invocation).Symbol is IMethodSymbol { Name: "ConfigureAwait" } method
+            UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, invocation.SyntaxTree).GetSymbolInfo(invocation).Symbol is IMethodSymbol { Name: "ConfigureAwait" } method
             && (WellKnown.IsSdkType(compilation, method.ContainingType, "System.Threading.Tasks.Task")
                 || WellKnown.IsSdkType(compilation, method.ContainingType, "System.Threading.Tasks.Task`1")
                 || WellKnown.IsSdkType(compilation, method.ContainingType, "System.Threading.Tasks.ValueTask")
@@ -453,7 +453,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static IEnumerable<ElementRead> ElementReadsOf(Compilation compilation, SyntaxNode call, int index)
         {
             var consumed = Consumed(compilation, call);
-            var model = compilation.GetSemanticModel(consumed.SyntaxTree);
+            var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, consumed.SyntaxTree);
 
             switch (consumed.Parent)
             {
@@ -467,7 +467,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return SymbolReads.ReferencesTo(compilation, local)
                         .Select(reference => reference.Parent as MemberAccessExpressionSyntax)
                         .OfType<MemberAccessExpressionSyntax>()
-                        .Where(access => access.Expression is IdentifierNameSyntax && IsTupleElement(compilation.GetSemanticModel(access.SyntaxTree), access.Name, index))
+                        .Where(access => access.Expression is IdentifierNameSyntax && IsTupleElement(UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, access.SyntaxTree), access.Name, index))
                         .Select(access => new ElementRead(access.Name.Identifier.ValueText, SymbolReads.EvaluateExpressionLoudSink(compilation, access)));
                 case ExpressionStatementSyntax:
                     // The tuple is discarded: nothing reads it.

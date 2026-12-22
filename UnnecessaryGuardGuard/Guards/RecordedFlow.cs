@@ -391,7 +391,7 @@ namespace UnnecessaryGuardGuard.Guards
                 var flows = new List<Flow>();
                 foreach (var call in SymbolReads.CallSitesOf(_compilation, definition))
                 {
-                    if (_compilation.GetSemanticModel(call.SyntaxTree).GetOperation(call) is not IInvocationOperation invocation)
+                    if (UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_compilation, call.SyntaxTree).GetOperation(call) is not IInvocationOperation invocation)
                     {
                         flows.Add(Unnamed("a call with no operation", call));
                         continue;
@@ -443,7 +443,7 @@ namespace UnnecessaryGuardGuard.Guards
                     foreach (var read in SymbolReads.ReadsOutside(_compilation, definition, writing))
                     {
                         var node = read.Parent is MemberAccessExpressionSyntax access && access.Name == read ? access : read.Parent is MemberBindingExpressionSyntax binding && binding.Name == read ? binding : read;
-                        reads.Add((node, _compilation.GetSemanticModel(node.SyntaxTree).GetOperation(node) is { } operation
+                        reads.Add((node, UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_compilation, node.SyntaxTree).GetOperation(node) is { } operation
                             ? Value(operation, depth)
                             : Unnamed("a read with no operation (" + Microsoft.CodeAnalysis.CSharp.CSharpExtensions.Kind(node) + " inside " + node.Parent?.GetType().Name + ")", node)));
                     }
@@ -569,7 +569,7 @@ namespace UnnecessaryGuardGuard.Guards
             // always (a condition fixed true), or never (fixed false); otherwise it depends on something else.
             private Reach ConditionVerdict(ExpressionSyntax condition, bool elseArm)
             {
-                if (_compilation.GetSemanticModel(condition.SyntaxTree).GetOperation(condition) is { } operation)
+                if (UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_compilation, condition.SyntaxTree).GetOperation(condition) is { } operation)
                 {
                     if (SiteColumnRules.ConstantTruth(operation) is not null)
                     {
@@ -653,7 +653,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             private Flow Returned(IOperation top, int depth)
             {
-                var model = _compilation.GetSemanticModel(top.Syntax.SyntaxTree);
+                var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_compilation, top.Syntax.SyntaxTree);
                 var enclosing = model.GetEnclosingSymbol(top.Syntax.SpanStart);
                 if (enclosing is IPropertySymbol ownProperty)
                 {
@@ -685,7 +685,7 @@ namespace UnnecessaryGuardGuard.Guards
                     }
 
                     var flows = calls
-                        .Select(call => _compilation.GetSemanticModel(call.SyntaxTree).GetOperation(call) is { } operation ? Value(operation, depth + 1) : Unnamed("a call with no operation", call))
+                        .Select(call => UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_compilation, call.SyntaxTree).GetOperation(call) is { } operation ? Value(operation, depth + 1) : Unnamed("a call with no operation", call))
                         .ToList();
 
                     // A caller that drops the value is a proven drop, whatever the others do.

@@ -216,7 +216,7 @@ namespace UnnecessaryGuardGuard.Guards
                 PropertyDeclarationSyntax prop => prop.Initializer?.Value ?? prop.ExpressionBody?.Expression,
                 _ => null,
             };
-            return initSyntax is null ? null : compilation.GetSemanticModel(initSyntax.SyntaxTree).GetOperation(initSyntax);
+            return initSyntax is null ? null : UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, initSyntax.SyntaxTree).GetOperation(initSyntax);
         }
 
         /// <summary>The branch as a list of statements: none for a branch the site does not have.</summary>
@@ -757,7 +757,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (block is not null)
             {
-                var flow = compilation.GetSemanticModel(syntax.SyntaxTree).AnalyzeControlFlow(block);
+                var flow = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, syntax.SyntaxTree).AnalyzeControlFlow(block);
                 return flow.Succeeded && !flow.EndPointIsReachable && flow.ReturnStatements.IsEmpty;
             }
 
@@ -804,7 +804,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return "declaring syntax tree is not in this compilation";
             }
 
-            return compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax) is null ? "no operation for its declaration (" + Microsoft.CodeAnalysis.CSharp.CSharpExtensions.Kind(syntax) + ")" : null;
+            return UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, syntax.SyntaxTree).GetOperation(syntax) is null ? "no operation for its declaration (" + Microsoft.CodeAnalysis.CSharp.CSharpExtensions.Kind(syntax) + ")" : null;
         }
 
         internal static bool CanInspectHelperBody(Compilation compilation, IMethodSymbol method, out IOperation? bodyOperation)
@@ -826,7 +826,7 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 var syntax = def.DeclaringSyntaxReferences[0].GetSyntax();
                 return compilation.ContainsSyntaxTree(syntax.SyntaxTree)
-                    ? compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax)
+                    ? UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, syntax.SyntaxTree).GetOperation(syntax)
                     : null;
             });
             return bodyOperation is not null;
@@ -1051,7 +1051,7 @@ namespace UnnecessaryGuardGuard.Guards
             };
             return initSyntax is null
                 ? null
-                : ValidityTests.StripConversions(compilation.GetSemanticModel(initSyntax.SyntaxTree).GetOperation(initSyntax)) as IObjectCreationOperation;
+                : ValidityTests.StripConversions(UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, initSyntax.SyntaxTree).GetOperation(initSyntax)) as IObjectCreationOperation;
         }
 
         private static bool IsHiddenDescriptorCreation(Compilation compilation, IObjectCreationOperation creation)

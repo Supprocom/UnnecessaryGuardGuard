@@ -868,7 +868,7 @@ namespace UnnecessaryGuardGuard.Guards
                     {
                         foreach (var assign in nodes.SpreadAssignments)
                         {
-                            if (comp.GetSemanticModel(nodes.Tree).GetSymbolInfo(assign.Left).Symbol is { } assigned)
+                            if (UnnecessaryGuardGuard.Analysis.CompilationModels.Of(comp, nodes.Tree).GetSymbolInfo(assign.Left).Symbol is { } assigned)
                             {
                                 set.Add(assigned);
                                 set.Add(assigned.OriginalDefinition);

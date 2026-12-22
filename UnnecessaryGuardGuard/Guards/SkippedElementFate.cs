@@ -178,7 +178,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static List<(IForEachLoopOperation Loop, HashSet<ISymbol> CollectionRefs)> ConsumingForEachLoopsOf(Compilation comp, ProgramIndex.TreeNodes nodes)
         {
             var found = new List<(IForEachLoopOperation Loop, HashSet<ISymbol> CollectionRefs)>();
-            var model = comp.GetSemanticModel(nodes.Tree);
+            var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(comp, nodes.Tree);
             foreach (var syntax in nodes.ForEachLoops)
             {
                 if (model.GetOperation(syntax) is IForEachLoopOperation other)

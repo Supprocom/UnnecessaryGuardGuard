@@ -356,7 +356,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return false;
             }
 
-            SemanticModel model = modelProvider is not null ? modelProvider(initSyntax.SyntaxTree) : compilation.GetSemanticModel(initSyntax.SyntaxTree);
+            SemanticModel model = modelProvider is not null ? modelProvider(initSyntax.SyntaxTree) : Analysis.CompilationModels.Of(compilation, initSyntax.SyntaxTree);
             var initOperation = model.GetOperation(initSyntax);
             return ContainsNamedSource(initOperation, compilation, modelProvider, visited, dotNetNamedClears);
         }
@@ -401,7 +401,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return false;
             }
 
-            SemanticModel model = modelProvider is not null ? modelProvider(expr.SyntaxTree) : compilation.GetSemanticModel(expr.SyntaxTree);
+            SemanticModel model = modelProvider is not null ? modelProvider(expr.SyntaxTree) : Analysis.CompilationModels.Of(compilation, expr.SyntaxTree);
             return ContainsNamedSource(model.GetOperation(expr), compilation, modelProvider, visited, dotNetNamedClears);
         }
 

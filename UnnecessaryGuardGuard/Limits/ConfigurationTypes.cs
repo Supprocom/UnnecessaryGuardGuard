@@ -125,7 +125,7 @@ namespace UnnecessaryGuardGuard.Limits
         {
             var loaders = new List<LoaderCall>();
             var genericCalls = new List<GenericCall>();
-            var model = compilation.GetSemanticModel(nodes.Tree);
+            var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, nodes.Tree);
             foreach (var syntax in nodes.Invocations)
             {
                 if (model.GetOperation(syntax) is not IInvocationOperation invocation)

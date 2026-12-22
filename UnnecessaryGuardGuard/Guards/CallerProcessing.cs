@@ -73,7 +73,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return null;
                 }
 
-                calls.Add((compilation.GetSemanticModel(identifier.SyntaxTree), invocation));
+                calls.Add((UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, identifier.SyntaxTree), invocation));
             }
 
             bool hasNonRecursiveCaller = calls.Any(call =>

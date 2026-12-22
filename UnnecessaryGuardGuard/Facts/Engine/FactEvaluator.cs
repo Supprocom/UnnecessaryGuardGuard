@@ -172,7 +172,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 if (compilation.ContainsSyntaxTree(syntaxRef.SyntaxTree)
                     && syntaxRef.GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.VariableDeclaratorSyntax { Initializer.Value: { } initSyntax })
                 {
-                    IOperation? initOp = Guards.ValidityTests.StripConversions(compilation.GetSemanticModel(syntaxRef.SyntaxTree).GetOperation(initSyntax));
+                    IOperation? initOp = Guards.ValidityTests.StripConversions(Analysis.CompilationModels.Of(compilation, syntaxRef.SyntaxTree).GetOperation(initSyntax));
                     if (initOp is IArrayCreationOperation { Initializer: { } arrInit } && arrInit.ElementValues.Length > 0)
                     {
                         return arrInit.ElementValues.Length;

@@ -11,12 +11,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
     internal sealed class BodySource
     {
         private readonly Compilation _compilation;
-        private readonly ConcurrentDictionary<SyntaxTree, SemanticModel> _models = new();
+        private readonly ConcurrentDictionary<SyntaxTree, SemanticModel> _models;
         private readonly ConcurrentDictionary<ISymbol, BodyRoot?> _bodies = new(SymbolEqualityComparer.Default);
 
-        public BodySource(Compilation compilation) => _compilation = compilation;
+        public BodySource(Compilation compilation)
+        {
+            _compilation = compilation;
+            _models = Analysis.CompilationModels.MapOf(compilation);
+        }
 
-        public SemanticModel ModelOf(SyntaxTree tree) => _models.GetOrAdd(tree, key => _compilation.GetSemanticModel(key));
+        public SemanticModel ModelOf(SyntaxTree tree) =>
+            _models.TryGetValue(tree, out SemanticModel? existing)
+                ? existing
+                : _models.GetOrAdd(tree, key => _compilation.GetSemanticModel(key));
 
         /// <summary>The body of a method declared in this compilation, or null when it has none here.</summary>
         public BodyRoot? BodyOf(IMethodSymbol method) => _bodies.GetOrAdd(method.OriginalDefinition, Find);

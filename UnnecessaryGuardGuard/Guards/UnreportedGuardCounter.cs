@@ -55,7 +55,7 @@ namespace UnnecessaryGuardGuard.Guards
                     continue;
                 }
 
-                var model = compilation.GetSemanticModel(tree);
+                var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, tree);
                 foreach (var node in tree.GetRoot().DescendantNodes())
                 {
                     switch (node)

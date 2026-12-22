@@ -86,7 +86,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static IOperation? OperationOf(Compilation compilation, IdentifierNameSyntax name)
         {
             SyntaxNode node = name.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, name) ? access : name;
-            return compilation.GetSemanticModel(name.SyntaxTree).GetOperation(node);
+            return UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, name.SyntaxTree).GetOperation(node);
         }
 
         // The reference is the target of an assignment, an increment, a ref or out argument, a deconstruction, or has its address taken.
@@ -146,7 +146,7 @@ namespace UnnecessaryGuardGuard.Guards
                 ProgramIndex.Of(compilation).Trees,
                 nodes =>
                 {
-                    var model = compilation.GetSemanticModel(nodes.Tree);
+                    var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, nodes.Tree);
                     return nodes.Invocations.Any(call =>
                         model.GetSymbolInfo(call).Symbol is IMethodSymbol method && (symbols.IsReflectionDispatch(method) || symbols.IsLookupByName(method)));
                 }).Any(found => found);

@@ -39,7 +39,7 @@ namespace UnnecessaryGuardGuard.Guards
         /// <summary>Follows a value expression (such as a tuple member read) to determine whether it reaches a loud sink.</summary>
         public static LoudSinkOutcome EvaluateExpressionLoudSink(Compilation compilation, SyntaxNode expressionSyntax)
         {
-            var model = compilation.GetSemanticModel(expressionSyntax.SyntaxTree);
+            var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, expressionSyntax.SyntaxTree);
             if (model.GetOperation(expressionSyntax) is not { } operation)
             {
                 return LoudSinkOutcome.ProvenSilent;
@@ -142,7 +142,7 @@ namespace UnnecessaryGuardGuard.Guards
             var best = LoudSinkOutcome.ProvenSilent;
             foreach (var callSyntax in CallSitesOf(compilation, method))
             {
-                var model = compilation.GetSemanticModel(callSyntax.SyntaxTree);
+                var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, callSyntax.SyntaxTree);
                 if (model.GetOperation(callSyntax) is not IInvocationOperation invocation)
                 {
                     continue;
@@ -189,7 +189,7 @@ namespace UnnecessaryGuardGuard.Guards
             var operationNode = readSyntax.Parent is MemberAccessExpressionSyntax access && access.Name == readSyntax
                 ? access
                 : readSyntax;
-            var model = compilation.GetSemanticModel(operationNode.SyntaxTree);
+            var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, operationNode.SyntaxTree);
             if (model.GetOperation(operationNode) is not { } operation)
             {
                 return LoudSinkOutcome.ProvenSilent;
@@ -479,7 +479,7 @@ namespace UnnecessaryGuardGuard.Guards
             TraversalState state,
             int depth)
         {
-            var model = compilation.GetSemanticModel(syntax.SyntaxTree);
+            var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, syntax.SyntaxTree);
             var enclosing = model.GetEnclosingSymbol(syntax.SpanStart);
             if (enclosing is IPropertySymbol property)
             {
@@ -534,7 +534,7 @@ namespace UnnecessaryGuardGuard.Guards
             var allCallers = LoudSinkOutcome.ProvenLoud;
             foreach (var call in calls)
             {
-                var callModel = compilation.GetSemanticModel(call.SyntaxTree);
+                var callModel = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, call.SyntaxTree);
                 var outcome = callModel.GetOperation(call) is { } callOp
                     ? EvaluateOperationSink(compilation, callOp, state, depth + 1)
                     : LoudSinkOutcome.ProvenSilent;
@@ -598,7 +598,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             foreach (var name in candidates)
             {
-                var referenced = compilation.GetSemanticModel(name.SyntaxTree).GetSymbolInfo(name).Symbol;
+                var referenced = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, name.SyntaxTree).GetSymbolInfo(name).Symbol;
                 if (SymbolEqualityComparer.Default.Equals(referenced?.OriginalDefinition, definition))
                 {
                     references.Add(name);
@@ -650,7 +650,7 @@ namespace UnnecessaryGuardGuard.Guards
             var references = new List<IdentifierNameSyntax>();
             foreach (var root in roots)
             {
-                var model = compilation.GetSemanticModel(root.SyntaxTree);
+                var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, root.SyntaxTree);
                 foreach (var name in root.DescendantNodes().OfType<IdentifierNameSyntax>())
                 {
                     if (string.Equals(name.Identifier.ValueText, targetName, StringComparison.Ordinal)
@@ -676,7 +676,7 @@ namespace UnnecessaryGuardGuard.Guards
                 PostfixUnaryExpressionSyntax postfix => postfix.IsKind(SyntaxKind.PostIncrementExpression) || postfix.IsKind(SyntaxKind.PostDecrementExpression),
                 ArgumentSyntax argument => argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) || IsDiscardedInterlockedMutation(compilation, argument),
                 MemberAccessExpressionSyntax receiver => receiver.Expression == node
-                    && compilation.GetSemanticModel(receiver.SyntaxTree).GetSymbolInfo(receiver).Symbol is IMethodSymbol stores
+                    && UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, receiver.SyntaxTree).GetSymbolInfo(receiver).Symbol is IMethodSymbol stores
                     && CollectionStores.IsStore(compilation, stores),
                 null => false,
                 SyntaxNode => false,
@@ -689,7 +689,7 @@ namespace UnnecessaryGuardGuard.Guards
             && list.Arguments.Count > 0
             && list.Arguments[0] == argument
             && list.Parent is InvocationExpressionSyntax { Parent: ExpressionStatementSyntax, Expression: MemberAccessExpressionSyntax member }
-            && compilation.GetSemanticModel(member.SyntaxTree).GetSymbolInfo(member).Symbol is IMethodSymbol mutation
+            && UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, member.SyntaxTree).GetSymbolInfo(member).Symbol is IMethodSymbol mutation
                 && WellKnown.IsSdkType(compilation, mutation.ContainingType, "System.Threading.Interlocked")
                 && mutation.Name is "Increment" or "Decrement" or "Add" or "Exchange" or "CompareExchange";
     }

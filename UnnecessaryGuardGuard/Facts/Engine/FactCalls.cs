@@ -118,7 +118,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
                     IAnonymousFunctionOperation? lambda = unwrapped as IAnonymousFunctionOperation
                         ?? (unwrapped.Syntax.SyntaxTree is { } tree && compilation.ContainsSyntaxTree(tree)
-                            ? compilation.GetSemanticModel(tree).GetOperation(unwrapped.Syntax) as IAnonymousFunctionOperation
+                            ? Analysis.CompilationModels.Of(compilation, tree).GetOperation(unwrapped.Syntax) as IAnonymousFunctionOperation
                             : null);
                     if (lambda is null || lambda.Body.DescendantsAndSelf().Any(node => IsKillingCall(node, compilation)))
                     {

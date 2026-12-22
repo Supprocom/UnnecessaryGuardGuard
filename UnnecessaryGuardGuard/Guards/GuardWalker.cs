@@ -3270,7 +3270,7 @@ namespace UnnecessaryGuardGuard.Guards
                 {
                     var perTree = ProgramIndex.InParallel(
                         comp.SyntaxTrees.ToArray(),
-                        tree => comp.GetSemanticModel(tree).GetOperation(tree.GetRoot()) is { } root ? StateWrites.Of(root, null) : new System.Collections.Generic.List<StateWrite>());
+                        tree => UnnecessaryGuardGuard.Analysis.CompilationModels.Of(comp, tree).GetOperation(tree.GetRoot()) is { } root ? StateWrites.Of(root, null) : new System.Collections.Generic.List<StateWrite>());
                     return new System.Collections.Generic.HashSet<ISymbol>(perTree.SelectMany(writes => writes).Select(w => w.Symbol.OriginalDefinition), SymbolEqualityComparer.Default);
                 })).Value;
 
@@ -4801,7 +4801,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return false;
                 }
 
-                var initializerOperation = _model.Compilation.GetSemanticModel(initializer.SyntaxTree).GetOperation(initializer.Value);
+                var initializerOperation = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_model.Compilation, initializer.SyntaxTree).GetOperation(initializer.Value);
                 return IsHardcodedValue(initializerOperation, depth + 1);
             }
 
@@ -5762,7 +5762,7 @@ namespace UnnecessaryGuardGuard.Guards
 
                 if (initializer is not null
                     && _model.Compilation.ContainsSyntaxTree(initializer.SyntaxTree)
-                    && _model.Compilation.GetSemanticModel(initializer.SyntaxTree).GetConstantValue(initializer) is { HasValue: true, Value: bool value })
+                    && UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_model.Compilation, initializer.SyntaxTree).GetConstantValue(initializer) is { HasValue: true, Value: bool value })
                 {
                     return value;
                 }
@@ -5793,7 +5793,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            var op = _model.Compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax);
+            var op = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_model.Compilation, syntax.SyntaxTree).GetOperation(syntax);
             if (op is null)
             {
                 return false;

@@ -235,7 +235,7 @@ namespace UnnecessaryGuardGuard.Guards
                     continue;
                 }
 
-                var otherModel = compilation.GetSemanticModel(declaration.SyntaxTree);
+                var otherModel = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, declaration.SyntaxTree);
                 foreach (var member in declaration.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.BaseMethodDeclarationSyntax>())
                 {
                     if (otherModel.GetDeclaredSymbol(member) is not IMethodSymbol method)
@@ -417,7 +417,7 @@ namespace UnnecessaryGuardGuard.Guards
                     continue;
                 }
 
-                var model = compilation.GetSemanticModel(decl.SyntaxTree);
+                var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, decl.SyntaxTree);
                 foreach (var member in decl.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.BaseMethodDeclarationSyntax>())
                 {
                     if (model.GetOperation(member) is { } memberOp
@@ -533,7 +533,7 @@ namespace UnnecessaryGuardGuard.Guards
                     continue;
                 }
 
-                var model = compilation.GetSemanticModel(declaration.SyntaxTree);
+                var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, declaration.SyntaxTree);
                 if (declaration.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
                     .Any(call => SymbolEqualityComparer.Default.Equals((model.GetSymbolInfo(call).Symbol as IMethodSymbol)?.OriginalDefinition, method.OriginalDefinition)))
                 {

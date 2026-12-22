@@ -28,7 +28,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         /// <summary>The identity judgement of a compilation, one per compilation.</summary>
         public static IdentityUse For(Compilation compilation) =>
-            ForCompilation.GetValue(compilation, key => new IdentityUse(key, tree => key.GetSemanticModel(tree)));
+            ForCompilation.GetValue(compilation, key => new IdentityUse(key, tree => CompilationModels.Of(key, tree)));
 
         public IdentityUse(Compilation compilation, Func<SyntaxTree, SemanticModel> modelOf)
         {

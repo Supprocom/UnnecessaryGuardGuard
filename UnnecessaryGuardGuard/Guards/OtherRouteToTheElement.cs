@@ -186,7 +186,7 @@ namespace UnnecessaryGuardGuard.Guards
                     continue;
                 }
 
-                var model = compilation.GetSemanticModel(declaration.SyntaxTree);
+                var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, declaration.SyntaxTree);
                 foreach (var loop in declaration.DescendantNodes().OfType<ForEachStatementSyntax>())
                 {
                     if (model.GetEnclosingSymbol(loop.SpanStart) is IMethodSymbol other
