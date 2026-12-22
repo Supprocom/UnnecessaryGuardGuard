@@ -22,7 +22,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public IParameterSymbol? ZeroWhenNull(IParameterSymbol pointer)
         {
             Tracked<IParameterSymbol?> tracked = _zeroWhenNull.GetOrAdd(pointer.OriginalDefinition, TrackZeroWhenNull);
-            Footprint.Current?.Add(tracked.Reads);
+            Footprint.Use(tracked.Reads);
             return tracked.Value;
         }
 

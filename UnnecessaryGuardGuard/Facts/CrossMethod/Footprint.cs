@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -29,8 +31,31 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // The whole of it, gathered on first need; an immutable object published once.
         private Flat? _flat;
 
+        // Its own cuts and those of what it used, copied as they are added, so a finished footprint has all of them without gathering.
+        private HashSet<DialHit>? _cuts;
+
         /// <summary>The footprint of the computation running on this thread, or null.</summary>
         public static Footprint? Current => _current;
+
+        /// <summary>The dial cuts made while this was computed, its own and those of what it used; null when there was none.</summary>
+        public IReadOnlyCollection<DialHit>? Cuts => _cuts;
+
+        /// <summary>True when the computation was cut inside a solve: at the refinement depth or before it converged.</summary>
+        public bool HasEngineCut => _cuts?.Any(static cut => cut.Kind is DialKind.RefinementDepth or DialKind.NonConvergence) == true;
+
+        /// <summary>Records a cut made by this computation, so whoever takes its kept answer counts it too.</summary>
+        public void NoteCut(DialHit cut)
+        {
+            ThrowIfGathered();
+            _ = (_cuts ??= new HashSet<DialHit>()).Add(cut);
+        }
+
+        /// <summary>Takes a kept answer's footprint: what it read joins the running computation, and its cuts are counted here.</summary>
+        public static void Use(Footprint kept)
+        {
+            _current?.Add(kept);
+            DialHits.Replay(kept);
+        }
 
         /// <summary>Starts the footprint of one computation; on dispose it is added to the computation around it.</summary>
         public static Recording Record(out Footprint footprint)
@@ -94,6 +119,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             ThrowIfGathered();
             DiffersWhenMissed |= other.DiffersWhenMissed;
             DiffersWhenClosed |= other.DiffersWhenClosed;
+            if (other._cuts is not null && !ReferenceEquals(other, this))
+            {
+                (_cuts ??= new HashSet<DialHit>()).UnionWith(other._cuts);
+            }
+
             if (ReferenceEquals(other, this)
                 || (!other._hasRegions && !other._hasSeen)
                 || !(_innerSet ??= new HashSet<Footprint>()).Add(other))

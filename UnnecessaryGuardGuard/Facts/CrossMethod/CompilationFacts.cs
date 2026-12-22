@@ -199,7 +199,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 using SolveReceipt.Scope suspended = SolveReceipt.Suspend();
                 return TrackThrowHelper(target);
             });
-            Footprint.Current?.Add(helper.Reads);
+            Footprint.Use(helper.Reads);
             return helper.Value;
         }
 

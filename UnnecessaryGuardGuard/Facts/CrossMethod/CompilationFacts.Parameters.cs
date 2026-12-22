@@ -146,7 +146,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             if (_memberFacts.TryGetValue(key, out System.Lazy<Tracked<MemberFactAnswer>>? cached) && cached.IsValueCreated)
             {
                 Tracked<MemberFactAnswer> ready = cached.Value;
-                Footprint.Current?.Add(ready.Reads);
+                Footprint.Use(ready.Reads);
                 Analysis.DialHits.Current?.AddEngineHits(ready.Value.RefHits, ready.Value.NonConvHits);
                 return ready.Value.Fact;
             }
@@ -330,7 +330,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public bool HasNoUnknownCallers(IMethodSymbol method)
         {
             Tracked<bool> tracked = _noUnknownCallers.GetOrAdd(method.OriginalDefinition, TrackHasNoUnknownCallers);
-            Footprint.Current?.Add(tracked.Reads);
+            Footprint.Use(tracked.Reads);
             return tracked.Value;
         }
 

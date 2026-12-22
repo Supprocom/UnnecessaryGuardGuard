@@ -312,7 +312,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
-            Footprint.Current?.Add(reads);
+            Footprint.Use(reads);
             Analysis.DialHits.Current?.AddEngineHits(entry.RefHits, entry.NonConvHits);
             fact = entry.Fact;
             return true;

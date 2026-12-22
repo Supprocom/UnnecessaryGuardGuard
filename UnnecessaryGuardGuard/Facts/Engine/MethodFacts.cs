@@ -135,6 +135,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
+            Analysis.DialHits.Replay(_solveReads);
             var copy = new MethodFacts(this, symbolFacts, _needed, _solveReads);
             foreach (ISymbol symbol in _solveAsked)
             {
@@ -433,7 +434,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             // UGG override: UGG7001
             // Why: the 0 is the neutral hit count when no DialHits counter is active on the calling thread, used only in a delta across Solve().
             int nonConvDelta = (dials?.NonConvergence ?? 0) - nonConvBefore;
-            if (receiptBuilder is { Uncacheable: false } && refDelta == 0 && nonConvDelta == 0)
+            if (receiptBuilder is { Uncacheable: false } && refDelta == 0 && nonConvDelta == 0 && facts._solveReads?.HasEngineCut != true)
             {
                 StoreInSolveBank(shape, bankKey, needed, receiptBuilder.Build(), facts);
             }
