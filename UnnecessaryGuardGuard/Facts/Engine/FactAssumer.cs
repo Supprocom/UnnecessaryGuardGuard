@@ -216,6 +216,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return AssumeNull(state, operand, wantNull: (kind == BinaryOperatorKind.Equals) == truth);
             }
 
+            if ((kind == BinaryOperatorKind.Equals && truth) || (kind == BinaryOperatorKind.NotEquals && !truth))
+            {
+                state = AssumeZeroFields(AssumeZeroFields(state, left, right), right, left);
+            }
+
             bool lifted = FactTypes.IsNullableValue(left.Type) || FactTypes.IsNullableValue(right.Type);
             if (lifted && !truth && FactRelations.IsOrdering(kind))
             {
@@ -418,6 +423,30 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             TrackedValue key = TrackedValue.ForParameter(count);
             ValueFact current = state.Get(key);
             return Narrow(state, key, current.WithRange(current.Range.Meet(Interval.Range(0, 0))));
+        }
+
+        // A field of a readonly struct is 0 and every value of the struct keeps another field 0 with it.
+        private FactState AssumeZeroFields(FactState state, IOperation operand, IOperation zero)
+        {
+            if (FactContext.Unwrap(zero).ConstantValue is not { HasValue: true, Value: 0 }
+                || FactContext.Unwrap(operand) is not IFieldReferenceOperation { Field: var field } reference
+                || !CrossMethod.CompilationFacts.MayHaveZeroPartner(field)
+                || _context.CompilationFacts is not { } facts
+                || _context.TryGetKey(reference) is not { Kind: TrackedKind.Member, Instance: { } owner })
+            {
+                return state;
+            }
+
+            // What the constructors and their callers write isn't in the solve's receipt, so the solve isn't kept for another compilation.
+            SolveReceipt.NoteUncacheable();
+            foreach (IFieldSymbol partner in facts.ZeroWhenZero(field))
+            {
+                TrackedValue key = TrackedValue.ForMember(owner, partner);
+                ValueFact current = state.Get(key);
+                state = Narrow(state, key, current.WithRange(current.Range.Meet(Interval.Range(0, 0))));
+            }
+
+            return state;
         }
 
         private FactState AssumePattern(FactState state, IOperation value, IPatternOperation pattern, bool truth)

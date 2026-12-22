@@ -599,6 +599,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             switch (FactContext.Unwrap(target))
             {
+                // A `ref readonly` local moves to another element: what was read through it is gone.
+                case ILocalReferenceOperation { Local: { RefKind: RefKind.RefReadOnly } moved }:
+                    return state.Kill(TrackedValue.ForLocal(moved));
                 case IArrayElementReferenceOperation:
                     return state.KillWhere(static k => k.Kind == TrackedKind.Element);
                 case IPropertyReferenceOperation spanIndexer when FactContext.IsSpanIndexer(spanIndexer):
