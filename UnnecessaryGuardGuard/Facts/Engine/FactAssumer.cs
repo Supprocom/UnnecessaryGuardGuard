@@ -418,7 +418,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // only null fails it; or the types are sealed and unrelated, so it never matches.
         private FactState AssumeType(FactState state, IOperation value, ITypeSymbol target, bool truth)
         {
-            bool? always = StaticTypeMatch(value.Type, target);
+            bool? always = RegisteredTypeMatch(value, target) ?? StaticTypeMatch(value.Type, target);
             if (always is false)
             {
                 return truth ? state.AsBottom() : state;
@@ -431,12 +431,29 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             if (always is true)
             {
+                if (RegisteredOperation.InterfacesOf(_context.Root, value) is not null)
+                {
+                    return state.AsBottom();
+                }
+
                 return value.Type is { IsValueType: true } and not INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }
                     ? state.AsBottom()
                     : AssumeNull(state, value, wantNull: true);
             }
 
             return state;
+        }
+
+        // A registered action's operation: it matches when every registered kind's interface does, and never when none can.
+        private bool? RegisteredTypeMatch(IOperation value, ITypeSymbol target)
+        {
+            if (RegisteredOperation.InterfacesOf(_context.Root, value) is not { } registered)
+            {
+                return null;
+            }
+
+            bool? first = StaticTypeMatch(registered[default], target);
+            return registered.All(kind => StaticTypeMatch(kind, target) == first) ? first : null;
         }
 
         // True: every non-null value of the static type matches. False: none does. Null: not known.
