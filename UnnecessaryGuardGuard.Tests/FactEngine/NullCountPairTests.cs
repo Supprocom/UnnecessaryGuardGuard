@@ -69,6 +69,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         [InlineData("P other = this; other._slots = null; _capacity = 0;", false)]
         [InlineData("P other = this; other?._slots = null;", false)]
         [InlineData("fixed (int** p = &_slots) { *p = null; }", false)]
+        [InlineData("_ = System.Text.Json.JsonSerializer.Deserialize<P>(\"{}\");", false)]
         public async Task ANullPointerHasTheCountZero(string clear, bool unneeded)
         {
             var diagnostics = await AnalyzerHarness.RunAsync(Template.Replace("CLEAR", clear, StringComparison.Ordinal)).ConfigureAwait(true);
