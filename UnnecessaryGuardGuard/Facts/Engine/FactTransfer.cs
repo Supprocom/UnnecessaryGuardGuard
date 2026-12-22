@@ -579,7 +579,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             state
                 .TaintFieldArrays()
                 .KillNonLocalKeys(f => compFacts.CanPreservePrivateFieldAcrossCall(f, callee))
-                .ForgetMutableLengths(key => HasImmutableLength(key, _context.Compilation));
+                .ForgetMutableLengths();
 
         private FactState KillTargets(FactState state, IOperation target)
         {
@@ -632,6 +632,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return state.KillWhere(static k => k.Kind == TrackedKind.Element);
                 case IPropertyReferenceOperation spanIndexer when FactContext.IsSpanIndexer(spanIndexer):
                     return state.KillWhere(k => k.Kind == TrackedKind.Element && SymbolEqualityComparer.Default.Equals(k.Type, spanIndexer.Type));
+                case IPropertyReferenceOperation keyed when MayAddAnEntry(keyed.Property):
+                    return state.ForgetMutableLengths();
                 case IFieldReferenceOperation field:
                     return state.Kill(TrackedValue.ForField(field.Field));
                 case IPropertyReferenceOperation property when TrackedValue.WrittenFieldOf(property.Property) is { } written:
@@ -691,12 +693,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private FactState KillNonLocals(FactState state) =>
             state
                 .TaintFieldArrays()
-                .KillNonLocalKeys(preserveField: null)
-                .ForgetMutableLengths(key => HasImmutableLength(key, _context.Compilation));
+                .KillNonLocalKeys(_context.HeldField is { } held ? field => SymbolEqualityComparer.Default.Equals(field, held) : null)
+                .ForgetMutableLengths();
 
-        private static bool HasImmutableLength(TrackedValue key, Compilation? compilation) =>
-            key.Type is IArrayTypeSymbol
-            || key.Type?.SpecialType == SpecialType.System_String
-            || FactContext.IsSpanType(key.Type, compilation);
+        internal static bool HasImmutableLength(ITypeSymbol? type, Compilation? compilation) =>
+            type is IArrayTypeSymbol
+            || type?.SpecialType == SpecialType.System_String
+            || FactContext.IsSpanType(type, compilation);
+
+        // `map[key] = value` adds an entry when the key is new, and it is a write, not a call.
+        private static bool MayAddAnEntry(IPropertySymbol property) =>
+            property.IsIndexer
+            && (IsDictionary(property.ContainingType) || property.ContainingType.AllInterfaces.Any(IsDictionary));
+
+        private static bool IsDictionary(INamedTypeSymbol type) =>
+            WellKnown.IsLibraryType(type, "System.Collections.Generic.IDictionary`2", "System.Collections.IDictionary");
     }
 }

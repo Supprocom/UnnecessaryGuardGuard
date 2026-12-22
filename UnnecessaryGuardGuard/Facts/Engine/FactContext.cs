@@ -139,6 +139,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The method (or local function or lambda) whose body is analysed.</summary>
         public IMethodSymbol Method { get; }
 
+        /// <summary>
+        /// The field a constructor is solved for to see what it leaves there: a call keeps it, and the settable auto-property it
+        /// backs is read and written as the field. Null in every other solve.
+        /// </summary>
+        public IFieldSymbol? HeldField { get; init; }
+
         /// <summary>The facts that come from outside the method.</summary>
         public ISymbolFacts SymbolFacts { get; }
 
@@ -470,7 +476,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             switch (key.Kind)
             {
                 case TrackedKind.Parameter when key.Symbol is IParameterSymbol parameter:
-                    return unknown.Meet(SymbolFacts.FactOf(parameter));
+                    // A parameter of another method is read here by a lambda or local function, which runs at any later time.
+                    ValueFact passed = unknown.Meet(SymbolFacts.FactOf(parameter));
+                    return SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol?.OriginalDefinition, Method.OriginalDefinition)
+                        || FactTransfer.HasImmutableLength(parameter.Type, Compilation)
+                            ? passed
+                            : FactState.WithoutLength(passed);
                 case TrackedKind.Field when key.Symbol is IFieldSymbol field:
                     ValueFact baseFieldFact = unknown.Meet(SymbolFacts.FactOf(field));
                     return !field.IsReadOnly && !SymbolFacts.SeedsFields && CompilationFacts is { } compFacts
@@ -574,7 +585,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
-            IFieldSymbol? backing = TrackedValue.BackingFieldOf(property);
+            IFieldSymbol? backing = HeldField is { } held && SymbolEqualityComparer.Default.Equals(held.AssociatedSymbol, property)
+                && TrackedValue.HandsOutItsField(property) && TrackedValue.StoresInItsField(property)
+                ? held
+                : TrackedValue.BackingFieldOf(property);
             return backing is null || _untracked.Contains(backing) ? null : InternFieldKey(backing);
         }
 
