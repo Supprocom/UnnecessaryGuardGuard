@@ -112,7 +112,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         public async Task DocsConfigurationAttributeDeclarationMakesATypeConfigurationAsync()
         {
             var declaration = PublicPages.Block(PublicPages.Narrowings, "ConfigurationAttribute");
-            var source = Usings + declaration + "public sealed class Order { }\n[UnnecessaryGuardGuard.Configuration]\npublic sealed class CancelOptions\n{\n    public required int MaxCancelsPerRun { get; init; }\n}\npublic sealed class Canceller\n{\n    private readonly CancelOptions _options = new CancelOptions { MaxCancelsPerRun = 10 };\n    private static Task CancelAsync(Order order) => Task.CompletedTask;\n    public async Task RunAsync(List<Order> openOrders)\n    {\n        foreach (var order in openOrders.Take(_options.MaxCancelsPerRun))\n            await CancelAsync(order);\n    }\n}\n";
+            var source = Usings + declaration + "public sealed class Order { }\n[UnnecessaryGuardGuard.Configuration]\npublic sealed class CancelOptions\n{\n    public required int MaxCancelsPerRun { get; init; }\n}\npublic sealed class Canceller\n{\n    private readonly CancelOptions _options;\n    public Canceller(CancelOptions options) => _options = options;\n    private static Task CancelAsync(Order order) => Task.CompletedTask;\n    public async Task RunAsync(List<Order> openOrders)\n    {\n        foreach (var order in openOrders.Take(_options.MaxCancelsPerRun))\n            await CancelAsync(order);\n    }\n}\n";
 
             var built = await PackedConsumer.BuildAsync(One(source)).ConfigureAwait(true);
 
@@ -211,14 +211,14 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
             Assert.True(without.Findings.Any(f => string.Equals(f.Id, "UGG3002", StringComparison.Ordinal)), "the skip without the override is not reported: " + Describe(without));
             AssertNo(with, "UGG3002", "the page says the finding goes away");
             var listing = with.Findings.Where(f => f.Id.StartsWith("UGGO", StringComparison.Ordinal)).ToList();
-            Assert.True(listing.Any(f => string.Equals(f.Id, "UGGO1001", StringComparison.Ordinal)), "docs/boundaries-and-overrides.md:43 says each override raises a UGGO suggestion at its header (\"UGGO1001 and so on\"). The build reports: " + string.Join(" | ", listing.Select(f => f.PageLine)));
+            Assert.True(listing.Any(f => string.Equals(f.Id, "UGGO3002", StringComparison.Ordinal)), "docs/boundaries-and-overrides.md:43 says each override raises a UGGO suggestion at its header (\"UGGO1001 and so on\"). The build reports: " + string.Join(" | ", listing.Select(f => f.PageLine)));
         }
 
         [Fact]
         public async Task DocsBoundaryDeclarationCompilesAndMarksABoundaryAsync()
         {
             var declaration = PublicPages.Block(PublicPages.Boundaries, "GuardBoundaryAttribute");
-            var source = Usings + declaration + "public static class Parser\n{\n    [UnnecessaryGuardGuard.GuardBoundary]\n    public static int Inside(object raw)\n    {\n        dynamic d = raw;\n        return d.Value;\n    }\n\n    public static int Outside(object raw)\n    {\n        dynamic d = raw;\n        return d.Value;\n    }\n}\n";
+            var source = "using System.Text.Json;\n" + Usings + declaration + "public static class Parser\n{\n    [UnnecessaryGuardGuard.GuardBoundary]\n    public static int Inside(JsonElement raw)\n    {\n        return raw.GetProperty(\"v\").GetInt32();\n    }\n\n    public static int Outside(JsonElement raw)\n    {\n        return raw.GetProperty(\"v\").GetInt32();\n    }\n}\n";
 
             var built = await PackedConsumer.BuildAsync(One(source)).ConfigureAwait(true);
 

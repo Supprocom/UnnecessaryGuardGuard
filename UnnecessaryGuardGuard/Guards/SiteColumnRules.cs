@@ -119,7 +119,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return false;
                 }
 
-                if (current is IThrowOperation || (current is IInvocationOperation call && ((hasOwnText && IsLogging(compilation, call, 0)) || IsDiagnosticReport(compilation, call) || IsThrowing(compilation, call))))
+                if (current is IThrowOperation || (current is IInvocationOperation call && (((IsKnownLoggingApi(compilation, call) || hasOwnText) && IsLogging(compilation, call, 0)) || IsDiagnosticReport(compilation, call) || IsThrowing(compilation, call))))
                 {
                     return true;
                 }
