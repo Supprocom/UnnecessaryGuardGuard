@@ -452,7 +452,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
-            bool? first = StaticTypeMatch(registered[default], target);
+            bool? first = StaticTypeMatch(registered[0], target);
             return registered.All(kind => StaticTypeMatch(kind, target) == first) ? first : null;
         }
 
