@@ -419,11 +419,16 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var applied = ApplyOwnMeaningGuardRules(TraceRule.Apply(columns, kind, shape, testsInput), kind, operation, firesWhenConditionFalse);
+            if (kind == GuardKind.Skip && D10Scratch.Matches(_containing.Name))
+            {
+                D10Trace(operation, location, firesWhenConditionFalse, columns, applied, testsInput, capReached);
+            }
+
             // A clamp with neither a range phrase nor a one-sided bound has no words for a Warning: it stays an Info whatever the proof of loss says, so no
             // input reaches WarningText with a clamp it cannot word.
             var unprovenMaybe = applied.Reported
                 && (columns.TraceUnproven is not null
-                    || !IsCheckedLoss(kind, operation, firesWhenConditionFalse)
+                    || (!IsCheckedLoss(kind, operation, firesWhenConditionFalse) && !D10Scratch.CheckedLossOff)
                     || (kind == GuardKind.Clamp && columns.Phrase is null && columns.OneSided is null)
                     || (kind == GuardKind.Replace && columns.Phrase is null));
             var site = new GuardSite(
@@ -766,6 +771,63 @@ namespace UnnecessaryGuardGuard.Guards
                     && SymbolEqualityComparer.Default.Equals(targetLocal.Local, local));
         }
 
+
+        // SCRATCH (d10, not committed): the facts the Info-or-Warning decision of a skip used.
+        private static void D10Log(string text) => D10Scratch.Log(text);
+
+#pragma warning disable
+        private void D10Trace(IOperation operation, Location location, bool firesWhenConditionFalse, SiteColumns columns, SiteColumns applied, bool testsInput, bool capReached)
+        {
+            var line = location.GetLineSpan();
+            D10Log("SITE " + line.Path + ":" + (line.StartLinePosition.Line + 1) + " method=" + _containing.Name + " fires-when-false=" + firesWhenConditionFalse + " testsInput=" + testsInput + " capReached=" + capReached);
+            D10Log("  columns: failing=" + columns.Failing + " trace=" + columns.Trace + " traceUnproven=" + (columns.TraceUnproven is null ? "null" : columns.TraceUnproven.Kind.ToString()) + " | applied: reported=" + applied.Reported + " trace=" + applied.Trace + " rule=" + applied.Rule);
+            D10Log("  IsCheckedLoss=" + IsCheckedLoss(GuardKind.Skip, operation, firesWhenConditionFalse));
+            D10Log("    IsFilteredOwnConstantsSkip=" + IsFilteredOwnConstantsSkip(operation, firesWhenConditionFalse));
+            D10Log("    IsStructuredOrCollectionCapSkip=" + IsStructuredOrCollectionCapSkip(operation, firesWhenConditionFalse));
+            if (operation is not IConditionalOperation conditional)
+            {
+                return;
+            }
+
+            D10Log("    ZeroSizeCallSkipsWork=" + ProvenLoss.ZeroSizeCallSkipsWork(conditional, firesWhenConditionFalse, CalleeBodyOf, ConstantBoolOf));
+            D10Log("    IsProvenSilentSkip=" + IsProvenSilentSkip(conditional, firesWhenConditionFalse));
+            var exitingBranch = firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
+            if (exitingBranch is null || SkipExitOf(exitingBranch) is not (SkipExit.Return or SkipExit.Continue))
+            {
+                D10Log("      exit kind is not return/continue: " + (exitingBranch is null ? "null" : SkipExitOf(exitingBranch).ToString()));
+                return;
+            }
+
+            var region = BypassedRegionOf(conditional);
+            D10Log("      bypassed region: " + region.Count + " statements: " + string.Join(" | ", region.Select(r => r.Syntax.ToString().Replace("\n", " ").Trim())));
+            D10Log("      writes/calls in region reading state or input: " + RegionReferencesAnyStateOrInput(region));
+            D10Log("      ShapeExclusion: IsIteratorYieldBreak=" + IsIteratorYieldBreak(exitingBranch)
+                + " IsConstantOutParameterReturn=" + IsConstantOutParameterReturn(conditional, firesWhenConditionFalse)
+                + " ConditionHasDictionaryLookup=" + ConditionHasDictionaryLookup(conditional.Condition)
+                + " ConditionReadsAnalyzerConfigOptions=" + ConditionReadsAnalyzerConfigOptions(conditional.Condition)
+                + " ConditionHasConcurrencyPrimitive=" + ConditionHasConcurrencyPrimitive(conditional.Condition)
+                + " ConditionIsEnumeratorMoveNext=" + ConditionIsEnumeratorMoveNext(conditional.Condition)
+                + " ConditionHasFloatingPointArithmeticComparison=" + ConditionHasFloatingPointArithmeticComparison(conditional.Condition)
+                + " ConditionIsGuardedByBoolParameterBeforeRemove=" + ConditionIsGuardedByBoolParameterBeforeRemove(conditional, region)
+                + " IsTypeArgumentsEmptyGuard=" + IsTypeArgumentsEmptyGuard(conditional, firesWhenConditionFalse, region)
+                + " IsExclusionTwoNullMeansAbsent=" + IsExclusionTwoNullMeansAbsent(conditional, firesWhenConditionFalse)
+                + " IsPointerLoopNullStop=" + IsPointerLoopNullStop(conditional)
+                + " IsNegativeIndexGuardForBypassedRead=" + IsNegativeIndexGuardForBypassedRead(conditional, firesWhenConditionFalse, region)
+                + " IsPureBooleanWalkerPredicateVisit=" + IsPureBooleanWalkerPredicateVisit(exitingBranch, region)
+                + " RegionIsPureValidator=" + RegionIsPureValidator(region)
+                + " IsInternalNonStubHelperOrSinkBypass=" + IsInternalNonStubHelperOrSinkBypass(conditional.Condition, region));
+            D10Log("      ReturnBoundary: IsUnprovenReturnBoundaryCondition=" + IsUnprovenReturnBoundaryCondition(conditional.Condition)
+                + " ConditionIsCallerBoolParameterSwitch=" + ConditionIsCallerBoolParameterSwitch(conditional.Condition)
+                + " IsEmptyOrZeroGuardForLoopOnlyRegion=" + IsEmptyOrZeroGuardForLoopOnlyRegion(conditional, firesWhenConditionFalse, region)
+                + " ConditionHasZeroOrLiteralLengthOrFloatValidity=" + ConditionHasZeroOrLiteralLengthOrFloatValidity(conditional.Condition)
+                + " BypassedOnlyBuildsLocalResult=" + BypassedOnlyBuildsLocalResult(region, isDrop: false)
+                + " method.ReturnsVoid=" + (_containing is IMethodSymbol m && m.ReturnsVoid)
+                + " hasOutOnlyParameter=" + (_containing is IMethodSymbol m2 && m2.Parameters.Any(IsOutputOnlyParameter)));
+            D10Log("      OtherRouteToTheElement=" + OtherRouteToTheElement.Find(_model.Compilation, conditional, region) + " TracedExit=" + TracedExit.Find(_model.Compilation, conditional, exitingBranch, region)
+                + " OtherCodeHandles=[" + string.Join(",", OtherCodeHandles.All(_model.Compilation, conditional, exitingBranch, region)) + "]");
+        }
+
+#pragma warning restore
         private bool IsUnprovenGuardMaybe(GuardKind kind, SiteShape shape, IOperation operation, bool firesWhenConditionFalse, bool capReached) =>
             capReached
             || (kind == GuardKind.Replace && (IsNullableStringAmbiguousPolarity() || IsUnprovenReplaceCondition(shape, operation)))

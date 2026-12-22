@@ -204,7 +204,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 DiagnosticIds.AlwaysTrue,
                 part,
                 "'" + part.Text + "' is always true here: " + ProofText.Describe(start, context.Facts, new[] { part }, observed: false)
-                    + ". The code after it never runs. Make the branch unconditional and delete the code after it.");
+                    + ". The code after it never runs. Make the branch unconditional and delete the code after it.",
+                additionalLocations: DeadRegion.Of(scope.Site));
         }
 
         /// <summary>The message of a part covered by another check.</summary>

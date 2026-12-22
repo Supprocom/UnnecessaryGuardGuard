@@ -1021,7 +1021,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 DiagnosticIds.AlwaysTrue => UggDescriptors.AlwaysTrue,
                 _ => throw new System.Diagnostics.UnreachableException(),
             };
-            return Diagnostic.Create(descriptor, finding.Syntax.GetLocation(), finding.Properties, finding.Message);
+            return Diagnostic.Create(descriptor, finding.Syntax.GetLocation(), finding.AdditionalLocations, finding.Properties, finding.Message);
         }
     }
 }
