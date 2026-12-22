@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -19,6 +20,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private readonly List<CreationSite> _creations = new();
         private readonly HashSet<ISymbol> _setMembers = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<INamedTypeSymbol> _handedToLibraries = new(SymbolEqualityComparer.Default);
+        private Compilation? _compilation;
 
         private BreakRoutes.Collector? _collector;
 
@@ -47,6 +50,54 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// </summary>
         public bool IsSet(ISymbol member) => _setMembers.Contains(member.OriginalDefinition);
 
+        /// <summary>
+        /// The types a method outside both the compilation and the SDK is given, as a type argument or with an argument: it can fill
+        /// their objects by reflection, and no route names it.
+        /// </summary>
+        public IReadOnlyCollection<INamedTypeSymbol> HandedToLibraries => _handedToLibraries;
+
+        private void NoteHanded(IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments)
+        {
+            if (_compilation is null
+                || SymbolEqualityComparer.Default.Equals(target.ContainingAssembly, _compilation.Assembly)
+                || Engine.DotNetAssemblies.ShipsWithSdk(_compilation, target.ContainingAssembly))
+            {
+                return;
+            }
+
+            foreach (ITypeSymbol typeArgument in target.TypeArguments)
+            {
+                NoteHanded(typeArgument);
+            }
+
+            foreach (ITypeSymbol typeArgument in target.ContainingType.TypeArguments)
+            {
+                NoteHanded(typeArgument);
+            }
+
+            foreach (IArgumentOperation argument in arguments)
+            {
+                IOperation? value = Guards.ValidityTests.StripConversions(argument.Value);
+                NoteHanded(value is ITypeOfOperation typeOf ? typeOf.TypeOperand : value?.Type);
+            }
+        }
+
+        private void NoteHanded(ITypeSymbol? type)
+        {
+            if (type is IArrayTypeSymbol array)
+            {
+                NoteHanded(array.ElementType);
+            }
+            else if (type is INamedTypeSymbol named)
+            {
+                _ = _handedToLibraries.Add(named.OriginalDefinition);
+                foreach (ITypeSymbol typeArgument in named.TypeArguments)
+                {
+                    NoteHanded(typeArgument);
+                }
+            }
+        }
+
         private void NoteSet(IOperation operation)
         {
             ISymbol? member = operation switch
@@ -55,17 +106,29 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 IPropertyReferenceOperation property => property.Property,
                 _ => null,
             };
-            if (member is not null && CompilationFacts.IsWriteOrAlias(operation.Syntax))
+            // The operation shows a receiver passed by ref to an extension method, the syntax a reference or address taken.
+            if (member is not null
+                && (WriteTargets.IsTarget(operation) || IsRefExtensionReceiver(operation) || CompilationFacts.IsWriteOrAlias(operation.Syntax)))
             {
                 _setMembers.Add(member.OriginalDefinition);
             }
         }
 
+        private static bool IsRefExtensionReceiver(IOperation operation) =>
+            operation.Parent switch
+            {
+                IInvocationOperation call => call.Instance == operation
+                    && call.TargetMethod.ContainingType is { IsExtension: true, ExtensionParameter.RefKind: RefKind.Ref },
+                IPropertyReferenceOperation read => read.Instance == operation
+                    && read.Property.ContainingType is { IsExtension: true, ExtensionParameter.RefKind: RefKind.Ref },
+                _ => false,
+            };
+
         public static CallIndex Build(Compilation compilation, BodySource bodies, bool isPackable = false)
         {
             var trees = System.Linq.Enumerable.ToList(compilation.SyntaxTrees);
             var boundTrees = Guards.ProgramIndex.InParallel(trees, tree => BindTreeDeclarations(bodies, tree));
-            var index = new CallIndex { _collector = new BreakRoutes.Collector(compilation, isPackable) };
+            var index = new CallIndex { _compilation = compilation, _collector = new BreakRoutes.Collector(compilation, isPackable) };
             for (int i = 0; i < boundTrees.Length; i++)
             {
                 List<(IOperation Operation, IMethodSymbol? Function)> items = boundTrees[i];
@@ -116,7 +179,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 case ArrowExpressionClauseSyntax { Parent: (PropertyDeclarationSyntax or IndexerDeclarationSyntax) and { } owner } arrow:
                     AddArrowPropertyBody(bodies, tree, ref model, arrow, owner, bound);
                     break;
-                case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Parent: FieldDeclarationSyntax fieldDecl } } }
+                case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Parent: BaseFieldDeclarationSyntax fieldDecl } } }
                     when !fieldDecl.Modifiers.Any(SyntaxKind.ConstKeyword):
                 case EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax }:
                 case GlobalStatementSyntax:
@@ -203,6 +266,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     break;
                 case IInvocationOperation invocation:
                     AddSite(invocation.TargetMethod, new CallSite(invocation, invocation.Arguments, function, root));
+                    NoteHanded(invocation.TargetMethod, invocation.Arguments);
                     AddInvocationCreation(invocation, function);
 
                     break;
@@ -210,6 +274,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     if (creation.Constructor is { } constructor)
                     {
                         AddSite(constructor, new CallSite(creation, creation.Arguments, function, root));
+                        NoteHanded(constructor, creation.Arguments);
                     }
 
                     if (creation.Type is { } createdType)

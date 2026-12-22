@@ -92,7 +92,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     || prefix.IsKind(SyntaxKind.AddressOfExpression),
                 PostfixUnaryExpressionSyntax postfix => !postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression),
                 ArgumentSyntax argument => argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword) || argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword),
-                RefExpressionSyntax => true,
+                RefExpressionSyntax or MakeRefExpressionSyntax => true,
                 _ => false,
             };
         }
