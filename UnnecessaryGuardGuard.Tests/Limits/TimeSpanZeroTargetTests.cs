@@ -133,6 +133,20 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public sealed record R(DateTime Start) { public bool Late(DateTime at, TimeSpan budget) => at - Start > budget; }", "_ = new R(DateTime.UtcNow).Late(now, TimeSpan.Zero);")]
         [InlineData("public record B(DateTime Start) { public bool Late(DateTime at, TimeSpan budget) => at - Start > budget; } public sealed record R() : B(DateTime.UtcNow);", "_ = new R().Late(now, TimeSpan.Zero);")]
         [InlineData("public static class R { private static TimeSpan Same<T>(TimeSpan by) => by; public static Task Pause(TimeSpan by) => Task.Delay(Same<int>(by)); }", "_ = R.Pause(TimeSpan.Zero);")]
+        // Reported: the zero default, spelled so that it is checked, goes through an own member to a wait.
+        [InlineData("public static class R { public static Task Outer(TimeSpan by = new TimeSpan()) => Inner(by); private static Task Inner(TimeSpan by) => Task.Delay(by); }", "_ = R.Outer();")]
+        // Reported: `with` copies the tuple that holds the zero, and the copy's element is waited for.
+        [InlineData("public static class R { public static Task Pause(TimeSpan by) { var pair = (by, by.Days) with { Item2 = by.Hours }; return Task.Delay(pair.Item1); } }", "_ = R.Pause(TimeSpan.Zero);")]
+        // Reported: `?.` on the zero computes with it, and the result is the wait.
+        [InlineData("public static class R { public static Task Pause(TimeSpan? by, TimeSpan other) => Task.Delay(by?.Duration() ?? other); }", "_ = R.Pause(TimeSpan.Zero, span);")]
+        // Reported: `+=` carries the zero into the field that is waited for.
+        [InlineData("public static class R { private static TimeSpan _total; public static Task Pause(TimeSpan by) { _total += by; return Task.Delay(_total); } }", "_ = R.Pause(TimeSpan.Zero);")]
+        // Reported: a sign leaves a zero a zero.
+        [InlineData("public static class R { public static Task Pause(TimeSpan by) => Task.Delay(-by); }", "_ = R.Pause(TimeSpan.Zero);")]
+        // Reported: a lambda waits for the local that holds the zero.
+        [InlineData("public static class R { public static Task Pause(TimeSpan by) { var wait = by; Func<Task> go = () => Task.Delay(wait); return go(); } }", "_ = R.Pause(TimeSpan.Zero);")]
+        // Reported: the zero comes back through an out argument and is waited for.
+        [InlineData("public static class R { public static Task Pause(TimeSpan by) { Keep(by, out var kept); return Task.Delay(kept); } private static void Keep(TimeSpan from, out TimeSpan to) => to = from; }", "_ = R.Pause(TimeSpan.Zero);")]
         public async Task AZeroThatReachesATimeLimitStaysAFindingAsync(string members, string statement) =>
             Assert.NotEmpty(await FindingsAsync(members, statement).ConfigureAwait(true));
 

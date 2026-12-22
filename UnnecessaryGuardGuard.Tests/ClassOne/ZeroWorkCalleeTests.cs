@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
@@ -35,6 +36,29 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
 
         [Fact]
         public Task ACalleeThatOnlyMakesADelegateIsSilentAsync() => VerifyAsync(Method("{|UGG1002:items.Count <= 1|}", string.Empty));
+
+        // Silent guard kept: a library method takes the delegate as `object`, so it may call it.
+        [Fact]
+        public async Task ADelegateHandedAsAnObjectKeepsTheGuardAsync() =>
+            Assert.DoesNotContain(await IdsAsync("System.GC.KeepAlive(compare);").ConfigureAwait(true), id => id is "UGG1002");
+
+        // Reported: the same call is handed the array, which holds no code to run.
+        [Fact]
+        public async Task AnArrayHandedAsAnObjectLeavesTheCalleeSilentAsync() =>
+            Assert.Contains(await IdsAsync("System.GC.KeepAlive(values);").ConfigureAwait(true), id => id is "UGG1002");
+
+        // Silent guard kept: an object of an own class is handed as `object`, and it holds a delegate the library may call.
+        [Fact]
+        public async Task AnOwnObjectHoldingADelegateKeepsTheGuardAsync() =>
+            Assert.DoesNotContain(
+                await IdsAsync("System.GC.KeepAlive(_holder);", " private sealed class Holder { public System.Action? Run; } private readonly Holder _holder = new Holder();").ConfigureAwait(true),
+                id => id is "UGG1002");
+
+        private static async Task<string[]> IdsAsync(string extra, string members = "")
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Method("items.Count <= 1", extra) + members)).ConfigureAwait(false);
+            return diagnostics.Select(d => d.Id).ToArray();
+        }
 
         [Theory]
         [InlineData("items.Count <= 1", "System.Array.ForEach(new int[1], x => _seen++);")]
