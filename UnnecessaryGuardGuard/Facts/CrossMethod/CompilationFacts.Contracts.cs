@@ -264,13 +264,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 case IParameterSymbol { RefKind: RefKind.None, ContainingSymbol: IMethodSymbol method } parameter:
                     return IsOpenToOutside(method) || Contract.Of(parameter) is not { } own || !IsHeldByEveryCaller(parameter, method, own) ? null : own;
                 case IFieldSymbol { AssociatedSymbol: IPropertySymbol property }:
-                    return property.SetMethod is { } backed && IsOpenInALibrary(backed) ? null : ReadWithin(property, Contract.Of(property));
+                    return property.SetMethod is { } backed && IsOpenInALibrary(backed) ? null : ReadWithin(property, WrittenWithin(property));
                 case IFieldSymbol { IsReadOnly: false, IsConst: false } open when IsOpenInALibrary(open):
                     return null;
                 case IPropertySymbol { SetMethod: { } written } when IsOpenInALibrary(written):
                     return null;
                 case IPropertySymbol property:
-                    return IsHeldByEveryImplementation(property) ? ReadWithin(property, Contract.Of(property)) : null;
+                    return IsHeldByEveryImplementation(property) ? ReadWithin(property, WrittenWithin(property)) : null;
                 case IParameterSymbol:
                     return null;
                 // What is written through a reference to the field is checked against nothing.
@@ -280,6 +280,21 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return Contract.Of(key);
             }
         }
+
+        // A write is checked against the member it names. The property's contract is a fact only where every member its setter can
+        // be called through asks at least as much.
+        private Contract? WrittenWithin(IPropertySymbol property) =>
+            Contract.Of(property) is { } own
+            && property.SetMethod is { } setter
+            && InterfaceImplementations.CalledThrough(_compilation, setter).Any(route =>
+                !SymbolEqualityComparer.Default.Equals(route, setter.OriginalDefinition)
+                && (route.AssociatedSymbol is not IPropertySymbol slot
+                    || IsOpenInALibrary(route)
+                    || !ContractVisible(slot)
+                    || Contract.Of(slot) is not { } asked
+                    || !asked.IsAtLeastAsTightAs(own)))
+                ? null
+                : Contract.Of(property);
 
         private Contract? ReadWithin(ISymbol member, Contract? contract) =>
             contract is null || _startsWithin.GetOrAdd(member, held => StartsWithin(held, contract)) ? contract : null;

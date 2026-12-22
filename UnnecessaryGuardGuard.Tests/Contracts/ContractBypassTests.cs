@@ -25,5 +25,14 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         [InlineData("internal sealed class K { [InRange(0, 10)] internal int F; }\ninternal int Run(K k) { if (k.F > 10) { throw new InvalidOperationException(); } return k.F; }\ninternal void Set(K k) { ref int r = ref k.F; r = 99; }", false)]
         public async Task AFieldThatIsHandedOutByReferenceGivesNoRangeAsync(string members, bool reported) =>
             Assert.Equal(reported, await FoundAsync(members, "UGG1001").ConfigureAwait(true));
+
+        // The write through the interface is checked against what the interface asks.
+        [Theory]
+        [InlineData("internal interface I { int P { get; set; } }\ninternal sealed class K : I { [InRange(0, 10)] public int P { get; set; } }\ninternal void Set(K k) { ((I)k).P = 99; }\ninternal int Run(K k) { if (k.P > 10) { throw new InvalidOperationException(); } return k.P; }", false)]
+        [InlineData("internal interface I { [InRange(0, 20)] int P { get; set; } }\ninternal sealed class K : I { [InRange(0, 10)] public int P { get; set; } }\ninternal void Set(K k) { ((I)k).P = 19; }\ninternal int Run(K k) { if (k.P > 10) { throw new InvalidOperationException(); } return k.P; }", false)]
+        [InlineData("internal interface I { [InRange(0, 10)] int P { get; set; } }\ninternal sealed class K : I { [InRange(0, 10)] public int P { get; set; } }\ninternal void Set(K k) { ((I)k).P = 9; }\ninternal int Run(K k) { if (k.P > 10) { throw new InvalidOperationException(); } return k.P; }", true)]
+        [InlineData("internal class B { public virtual int P { get; set; } }\ninternal sealed class K : B { [InRange(0, 10)] public override int P { get; set; } }\ninternal void Set(K k) { ((B)k).P = 99; }\ninternal int Run(K k) { if (k.P > 10) { throw new InvalidOperationException(); } return k.P; }", false)]
+        public async Task AWriteThroughASlotThatAsksLessTakesTheRangeAwayAsync(string members, bool reported) =>
+            Assert.Equal(reported, await FoundAsync(members, "UGG1001").ConfigureAwait(true));
     }
 }
