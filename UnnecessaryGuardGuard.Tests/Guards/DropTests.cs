@@ -156,7 +156,6 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         // input applies: the silent skip is what remains. The local the condition compares with is one the loop itself set.
         [Theory]
         [InlineData("void", "return;", "Save(shared);")]
-        [InlineData("bool", "return false;", "Save(shared); return true;")]
         [InlineData("void", "{ _stopped++; return; }", "Save(shared);")]
         [InlineData("void", "{ _stopped += 1; return; }", "Save(shared);")]
         [InlineData("void", "{ _stopped = _stopped + 1; return; }", "Save(shared);")]
@@ -166,12 +165,25 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             AssertPassesTheInputOver(Assert.Single(await GuardDiagnosticsAsync(Regions(returnType, onDifference, after)).ConfigureAwait(true)));
         }
 
-        [Theory]
-        [InlineData("void", "return;", "Save(shared);")]
-        [InlineData("bool", "return false;", "Save(shared); return true;")]
-        public async Task ASilentReturnFromAnIndexedLoopIsAWarningAsync(string returnType, string onDifference, string after)
+        [Fact]
+        public async Task ASilentReturnFromAnIndexedLoopIsAWarningAsync() =>
+            AssertPassesTheInputOver(Assert.Single(await GuardDiagnosticsAsync(IndexedRegions("void", "return;", "Save(shared);")).ConfigureAwait(true)));
+
+        // A returned false is a reject, in a loop as outside one: no Warning.
+        [Fact]
+        public async Task AReturnOfFalseFromALoopIsNoWarningAsync()
         {
-            AssertPassesTheInputOver(Assert.Single(await GuardDiagnosticsAsync(IndexedRegions(returnType, onDifference, after)).ConfigureAwait(true)));
+            foreach (var members in new[]
+            {
+                Regions("bool", "return false;", "Save(shared); return true;"),
+                IndexedRegions("bool", "return false;", "Save(shared); return true;"),
+                Items + "private static bool Valid(Item item) => item.Region.Contains('-');\n"
+                    + "public bool M(List<Item> items)\n{\n    foreach (var x in items)\n        if (!Valid(x)) return false;\n    Save(null);\n    return true;\n}\n",
+            })
+            {
+                var diagnostics = await GuardDiagnosticsAsync(members).ConfigureAwait(true);
+                Assert.DoesNotContain(diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+            }
         }
 
         [Fact]
