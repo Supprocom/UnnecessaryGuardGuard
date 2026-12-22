@@ -56,7 +56,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             }
             """;
 
-        // Private field facts: a deconstruction into the tested field keeps its check; the same write into another field leaves it never true.
+        // CompilationFacts.PrivateState: a deconstruction into the tested field keeps its check; the same write into another field leaves it never true.
         [Theory]
         [InlineData("(_size, _other) = (-1, 0);", false)]
         [InlineData("(_other, _) = (-1, 0);", true)]
@@ -80,7 +80,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             }
             """;
 
-        // A swap by deconstruction between two checks gives the second a new value; a deconstruction into the other variable does not.
+        // StatementSafety.Writes: a swap by deconstruction between two checks gives the second a new value; a deconstruction into the other variable does not.
         [Theory]
         [InlineData("(a, b) = (b, a);", false)]
         [InlineData("(b, _) = (a, 0);", true)]
