@@ -989,6 +989,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             HashSet<IMethodSymbol> active = _activeValidatorQueries ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
             if (!active.Add(key))
             {
+                SolveReceipt.Current?.RecordNoValidatorFacts(key);
                 return ImmutableArray<(IPropertySymbol, ValueFact)>.Empty;
             }
 
@@ -999,6 +1000,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 {
                     _untrackedCompFactsTouches++;
                     SolveReceipt.NoteUncacheable();
+                }
+                else
+                {
+                    SolveReceipt.Current?.RecordNoValidatorFacts(key);
                 }
 
                 return result;

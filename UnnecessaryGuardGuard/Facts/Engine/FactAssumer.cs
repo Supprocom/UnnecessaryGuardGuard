@@ -824,6 +824,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return updated;
             }
 
+            // What the constructor and its one caller leave decides a sibling's answer, Top too, and the solve's receipt does not record it.
+            SolveReceipt.NoteUncacheable();
             foreach (IPropertySymbol sibling in closedOwner.GetMembers().OfType<IPropertySymbol>())
             {
                 if (!SymbolEqualityComparer.Default.Equals(sibling, testedProp) && TrackedValue.BackingFieldOf(sibling) is not null)

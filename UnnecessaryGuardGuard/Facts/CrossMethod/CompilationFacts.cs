@@ -193,13 +193,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return null;
             }
 
-            SolveReceipt.Current?.RecordThrowHelper(original);
             Tracked<ThrowHelperSummary?> helper = _helpers.GetOrAdd(original, target =>
             {
                 using SolveReceipt.Scope suspended = SolveReceipt.Suspend();
                 return TrackThrowHelper(target);
             });
             Footprint.Use(helper.Reads);
+            SolveReceipt.Current?.RecordThrowHelper(original, helper.Value);
             return helper.Value;
         }
 

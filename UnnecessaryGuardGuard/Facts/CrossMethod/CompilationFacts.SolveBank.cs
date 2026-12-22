@@ -61,7 +61,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             replayReads = null;
             CompilationFacts? compFacts = symbolFacts.UnderlyingCompilationFacts;
-            if (receipt.IsEmpty || (compFacts is null && !(receipt.Calls.IsEmpty && receipt.OutCalls.IsEmpty)))
+            if (receipt.IsEmpty || (compFacts is null && !(receipt.Calls.IsEmpty && receipt.OutCalls.IsEmpty && receipt.ValidatorsWithoutFacts.IsEmpty)))
             {
                 return false;
             }
@@ -103,9 +103,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 case SolveReceipt.Query.OutCall:
                     (IMethodSymbol filled, ImmutableArray<ValueFact> inArguments, ImmutableDictionary<int, ValueFact>? outFacts) = receipt.OutCalls[index];
                     return SolveReceipt.SameOutFacts(compFacts!.OutFactsOfCall(filled, inArguments), outFacts);
+                case SolveReceipt.Query.Validator:
+                    return compFacts!.ValidatorPostFactsOf(receipt.ValidatorsWithoutFacts[index]).IsDefaultOrEmpty;
                 default:
-                    _ = symbolFacts.ThrowHelperOf(receipt.ThrowHelpers[index]);
-                    return true;
+                    (IMethodSymbol helper, ImmutableArray<SyntaxNode> conditions) = receipt.ThrowHelpers[index];
+                    return SolveReceipt.SameConditions(conditions, symbolFacts.ThrowHelperOf(helper));
             }
         }
 
@@ -714,11 +716,23 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             for (int i = 0; i < receipt.ThrowHelpers.Length; i++)
             {
-                _ = symbolFacts.ThrowHelperOf(receipt.ThrowHelpers[i]);
+                (IMethodSymbol method, ImmutableArray<SyntaxNode> conditions) = receipt.ThrowHelpers[i];
+                if (!SolveReceipt.SameConditions(conditions, symbolFacts.ThrowHelperOf(method)))
+                {
+                    return false;
+                }
             }
 
             if (compFacts is not null)
             {
+                for (int i = 0; i < receipt.ValidatorsWithoutFacts.Length; i++)
+                {
+                    if (!compFacts.ValidatorPostFactsOf(receipt.ValidatorsWithoutFacts[i]).IsDefaultOrEmpty)
+                    {
+                        return false;
+                    }
+                }
+
                 for (int i = 0; i < receipt.Calls.Length; i++)
                 {
                     (IMethodSymbol method, ImmutableArray<ValueFact> args, ValueFact? expected) = receipt.Calls[i];
