@@ -370,7 +370,7 @@ namespace UnnecessaryGuardGuard.Limits
             if (!string.Equals(site.Position, "clamp", StringComparison.Ordinal) && !Literals.IsParameterlessGetValueOrDefault(site.Origin) && CoefficientOtherOperand(site.Origin) is { } other)
             {
                 // a literal together with a non-literal term in a bound: it has twins that are limits and twins that are not.
-                var combined = CombinedMessage(site, other);
+                var combined = string.Format(CultureInfo.InvariantCulture, "This bound combines {0} with {1}; consider writing it from its source, configuration, or an override.", Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields), other.Syntax);
                 // The same constant reported as a Warning at its definition is reported once, there.
                 if (IsReportedAtDeclaration(site.Origin))
                 {
@@ -392,52 +392,6 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             return false;
-        }
-
-        // A 1 added to a value that varies, or taken from it, is the step between a count and an index (lag + 1, width - 1): an Info.
-        // A clamp that narrows a limit property is still the narrowing of that property.
-        private bool ReportIndexStep(LiteralBoundSite site)
-        {
-            if (IndexSteppedOperand(site.Origin) is not { } counted
-                || IsFixedAtCompileTime(counted)
-                || (string.Equals(site.Position, "clamp", StringComparison.Ordinal) && LimitOf(site.NarrowedFrom) is not null))
-            {
-                return false;
-            }
-
-            if (!IsReportedAtDeclaration(site.Origin))
-            {
-                EmitInfo(DiagnosticIds.LiteralBound, site.At, CombinedMessage(site, counted));
-            }
-
-            return true;
-        }
-
-        private string CombinedMessage(LiteralBoundSite site, IOperation other) =>
-            string.Format(CultureInfo.InvariantCulture, "This bound combines {0} with {1}; consider writing it from its source, configuration, or an override.", Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields), other.Syntax);
-
-        // The value a constant one is added to or taken from: n of n + 1, 1 + n and n - 1. Not of 1 - n, n * 1 or a bound that is 1.
-        private static IOperation? IndexSteppedOperand(IOperation? origin)
-        {
-            if (origin is null || !ConstantReads.IsIntegerOne(origin))
-            {
-                return null;
-            }
-
-            var operand = origin;
-            var parent = origin.Parent;
-            while (parent is IParenthesizedOperation or IConversionOperation)
-            {
-                operand = parent;
-                parent = parent.Parent;
-            }
-
-            return parent switch
-            {
-                IBinaryOperation { OperatorKind: BinaryOperatorKind.Add } sum => ReferenceEquals(sum.LeftOperand, operand) ? sum.RightOperand : sum.LeftOperand,
-                IBinaryOperation { OperatorKind: BinaryOperatorKind.Subtract } difference when ReferenceEquals(difference.RightOperand, operand) => difference.LeftOperand,
-                _ => null,
-            };
         }
 
         // True when the operand is a compile-time constant or reads a static readonly field (its value is fixed before the program runs).
@@ -540,7 +494,7 @@ namespace UnnecessaryGuardGuard.Limits
                     continue;
                 }
 
-                if (ReportIndexStep(site) || ReportInfoOnlyBound(site))
+                if (ReportInfoOnlyBound(site))
                 {
                     continue;
                 }

@@ -45,13 +45,6 @@ namespace UnnecessaryGuardGuard.Analysis
             };
         }
 
-        /// <summary>True for a constant of an integer type that equals one. The compiler gives the value as an untyped object (IOperation.ConstantValue), and this is where it is read.</summary>
-        [GuardBoundary]
-        public static bool IsIntegerOne(IOperation operation) =>
-            operation.ConstantValue.HasValue
-            && operation.ConstantValue.Value is sbyte or byte or short or ushort or int or uint or long or ulong
-            && Convert.ToDecimal(operation.ConstantValue.Value, CultureInfo.InvariantCulture) == decimal.One;
-
         /// <summary>The integer value of a constant, when it is one. The compiler gives the value as an untyped object (IOperation.ConstantValue), and this is where it is read.</summary>
         [GuardBoundary]
         public static long? IntegerOf(IOperation operation) =>
