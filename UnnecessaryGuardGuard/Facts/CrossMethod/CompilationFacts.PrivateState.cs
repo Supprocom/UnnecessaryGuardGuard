@@ -85,10 +85,18 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             || (target is IPropertyReferenceOperation { Property: { IsStatic: false } prop, Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } }
                 && FactCalls.IsPlainAutoProperty(prop));
 
-        internal List<IOperation> BodiesOfType(INamedTypeSymbol type) =>
-            _typeBodies.GetOrAdd(
-                type.OriginalDefinition,
-                t => new Lazy<List<IOperation>>(() => CollectBodiesOfType(t), System.Threading.LazyThreadSafetyMode.PublicationOnly)).Value;
+        internal List<IOperation> BodiesOfType(INamedTypeSymbol type)
+        {
+            INamedTypeSymbol original = type.OriginalDefinition;
+            if (_typeBodies.TryGetValue(original, out Lazy<List<IOperation>>? existing) && existing.IsValueCreated)
+            {
+                return existing.Value;
+            }
+
+            return _typeBodies.GetOrAdd(
+                original,
+                t => new Lazy<List<IOperation>>(() => CollectBodiesOfType(t), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+        }
 
         private List<IOperation> CollectBodiesOfType(INamedTypeSymbol type)
         {

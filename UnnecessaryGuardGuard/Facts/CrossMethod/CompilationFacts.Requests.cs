@@ -156,7 +156,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 key,
                 target => new Lazy<TopFactEntry>(
                     () => _across.TopFacts.Find(target, _mode, _removedByTree) ?? ComputeTopFact(target),
-                    LazyThreadSafetyMode.PublicationOnly)).Value;
+                    LazyThreadSafetyMode.ExecutionAndPublication)).Value;
             Footprint.Current?.Add(answer.Reads);
             return answer;
         }
@@ -204,7 +204,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 key,
                 target => new Lazy<TopPureEntry>(
                     () => _across.TopPure.Find(target, _mode, _removedByTree) ?? ComputeTopPure(target),
-                    LazyThreadSafetyMode.PublicationOnly)).Value;
+                    LazyThreadSafetyMode.ExecutionAndPublication)).Value;
             Footprint.Current?.Add(answer.Reads);
             return answer;
         }
@@ -995,6 +995,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             Func<TKey, TValue> compute)
             where TKey : notnull
         {
+            if (own.TryGetValue(key, out Lazy<Tracked<TValue>>? existing) && existing.IsValueCreated)
+            {
+                Tracked<TValue> ready = existing.Value;
+                Footprint.Current?.Add(ready.Reads);
+                return ready.Value;
+            }
+
             Tracked<TValue> answer = own.GetOrAdd(
                 key,
                 target => new Lazy<Tracked<TValue>>(
