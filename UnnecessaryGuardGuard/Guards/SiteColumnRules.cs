@@ -870,7 +870,7 @@ namespace UnnecessaryGuardGuard.Guards
         };
 
         private static bool IsSameExpression(IOperation operand, IOperation target) =>
-            ValidityTests.StripConversions(operand) is { } read && Microsoft.CodeAnalysis.CSharp.SyntaxFactory.AreEquivalent(read.Syntax, target.Syntax);
+            ValidityTests.StripConversions(operand) is { } read && read.Syntax.IsEquivalentTo(target.Syntax);
 
         /// <summary>True when the operation only moves a count: one <see cref="CountedTarget"/> knows, or an <c>Interlocked</c> add.</summary>
         internal static bool IsCount(Compilation compilation, IOperation operation) =>
