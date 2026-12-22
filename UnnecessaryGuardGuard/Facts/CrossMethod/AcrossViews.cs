@@ -7,9 +7,6 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
-    /// <summary>An answer with what it read of the removed checks.</summary>
-    internal sealed record Tracked<T>(T Value, Footprint Reads);
-
     /// <summary>
     /// The answers that every view of the facts may use: each is kept with its footprint, and a view takes one only when its own
     /// removed checks agree with the footprint. An answer every route mode gives alike is kept once; one that differs between
