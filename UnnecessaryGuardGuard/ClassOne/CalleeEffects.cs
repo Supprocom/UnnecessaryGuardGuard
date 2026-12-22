@@ -96,6 +96,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return false;
                 }
 
+                if (!IsTopLevelExecutableCheckTarget(op) && !IsPlainStructure(op, calleeFacts))
+                {
+                    return false;
+                }
+
                 if (IsTopLevelExecutableCheckTarget(op) && calleeFacts.FactsBefore(op) is { IsBottom: false } state)
                 {
                     if (!NodeIsSilentInState(op, calleeFacts, state, localArrays, depth))
@@ -129,6 +134,21 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             return set;
         }
+
+        // Operations that run no code of their own (their children are visited on their own). Anything not listed here (a foreach over
+        // a lazy sequence, using, lock, yield, a switch, a try, an interpolated string, ...) is not silent.
+        private static bool IsPlainStructure(IOperation op, MethodFacts facts) =>
+            op is IBlockOperation or IExpressionStatementOperation or IVariableDeclarationGroupOperation or IVariableDeclarationOperation
+                or IVariableDeclaratorOperation or IVariableInitializerOperation or ILiteralOperation or ILocalReferenceOperation
+                or IParameterReferenceOperation or IConditionalOperation or IBranchOperation or IForLoopOperation or IWhileLoopOperation
+                or IParenthesizedOperation or IEmptyOperation or IArgumentOperation or IDeclarationExpressionOperation
+                or IDefaultValueOperation or IMethodBodyOperation or IConstructorBodyOperation or IInstanceReferenceOperation
+                or IIsPatternOperation or IConstantPatternOperation
+            || (op is IReturnOperation { Kind: OperationKind.Return })
+            || (op is IForEachLoopOperation loop
+                && (loop.Collection.Type is IArrayTypeSymbol
+                    || loop.Collection.Type?.SpecialType == SpecialType.System_String
+                    || FactContext.IsSpanType(loop.Collection.Type, facts.Context.Compilation)));
 
         private static bool IsTopLevelExecutableCheckTarget(IOperation op) =>
             op is IAssignmentOperation or IIncrementOrDecrementOperation or IInvocationOperation
@@ -179,13 +199,13 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IUnaryOperation un:
                     return un.OperatorMethod is null && !StatementSafety.MayThrowInState(un, facts, state);
                 case IConversionOperation conv:
-                    return !StatementSafety.MayThrowInState(conv, facts, state);
+                    return conv.OperatorMethod is null && !StatementSafety.MayThrowInState(conv, facts, state);
                 case IInvocationOperation inv:
                     return !StatementSafety.MayThrowInState(inv, facts, state)
                         || (facts.Context.Compilation is { } comp && IsSilent(comp, inv.TargetMethod))
                         || IsSilentInStateAtDepth(inv, facts, state, depth + sizeof(byte));
                 default:
-                    return true;
+                    return false;
             }
         }
 
