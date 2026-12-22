@@ -477,7 +477,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                         : FactState.WithoutLength(passed);
                 case TrackedKind.Field when key.Symbol is IFieldSymbol field:
                     ValueFact baseFieldFact = unknown.Meet(SymbolFacts.FactOf(field));
-                    return !field.IsReadOnly && !SymbolFacts.SeedsFields && CompilationFacts is { } compFacts
+                    // What the calls a reader's instance saw say of a field is not so for a method that waits while others are made.
+                    return !field.IsReadOnly && !SymbolFacts.SeedsFields && !Method.IsAsync && !IsIterator && CompilationFacts is { } compFacts
                         ? baseFieldFact.Meet(compFacts.ReceiverScopedPrivateFieldFact(Method, field))
                         : baseFieldFact;
                 case TrackedKind.Element when key.Array is { Symbol: IParameterSymbol or IFieldSymbol } array && array.Symbol is not null:
@@ -505,7 +506,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // function reads an outer parameter at any later time, and an iterator runs when its caller asks for a value.
         private bool HoldsSinceTheCall(IParameterSymbol parameter) =>
             SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol?.OriginalDefinition, Method.OriginalDefinition)
-            && !(_isIterator ??= Method.DeclaringSyntaxReferences.Any(static reference => Yields(reference.GetSyntax())));
+            && !IsIterator;
+
+        private bool IsIterator => _isIterator ??= Method.DeclaringSyntaxReferences.Any(static reference => Yields(reference.GetSyntax()));
 
         private bool? _isIterator;
 
