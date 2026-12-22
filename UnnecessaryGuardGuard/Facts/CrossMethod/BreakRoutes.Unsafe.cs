@@ -81,7 +81,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             private void VisitInterop(IOperation call, IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments, string ns, IMethodSymbol? function)
             {
                 bool isExtern = target.IsExtern && !IsUnsafeAccessor(target);
-                if (!UnderSdk(target.ContainingType, "System.Runtime.InteropServices") && !isExtern)
+                if ((!UnderSdk(target.ContainingType, "System.Runtime.InteropServices") && !isExtern) || IsNativeAllocation(target))
                 {
                     return;
                 }
@@ -102,6 +102,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
                 AddWriteTargets(RouteKind.Interop, call, target, arguments, function);
             }
+
+            // NativeMemory's allocators take sizes and hand back fresh native memory: they write nothing the code holds.
+            private bool IsNativeAllocation(IMethodSymbol method) =>
+                method.Name is "Alloc" or "AllocZeroed" or "AlignedAlloc" && IsNamed(method.ContainingType, "System.Runtime.InteropServices.NativeMemory");
 
             private void VisitUnsafeClass(IOperation call, IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments, INamedTypeSymbol owner, IMethodSymbol? function)
             {
