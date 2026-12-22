@@ -242,7 +242,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             ValueFact defaultFact = Context.DefaultFor(key);
-            ImmutableDictionary<TrackedValue, ValueFact> facts = fact.SameAs(defaultFact) ? _facts.Remove(key) : _facts.SetItem(key, fact);
+            ImmutableDictionary<TrackedValue, ValueFact> facts;
+            if (fact.SameAs(defaultFact))
+            {
+                facts = _facts.ContainsKey(key) ? _facts.Remove(key) : _facts;
+            }
+            else if (_facts.TryGetValue(key, out ValueFact? existingFact) && existingFact.SameAs(fact))
+            {
+                facts = _facts;
+            }
+            else
+            {
+                facts = _facts.SetItem(key, fact);
+            }
+
             ImmutableDictionary<CaptureId, TrackedValue> aliases = _aliases.IsEmpty ? _aliases : RemoveAliasesOfSingleKey(key);
             ImmutableDictionary<TrackedValue, FactDefinition> definitions = AssignSingleKeyDefinitions(key, definition);
             DifferenceConstraints? constraints = RemoveSingleKeyConstraint(key);
@@ -251,7 +264,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 : _predicates.RemoveRange(_predicates.Keys.Where(tag => tag.ReadsAny(k => k.Equals(key) || k.DependsOn(key))));
             ArrayTaint taint = key.Type is IArrayTypeSymbol ? _taint.WithArray(key) : _taint;
             ImmutableHashSet<TrackedValue>? unsettled = definitions.IsEmpty && _definitions.IsEmpty ? _unsettled : _unsettled?.Add(key);
-            return new FactState(Context, isBottom: false, facts, aliases, definitions, constraints, predicates, taint, unsettled);
+            return ReferenceEquals(facts, _facts)
+                && ReferenceEquals(aliases, _aliases)
+                && ReferenceEquals(definitions, _definitions)
+                && ReferenceEquals(constraints, _constraints)
+                && ReferenceEquals(predicates, _predicates)
+                && taint.SameAs(_taint)
+                && ReferenceEquals(unsettled, _unsettled)
+                    ? this
+                    : new FactState(Context, isBottom: false, facts, aliases, definitions, constraints, predicates, taint, unsettled);
         }
 
         private ImmutableDictionary<CaptureId, TrackedValue> RemoveAliasesOfSingleKey(TrackedValue key)
@@ -293,7 +314,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             Context.NoteDefinition(key, definition);
-            return definitions.SetItem(key, definition);
+            return definitions.TryGetValue(key, out FactDefinition? curDef) && ReferenceEquals(curDef, definition)
+                ? definitions
+                : definitions.SetItem(key, definition);
         }
 
         private DifferenceConstraints? RemoveSingleKeyConstraint(TrackedValue key)
@@ -713,8 +736,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 if (!_facts.ContainsKey(pair.Key))
                 {
-                    ValueFact joined = Get(pair.Key).Join(pair.Value);
-                    if (!joined.SameAs(Context.DefaultFor(pair.Key)))
+                    ValueFact ownDefault = pair.Key.Kind == TrackedKind.Element && _taint.IsDead(pair.Key.Array)
+                        ? FactTypes.TopOfExpression(pair.Key.Type)
+                        : Context.DefaultFor(pair.Key);
+                    ValueFact joined = ownDefault.Join(pair.Value);
+                    if (!joined.SameAs(ownDefault))
                     {
                         builder ??= _facts.ToBuilder();
                         builder[pair.Key] = joined;
