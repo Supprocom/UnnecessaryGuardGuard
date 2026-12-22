@@ -52,6 +52,11 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             MethodFacts facts = context.Facts;
+            if (loop is not null && !seed.IsBottom && FalseLoopConditionExit.Holds(facts, scope, conditional, loop, seed))
+            {
+                return Covered(part, exit);
+            }
+
             if (seed.IsBottom || !TryFindBlocks(facts, scope, ifStatement, loop, seed, out int seedBlock, out int fireBlock))
             {
                 return null;
@@ -73,11 +78,14 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
-            return new ClassOneFinding(
+            return Covered(part, exit);
+        }
+
+        private static ClassOneFinding Covered(FirePart part, Exit exit) =>
+            new(
                 DiagnosticIds.CoveredByLaterCheck,
                 part,
                 "'" + part.Text + "' is covered by the code below it: when it is true, that code " + exit.Describe() + " too. Delete this check.");
-        }
 
         // The block of the code that follows the guard and the block the guard's own exit leads to. A break leaves to the statement after its loop,
         // and only a loop that ends by itself is a loop the guard can be compared with.
