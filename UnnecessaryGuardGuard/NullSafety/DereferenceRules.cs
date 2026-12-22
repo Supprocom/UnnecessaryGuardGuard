@@ -19,7 +19,7 @@ namespace UnnecessaryGuardGuard.NullSafety
         public void Register(CompilationStartAnalysisContext context)
         {
             context.RegisterSyntaxNodeAction(AnalyzeMemberAccess, SyntaxKind.SimpleMemberAccessExpression);
-            context.RegisterOperationAction(AnalyzeInvocation, OperationKind.Invocation);
+            context.RegisterOperationAction(AnalyzeInvocation, OperationKind.Invocation, OperationKind.DynamicInvocation);
             context.RegisterSyntaxNodeAction(AnalyzeElementAccess, SyntaxKind.ElementAccessExpression);
             context.RegisterSyntaxNodeAction(AnalyzeForEach, SyntaxKind.ForEachStatement, SyntaxKind.ForEachVariableStatement);
             context.RegisterSyntaxNodeAction(AnalyzeAwait, SyntaxKind.AwaitExpression);
@@ -78,17 +78,22 @@ namespace UnnecessaryGuardGuard.NullSafety
             invocation.Expression is MemberAccessExpressionSyntax access
             && model.GetSymbolInfo(access.Name, cancellationToken).Symbol is IMethodSymbol { MethodKind: MethodKind.DelegateInvoke };
 
+        // A late bound call names no target in its operation; the compiler names the one method that can take it.
+        private static bool CallsADelegate(SemanticModel model, InvocationExpressionSyntax invocation, CancellationToken cancellationToken) =>
+            model.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol { MethodKind: MethodKind.DelegateInvoke };
+
         // Only a call of a delegate value dereferences the called expression. The operation the compiler hands over says which calls
         // those are, so no other call asks for a flow state.
         private void AnalyzeInvocation(OperationAnalysisContext context)
         {
-            var operation = (IInvocationOperation)context.Operation;
-            if (operation.TargetMethod.MethodKind != MethodKind.DelegateInvoke
+            IOperation operation = context.Operation;
+            if (operation is IInvocationOperation { TargetMethod.MethodKind: not MethodKind.DelegateInvoke }
                 || operation.Syntax is not InvocationExpressionSyntax invocation
                 || invocation.Expression is MemberBindingExpressionSyntax
                 || CannotBeNull(invocation.Expression)
                 || !_state.IsAnalyzed(invocation.SyntaxTree)
                 || operation.SemanticModel is not { } model
+                || (operation is IDynamicInvocationOperation && !CallsADelegate(model, invocation, context.CancellationToken))
                 || IsExplicitDelegateInvoke(model, invocation, context.CancellationToken))
             {
                 return;

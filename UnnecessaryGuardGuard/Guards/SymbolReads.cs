@@ -589,16 +589,16 @@ namespace UnnecessaryGuardGuard.Guards
                 return FindReferencesInRoots(compilation, definition, scopedRoots);
             }
 
-            var index = ProgramIndex.Of(compilation).Names;
+            ProgramIndex program = ProgramIndex.Of(compilation);
             var references = new List<IdentifierNameSyntax>();
-            if (!index.TryGetValue(definition.Name, out var candidates))
+            if (!program.Names.TryGetValue(definition.Name, out var candidates))
             {
                 return references;
             }
 
             foreach (var name in candidates)
             {
-                var referenced = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, name.SyntaxTree).GetSymbolInfo(name).Symbol;
+                var referenced = program.SymbolOf(name);
                 if (SymbolEqualityComparer.Default.Equals(referenced?.OriginalDefinition, definition))
                 {
                     references.Add(name);
@@ -654,14 +654,13 @@ namespace UnnecessaryGuardGuard.Guards
                 IReadOnlyList<IdentifierNameSyntax> candidates = index.NamesInTree(root.SyntaxTree, targetName);
                 if (candidates.Count > 0)
                 {
-                    SemanticModel model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, root.SyntaxTree);
                     Microsoft.CodeAnalysis.Text.TextSpan rootSpan = root.Span;
                     for (int i = 0; i < candidates.Count; i++)
                     {
                         IdentifierNameSyntax name = candidates[i];
                         if (rootSpan.Contains(name.Span)
                             && IsStrictDescendant(name, root)
-                            && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, definition))
+                            && SymbolEqualityComparer.Default.Equals(index.SymbolOf(name)?.OriginalDefinition, definition))
                         {
                             references.Add(name);
                         }

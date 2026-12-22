@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -24,8 +25,12 @@ namespace UnnecessaryGuardGuard.Guards
         private readonly Lazy<Dictionary<SyntaxTree, TreeNodes>> _byTree;
         private readonly Lazy<Dictionary<string, List<IdentifierNameSyntax>>> _names;
 
+        private readonly ConcurrentDictionary<IdentifierNameSyntax, ISymbol?> _symbols = new();
+        private readonly Compilation _compilation;
+
         private ProgramIndex(Compilation compilation)
         {
+            _compilation = compilation;
             _trees = new Lazy<TreeNodes[]>(() => InParallel(compilation.SyntaxTrees.ToArray(), TreeNodes.Read), LazyThreadSafetyMode.ExecutionAndPublication);
             _byTree = new Lazy<Dictionary<SyntaxTree, TreeNodes>>(() => _trees.Value.ToDictionary(static t => t.Tree), LazyThreadSafetyMode.ExecutionAndPublication);
             _names = new Lazy<Dictionary<string, List<IdentifierNameSyntax>>>(BuildNames, LazyThreadSafetyMode.ExecutionAndPublication);
@@ -44,6 +49,11 @@ namespace UnnecessaryGuardGuard.Guards
             _byTree.Value.TryGetValue(tree, out TreeNodes? nodes)
                 ? nodes.NamesOf(name)
                 : Array.Empty<IdentifierNameSyntax>();
+
+        // A search for one symbol's references asks every name spelled like it, so a name is asked for by each symbol sharing its
+        // text: it is bound once.
+        public ISymbol? SymbolOf(IdentifierNameSyntax name) =>
+            _symbols.GetOrAdd(name, asked => CompilationModels.Of(_compilation, asked.SyntaxTree).GetSymbolInfo(asked).Symbol);
 
         /// <summary>
         /// <paramref name="map"/> of every item, run in parallel, the results by the item's index. Each call runs under the

@@ -199,7 +199,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         // A read that arrives after the reads were gathered cannot join them: an answer kept with them would miss a dependency. So the
-        // answer is not given out again: this footprint no longer holds anywhere, and a solve being recorded is not kept. Nothing is
+        // answer is not given out again: this footprint no longer holds anywhere, and neither a solve being recorded on this thread nor a
+        // pure call, field return or out call being read on it is kept. Nothing is
         // thrown, since a throw in an analyzer is a failed analysis.
         private bool IsLate()
         {
@@ -211,6 +212,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             _missedARead = true;
             _ = Interlocked.Increment(ref _lateReads);
             SolveReceipt.NoteUncacheable();
+            CompilationFacts.NoteUncacheable();
             return true;
         }
 

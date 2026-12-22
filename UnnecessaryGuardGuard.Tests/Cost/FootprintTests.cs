@@ -37,6 +37,11 @@ namespace UnnecessaryGuardGuard.Tests.Cost
 
             var before = Footprint.LateReads;
             var receipt = new SolveReceipt.Builder();
+
+            // What a pure call, field return or out call asks before it keeps its answer.
+            var pureReceipt = new PureCallReceipt.Builder();
+            var touches = CompilationFacts.UntrackedTouches;
+            Assert.True(CompilationFacts.CanKeep(pureReceipt, touches));
             using (SolveReceipt.Enter(receipt))
             {
                 outer.Read(tree, new TextSpan(6, 2), removed: null);
@@ -45,6 +50,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
 
             Assert.Equal(before + 2, Footprint.LateReads);
             Assert.True(receipt.Uncacheable);
+            Assert.False(CompilationFacts.CanKeep(pureReceipt, touches));
             Assert.False(outer.Holds(removed));
             Assert.False(outer.Holds(null));
         }

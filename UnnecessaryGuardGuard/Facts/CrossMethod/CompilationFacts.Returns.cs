@@ -385,7 +385,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             Analysis.DialHits? outerDials,
             Footprint reads)
         {
-            if (!receiptBuilder.Uncacheable && _untrackedCompFactsTouches == touchesBefore)
+            if (CanKeep(receiptBuilder, touchesBefore))
             {
                 PureCallReceipt builtReceipt = receiptBuilder.Build();
                 outerReceipt?.Merge(builtReceipt);

@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
@@ -58,6 +59,24 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
                     static int Value(int? number) => {|UGG5001:number|}.Value;
                 }
                 """).ConfigureAwait(true);
+        }
+
+        // A dynamic argument binds the call late, so it is not an invocation operation. The compiler still names the delegate's Invoke.
+        [Fact]
+        public async Task ADelegateCalledWithADynamicArgumentIsStillADereference()
+        {
+            var (source, marks) = AnalyzerHarness.ParseMarkup(NullSafetySources.Preamble + """
+                class LateBound
+                {
+                    static void Invoke(Action<object>? action, dynamic value)
+                    {
+                        {|UGG5001:action|}(value);
+                    }
+                }
+                """);
+            var found = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
+
+            Assert.Equal(marks.Select(mark => mark.Span), found.Where(diagnostic => diagnostic.Id == "UGG5001").Select(diagnostic => diagnostic.Location.SourceSpan));
         }
 
         [Fact]

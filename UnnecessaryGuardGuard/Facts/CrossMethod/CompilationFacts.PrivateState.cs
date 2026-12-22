@@ -66,6 +66,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         [ThreadStatic]
         private static int _untrackedCompFactsTouches;
 
+        /// <summary>Marks that the running reads rest on something no receipt names, so none of them on this thread is kept.</summary>
+        internal static void NoteUncacheable() => _untrackedCompFactsTouches++;
+
+        internal static int UntrackedTouches => _untrackedCompFactsTouches;
+
+        // Whether a pure call, field return or out call read since touchesBefore may be given out again.
+        internal static bool CanKeep(PureCallReceipt.Builder receipt, int touchesBefore) =>
+            !receipt.Uncacheable && _untrackedCompFactsTouches == touchesBefore;
+
         internal IOperation? BodyRootOf(IMethodSymbol method) => _bodies.BodyOf(method.OriginalDefinition)?.Root;
 
         internal bool IsPureOwnInstanceConstructor(IMethodSymbol constructor)
@@ -934,7 +943,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
 
                 outerDials?.AddEngineHits(callDials.RefinementDepth, callDials.NonConvergence);
-                if (!receiptBuilder.Uncacheable && _untrackedCompFactsTouches == touchesBefore)
+                if (CanKeep(receiptBuilder, touchesBefore))
                 {
                     PureCallReceipt builtReceipt = receiptBuilder.Build();
                     outerReceipt?.Merge(builtReceipt);
@@ -1324,7 +1333,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             DialHits? outerDials,
             Footprint reads)
         {
-            if (!receiptBuilder.Uncacheable && _untrackedCompFactsTouches == touchesBefore)
+            if (CanKeep(receiptBuilder, touchesBefore))
             {
                 PureCallReceipt builtReceipt = receiptBuilder.Build();
                 outerReceipt?.Merge(builtReceipt);
