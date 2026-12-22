@@ -857,5 +857,485 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source1618);
+
+        // CC-1619: Same is items itself, and adding to it leaves the counters short of Count.
+        private const string Source1619 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_1619
+            {
+                // BEGIN_CITED
+                public static class Entry
+                {
+                    private static readonly List<float> Shared = new List<float> { 0f };
+                    public static float Run() => Share(Shared);
+
+                    private static float Share(IReadOnlyList<float> items)
+                    {
+                        if (items.Count == 0)
+                            return 0f;
+                        var zeros = 0;
+                        var rest = new List<float>(items.Count);
+                        for (var i = 0; i < items.Count; i++)
+                        {
+                            if (items[i] == 0f)
+                            {
+                                zeros++;
+                                continue;
+                            }
+
+                            rest.Add(items[i]);
+                        }
+
+                        var same = (List<float>)items;
+                        same.Add(1f);
+                        if (rest.Count == 0)   // <- MUST-NOT-FIRE here
+                            return 1f;
+                        var most = 0;
+                        for (var j = 0; j < rest.Count; j++)
+                            most++;
+                        return (float)(zeros + rest.Count - most) / items.Count;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1619")]
+        public Task CC1619Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1619",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1619);
+
+        // CC-1620: Reading Touched adds to the list Run passes.
+        private const string Source1620 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_1620
+            {
+                // BEGIN_CITED
+                public static class Entry
+                {
+                    private static readonly List<float> Shared = new List<float> { 0f };
+                    private static int Touched
+                    {
+                        get
+                        {
+                            Shared.Add(0f);
+                            return Shared.Count;
+                        }
+                    }
+
+                    public static float Run() => Share(Shared);
+
+                    private static float Share(IReadOnlyList<float> items)
+                    {
+                        if (items.Count == 0)
+                            return 0f;
+                        var zeros = 0;
+                        var rest = new List<float>(items.Count);
+                        for (var i = 0; i < items.Count; i++)
+                        {
+                            if (items[i] == 0f)
+                            {
+                                zeros++;
+                                continue;
+                            }
+
+                            rest.Add(items[i]);
+                        }
+
+                        Console.WriteLine(Touched);
+                        if (rest.Count == 0)   // <- MUST-NOT-FIRE here
+                            return 1f;
+                        var most = 0;
+                        for (var j = 0; j < rest.Count; j++)
+                            most++;
+                        return (float)(zeros + rest.Count - most) / items.Count;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1620")]
+        public Task CC1620Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1620",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1620);
+
+        // CC-1621: WriteLine runs ToString, which runs the delegate, so a call with no pairs still has that effect.
+        private const string Source1621 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_1621
+            {
+                // BEGIN_CITED
+                public sealed class Pairs
+                {
+                    private sealed class Holder
+                    {
+                        public Action? Run;
+
+                        public override string ToString()
+                        {
+                            Run?.Invoke();
+                            return "holder";
+                        }
+                    }
+
+                    private readonly Holder _holder = new Holder();
+                    private int _seen;
+
+                    public Pairs() => _holder.Run = () => _seen++;
+
+                    public int[] Make(IReadOnlyList<int> items)
+                    {
+                        if (items.Count <= 1)   // <- MUST-NOT-FIRE here
+                            return Array.Empty<int>();
+                        var pairs = 0;
+                        for (var i = 0; i < items.Count; i++)
+                            for (var j = i + 1; j < items.Count; j++)
+                                pairs++;
+                        var result = new int[pairs];
+                        Order(result);
+                        return result;
+                    }
+
+                    private void Order(int[] values)
+                    {
+                        Console.WriteLine(_holder);
+                        for (var i = 1; i < values.Length; i++)
+                            _seen += values[i];
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1621")]
+        public Task CC1621Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1621",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1621);
+
+        // CC-1622: With count 0 and first 5 the sum is 5 while first is then 0, so the range is not empty.
+        private const string Source1622 =
+            """"
+            using System;
+            namespace CanonicalCase_1622
+            {
+                // BEGIN_CITED
+                public static class Entry
+                {
+                    public static int Sink;
+
+                    public static void Scan(int first, int count)
+                    {
+                        if (count != 0)
+                            return;
+                        int end = first + (first = count);
+                        if (first < end)   // <- MUST-NOT-FIRE here
+                            Sink = 1;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1622")]
+        public Task CC1622Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1622",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1622);
+
+        // CC-1623: Other passes one element and an empty b through ICore, and without the check b[0] is read.
+        private const string Source1623 =
+            """"
+            using System;
+            namespace CanonicalCase_1623
+            {
+                // BEGIN_CITED
+                internal interface ICore { float Core(ReadOnlySpan<float> a, ReadOnlySpan<float> b); }
+                internal sealed class Impl : ICore
+                {
+                    public float Core(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
+                    {
+                        var pairs = checked((int)((long)a.Length * (a.Length - 1L) / 2L));
+                        if (pairs == 0)   // <- MUST-NOT-FIRE here
+                            return float.NaN;
+                        var found = 0;
+                        for (var i = 0; i < a.Length; i++)
+                        {
+                            var first = b[i];
+                            for (var j = i + 1; j < a.Length; j++)
+                                if (a[j] != first)
+                                    found++;
+                        }
+
+                        if (found == 0)
+                            return float.NaN;
+                        return found;
+                    }
+                }
+
+                public static class Entry
+                {
+                    public static float Run(ReadOnlySpan<float> x, ReadOnlySpan<float> y, int width) => new Impl().Core(x.Slice(0, width), y.Slice(0, width));
+
+                    public static float Other(ReadOnlySpan<float> x, ReadOnlySpan<float> y) => ((ICore)new Impl()).Core(x, y);
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1623")]
+        public Task CC1623Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1623",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1623);
+
+        // CC-1624: Other passes one element and an empty b by the base class, and without the check b[0] is read.
+        private const string Source1624 =
+            """"
+            using System;
+            namespace CanonicalCase_1624
+            {
+                // BEGIN_CITED
+                internal class Root
+                {
+                    internal virtual float Core(ReadOnlySpan<float> a, ReadOnlySpan<float> b) => 0;
+                }
+
+                internal class Middle : Root
+                {
+                    internal override float Core(ReadOnlySpan<float> a, ReadOnlySpan<float> b) => 1;
+                }
+
+                internal sealed class Leaf : Middle
+                {
+                    internal override float Core(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
+                    {
+                        var pairs = checked((int)((long)a.Length * (a.Length - 1L) / 2L));
+                        if (pairs == 0)   // <- MUST-NOT-FIRE here
+                            return float.NaN;
+                        var found = 0;
+                        for (var i = 0; i < a.Length; i++)
+                        {
+                            var first = b[i];
+                            for (var j = i + 1; j < a.Length; j++)
+                                if (a[j] != first)
+                                    found++;
+                        }
+
+                        if (found == 0)
+                            return float.NaN;
+                        return found;
+                    }
+                }
+
+                public static class Entry
+                {
+                    public static float Run(ReadOnlySpan<float> x, ReadOnlySpan<float> y, int width) => new Leaf().Core(x.Slice(0, width), y.Slice(0, width));
+
+                    public static float Other(ReadOnlySpan<float> x, ReadOnlySpan<float> y)
+                    {
+                        Middle leaf = new Leaf();
+                        return leaf.Core(x, y);
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1624")]
+        public Task CC1624Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1624",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1624);
+
+        // CC-1625: Next sets width to 0 between the two cuts, so a has elements and b none.
+        private const string Source1625 =
+            """"
+            using System;
+            namespace CanonicalCase_1625
+            {
+                // BEGIN_CITED
+                public static class Entry
+                {
+                    public static float Run(ReadOnlySpan<float> x, ReadOnlySpan<float> y, int width) => Core(x.Slice(0, width), y.Slice(Next(ref width), width));
+
+                    private static int Next(ref int width)
+                    {
+                        width = 0;
+                        return 0;
+                    }
+
+                    private static float Core(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
+                    {
+                        var pairs = checked((int)((long)a.Length * (a.Length - 1L) / 2L));
+                        if (pairs == 0)   // <- MUST-NOT-FIRE here
+                            return float.NaN;
+                        var found = 0;
+                        for (var i = 0; i < a.Length; i++)
+                        {
+                            var first = b[i];
+                            for (var j = i + 1; j < a.Length; j++)
+                                if (a[j] != first)
+                                    found++;
+                        }
+
+                        if (found == 0)
+                            return float.NaN;
+                        return found;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1625")]
+        public Task CC1625Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1625",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1625);
+
+        // CC-1626: Length is another name for width and is set to 0 between the two cuts.
+        private const string Source1626 =
+            """"
+            using System;
+            namespace CanonicalCase_1626
+            {
+                // BEGIN_CITED
+                public static class Entry
+                {
+                    public static float Run(ReadOnlySpan<float> x, ReadOnlySpan<float> y, int width)
+                    {
+                        ref int length = ref Same(ref width);
+                        return Core(x.Slice(0, width), y.Slice(length = 0, width));
+                    }
+
+                    private static ref int Same(ref int value) => ref value;
+
+                    private static float Core(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
+                    {
+                        var pairs = checked((int)((long)a.Length * (a.Length - 1L) / 2L));
+                        if (pairs == 0)   // <- MUST-NOT-FIRE here
+                            return float.NaN;
+                        var found = 0;
+                        for (var i = 0; i < a.Length; i++)
+                        {
+                            var first = b[i];
+                            for (var j = i + 1; j < a.Length; j++)
+                                if (a[j] != first)
+                                    found++;
+                        }
+
+                        if (found == 0)
+                            return float.NaN;
+                        return found;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1626")]
+        public Task CC1626Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1626",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1626);
+
+        // CC-1627: Alias cuts one element off b, so with two elements in a only the check for one is left and b is shorter than a.
+        private const string Source1627 =
+            """"
+            using System;
+            namespace CanonicalCase_1627
+            {
+                // BEGIN_CITED
+                public static class Entry
+                {
+                    public static float Run(ReadOnlySpan<float> x, ReadOnlySpan<float> y, int width) => Core(x.Slice(0, width), y.Slice(0, width));
+
+                    private static float Core(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
+                    {
+                        var pairs = checked((int)((long)a.Length * (a.Length - 1L) / 2L));
+                        if (pairs == 0)   // <- MUST-NOT-FIRE here
+                            return float.NaN;
+                        ref ReadOnlySpan<float> alias = ref b;
+                        alias = alias.Slice(alias.Length);
+                        var found = 0;
+                        for (var i = 0; i < a.Length; i++)
+                        {
+                            var first = b[i];
+                            for (var j = i + 1; j < a.Length; j++)
+                                if (a[j] != first)
+                                    found++;
+                        }
+
+                        if (found == 0)
+                            return float.NaN;
+                        return found;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1627")]
+        public Task CC1627Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1627",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1627);
+
+        // CC-1628: With DEBUG not defined the assert is never run, so First(null) needs the check.
+        private const string Source1628 =
+            """"
+            using System;
+            namespace CanonicalCase_1628
+            {
+                // BEGIN_CITED
+                public static class Entry
+                {
+                    public static int First(string? text)
+                    {
+                        System.Diagnostics.Debug.Assert(text!.Length > 0);
+                        if (text is null)   // <- MUST-NOT-FIRE here
+                            return 0;
+                        return text[0];
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1628")]
+        public Task CC1628Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1628",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1628);
     }
 }
