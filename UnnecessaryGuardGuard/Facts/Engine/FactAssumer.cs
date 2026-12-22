@@ -1029,6 +1029,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                         return true;
                     }
 
+                    if (!entry.Value.NonFiniteOnly && TryNarrowOperandsOfMinOrMax(ref current, entry.Key, entry.Value.Expression, stored, dirtySlots))
+                    {
+                        return true;
+                    }
+
                     ValueFact evaluated = _evaluator.Evaluate(current, entry.Value.Expression);
                     ValueFact derived = entry.Value.NonFiniteOnly
                         ? (evaluated.Floats.Intersect(FloatClass.Finite).IsEmpty
@@ -1068,6 +1073,86 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     dirtySlots.Add(_context.SlotOf(reader));
                 }
             }
+        }
+
+        // The smaller of two numbers is at most each of them, so what bounds it from below bounds both; the larger bounds both from
+        // above. Nothing goes the other way: the smaller being small says nothing of which one is.
+        private bool TryNarrowOperandsOfMinOrMax(ref FactState current, TrackedValue result, IOperation expression, ValueFact stored, HashSet<int> dirtySlots)
+        {
+            if (FactContext.Unwrap(expression) is not IInvocationOperation
+                {
+                    Arguments: [var first, var second],
+                    TargetMethod: var method,
+                }
+                || !FactCalls.IsMathMember(method, "Min", "Max"))
+            {
+                return false;
+            }
+
+            FactFamily family = FactTypes.FamilyOf(method.ReturnType);
+            // A result that may be NaN is above and below nothing, and a conversion into another family may round.
+            if (family == FactFamily.Other
+                || FactTypes.FamilyOf(result.Type) != family
+                || (family == FactFamily.Float && !stored.Floats.Intersect(FloatClass.NaN).IsEmpty))
+            {
+                return false;
+            }
+
+            BinaryOperatorKind kind = FactCalls.NameIs(method.Name, "Min") ? BinaryOperatorKind.GreaterThanOrEqual : BinaryOperatorKind.LessThanOrEqual;
+            bool narrowed = false;
+            foreach (IOperation operand in new[] { first.Value, second.Value })
+            {
+                narrowed |= TryNarrowOperand(ref current, operand, kind, stored, dirtySlots);
+                narrowed |= !current.IsBottom && TryNarrowOperandsOfMinOrMaxWithin(ref current, operand, method.Name, result, stored, dirtySlots);
+            }
+
+            return narrowed;
+        }
+
+        // `Math.Min(Math.Min(a, b), c)`: what bounds the outer one bounds the inner one's operands.
+        private bool TryNarrowOperandsOfMinOrMaxWithin(ref FactState current, IOperation operand, string outer, TrackedValue result, ValueFact stored, HashSet<int> dirtySlots) =>
+            FactContext.Unwrap(operand) is IInvocationOperation inner
+            && FactCalls.NameIs(inner.TargetMethod.Name, outer)
+            && TryNarrowOperandsOfMinOrMax(ref current, result, inner, stored, dirtySlots);
+
+        private bool TryNarrowOperand(ref FactState current, IOperation operand, BinaryOperatorKind kind, ValueFact bound, HashSet<int> dirtySlots)
+        {
+            FactFamily family = FactTypes.FamilyOf(operand.Type);
+            if (current.IsBottom || _context.TryGetTarget(operand, family) is not { } target)
+            {
+                return false;
+            }
+
+            ValueFact before = current.Get(target.Key);
+            FactState updated;
+            switch (family)
+            {
+                case FactFamily.Integer:
+                    updated = NarrowInteger(current, operand, kind, bound, lifted: false);
+                    break;
+                case FactFamily.Float:
+                    FloatClass classes = _evaluator.Evaluate(current, operand).Floats;
+                    updated = NarrowFloats(current, operand, FactRelations.NarrowFloat(classes, kind, bound.Floats, truth: true), classes);
+                    updated = NarrowFloatRange(updated, operand, RangeAllowed(kind, bound.FloatRange));
+                    break;
+                case FactFamily.Other:
+                    return false;
+                default:
+                    throw new System.Diagnostics.UnreachableException("A FactFamily member has no branch here.");
+            }
+
+            if (!updated.IsBottom && updated.Get(target.Key).SameAs(before))
+            {
+                return false;
+            }
+
+            current = updated;
+            if (!current.IsBottom)
+            {
+                MarkDirtyForChangedKey(current, target.Key, dirtySlots);
+            }
+
+            return true;
         }
 
         private bool TryNarrowLengthOwnerFromDefinition(
