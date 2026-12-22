@@ -74,7 +74,12 @@ namespace UnnecessaryGuardGuard.Defer
                     continue;
                 }
 
-                place ??= new Place(_modelOf(tree), CheckedCode(tree.GetRoot().FindNode(span, getInnermostNodeForTie: true)));
+                if (place is null)
+                {
+                    var found = tree.GetRoot().FindNode(span, getInnermostNodeForTie: true);
+                    place = new Place(_modelOf(tree), CheckedCode(found), found);
+                }
+
                 if (rule.WouldReportAt(place) is { } at && !Suppression.At(_compilation, at, rule.Id))
                 {
                     return true;

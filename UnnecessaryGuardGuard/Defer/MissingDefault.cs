@@ -14,15 +14,15 @@ namespace UnnecessaryGuardGuard.Defer
 
         public override Location? WouldReportAt(Place place)
         {
-            var section = place.Code.AncestorsAndSelf().OfType<SwitchSectionSyntax>().FirstOrDefault();
+            var section = place.Found.AncestorsAndSelf().OfType<SwitchSectionSyntax>().FirstOrDefault();
             if (section?.Parent is not SwitchStatementSyntax statement || !section.Labels.Any(label => label is DefaultSwitchLabelSyntax))
             {
                 return null;
             }
 
             // The section goes with its label or its throw; a check among its statements goes and leaves it.
-            var goes = place.Code is DefaultSwitchLabelSyntax or SwitchSectionSyntax
-                || (place.Code is ThrowStatementSyntax && (place.Code.Parent == section || (place.Code.Parent is BlockSyntax block && block.Parent == section)));
+            var goes = place.Found is DefaultSwitchLabelSyntax or SwitchSectionSyntax
+                || (place.Found is ThrowStatementSyntax && (place.Found.Parent == section || (place.Found.Parent is BlockSyntax block && block.Parent == section)));
             return goes ? statement.SwitchKeyword.GetLocation() : null;
         }
     }
