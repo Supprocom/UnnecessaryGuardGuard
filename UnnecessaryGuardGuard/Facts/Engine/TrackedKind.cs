@@ -18,7 +18,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>A temporary the control flow graph introduces.</summary>
         Capture,
 
-        /// <summary>A get-only or init-only auto-property of a local or a parameter: <c>x.P</c>, immutable while <c>x</c> is not written.</summary>
+        /// <summary>A get-only or init-only auto-property of a local or a parameter, or a readonly field of a struct a local holds: <c>x.P</c>, immutable while <c>x</c> is not written.</summary>
         Member,
     }
 }

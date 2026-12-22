@@ -41,6 +41,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _hash = ComputeHash(TrackedKind.Member, property, default, null, instance, null);
         }
 
+        private TrackedValue(TrackedValue instance, IFieldSymbol field)
+        {
+            Kind = TrackedKind.Member;
+            Symbol = field;
+            Instance = instance;
+            Type = field.Type;
+            _hash = ComputeHash(TrackedKind.Member, field, default, null, instance, null);
+        }
+
         private TrackedValue(CaptureId capture, ITypeSymbol? type)
         {
             Kind = TrackedKind.Capture;
@@ -137,6 +146,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         /// <summary>A key for the get-only or init-only auto-property of a local or parameter key.</summary>
         public static TrackedValue ForMember(TrackedValue instance, IPropertySymbol property) => new(instance, property.OriginalDefinition);
+
+        /// <summary>A key for the readonly field of a struct a local holds.</summary>
+        public static TrackedValue ForMember(TrackedValue instance, IFieldSymbol field) => new(instance, field.OriginalDefinition);
 
         /// <summary>A key for a flow capture.</summary>
         public static TrackedValue ForCapture(CaptureId id, ITypeSymbol? type) => new(id, type);
