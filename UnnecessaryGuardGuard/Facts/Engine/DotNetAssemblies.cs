@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
@@ -15,6 +16,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // The directories the SDK installs those assemblies in: shared/<framework>/<version>, packs/<framework>.Ref/<version>/ref/<tfm>, sdk/<version>/Roslyn and sdk/<version>.
         private static readonly string[] Frameworks = { "Microsoft.NETCore.App", "Microsoft.AspNetCore.App", "Microsoft.WindowsDesktop.App" };
 
+        // The answer depends on the reference's path alone, and the question is asked at every member access of a proof.
+        private static readonly ConditionalWeakTable<PortableExecutableReference, StrongBox<bool>> ByReference = new();
+
         /// <summary>True when the assembly was resolved from a shared framework, a reference pack of one, or the SDK's Roslyn or MSBuild directories.</summary>
         public static bool ShipsWithSdk(Compilation compilation, IAssemblySymbol? assembly)
         {
@@ -23,7 +27,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return false;
             }
 
-            return compilation.GetMetadataReference(assembly) is PortableExecutableReference { FilePath: { Length: > 0 } path } && IsSdkPath(path);
+            return compilation.GetMetadataReference(assembly) is PortableExecutableReference { FilePath: { Length: > 0 } } reference
+                && ByReference.GetValue(reference, static key => new StrongBox<bool>(IsSdkPath(key.FilePath!))).Value;
         }
 
         /// <summary>True when the symbol is declared in an assembly that ships with the SDK.</summary>
