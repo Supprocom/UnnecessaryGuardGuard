@@ -384,7 +384,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             foreach ((ProbeResult known, Footprint holds) in candidate.Probes)
             {
-                if (holds.Holds(removedByTree))
+                if (known.ReportsAs(removedByTree is not { Count: > 0 }) && holds.Holds(removedByTree))
                 {
                     return known;
                 }
@@ -469,7 +469,12 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
-            return new ProbeResult(context.HasAnyCandidate, context.AllRemoved.ToImmutable(), context.Effects.ToImmutableArray());
+            return new ProbeResult(
+                context.HasAnyCandidate,
+                context.AllRemoved.ToImmutable(),
+                context.Effects.ToImmutableArray(),
+                context.NamesRoutes,
+                ReferenceEquals(factsView, state.Facts));
         }
 
         private static Dictionary<IOperation, List<TextSpan>>? ResolveMutualGuardOrderIfNeeded(
@@ -635,9 +640,11 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             bool reportedInfo = context.FactsView.Routes.HasUnresolved
                 && ReportPotentiallyNecessary(context.Owner, context.State, context.FactsView, guard, parts, key, removedSpans, context.AssumedEngines, context.StatementGuards, context.Effects);
-            return reportedInfo
-                || (context.FactsView.HasClosedEntryCandidate(facts.Queried)
-                    && ReportEntriesClosedInfo(context.Owner, context.State, context.FactsView, guard, parts, key, removedSpans, context.ClosedEngines, context.StatementGuards, context.Effects));
+            bool closedInfo = !reportedInfo
+                && context.FactsView.HasClosedEntryCandidate(facts.Queried)
+                && ReportEntriesClosedInfo(context.Owner, context.State, context.FactsView, guard, parts, key, removedSpans, context.ClosedEngines, context.StatementGuards, context.Effects);
+            context.NamesRoutes |= reportedInfo || closedInfo;
+            return reportedInfo || closedInfo;
         }
 
         private sealed class BlockEvalContext
@@ -663,6 +670,9 @@ namespace UnnecessaryGuardGuard.ClassOne
             public CompilationFacts FactsView { get; }
 
             public List<System.Action<System.Action<Diagnostic>>> Effects { get; } = new();
+
+            /// <summary>True once a finding's text names the routes or entries the proof rested on.</summary>
+            public bool NamesRoutes { get; set; }
 
             public Dictionary<IOperation, GuardSite> StatementGuards { get; }
 
@@ -1025,7 +1035,14 @@ namespace UnnecessaryGuardGuard.ClassOne
         private readonly record struct ProbeResult(
             bool HasAnyCandidate,
             ImmutableArray<TextSpan> RemovedSpans,
-            ImmutableArray<System.Action<System.Action<Diagnostic>>> Effects);
+            ImmutableArray<System.Action<System.Action<Diagnostic>>> Effects,
+            bool NamesRoutes,
+            bool OnSharedFacts)
+        {
+            // A text that names routes lists what the facts it was proven on hold: the compilation's own facts keep the answers a
+            // proof asked for and so name what those rest on, a view with checks removed names what the proof asked itself.
+            public bool ReportsAs(bool onSharedFacts) => !NamesRoutes || OnSharedFacts == onSharedFacts;
+        }
 
         private static IMethodSymbol? FunctionSymbolOf(IOperation function, ISymbol owner) =>
             function switch
