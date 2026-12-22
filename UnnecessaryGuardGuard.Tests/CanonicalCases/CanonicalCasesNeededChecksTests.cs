@@ -1265,7 +1265,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source1626);
 
-        // CC-1627: Alias cuts one element off b, so with two elements in a only the check for one is left and b is shorter than a.
+        // CC-1627: Alias empties b, so with one element in a only the check keeps b[0] from being read.
         private const string Source1627 =
             """"
             using System;
@@ -1433,7 +1433,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             if (Reads(operation.ReturnedValue!, _wanted))
                                 Report();
                             var literal = (ILiteralOperation)operation.ReturnedValue!;
-                            base.VisitReturn(literal.Parent as IReturnOperation ?? operation);
+                            base.VisitReturn(operation);
                         }
                     }
                 }
@@ -1502,6 +1502,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                     }
                 }
+
+                public static class Driver
+                {
+                    public static void Run(int slots, int size)
+                    {
+                        Entry.Fill(0, slots, size);
+                        Entry.Sweep();
+                    }
+                }
                 // END_CITED
             }
             """";
@@ -1559,6 +1568,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             for (int i = page.First; i < end; i++)
                                 Sink = i;
                         }
+                    }
+                }
+
+                public static class Driver
+                {
+                    public static void Run(int slots, int size)
+                    {
+                        Entry.Fill(0, slots, size);
+                        Entry.Sweep();
                     }
                 }
                 // END_CITED
