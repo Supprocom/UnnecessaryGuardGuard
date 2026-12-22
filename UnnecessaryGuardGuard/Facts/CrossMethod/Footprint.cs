@@ -142,22 +142,29 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return true;
         }
 
-        /// <summary>The running footprint; disposing restores the one around it and adds this one to it.</summary>
-        public readonly struct Recording : IDisposable
+        /// <summary>The running footprint; disposing restores the one around it and adds this one to it unless discarded.</summary>
+        public struct Recording : IDisposable
         {
             private readonly Footprint? _outer;
             private readonly Footprint _own;
+            private bool _discarded;
 
             public Recording(Footprint? outer, Footprint own)
             {
                 _outer = outer;
                 _own = own;
+                _discarded = false;
             }
+
+            public void Discard() => _discarded = true;
 
             public void Dispose()
             {
                 _current = _outer;
-                _outer?.Add(_own);
+                if (!_discarded)
+                {
+                    _outer?.Add(_own);
+                }
             }
         }
     }

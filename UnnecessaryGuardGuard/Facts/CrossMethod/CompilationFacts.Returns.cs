@@ -14,7 +14,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         internal sealed record PureCallEntry(ValueFact? Fact, int RefHits, int NonConvHits);
 
-        internal sealed record BodyReturnInfo(bool IsEligibleForPlainReturn, System.Collections.Generic.List<IReturnOperation> Returns);
+        internal sealed record BodyReturnInfo(
+            bool IsEligibleForPlainReturn,
+            System.Collections.Generic.List<IReturnOperation> Returns,
+            System.Collections.Generic.List<IOperation> ValueOperations);
 
         internal static BodyReturnInfo GetReturnInfo(IOperation root) =>
             ReturnInfos.GetValue(root, static r => BuildReturnInfo(r));
@@ -22,6 +25,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private static BodyReturnInfo BuildReturnInfo(IOperation root)
         {
             var returns = new System.Collections.Generic.List<IReturnOperation>();
+            var values = new System.Collections.Generic.List<IOperation>();
             bool eligible = true;
             foreach (IOperation op in OwnOperations(root))
             {
@@ -37,10 +41,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     }
 
                     returns.Add(ret);
+                    if (ret.ReturnedValue is { } val)
+                    {
+                        values.Add(val);
+                    }
                 }
             }
 
-            return new BodyReturnInfo(eligible, returns);
+            return new BodyReturnInfo(eligible, returns, values);
         }
 
         // One call read with its arguments' facts: the body run depends on nothing else but the outside facts and how deep it already is.
@@ -90,13 +98,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             var returns = returnInfo.Returns;
+            System.Collections.Generic.IReadOnlyList<IOperation>? asked = returnInfo.ValueOperations.Count > 0 ? returnInfo.ValueOperations : null;
 
             // A method with parameters is read with nothing known about them from its callers. Asking the callers asks this method's own
             // return back (they evaluate its calls): the request meets itself, the answer is cut to the contract, and a method with a
             // parameter would have no return fact at all. What the body returns for any argument is true for every caller's.
             var facts = method.Parameters.IsEmpty
-                ? MethodFactsOf(request, method, body.Root)
-                : Charged(request, MethodFacts.Create(method, body.Root, _isPackable, new OpenParameterFacts(this, method), stepLimit: null, RemovedConditionsIn(body.Root)));
+                ? MethodFactsOf(request, method, body.Root, asked)
+                : OpenParamMethodFactsOf(request, method, body.Root, asked);
             if (facts is null)
             {
                 return ValueFact.Top;
@@ -170,13 +179,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return pureFact;
             }
 
-            var returns = returnInfo.Returns;
-
-            // Inside a request the call's questions spend that request's steps, inside another open question they may meet it, and
-            // without a dial counter a cut would go unnoted: those runs are made anew.
             if (CurrentRequest is not null || Analysis.DialHits.Current is null || IsAnswering)
             {
-                return ReadCall(definition, body, arguments, backingFacts, returns, pureKey);
+                return ReadCall(definition, body, arguments, backingFacts, returnInfo, pureKey);
             }
 
             var key = new CallKey(definition, arguments, ReferenceEquals(backingFacts, this) ? null : backingFacts, _helperEvalDepth);
@@ -184,7 +189,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 _callReturns,
                 _across.CallReturns,
                 key,
-                asked => ReadCall(definition, body, asked.Arguments, backingFacts, returns, pureKey));
+                asked => ReadCall(definition, body, asked.Arguments, backingFacts, returnInfo, pureKey));
         }
 
         private bool TryFindPureCallReturn(CallKey pureKey, out ValueFact? fact)
@@ -219,7 +224,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             BodyRoot body,
             System.Collections.Immutable.ImmutableArray<ValueFact> arguments,
             ISymbolFacts backingFacts,
-            System.Collections.Generic.List<IReturnOperation> returns,
+            BodyReturnInfo returnInfo,
             CallKey pureKey)
         {
             _helperEvalDepth++;
@@ -231,12 +236,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 using var limitScope = Analysis.AnalysisLimits.Enter(_limits);
                 var openParams = new OpenParameterFacts(backingFacts, definition, arguments);
+                System.Collections.Generic.IReadOnlyList<IOperation>? asked = returnInfo.ValueOperations.Count > 0 ? returnInfo.ValueOperations : null;
                 Footprint reads;
                 ValueFact? returned;
                 using (Footprint.Record(out reads))
                 {
-                    var facts = MethodFacts.Create(definition, body.Root, _isPackable, openParams, stepLimit: null, RemovedConditionsIn(body.Root));
-                    returned = facts is null ? null : JoinReturnedFacts(facts, returns);
+                    var facts = MethodFacts.Create(definition, body.Root, _isPackable, openParams, stepLimit: null, RemovedConditionsIn(body.Root), asked);
+                    returned = facts is null ? null : JoinReturnedFacts(facts, returnInfo.Returns);
                 }
 
                 outerDials?.AddEngineHits(callDials.RefinementDepth, callDials.NonConvergence);

@@ -290,6 +290,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return ArgumentFact(symbol);
                 }
 
+                if (_inner.UnderlyingCompilationFacts is { } cf && cf.IsContextFreeTopMethodFact(symbol))
+                {
+                    return ValueFact.Top;
+                }
+
                 TouchedBacking = true;
                 return _inner.FactOf(symbol);
             }
@@ -339,11 +344,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return _inner.IsShared(field);
             }
 
-            public bool PropagatesNonFinite(IParameterSymbol parameter)
-            {
-                TouchedBacking = true;
-                return _inner.PropagatesNonFinite(parameter);
-            }
+            public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
 
             public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => _inner.ThrowHelperOf(method);
 

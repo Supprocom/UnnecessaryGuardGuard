@@ -19,7 +19,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly ConcurrentDictionary<IMethodSymbol, ImmutableArray<IFieldSymbol>> _readableInstanceFields = new(SymbolEqualityComparer.Default);
         private readonly ConcurrentDictionary<CallKey, Tracked<PureCallEntry>> _pureInstanceFieldReturns = new(new CallKeyComparer());
         private readonly ConcurrentDictionary<CallKey, Lazy<Tracked<ValueFact?>>> _instanceFieldReturns = new(new CallKeyComparer());
-        private readonly ConcurrentDictionary<CallKey, Lazy<ImmutableDictionary<int, ValueFact>?>> _outCallFacts = new(new CallKeyComparer());
+        private readonly ConcurrentDictionary<CallKey, Lazy<Tracked<ImmutableDictionary<int, ValueFact>?>>> _outCallFacts = new(new CallKeyComparer());
         private readonly ConcurrentDictionary<(ISymbol Method, ISymbol Field), Lazy<Tracked<ValueFact>>> _receiverFieldFacts = new(new MemberFactKeyComparer());
         private readonly ConcurrentDictionary<IMethodSymbol, Lazy<Tracked<ImmutableArray<(IPropertySymbol Property, ValueFact Fact)>>>> _validatorFacts = new(SymbolEqualityComparer.Default);
         private readonly ConcurrentDictionary<IMethodSymbol, Lazy<Tracked<ImmutableArray<(int First, int Second)>>>> _equalLengthParams = new(SymbolEqualityComparer.Default);
@@ -818,8 +818,18 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         internal ImmutableArray<(IPropertySymbol Property, ValueFact Fact)> ValidatorPostFactsOf(IMethodSymbol method)
         {
-            _untrackedCompFactsTouches++;
             IMethodSymbol key = method.OriginalDefinition;
+            bool replaceable = key.IsAbstract || key.IsVirtual || (key.IsOverride && !key.IsSealed);
+            if (replaceable
+                || !key.ReturnsVoid
+                || !key.Parameters.IsEmpty
+                || key.IsStatic
+                || key.ContainingType is not { TypeKind: TypeKind.Class, IsSealed: true })
+            {
+                return ImmutableArray<(IPropertySymbol, ValueFact)>.Empty;
+            }
+
+            _untrackedCompFactsTouches++;
             HashSet<IMethodSymbol> active = _activeValidatorQueries ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
             if (!active.Add(key))
             {
@@ -1016,7 +1026,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         internal ImmutableDictionary<int, ValueFact>? OutFactsOfCall(IMethodSymbol method, ImmutableArray<ValueFact> inArguments)
         {
-            _untrackedCompFactsTouches++;
             IMethodSymbol def = method.OriginalDefinition;
             bool replaceable = def.IsAbstract || def.IsVirtual || (def.IsOverride && !def.IsSealed);
             if (_helperEvalDepth >= sizeof(short)
@@ -1032,17 +1041,18 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return null;
             }
 
-            if (CurrentRequest is not null || IsAnswering)
+            _untrackedCompFactsTouches++;
+            if (CurrentRequest is not null || DialHits.Current is null || IsAnswering)
             {
                 return ComputeOutFactsOfCall(def, body, inArguments);
             }
 
             var key = new CallKey(def, inArguments, null, _helperEvalDepth);
-            return _outCallFacts.GetOrAdd(
+            return Remembered(
+                _outCallFacts,
+                _across.OutCallFacts,
                 key,
-                asked => new Lazy<ImmutableDictionary<int, ValueFact>?>(
-                    () => ComputeOutFactsOfCall(asked.Method, body, asked.Arguments),
-                    System.Threading.LazyThreadSafetyMode.PublicationOnly)).Value;
+                asked => ComputeOutFactsOfCall(asked.Method, body, asked.Arguments));
         }
 
         private ImmutableDictionary<int, ValueFact>? ComputeOutFactsOfCall(
@@ -1390,6 +1400,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return ValueFact.Top;
                 }
 
+                if (_inner.IsContextFreeTopMethodFact(symbol))
+                {
+                    return ValueFact.Top;
+                }
+
                 TouchedBacking = true;
                 return _inner.FactOf(symbol);
             }
@@ -1432,11 +1447,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return _inner.IsShared(field);
             }
 
-            public bool PropagatesNonFinite(IParameterSymbol parameter)
-            {
-                TouchedBacking = true;
-                return _inner.PropagatesNonFinite(parameter);
-            }
+            public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
 
             public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => _inner.ThrowHelperOf(method);
 
