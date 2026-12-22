@@ -36,9 +36,23 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             private static void Grow(System.Collections.Generic.List<float> list) => list.Add(0f);
             """;
 
+        // The early return on an empty list is reported too, as a narrowing of its own; this asks only for the guard below the loop.
         [Fact]
-        public Task AGuardOnTheEmptyPartOfAPartitionIsReportedAsync() =>
-            VerifyAsync(Method("{|UGG1002:rest.Count == 0|}", string.Empty, string.Empty, string.Empty));
+        public async Task AGuardOnTheEmptyPartOfAPartitionIsReportedAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Method("rest.Count == 0", string.Empty, string.Empty, string.Empty))).ConfigureAwait(true);
+            Assert.Contains(diagnostics, d => d.Id is "UGG1002");
+        }
+
+        // Without the early return the count can be zero, and 0f / 0 is NaN, not 1.
+        [Fact]
+        public async Task ACountThatCanBeZeroKeepsTheGuardAsync()
+        {
+            string method = Method("rest.Count == 0", string.Empty, string.Empty, string.Empty)
+                .Replace("if (items.Count == 0) return 0f;", string.Empty, System.StringComparison.Ordinal);
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(method)).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1002");
+        }
 
         [Theory]
         [InlineData("if (items[i] < 0f) continue;", "", "")]
@@ -48,6 +62,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [InlineData("", "", "rest.Add(1f);")]
         [InlineData("", "", "rest.Clear();")]
         [InlineData("", "", "Grow(rest);")]
+        [InlineData("", "", "Grow(_source);")]
+        [InlineData("var same = (System.Collections.Generic.List<float>)items; same.Add(1f);", "", "")]
+        [InlineData("", "", "var same = (System.Collections.Generic.List<float>)items; same.Add(1f);")]
         [InlineData("", "", "zeros++;")]
         public async Task ABrokenPartitionKeepsTheGuardAsync(string beforeGrow, string other, string after)
         {

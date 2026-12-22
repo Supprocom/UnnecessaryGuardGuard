@@ -275,6 +275,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return AssumeNull(state, operand, wantNull: (kind == BinaryOperatorKind.Equals) == truth);
             }
 
+            // Pointers are compared as `void*`, and a null converted to a pointer type is no constant. A pointer found null takes its count
+            // with it; nothing is concluded about the pointer itself here.
+            if (kind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals
+                && (IsNullPointer(left) || IsNullPointer(right))
+                && (kind == BinaryOperatorKind.Equals) == truth)
+            {
+                return AssumeZeroPartner(state, IsNullPointer(right) ? left : right);
+            }
+
             if ((kind == BinaryOperatorKind.Equals && truth) || (kind == BinaryOperatorKind.NotEquals && !truth))
             {
                 state = AssumeZeroFields(AssumeZeroFields(state, left, right), right, left);
@@ -1109,6 +1118,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private static bool IsNullConstant(IOperation operation) =>
             operation.ConstantValue is { HasValue: true, Value: null };
+
+        private static bool IsNullPointer(IOperation operation) =>
+            operation is IConversionOperation { OperatorMethod: null, Type: IPointerTypeSymbol, Operand: var value }
+            && (IsNullConstant(value) || IsNullPointer(value));
 
         /// <summary>Makes an engine the owner of this thread's depths for a while, starting them at zero when it was not.</summary>
         private readonly struct EngineScope : System.IDisposable

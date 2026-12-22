@@ -46,7 +46,9 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
                         Probe(d.N);
                     }
                 """,
-                after: "public sealed class D { public int N { get; set; } public void Check() { if (N < 0) throw new InvalidOperationException(); } }");
+                // N is get-only: what a validator leaves is read only of a property that the constructor alone writes.
+                after: "public sealed class D { public D(int n) { N = n; } public static D Make(int n) => new D(n); "
+                    + "public int N { get; } public void Check() { if (N < 0) throw new InvalidOperationException(); } }");
 
             Assert.True(Probed(probe, Without(probe, "N < 0")).Range.Contains(-1));
             Assert.False(Probed(probe, probe.Facts).Range.Contains(-1));

@@ -3154,7 +3154,7 @@ namespace UnnecessaryGuardGuard.Guards
             || (kind == GuardKind.Replace && operation is ICatchClauseOperation catchReplace && IsConstructedFallbackCatchReplace(catchReplace))
             || (kind == GuardKind.Replace && operation is IConditionalOperation { Syntax: IfStatementSyntax } replaceIf && IsProvenIfReplace(replaceIf, firesWhenConditionFalse))
             || (kind == GuardKind.Swallow && operation is ICatchClauseOperation clause && (ProvenLoss.HandlerOnlyLeaves(clause) || IsUntracedStoredReasonCatchSwallow(clause) || IsReachableParameterOverflowSwallow(clause)))
-            || (kind == GuardKind.Clamp && operation is IInvocationOperation clampCall && (ProvenLoss.IsDataClampAgainstLiteral(clampCall) || ProvenLoss.IsClampInsideAcceptedRange(clampCall, _body) || ProvenLoss.IsUnconstrainedParameterClamp(clampCall, _body, _containing is IMethodSymbol m && !CallerProcessing.IsReachableOnlyFromTheAnalysedCode(m)) || ProvenLoss.IsPositiveFloorOnQuotient(clampCall) || ProvenLoss.IsUnboundedLengthClamp(clampCall, _model.Compilation)))
+            || (kind == GuardKind.Clamp && operation is IInvocationOperation clampCall && (ProvenLoss.IsDataClampAgainstLiteral(clampCall) || ProvenLoss.IsClampInsideAcceptedRange(clampCall, _body) || ProvenLoss.IsUnconstrainedParameterClamp(clampCall, _body, _containing is IMethodSymbol m && !CallerProcessing.IsReachableOnlyFromTheAnalysedCode(_model.Compilation, m)) || ProvenLoss.IsPositiveFloorOnQuotient(clampCall) || ProvenLoss.IsUnboundedLengthClamp(clampCall, _model.Compilation)))
             || (kind == GuardKind.Clamp && operation is IConditionalOperation saturating && ProvenLoss.IsSaturatingNarrowing(saturating))
             || (kind == GuardKind.Replace && operation is ISwitchExpressionOperation dispatch && IsHardcodedDefaultArm(dispatch))
             || (kind == GuardKind.Replace && operation is ISwitchOperation switchStmt && IsHardcodedDefaultSection(switchStmt));
@@ -3237,7 +3237,7 @@ namespace UnnecessaryGuardGuard.Guards
             clause.ExceptionType is not null
             && WellKnown.IsSdkType(_model.Compilation, clause.ExceptionType, "System.OverflowException")
             && _containing is IMethodSymbol method
-            && !CallerProcessing.IsReachableOnlyFromTheAnalysedCode(method)
+            && !CallerProcessing.IsReachableOnlyFromTheAnalysedCode(_model.Compilation, method)
             && clause.Parent is ITryOperation tryOp
             && !tryOp.Body.DescendantsAndSelf().Any(op => op.Syntax is PrefixUnaryExpressionSyntax { OperatorToken.RawKind: (int)SyntaxKind.AsteriskToken } or MemberAccessExpressionSyntax { OperatorToken.RawKind: (int)SyntaxKind.MinusGreaterThanToken })
             && tryOp.Body.DescendantsAndSelf().Any(op =>

@@ -25,7 +25,8 @@ namespace UnnecessaryGuardGuard.Tests.Defer
             + "    private static int M(string? name)\n    {\n" + Check + "        return name.Length;\n    }\n\n    internal static int Use() => M(Known);\n}\n";
 
         private const string FromInterface = "#nullable enable\ninternal static class C\n{\n    private interface IRead\n    {\n        int M(string? name);\n    }\n\n"
-            + "    private sealed class Read : IRead\n    {\n    public int M(string? name)\n    {\n" + Check + "        return name.Length;\n    }\n    }\n\n"
+            + "    private static readonly string? Known = \"a\";\n\n"
+            + "    private sealed class Read : IRead\n    {\n    public int M(string? name)\n    {\n        name = Known;\n" + Check + "        return name.Length;\n    }\n    }\n\n"
             + "    internal static int Use() => new Read().M(\"a\");\n}\n";
 
         private const string Way = " where the compiler then warns, with '// UGG override: UGG4003' and a Why: that says why it can't be null.";
@@ -39,18 +40,28 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         // A later guard covers the first and reads only what exists there.
         private const string Later = "if (name == null || loud) " + Throw;
 
-        private const string Movable = Head + "private static int M(string? name, bool loud)\n{\nif (name == null) " + Throw + "var one = name.Length;\n" + Later
+        private const string Movable = Head + "private static int M(string? name, bool loud)\n{\nif (name == null) " + Throw + "var one = 1;\n" + Later
             + "return name.Length + one;\n}\ninternal static int Use(string? any, bool loud) => M(any, loud);\n}\n";
 
-        private const string CoveredPart = Head + "private static int M(string? name)\n{\nif (name == null || name is not { Length: > 0 }) { return 0; }\nreturn name.Length;\n}\n"
+        private const string Require = "private static void Require(string? s, bool loud)\n{\nif (s == null || loud) " + Throw + "}\n";
+
+        private const string Required = "Require(name, loud);\n";
+
+        private const string CoveredPart = Head + "private static int M(string? name)\n{\nif (name == null || string.IsNullOrEmpty(name)) " + Throw + "return name.Length;\n}\n"
             + "internal static int Use(string? any) => M(any);\n}\n";
 
-        private const string Branch = "if (name != null) { return name.Length; }\nreturn 0;\n";
+        // The branch always leaves and is always taken, so the code after it is dead. It uses the name, so the compiler has a place to warn.
+        private const string Unconditional = "throw new System.InvalidOperationException(name.Trim());\n";
 
-        private const string AlwaysFromLiteral = Head + "private static int M(string? name)\n{\n" + Branch + "}\ninternal static int Use() => M(\"a\");\n}\n";
+        private const string Branch = "if (name != null) { " + Unconditional + "}\nreturn other;\n";
+
+        private const string AlwaysTrue = "'name != null' is always true here: name is not null, has length 1. The code after it never runs. "
+            + "Make the branch unconditional, delete the code after it and ";
+
+        private const string AlwaysFromLiteral = Head + "private static int M(string? name, int other)\n{\n" + Branch + "}\ninternal static int Use(int other) => M(\"a\", other);\n}\n";
 
         private const string AlwaysFromMarkedField = Head + "private static readonly string? Known = \"a\";\n"
-            + "private static int M(string? name)\n{\n" + Branch + "}\ninternal static int Use() => M(Known);\n}\n";
+            + "private static int M(string? name, int other)\n{\n" + Branch + "}\ninternal static int Use(int other) => M(Known, other);\n}\n";
 
         // The default is a write of null, though no caller leaves the argument out.
         private const string WithNullDefault = Head + "private static int M(string? name = null)\n{\n" + Check + "return name.Length;\n}\ninternal static int Use() => M(\"a\");\n}\n";
@@ -60,9 +71,10 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         private const string BothBranches = Head + "private static int M(string? name, bool c)\n{\nif (c)\n{\n" + Test + "return name.Length;\n}\nelse\n{\n" + Test
             + "return name.Length + name.Length;\n}\n}\ninternal static int Use(string? any, bool c) => M(any, c);\n}\n";
 
-        private const string Loop = "for (var i = 0; i < count; i++)\n{\n";
+        // A do loop runs at least once, so a test moved before it runs no sooner than it does inside.
+        private const string Loop = "var i = 0;\ndo\n{\n";
 
-        private const string InLoop = Head + "private static int M(string? name, int count)\n{\nvar total = 0;\n" + Loop + Test + "total += name.Length;\n}\nreturn total;\n}\n"
+        private const string InLoop = Head + "private static int M(string? name, int count)\n{\nvar total = 0;\n" + Loop + Test + "total += name.Length;\ni++;\n} while (i < count);\nreturn total;\n}\n"
             + "internal static int Use(string? any, int count) => M(any, count);\n}\n";
 
         private const string Calls = "return First(name) + Second(name);\n";
@@ -81,7 +93,7 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         [Fact]
         public async Task AMovedGuardTakesItsWayOutAsync()
         {
-            await AssertEndsAsync(Movable, "UGG1002", "Move that guard up to this point, delete this check and write 'name!'" + Way).ConfigureAwait(true);
+            await AssertEndsAsync(Movable, "UGG1002", "Move that guard up to this point and delete this check.").ConfigureAwait(true);
 
             var followed = Replace(Replace(Movable, Later, string.Empty), "if (name == null) " + Throw, Later);
             await AssertCleanAsync(followed).ConfigureAwait(true);
@@ -90,24 +102,48 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         [Fact]
         public async Task ACoveredPartTakesItsWayOutAsync()
         {
-            await AssertEndsAsync(CoveredPart, "UGG1002", "Delete this check and write 'name!'" + Way).ConfigureAwait(true);
+            await AssertEndsAsync(CoveredPart, "UGG1002", "Delete this check.").ConfigureAwait(true);
             await AssertCleanAsync(Replace(CoveredPart, "name == null || ", string.Empty)).ConfigureAwait(true);
+        }
+
+        // The kept guard is a helper that no annotation describes, so the compiler does not follow it.
+        [Fact]
+        public async Task AMovedGuardTheCompilerDoesNotFollowKeepsTheWayOutAsync()
+        {
+            var source = Replace(Replace(Movable, Later, Required), "private static int M(", Require + "private static int M(");
+            await AssertEndsAsync(source, "UGG1002", "Move that guard up to this point, delete this check and write 'name!'" + Way).ConfigureAwait(true);
+
+            var moved = Replace(Replace(source, Required, string.Empty), "if (name == null) " + Throw, Required);
+            var warned = AnalyzerHarness.Compile(HarnessOptions.Default, moved).GetDiagnostics(TestContext.Current.CancellationToken);
+            Assert.Contains(warned, d => d.Id.StartsWith("CS86", StringComparison.Ordinal));
+            await AssertCleanAsync(Replace(moved, "return name.Length + one;\n", Forgiven + "return name!.Length + one;\n")).ConfigureAwait(true);
         }
 
         [Fact]
         public async Task AnAlwaysTrueBranchDeclaresWithoutTheMarkAsync()
         {
-            await AssertEndsAsync(AlwaysFromLiteral, "UGG1005", "Make the branch unconditional, delete the code after it and declare 'name' without '?'.").ConfigureAwait(true);
+            await AssertEndsAsync(AlwaysFromLiteral, "UGG1005", AlwaysTrue + "declare 'name' without '?'.").ConfigureAwait(true);
 
-            var followed = Replace(Replace(AlwaysFromLiteral, Branch, "return name.Length;\n"), "string? name", "string name");
+            var followed = Replace(Replace(AlwaysFromLiteral, Branch, Unconditional), "string? name", "string name");
             await AssertCleanAsync(followed).ConfigureAwait(true);
         }
 
         [Fact]
         public async Task AnAlwaysTrueBranchTakesTheOverriddenForgivenessAsync()
         {
-            await AssertEndsAsync(AlwaysFromMarkedField, "UGG1005", "Make the branch unconditional, delete the code after it and write 'name!'" + Way).ConfigureAwait(true);
-            await AssertCleanAsync(Replace(AlwaysFromMarkedField, Branch, Forgiven + "return name!.Length;\n")).ConfigureAwait(true);
+            await AssertEndsAsync(AlwaysFromMarkedField, "UGG1005", AlwaysTrue + "write 'name!'" + Way).ConfigureAwait(true);
+
+            var followed = Replace(AlwaysFromMarkedField, Branch, Forgiven + Replace(Unconditional, "name.Trim()", "name!.Trim()"));
+            await AssertCleanAsync(followed).ConfigureAwait(true);
+        }
+
+        // Moved up, the later guard would throw before the count; where it stands, it throws after it.
+        [Fact]
+        public async Task AGuardIsNotMovedPastASideEffectAsync()
+        {
+            var source = Replace(Replace(Movable, "var one = 1;\n", "_calls++;\nvar one = 1;\n"), "private static int M(", "private static int _calls;\nprivate static int M(");
+            var found = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
+            Assert.DoesNotContain(found, d => string.Equals(d.Id, "UGG1002", StringComparison.Ordinal));
         }
 
         [Fact]
@@ -127,7 +163,7 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         [Fact]
         public async Task ATestMovedBeforeItsLoopLeavesNoWarningAsync()
         {
-            await AssertEndsAsync(InLoop, "UGG2001", ".").ConfigureAwait(true);
+            await AssertEndsAsync(InLoop, "UGG2001", "Move it before the loop at line 8.").ConfigureAwait(true);
             await AssertCleanAsync(Replace(Replace(InLoop, Test, string.Empty), Loop, Test + Loop)).ConfigureAwait(true);
         }
 
@@ -161,65 +197,6 @@ namespace UnnecessaryGuardGuard.Tests.Defer
 
             var followed = Replace(Replace(Bounded, "if (w.Name == null) " + Throw, string.Empty), "return w.Name.Length;\n", Forgiven + "return w.Name!.Length;\n");
             await AssertCleanAsync(Replace(followed, Made, Test + Made)).ConfigureAwait(true);
-        }
-
-        [Fact]
-        public async Task ZzProbeAsync()
-        {
-            var rows = new (string Name, string Source)[] {
-("mv0", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name, bool loud)\n{\nif (name == null) { throw new System.InvalidOperationException(); }\nvar one = name.Length;\nif (name == null || loud) { throw new System.InvalidOperationException(); }\nreturn name.Length + one;\n}\ninternal static int Use(string? any, bool loud) => M(any, loud);\n}\n"),
-("mv1", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name, bool loud)\n{\nif (name == null) { throw new System.InvalidOperationException(); }\nvar one = loud;\nif (name == null || loud) { throw new System.InvalidOperationException(); }\nreturn one ? name.Length : 0;\n}\ninternal static int Use(string? any, bool loud) => M(any, loud);\n}\n"),
-("mv2", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name, bool loud)\n{\nif (name == null) { throw new System.InvalidOperationException(); }\nvar one = 1;\nif (name == null || loud) { throw new System.InvalidOperationException(); }\nreturn name.Length + one;\n}\ninternal static int Use(string? any, bool loud) => M(any, loud);\n}\n"),
-("mv3", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name, bool loud)\n{\nif (name == null) { throw new System.InvalidOperationException(); }\nif (name == null || loud) { throw new System.InvalidOperationException(); }\nreturn name.Length;\n}\ninternal static int Use(string? any, bool loud) => M(any, loud);\n}\n"),
-("mv4", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name, bool loud)\n{\nif (name == null) { throw new System.InvalidOperationException(); }\nvar one = name.Length;\nif (name == null || one > 3) { throw new System.InvalidOperationException(); }\nreturn name.Length;\n}\ninternal static int Use(string? any, bool loud) => M(any, loud);\n}\n"),
-("mv5", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name, int x)\n{\nif (name == null) { throw new System.InvalidOperationException(); }\nvar t = x + 1;\nif (name == null || x > 10) { throw new System.InvalidOperationException(); }\nreturn name.Length + t;\n}\ninternal static int Use(string? any, int x) => M(any, x);\n}\n"),
-("cp0", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name)\n{\nif (name == null || name is not { Length: > 0 }) { return 0; }\nreturn name.Length;\n}\ninternal static int Use(string? any) => M(any);\n}\n"),
-("cp1", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name)\n{\nif (name == null || string.IsNullOrEmpty(name)) { return 0; }\nreturn name.Length;\n}\ninternal static int Use(string? any) => M(any);\n}\n"),
-("cp2", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name)\n{\nif (string.IsNullOrEmpty(name) || name == null) { return 0; }\nreturn name.Length;\n}\ninternal static int Use(string? any) => M(any);\n}\n"),
-("cp3", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name)\n{\nif (name == null || !(name?.Length > 0)) { return 0; }\nreturn name.Length;\n}\ninternal static int Use(string? any) => M(any);\n}\n"),
-("cp4", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name)\n{\nif (name == null || name?.Length != 5) { return 0; }\nreturn name.Length;\n}\ninternal static int Use(string? any) => M(any);\n}\n"),
-("cp5", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name)\n{\nif (name is null || name is not \"abc\") { return 0; }\nreturn name.Length;\n}\ninternal static int Use(string? any) => M(any);\n}\n"),
-("cp6", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name)\n{\nif (name == null || name != \"abc\") { return 0; }\nreturn name.Length;\n}\ninternal static int Use(string? any) => M(any);\n}\n"),
-("cp7", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name)\n{\nif (name == null || !(name is { })) { return 0; }\nreturn name.Length;\n}\ninternal static int Use(string? any) => M(any);\n}\n"),
-("ala", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name)\n{\nif (name != null) { return name.Length; }\nreturn 0;\n}\ninternal static int Use() => M(\"a\");\n}\n"),
-("alKa", "#nullable enable\ninternal static class C\n{\nprivate static readonly string? Known = \"a\";\nprivate static int M(string? name)\n{\nif (name != null) { return name.Length; }\nreturn 0;\n}\ninternal static int Use() => M(Known);\n}\n"),
-("alb", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name)\n{\nif (name != null) { return 1; }\nreturn 0;\n}\ninternal static int Use() => M(\"a\");\n}\n"),
-("alKb", "#nullable enable\ninternal static class C\n{\nprivate static readonly string? Known = \"a\";\nprivate static int M(string? name)\n{\nif (name != null) { return 1; }\nreturn 0;\n}\ninternal static int Use() => M(Known);\n}\n"),
-("alc", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name)\n{\nif (name != null) { return name.Length; }\nthrow new System.InvalidOperationException();\n}\ninternal static int Use() => M(\"a\");\n}\n"),
-("alKc", "#nullable enable\ninternal static class C\n{\nprivate static readonly string? Known = \"a\";\nprivate static int M(string? name)\n{\nif (name != null) { return name.Length; }\nthrow new System.InvalidOperationException();\n}\ninternal static int Use() => M(Known);\n}\n"),
-("ald", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name)\n{\nif (name is not null) { return 1; }\nreturn 0;\n}\ninternal static int Use() => M(\"a\");\n}\n"),
-("alKd", "#nullable enable\ninternal static class C\n{\nprivate static readonly string? Known = \"a\";\nprivate static int M(string? name)\n{\nif (name is not null) { return 1; }\nreturn 0;\n}\ninternal static int Use() => M(Known);\n}\n"),
-("ale", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name)\n{\nif (name != null) return 1;\nSystem.Console.WriteLine();\nreturn 0;\n}\ninternal static int Use() => M(\"a\");\n}\n"),
-("alKe", "#nullable enable\ninternal static class C\n{\nprivate static readonly string? Known = \"a\";\nprivate static int M(string? name)\n{\nif (name != null) return 1;\nSystem.Console.WriteLine();\nreturn 0;\n}\ninternal static int Use() => M(Known);\n}\n"),
-("alf", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name)\n{\nvar n = 0;\nif (name != null) { return n; }\nn++;\nreturn n;\n}\ninternal static int Use() => M(\"a\");\n}\n"),
-("alKf", "#nullable enable\ninternal static class C\n{\nprivate static readonly string? Known = \"a\";\nprivate static int M(string? name)\n{\nvar n = 0;\nif (name != null) { return n; }\nn++;\nreturn n;\n}\ninternal static int Use() => M(Known);\n}\n"),
-("lp0", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name, int count)\n{\nvar total = 0;\nfor (var i = 0; i < count; i++)\n{\nif (name == null) { throw new System.InvalidOperationException(); }\ntotal += name.Length;\n}\nreturn total;\n}\ninternal static int Use(string? any, int count) => M(any, count);\n}\n"),
-("lp1", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name, int count)\n{\nvar total = 0;\nfor (var i = 0; i < 4; i++)\n{\nif (name == null) { throw new System.InvalidOperationException(); }\ntotal += name.Length;\n}\nreturn total;\n}\ninternal static int Use(string? any, int count) => M(any, count);\n}\n"),
-("lp2", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name, int count)\n{\nvar total = 0;\nfor (var i = 0; i < count; i++)\n{\nif (name == null) { throw new System.InvalidOperationException(); }\ntotal += i;\n}\nreturn total;\n}\ninternal static int Use(string? any, int count) => M(any, count);\n}\n"),
-("lp3", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name, int count)\n{\nvar total = 0;\nfor (var i = 0; i < count; i++)\n{\nfor (var j = 0; j < 4; j++)\n{\nif (name == null) { throw new System.InvalidOperationException(); }\ntotal += name.Length;\n}\n}\nreturn total;\n}\ninternal static int Use(string? any, int count) => M(any, count);\n}\n"),
-("lp4", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name, int count)\n{\nvar total = 0;\nvar i = 0;\ndo\n{\nif (name == null) { throw new System.InvalidOperationException(); }\ntotal += name.Length;\ni++;\n} while (i < count);\nreturn total;\n}\ninternal static int Use(string? any, int count) => M(any, count);\n}\n"),
-("lp5", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name, int count)\n{\nvar total = 0;\nfor (var i = 0; i < 4; i++)\n{\nif (name == null) { throw new System.InvalidOperationException(); }\ntotal += i;\n}\ntotal += name.Length;\nreturn total;\n}\ninternal static int Use(string? any, int count) => M(any, count);\n}\n"),
-("lp6", "#nullable enable\ninternal static class C\n{\nprivate static int M(string? name, int count)\n{\nvar total = 0;\nforeach (var x in new[] { 1, 2 })\n{\nif (name == null) { throw new System.InvalidOperationException(); }\ntotal += x;\n}\nreturn total;\n}\ninternal static int Use(string? any, int count) => M(any, count);\n}\n"),
-("if0", "#nullable enable\ninternal static class C\n{\nprivate interface IRead\n{\nint M(string? name);\n}\nprivate static readonly string? Known = \"a\";\nprivate sealed class Read : IRead\n{\npublic int M(string? name)\n{\nif (name == null) { return 0; }\nreturn name.Length;\n}\n}\ninternal static int Use() => new Read().M(\"a\");\n}\n"),
-("if1", "#nullable enable\ninternal static class C\n{\nprivate interface IRead\n{\nint M(string? name);\n}\nprivate static readonly string? Known = \"a\";\nprivate sealed class Read : IRead\n{\npublic int M(string? name)\n{\nname = Known;\nif (name == null) { return 0; }\nreturn name.Length;\n}\n}\ninternal static int Use() => new Read().M(\"a\");\n}\n"),
-("if2", "#nullable enable\ninternal static class C\n{\nprivate interface IRead\n{\nint M(string? name);\n}\nprivate static readonly string? Known = \"a\";\nprivate sealed class Read : IRead\n{\npublic int M(string? name)\n{\nname = \"a\";\nif (name == null) { return 0; }\nreturn name.Length;\n}\n}\ninternal static int Use() => new Read().M(\"a\");\n}\n"),
-("if3", "#nullable enable\ninternal static class C\n{\nprivate interface IRead\n{\nint M(string? name);\n}\nprivate static readonly string? Known = \"a\";\nprivate sealed class Read : IRead\n{\npublic int M(string? name)\n{\nif (name == null) { name = Known; }\nif (name == null) { return 0; }\nreturn name.Length;\n}\n}\ninternal static int Use() => new Read().M(\"a\");\n}\n"),
-("if4", "#nullable enable\ninternal static class C\n{\nprivate interface IRead\n{\nint M(string? name);\n}\nprivate static readonly string? Known = \"a\";\nprivate sealed class Read : IRead\n{\npublic int M(string? name)\n{\nif (name == null) { return 0; }\nreturn name.Length;\n}\n}\ninternal static int Use() => ((IRead)new Read()).M(\"a\");\n}\n"),
-("if5", "#nullable enable\ninternal static class C\n{\nprivate abstract class Base\n{\npublic abstract int M(string? name);\n}\nprivate static readonly string? Known = \"a\";\nprivate sealed class Read : Base\n{\npublic override int M(string? name)\n{\nname = Known;\nif (name == null) { return 0; }\nreturn name.Length;\n}\n}\ninternal static int Use() => new Read().M(\"a\");\n}\n")
-            };
-            var text = new System.Text.StringBuilder();
-            foreach (var (name, source) in rows)
-            {
-                var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, source);
-                var compiler = string.Join(",", compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Id.StartsWith("CS86", StringComparison.Ordinal) || d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
-                text.Append("== ").Append(name).Append(' ').Append(compiler).Append('\n');
-                foreach (var d in (await AnalyzerHarness.RunAsync(source).ConfigureAwait(true)).Where(d => d.Id != "UGG0001"))
-                {
-                    text.Append(d.Id).Append(' ').Append(d.Severity.ToString()).Append(' ').Append(d.Location.GetLineSpan().StartLinePosition.Line + 1).Append(' ').Append(d.GetMessage(CultureInfo.InvariantCulture)).Append('\n');
-                }
-            }
-
-            await System.IO.File.WriteAllTextAsync("/home/claude/data/unnecessaryguardguard/b4-d24/probe-null.txt", text.ToString(), TestContext.Current.CancellationToken).ConfigureAwait(true);
         }
 
         private static string Replace(string source, string old, string with)

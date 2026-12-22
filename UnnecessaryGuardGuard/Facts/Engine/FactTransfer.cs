@@ -243,13 +243,38 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private FactState CopyConstraints(FactState state, TrackedValue key, IOperation value)
         {
-            FactTarget? source = _context.TryGetTarget(value, FactFamily.Integer);
+            FactTarget? source = _context.TryGetTarget(AddendOfZeroSum(state, key, value), FactFamily.Integer);
             bool applies = source is { IsLength: false }
                 && FactTypes.FamilyOf(key.Type) == FactFamily.Integer
                 && !source.Key.Equals(key);
             return applies && source is not null
                 ? state.WithConstraint(key, source.Key, 0).WithConstraint(source.Key, key, 0)
                 : state;
+        }
+
+        // `x + 0`, `0 + x` and `x - 0` are x, so what is stored is tied to x as a copy is. Not when the value reads the key written:
+        // the operands would be read after the write.
+        private IOperation AddendOfZeroSum(FactState state, TrackedValue key, IOperation value)
+        {
+            if (value is not IBinaryOperation { OperatorMethod: null, OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum
+                || FactTypes.FamilyOf(sum.Type) != FactFamily.Integer
+                || _context.ReadsOf(sum).Any(read => read.Equals(key) || read.DependsOn(key)))
+            {
+                return value;
+            }
+
+            if (IsZero(state, sum.RightOperand))
+            {
+                return sum.LeftOperand;
+            }
+
+            return sum.OperatorKind == BinaryOperatorKind.Add && IsZero(state, sum.LeftOperand) ? sum.RightOperand : value;
+        }
+
+        private bool IsZero(FactState state, IOperation operand)
+        {
+            Interval range = _evaluator.Evaluate(state, operand).Range;
+            return !range.IsEmpty && range.IsPoint && range.Lo == 0;
         }
 
         private FactDefinition? DefinitionFor(TrackedValue key, IOperation value)
@@ -602,9 +627,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             switch (FactContext.Unwrap(target))
             {
-                // A `ref readonly` local moves to another element: what was read through it is gone.
-                case ILocalReferenceOperation { Local: { RefKind: RefKind.RefReadOnly } moved }:
-                    return state.Kill(TrackedValue.ForLocal(moved));
                 case IArrayElementReferenceOperation:
                     return state.KillWhere(static k => k.Kind == TrackedKind.Element);
                 case IPropertyReferenceOperation spanIndexer when FactContext.IsSpanIndexer(spanIndexer):

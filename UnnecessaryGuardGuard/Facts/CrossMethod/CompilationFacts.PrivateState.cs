@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.Engine;
@@ -1079,13 +1080,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             NoteHelperMargin(sizeof(short));
             if (CurrentRequest is not null
                 || _helperEvalDepth >= sizeof(short)
-                || !closedType.IsSealed
+                // A struct counts as sealed, but default(T) and an array element are instances no constructor made.
+                || closedType is not { TypeKind: TypeKind.Class, IsSealed: true }
                 || constrainedProp.SetMethod is not null
                 || queriedProp.SetMethod is not null
                 || constrainedProp.IsStatic
                 || queriedProp.IsStatic
                 || closedType.InstanceConstructors.Length != sizeof(byte)
-                || IsOpenToOutside(closedType.InstanceConstructors[0])
+                || !HasNoUnknownCallers(closedType.InstanceConstructors[0])
+                || Routes.Uninvited.ContainsKey(closedType.OriginalDefinition)
                 || TrackedValue.BackingFieldOf(constrainedProp) is not { } constrainedBacking
                 || TrackedValue.BackingFieldOf(queriedProp) is not { } queriedBacking)
             {
@@ -1093,6 +1096,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             IMethodSymbol ctor = closedType.InstanceConstructors[0];
+            // Reflection that writes what the constructor is given, or what it leaves.
+            if (ctor.Parameters.Cast<ISymbol>().Append(constrainedProp).Append(queriedProp).Append(constrainedBacking).Append(queriedBacking)
+                .Any(key => Routes.EdgesOf(key.OriginalDefinition).Count > 0 || HasUnresolvedRouteTo(key.OriginalDefinition)))
+            {
+                return ValueFact.Top;
+            }
+
             IReadOnlyList<CallSite> creations = Index.SitesOf(ctor);
             if (creations.Count != sizeof(byte) || _bodies.BodyOf(ctor)?.Root is not { } ctorBody)
             {
@@ -1381,26 +1391,22 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private ImmutableArray<(int First, int Second)> ComputeEqualLengthParameterPairs(IMethodSymbol method)
         {
-            IMethodSymbol rootSlot = method;
-            while (rootSlot.OverriddenMethod is { } baseSlot)
-            {
-                rootSlot = baseSlot.OriginalDefinition;
-            }
-
-            if (rootSlot.Parameters.Length < sizeof(short)
-                || IsOpenToOutside(rootSlot)
-                || (rootSlot.ContainingType is { } owner && IsOpenToOutside(owner))
-                || Index.IsEscaped(rootSlot)
-                || Index.IsEscaped(method))
+            if (method.Parameters.Length < sizeof(short))
             {
                 return ImmutableArray<(int, int)>.Empty;
             }
 
+            // A call that names any slot the method overrides may run it, so every slot's callers count, and every slot must be one
+            // that nothing but the calls the index holds can reach.
             var allSites = new List<CallSite>();
-            allSites.AddRange(Index.SitesOf(rootSlot));
-            if (!SymbolEqualityComparer.Default.Equals(rootSlot, method))
+            for (IMethodSymbol? slot = method; slot is not null; slot = slot.OverriddenMethod?.OriginalDefinition)
             {
-                allSites.AddRange(Index.SitesOf(method));
+                if (!HasNoUnshownRoute(slot))
+                {
+                    return ImmutableArray<(int, int)>.Empty;
+                }
+
+                allSites.AddRange(Index.SitesOf(slot));
             }
 
             if (allSites.Count == 0)
@@ -1434,14 +1440,52 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
-            if (TryExtractSpanSliceLength(a1.Value) is { } len1
+            return TryExtractSpanSliceLength(a1.Value) is { } len1
                 && TryExtractSpanSliceLength(a2.Value) is { } len2
-                && StatementSafetySymbolEquals(len1, len2))
+                && StatementSafetySymbolEquals(len1, len2)
+                && StaysAcrossArguments(site, len1);
+        }
+
+        // The two cuts read the length at different times: nothing among the arguments may write it, nor may another name for it
+        // or a lambda or local function, which an argument could run.
+        private static bool StaysAcrossArguments(CallSite site, IOperation length)
+        {
+            ISymbol? held = length switch
             {
-                return true;
+                ILocalReferenceOperation { Local: { RefKind: RefKind.None } local } => local,
+                IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } parameter } => parameter,
+                _ => null,
+            };
+            return held is not null
+                && site.FunctionRoot is { } root
+                && !Outermost(root).Descendants().Any(use =>
+                    SymbolEqualityComparer.Default.Equals(
+                        use switch
+                        {
+                            ILocalReferenceOperation local => local.Local,
+                            IParameterReferenceOperation parameter => parameter.Parameter,
+                            _ => null,
+                        },
+                        held)
+                    && IsWriteOrAlias(use.Syntax)
+                    && (use.Syntax.Parent is RefExpressionSyntax
+                        || IsInNestedFunction(use)
+                        || site.Arguments.Any(argument => argument.Syntax.Span.Contains(use.Syntax.Span))));
+        }
+
+        private static bool IsInNestedFunction(IOperation operation) => EnclosingFunctionOf(operation) is not null;
+
+        private static IOperation? EnclosingFunctionOf(IOperation operation)
+        {
+            for (IOperation? parent = operation.Parent; parent is not null; parent = parent.Parent)
+            {
+                if (parent is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    return parent;
+                }
             }
 
-            return false;
+            return null;
         }
 
         private static IOperation? TryExtractSpanSliceLength(IOperation expr) =>
