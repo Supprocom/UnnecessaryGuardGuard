@@ -61,12 +61,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             UggCompilationState state,
             System.Action<Diagnostic> report,
             CancellationToken cancellationToken) =>
-            ReportInOrder(
-                ordered,
-                state,
-                report,
-                (candidate, collect) => _ = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, candidate.NonPrimary, state, state.Facts, collect),
-                cancellationToken);
+            ReportInOrder(ordered, state, report, static _ => null, cancellationToken);
 
         private static void EmitWithCommittedRemovals(
             List<CandidateBlock> ordered,
@@ -74,39 +69,25 @@ namespace UnnecessaryGuardGuard.ClassOne
             UggCompilationState state,
             System.Action<Diagnostic> report,
             CancellationToken cancellationToken) =>
-            ReportInOrder(
-                ordered,
-                state,
-                report,
-                (candidate, collect) =>
-                {
-                    CompilationFacts finalFacts = state.Facts.WithRemovedConditions(BuildMapExcluding(committedByBlock, candidate.Block));
-                    _ = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, candidate.NonPrimary, state, finalFacts, collect);
-                },
-                cancellationToken);
+            ReportInOrder(ordered, state, report, candidate => BuildMapExcluding(committedByBlock, candidate.Block), cancellationToken);
 
         // The blocks are evaluated in parallel and their findings reported in the order of the blocks.
         private static void ReportInOrder(
             List<CandidateBlock> ordered,
             UggCompilationState state,
             System.Action<Diagnostic> report,
-            System.Action<CandidateBlock, System.Action<Diagnostic>> evaluate,
+            System.Func<CandidateBlock, Dictionary<SyntaxTree, ImmutableArray<TextSpan>>?> removedFor,
             CancellationToken cancellationToken)
         {
-            var found = new List<Diagnostic>[ordered.Count];
+            var found = new ProbeResult[ordered.Count];
             ForEachCandidate(
                 ordered,
                 state,
-                index =>
-                {
-                    var findings = new List<Diagnostic>();
-                    evaluate(ordered[index], findings.Add);
-                    found[index] = findings;
-                },
+                index => found[index] = Probe(ordered[index], removedFor(ordered[index]), state),
                 cancellationToken);
-            foreach (Diagnostic diagnostic in found.SelectMany(static findings => findings))
+            foreach (System.Action<System.Action<Diagnostic>> effect in found.SelectMany(static result => result.Effects))
             {
-                report(diagnostic);
+                effect(report);
             }
         }
 
@@ -250,7 +231,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                         Footprint reads;
                         using (Footprint.Record(out reads))
                         {
-                            probe = EvaluateGuards(block, owner, guards, nonPrimary, state, state.Facts, report: null);
+                            probe = EvaluateGuards(block, owner, guards, nonPrimary, state, state.Facts);
                         }
 
                         if (probe.HasAnyCandidate)
@@ -413,7 +394,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             Footprint reads;
             using (Footprint.Record(out reads))
             {
-                result = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, candidate.NonPrimary, state, state.Facts.WithRemovedConditions(removedByTree), report: null);
+                result = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, candidate.NonPrimary, state, state.Facts.WithRemovedConditions(removedByTree));
             }
 
             candidate.Probes.Add((result, reads));
@@ -458,8 +439,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             ImmutableArray<GuardSite> guards,
             ImmutableHashSet<GuardSite> nonPrimary,
             UggCompilationState state,
-            CompilationFacts factsView,
-            System.Action<Diagnostic>? report)
+            CompilationFacts factsView)
         {
             IOperation top = block;
             while (top.Parent is { } parent)
@@ -471,7 +451,6 @@ namespace UnnecessaryGuardGuard.ClassOne
                 owner,
                 state,
                 factsView,
-                report,
                 StatementGuardsOf(guards),
                 nonPrimary);
 
@@ -490,7 +469,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
-            return new ProbeResult(context.HasAnyCandidate, context.AllRemoved.ToImmutable());
+            return new ProbeResult(context.HasAnyCandidate, context.AllRemoved.ToImmutable(), context.Effects.ToImmutableArray());
         }
 
         private static Dictionary<IOperation, List<TextSpan>>? ResolveMutualGuardOrderIfNeeded(
@@ -610,9 +589,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 context.HasAnyCandidate = true;
             }
 
-            int reportedCount = context.Report is not null
-                ? ReportFindings(findings, guard, facts, context.State, context.Report)
-                : CountUnoverriddenFindings(findings, context.State, out _);
+            int reportedCount = ReportFindings(findings, guard, facts, context.State, context.Effects);
 
             if (findings.IsEmpty
                 && !context.NonPrimary.Contains(guard)
@@ -638,11 +615,13 @@ namespace UnnecessaryGuardGuard.ClassOne
                 context.AllRemoved.Add(span);
             }
 
-            if (context.Report is not null
-                && reportedCount == parts.Length
+            if (reportedCount == parts.Length
                 && !(guard.Kind == GuardKind.Refuse && AllNeverWithNarrowedCrossMethodFact(findings, facts.Context)))
             {
-                context.State.MarkClassOneNode(guard.Node, guard.Location);
+                UggCompilationState state = context.State;
+                SyntaxNode node = guard.Node;
+                Location location = guard.Location;
+                context.Effects.Add(_ => state.MarkClassOneNode(node, location));
             }
         }
 
@@ -655,10 +634,10 @@ namespace UnnecessaryGuardGuard.ClassOne
             BlockEvalContext context)
         {
             bool reportedInfo = context.FactsView.Routes.HasUnresolved
-                && ReportPotentiallyNecessary(context.Owner, context.State, context.FactsView, guard, parts, key, removedSpans, context.AssumedEngines, context.StatementGuards, context.Report);
+                && ReportPotentiallyNecessary(context.Owner, context.State, context.FactsView, guard, parts, key, removedSpans, context.AssumedEngines, context.StatementGuards, context.Effects);
             return reportedInfo
                 || (context.FactsView.HasClosedEntryCandidate(facts.Queried)
-                    && ReportEntriesClosedInfo(context.Owner, context.State, context.FactsView, guard, parts, key, removedSpans, context.ClosedEngines, context.StatementGuards, context.Report));
+                    && ReportEntriesClosedInfo(context.Owner, context.State, context.FactsView, guard, parts, key, removedSpans, context.ClosedEngines, context.StatementGuards, context.Effects));
         }
 
         private sealed class BlockEvalContext
@@ -667,14 +646,12 @@ namespace UnnecessaryGuardGuard.ClassOne
                 IMethodSymbol owner,
                 UggCompilationState state,
                 CompilationFacts factsView,
-                System.Action<Diagnostic>? report,
                 Dictionary<IOperation, GuardSite> statementGuards,
                 ImmutableHashSet<GuardSite> nonPrimary)
             {
                 Owner = owner;
                 State = state;
                 FactsView = factsView;
-                Report = report;
                 StatementGuards = statementGuards;
                 NonPrimary = nonPrimary;
             }
@@ -685,7 +662,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             public CompilationFacts FactsView { get; }
 
-            public System.Action<Diagnostic>? Report { get; }
+            public List<System.Action<System.Action<Diagnostic>>> Effects { get; } = new();
 
             public Dictionary<IOperation, GuardSite> StatementGuards { get; }
 
@@ -718,51 +695,41 @@ namespace UnnecessaryGuardGuard.ClassOne
             return statementGuards;
         }
 
-        private static int CountUnoverriddenFindings(ImmutableArray<ClassOneFinding> findings, UggCompilationState state, out bool hasRemovable)
-        {
-            int count = 0;
-            hasRemovable = false;
-            foreach (ClassOneFinding finding in findings)
-            {
-                if (!state.Sink.IsCoveredByOverride(CreateDiagnostic(finding)))
-                {
-                    count++;
-                    if (!string.Equals(finding.Id, DiagnosticIds.AlwaysTrue, System.StringComparison.Ordinal))
-                    {
-                        hasRemovable = true;
-                    }
-                }
-            }
-
-            return count;
-        }
-
         private static bool HasUnoverriddenRemovableFinding(ImmutableArray<ClassOneFinding> findings, UggCompilationState state) =>
             findings.Any(finding =>
                 !string.Equals(finding.Id, DiagnosticIds.AlwaysTrue, System.StringComparison.Ordinal)
                 && !state.Sink.IsCoveredByOverride(CreateDiagnostic(finding)));
 
+        // Counts the findings no override covers and records their reporting.
         private static int ReportFindings(
             ImmutableArray<ClassOneFinding> findings,
             GuardSite guard,
             MethodFacts facts,
             UggCompilationState state,
-            System.Action<Diagnostic> report)
+            List<System.Action<System.Action<Diagnostic>>> effects)
         {
             int reportedCount = 0;
             foreach (ClassOneFinding finding in findings)
             {
-                if (!state.Sink.Report(CreateDiagnostic(finding), report))
+                Diagnostic diagnostic = CreateDiagnostic(finding);
+                bool mark = false;
+                if (!state.Sink.IsCoveredByOverride(diagnostic))
                 {
                     reportedCount++;
                     bool crossMethodRefusal = guard.Kind == GuardKind.Refuse
                         && string.Equals(finding.Id, DiagnosticIds.NeverFires, System.StringComparison.Ordinal)
                         && HasNarrowedCrossMethodFact(finding.Part.Source, facts.Context);
-                    if (guard.Kind != GuardKind.Clamp && !crossMethodRefusal)
-                    {
-                        state.MarkClassOnePart(finding.Syntax.GetLocation());
-                    }
+                    mark = guard.Kind != GuardKind.Clamp && !crossMethodRefusal;
                 }
+
+                Location part = finding.Syntax.GetLocation();
+                effects.Add(report =>
+                {
+                    if (!state.Sink.Report(diagnostic, report) && mark)
+                    {
+                        state.MarkClassOnePart(part);
+                    }
+                });
             }
 
             return reportedCount;
@@ -811,7 +778,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             IReadOnlyList<TextSpan>? removedSpans,
             Dictionary<EngineKey, MethodFacts?> assumedEngines,
             IReadOnlyDictionary<IOperation, GuardSite> statementGuards,
-            System.Action<Diagnostic>? report)
+            List<System.Action<System.Action<Diagnostic>>> effects)
         {
             if (!assumedEngines.TryGetValue(key, out MethodFacts? assumedFacts))
             {
@@ -839,14 +806,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return false;
             }
 
-            if (report is not null)
+            string routes = string.Join(", and ", sites.Select(site => site.DescribeUnresolved()).Distinct(System.StringComparer.Ordinal));
+            foreach (ClassOneFinding finding in assumed)
             {
-                string routes = string.Join(", and ", sites.Select(site => site.DescribeUnresolved()).Distinct(System.StringComparer.Ordinal));
-                foreach (ClassOneFinding finding in assumed)
-                {
-                    string text = PotentiallyText(finding, routes);
-                    state.Sink.Report(Diagnostic.Create(UggDescriptors.PotentiallyNecessary, finding.Syntax.GetLocation(), text), report);
-                }
+                Diagnostic diagnostic = Diagnostic.Create(UggDescriptors.PotentiallyNecessary, finding.Syntax.GetLocation(), PotentiallyText(finding, routes));
+                effects.Add(report => _ = state.Sink.Report(diagnostic, report));
             }
 
             return true;
@@ -862,7 +826,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             IReadOnlyList<TextSpan>? removedSpans,
             Dictionary<EngineKey, MethodFacts?> closedEngines,
             IReadOnlyDictionary<IOperation, GuardSite> statementGuards,
-            System.Action<Diagnostic>? report)
+            List<System.Action<System.Action<Diagnostic>>> effects)
         {
             if (!closedEngines.TryGetValue(key, out MethodFacts? closedFacts))
             {
@@ -890,14 +854,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return false;
             }
 
-            if (report is not null)
+            string entries = string.Join(", and ", reasons);
+            foreach (ClassOneFinding finding in closed)
             {
-                string entries = string.Join(", and ", reasons);
-                foreach (ClassOneFinding finding in closed)
-                {
-                    string text = PotentiallyText(finding, entries);
-                    state.Sink.Report(Diagnostic.Create(UggDescriptors.PotentiallyNecessary, finding.Syntax.GetLocation(), text), report);
-                }
+                Diagnostic diagnostic = Diagnostic.Create(UggDescriptors.PotentiallyNecessary, finding.Syntax.GetLocation(), PotentiallyText(finding, entries));
+                effects.Add(report => _ = state.Sink.Report(diagnostic, report));
             }
 
             return true;
@@ -1060,7 +1021,11 @@ namespace UnnecessaryGuardGuard.ClassOne
             public List<(ProbeResult Result, Footprint Reads)> Probes { get; } = new();
         }
 
-        private readonly record struct ProbeResult(bool HasAnyCandidate, ImmutableArray<TextSpan> RemovedSpans);
+        // Effects: what reporting this evaluation does (the findings to report and the marks for later areas), not yet done.
+        private readonly record struct ProbeResult(
+            bool HasAnyCandidate,
+            ImmutableArray<TextSpan> RemovedSpans,
+            ImmutableArray<System.Action<System.Action<Diagnostic>>> Effects);
 
         private static IMethodSymbol? FunctionSymbolOf(IOperation function, ISymbol owner) =>
             function switch
