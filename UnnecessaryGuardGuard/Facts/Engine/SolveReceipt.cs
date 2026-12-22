@@ -23,7 +23,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             ImmutableArray<(IParameterSymbol, IPropertySymbol, ValueFact)>.Empty,
             ImmutableArray<(IMethodSymbol, ImmutableArray<ValueFact>, ValueFact?)>.Empty,
             ImmutableArray<(IMethodSymbol, ImmutableArray<ValueFact>, ImmutableDictionary<int, ValueFact>?)>.Empty,
-            ImmutableArray<IMethodSymbol>.Empty);
+            ImmutableArray<IMethodSymbol>.Empty,
+            ImmutableArray<(Query Kind, int Index)>.Empty);
 
         public SolveReceipt(
             ImmutableArray<(ISymbol Symbol, ValueFact EffectiveFact, DialCuts Cuts)> facts,
@@ -32,7 +33,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             ImmutableArray<(IParameterSymbol Parameter, IPropertySymbol Member, ValueFact EffectiveFact)> memberFacts,
             ImmutableArray<(IMethodSymbol Method, ImmutableArray<ValueFact> Arguments, ValueFact? Returned)> calls,
             ImmutableArray<(IMethodSymbol Method, ImmutableArray<ValueFact> Arguments, ImmutableDictionary<int, ValueFact>? OutFacts)> outCalls,
-            ImmutableArray<IMethodSymbol> throwHelpers)
+            ImmutableArray<IMethodSymbol> throwHelpers,
+            ImmutableArray<(Query Kind, int Index)> order)
         {
             Facts = facts;
             Pure = pure;
@@ -41,7 +43,23 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             Calls = calls;
             OutCalls = outCalls;
             ThrowHelpers = throwHelpers;
+            Order = order;
         }
+
+        /// <summary>Which of the lists below a query is kept in.</summary>
+        internal enum Query
+        {
+            Fact,
+            Pure,
+            Shared,
+            Member,
+            Call,
+            OutCall,
+            ThrowHelper,
+        }
+
+        /// <summary>Every query kept, in the order the solve first asked it: the list it is in and its place there.</summary>
+        public ImmutableArray<(Query Kind, int Index)> Order { get; }
 
         public static Builder? Current => _current;
 
@@ -173,7 +191,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             private HashSet<IMethodSymbol>? _seenHelpers;
             private List<IMethodSymbol>? _helpers;
 
+            private List<(Query Kind, int Index)>? _order;
+
             public bool Uncacheable { get; set; }
+
+            // Called right after the query was added to its list, so its place is the last one there.
+            private void Keep(Query kind, int count) => (_order ??= new List<(Query, int)>()).Add((kind, count - 1));
 
             public void RecordFact(ISymbol symbol, ValueFact rawFact, DialCuts cuts)
             {
@@ -186,6 +209,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 if ((_seenFacts ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(key))
                 {
                     (_facts ??= new List<(ISymbol, ValueFact, DialCuts)>()).Add((key, EffectiveFactOf(key, rawFact), cuts));
+                    Keep(Query.Fact, _facts.Count);
                 }
             }
 
@@ -200,6 +224,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 if ((_seenPure ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default)).Add(key))
                 {
                     (_pure ??= new List<(IMethodSymbol, bool, DialCuts)>()).Add((key, isPure, cuts));
+                    Keep(Query.Pure, _pure.Count);
                 }
             }
 
@@ -214,6 +239,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 if ((_seenShared ??= new HashSet<IFieldSymbol>(SymbolEqualityComparer.Default)).Add(key))
                 {
                     (_shared ??= new List<(IFieldSymbol, bool)>()).Add((key, isShared));
+                    Keep(Query.Shared, _shared.Count);
                 }
             }
 
@@ -229,6 +255,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 if ((_seenMembers ??= new HashSet<(ISymbol, ISymbol)>(CompilationFacts.MemberFactKeyComparer.Instance)).Add((paramKey, memberKey)))
                 {
                     (_members ??= new List<(IParameterSymbol, IPropertySymbol, ValueFact)>()).Add((paramKey, memberKey, EffectiveFactOf(memberKey, rawFact)));
+                    Keep(Query.Member, _members.Count);
                 }
             }
 
@@ -250,6 +277,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
 
                 list.Add((definition, arguments, returned));
+                Keep(Query.Call, list.Count);
             }
 
             public void RecordOutCall(IMethodSymbol definition, ImmutableArray<ValueFact> arguments, ImmutableDictionary<int, ValueFact>? outFacts)
@@ -270,6 +298,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
 
                 list.Add((definition, arguments, outFacts));
+                Keep(Query.OutCall, list.Count);
             }
 
             public void RecordThrowHelper(IMethodSymbol method)
@@ -283,6 +312,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 if ((_seenHelpers ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default)).Add(key))
                 {
                     (_helpers ??= new List<IMethodSymbol>()).Add(key);
+                    Keep(Query.ThrowHelper, _helpers.Count);
                 }
             }
 
@@ -306,7 +336,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     _members is null ? ImmutableArray<(IParameterSymbol, IPropertySymbol, ValueFact)>.Empty : _members.ToImmutableArray(),
                     _calls is null ? ImmutableArray<(IMethodSymbol, ImmutableArray<ValueFact>, ValueFact?)>.Empty : _calls.ToImmutableArray(),
                     _outCalls is null ? ImmutableArray<(IMethodSymbol, ImmutableArray<ValueFact>, ImmutableDictionary<int, ValueFact>?)>.Empty : _outCalls.ToImmutableArray(),
-                    _helpers is null ? ImmutableArray<IMethodSymbol>.Empty : _helpers.ToImmutableArray());
+                    _helpers is null ? ImmutableArray<IMethodSymbol>.Empty : _helpers.ToImmutableArray(),
+                    _order is null ? ImmutableArray<(Query, int)>.Empty : _order.ToImmutableArray());
             }
         }
     }

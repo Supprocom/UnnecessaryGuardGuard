@@ -52,6 +52,63 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return true;
         }
 
+        /// <summary>
+        /// Asks what a kept solve of the same needed blocks asked, in the order it asked, and stops at the first other answer. A solve asks
+        /// the same next question as long as it gets the same answers, so up to there these are the questions a new solve would ask, and
+        /// asking them computes nothing it would not. This serves where an answer was not known yet, so that looking could not compare it.
+        /// </summary>
+        internal static bool TryAskSolveReceipt(ISymbolFacts symbolFacts, SolveReceipt receipt, out Footprint? replayReads)
+        {
+            replayReads = null;
+            CompilationFacts? compFacts = symbolFacts.UnderlyingCompilationFacts;
+            if (receipt.IsEmpty || (compFacts is null && !(receipt.Calls.IsEmpty && receipt.OutCalls.IsEmpty)))
+            {
+                return false;
+            }
+
+            using SolveReceipt.Scope suspended = SolveReceipt.Suspend();
+            using Footprint.Recording recording = Footprint.Record(out Footprint reads);
+            foreach ((SolveReceipt.Query kind, int index) in receipt.Order)
+            {
+                if (!AnswersAsKept(symbolFacts, compFacts, receipt, kind, index))
+                {
+                    recording.Discard();
+                    return false;
+                }
+            }
+
+            replayReads = reads;
+            return true;
+        }
+
+        private static bool AnswersAsKept(ISymbolFacts symbolFacts, CompilationFacts? compFacts, SolveReceipt receipt, SolveReceipt.Query kind, int index)
+        {
+            switch (kind)
+            {
+                case SolveReceipt.Query.Fact:
+                    (ISymbol symbol, ValueFact fact, DialCuts factCuts) = receipt.Facts[index];
+                    return SolveReceipt.EffectiveFactOf(symbol, symbolFacts.FactOf(symbol)).SameAs(fact) && symbolFacts.CutsOfFact(symbol) == factCuts;
+                case SolveReceipt.Query.Pure:
+                    (IMethodSymbol method, bool pure, DialCuts pureCuts) = receipt.Pure[index];
+                    return symbolFacts.IsPure(method) == pure && symbolFacts.CutsOfPure(method) == pureCuts;
+                case SolveReceipt.Query.Shared:
+                    (IFieldSymbol field, bool shared) = receipt.SharedFields[index];
+                    return symbolFacts.IsShared(field) == shared;
+                case SolveReceipt.Query.Member:
+                    (IParameterSymbol parameter, IPropertySymbol member, ValueFact memberFact) = receipt.MemberFacts[index];
+                    return SolveReceipt.EffectiveFactOf(member, symbolFacts.MemberFactOf(parameter, member)).SameAs(memberFact);
+                case SolveReceipt.Query.Call:
+                    (IMethodSymbol called, ImmutableArray<ValueFact> arguments, ValueFact? returned) = receipt.Calls[index];
+                    return SolveReceipt.SameNullableFact(compFacts!.EvaluateCallWithArguments(called, arguments, compFacts), returned);
+                case SolveReceipt.Query.OutCall:
+                    (IMethodSymbol filled, ImmutableArray<ValueFact> inArguments, ImmutableDictionary<int, ValueFact>? outFacts) = receipt.OutCalls[index];
+                    return SolveReceipt.SameOutFacts(compFacts!.OutFactsOfCall(filled, inArguments), outFacts);
+                default:
+                    _ = symbolFacts.ThrowHelperOf(receipt.ThrowHelpers[index]);
+                    return true;
+            }
+        }
+
         private static bool CanConsiderSuperset(CompilationFacts? compFacts, Request? running, SolveReceipt receipt)
         {
             if (running is not null)

@@ -535,6 +535,16 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             for (int i = 0; i < entries.Length; i++)
             {
                 CachedSolve entry = entries[i];
+                if (entry.Needed.Equals(needed)
+                    && CrossMethod.CompilationFacts.TryAskSolveReceipt(symbolFacts, entry.Receipt, out CrossMethod.Footprint? replayReads))
+                {
+                    return new MethodFacts(entry.SolvedFacts, symbolFacts, needed, replayReads);
+                }
+            }
+
+            for (int i = 0; i < entries.Length; i++)
+            {
+                CachedSolve entry = entries[i];
                 if (!entry.Needed.Equals(needed)
                     && entry.Needed.Covers(needed)
                     && CrossMethod.CompilationFacts.TryMatchAndReplaySolveReceipt(symbolFacts, entry.Receipt, exactNeeded: false, out CrossMethod.Footprint? replayReads))
