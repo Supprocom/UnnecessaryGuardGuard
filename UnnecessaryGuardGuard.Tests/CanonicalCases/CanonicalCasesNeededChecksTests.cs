@@ -1337,5 +1337,517 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source1628);
+
+        // CC-1629: For a large kind the int cost at int.MaxValue wraps below the budget, and the search alone does not then end there.
+        private const string Source1629 =
+            """"
+            using System;
+            namespace CanonicalCase_1629
+            {
+                // BEGIN_CITED
+                public static class Entry
+                {
+                    public static long Largest(int kind, long budget)
+                    {
+                        if (Cost(kind, int.MaxValue) <= budget)   // <- MUST-NOT-FIRE here
+                            return int.MaxValue;
+                        long low = 1;
+                        long high = int.MaxValue;
+                        while (low < high)
+                        {
+                            var middle = low + ((high - low + 1) / 2);
+                            if (Cost(kind, middle) <= budget)
+                                low = middle;
+                            else
+                                high = middle - 1;
+                        }
+
+                        return low;
+                    }
+
+                    private static int Cost(int kind, long size) => kind switch
+                    {
+                        > 3 => Cost(kind - 1, size) + 100000,
+                        3 => (int)size,
+                        _ => 0
+                    };
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1629")]
+        public Task CC1629Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1629",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1629);
+
+        // CC-1630: With no params array the walk still casts each returned value, and a return that is no literal throws.
+        private const string Source1630 =
+            """"
+            using System;
+            using System.Linq;
+            using Microsoft.CodeAnalysis;
+            using Microsoft.CodeAnalysis.Operations;
+            namespace CanonicalCase_1630
+            {
+                // BEGIN_CITED
+                public static class Entry
+                {
+                    private static int _seen;
+
+                    public static void Scan(IOperation[] roots, IParameterSymbol[] all)
+                    {
+                        foreach (IOperation root in roots)
+                        {
+                            IParameterSymbol[] wanted = all.Where(p => p.IsParams).ToArray();
+                            if (wanted.Length == 0)   // <- MUST-NOT-FIRE here
+                            {
+                                continue;
+                            }
+
+                            Finder finder = new Finder(wanted);
+                            finder.Visit(root);
+                        }
+                    }
+
+                    private static void Report() => _seen++;
+
+                    private static bool Reads(IOperation value, IParameterSymbol[] wanted) =>
+                        value is not null && value.DescendantsAndSelf().OfType<IParameterReferenceOperation>()
+                            .FirstOrDefault(r => wanted.Any(p => SymbolEqualityComparer.Default.Equals(p, r.Parameter))) is not null;
+
+                    private sealed class Finder : OperationWalker
+                    {
+                        private readonly IParameterSymbol[] _wanted;
+
+                        internal Finder(IParameterSymbol[] wanted)
+                        {
+                            _wanted = wanted;
+                        }
+
+                        public override void VisitReturn(IReturnOperation operation)
+                        {
+                            if (Reads(operation.ReturnedValue!, _wanted))
+                                Report();
+                            var literal = (ILiteralOperation)operation.ReturnedValue!;
+                            base.VisitReturn(literal.Parent as IReturnOperation ?? operation);
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1630")]
+        public Task CC1630Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1630",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1630,
+                roslynReferences: true);
+
+        // CC-1631: With no slots the size is 0 and Bump makes the count 1, so only the check keeps the page out.
+        private const string Source1631 =
+            """"
+            using System;
+            namespace CanonicalCase_1631
+            {
+                // BEGIN_CITED
+                internal static class Entry
+                {
+                    private readonly struct Page
+                    {
+                        internal Page(nuint bytes, int first, int count) { Bytes = bytes; First = first; Count = count; }
+                        internal readonly nuint Bytes;
+                        internal readonly int First;
+                        internal readonly int Count;
+                    }
+
+                    private static readonly Page[] Pages = new Page[16];
+                    internal static int Sink;
+
+                    internal static void Fill(int index, int slots, int size)
+                    {
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size);
+                        nuint stride = checked((nuint)size);
+                        Store(index, slots, stride);
+                    }
+
+                    private static void Store(int index, int slots, nuint stride)
+                    {
+                        int count = slots;
+                        nuint bytes = checked(stride * (nuint)count);
+                        Bump();
+                        Pages[index] = new Page(bytes, index, count);
+
+                        void Bump() => count++;
+                    }
+
+                    internal static void Sweep()
+                    {
+                        foreach (ref readonly Page page in Pages.AsSpan())
+                        {
+                            if (page.Bytes == 0)   // <- MUST-NOT-FIRE here
+                            {
+                                continue;
+                            }
+
+                            int end = page.First + page.Count;
+                            for (int i = page.First; i < end; i++)
+                                Sink = i;
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1631")]
+        public Task CC1631Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1631",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1631);
+
+        // CC-1632: The deconstruction stores a page of 0 bytes with a count, which only the check keeps out.
+        private const string Source1632 =
+            """"
+            using System;
+            namespace CanonicalCase_1632
+            {
+                // BEGIN_CITED
+                internal static class Entry
+                {
+                    private readonly struct Page
+                    {
+                        internal Page(nuint bytes, int first, int count) { Bytes = bytes; First = first; Count = count; }
+                        internal readonly nuint Bytes;
+                        internal readonly int First;
+                        internal readonly int Count;
+                    }
+
+                    private static readonly Page[] Pages = new Page[16];
+                    internal static int Sink;
+
+                    internal static void Fill(int index, int slots, int size)
+                    {
+                        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size);
+                        nuint stride = checked((nuint)size);
+                        Store(index, slots, stride);
+                    }
+
+                    private static void Store(int index, int slots, nuint stride)
+                    {
+                        (Pages[index], Sink) = (new Page(0, index, slots), (int)stride);
+                    }
+
+                    internal static void Sweep()
+                    {
+                        foreach (ref readonly Page page in Pages.AsSpan())
+                        {
+                            if (page.Bytes == 0)   // <- MUST-NOT-FIRE here
+                            {
+                                continue;
+                            }
+
+                            int end = page.First + page.Count;
+                            for (int i = page.First; i < end; i++)
+                                Sink = i;
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1632")]
+        public Task CC1632Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1632",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1632);
+
+        // CC-1633: Drop sets _slots to null and leaves the count, and the next Grow passes that pair to Copy.
+        private const string Source1633 =
+            """"
+            using System;
+            namespace CanonicalCase_1633
+            {
+                // BEGIN_CITED
+                internal sealed class Ring
+                {
+                    private int[]? _slots;
+                    private int _capacity;
+                    internal int Sum;
+
+                    private void Copy(int[]? source, int count)
+                    {
+                        if (source == null)   // <- MUST-NOT-FIRE here
+                            return;
+                        for (int i = 0; i < count; i++)
+                            Sum += source[i];
+                    }
+
+                    internal void Grow(int next)
+                    {
+                        int[]? old = _slots;
+                        int oldCapacity = _capacity;
+                        Copy(old, oldCapacity);
+                        _slots = new int[next];
+                        _capacity = next;
+                    }
+
+                    internal void Drop()
+                    {
+                        Ring other = this;
+                        other._slots = null;
+                    }
+                }
+
+                public static class Entry
+                {
+                    public static int Run()
+                    {
+                        var ring = new Ring();
+                        ring.Grow(4);
+                        ring.Drop();
+                        ring.Grow(8);
+                        return ring.Sum;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1633")]
+        public Task CC1633Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1633",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1633);
+
+        // CC-1634: The text gives a count and no array, and without the check Copy reads through null.
+        private const string Source1634 =
+            """"
+            using System;
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+            namespace CanonicalCase_1634
+            {
+                // BEGIN_CITED
+                internal sealed class Ring
+                {
+                    [JsonInclude] private int[]? _slots;
+                    [JsonInclude] private int _capacity;
+                    internal int Sum;
+
+                    private void Copy(int[]? source, int count)
+                    {
+                        if (source == null)   // <- MUST-NOT-FIRE here
+                            return;
+                        for (int i = 0; i < count; i++)
+                            Sum += source[i];
+                    }
+
+                    internal void Grow(int next)
+                    {
+                        int[]? old = _slots;
+                        int oldCapacity = _capacity;
+                        Copy(old, oldCapacity);
+                        _slots = new int[next];
+                        _capacity = next;
+                    }
+                }
+
+                public static class Entry
+                {
+                    public static int Run(string json)
+                    {
+                        Ring ring = JsonSerializer.Deserialize<Ring>(json)!;
+                        ring.Grow(8);
+                        return ring.Sum;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1634")]
+        public Task CC1634Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1634",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1634);
+
+        // CC-1635: After the swap a holds what b held, which the first check never saw.
+        private const string Source1635 =
+            """"
+            using System;
+            namespace CanonicalCase_1635
+            {
+                // BEGIN_CITED
+                public static class Entry
+                {
+                    public static void Run(int a, int b)
+                    {
+                        if (a < 0)
+                            throw new ArgumentOutOfRangeException(nameof(a));
+                        (a, b) = (b, a);
+                        if (a < 0)   // <- MUST-NOT-FIRE here
+                            throw new ArgumentOutOfRangeException(nameof(a));
+                        Console.WriteLine(a + b);
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1635")]
+        public Task CC1635Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1635",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1635);
+
+        // CC-1636: Reset puts -1 into _size, and only the check then returns the other value.
+        private const string Source1636 =
+            """"
+            using System;
+            namespace CanonicalCase_1636
+            {
+                // BEGIN_CITED
+                public sealed class Sizes
+                {
+                    private int _size = 1;
+                    private int _other = 1;
+
+                    public void Reset() => (_size, _other) = (-1, 0);
+
+                    public int Read()
+                    {
+                        if (_size < 0)   // <- MUST-NOT-FIRE here
+                            return _other;
+                        return 0;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1636")]
+        public Task CC1636Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1636",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1636);
+
+        // CC-1637: The getter returns the time since Start, which is above 0 although the field stays 0.
+        private const string Source1637 =
+            """"
+            using System;
+            namespace CanonicalCase_1637
+            {
+                // BEGIN_CITED
+                internal sealed class Timer
+                {
+                    internal int Elapsed { get => Environment.TickCount - field; }
+
+                    internal Timer() => Elapsed = 0;
+                }
+
+                public static class Entry
+                {
+                    public static int Read()
+                    {
+                        var timer = new Timer();
+                        if (timer.Elapsed > 0)   // <- MUST-NOT-FIRE here
+                            return timer.Elapsed;
+                        return -1;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1637")]
+        public Task CC1637Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1637",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1637);
+
+        // CC-1638: First runs Read before Limit is set, so Limit is 0 there.
+        private const string Source1638 =
+            """"
+            using System;
+            namespace CanonicalCase_1638
+            {
+                // BEGIN_CITED
+                public static class Entry
+                {
+                    private static readonly int First = Read();
+                    private static readonly int Limit = 5;
+
+                    private static int Read()
+                    {
+                        if (Limit == 0)   // <- MUST-NOT-FIRE here
+                            return 1;
+                        return 2;
+                    }
+
+                    public static int Get() => First;
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1638")]
+        public Task CC1638Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1638",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1638);
+
+        // CC-1639: Code outside the library calls Submit with null.
+        private const string Source1639 =
+            """"
+            using System;
+            namespace CanonicalCase_1639
+            {
+                // BEGIN_CITED
+                public sealed class Order { }
+                public static class Orders
+                {
+                    public static void Run() => Submit(new Order());
+
+                    public static void Submit(Order order)
+                    {
+                        ArgumentNullException.ThrowIfNull(order);   // <- MUST-NOT-FIRE here
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1639")]
+        public Task CC1639Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1639",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoFindingAtAnySeverity,
+                Source1639,
+                isPackable: true);
     }
 }
