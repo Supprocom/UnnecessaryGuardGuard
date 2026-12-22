@@ -127,7 +127,12 @@ namespace UnnecessaryGuardGuard.ClassOne
             var localArrays = CollectLocalAllocations(body);
             foreach (IOperation op in body.Descendants())
             {
-                if (op is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                if (IsInLambda(op, body))
+                {
+                    continue;
+                }
+
+                if (op is ILocalFunctionOperation)
                 {
                     return false;
                 }
@@ -147,6 +152,20 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             return true;
+        }
+
+        // What a lambda holds runs only when the lambda is called, and a call of a delegate has no body here, so no silent way reaches one.
+        private static bool IsInLambda(IOperation operation, IOperation body)
+        {
+            for (IOperation? parent = operation.Parent; parent is not null && !ReferenceEquals(parent, body); parent = parent.Parent)
+            {
+                if (parent is IAnonymousFunctionOperation)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static HashSet<ILocalSymbol> CollectLocalAllocations(IOperation body)
@@ -179,7 +198,10 @@ namespace UnnecessaryGuardGuard.ClassOne
                 or IParameterReferenceOperation or IConditionalOperation or IBranchOperation or IForLoopOperation or IWhileLoopOperation
                 or IParenthesizedOperation or IEmptyOperation or IArgumentOperation or IDeclarationExpressionOperation
                 or IDefaultValueOperation or IMethodBodyOperation or IConstructorBodyOperation or IInstanceReferenceOperation
-                or IIsPatternOperation or IConstantPatternOperation
+                or IIsPatternOperation or IConstantPatternOperation or IAnonymousFunctionOperation
+            // Making a delegate runs nothing; only a method read off an object that may be null can throw.
+            || (op is IDelegateCreationOperation)
+            || (op is IMethodReferenceOperation { Instance: null or IInstanceReferenceOperation })
             || (op is IReturnOperation { Kind: OperationKind.Return })
             || (op is IForEachLoopOperation loop
                 && (loop.Collection.Type is IArrayTypeSymbol
@@ -236,6 +258,10 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return un.OperatorMethod is null && !StatementSafety.MayThrowInState(un, facts, state);
                 case IConversionOperation conv:
                     return conv.OperatorMethod is null && !StatementSafety.MayThrowInState(conv, facts, state);
+                // A library method given a delegate may call it, and then what the delegate does happens here.
+                case IInvocationOperation { TargetMethod.OriginalDefinition.DeclaringSyntaxReferences.IsEmpty: true } outside
+                    when outside.Arguments.Any(static argument => argument.Value.Type?.TypeKind == TypeKind.Delegate):
+                    return false;
                 case IInvocationOperation inv:
                     return !StatementSafety.MayThrowInState(inv, facts, state)
                         || (facts.Context.Compilation is { } comp && IsSilent(comp, inv.TargetMethod))
