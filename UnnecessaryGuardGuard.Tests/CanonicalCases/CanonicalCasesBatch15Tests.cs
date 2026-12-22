@@ -6272,7 +6272,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0689",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoClass123AtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoClass123,
                 Source0689);
     }
 }
