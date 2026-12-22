@@ -1318,21 +1318,9 @@ namespace UnnecessaryGuardGuard.Guards
             var after = StatementsAfter(conditional);
             foreach (var node in conditional.WhenTrue.DescendantsAndSelf())
             {
-                IOperation? target = node switch
-                {
-                    IAssignmentOperation assignment => assignment.Target,
-                    IIncrementOrDecrementOperation increment => increment.Target,
-                    IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => argument.Value,
-                    _ => null,
-                };
-                var written = target is IPropertyReferenceOperation writtenProperty ? writtenProperty.Property : SymbolOf(target is IDeclarationExpressionOperation declaration ? declaration.Expression : target);
-                if (written is null)
-                {
-                    continue;
-                }
-
-                if (relevant.Any(symbol => SymbolEqualityComparer.Default.Equals(symbol, written))
-                    || after.Any(operation => ReadsSymbol(operation, written)))
+                if (WrittenSymbolOfMutation(node) is { } written
+                    && (relevant.Any(symbol => SymbolEqualityComparer.Default.Equals(symbol, written))
+                        || after.Any(operation => ReadsSymbol(operation, written))))
                 {
                     return node;
                 }
@@ -4700,13 +4688,7 @@ namespace UnnecessaryGuardGuard.Guards
             string? source = null;
             foreach (var value in values)
             {
-                var next = ValidityTests.StripConversions(value) switch
-                {
-                    IParameterReferenceOperation parameter => parameter.Parameter.Name,
-                    ILocalReferenceOperation other => ParameterBehindLocal(other.Local, seen),
-                    _ => null,
-                };
-                if (next is null)
+                if (NextParameterSource(value, seen) is not { } next)
                 {
                     return null;
                 }
@@ -4716,6 +4698,14 @@ namespace UnnecessaryGuardGuard.Guards
 
             return local.Name + "→" + source;
         }
+
+        private string? NextParameterSource(IOperation value, System.Collections.Generic.HashSet<ILocalSymbol> seen) =>
+            ValidityTests.StripConversions(value) switch
+            {
+                IParameterReferenceOperation parameter => parameter.Parameter.Name,
+                ILocalReferenceOperation other => ParameterBehindLocal(other.Local, seen),
+                _ => null,
+            };
 
         // Every write to the local in the method body into values; false when one of them is not a plain value (see ParameterBehindLocal).
         private bool CollectLocalWrites(ILocalSymbol local, System.Collections.Generic.List<IOperation> values, out IVariableDeclaratorOperation? declarator)
@@ -5088,39 +5078,36 @@ namespace UnnecessaryGuardGuard.Guards
             var sawFieldReset = false;
             foreach (var node in block.DescendantsAndSelf())
             {
-                IOperation? target = node switch
+                if (WrittenSymbolOfMutation(node) is { } written)
                 {
-                    IAssignmentOperation assignment => assignment.Target,
-                    IIncrementOrDecrementOperation increment => increment.Target,
-                    IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => argument.Value,
-                    _ => null,
-                };
-                if (target is null)
-                {
-                    continue;
-                }
+                    if (written is not IFieldSymbol
+                        || node is not ISimpleAssignmentOperation simple
+                        || !IsZeroNullOrDefaultReset(simple.Value)
+                        || after.Any(op => ReadsSymbol(op, written)))
+                    {
+                        return false;
+                    }
 
-                var written = target is IPropertyReferenceOperation writtenProperty
-                    ? writtenProperty.Property
-                    : SymbolOf(target is IDeclarationExpressionOperation declaration ? declaration.Expression : target);
-                if (written is null)
-                {
-                    continue;
+                    sawFieldReset = true;
                 }
-
-                if (written is not IFieldSymbol
-                    || node is not ISimpleAssignmentOperation simple
-                    || !IsZeroNullOrDefaultReset(simple.Value)
-                    || after.Any(op => ReadsSymbol(op, written)))
-                {
-                    return false;
-                }
-
-                sawFieldReset = true;
             }
 
             return sawFieldReset;
         }
+
+        private static ISymbol? WrittenSymbolOfMutation(IOperation node) =>
+            node switch
+            {
+                IAssignmentOperation assignment => SymbolOfWrittenTarget(assignment.Target),
+                IIncrementOrDecrementOperation increment => SymbolOfWrittenTarget(increment.Target),
+                IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => SymbolOfWrittenTarget(argument.Value),
+                _ => null,
+            };
+
+        private static ISymbol? SymbolOfWrittenTarget(IOperation target) =>
+            target is IPropertyReferenceOperation writtenProperty
+                ? writtenProperty.Property
+                : SymbolOf(target is IDeclarationExpressionOperation declaration ? declaration.Expression : target);
 
         private static bool IsZeroNullOrDefaultReset(IOperation value)
         {
@@ -5239,15 +5226,12 @@ namespace UnnecessaryGuardGuard.Guards
                 WriteTargetOf(node) is ILocalReferenceOperation { Local: var target }
                 && SymbolEqualityComparer.Default.Equals(target, local));
 
+        private static IOperation? ExitingBranchOf(IConditionalOperation conditional, bool firesWhenConditionFalse) =>
+            firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
+
         private bool BranchDestroysFieldReadInRegion(IOperation operation, bool firesWhenConditionFalse, System.Collections.Generic.List<IOperation> region)
         {
-            if (operation is not IConditionalOperation conditional)
-            {
-                return false;
-            }
-
-            var branch = firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
-            if (branch is null)
+            if (operation is not IConditionalOperation conditional || ExitingBranchOf(conditional, firesWhenConditionFalse) is not { } branch)
             {
                 return false;
             }

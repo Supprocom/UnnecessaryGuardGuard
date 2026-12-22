@@ -13,14 +13,37 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     {
         private readonly ImmutableArray<TrackedValue?> _keys;
         private readonly ImmutableArray<object?> _constants;
+        private readonly bool _isHalfRelationTag;
+        private readonly long? _halfMaxExactExclusive;
 
         /// <summary>Builds a tag: for each argument either its key or its constant.</summary>
         public PredicateKey(IMethodSymbol method, ImmutableArray<TrackedValue?> keys, ImmutableArray<object?> constants)
+            : this(method, keys, constants, isHalfRelationTag: false, halfMaxExactExclusive: null)
+        {
+        }
+
+        private PredicateKey(
+            IMethodSymbol method,
+            ImmutableArray<TrackedValue?> keys,
+            ImmutableArray<object?> constants,
+            bool isHalfRelationTag,
+            long? halfMaxExactExclusive)
         {
             Method = method;
             _keys = keys;
             _constants = constants;
+            _isHalfRelationTag = isHalfRelationTag;
+            _halfMaxExactExclusive = halfMaxExactExclusive;
         }
+
+        /// <summary>Builds a typed <see cref="HalfRelation"/> tag for <paramref name="small"/> and <paramref name="total"/>.</summary>
+        public static PredicateKey CreateHalfRelation(IMethodSymbol method, TrackedValue small, TrackedValue total, long? maxExactExclusive) =>
+            new(
+                method,
+                ImmutableArray.Create<TrackedValue?>(small, total),
+                ImmutableArray.Create<object?>(maxExactExclusive, null),
+                isHalfRelationTag: true,
+                halfMaxExactExclusive: maxExactExclusive);
 
         /// <summary>The predicate.</summary>
         public IMethodSymbol Method { get; }
@@ -29,15 +52,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public bool IsHalfRelation(TrackedValue small, TrackedValue total) => IsHalfRelation(small, total, out _);
 
         /// <summary>True for the tag of <see cref="HalfRelation"/>: a Min combinator, the small value first and the total second.</summary>
-        // UGG override: UGG7001
-        // Why: the source of the 2 is the tag's shape: it names two values, the smaller part and the total (HalfRelation.TagOfStore builds it with those two keys).
         public bool IsHalfRelation(TrackedValue small, TrackedValue total, out long? maxExactExclusive)
         {
-            maxExactExclusive = _constants.Length > 0 ? _constants[0] as long? : null;
-            return _keys.Length == 2
-                && (FactCalls.IsMathType(Method.ContainingType) || (_constants.Length > sizeof(byte) && _constants[sizeof(byte)] is true))
+            maxExactExclusive = _halfMaxExactExclusive;
+            return _isHalfRelationTag
+                && _keys.Length == sizeof(short)
                 && Equals(_keys[0], small)
-                && Equals(_keys[1], total);
+                && Equals(_keys[sizeof(byte)], total);
         }
 
         /// <summary>True when one of the arguments is a tracked value the selector chooses.</summary>

@@ -179,13 +179,7 @@ namespace UnnecessaryGuardGuard.Typing
                 directOnly = true;
             }
 
-            var failing = side switch
-            {
-                FailSide.WhenTrue => conditional.WhenTrue,
-                FailSide.WhenFalse => conditional.WhenFalse ?? (ExitsFlow(conditional.WhenTrue) ? StatementAfter(conditional) : null),
-                _ => null,
-            };
-            if (failing is null)
+            if (FailingBranchOf(side, conditional) is not { } failing)
             {
                 return (false, null);
             }
@@ -200,6 +194,14 @@ namespace UnnecessaryGuardGuard.Typing
             var trace = SiteColumnRules.TraceOf(compilation, failingKind, SiteColumnRules.Branch(failing), returnType, branchIsValue: conditional.Syntax is not StatementSyntax);
             return (directOnly ? IsDirectTrace(trace, failing) : TraceRule.IsTrace(trace), failing);
         }
+
+        private static IOperation? FailingBranchOf(FailSide side, IConditionalOperation conditional) =>
+            side switch
+            {
+                FailSide.WhenTrue => conditional.WhenTrue,
+                FailSide.WhenFalse => conditional.WhenFalse ?? (ExitsFlow(conditional.WhenTrue) ? StatementAfter(conditional) : null),
+                _ => null,
+            };
 
         /// <summary>
         /// A trace of the failing side that needs no look into a helper: the branch itself throws (a throw statement or expression, or a

@@ -427,24 +427,21 @@ namespace UnnecessaryGuardGuard.Limits
             foreach (var site in _store.DeclaredConstants.OrderBy(site => Order(site.At)))
             {
                 var isConstant = site.Symbol is IFieldSymbol { IsConst: true } or ILocalSymbol { IsConst: true };
-                var kind = isConstant ? _boundUse.Of(site.Symbol) : BoundKind.Bound;
-                if (kind == BoundKind.None)
+                if (!isConstant || _boundUse.Of(site.Symbol) != BoundKind.None)
                 {
-                    continue;
+                    var position = isConstant ? _boundUse.PositionOf(site.Symbol) : "table";
+                    var phrase = isConstant ? "the constant " + site.Symbol.Name + " (" + site.Text + ")" : "the literal " + site.Text;
+                    Emit(
+                        UggDescriptors.LiteralBound,
+                        site.At,
+                        string.Format(
+                            CultureInfo.InvariantCulture,
+                            string.Equals(position, "loop step", StringComparison.Ordinal)
+                                ? "This {0} is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:."
+                                : "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.",
+                            position,
+                            phrase));
                 }
-
-                var position = isConstant ? _boundUse.PositionOf(site.Symbol) : "table";
-                var phrase = isConstant ? "the constant " + site.Symbol.Name + " (" + site.Text + ")" : "the literal " + site.Text;
-                Emit(
-                    UggDescriptors.LiteralBound,
-                    site.At,
-                    string.Format(
-                        CultureInfo.InvariantCulture,
-                        string.Equals(position, "loop step", StringComparison.Ordinal)
-                            ? "This {0} is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:."
-                            : "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.",
-                        position,
-                        phrase));
             }
         }
 

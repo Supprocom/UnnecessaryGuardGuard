@@ -27,7 +27,10 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// True when a call to the method is silent in <paramref name="callerState"/>: every basic block reachable under the
         /// arguments passed at this call executes only quiet local/out-parameter operations and cannot throw.
         /// </summary>
-        public static bool IsSilentInState(IInvocationOperation invocation, MethodFacts callerFacts, FactState callerState, int depth = 0)
+        public static bool IsSilentInState(IInvocationOperation invocation, MethodFacts callerFacts, FactState callerState) =>
+            IsSilentInStateAtDepth(invocation, callerFacts, callerState, 0);
+
+        private static bool IsSilentInStateAtDepth(IInvocationOperation invocation, MethodFacts callerFacts, FactState callerState, int depth)
         {
             if (depth >= sizeof(short) + sizeof(byte)
                 || invocation.Instance is not (null or IInstanceReferenceOperation)
@@ -180,7 +183,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IInvocationOperation inv:
                     return !StatementSafety.MayThrowInState(inv, facts, state)
                         || (facts.Context.Compilation is { } comp && IsSilent(comp, inv.TargetMethod))
-                        || IsSilentInState(inv, facts, state, depth + sizeof(byte));
+                        || IsSilentInStateAtDepth(inv, facts, state, depth + sizeof(byte));
                 default:
                     return true;
             }

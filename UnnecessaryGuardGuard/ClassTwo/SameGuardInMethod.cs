@@ -344,16 +344,18 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
         }
 
-        private static IEnumerable<ISymbol> ActionReadSymbols(GuardSite guard)
-        {
-            IOperation? actionValue = GuardShape.DivertingStatement(guard) switch
+        private static IOperation? ActionValueOf(GuardSite guard) =>
+            GuardShape.DivertingStatement(guard) switch
             {
                 IReturnOperation { ReturnedValue: { } returned } => returned,
                 IExpressionStatementOperation { Operation: ISimpleAssignmentOperation assignment } => assignment.Value,
                 IThrowOperation { Exception: { } exception } => exception,
                 _ => null,
             };
-            if (actionValue is null)
+
+        private static IEnumerable<ISymbol> ActionReadSymbols(GuardSite guard)
+        {
+            if (ActionValueOf(guard) is not { } actionValue)
             {
                 yield break;
             }

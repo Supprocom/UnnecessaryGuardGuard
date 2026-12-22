@@ -68,10 +68,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
-            return new PredicateKey(
-                read.Min,
-                System.Collections.Immutable.ImmutableArray.Create<TrackedValue?>(key, total),
-                System.Collections.Immutable.ImmutableArray.Create<object?>(read.MaxExactExclusive, true));
+            return PredicateKey.CreateHalfRelation(read.Min, key, total, read.MaxExactExclusive);
         }
 
         // UGG override: UGG7001

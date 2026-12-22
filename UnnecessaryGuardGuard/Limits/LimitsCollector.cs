@@ -1766,16 +1766,18 @@ namespace UnnecessaryGuardGuard.Limits
             ValidityTests.StripConversions(value) is IPropertyReferenceOperation property
             && ConfigurationTypes.IsMemberOf(property.Property, ConfigurationTypes.Of(compilation));
 
-        // A parameter or local that is added to, subtracted from, scaled or stepped in its method is a quantity: n == 0 as the base case of Down(n - 1).
-        private static bool IsUsedInArithmetic(IOperation value, IOperation guardOperation)
-        {
-            ISymbol? symbol = ValidityTests.StripConversions(value) switch
+        private static ISymbol? LocalOrParameterSymbolOf(IOperation value) =>
+            ValidityTests.StripConversions(value) switch
             {
                 IParameterReferenceOperation parameter => parameter.Parameter,
                 ILocalReferenceOperation local => local.Local,
                 _ => null,
             };
-            if (symbol is null)
+
+        // A parameter or local that is added to, subtracted from, scaled or stepped in its method is a quantity: n == 0 as the base case of Down(n - 1).
+        private static bool IsUsedInArithmetic(IOperation value, IOperation guardOperation)
+        {
+            if (LocalOrParameterSymbolOf(value) is not { } symbol)
             {
                 return false;
             }

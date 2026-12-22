@@ -57,14 +57,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return false;
                 }
 
-                IOperation? target = node switch
-                {
-                    IAssignmentOperation assign => assign.Target,
-                    IIncrementOrDecrementOperation inc => inc.Target,
-                    IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } byRef => byRef.Value,
-                    _ => null,
-                };
-                if (target is not null && !IsOwnConstructorTarget(FactContext.Unwrap(target)))
+                if (WrittenConstructorTargetOf(node) is { } target && !IsOwnConstructorTarget(FactContext.Unwrap(target)))
                 {
                     return false;
                 }
@@ -72,6 +65,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             return true;
         }
+
+        private static IOperation? WrittenConstructorTargetOf(IOperation node) =>
+            node switch
+            {
+                IAssignmentOperation assign => assign.Target,
+                IIncrementOrDecrementOperation inc => inc.Target,
+                IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } byRef => byRef.Value,
+                _ => null,
+            };
 
         private static bool IsOwnConstructorTarget(IOperation target) =>
             target is ILocalReferenceOperation or IDiscardOperation
@@ -1025,15 +1027,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             IParameterSymbol target = parameter.OriginalDefinition;
             foreach (IOperation node in body.DescendantsAndSelf())
             {
-                IOperation? written = node switch
-                {
-                    IAssignmentOperation assign => assign.Target,
-                    IIncrementOrDecrementOperation inc => inc.Target,
-                    IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } arg => arg.Value,
-                    IAddressOfOperation addr => addr.Reference,
-                    _ => null,
-                };
-                if (written is not null
+                if (WrittenParameterTargetOf(node) is { } written
                     && FactContext.Unwrap(written) is IParameterReferenceOperation pRef
                     && SymbolEqualityComparer.Default.Equals(pRef.Parameter.OriginalDefinition, target))
                 {
@@ -1043,6 +1037,16 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             return false;
         }
+
+        private static IOperation? WrittenParameterTargetOf(IOperation node) =>
+            node switch
+            {
+                IAssignmentOperation assign => assign.Target,
+                IIncrementOrDecrementOperation inc => inc.Target,
+                IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } arg => arg.Value,
+                IAddressOfOperation addr => addr.Reference,
+                _ => null,
+            };
 
         private sealed class FieldAndParameterSeededFacts : ISymbolFacts
         {

@@ -123,13 +123,8 @@ namespace UnnecessaryGuardGuard.Guards
                 _ => false,
             };
 
-        private static bool IsAnalysisContextType(Compilation compilation, ITypeSymbol? type)
+        private static bool IsAnalysisContextType(Compilation compilation, ITypeSymbol type)
         {
-            if (type is null)
-            {
-                return false;
-            }
-
             foreach (var typeName in ContextTypes)
             {
                 if (compilation.GetTypeByMetadataName(typeName) is { } ctxType

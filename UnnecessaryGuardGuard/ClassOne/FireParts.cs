@@ -61,9 +61,10 @@ namespace UnnecessaryGuardGuard.ClassOne
             var caseValues = sw.Cases
                 .SelectMany(static c => c.Clauses)
                 .OfType<ISingleValueCaseClauseOperation>()
-                .Where(static clause => clause.Value is { ConstantValue.HasValue: true })
-                .OrderBy(static clause => ConstantReads.IntegerOfConstant(clause.Value!.ConstantValue.Value) ?? 0L)
-                .Select(static clause => clause.Value!)
+                .Select(static clause => clause.Value)
+                .OfType<IOperation>()
+                .Where(static val => val.ConstantValue.HasValue)
+                .OrderBy(static val => ConstantReads.IntegerOfConstant(val.ConstantValue.Value) ?? 0L)
                 .ToArray();
             if (caseValues.Length == 0)
             {

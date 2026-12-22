@@ -277,38 +277,36 @@ namespace UnnecessaryGuardGuard.ClassOne
                 IEnumerable<IOperation> operations = reached.Block.BranchValue is { } branchValue ? reached.Block.Operations.Append(branchValue) : reached.Block.Operations;
                 foreach (IOperation node in operations.SelectMany(static o => o.DescendantsAndSelf()))
                 {
-                    IOperation? target = node switch
+                    if (WrittenAssignmentTargetOf(node) is { } target)
                     {
-                        IAssignmentOperation assignment => assignment.Target,
-                        IIncrementOrDecrementOperation increment => increment.Target,
-                        _ => null,
-                    };
-                    if (target is null)
-                    {
-                        continue;
-                    }
+                        if (facts.Context.TryGetKey(target) is not { Symbol: ILocalSymbol local } key)
+                        {
+                            return false;
+                        }
 
-                    if (facts.Context.TryGetKey(target) is not { Symbol: ILocalSymbol local } key)
-                    {
-                        return false;
-                    }
-
-                    if (local.DeclaringSyntaxReferences.Any(reference => loop.Syntax.Span.Contains(reference.Span)))
-                    {
-                        continue;
-                    }
-
-                    ValueFact leaving = atBreak.Get(key);
-                    ValueFact arriving = arrived.Get(key);
-                    if (!IsOneValue(leaving, key.Type) || !IsOneValue(arriving, key.Type) || !SameOneValue(leaving, arriving, key.Type))
-                    {
-                        return false;
+                        if (!local.DeclaringSyntaxReferences.Any(reference => loop.Syntax.Span.Contains(reference.Span)))
+                        {
+                            ValueFact leaving = atBreak.Get(key);
+                            ValueFact arriving = arrived.Get(key);
+                            if (!IsOneValue(leaving, key.Type) || !IsOneValue(arriving, key.Type) || !SameOneValue(leaving, arriving, key.Type))
+                            {
+                                return false;
+                            }
+                        }
                     }
                 }
             }
 
             return true;
         }
+
+        private static IOperation? WrittenAssignmentTargetOf(IOperation node) =>
+            node switch
+            {
+                IAssignmentOperation assignment => assignment.Target,
+                IIncrementOrDecrementOperation increment => increment.Target,
+                _ => null,
+            };
 
         // True when the fact leaves exactly one value (a float zero is not one: its sign is not tracked, and NaN has many bit patterns).
         private static bool IsOneValue(ValueFact fact, ITypeSymbol? type)

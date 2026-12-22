@@ -679,14 +679,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             foreach (IOperation node in partSource.DescendantsAndSelf())
             {
-                ISymbol? sym = node switch
-                {
-                    IParameterReferenceOperation p => p.Parameter,
-                    IFieldReferenceOperation { Field.IsConst: false } f => f.Field,
-                    IPropertyReferenceOperation prop => prop.Property,
-                    _ => null,
-                };
-                if (sym is not null
+                if (ReferencedNonConstSymbol(node) is { } sym
                     && Facts.CrossMethod.Contract.Of(sym)?.HasClaim != true
                     && !context.SymbolFacts.FactOf(sym).SameAs(Facts.ValueFact.Top))
                 {
@@ -696,6 +689,15 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             return false;
         }
+
+        private static ISymbol? ReferencedNonConstSymbol(IOperation node) =>
+            node switch
+            {
+                IParameterReferenceOperation p => p.Parameter,
+                IFieldReferenceOperation { Field.IsConst: false } f => f.Field,
+                IPropertyReferenceOperation prop => prop.Property,
+                _ => null,
+            };
 
         // Prove(guard, AssumeUnresolvedMiss): a guard that no fact proves unnecessary because a route whose target cannot be resolved may reach
         // what the proof needs, but that the same proof finds unnecessary when those routes are taken to miss, is considered potentially
@@ -957,6 +959,14 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private readonly record struct ProbeResult(bool HasAnyCandidate, ImmutableArray<TextSpan> RemovedSpans);
 
+        private static IMethodSymbol? FunctionSymbolOf(IOperation function, ISymbol owner) =>
+            function switch
+            {
+                IAnonymousFunctionOperation lambda => lambda.Symbol,
+                ILocalFunctionOperation local => local.Symbol,
+                _ => owner as IMethodSymbol,
+            };
+
         private static MethodFacts? CreateFacts(
             IOperation function,
             ISymbol owner,
@@ -965,13 +975,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             RouteMode mode,
             IReadOnlyList<TextSpan>? removedConditions)
         {
-            IMethodSymbol? symbol = function switch
-            {
-                IAnonymousFunctionOperation lambda => lambda.Symbol,
-                ILocalFunctionOperation local => local.Symbol,
-                _ => owner as IMethodSymbol,
-            };
-            if (symbol is null)
+            if (FunctionSymbolOf(function, owner) is not { } symbol)
             {
                 return null;
             }

@@ -140,15 +140,17 @@ namespace UnnecessaryGuardGuard.ClassTwo
             return null;
         }
 
-        private static MethodFacts? CreateFacts(IOperation function, ISymbol owner, UggCompilationState state)
-        {
-            IMethodSymbol? symbol = function switch
+        private static IMethodSymbol? FunctionSymbolOf(IOperation function, ISymbol owner) =>
+            function switch
             {
                 IAnonymousFunctionOperation lambda => lambda.Symbol,
                 ILocalFunctionOperation local => local.Symbol,
                 _ => owner as IMethodSymbol,
             };
-            if (symbol is null)
+
+        private static MethodFacts? CreateFacts(IOperation function, ISymbol owner, UggCompilationState state)
+        {
+            if (FunctionSymbolOf(function, owner) is not { } symbol)
             {
                 return null;
             }
@@ -159,13 +161,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
         private static MethodFacts? CreateCurrentFacts(IOperation function, ISymbol owner, UggCompilationState state)
         {
-            IMethodSymbol? symbol = function switch
-            {
-                IAnonymousFunctionOperation lambda => lambda.Symbol,
-                ILocalFunctionOperation local => local.Symbol,
-                _ => owner as IMethodSymbol,
-            };
-            if (symbol is null)
+            if (FunctionSymbolOf(function, owner) is not { } symbol)
             {
                 return null;
             }

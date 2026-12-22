@@ -194,18 +194,17 @@ namespace UnnecessaryGuardGuard.Contracts
 
         private void CheckWrite(IOperation target, IOperation? value, IOperation site, IMethodSymbol? function, IOperation functionRoot)
         {
-            ISymbol? member = target switch
+            switch (target)
             {
-                IFieldReferenceOperation field => field.Field,
-                IPropertyReferenceOperation { Property.IsIndexer: false } property => property.Property,
-                _ => null,
-            };
-            if (member is null)
-            {
-                return;
+                case IFieldReferenceOperation field:
+                    CheckMember(field.Field, TypeOf(field.Field), value, site, function, functionRoot);
+                    break;
+                case IPropertyReferenceOperation { Property.IsIndexer: false } property:
+                    CheckMember(property.Property, TypeOf(property.Property), value, site, function, functionRoot);
+                    break;
+                default:
+                    break;
             }
-
-            CheckMember(member, TypeOf(member), value, site, function, functionRoot);
         }
 
         // The write is of a value the engine can't see (an operator on the member): unproven when the member has a claim.

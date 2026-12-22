@@ -24,7 +24,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// <summary>The finding for a part that the plain proof could not cover, or null.</summary>
         public static ClassOneFinding? Check(ProofContext context, GuardScope scope, FirePart part, IReadOnlyList<FirePart> remaining)
         {
-            if (scope.List is null || scope.Index < 0)
+            if (scope.List is not { } list || scope.Index < 0)
             {
                 return null;
             }
@@ -36,7 +36,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 .OfType<ILocalSymbol>();
             foreach (ILocalSymbol local in locals)
             {
-                if (CheckLocal(context, scope, part, remaining, local) is { } finding)
+                if (CheckLocal(context, scope, list, part, remaining, local) is { } finding)
                 {
                     return finding;
                 }
@@ -45,9 +45,9 @@ namespace UnnecessaryGuardGuard.ClassOne
             return null;
         }
 
-        private static ClassOneFinding? CheckLocal(ProofContext context, GuardScope scope, FirePart part, IReadOnlyList<FirePart> remaining, ILocalSymbol local)
+        private static ClassOneFinding? CheckLocal(ProofContext context, GuardScope scope, IBlockOperation list, FirePart part, IReadOnlyList<FirePart> remaining, ILocalSymbol local)
         {
-            ArmSource? source = FindSource(scope, local);
+            ArmSource? source = FindSource(scope, list, local);
             TrackedValue? key = context.Facts.Context.KeyOfLocal(local);
             if (source is null || key is null)
             {
@@ -212,14 +212,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             return cases;
         }
 
-        private static ArmSource? FindSource(GuardScope scope, ILocalSymbol local)
+        private static ArmSource? FindSource(GuardScope scope, IBlockOperation list, ILocalSymbol local)
         {
-            IBlockOperation? list = scope.List;
-            if (list is null)
-            {
-                return null;
-            }
-
             for (int index = scope.Index - 1; index >= 0; index--)
             {
                 IOperation statement = list.Operations[index];

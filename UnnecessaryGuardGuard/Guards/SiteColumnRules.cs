@@ -305,8 +305,7 @@ namespace UnnecessaryGuardGuard.Guards
                     && SymbolEqualityComparer.Default.Equals(nested.TargetMethod.ContainingType, method.ContainingType))
                 {
                     var outerBound = outer.Value;
-                    var innerBound = nestedFirst.Value.ConstantValue.HasValue ? nestedFirst.Value : nestedSecond.Value.ConstantValue.HasValue ? nestedSecond.Value : null;
-                    if (innerBound is null)
+                    if (ConstantBoundArgumentOf(nestedFirst, nestedSecond) is not { } innerBound)
                     {
                         return null;
                     }
@@ -319,6 +318,9 @@ namespace UnnecessaryGuardGuard.Guards
 
             return null;
         }
+
+        private static IOperation? ConstantBoundArgumentOf(IArgumentOperation first, IArgumentOperation second) =>
+            first.Value.ConstantValue.HasValue ? first.Value : second.Value.ConstantValue.HasValue ? second.Value : null;
 
         /// <summary>The words for what takes the tested value's place, as the warning names it, or null when the site has no value to name.</summary>
         public static string? ReplacementPhrase(IOperation? value)

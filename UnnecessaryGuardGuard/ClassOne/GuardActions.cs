@@ -133,14 +133,16 @@ namespace UnnecessaryGuardGuard.ClassOne
             return builder.ToString();
         }
 
+        private static IOperation? FiringBranchOf(GuardSite site, IConditionalOperation conditional) =>
+            site.FiresWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
+
         private static string? KeyOfIf(
             GuardSite site,
             IConditionalOperation conditional,
             HashSet<ISymbol> reads,
             HashSet<ISymbol> fallThroughTargets)
         {
-            IOperation? branch = site.FiresWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
-            if (branch is null)
+            if (FiringBranchOf(site, conditional) is not { } branch)
             {
                 return null;
             }
