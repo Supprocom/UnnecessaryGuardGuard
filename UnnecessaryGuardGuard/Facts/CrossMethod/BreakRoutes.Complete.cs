@@ -30,6 +30,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 AddPointerCalls();
                 AddWritesByType();
                 AddStartsAndEntries();
+                _routes.FreezeUnresolved();
                 return _routes;
             }
 

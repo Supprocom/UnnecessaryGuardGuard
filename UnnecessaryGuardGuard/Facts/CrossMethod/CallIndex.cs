@@ -43,7 +43,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public static CallIndex Build(Compilation compilation, BodySource bodies, bool isPackable = false)
         {
             var trees = System.Linq.Enumerable.ToList(compilation.SyntaxTrees);
-            var boundTrees = Guards.ProgramIndex.InParallel(trees, tree => BindTreeDeclarations(bodies.ModelOf(tree), tree));
+            var boundTrees = Guards.ProgramIndex.InParallel(trees, tree => BindTreeDeclarations(bodies, tree));
             var index = new CallIndex { _collector = new BreakRoutes.Collector(compilation, isPackable) };
             for (int i = 0; i < boundTrees.Length; i++)
             {
@@ -60,12 +60,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return index;
         }
 
-        private static List<(IOperation Operation, IMethodSymbol? Function)> BindTreeDeclarations(SemanticModel model, SyntaxTree tree)
+        private static List<(IOperation Operation, IMethodSymbol? Function)> BindTreeDeclarations(BodySource bodies, SyntaxTree tree)
         {
             var bound = new List<(IOperation Operation, IMethodSymbol? Function)>();
+            SemanticModel? model = null;
             foreach (var node in tree.GetRoot().DescendantNodes(ShouldDescendIntoDeclarationChildren))
             {
-                BindDeclaration(model, node, bound);
+                BindDeclaration(bodies, tree, ref model, node, bound);
             }
 
             return bound;
@@ -78,29 +79,84 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 or AttributeListSyntax
                 or GlobalStatementSyntax);
 
-        private static void BindDeclaration(SemanticModel model, SyntaxNode node, List<(IOperation Operation, IMethodSymbol? Function)> bound)
+        private static void BindDeclaration(
+            BodySource bodies,
+            SyntaxTree tree,
+            ref SemanticModel? model,
+            SyntaxNode node,
+            List<(IOperation Operation, IMethodSymbol? Function)> bound)
         {
             switch (node)
             {
                 case BaseMethodDeclarationSyntax { Body: not null } or BaseMethodDeclarationSyntax { ExpressionBody: not null }:
-                    AddBoundBody(model, node, model.GetDeclaredSymbol(node) as IMethodSymbol, bound);
-                    break;
                 case AccessorDeclarationSyntax { Body: not null } or AccessorDeclarationSyntax { ExpressionBody: not null }:
-                    AddBoundBody(model, node, model.GetDeclaredSymbol(node) as IMethodSymbol, bound);
+                    AddDeclaredFunctionBody(bodies, tree, ref model, node, bound);
                     break;
                 case ArrowExpressionClauseSyntax { Parent: (PropertyDeclarationSyntax or IndexerDeclarationSyntax) and { } owner } arrow:
-                    AddBoundBody(model, arrow, (model.GetDeclaredSymbol(owner) as IPropertySymbol)?.GetMethod, bound);
+                    AddArrowPropertyBody(bodies, tree, ref model, arrow, owner, bound);
                     break;
                 case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Parent: FieldDeclarationSyntax fieldDecl } } }
                     when !fieldDecl.Modifiers.Any(SyntaxKind.ConstKeyword):
                 case EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax }:
                 case GlobalStatementSyntax:
                 case PrimaryConstructorBaseTypeSyntax:
-                    AddBoundBody(model, node, function: null, bound);
+                    AddInitializerBody(bodies, tree, ref model, node, bound);
                     break;
                 default:
                     break;
             }
+        }
+
+        private static void AddDeclaredFunctionBody(
+            BodySource bodies,
+            SyntaxTree tree,
+            ref SemanticModel? model,
+            SyntaxNode node,
+            List<(IOperation Operation, IMethodSymbol? Function)> bound)
+        {
+            if (bodies.TryGetSeededDeclaration(node, out (IOperation Operation, IMethodSymbol? Function) seeded))
+            {
+                bound.Add(seeded);
+                return;
+            }
+
+            model ??= bodies.ModelOf(tree);
+            AddBoundBody(model, node, model.GetDeclaredSymbol(node) as IMethodSymbol, bound);
+        }
+
+        private static void AddArrowPropertyBody(
+            BodySource bodies,
+            SyntaxTree tree,
+            ref SemanticModel? model,
+            ArrowExpressionClauseSyntax arrow,
+            SyntaxNode owner,
+            List<(IOperation Operation, IMethodSymbol? Function)> bound)
+        {
+            if (bodies.TryGetSeededDeclaration(arrow, out (IOperation Operation, IMethodSymbol? Function) seeded))
+            {
+                bound.Add(seeded);
+                return;
+            }
+
+            model ??= bodies.ModelOf(tree);
+            AddBoundBody(model, arrow, (model.GetDeclaredSymbol(owner) as IPropertySymbol)?.GetMethod, bound);
+        }
+
+        private static void AddInitializerBody(
+            BodySource bodies,
+            SyntaxTree tree,
+            ref SemanticModel? model,
+            SyntaxNode node,
+            List<(IOperation Operation, IMethodSymbol? Function)> bound)
+        {
+            if (bodies.TryGetSeededDeclaration(node, out (IOperation Operation, IMethodSymbol? Function) seeded))
+            {
+                bound.Add((seeded.Operation, null));
+                return;
+            }
+
+            model ??= bodies.ModelOf(tree);
+            AddBoundBody(model, node, function: null, bound);
         }
 
         private static void AddBoundBody(SemanticModel model, SyntaxNode syntax, IMethodSymbol? function, List<(IOperation Operation, IMethodSymbol? Function)> bound)

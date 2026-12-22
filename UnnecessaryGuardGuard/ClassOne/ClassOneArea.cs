@@ -25,25 +25,18 @@ namespace UnnecessaryGuardGuard.ClassOne
     /// </summary>
     internal sealed class ClassOneArea : UggArea
     {
-        private readonly ConcurrentBag<CandidateBlock> _candidates = new();
-
         /// <inheritdoc />
         public override void Register(CompilationStartAnalysisContext context, UggCompilationState state) =>
-            context.RegisterOperationBlockAction(blockContext => AnalyzeBlocks(blockContext, state));
+            state.EnsureOperationBlocksRegistered(context);
 
         /// <inheritdoc />
         public override void CompilationEnd(CompilationAnalysisContext context, UggCompilationState state)
         {
-            if (_candidates.IsEmpty)
+            List<CandidateBlock> ordered = BuildOrderedCandidates(state, context.CancellationToken);
+            if (ordered.Count == 0)
             {
                 return;
             }
-
-            List<CandidateBlock> ordered = _candidates
-                .OrderBy(candidate => candidate.Block.Syntax.SyntaxTree.FilePath, System.StringComparer.Ordinal)
-                .ThenBy(candidate => candidate.Block.Syntax.SpanStart)
-                .ThenBy(candidate => candidate.Block.Syntax.Span.Length)
-                .ToList();
 
             if (!ordered.Any(static candidate => candidate.HasRemovable))
             {
@@ -55,6 +48,93 @@ namespace UnnecessaryGuardGuard.ClassOne
             Dictionary<SyntaxTree, ImmutableArray<TextSpan>>? fullCommitted = BuildMapExcluding(committedByBlock, excludedBlock: null);
             state.SetRemovedClassOneConditions(fullCommitted);
             EmitWithCommittedRemovals(ordered, committedByBlock, fullCommitted, state, context.ReportDiagnostic, context.CancellationToken);
+        }
+
+        private readonly record struct RawCandidate(
+            IOperation Block,
+            IMethodSymbol Owner,
+            ImmutableArray<GuardSite> Guards,
+            ImmutableHashSet<GuardSite> NonPrimary);
+
+        private static List<CandidateBlock> BuildOrderedCandidates(UggCompilationState state, CancellationToken cancellationToken)
+        {
+            IReadOnlyList<RecordedOperationBlockBatch> batches = state.GetOrderedOperationBlockBatches();
+            if (batches.Count == 0)
+            {
+                return new List<CandidateBlock>();
+            }
+
+            var rawList = CollectRawCandidates(batches, state);
+            if (rawList.Count == 0)
+            {
+                return new List<CandidateBlock>();
+            }
+
+            var evaluated = new CandidateBlock?[rawList.Count];
+            ForEachIndex(
+                rawList.Count,
+                index => rawList[index].Block.Syntax.SyntaxTree,
+                state,
+                index =>
+                {
+                    RawCandidate raw = rawList[index];
+                    ProbeResult probe;
+                    Footprint reads;
+                    using (Footprint.Record(out reads))
+                    {
+                        probe = EvaluateGuards(raw.Block, raw.Owner, raw.Guards, raw.NonPrimary, state, state.Facts, includeInfoRoutes: true);
+                    }
+
+                    if (probe.HasAnyCandidate)
+                    {
+                        var candidate = new CandidateBlock(raw.Block, raw.Owner, raw.Guards, raw.NonPrimary, probe.RemovedSpans, probe.RemovedSpans.Length > 0);
+                        candidate.Probes.Add((probe, reads));
+                        evaluated[index] = candidate;
+                    }
+                },
+                cancellationToken);
+            return evaluated.Where(static c => c is not null).Select(static c => c!).ToList();
+        }
+
+        private static List<RawCandidate> CollectRawCandidates(IReadOnlyList<RecordedOperationBlockBatch> batches, UggCompilationState state)
+        {
+            var raw = new List<RawCandidate>();
+            for (int i = 0; i < batches.Count; i++)
+            {
+                RecordedOperationBlockBatch batch = batches[i];
+                if (batch.OwningSymbol is IMethodSymbol owner)
+                {
+                    using var limitScope = AnalysisLimits.Enter(state.LimitsFor(batch.PrimaryTree));
+                    using var dials = state.Dials.Enter();
+                    AddBatchRawCandidates(batch.OperationBlocks, owner, state, raw);
+                }
+            }
+
+            return raw
+                .OrderBy(static item => item.Block.Syntax.SyntaxTree.FilePath, System.StringComparer.Ordinal)
+                .ThenBy(static item => item.Block.Syntax.SpanStart)
+                .ThenBy(static item => item.Block.Syntax.Span.Length)
+                .ToList();
+        }
+
+        private static void AddBatchRawCandidates(
+            ImmutableArray<IOperation> operationBlocks,
+            IMethodSymbol owner,
+            UggCompilationState state,
+            List<RawCandidate> raw)
+        {
+            for (int j = 0; j < operationBlocks.Length; j++)
+            {
+                IOperation block = operationBlocks[j];
+                if (state.IsAnalyzed(block.Syntax.SyntaxTree) && block.SemanticModel is { } model)
+                {
+                    ImmutableArray<GuardSite> guards = AllCandidatesOf(block, owner, state.FindAll(block, model, owner), out ImmutableHashSet<GuardSite> nonPrimary);
+                    if (!guards.IsEmpty)
+                    {
+                        raw.Add(new RawCandidate(block, owner, guards, nonPrimary));
+                    }
+                }
+            }
         }
 
         private static void EmitUnfiltered(
@@ -103,16 +183,24 @@ namespace UnnecessaryGuardGuard.ClassOne
             List<CandidateBlock> ordered,
             UggCompilationState state,
             System.Action<int> work,
+            CancellationToken cancellationToken) =>
+            ForEachIndex(ordered.Count, index => ordered[index].Block.Syntax.SyntaxTree, state, work, cancellationToken);
+
+        private static void ForEachIndex(
+            int count,
+            System.Func<int, SyntaxTree> treeOf,
+            UggCompilationState state,
+            System.Action<int> work,
             CancellationToken cancellationToken)
         {
             try
             {
                 _ = Parallel.ForEach(
-                    Partitioner.Create(Enumerable.Range(0, ordered.Count), EnumerablePartitionerOptions.NoBuffering),
+                    Partitioner.Create(Enumerable.Range(0, count), EnumerablePartitionerOptions.NoBuffering),
                     new ParallelOptions { CancellationToken = cancellationToken },
                     index =>
                     {
-                        using var limitScope = AnalysisLimits.Enter(state.LimitsFor(ordered[index].Block.Syntax.SyntaxTree));
+                        using var limitScope = AnalysisLimits.Enter(state.LimitsFor(treeOf(index)));
                         using var dialScope = state.Dials.Enter();
                         work(index);
                     });
@@ -224,38 +312,6 @@ namespace UnnecessaryGuardGuard.ClassOne
             return result;
         }
 
-        private void AnalyzeBlocks(OperationBlockAnalysisContext context, UggCompilationState state)
-        {
-            if (context.OwningSymbol is not IMethodSymbol owner)
-            {
-                return;
-            }
-
-            using var dials = state.Dials.Enter();
-            foreach (var block in context.OperationBlocks)
-            {
-                if (state.IsAnalyzed(block.Syntax.SyntaxTree) && block.SemanticModel is { } model)
-                {
-                    ImmutableArray<GuardSite> guards = AllCandidatesOf(block, owner, state.FindAll(block, model, owner), out ImmutableHashSet<GuardSite> nonPrimary);
-                    if (!guards.IsEmpty)
-                    {
-                        ProbeResult probe;
-                        Footprint reads;
-                        using (Footprint.Record(out reads))
-                        {
-                            probe = EvaluateGuards(block, owner, guards, nonPrimary, state, state.Facts, includeInfoRoutes: true);
-                        }
-
-                        if (probe.HasAnyCandidate)
-                        {
-                            var candidate = new CandidateBlock(block, owner, guards, nonPrimary, probe.RemovedSpans, probe.RemovedSpans.Length > 0);
-                            candidate.Probes.Add((probe, reads));
-                            _candidates.Add(candidate);
-                        }
-                    }
-                }
-            }
-        }
 
         private static ImmutableArray<GuardSite> AllCandidatesOf(
             IOperation block,

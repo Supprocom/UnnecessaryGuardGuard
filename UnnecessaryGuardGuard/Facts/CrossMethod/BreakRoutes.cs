@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -26,7 +27,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly Dictionary<IFieldSymbol, List<RouteSite>> _sharedByLibrary = new(SymbolEqualityComparer.Default);
         private readonly List<RouteSite> _sharesAll = new();
         private readonly HashSet<IFieldSymbol> _writtenOutsideConstructors = new(SymbolEqualityComparer.Default);
-        private readonly Dictionary<ISymbol, IReadOnlyList<RouteSite>> _unresolvedCache = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<ISymbol, IReadOnlyList<RouteSite>> _unresolvedCache = new(SymbolEqualityComparer.Default);
 
         private BreakRoutes()
         {
@@ -48,23 +49,37 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>The unresolved routes that may reach the member, in file and line order.</summary>
         public IReadOnlyList<RouteSite> UnresolvedSitesOf(ISymbol member)
         {
-            ISymbol key = KeyOf(member);
             if (_unresolved.Count == 0)
             {
                 return NoSites;
             }
 
-            lock (_unresolvedCache)
-            {
-                if (!_unresolvedCache.TryGetValue(key, out IReadOnlyList<RouteSite>? sites))
-                {
-                    var found = _unresolved.Where(route => route.Reaches(key)).Select(route => route.Site).Distinct().ToList();
-                    found.Sort(RouteSite.Compare);
-                    sites = found;
-                    _unresolvedCache[key] = sites;
-                }
+            ISymbol key = KeyOf(member);
+            return _unresolvedCache.TryGetValue(key, out IReadOnlyList<RouteSite>? existing)
+                ? existing
+                : _unresolvedCache.GetOrAdd(key, ComputeUnresolvedSites);
+        }
 
-                return sites;
+        private IReadOnlyList<RouteSite> ComputeUnresolvedSites(ISymbol key)
+        {
+            List<RouteSite>? found = null;
+            for (int i = 0; i < _unresolved.Count; i++)
+            {
+                UnresolvedRoute route = _unresolved[i];
+                if (route.Reaches(key) && (found is null || !route.Site.Equals(found[found.Count - sizeof(byte)])))
+                {
+                    (found ??= new List<RouteSite>()).Add(route.Site);
+                }
+            }
+
+            return found is null ? NoSites : found;
+        }
+
+        internal void FreezeUnresolved()
+        {
+            if (_unresolved.Count > sizeof(byte))
+            {
+                _unresolved.Sort(static (first, second) => RouteSite.Compare(first.Site, second.Site));
             }
         }
 

@@ -180,6 +180,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>The cached semantic model for <paramref name="tree"/>.</summary>
         internal SemanticModel ModelOf(SyntaxTree tree) => _bodies.ModelOf(tree);
 
+        /// <summary>Seeds already-bound compiler operation blocks so <see cref="BodySource"/> and <see cref="CallIndex"/> need not re-bind them.</summary>
+        internal void SeedOperationBlocks(ISymbol owningSymbol, ImmutableArray<IOperation> blocks) =>
+            _bodies.SeedOperationBlocks(owningSymbol, blocks);
+
         /// <inheritdoc />
         public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method)
         {

@@ -148,6 +148,58 @@ namespace UnnecessaryGuardGuard.Analysis
 
         private readonly ConcurrentDictionary<MethodFactsKey, Lazy<Tracked<MethodFacts?>>> _strictMethodFacts = new();
 
+        private readonly ConcurrentBag<RecordedOperationBlockBatch> _operationBlockBatches = new();
+        private readonly object _operationBlocksOrderLock = new();
+        private IReadOnlyList<RecordedOperationBlockBatch>? _orderedOperationBlockBatches;
+        private int _operationBlocksRegistered;
+
+        /// <summary>Registers the single operation-block recorder once per compilation, seeding <see cref="Facts"/> and storing analyzed batches.</summary>
+        public void EnsureOperationBlocksRegistered(CompilationStartAnalysisContext context)
+        {
+            if (System.Threading.Interlocked.Exchange(ref _operationBlocksRegistered, sizeof(byte)) == 0)
+            {
+                context.RegisterOperationBlockAction(RecordOperationBlocks);
+            }
+        }
+
+        private void RecordOperationBlocks(OperationBlockAnalysisContext context)
+        {
+            Facts.SeedOperationBlocks(context.OwningSymbol, context.OperationBlocks);
+            for (int i = 0; i < context.OperationBlocks.Length; i++)
+            {
+                IOperation block = context.OperationBlocks[i];
+                if (IsAnalyzed(block.Syntax.SyntaxTree) && block.SemanticModel is not null)
+                {
+                    _operationBlockBatches.Add(new RecordedOperationBlockBatch(
+                        context.OwningSymbol,
+                        context.OperationBlocks,
+                        block.Syntax.SyntaxTree,
+                        block.Syntax.SpanStart,
+                        block.Syntax.Span.Length));
+                    return;
+                }
+            }
+        }
+
+        /// <summary>All analyzed operation-block batches recorded in this compilation, ordered deterministically by file and span.</summary>
+        public IReadOnlyList<RecordedOperationBlockBatch> GetOrderedOperationBlockBatches()
+        {
+            if (_orderedOperationBlockBatches is { } cached)
+            {
+                return cached;
+            }
+
+            lock (_operationBlocksOrderLock)
+            {
+                return _orderedOperationBlockBatches ??= _operationBlockBatches
+                    .OrderBy(static batch => batch.PrimaryTree.FilePath, StringComparer.Ordinal)
+                    .ThenBy(static batch => batch.PrimarySpanStart)
+                    .ThenBy(static batch => batch.PrimarySpanLength)
+                    .ThenBy(static batch => batch.OwningSymbol.Name, StringComparer.Ordinal)
+                    .ToList();
+            }
+        }
+
         /// <summary>The cached semantic model for <paramref name="tree"/>.</summary>
         public SemanticModel GetSemanticModel(SyntaxTree tree) => Facts.ModelOf(tree);
 

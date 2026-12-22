@@ -16,19 +16,18 @@ namespace UnnecessaryGuardGuard.ClassTwo
     /// </summary>
     internal sealed class PlacementArea : UggArea
     {
-        private readonly ConcurrentBag<GuardBlock> _blocks = new();
-
         /// <inheritdoc />
         public override void Register(CompilationStartAnalysisContext context, UggCompilationState state) =>
-            context.RegisterOperationBlockAction(blockContext => Collect(blockContext, state));
+            state.EnsureOperationBlocksRegistered(context);
 
         /// <inheritdoc />
         public override void CompilationEnd(CompilationAnalysisContext context, UggCompilationState state)
         {
-            var blocks = _blocks
-                .OrderBy(b => b.Block.Syntax.SyntaxTree.FilePath, StringComparer.Ordinal)
-                .ThenBy(b => b.Block.Syntax.SpanStart)
-                .ToList();
+            var blocks = CollectGuardBlocks(state);
+            if (blocks.Count == 0)
+            {
+                return;
+            }
             var reported = new HashSet<GuardSite>();
             void Report(GuardSite guard, DiagnosticDescriptor descriptor, string message)
             {
@@ -83,21 +82,32 @@ namespace UnnecessaryGuardGuard.ClassTwo
         /// <summary>Where a syntax node is, as <c>File.cs:12</c>.</summary>
         public static string Where(SyntaxNode node) => Where(node.GetLocation());
 
-        private void Collect(OperationBlockAnalysisContext context, UggCompilationState state)
+        private static List<GuardBlock> CollectGuardBlocks(UggCompilationState state)
         {
-            foreach (var block in context.OperationBlocks)
+            var batches = state.GetOrderedOperationBlockBatches();
+            var list = new List<GuardBlock>();
+            for (int i = 0; i < batches.Count; i++)
             {
-                if (!state.IsAnalyzed(block.Syntax.SyntaxTree) || block.SemanticModel is not { } model)
+                RecordedOperationBlockBatch batch = batches[i];
+                using var limitScope = AnalysisLimits.Enter(state.LimitsFor(batch.PrimaryTree));
+                using var dials = state.Dials.Enter();
+                foreach (var block in batch.OperationBlocks)
                 {
-                    continue;
-                }
-
-                var (guards, _) = state.FindGuards(block, model, context.OwningSymbol);
-                if (!guards.IsEmpty)
-                {
-                    _blocks.Add(new GuardBlock(block, context.OwningSymbol, guards));
+                    if (state.IsAnalyzed(block.Syntax.SyntaxTree) && block.SemanticModel is { } model)
+                    {
+                        var (guards, _) = state.FindGuards(block, model, batch.OwningSymbol);
+                        if (!guards.IsEmpty)
+                        {
+                            list.Add(new GuardBlock(block, batch.OwningSymbol, guards));
+                        }
+                    }
                 }
             }
+
+            return list
+                .OrderBy(static b => b.Block.Syntax.SyntaxTree.FilePath, StringComparer.Ordinal)
+                .ThenBy(static b => b.Block.Syntax.SpanStart)
+                .ToList();
         }
     }
 }

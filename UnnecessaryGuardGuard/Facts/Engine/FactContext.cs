@@ -33,6 +33,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private Dictionary<TrackedValue, ValueFact>? _solveDefaults;
         private Dictionary<IOperation, TrackedValue?>? _solveOpKeys;
+        private Dictionary<TrackedValue, int>? _frozenIds;
+        private TrackedValue[] _frozenKeys = System.Array.Empty<TrackedValue>();
+        private IReadOnlyList<TrackedValue> _frozenNonLocals = System.Array.Empty<TrackedValue>();
+        private Dictionary<TrackedValue, TrackedValue[]>? _frozenDerived;
+        private Dictionary<TrackedValue, TrackedValue[]>? _frozenReaders;
+        private bool _hasPostSolveIds;
+        private bool _hasPostSolveDerived;
         private bool _solving;
 
         /// <summary>Builds the context of one method body.</summary>
@@ -66,6 +73,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _localKeys = source._localKeys;
             _paramKeys = source._paramKeys;
             _fieldKeys = source._fieldKeys;
+            _frozenIds = source._frozenIds;
+            _frozenKeys = source._frozenKeys;
+            _frozenNonLocals = source._frozenNonLocals;
+            _frozenDerived = source._frozenDerived;
+            _frozenReaders = source._frozenReaders;
+            _hasPostSolveIds = source._hasPostSolveIds;
+            _hasPostSolveDerived = source._hasPostSolveDerived;
         }
 
         /// <summary>This context with the outside facts taken from <paramref name="symbolFacts"/>.</summary>
@@ -79,12 +93,38 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _solveOpKeys = new Dictionary<IOperation, TrackedValue?>(OperationReferenceComparer.Instance);
         }
 
-        /// <summary>Clears the single-thread solve caches before the engine is published.</summary>
+        /// <summary>Clears the single-thread solve caches and publishes lock-free read snapshots before the engine is shared.</summary>
         internal void EndSolve()
         {
+            for (int i = 0; i < _keys.Count; i++)
+            {
+                NoteCore(_keys[i]);
+            }
+
+            _frozenIds = new Dictionary<TrackedValue, int>(_ids);
+            _frozenKeys = _keys.Count == 0 ? System.Array.Empty<TrackedValue>() : _keys.ToArray();
+            _frozenNonLocals = _nonLocalList.Count == 0 ? System.Array.Empty<TrackedValue>() : _nonLocalList.ToArray();
+            _frozenDerived = FreezeLinkLists(_derivedLists);
+            _frozenReaders = FreezeLinkLists(_readerLists);
             _solving = false;
             _solveDefaults = null;
             _solveOpKeys = null;
+        }
+
+        private static Dictionary<TrackedValue, TrackedValue[]>? FreezeLinkLists(Dictionary<TrackedValue, List<TrackedValue>> source)
+        {
+            if (source.Count == 0)
+            {
+                return null;
+            }
+
+            var copy = new Dictionary<TrackedValue, TrackedValue[]>(source.Count);
+            foreach (KeyValuePair<TrackedValue, List<TrackedValue>> pair in source)
+            {
+                copy[pair.Key] = pair.Value.ToArray();
+            }
+
+            return copy;
         }
 
         /// <summary>The compilation of the body, to resolve the .NET APIs by symbol; null when the body has no semantic model.</summary>
@@ -153,6 +193,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return cached;
             }
 
+            if (_frozenIds is { } frozen && frozen.TryGetValue(key, out int frozenSlot))
+            {
+                key.CacheSlot(_ids, frozenSlot);
+                return frozenSlot;
+            }
+
             int id;
             if (_solving)
             {
@@ -163,6 +209,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 lock (_ids)
                 {
                     id = GetOrCreateIdCore(key);
+                    System.Threading.Volatile.Write(ref _hasPostSolveIds, true);
                 }
             }
 
@@ -202,6 +249,21 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return _ids.TryGetValue(key, out id);
             }
 
+            if (_frozenIds is { } frozen)
+            {
+                if (frozen.TryGetValue(key, out id))
+                {
+                    key.CacheSlot(_ids, id);
+                    return true;
+                }
+
+                if (!System.Threading.Volatile.Read(ref _hasPostSolveIds))
+                {
+                    id = 0;
+                    return false;
+                }
+            }
+
             lock (_ids)
             {
                 return _ids.TryGetValue(key, out id);
@@ -213,12 +275,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             if (_solving)
             {
-                return _keys[id - 1];
+                return _keys[id - sizeof(byte)];
+            }
+
+            TrackedValue[] frozen = _frozenKeys;
+            if ((uint)(id - sizeof(byte)) < (uint)frozen.Length)
+            {
+                return frozen[id - sizeof(byte)];
             }
 
             lock (_ids)
             {
-                return _keys[id - 1];
+                return _keys[id - sizeof(byte)];
             }
         }
 
@@ -231,7 +299,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return;
             }
 
-            if (!key.IsNonLocal && key.Array is null && key.Index is null && key.Instance is null)
+            if ((!key.IsNonLocal && key.Array is null && key.Index is null && key.Instance is null)
+                || (_frozenIds is { } frozen && frozen.ContainsKey(key)))
             {
                 return;
             }
@@ -239,6 +308,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             lock (_derived)
             {
                 NoteCore(key);
+                System.Threading.Volatile.Write(ref _hasPostSolveDerived, true);
             }
         }
 
@@ -275,6 +345,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return _nonLocalList.Count == 0 ? System.Array.Empty<TrackedValue>() : _nonLocalList;
                 }
 
+                if (_frozenIds is not null && !System.Threading.Volatile.Read(ref _hasPostSolveDerived))
+                {
+                    return _frozenNonLocals;
+                }
+
                 lock (_derived)
                 {
                     return _nonLocalList.Count == 0 ? System.Array.Empty<TrackedValue>() : _nonLocalList.ToArray();
@@ -304,15 +379,16 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 lock (_derived)
                 {
                     Link(_readers, _readerLists, read, key);
+                    System.Threading.Volatile.Write(ref _hasPostSolveDerived, true);
                 }
             }
         }
 
         /// <summary>The noted element and member keys built on <paramref name="key"/>.</summary>
-        public IReadOnlyList<TrackedValue> DerivedFrom(TrackedValue key) => Linked(_derivedLists, key);
+        public IReadOnlyList<TrackedValue> DerivedFrom(TrackedValue key) => Linked(_derivedLists, _frozenDerived, key);
 
         /// <summary>The keys that had, in some state, a definition that reads <paramref name="read"/>.</summary>
-        public IReadOnlyList<TrackedValue> ReadersOf(TrackedValue read) => Linked(_readerLists, read);
+        public IReadOnlyList<TrackedValue> ReadersOf(TrackedValue read) => Linked(_readerLists, _frozenReaders, read);
 
         private static void Link(
             Dictionary<TrackedValue, HashSet<TrackedValue>> sets,
@@ -336,11 +412,19 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
         }
 
-        private IReadOnlyList<TrackedValue> Linked(Dictionary<TrackedValue, List<TrackedValue>> lists, TrackedValue from)
+        private IReadOnlyList<TrackedValue> Linked(
+            Dictionary<TrackedValue, List<TrackedValue>> lists,
+            Dictionary<TrackedValue, TrackedValue[]>? frozenMap,
+            TrackedValue from)
         {
             if (_solving)
             {
                 return lists.TryGetValue(from, out List<TrackedValue>? list) ? list : System.Array.Empty<TrackedValue>();
+            }
+
+            if (_frozenIds is not null && !System.Threading.Volatile.Read(ref _hasPostSolveDerived))
+            {
+                return frozenMap is not null && frozenMap.TryGetValue(from, out TrackedValue[]? frozen) ? frozen : System.Array.Empty<TrackedValue>();
             }
 
             lock (_derived)

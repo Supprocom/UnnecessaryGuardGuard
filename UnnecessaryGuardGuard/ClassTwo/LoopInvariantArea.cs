@@ -27,32 +27,16 @@ namespace UnnecessaryGuardGuard.ClassTwo
         private const int ClampMinOrdinal = 1;
         private const int ClampMaxOrdinal = 2;
 
-        private readonly ConcurrentBag<LoopCandidate> _candidates = new();
-
         /// <inheritdoc />
         public override void Register(CompilationStartAnalysisContext context, UggCompilationState state) =>
-            context.RegisterOperationBlockAction(blockContext => AnalyzeBlocks(blockContext, state));
+            state.EnsureOperationBlocksRegistered(context);
 
         /// <inheritdoc />
         public override void CompilationEnd(CompilationAnalysisContext context, UggCompilationState state)
         {
-            if (_candidates.IsEmpty)
+            List<LoopCandidate> ordered = CollectOrderedLoopCandidates(state);
+            if (ordered.Count == 0)
             {
-                return;
-            }
-
-            List<LoopCandidate> ordered = _candidates
-                .OrderBy(candidate => candidate.Block.Syntax.SyntaxTree.FilePath, StringComparer.Ordinal)
-                .ThenBy(candidate => candidate.Guard.Location.SourceSpan.Start)
-                .ToList();
-
-            if (!state.HasRemovedClassOneConditions)
-            {
-                foreach (LoopCandidate candidate in ordered)
-                {
-                    state.Sink.Report(CreateDiagnostic(candidate.Guard, candidate.Loop), context.ReportDiagnostic);
-                }
-
                 return;
             }
 
@@ -67,6 +51,56 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 if (hoistable[index])
                 {
                     state.Sink.Report(CreateDiagnostic(ordered[index].Guard, ordered[index].Loop), context.ReportDiagnostic);
+                }
+            }
+        }
+
+        private static List<LoopCandidate> CollectOrderedLoopCandidates(UggCompilationState state)
+        {
+            IReadOnlyList<RecordedOperationBlockBatch> batches = state.GetOrderedOperationBlockBatches();
+            if (batches.Count == 0)
+            {
+                return new List<LoopCandidate>();
+            }
+
+            var list = new List<LoopCandidate>();
+            for (int i = 0; i < batches.Count; i++)
+            {
+                RecordedOperationBlockBatch batch = batches[i];
+                using var limitScope = AnalysisLimits.Enter(state.LimitsFor(batch.PrimaryTree));
+                using var dials = state.Dials.Enter();
+                AddBatchLoopCandidates(batch, state, list);
+            }
+
+            return list
+                .OrderBy(static candidate => candidate.Block.Syntax.SyntaxTree.FilePath, StringComparer.Ordinal)
+                .ThenBy(static candidate => candidate.Guard.Location.SourceSpan.Start)
+                .ToList();
+        }
+
+        private static void AddBatchLoopCandidates(RecordedOperationBlockBatch batch, UggCompilationState state, List<LoopCandidate> list)
+        {
+            foreach (IOperation block in batch.OperationBlocks)
+            {
+                if (state.IsAnalyzed(block.Syntax.SyntaxTree) && block.SemanticModel is { } model)
+                {
+                    var (guards, _) = state.FindGuards(block, model, batch.OwningSymbol);
+                    if (!guards.IsEmpty)
+                    {
+                        IOperation top = block;
+                        while (top.Parent is { } parent)
+                        {
+                            top = parent;
+                        }
+
+                        foreach (GuardSite guard in guards)
+                        {
+                            if (InnermostLoop(guard.Operation) is { } loop)
+                            {
+                                list.Add(new LoopCandidate(block, top, batch.OwningSymbol, guard, loop));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -102,61 +136,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             return true;
-        }
-
-        private void AnalyzeBlocks(OperationBlockAnalysisContext context, UggCompilationState state)
-        {
-            using var dials = state.Dials.Enter();
-            foreach (var block in context.OperationBlocks)
-            {
-                if (!state.IsAnalyzed(block.Syntax.SyntaxTree) || block.SemanticModel is not { } model)
-                {
-                    continue;
-                }
-
-                var (guards, _) = state.FindGuards(block, model, context.OwningSymbol);
-                if (guards.IsEmpty || !guards.Any(guard => InnermostLoop(guard.Operation) is not null))
-                {
-                    continue;
-                }
-
-                IOperation top = block;
-                while (top.Parent is { } parent)
-                {
-                    top = parent;
-                }
-
-                var askedByFunction = new Dictionary<IOperation, List<IOperation>>();
-                foreach (var guard in guards)
-                {
-                    if (InnermostLoop(guard.Operation) is { } loop)
-                    {
-                        AddLoopAsked(askedByFunction, EnclosingFunction(loop) ?? top, guard, loop);
-                    }
-                }
-
-                var engines = new Dictionary<IOperation, MethodFacts?>();
-                MethodFacts? FactsFor(IOperation operation)
-                {
-                    IOperation function = EnclosingFunction(operation) ?? top;
-                    if (!engines.TryGetValue(function, out MethodFacts? facts))
-                    {
-                        askedByFunction.TryGetValue(function, out List<IOperation>? asked);
-                        facts = CreateFacts(function, context.OwningSymbol, state, asked);
-                        engines[function] = facts;
-                    }
-
-                    return facts;
-                }
-
-                foreach (var guard in guards)
-                {
-                    if (InnermostLoop(guard.Operation) is { } loop && IsInvariantAndHoistable(guard, loop, () => FactsFor(loop), state.Facts))
-                    {
-                        _candidates.Add(new LoopCandidate(block, top, context.OwningSymbol, guard, loop));
-                    }
-                }
-            }
         }
 
         private sealed record LoopCandidate(IOperation Block, IOperation Top, ISymbol Owner, GuardSite Guard, ILoopOperation Loop);
@@ -207,17 +186,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 default:
                     break;
             }
-        }
-
-        private static MethodFacts? CreateFacts(IOperation function, ISymbol owner, UggCompilationState state, IReadOnlyList<IOperation>? asked)
-        {
-            if (FunctionSymbolOf(function, owner) is not { } symbol)
-            {
-                return null;
-            }
-
-            MethodFacts? facts = state.GetOrCreateStrictMethodFacts(symbol, function, asked);
-            return facts is { Converged: true } ? facts : null;
         }
 
         private static MethodFacts? CreateCurrentFacts(IOperation function, ISymbol owner, UggCompilationState state, IReadOnlyList<IOperation>? asked)

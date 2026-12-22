@@ -29,9 +29,11 @@ namespace UnnecessaryGuardGuard.Limits
             _store = store;
         }
 
-        public void Collect(OperationBlockAnalysisContext context)
+        public void Collect(OperationBlockAnalysisContext context) =>
+            CollectBlocks(context.OwningSymbol, context.OperationBlocks);
+
+        public void CollectBlocks(ISymbol owningSymbol, ImmutableArray<IOperation> memberBlocks)
         {
-            var memberBlocks = context.OperationBlocks;
             ValueFlow? memberFlow = null;
             var recordedMember = false;
             foreach (var block in memberBlocks)
@@ -42,21 +44,21 @@ namespace UnnecessaryGuardGuard.Limits
                     if (!recordedMember)
                     {
                         memberFlow = memberBlocks.Length == sizeof(byte) ? flow : new ValueFlow(memberBlocks, _state.Compilation);
-                        DotNetMeaning.CollectMemberParameterFacts(context.OwningSymbol, memberBlocks, memberFlow, _state.Compilation, _store);
+                        DotNetMeaning.CollectMemberParameterFacts(owningSymbol, memberBlocks, memberFlow, _state.Compilation, _store);
                         recordedMember = true;
                     }
 
-                    var found = _state.FindAll(block, model, context.OwningSymbol);
+                    var found = _state.FindAll(block, model, owningSymbol);
                     var allGuards = found.NarrowingOnly.IsDefault ? found.Guards : found.Guards.AddRange(found.NarrowingOnly);
                     var guardNodes = new HashSet<SyntaxNode>(allGuards.Select(guard => guard.Node));
                     foreach (var operation in block.DescendantsAndSelf())
                     {
-                        Visit(operation, block, memberBlocks, flow, context.OwningSymbol, guardNodes);
+                        Visit(operation, block, memberBlocks, flow, owningSymbol, guardNodes);
                     }
 
                     foreach (var guard in allGuards)
                     {
-                        Guard(guard, memberBlocks, flow, context.OwningSymbol);
+                        Guard(guard, memberBlocks, flow, owningSymbol);
                     }
                 }
             }

@@ -12,64 +12,104 @@ namespace UnnecessaryGuardGuard.Guards
     {
         /// <inheritdoc />
         public override void Register(CompilationStartAnalysisContext context, UggCompilationState state) =>
-            context.RegisterOperationBlockAction(blockContext => AnalyzeBlocks(blockContext, state));
+            state.EnsureOperationBlocksRegistered(context);
 
-        private static void AnalyzeBlocks(OperationBlockAnalysisContext context, UggCompilationState state)
+        /// <inheritdoc />
+        public override void CompilationEnd(CompilationAnalysisContext context, UggCompilationState state)
         {
-            var owner = context.OwningSymbol;
-            using var dials = state.Dials.Enter();
-            foreach (var block in context.OperationBlocks)
+            var batches = state.GetOrderedOperationBlockBatches();
+            if (batches.Count == 0)
             {
-                if (!state.IsAnalyzed(block.Syntax.SyntaxTree) || block.SemanticModel is not { } model)
-                {
-                    continue;
-                }
+                return;
+            }
 
-                if (state.HasBoundaryAttribute && owner is IMethodSymbol method && Boundaries.IsBoundary(method))
-                {
-                    state.Boundaries.TryAdd(method.ToDisplayString(), value: 0);
-                }
+            _ = ProgramIndex.InParallel(batches, batch => PrecomputeBatch(batch, state));
+            for (int i = 0; i < batches.Count; i++)
+            {
+                EmitBatch(batches[i], state, context.ReportDiagnostic);
+            }
+        }
 
-                var found = state.FindAll(block, model, owner);
-                foreach (var guard in found.NarrowingOnly.IsDefault ? found.Guards : found.Guards.AddRange(found.NarrowingOnly))
+        private static bool PrecomputeBatch(RecordedOperationBlockBatch batch, UggCompilationState state)
+        {
+            using var limitScope = AnalysisLimits.Enter(state.LimitsFor(batch.PrimaryTree));
+            using var dials = state.Dials.Enter();
+            foreach (IOperation block in batch.OperationBlocks)
+            {
+                if (state.IsAnalyzed(block.Syntax.SyntaxTree) && block.SemanticModel is { } model)
                 {
-                    if (guard.Columns.Reported && !guard.Exempt)
+                    _ = state.FindAll(block, model, batch.OwningSymbol);
+                }
+            }
+
+            return true;
+        }
+
+        private static void EmitBatch(RecordedOperationBlockBatch batch, UggCompilationState state, System.Action<Diagnostic> reportDiagnostic)
+        {
+            ISymbol owner = batch.OwningSymbol;
+            using var limitScope = AnalysisLimits.Enter(state.LimitsFor(batch.PrimaryTree));
+            using var dials = state.Dials.Enter();
+            foreach (var block in batch.OperationBlocks)
+            {
+                if (state.IsAnalyzed(block.Syntax.SyntaxTree) && block.SemanticModel is { } model)
+                {
+                    EmitAnalyzedBlock(block, model, owner, state, reportDiagnostic);
+                }
+            }
+        }
+
+        private static void EmitAnalyzedBlock(
+            IOperation block,
+            SemanticModel model,
+            ISymbol owner,
+            UggCompilationState state,
+            System.Action<Diagnostic> reportDiagnostic)
+        {
+            if (state.HasBoundaryAttribute && owner is IMethodSymbol method && Boundaries.IsBoundary(method))
+            {
+                state.Boundaries.TryAdd(method.ToDisplayString(), value: 0);
+            }
+
+            var found = state.FindAll(block, model, owner);
+            foreach (var guard in found.NarrowingOnly.IsDefault ? found.Guards : found.Guards.AddRange(found.NarrowingOnly))
+            {
+                if (guard.Columns.Reported && !guard.Exempt)
+                {
+                    ReportTraceless(CreateGuardDiagnostic(guard), guard, state, reportDiagnostic);
+                }
+                else
+                {
+                    CountNotReported(guard.Columns, state);
+                    if (state.SiteObserver is { } guardObserver)
                     {
-                        ReportTraceless(CreateGuardDiagnostic(guard), guard, state, context.ReportDiagnostic);
-                    }
-                    else
-                    {
-                        CountNotReported(guard.Columns, state);
-                        if (state.SiteObserver is { } guardObserver)
-                        {
-                            guardObserver(new NarrowingSite(CreateGuardDiagnostic(guard), StatusOf(guard.Columns.Rule), guard.Columns.Rule));
-                        }
+                        guardObserver(new NarrowingSite(CreateGuardDiagnostic(guard), StatusOf(guard.Columns.Rule), guard.Columns.Rule));
                     }
                 }
+            }
 
-                foreach (var drop in found.Drops)
+            foreach (var drop in found.Drops)
+            {
+                if (drop.Columns.Reported)
                 {
-                    if (drop.Columns.Reported)
+                    state.Sink.Report(CreateDropDiagnostic(drop), reportDiagnostic);
+                }
+                else
+                {
+                    CountNotReported(drop.Columns, state);
+                    if (state.SiteObserver is { } dropObserver)
                     {
-                        state.Sink.Report(CreateDropDiagnostic(drop), context.ReportDiagnostic);
-                    }
-                    else
-                    {
-                        CountNotReported(drop.Columns, state);
-                        if (state.SiteObserver is { } dropObserver)
-                        {
-                            dropObserver(new NarrowingSite(CreateDropDiagnostic(drop), StatusOf(drop.Columns.Rule), drop.Columns.Rule));
-                        }
+                        dropObserver(new NarrowingSite(CreateDropDiagnostic(drop), StatusOf(drop.Columns.Rule), drop.Columns.Rule));
                     }
                 }
+            }
 
-                foreach (var listed in found.Listed)
+            foreach (var listed in found.Listed)
+            {
+                CountNotReported(listed.Columns, state);
+                if (state.SiteObserver is { } listedObserver)
                 {
-                    CountNotReported(listed.Columns, state);
-                    if (state.SiteObserver is { } listedObserver)
-                    {
-                        listedObserver(new NarrowingSite(CreateListedDiagnostic(listed), StatusOf(listed.Columns.Rule), listed.Columns.Rule));
-                    }
+                    listedObserver(new NarrowingSite(CreateListedDiagnostic(listed), StatusOf(listed.Columns.Rule), listed.Columns.Rule));
                 }
             }
         }

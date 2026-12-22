@@ -562,24 +562,34 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>Replaces the fact of every entry.</summary>
         public FactState MapFacts(Func<TrackedValue, ValueFact, ValueFact> map)
         {
-            if (IsBottom)
+            if (IsBottom || _facts.IsEmpty)
             {
                 return this;
             }
 
             FactMap<ValueFact>.Entry[] entries = _facts.RawEntries;
-            var mappedEntries = new List<FactMap<ValueFact>.Entry>(entries.Length);
+            List<FactMap<ValueFact>.Entry>? changed = null;
             for (int i = 0; i < entries.Length; i++)
             {
                 FactMap<ValueFact>.Entry entry = entries[i];
                 ValueFact mapped = map(entry.Key, entry.Value);
-                if (!mapped.SameAs(Context.DefaultFor(entry.Key)))
+                if (!mapped.SameAs(entry.Value))
                 {
-                    mappedEntries.Add(new FactMap<ValueFact>.Entry(entry.Slot, entry.Key, mapped));
+                    changed ??= CopyEntryPrefix(entries, i);
+                    if (!mapped.SameAs(Context.DefaultFor(entry.Key)))
+                    {
+                        changed.Add(new FactMap<ValueFact>.Entry(entry.Slot, entry.Key, mapped));
+                    }
+                }
+                else
+                {
+                    changed?.Add(entry);
                 }
             }
 
-            return new FactState(Context, isBottom: false, FactMap<ValueFact>.FromSorted(mappedEntries), _aliases, _definitions, _constraints, _predicates, _taint, unsettled: null);
+            return changed is null
+                ? this
+                : new FactState(Context, isBottom: false, FactMap<ValueFact>.FromSorted(changed), _aliases, _definitions, _constraints, _predicates, _taint, unsettled: null);
         }
 
         /// <summary>Records <c>x - y &lt;= c</c>. A contradiction makes the state unreachable.</summary>

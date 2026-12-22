@@ -34,22 +34,21 @@ namespace UnnecessaryGuardGuard.NullSafety
                 return;
             }
 
-            // The flow state is read first; the symbol is looked up only for an access that would be reported.
-            if (IsNullableValueRead(context, access))
-            {
-                if (!IsExtensionCall(context, access))
-                {
-                    Report(context, access.Expression);
-                }
-
-                return;
-            }
-
-            if (NullFlow.IsMaybeNullReference(context.SemanticModel, access.Expression, context.CancellationToken) && !IsExtensionCall(context, access))
+            // The flow state is read once; the symbol is looked up only for an access that would be reported.
+            TypeInfo info = context.SemanticModel.GetTypeInfo(access.Expression, context.CancellationToken);
+            if (info.Nullability.FlowState == NullableFlowState.MaybeNull
+                && info.Type is { } type
+                && (IsReferenceOrUnconstrainedTypeParameter(type)
+                    || (string.Equals(access.Name.Identifier.ValueText, "Value", StringComparison.Ordinal)
+                        && type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T))
+                && !IsExtensionCall(context, access))
             {
                 Report(context, access.Expression);
             }
         }
+
+        private static bool IsReferenceOrUnconstrainedTypeParameter(ITypeSymbol type) =>
+            type.IsReferenceType || (type.TypeKind == TypeKind.TypeParameter && !type.IsValueType);
 
         /// <summary>An extension method takes its receiver as an argument; null is the extension's business.</summary>
         private static bool IsExtensionCall(SyntaxNodeAnalysisContext context, MemberAccessExpressionSyntax access) =>
@@ -59,6 +58,7 @@ namespace UnnecessaryGuardGuard.NullSafety
         private static bool CannotBeNull(ExpressionSyntax receiver) =>
             receiver.Kind() is SyntaxKind.ThisExpression
                 or SyntaxKind.BaseExpression
+                or SyntaxKind.PredefinedType
                 or SyntaxKind.ObjectCreationExpression
                 or SyntaxKind.ImplicitObjectCreationExpression
                 or SyntaxKind.ArrayCreationExpression
@@ -70,19 +70,6 @@ namespace UnnecessaryGuardGuard.NullSafety
                 or SyntaxKind.CharacterLiteralExpression
                 or SyntaxKind.TrueLiteralExpression
                 or SyntaxKind.FalseLiteralExpression;
-
-        private static bool IsNullableValueRead(SyntaxNodeAnalysisContext context, MemberAccessExpressionSyntax access)
-        {
-            if (!string.Equals(access.Name.Identifier.ValueText, "Value", StringComparison.Ordinal))
-            {
-                return false;
-            }
-
-            var info = context.SemanticModel.GetTypeInfo(access.Expression, context.CancellationToken);
-            return info.Nullability.FlowState == NullableFlowState.MaybeNull
-                && info.Type is { } type
-                && type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
-        }
 
         // d.Invoke(): the member access names the delegate's Invoke method itself, so the dereference of d is the member access's own.
         private static bool IsExplicitDelegateInvoke(SyntaxNodeAnalysisContext context, InvocationExpressionSyntax invocation) =>
