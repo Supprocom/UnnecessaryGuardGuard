@@ -119,7 +119,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             || (node is IParameterReferenceOperation && IsTakenByReference(node.Syntax));
 
         // `ref p` (a ref local, a ref reassignment, a ref return or a ref conditional) and `&p`; a `ref` argument is read from its operation.
-        internal static bool IsTakenByReference(SyntaxNode use)
+        private static bool IsTakenByReference(SyntaxNode use)
         {
             SyntaxNode node = use;
             while (node.Parent is ParenthesizedExpressionSyntax or ConditionalExpressionSyntax)

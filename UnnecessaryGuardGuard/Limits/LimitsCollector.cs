@@ -1452,7 +1452,7 @@ namespace UnnecessaryGuardGuard.Limits
             return true;
         }
 
-        internal static int IntegerBitWidth(ITypeSymbol? type) =>
+        private static int IntegerBitWidth(ITypeSymbol? type) =>
             type?.SpecialType switch
             {
                 SpecialType.System_Byte or SpecialType.System_SByte => sizeof(byte) * BitsPerByte,
