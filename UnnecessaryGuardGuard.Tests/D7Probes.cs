@@ -214,6 +214,35 @@ namespace UnnecessaryGuardGuard.Tests
                 }
                 """, a => Run(a, "E7c", "Run")),
 
+            // ---------- E9: callee silent in state (CalleeEffects.IsSilentInState): a foreach over a lazy sequence is not silent ----------
+            new("E9a_guard_before_foreach_callee", """
+                using System;
+                using System.Collections.Generic;
+                public static class E9a {
+                    private static void Walk(IEnumerable<int> items) { foreach (var x in items) { } }
+                    public static void Run(IEnumerable<int> items, bool skip) { if (skip) { return; } Walk(items); }
+                    private static IEnumerable<int> Boom() { throw new InvalidOperationException("enumerated"); yield break; }
+                    public static string Go() { try { Run(Boom(), true); return "no exception"; } catch (InvalidOperationException e) { return "threw " + e.Message; } }
+                }
+                """, a => Run(a, "E9a", "Go")),
+            new("E9b_same_without_guard", """
+                using System;
+                using System.Collections.Generic;
+                public static class E9b {
+                    private static void Walk(IEnumerable<int> items) { foreach (var x in items) { } }
+                    public static void Run(IEnumerable<int> items, bool skip) { Walk(items); }
+                    private static IEnumerable<int> Boom() { throw new InvalidOperationException("enumerated"); yield break; }
+                    public static string Go() { try { Run(Boom(), true); return "no exception"; } catch (InvalidOperationException e) { return "threw " + e.Message; } }
+                }
+                """, a => Run(a, "E9b", "Go")),
+            new("E9c_guard_before_quiet_callee", """
+                using System;
+                public static class E9c {
+                    private static void Fill(int[] buf, int n) { for (int i = 0; i < n; i++) { buf[i] = i; } }
+                    public static void Run(int[] buf, int n) { if (n == 0) { return; } Fill(buf, n); }
+                }
+                """),
+
             // ---------- E11: a non-nullable annotation of a referenced library taken as proof of non-null (FactEvaluator.IsNonNullableMetadataReadOnlyProperty) ----------
             new("E11_library_annotation_lie", """
                 public static class E11 {
