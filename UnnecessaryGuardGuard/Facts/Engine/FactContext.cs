@@ -2,6 +2,7 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -476,12 +477,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             switch (key.Kind)
             {
                 case TrackedKind.Parameter when key.Symbol is IParameterSymbol parameter:
-                    // A parameter of another method is read here by a lambda or local function, which runs at any later time.
                     ValueFact passed = unknown.Meet(SymbolFacts.FactOf(parameter));
-                    return SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol?.OriginalDefinition, Method.OriginalDefinition)
-                        || FactTransfer.HasImmutableLength(parameter.Type, Compilation)
-                            ? passed
-                            : FactState.WithoutLength(passed);
+                    return HoldsSinceTheCall(parameter) || FactTransfer.HasImmutableLength(parameter.Type, Compilation)
+                        ? passed
+                        : FactState.WithoutLength(passed);
                 case TrackedKind.Field when key.Symbol is IFieldSymbol field:
                     ValueFact baseFieldFact = unknown.Meet(SymbolFacts.FactOf(field));
                     return !field.IsReadOnly && !SymbolFacts.SeedsFields && CompilationFacts is { } compFacts
@@ -494,13 +493,32 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case TrackedKind.Member when key.Symbol is IPropertySymbol property:
                     // What every constructor leaves in the property, and, for a parameter of a method whose every caller is in the code, what the callers' own checks say of it.
                     ValueFact built = unknown.Meet(SymbolFacts.FactOf(property));
-                    return key.Instance is { Kind: TrackedKind.Parameter, Symbol: IParameterSymbol owner }
-                        ? built.Meet(SymbolFacts.MemberFactOf(owner, property))
-                        : built;
+                    if (key.Instance is not { Kind: TrackedKind.Parameter, Symbol: IParameterSymbol owner })
+                    {
+                        return built;
+                    }
+
+                    ValueFact asPassed = built.Meet(SymbolFacts.MemberFactOf(owner, property));
+                    return HoldsSinceTheCall(owner) || FactTransfer.HasImmutableLength(property.Type, Compilation)
+                        ? asPassed
+                        : FactState.WithoutLength(asPassed);
                 default:
                     return unknown;
             }
         }
+
+        // What a caller knew of a collection holds where the method's own body starts to run at the call. A lambda or local
+        // function reads an outer parameter at any later time, and an iterator runs when its caller asks for a value.
+        private bool HoldsSinceTheCall(IParameterSymbol parameter) =>
+            SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol?.OriginalDefinition, Method.OriginalDefinition)
+            && !(_isIterator ??= Method.DeclaringSyntaxReferences.Any(static reference => Yields(reference.GetSyntax())));
+
+        private bool? _isIterator;
+
+        private static bool Yields(SyntaxNode declaration) =>
+            declaration
+                .DescendantNodes(node => node == declaration || node is not (LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax))
+                .Any(static node => node is YieldStatementSyntax);
 
         /// <summary>
         /// What is known about a key when a value of unknown content was written into it: the declaration only. The
