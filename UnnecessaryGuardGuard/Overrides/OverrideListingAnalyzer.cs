@@ -36,6 +36,11 @@ namespace UnnecessaryGuardGuard
         {
             var provider = context.Options.AnalyzerConfigOptionsProvider;
             var build = BuildProperties.Read(provider);
+            if (build.Disabled)
+            {
+                return;
+            }
+
             var policy = build.NarrowingLocked ? new SeverityPolicy(context.Compilation, provider, build) : null;
             context.RegisterSyntaxTreeAction(treeContext => Analyze(treeContext, policy));
         }

@@ -97,6 +97,11 @@ namespace UnnecessaryGuardGuard
         {
             var provider = context.Options.AnalyzerConfigOptionsProvider;
             var build = BuildProperties.Read(provider);
+            if (build.Disabled)
+            {
+                return;
+            }
+
             var policy = new SeverityPolicy(context.Compilation, provider, build);
             if (!build.TargetsImported)
             {
