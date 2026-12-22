@@ -36,7 +36,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return false;
         }
 
-        private IEnumerable<INamedTypeSymbol> SourceNamedTypes()
+        private INamedTypeSymbol[]? _sourceNamedTypes;
+
+        // Listed once: the walks ask for them again at every virtual member they follow.
+        private IReadOnlyList<INamedTypeSymbol> SourceNamedTypes() => _sourceNamedTypes ??= ListSourceNamedTypes().ToArray();
+
+        private IEnumerable<INamedTypeSymbol> ListSourceNamedTypes()
         {
             var pending = new Stack<INamespaceOrTypeSymbol>();
             pending.Push(_compilation.Assembly.GlobalNamespace);
