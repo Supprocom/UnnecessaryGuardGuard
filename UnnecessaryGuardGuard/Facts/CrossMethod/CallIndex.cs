@@ -63,13 +63,20 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private static List<(IOperation Operation, IMethodSymbol? Function)> BindTreeDeclarations(SemanticModel model, SyntaxTree tree)
         {
             var bound = new List<(IOperation Operation, IMethodSymbol? Function)>();
-            foreach (var node in tree.GetRoot().DescendantNodes())
+            foreach (var node in tree.GetRoot().DescendantNodes(ShouldDescendIntoDeclarationChildren))
             {
                 BindDeclaration(model, node, bound);
             }
 
             return bound;
         }
+
+        private static bool ShouldDescendIntoDeclarationChildren(SyntaxNode node) =>
+            node is not (BlockSyntax
+                or ArrowExpressionClauseSyntax
+                or EqualsValueClauseSyntax
+                or AttributeListSyntax
+                or GlobalStatementSyntax);
 
         private static void BindDeclaration(SemanticModel model, SyntaxNode node, List<(IOperation Operation, IMethodSymbol? Function)> bound)
         {
@@ -84,7 +91,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 case ArrowExpressionClauseSyntax { Parent: (PropertyDeclarationSyntax or IndexerDeclarationSyntax) and { } owner } arrow:
                     AddBoundBody(model, arrow, (model.GetDeclaredSymbol(owner) as IPropertySymbol)?.GetMethod, bound);
                     break;
-                case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Parent: FieldDeclarationSyntax } } }:
+                case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Parent: FieldDeclarationSyntax fieldDecl } } }
+                    when !fieldDecl.Modifiers.Any(SyntaxKind.ConstKeyword):
                 case EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax }:
                 case GlobalStatementSyntax:
                 case PrimaryConstructorBaseTypeSyntax:

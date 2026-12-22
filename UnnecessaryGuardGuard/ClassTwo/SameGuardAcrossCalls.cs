@@ -37,20 +37,33 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             var index = state.Facts.GetCallIndex();
-            var valid = new HashSet<GuardSite>(candidates.Where(c => state.Facts.HasNoUnknownCallers(c.Callee)).Select(c => c.Guard));
-            var groups = GroupByCaller(candidates, valid, index);
+            var guardToCallee = new Dictionary<GuardSite, IMethodSymbol>();
+            var valid = new HashSet<GuardSite>();
+            foreach (var candidate in candidates)
+            {
+                guardToCallee[candidate.Guard] = candidate.Callee;
+                if (state.Facts.HasNoUnknownCallers(candidate.Callee))
+                {
+                    valid.Add(candidate.Guard);
+                }
+            }
+
+            var orderedGroups = GroupByCaller(candidates, valid, index)
+                .OrderBy(p => p.Key.Caller.ToDisplayString(), StringComparer.Ordinal)
+                .ToList();
+            var rootCache = new Dictionary<IOperation, (HashSet<ISymbol> Written, GuardFlow? Flow)>();
 
             // The guard moves to the callers only when every caller of the callee is a qualifying one. Dropping a callee
             // can disqualify a caller, so repeat until nothing changes.
-            var qualifying = new List<(IMethodSymbol Caller, List<(GuardSite Guard, IMethodSymbol Callee, IInvocationOperation Call)> Uses)>();
+            var qualifying = new List<(IMethodSymbol Caller, List<(GuardSite Guard, IMethodSymbol Callee, IInvocationOperation Call, IOperation? CallerRoot)> Uses)>();
             bool changed;
             do
             {
                 qualifying.Clear();
-                foreach (var pair in groups.OrderBy(p => p.Key.Caller.ToDisplayString(), StringComparer.Ordinal))
+                foreach (var pair in orderedGroups)
                 {
                     var uses = pair.Value.Where(use => valid.Contains(use.Guard)).ToList();
-                    if (Qualifies(pair.Key.Value, uses, index))
+                    if (Qualifies(pair.Key.Value, uses, rootCache))
                     {
                         qualifying.Add((pair.Key.Caller, uses));
                     }
@@ -58,7 +71,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
                 var covered = new HashSet<IOperation>(qualifying.SelectMany(q => q.Uses.Select(use => (IOperation)use.Call)));
                 var before = valid.Count;
-                valid.RemoveWhere(guard => !AllCallersQualify(candidates.First(c => c.Guard == guard).Callee, index, covered));
+                valid.RemoveWhere(guard => !AllCallersQualify(guardToCallee[guard], index, covered));
                 changed = valid.Count != before;
             }
             while (changed);
@@ -68,7 +81,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
         private static void ReportMoved(
             List<GuardSite> moved,
-            List<(IMethodSymbol Caller, List<(GuardSite Guard, IMethodSymbol Callee, IInvocationOperation Call)> Uses)> qualifying,
+            List<(IMethodSymbol Caller, List<(GuardSite Guard, IMethodSymbol Callee, IInvocationOperation Call, IOperation? CallerRoot)> Uses)> qualifying,
             HashSet<GuardSite> reported,
             Action<GuardSite, string> report)
         {
@@ -88,12 +101,12 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
         }
 
-        private static Dictionary<(IMethodSymbol Caller, ISymbol Value, string Shape), List<(GuardSite Guard, IMethodSymbol Callee, IInvocationOperation Call)>> GroupByCaller(
+        private static Dictionary<(IMethodSymbol Caller, ISymbol Value, string Shape), List<(GuardSite Guard, IMethodSymbol Callee, IInvocationOperation Call, IOperation? CallerRoot)>> GroupByCaller(
             List<(IMethodSymbol Callee, GuardSite Guard, IParameterSymbol Parameter, string Shape)> candidates,
             HashSet<GuardSite> valid,
             CallIndex index)
         {
-            var groups = new Dictionary<(IMethodSymbol Caller, ISymbol Value, string Shape), List<(GuardSite Guard, IMethodSymbol Callee, IInvocationOperation Call)>>();
+            var groups = new Dictionary<(IMethodSymbol Caller, ISymbol Value, string Shape), List<(GuardSite Guard, IMethodSymbol Callee, IInvocationOperation Call, IOperation? CallerRoot)>>();
             foreach (var (callee, guard, parameter, shape) in candidates.Where(c => valid.Contains(c.Guard)))
             {
                 foreach (var site in index.SitesOf(callee))
@@ -104,11 +117,11 @@ namespace UnnecessaryGuardGuard.ClassTwo
                         var key = (caller, value, shape);
                         if (!groups.TryGetValue(key, out var list))
                         {
-                            list = new List<(GuardSite, IMethodSymbol, IInvocationOperation)>();
+                            list = new List<(GuardSite, IMethodSymbol, IInvocationOperation, IOperation?)>();
                             groups.Add(key, list);
                         }
 
-                        list.Add((guard, callee, call));
+                        list.Add((guard, callee, call, site.FunctionRoot));
                     }
                 }
             }
@@ -123,7 +136,10 @@ namespace UnnecessaryGuardGuard.ClassTwo
         }
 
         // Two or more callees get the same unwritten value outside any try handler, and every path of the caller calls one of them.
-        private static bool Qualifies(ISymbol value, List<(GuardSite Guard, IMethodSymbol Callee, IInvocationOperation Call)> uses, CallIndex index)
+        private static bool Qualifies(
+            ISymbol value,
+            List<(GuardSite Guard, IMethodSymbol Callee, IInvocationOperation Call, IOperation? CallerRoot)> uses,
+            Dictionary<IOperation, (HashSet<ISymbol> Written, GuardFlow? Flow)> rootCache)
         {
             // UGG override: UGG7001
             // Why: the source of the 2 is the meaning of "same guard across calls": a guard repeats across at least two distinct callees; the count is of the distinct callees of this guard's uses.
@@ -132,8 +148,19 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 return false;
             }
 
-            var root = index.SitesOf(uses[0].Callee).First(site => ReferenceEquals(site.Call, uses[0].Call)).FunctionRoot;
-            if (root is null || WrittenSymbols.Of(root).Contains(value) || GuardFlow.Create(root) is not { } flow)
+            var root = uses[0].CallerRoot;
+            if (root is null)
+            {
+                return false;
+            }
+
+            if (!rootCache.TryGetValue(root, out var cached))
+            {
+                cached = (WrittenSymbols.Of(root), GuardFlow.Create(root));
+                rootCache[root] = cached;
+            }
+
+            if (cached.Written.Contains(value) || cached.Flow is not { } flow)
             {
                 return false;
             }
