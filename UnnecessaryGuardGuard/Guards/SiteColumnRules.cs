@@ -396,7 +396,7 @@ namespace UnnecessaryGuardGuard.Guards
             var allNodes = branch.SelectMany(Nodes).ToList();
             var nodes = TraceNodes(compilation, kind, branch, returnType, branchIsValue);
             var calls = nodes.OfType<IInvocationOperation>().ToList();
-            if (nodes.Any(node => IsThrowing(compilation, node) || ImpliedThrows.Certain(compilation, node)))
+            if (nodes.Any(node => IsThrowing(compilation, node) || IsImpliedThrow(compilation, kind, branch, node)))
             {
                 return ("throws", null);
             }
@@ -445,6 +445,44 @@ namespace UnnecessaryGuardGuard.Guards
 
         // The nodes that can trace the branch. A node on one arm of a conditional counts only when the conditional is a switch
         // the code base's own configuration holds; a conditional whose arms both trace switches neither.
+        // A helper call the facts make certain to throw records the skip only where it runs whenever the branch does, and what it
+        // throws is not dropped.
+        private static bool IsImpliedThrow(Compilation compilation, GuardKind kind, ImmutableArray<IOperation> branch, IOperation node) =>
+            node is IInvocationOperation call
+            && RunsWithBranch(branch, call)
+            && !IsCaughtSilently(compilation, kind, call)
+            && ImpliedThrows.Certain(compilation, call);
+
+        // No `?.`, loop, switch or catch handler between the call and the branch it stands in.
+        private static bool RunsWithBranch(ImmutableArray<IOperation> branch, IOperation node)
+        {
+            for (var current = node; !branch.Contains(current) && current.Parent is { } parent; current = parent)
+            {
+                if (parent is ILoopOperation or ISwitchOperation or ICatchClauseOperation
+                    || (parent is IConditionalAccessOperation access && access.WhenNotNull == current))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // A try around the call, in the branch or around the guard, with a catch that neither rethrows nor records.
+        private static bool IsCaughtSilently(Compilation compilation, GuardKind kind, IOperation node)
+        {
+            for (var current = node; current.Parent is { } parent && current is not (IAnonymousFunctionOperation or ILocalFunctionOperation); current = parent)
+            {
+                if (parent is ITryOperation attempt && attempt.Body == current
+                    && attempt.Catches.Any(clause => string.Equals(EvaluateTrace(compilation, kind, ImmutableArray.Create<IOperation>(clause.Handler), null, false, null).Trace, "none", StringComparison.Ordinal)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private static List<IOperation> TraceNodes(Compilation compilation, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue)
         {
             var result = new List<IOperation>();

@@ -47,6 +47,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("private static TextWriter _log = Console.Out; public static void Change(string path) { int a; int b; ((_log, a), b) = ((new StreamWriter(path), 1), 2); } public static void Run(int x) { if (x < 0) { _log.WriteLine(x); return; } Use(); }")]
         // Only ever the console, but null until then: nothing is printed behind `?.`.
         [InlineData("private static TextWriter? _log; public static void On() => _log = Console.Out; public static void Run(int x) { if (x < 0) { _log?.WriteLine(x); return; } Use(); }")]
+        // A setter written with `field` stores another writer than the one assigned.
+        [InlineData("private static TextWriter Log { get; set => field = new StringWriter(); } = Console.Out; public static void Reset() => Log = Console.Error; public static void Run(int x) { if (x < 0) { Log.WriteLine(x); return; } Use(); }")]
+        // A write through an interface the property implements.
+        [InlineData("private interface ISink { TextWriter W { get; set; } } private sealed class Sink : ISink { public TextWriter W { get; set; } = Console.Out; } private static readonly Sink Held = new Sink(); public static void ToFile(string path) => ((ISink)Held).W = new StreamWriter(path); public static void Run(int x) { if (x < 0) { Held.W.WriteLine(x); return; } Use(); }")]
+        // A primary constructor's parameter written in another part of the type.
+        [InlineData("private sealed partial class Sink(TextWriter w) { public void Run(int x) { if (x < 0) { w.WriteLine(x); return; } Use(); } } private sealed partial class Sink { public void Retarget() => w = new StringWriter(); } public static void Main1() { var sink = new Sink(Console.Out); sink.Retarget(); sink.Run(1); }")]
         public async Task AWriterThatMayBeSomethingElseIsNoTraceAsync(string members) =>
             Assert.True(await SkipIsReportedAsync(members).ConfigureAwait(true));
     }
