@@ -120,6 +120,44 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             }
             """;
 
+        private const string ConditionalAccessNull = """
+            public static class P {
+                public static int Run(string? s) {
+                    int n = s?.Length ?? -1;
+                    var u = s?.ToUpperInvariant();
+                    if (s == null) { return n; }
+                    return u!.Length;
+                }
+                public static string Go() => Run(null).ToString();
+            }
+            """;
+
+        private const string RefReadonlyAlias = """
+            public static class P {
+                public static int Run() {
+                    int x = 1;
+                    ref readonly int r = ref x;
+                    x = 5;
+                    if (r == 1) { return -1; }
+                    return r;
+                }
+            }
+            """;
+
+        [Fact]
+        public async Task NullCheckAfterConditionalAccessIsNeeded()
+        {
+            await AssertNoErrorAsync(ConditionalAccessNull);
+            Assert.Equal("-1", Run(ConditionalAccessNull, "Go"));
+        }
+
+        [Fact]
+        public async Task RefReadonlyAliasSeesTheWrite()
+        {
+            await AssertNoErrorAsync(RefReadonlyAlias);
+            Assert.Equal("5", Run(RefReadonlyAlias, "Run"));
+        }
+
         [Fact]
         public async Task FloatCeilingGuardIsNeeded()
         {

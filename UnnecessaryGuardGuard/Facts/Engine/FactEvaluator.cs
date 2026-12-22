@@ -221,7 +221,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         internal static bool IsImplicitSpanConversion(IConversionOperation conversion) =>
             !conversion.IsTryCast
             && conversion.OperatorMethod is { Name: "op_Implicit", ContainingType: { } owner }
-            && WellKnown.IsLibraryType(owner, "System.Span`1", "System.ReadOnlySpan`1");
+            && WellKnown.IsLibraryType(owner, "System.Span`1", "System.ReadOnlySpan`1")
+            // A reference-type array converted to a span of another element type (a covariant array) can throw ArrayTypeMismatchException.
+            && !(conversion.Operand.Type is IArrayTypeSymbol { ElementType.IsReferenceType: true } sourceArray
+                && conversion.Type is INamedTypeSymbol { TypeArguments.IsEmpty: false } spanType
+                && !SymbolEqualityComparer.Default.Equals(sourceArray.ElementType, spanType.TypeArguments[0]));
 
         private static NullState ConvertedNullness(ValueFact source, ITypeSymbol from, ITypeSymbol to, CommonConversion conversion)
         {
