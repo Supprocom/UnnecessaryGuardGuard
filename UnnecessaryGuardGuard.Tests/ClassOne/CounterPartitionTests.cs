@@ -59,6 +59,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [InlineData("", "", "rest.Clear();")]
         [InlineData("", "", "Grow(rest);")]
         [InlineData("", "", "Grow(_source);")]
+        [InlineData("var same = (System.Collections.Generic.List<float>)items; same.Add(1f);", "", "")]
+        [InlineData("", "", "var same = (System.Collections.Generic.List<float>)items; same.Add(1f);")]
         [InlineData("", "", "zeros++;")]
         public async Task ABrokenPartitionKeepsTheGuardAsync(string beforeGrow, string other, string after)
         {

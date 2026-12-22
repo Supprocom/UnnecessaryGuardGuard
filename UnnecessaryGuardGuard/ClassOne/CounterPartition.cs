@@ -71,12 +71,12 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             var set = new HashSet<ILocalSymbol>(counters, SymbolEqualityComparer.Default);
-            Trace?.Invoke($"loop: counters={string.Join(",", counters.Select(c => c.Name))} paths={(Paths(loop.Body, set) is { } all ? string.Join(";", all) : "unfollowed")} grownOnlyInLoop={GrownOnlyIn(RootOf(list), loop.Body, set)} tripCountUntouched={LeavesTripCountAlone(facts, loop, trips.Parameter)}");
+            Trace?.Invoke($"loop: counters={string.Join(",", counters.Select(c => c.Name))} paths={(Paths(loop.Body, set) is { } all ? string.Join(";", all) : "unfollowed")} grownOnlyInLoop={GrownOnlyIn(RootOf(list), loop.Body, set)} tripCountUntouched={LeavesTripCountAlone(facts, loop, trips.Parameter, set)}");
             if (Paths(loop.Body, set) is not { } paths
                 || paths.Any(path => path.Grown != Growth.One)
                 || !GrownOnlyIn(RootOf(list), loop.Body, set)
-                || !LeavesTripCountAlone(facts, loop, trips.Parameter)
-                || !list.Operations.Skip(loopIndex + 1).Take(at.Guard - loopIndex - 1).All(between => KeepsTripCount(facts, between)))
+                || !LeavesTripCountAlone(facts, loop, trips.Parameter, set)
+                || !list.Operations.Skip(loopIndex + 1).Take(at.Guard - loopIndex - 1).All(between => KeepsTripCount(facts, between, set)))
             {
                 return seed;
             }
@@ -242,16 +242,17 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         // True when nothing in the loop can change the trip count: the parameter is written nowhere in the method, and the body runs no
         // code of the analysed code but the constructors of values that keep what they are given in themselves. It calls only the
-        // counters' own Add, and reads only .NET properties and plain auto-properties.
-        private static bool LeavesTripCountAlone(MethodFacts facts, IForLoopOperation loop, IParameterSymbol parameter) =>
+        // counters' own Add (no other local's), and reads only .NET properties and plain auto-properties.
+        private static bool LeavesTripCountAlone(MethodFacts facts, IForLoopOperation loop, IParameterSymbol parameter, HashSet<ILocalSymbol> counters) =>
             !RootOf(loop).DescendantsAndSelf().Any(node => WrittenBy(node).Contains(parameter, SymbolEqualityComparer.Default))
-            && KeepsTripCount(facts, loop.Body);
+            && KeepsTripCount(facts, loop.Body, counters);
 
         // True when the statement runs no code that could change a collection the method was given: see LeavesTripCountAlone.
-        private static bool KeepsTripCount(MethodFacts facts, IOperation statement) =>
+        private static bool KeepsTripCount(MethodFacts facts, IOperation statement, HashSet<ILocalSymbol> counters) =>
             statement.DescendantsAndSelf().All(node => node switch
             {
-                IInvocationOperation invocation => invocation.Parent is { } statement && GrownBy(statement) is not null,
+                // Only a counter is known to be a new list with no other name: any other local may be the counted list itself.
+                IInvocationOperation invocation => invocation.Parent is { } parent && GrownBy(parent) is { } grown && counters.Contains(grown),
                 IObjectCreationOperation creation => KeepsToItself(facts, creation),
                 IPropertyReferenceOperation read => !WellKnown.HasSourceLocation(read.Property) || FactCalls.IsPlainAutoProperty(read.Property),
                 IBinaryOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method),
