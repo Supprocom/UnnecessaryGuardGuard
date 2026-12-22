@@ -262,6 +262,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         }
 
         // The least and the most a double can be: finite, never NaN.
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
         private readonly record struct Ends(double Least, double Most)
         {
             public static Ends? Of(double least, double most) =>

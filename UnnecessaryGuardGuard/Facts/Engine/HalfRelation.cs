@@ -25,14 +25,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
-            IOperation core = value;
-            while (core is IConversionOperation { IsTryCast: false, OperatorMethod: null } conversion
-                && FactTypes.FamilyOf(conversion.Type) == FactFamily.Integer
-                && FactTypes.FamilyOf(conversion.Operand.Type) is FactFamily.Integer or FactFamily.Float)
-            {
-                core = conversion.Operand;
-            }
-
+            IOperation core = UnderIntegerConversions(value);
             if (core is not IInvocationOperation invocation || !HasTwoArguments(invocation))
             {
                 return null;
@@ -81,6 +74,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return PredicateKey.CreateHalfRelation(read.Min, key, total, read.MaxExactExclusive);
+        }
+
+        // The value under the conversions that give an integer from an integer or a floating-point value.
+        private static IOperation UnderIntegerConversions(IOperation value)
+        {
+            IOperation core = value;
+            while (core is IConversionOperation { IsTryCast: false, OperatorMethod: null } conversion
+                && FactTypes.FamilyOf(conversion.Type) == FactFamily.Integer
+                && FactTypes.FamilyOf(conversion.Operand.Type) is FactFamily.Integer or FactFamily.Float)
+            {
+                core = conversion.Operand;
+            }
+
+            return core;
         }
 
         // The two values the call picks between: a Min's, or else those of a call that hands back one of its arguments.
