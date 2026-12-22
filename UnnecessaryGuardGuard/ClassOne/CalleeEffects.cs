@@ -258,9 +258,10 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return un.OperatorMethod is null && !StatementSafety.MayThrowInState(un, facts, state);
                 case IConversionOperation conv:
                     return conv.OperatorMethod is null && !StatementSafety.MayThrowInState(conv, facts, state);
-                // A library method given a delegate may call it, and then what the delegate does happens here.
+                // A library method given a delegate may call it, and then what the delegate does happens here. A parameter typed
+                // object or Delegate can hold one.
                 case IInvocationOperation { TargetMethod.OriginalDefinition.DeclaringSyntaxReferences.IsEmpty: true } outside
-                    when outside.Arguments.Any(static argument => argument.Value.Type?.TypeKind == TypeKind.Delegate):
+                    when outside.Arguments.Any(CanHandOverADelegate):
                     return false;
                 case IInvocationOperation inv:
                     return !StatementSafety.MayThrowInState(inv, facts, state)
@@ -269,6 +270,19 @@ namespace UnnecessaryGuardGuard.ClassOne
                 default:
                     return false;
             }
+        }
+
+        private static bool CanHandOverADelegate(IArgumentOperation argument)
+        {
+            IOperation value = argument.Value;
+            while (value is IConversionOperation { OperatorMethod: null } conversion)
+            {
+                value = conversion.Operand;
+            }
+
+            return value is IDelegateCreationOperation
+                || value.Type?.TypeKind == TypeKind.Delegate
+                || argument.Parameter?.Type.SpecialType is SpecialType.System_Object or SpecialType.System_Delegate or SpecialType.System_MulticastDelegate;
         }
 
         private static bool IsNonNullReceiver(IOperation? instance, MethodFacts facts, FactState state) =>
