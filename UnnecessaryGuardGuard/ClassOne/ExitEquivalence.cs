@@ -47,7 +47,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
-            FactState seed = part.Assume(context, start, truth: true);
+            FactState seed = AfterTheConditionsRead(context.Facts, conditional.Condition, part.Assume(context, start, truth: true));
             foreach (FirePart other in remaining.Where(other => !ReferenceEquals(other, part)))
             {
                 seed = other.Assume(context, seed, truth: false);
@@ -95,6 +95,18 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             return Covered(part, exit);
         }
+
+        // A guard that compares a property of a parameter has read it when its exit is taken, so the parameter is not null there.
+        // Only the left side of one comparison: that one is read whatever else the condition holds.
+        private static FactState AfterTheConditionsRead(MethodFacts facts, IOperation condition, FactState seed) =>
+            condition is IBinaryOperation
+            {
+                OperatorKind: not (BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr),
+                LeftOperand: IPropertyReferenceOperation { Instance: IParameterReferenceOperation } read,
+            }
+            && !FactCalls.IsKillingCall(read, facts.Context.Compilation)
+                ? facts.TransferOne(seed, read)
+                : seed;
 
         // The proofs about one shape of code below, tried before the run forward from the guard.
         private static bool CoveredWithoutARun(
