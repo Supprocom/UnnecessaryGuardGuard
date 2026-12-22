@@ -465,6 +465,16 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             // "p == null" compares a pointer converted to another pointer type, which is null exactly when p is.
             IOperation tested = operand;
+            if (ClassOne.CounterPartition.Trace is { } trace)
+            {
+                trace($"pair: assume {operand.Syntax} == null in {_context.Method?.Name} bottom={state.IsBottom}");
+                for (IOperation? each = operand; each is not null; each = each is IConversionOperation step ? step.Operand : each is IParenthesizedOperation inner ? inner.Operand : null)
+                {
+                    string conversion = each is IConversionOperation cast ? $" implicit={cast.IsImplicit} operatorMethod={cast.OperatorMethod?.Name}" : string.Empty;
+                    trace($"pair:   {each.Kind} type={each.Type?.ToDisplayString()} typeKind={each.Type?.TypeKind}{conversion}");
+                }
+            }
+
             while (tested is IConversionOperation { OperatorMethod: null, Type: IPointerTypeSymbol, Operand: { Type: IPointerTypeSymbol } inner })
             {
                 tested = inner;
@@ -474,8 +484,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 || !SymbolEqualityComparer.Default.Equals(pointer.ContainingSymbol, _context.Method)
                 || _context.CompilationFacts is not { } facts
                 || _context.Root is not { } body
+                || Passed("a parameter of the method being solved, with facts and a root")
                 || !CrossMethod.CompilationFacts.MayHaveZeroPartner(pointer, body))
             {
+                ClassOne.CounterPartition.Trace?.Invoke($"pair: leaves after the last condition passed; method={_context.Method?.Name} facts={_context.CompilationFacts is not null} root={_context.Root?.Kind}");
                 return state;
             }
 
@@ -483,12 +495,22 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             SolveReceipt.NoteUncacheable();
             if (facts.ZeroWhenNull(pointer) is not { } count)
             {
+                ClassOne.CounterPartition.Trace?.Invoke($"pair: leaves, no zero partner for {pointer.Name}");
                 return state;
             }
 
             TrackedValue key = TrackedValue.ForParameter(count);
             ValueFact current = state.Get(key);
-            return Narrow(state, key, current.WithRange(current.Range.Meet(Interval.Range(0, 0))));
+            FactState narrowed = Narrow(state, key, current.WithRange(current.Range.Meet(Interval.Range(0, 0))));
+            ClassOne.CounterPartition.Trace?.Invoke($"pair: count={count.Name} before={current.Range} after={narrowed.Get(key).Range} bottom={narrowed.IsBottom}");
+            return narrowed;
+        }
+
+        // Probe only, to be taken out again.
+        private static bool Passed(string condition)
+        {
+            ClassOne.CounterPartition.Trace?.Invoke($"pair: passed {condition}");
+            return false;
         }
 
         // A field of a readonly struct is 0 and every value of the struct keeps another field 0 with it.
