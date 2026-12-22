@@ -1238,7 +1238,8 @@ namespace UnnecessaryGuardGuard.Guards
                 Flatten(condition),
                 _containing,
                 _insideBoundary,
-                dropColumns with { UnprovenMaybe = unprovenDrop }));
+                dropColumns with { UnprovenMaybe = unprovenDrop },
+                leavesTheMethod: ReturnOf(dropBranch) is not null));
         }
 
         /// <summary>The <c>return</c> the branch ends with, or null when it does not end with one.</summary>
@@ -2253,19 +2254,21 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (exit.Kind == GuardKind.Skip && !isTypeSwitch && !loops.IsEmpty && ReadsLoopElement(switchStatement.Value, loops))
             {
-                AddSwitchDrop(node, switchStatement, location, text, columns, loops);
+                var leaves = defaultSection is not null
+                    && BodyWithoutClosingBreak(defaultSection, switchStatement).LastOrDefault() is { } last
+                    && ReturnOf(last) is not null;
+                AddSwitchDrop(node, switchStatement, location, text, columns, leaves);
                 return;
             }
 
             AddGuard(node, switchStatement, location, text, exit.Kind, ImmutableArray<IOperation>.Empty, firesWhenConditionFalse: false, exit.ExceptionType, columns);
         }
 
-        private void AddSwitchDrop(SyntaxNode node, ISwitchOperation switchStatement, Location location, string text, SiteColumns columns, ImmutableArray<LoopContext> loops)
+        private void AddSwitchDrop(SyntaxNode node, ISwitchOperation switchStatement, Location location, string text, SiteColumns columns, bool leavesTheMethod)
         {
-            _ = loops;
             var switchDropColumns = TraceRule.ApplyToDrop(columns);
             var unprovenSwitchDrop = switchDropColumns.Reported && !IsExhaustiveEnumSwitchWithoutDefault(switchStatement);
-            _drops.Add(new DropSite(node, switchStatement, location, text, ImmutableArray.Create(switchStatement.Value), _containing, _insideBoundary, switchDropColumns with { UnprovenMaybe = unprovenSwitchDrop }));
+            _drops.Add(new DropSite(node, switchStatement, location, text, ImmutableArray.Create(switchStatement.Value), _containing, _insideBoundary, switchDropColumns with { UnprovenMaybe = unprovenSwitchDrop }, leavesTheMethod));
         }
 
         private static bool IsExhaustiveEnumSwitchWithoutDefault(ISwitchOperation switchStatement) =>
@@ -2574,7 +2577,8 @@ namespace UnnecessaryGuardGuard.Guards
                 Flatten(conditional.Condition),
                 _containing,
                 _insideBoundary,
-                dropColumns with { UnprovenMaybe = dropColumns.Reported }));
+                dropColumns with { UnprovenMaybe = dropColumns.Reported },
+                leavesTheMethod: false));
             return true;
         }
 

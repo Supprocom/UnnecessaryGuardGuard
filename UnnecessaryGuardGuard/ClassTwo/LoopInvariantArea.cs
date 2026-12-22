@@ -513,7 +513,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
             foreach (IOperation statement in statements)
             {
-                // UGG override: UGG3002
+                // UGG override: UGG3105
                 // Why: the statements after the one that holds the guard are not scanned; they run after the guard, so they cannot bypass it; the order inside the holding statement is checked right here by GuardRunsUnconditionallyFirstInStatement.
                 if (statement.Syntax.Span.Contains(guard.Node.Span))
                 {

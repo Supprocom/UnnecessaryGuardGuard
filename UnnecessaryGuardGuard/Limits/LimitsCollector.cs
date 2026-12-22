@@ -1623,7 +1623,7 @@ namespace UnnecessaryGuardGuard.Limits
                     continue;
                 }
 
-                // UGG override: UGG3002
+                // UGG override: UGG3105
                 // Why: the arms of a conditional that are not a zero fallback of a property are not reported as narrowings; a zero fallback is the only conditional arm shape E3 turns into a narrowing site; the other arms are replacements reported at their own literal
                 if (ComparesWithZero(comparison, valueArm))
                 {
