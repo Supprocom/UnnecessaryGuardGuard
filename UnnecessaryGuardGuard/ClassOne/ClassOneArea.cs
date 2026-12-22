@@ -639,10 +639,10 @@ namespace UnnecessaryGuardGuard.ClassOne
             BlockEvalContext context)
         {
             bool reportedInfo = context.FactsView.Routes.HasUnresolved
-                && ReportPotentiallyNecessary(context.Owner, context.State, context.FactsView, guard, parts, key, removedSpans, context.AssumedEngines, context.StatementGuards, context.Effects);
+                && ReportPotentiallyNecessary(context.Owner, context.State, context.FactsView, guard, parts, facts, key, removedSpans, context.AssumedEngines, context.StatementGuards, context.Effects);
             bool closedInfo = !reportedInfo
                 && context.FactsView.HasClosedEntryCandidate(facts.Queried)
-                && ReportEntriesClosedInfo(context.Owner, context.State, context.FactsView, guard, parts, key, removedSpans, context.ClosedEngines, context.StatementGuards, context.Effects);
+                && ReportEntriesClosedInfo(context.Owner, context.State, context.FactsView, guard, parts, facts, key, removedSpans, context.ClosedEngines, context.StatementGuards, context.Effects);
             context.NamesRoutes |= reportedInfo || closedInfo;
             return reportedInfo || closedInfo;
         }
@@ -784,6 +784,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             CompilationFacts factsView,
             GuardSite guard,
             ImmutableArray<FirePart> parts,
+            MethodFacts strictFacts,
             EngineKey key,
             IReadOnlyList<TextSpan>? removedSpans,
             Dictionary<EngineKey, MethodFacts?> assumedEngines,
@@ -792,7 +793,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             if (!assumedEngines.TryGetValue(key, out MethodFacts? assumedFacts))
             {
-                assumedFacts = CreateFacts(key.Function, owner, state, factsView, RouteMode.AssumeUnresolvedMiss, removedSpans);
+                assumedFacts = strictFacts.ForOtherMode(ModeFacts(state, factsView, RouteMode.AssumeUnresolvedMiss))
+                    ?? CreateFacts(key.Function, owner, state, factsView, RouteMode.AssumeUnresolvedMiss, removedSpans);
                 assumedEngines[key] = assumedFacts;
             }
 
@@ -807,9 +809,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return false;
             }
 
-            CompilationFacts assumedSymbolFacts = ReferenceEquals(factsView, state.Facts)
-                ? state.FactsFor(RouteMode.AssumeUnresolvedMiss)
-                : factsView.ForMode(RouteMode.AssumeUnresolvedMiss);
+            CompilationFacts assumedSymbolFacts = ModeFacts(state, factsView, RouteMode.AssumeUnresolvedMiss);
             IReadOnlyList<RouteSite> sites = assumedSymbolFacts.UnresolvedConsulted(assumedFacts.Queried);
             if (sites.Count == 0)
             {
@@ -832,6 +832,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             CompilationFacts factsView,
             GuardSite guard,
             ImmutableArray<FirePart> parts,
+            MethodFacts strictFacts,
             EngineKey key,
             IReadOnlyList<TextSpan>? removedSpans,
             Dictionary<EngineKey, MethodFacts?> closedEngines,
@@ -840,7 +841,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             if (!closedEngines.TryGetValue(key, out MethodFacts? closedFacts))
             {
-                closedFacts = CreateFacts(key.Function, owner, state, factsView, RouteMode.AssumeEntriesClosed, removedSpans);
+                closedFacts = strictFacts.ForOtherMode(ModeFacts(state, factsView, RouteMode.AssumeEntriesClosed))
+                    ?? CreateFacts(key.Function, owner, state, factsView, RouteMode.AssumeEntriesClosed, removedSpans);
                 closedEngines[key] = closedFacts;
             }
 
@@ -855,9 +857,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return false;
             }
 
-            CompilationFacts closedSymbolFacts = ReferenceEquals(factsView, state.Facts)
-                ? state.FactsFor(RouteMode.AssumeEntriesClosed)
-                : factsView.ForMode(RouteMode.AssumeEntriesClosed);
+            CompilationFacts closedSymbolFacts = ModeFacts(state, factsView, RouteMode.AssumeEntriesClosed);
             IReadOnlyList<string> reasons = factsView.OpenEntriesConsulted(closedFacts.Queried, closedSymbolFacts);
             if (reasons.Count == 0)
             {
@@ -1080,6 +1080,10 @@ namespace UnnecessaryGuardGuard.ClassOne
             MethodFacts? facts = MethodFacts.Create(symbol, function, state.Build.IsPackable, symbolFacts, stepLimit: null, removedCopy);
             return facts is { Converged: true } ? facts : null;
         }
+
+        // The facts of another mode over the same removed checks: the compilation's own instance when nothing is removed.
+        private static CompilationFacts ModeFacts(UggCompilationState state, CompilationFacts factsView, RouteMode mode) =>
+            ReferenceEquals(factsView, state.Facts) ? state.FactsFor(mode) : factsView.ForMode(mode);
 
         private static TextSpan[]? CombineRemoved(IReadOnlyList<TextSpan>? localRemoved, IReadOnlyList<TextSpan>? treeRemoved)
         {

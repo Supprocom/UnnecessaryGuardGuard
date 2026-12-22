@@ -316,7 +316,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private bool HasUnresolvedRouteTo(ISymbol key)
         {
             bool reaches = Routes.UnresolvedSitesOf(key).Count > 0;
-            Footprint.Current?.ReadMode(differs: reaches);
+            Footprint.Current?.ReadMode(strict: reaches, missed: false, closed: reaches);
             return reaches && _mode != RouteMode.AssumeUnresolvedMiss;
         }
 

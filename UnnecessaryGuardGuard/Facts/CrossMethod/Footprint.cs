@@ -32,11 +32,24 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return recording;
         }
 
-        /// <summary>True when something read along the way is answered differently under another route mode.</summary>
-        public bool ModesDiffer { get; private set; }
+        /// <summary>True when something read along the way is answered differently once unresolved routes are taken to miss.</summary>
+        public bool DiffersWhenMissed { get; private set; }
 
-        /// <summary>Records one read of the route mode: whether any mode would have answered it differently.</summary>
-        public void ReadMode(bool differs) => ModesDiffer |= differs;
+        /// <summary>True when something read along the way is answered differently once open entries are taken to be closed.</summary>
+        public bool DiffersWhenClosed { get; private set; }
+
+        /// <summary>Records one read of the route mode: what each mode would have answered.</summary>
+        public void ReadMode(bool strict, bool missed, bool closed)
+        {
+            DiffersWhenMissed |= strict != missed;
+            DiffersWhenClosed |= strict != closed;
+        }
+
+        /// <summary>True when an answer computed under <paramref name="computed"/> with these reads is also the answer under <paramref name="asked"/>.</summary>
+        public bool Serves(RouteMode computed, RouteMode asked) =>
+            computed == asked
+            || (!(DiffersWhenMissed && (computed == RouteMode.AssumeUnresolvedMiss || asked == RouteMode.AssumeUnresolvedMiss))
+                && !(DiffersWhenClosed && (computed == RouteMode.AssumeEntriesClosed || asked == RouteMode.AssumeEntriesClosed)));
 
         /// <summary>Records that the removed checks of <paramref name="region"/> were read, and which there were.</summary>
         public void Read(SyntaxTree tree, TextSpan region, IReadOnlyList<TextSpan>? removed)
@@ -70,7 +83,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return;
             }
 
-            ModesDiffer |= other.ModesDiffer;
+            DiffersWhenMissed |= other.DiffersWhenMissed;
+            DiffersWhenClosed |= other.DiffersWhenClosed;
             foreach (KeyValuePair<SyntaxTree, HashSet<TextSpan>> entry in other._regions)
             {
                 if (!_regions.TryGetValue(entry.Key, out HashSet<TextSpan>? regions))

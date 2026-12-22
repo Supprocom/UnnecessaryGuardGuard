@@ -33,6 +33,25 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _untracked = untracked;
         }
 
+        // The same body asked of other outside facts. The key tables are shared: the solved states number their keys with them.
+        private FactContext(FactContext source, ISymbolFacts symbolFacts)
+        {
+            Compilation = source.Compilation;
+            Root = source.Root;
+            Method = source.Method;
+            SymbolFacts = symbolFacts;
+            _untracked = source._untracked;
+            _ids = source._ids;
+            _keys = source._keys;
+            _derived = source._derived;
+            _readers = source._readers;
+            _thisCaptures = source._thisCaptures;
+            _locations = source._locations;
+        }
+
+        /// <summary>This context with the outside facts taken from <paramref name="symbolFacts"/>.</summary>
+        public FactContext With(ISymbolFacts symbolFacts) => new(this, symbolFacts);
+
         /// <summary>The compilation of the body, to resolve the .NET APIs by symbol; null when the body has no semantic model.</summary>
         public Compilation? Compilation { get; }
 

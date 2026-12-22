@@ -22,5 +22,26 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public void RecordElement(ISymbol symbol) => _elements.TryAdd(symbol, 0);
 
         public void RecordField(IFieldSymbol field) => _fields.TryAdd(field, 0);
+
+        public QueriedSymbols Copy()
+        {
+            var copy = new QueriedSymbols();
+            foreach (ISymbol symbol in Facts)
+            {
+                copy.RecordFact(symbol);
+            }
+
+            foreach (ISymbol symbol in Elements)
+            {
+                copy.RecordElement(symbol);
+            }
+
+            foreach (IFieldSymbol field in Fields)
+            {
+                copy.RecordField(field);
+            }
+
+            return copy;
+        }
     }
 }
