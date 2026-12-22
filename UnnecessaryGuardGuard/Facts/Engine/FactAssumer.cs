@@ -815,37 +815,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return state.Settled();
             }
 
+            HashSet<int> dirtySlots = SeedDirtyDefinitionSlots(state);
             FactState current = state;
             for (int round = 0; round < Analysis.AnalysisLimits.Current.RefineSteps && !current.IsBottom; round++)
             {
-                bool changed = false;
-                foreach (KeyValuePair<TrackedValue, FactDefinition> pair in current.DefinitionsToRefine())
-                {
-                    ValueFact stored = current.Get(pair.Key);
-                    if (TryNarrowLengthOwnerFromDefinition(current, pair.Value.Expression, stored, out FactState narrowedOwnerState))
-                    {
-                        current = narrowedOwnerState;
-                        changed = true;
-                        break;
-                    }
-
-                    ValueFact evaluated = _evaluator.Evaluate(current, pair.Value.Expression);
-                    ValueFact derived = pair.Value.NonFiniteOnly
-                        ? (evaluated.Floats.Intersect(FloatClass.Finite).IsEmpty
-                            ? FactReduction.Reduce(stored.WithFloats(stored.Floats.Intersect(FloatClass.NonFinite)))
-                            : stored)
-                        : FactReduction.Reduce(stored.Meet(evaluated));
-                    if (derived.SameAs(stored))
-                    {
-                        continue;
-                    }
-
-                    current = current.With(pair.Key, derived);
-                    changed = true;
-                    break;
-                }
-
-                if (!changed)
+                if (!TryRefineFirstDirtyDefinition(ref current, dirtySlots))
                 {
                     return current.Settled();
                 }
@@ -854,21 +828,112 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return current;
         }
 
+        private HashSet<int> SeedDirtyDefinitionSlots(FactState state)
+        {
+            var dirty = new HashSet<int>();
+            if (state.UnsettledKeys is { } unsettled)
+            {
+                foreach (TrackedValue changed in unsettled)
+                {
+                    MarkDirtyForChangedKey(state, changed, dirty);
+                }
+
+                return dirty;
+            }
+
+            FactMap<FactDefinition>.Entry[] all = state.DefinitionMap.RawEntries;
+            for (int i = 0; i < all.Length; i++)
+            {
+                dirty.Add(all[i].Slot);
+            }
+
+            return dirty;
+        }
+
+        private bool TryRefineFirstDirtyDefinition(ref FactState current, HashSet<int> dirtySlots)
+        {
+            if (dirtySlots.Count == 0)
+            {
+                return false;
+            }
+
+            FactMap<FactDefinition>.Entry[] entries = current.DefinitionMap.RawEntries;
+            for (int i = 0; i < entries.Length; i++)
+            {
+                FactMap<FactDefinition>.Entry entry = entries[i];
+                if (dirtySlots.Contains(entry.Slot))
+                {
+                    ValueFact stored = current.Get(entry.Key);
+                    if (TryNarrowLengthOwnerFromDefinition(current, entry.Value.Expression, stored, out FactState narrowedOwnerState, out TrackedValue? narrowedOwner))
+                    {
+                        current = narrowedOwnerState;
+                        if (!current.IsBottom && narrowedOwner is not null)
+                        {
+                            MarkDirtyForChangedKey(current, narrowedOwner, dirtySlots);
+                        }
+
+                        return true;
+                    }
+
+                    ValueFact evaluated = _evaluator.Evaluate(current, entry.Value.Expression);
+                    ValueFact derived = entry.Value.NonFiniteOnly
+                        ? (evaluated.Floats.Intersect(FloatClass.Finite).IsEmpty
+                            ? FactReduction.Reduce(stored.WithFloats(stored.Floats.Intersect(FloatClass.NonFinite)))
+                            : stored)
+                        : FactReduction.Reduce(stored.Meet(evaluated));
+                    dirtySlots.Remove(entry.Slot);
+                    if (!derived.SameAs(stored))
+                    {
+                        current = current.With(entry.Key, derived);
+                        if (!current.IsBottom)
+                        {
+                            MarkDirtyForChangedKey(current, entry.Key, dirtySlots);
+                        }
+
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private void MarkDirtyForChangedKey(FactState state, TrackedValue changed, HashSet<int> dirtySlots)
+        {
+            if (state.DefinitionOf(changed) is not null)
+            {
+                dirtySlots.Add(_context.SlotOf(changed));
+            }
+
+            IReadOnlyList<TrackedValue> readers = _context.ReadersOf(changed);
+            for (int i = 0; i < readers.Count; i++)
+            {
+                TrackedValue reader = readers[i];
+                if (state.DefinitionOf(reader) is { } definition && definition.Reads.Contains(changed))
+                {
+                    dirtySlots.Add(_context.SlotOf(reader));
+                }
+            }
+        }
+
         private bool TryNarrowLengthOwnerFromDefinition(
             FactState current,
             IOperation expression,
             ValueFact stored,
-            out FactState updated)
+            out FactState updated,
+            out TrackedValue? narrowedOwner)
         {
             updated = current;
+            narrowedOwner = null;
             if (_context.TryGetTarget(expression, FactFamily.Integer) is { IsLength: true } lengthOf
                 && (lengthOf.Key.Type is IArrayTypeSymbol || FactContext.IsSpanType(lengthOf.Key.Type, _context.Compilation) || lengthOf.Key.Type?.SpecialType == SpecialType.System_String))
             {
                 ValueFact owner = current.Get(lengthOf.Key);
-                ValueFact narrowedOwner = owner.WithLength(owner.Length.Meet(stored.Range));
-                if (!narrowedOwner.SameAs(owner))
+                ValueFact narrowedFact = owner.WithLength(owner.Length.Meet(stored.Range));
+                if (!narrowedFact.SameAs(owner))
                 {
-                    updated = current.With(lengthOf.Key, narrowedOwner);
+                    updated = current.With(lengthOf.Key, narrowedFact);
+                    narrowedOwner = lengthOf.Key;
                     return true;
                 }
             }
