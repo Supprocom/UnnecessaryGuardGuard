@@ -107,7 +107,7 @@ namespace UnnecessaryGuardGuard
         public static readonly DiagnosticDescriptor LimitRefusedAtSeveralSites = Limit(DiagnosticIds.LimitRefusedAtSeveralSites, "A limit is refused against literals at more than one site", "{0}");
 
         public static readonly DiagnosticDescriptor ToolInputsMissing = Error(DiagnosticIds.ToolInputsMissing, "UnnecessaryGuardGuard's build inputs are missing", "{0}", compilationEnd: true);
-        public static readonly DiagnosticDescriptor LimitSettingRejected = Error(DiagnosticIds.LimitSettingRejected, "A limit setting is not accepted", "{0}", compilationEnd: true);
+        public static readonly DiagnosticDescriptor LimitSettingRejected = Error(DiagnosticIds.LimitSettingRejected, "A setting is not accepted", "{0}", compilationEnd: true);
 
         public static ImmutableArray<DiagnosticDescriptor> Configurable { get; } = BuildConfigurable();
 

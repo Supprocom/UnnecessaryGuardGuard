@@ -42,6 +42,7 @@ namespace UnnecessaryGuardGuard.Analysis
                 CrossMethodSteps = crossMethodSteps ?? read.CrossMethodSteps,
                 RefinementDepth = refinementDepth ?? read.RefinementDepth,
             };
+            DeclaredLoggers.Declare(compilation, options.AnalyzerConfigOptionsProvider, _limitProblems);
             Policy = new SeverityPolicy(compilation, options.AnalyzerConfigOptionsProvider, build);
             Facts = new CompilationFacts(compilation, build.IsPackable, GlobalLimits) { ProofObserver = proofObserver };
             Sink = new UggDiagnosticSink(overrides, Policy, new Defer.OtherAnalyzers(compilation, options, build.Analyzers, Facts.ModelOf));

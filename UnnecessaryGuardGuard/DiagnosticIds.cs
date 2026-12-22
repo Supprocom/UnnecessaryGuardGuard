@@ -49,7 +49,7 @@ namespace UnnecessaryGuardGuard
 
         public const string ToolInputsMissing = "UGG9002";
 
-        /// <summary>A limit setting (<c>ugg_limit_*</c>) that is not a non-negative integer or is below the shipped default.</summary>
+        /// <summary>A limit setting (<c>ugg_limit_*</c>) that is not a non-negative integer or is below the shipped default, or an entry of <c>ugg_logger_methods</c> that names no method.</summary>
         public const string LimitSettingRejected = "UGG9007";
 
         /// <summary>The shape of every diagnostic ID: the prefix and four digits.</summary>

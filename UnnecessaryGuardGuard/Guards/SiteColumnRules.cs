@@ -1463,7 +1463,8 @@ namespace UnnecessaryGuardGuard.Guards
                 && SymbolEqualityComparer.Default.Equals(method.ContainingType?.OriginalDefinition, visitorType));
 
         // The logging APIs, each one a symbol: ILogger.Log and the LoggerExtensions methods that log (they return void; BeginScope returns the
-        // scope), System.Console (also through Console.Out and Console.Error), System.Diagnostics.Trace and Debug, a [LoggerMessage] method.
+        // scope), System.Console (also through Console.Out and Console.Error), System.Diagnostics.Trace and Debug, a [LoggerMessage] method,
+        // and a method the code base named as its logger.
         internal static bool IsKnownLoggingApi(Compilation compilation, IInvocationOperation call)
         {
             var method = call.TargetMethod;
@@ -1472,7 +1473,8 @@ namespace UnnecessaryGuardGuard.Guards
                 || IsDiagnosticsTrace(compilation, method.ContainingType)
                 || (ValidityTests.StripConversions(call.Instance) is IPropertyReferenceOperation { Property.ContainingType: { } owner }
                     && IsConsole(compilation, owner))
-                || Facts.Engine.WellKnown.HasAttribute(method, "Microsoft.Extensions.Logging.LoggerMessageAttribute", compilation);
+                || Facts.Engine.WellKnown.HasAttribute(method, "Microsoft.Extensions.Logging.LoggerMessageAttribute", compilation)
+                || Analysis.DeclaredLoggers.Names(compilation, method);
         }
 
         private static bool IsLoggerCall(Compilation compilation, IMethodSymbol method) =>
