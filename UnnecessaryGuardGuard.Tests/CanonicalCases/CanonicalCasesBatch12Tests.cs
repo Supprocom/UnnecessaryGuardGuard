@@ -4976,6 +4976,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.InfoOnlyClass3,
                 Source0524);
 
+        // 22 Dec 2026, moved to 0.1.2. With `value1.Count <= 1` the pair loops add nothing to value2, but the call
+        // `Name4.Name5(value1.Count, value2)` returns a list whose count the proof does not know. So the loop
+        // `for (value7 < value5.Count) value6[value7] = value5[value7].Name6;` stays reachable, and its array element write can
+        // never be quiet: the forward run returns null there (MethodFacts.RunForward, rejected by BlockCanEverBeQuiet). Which
+        // block it rejects is by reading, not shown by a run. Needed: a return-count summary for Name5 saying its result's Count
+        // is at most value14.Count (it only adds elements of value18, a copy of value14, each at most once, to a new list), so
+        // that an empty value2 gives an empty value5, value6 is `new float[0]` and Name8 returns on `Length < 2`.
         [Fact(DisplayName = "CC-0525")]
         public Task CC0525Async() =>
             CanonicalCaseHarness.VerifyAsync(
