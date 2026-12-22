@@ -36,7 +36,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             };
             var check = state?.GetSemanticModel(finding.Syntax.SyntaxTree).GetOperation(finding.Syntax);
             if (state is not null && check is not null
-                && WayFor(new[] { check }, state, onlyNotNullTests: finding.Removal == Removal.Unconditional, argumentsChecked: false) is { } way)
+                && WayFor(new[] { check }, state, onlyNotNullTests: finding.Removal == Removal.Unconditional, argumentsChecked: false, finding.Kept) is { } way)
             {
                 steps.Add(way.Declared is null ? "write '" + way.Operand + "!'" + Override : "declare '" + way.Declared + "' without '?'");
             }
@@ -60,12 +60,13 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         // The first tested value the compiler sees as maybe null, and the declaration whose '?' can go, or null when none can.
         // With `argumentsChecked` every caller has tested what it passes, so only the other writes count.
-        private static (string Operand, string? Declared)? WayFor(IEnumerable<IOperation> checks, UggCompilationState state, bool onlyNotNullTests, bool argumentsChecked)
+        private static (string Operand, string? Declared)? WayFor(IEnumerable<IOperation> checks, UggCompilationState state, bool onlyNotNullTests, bool argumentsChecked, KeptTest? kept = null)
         {
             foreach (var operand in checks.SelectMany(check => TestedForNull(check, onlyNotNullTests)))
             {
                 var model = state.GetSemanticModel(operand.SyntaxTree);
-                if (model.GetTypeInfo(operand).Nullability.FlowState != Microsoft.CodeAnalysis.NullableFlowState.MaybeNull)
+                if (model.GetTypeInfo(operand).Nullability.FlowState != Microsoft.CodeAnalysis.NullableFlowState.MaybeNull
+                    || (kept is not null && CompilerStillKnows(kept, operand, state)))
                 {
                     continue;
                 }
@@ -76,6 +77,114 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             return null;
+        }
+
+        // The kept guard tests the value in a form the compiler follows, so it sees the value as non-null without the removed part.
+        private static bool CompilerStillKnows(KeptTest kept, ExpressionSyntax value, UggCompilationState state)
+        {
+            var symbol = state.GetSemanticModel(value.SyntaxTree).GetSymbolInfo(value).Symbol;
+            if (symbol is null)
+            {
+                return false;
+            }
+
+            bool Is(IOperation operation)
+            {
+                var syntax = Unconverted(operation).Syntax;
+                return SyntaxFactory.AreEquivalent(syntax, value)
+                    && SymbolEqualityComparer.Default.Equals(state.GetSemanticModel(syntax.SyntaxTree).GetSymbolInfo(syntax).Symbol, symbol);
+            }
+
+            // True when the compiler knows the value is not null once the condition has given `result`.
+            bool Tells(IOperation condition, bool result)
+            {
+                var operation = Unconverted(condition);
+                if (kept.Removed.Contains(operation.Syntax))
+                {
+                    return false;
+                }
+
+                return operation switch
+                {
+                    IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not => Tells(not.Operand, !result),
+                    IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr } either => !result && (Tells(either.LeftOperand, result) || Tells(either.RightOperand, result)),
+                    IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd } both => result && (Tells(both.LeftOperand, result) || Tells(both.RightOperand, result)),
+                    IBinaryOperation comparison => Compares(comparison, result),
+                    IIsPatternOperation pattern => Is(pattern.Value) && NotNullWhenPatternGives(pattern.Pattern) == result,
+                    IIsTypeOperation type => Is(type.ValueOperand) && result != type.IsNegated,
+                    IInvocationOperation call => call.Arguments.Any(argument => Is(argument.Value) && Promises(argument.Parameter, result)),
+                    _ => false,
+                };
+            }
+
+            // `x != null`, and `x?.Member` compared with a constant that a null `x` cannot give.
+            bool Compares(IBinaryOperation comparison, bool result)
+            {
+                bool Sides(IOperation side, IOperation other) =>
+                    IsNull(other)
+                        ? Is(side) && comparison.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals
+                            && result == (comparison.OperatorKind == BinaryOperatorKind.NotEquals)
+                        : Unconverted(side) is IConditionalAccessOperation access && Is(access.Operation) && other.ConstantValue.HasValue
+                            && result == (comparison.OperatorKind != BinaryOperatorKind.NotEquals);
+
+                return Sides(comparison.LeftOperand, comparison.RightOperand) || Sides(comparison.RightOperand, comparison.LeftOperand);
+            }
+
+            var guard = kept.Guard;
+            var tells = guard.Operation switch
+            {
+                IConditionalOperation conditional => Tells(conditional.Condition, guard.FiresWhenConditionFalse),
+                ICoalesceOperation coalesce => Is(coalesce.Value),
+                IInvocationOperation call => call.Arguments.Any(argument => Is(argument.Value) && Promises(argument.Parameter, result: null)),
+                _ => false,
+            };
+
+            // A kept guard on a later line leaves the lines before it without the test.
+            return tells && (kept.After is null || !NamedBetween(kept.After, guard.Node, symbol, state));
+        }
+
+        // The result of the pattern that says the value is not null, or null when neither does.
+        private static bool? NotNullWhenPatternGives(IPatternOperation pattern) => pattern switch
+        {
+            IConstantPatternOperation constant => !IsNull(constant.Value),
+            INegatedPatternOperation negated => !NotNullWhenPatternGives(negated.Pattern),
+            IBinaryPatternOperation { OperatorKind: BinaryOperatorKind.Or } either => (NotNullWhenPatternGives(either.LeftPattern), NotNullWhenPatternGives(either.RightPattern)) switch
+            {
+                (false, _) or (_, false) => false,
+                (true, true) => true,
+                _ => null,
+            },
+            ITypePatternOperation or IRecursivePatternOperation or IRelationalPatternOperation => true,
+            IDeclarationPatternOperation { MatchesNull: false } => true,
+            _ => null,
+        };
+
+        // [NotNull] says it however the call returns; [NotNullWhen] only for the result it names.
+        private static bool Promises(IParameterSymbol? parameter, bool? result) =>
+            parameter is not null && parameter.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() switch
+            {
+                "System.Diagnostics.CodeAnalysis.NotNullAttribute" => true,
+                "System.Diagnostics.CodeAnalysis.NotNullWhenAttribute" => result is not null && attribute.ConstructorArguments.Any(argument => Equals(argument.Value, result.Value)),
+                _ => false,
+            });
+
+        private static bool NamedBetween(SyntaxNode from, SyntaxNode to, ISymbol symbol, UggCompilationState state)
+        {
+            var model = state.GetSemanticModel(from.SyntaxTree);
+            return from.SyntaxTree.GetRoot().DescendantNodes()
+                .OfType<IdentifierNameSyntax>()
+                .Any(name => name.SpanStart >= from.Span.End && name.SpanStart < to.SpanStart
+                    && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, symbol));
+        }
+
+        private static IOperation Unconverted(IOperation operation)
+        {
+            while (operation is IConversionOperation conversion)
+            {
+                operation = conversion.Operand;
+            }
+
+            return operation;
         }
 
         // The expressions the check compares with null, matches against null, or hands to a parameter that says so.
@@ -122,15 +231,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             parameter.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString()
                 is "System.Diagnostics.CodeAnalysis.NotNullAttribute" or "System.Diagnostics.CodeAnalysis.NotNullWhenAttribute");
 
-        private static bool IsNull(IOperation operation)
-        {
-            while (operation is IConversionOperation conversion)
-            {
-                operation = conversion.Operand;
-            }
-
-            return operation.ConstantValue is { HasValue: true, Value: null };
-        }
+        private static bool IsNull(IOperation operation) => Unconverted(operation).ConstantValue is { HasValue: true, Value: null };
 
         // A `var` or pattern local takes its '?' from what it is made of.
         private static ISymbol? SourceOfTheMark(SemanticModel model, ISymbol? symbol)

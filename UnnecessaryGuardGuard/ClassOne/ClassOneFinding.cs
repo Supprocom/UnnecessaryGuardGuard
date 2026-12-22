@@ -4,13 +4,14 @@ namespace UnnecessaryGuardGuard.ClassOne
     internal sealed class ClassOneFinding
     {
         /// <summary>Builds a finding.</summary>
-        public ClassOneFinding(string id, FirePart part, string reason, Removal removal = Removal.None, System.Collections.Immutable.ImmutableDictionary<string, string?>? properties = null)
+        public ClassOneFinding(string id, FirePart part, string reason, Removal removal = Removal.None, System.Collections.Immutable.ImmutableDictionary<string, string?>? properties = null, KeptTest? kept = null)
         {
             Properties = properties ?? System.Collections.Immutable.ImmutableDictionary<string, string?>.Empty;
             Id = id;
             Part = part;
             Reason = reason;
             Removal = removal;
+            Kept = kept;
         }
 
         /// <summary>UGG1001, UGG1002 or UGG1003.</summary>
@@ -30,5 +31,8 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         /// <summary>What the message tells the user to take out.</summary>
         public Removal Removal { get; }
+
+        /// <summary>The guard that still makes a test after the removal, or null.</summary>
+        public KeptTest? Kept { get; }
     }
 }
