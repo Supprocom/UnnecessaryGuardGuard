@@ -32,6 +32,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return recording;
         }
 
+        /// <summary>True when something read along the way is answered differently under another route mode.</summary>
+        public bool ModesDiffer { get; private set; }
+
+        /// <summary>Records one read of the route mode: whether any mode would have answered it differently.</summary>
+        public void ReadMode(bool differs) => ModesDiffer |= differs;
+
         /// <summary>Records that the removed checks of <paramref name="region"/> were read, and which there were.</summary>
         public void Read(SyntaxTree tree, TextSpan region, IReadOnlyList<TextSpan>? removed)
         {
@@ -64,6 +70,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return;
             }
 
+            ModesDiffer |= other.ModesDiffer;
             foreach (KeyValuePair<SyntaxTree, HashSet<TextSpan>> entry in other._regions)
             {
                 if (!_regions.TryGetValue(entry.Key, out HashSet<TextSpan>? regions))

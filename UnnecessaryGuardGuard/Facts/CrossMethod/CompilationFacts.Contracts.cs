@@ -42,12 +42,38 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             IFieldSymbol original = field.OriginalDefinition;
             RecordSharedField(original);
-            return Routes.IsSharedResolved(original, _mode) || (_mode != RouteMode.AssumeUnresolvedMiss && Routes.SharedUnresolvedSitesOf(original).Count > 0);
+            bool unresolved = Routes.SharedUnresolvedSitesOf(original).Count > 0;
+            bool strict = Routes.IsSharedResolved(original, RouteMode.Strict) || unresolved;
+            bool missed = Routes.IsSharedResolved(original, RouteMode.AssumeUnresolvedMiss);
+            bool closed = Routes.IsSharedResolved(original, RouteMode.AssumeEntriesClosed) || unresolved;
+            Footprint.Current?.ReadMode(differs: strict != missed || strict != closed);
+            return _mode switch
+            {
+                RouteMode.AssumeUnresolvedMiss => missed,
+                RouteMode.AssumeEntriesClosed => closed,
+                _ => strict,
+            };
         }
 
         // A route reaches a parameter, field or property: what a contract promises about it can be bypassed, so it is no fact.
-        private bool IsReached(ISymbol key) =>
-            key is IParameterSymbol or IFieldSymbol or IPropertySymbol && Routes.IsReached(key, _mode);
+        private bool IsReached(ISymbol key)
+        {
+            if (key is not (IParameterSymbol or IFieldSymbol or IPropertySymbol))
+            {
+                return false;
+            }
+
+            bool strict = Routes.IsReached(key, RouteMode.Strict);
+            bool missed = Routes.IsReached(key, RouteMode.AssumeUnresolvedMiss);
+            bool closed = Routes.IsReached(key, RouteMode.AssumeEntriesClosed);
+            Footprint.Current?.ReadMode(differs: strict != missed || strict != closed);
+            return _mode switch
+            {
+                RouteMode.AssumeUnresolvedMiss => missed,
+                RouteMode.AssumeEntriesClosed => closed,
+                _ => strict,
+            };
+        }
 
         // The symbols a request asked a fact about, and the fields it asked about as shared: the members of its closure that hold them.
         private static IEnumerable<ISymbol> FactSymbolsOf(IEnumerable<ClosureKey> closure)

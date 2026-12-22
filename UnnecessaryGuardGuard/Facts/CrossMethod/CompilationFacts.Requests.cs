@@ -148,7 +148,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             TopFactEntry answer = _topFacts.GetOrAdd(
                 key,
                 target => new Lazy<TopFactEntry>(
-                    () => _across.TopFacts.Find(target, _removedByTree) ?? ComputeTopFact(target),
+                    () => _across.TopFacts.Find(target, _mode, _removedByTree) ?? ComputeTopFact(target),
                     LazyThreadSafetyMode.ExecutionAndPublication)).Value;
             Footprint.Current?.Add(answer.Reads);
             return answer;
@@ -178,7 +178,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             var answer = new TopFactEntry(result, cuts, closure, reads);
             if (outerDials is not null)
             {
-                _across.TopFacts.Add(key, answer, reads);
+                _across.TopFacts.Add(key, _mode, answer, reads);
             }
 
             return answer;
@@ -189,7 +189,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             TopPureEntry answer = _topPure.GetOrAdd(
                 key,
                 target => new Lazy<TopPureEntry>(
-                    () => _across.TopPure.Find(target, _removedByTree) ?? ComputeTopPure(target),
+                    () => _across.TopPure.Find(target, _mode, _removedByTree) ?? ComputeTopPure(target),
                     LazyThreadSafetyMode.ExecutionAndPublication)).Value;
             Footprint.Current?.Add(answer.Reads);
             return answer;
@@ -217,7 +217,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             var answer = new TopPureEntry(result, cuts, reads);
             if (outerDials is not null)
             {
-                _across.TopPure.Add(key, answer, reads);
+                _across.TopPure.Add(key, _mode, answer, reads);
             }
 
             return answer;
@@ -295,7 +295,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             BreakRoutes routes = Routes;
-            if (_mode != RouteMode.AssumeUnresolvedMiss && routes.UnresolvedSitesOf(key).Count > 0)
+            if (HasUnresolvedRouteTo(key))
             {
                 return FactTypes.TopOf(type);
             }
@@ -310,6 +310,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             return fact;
+        }
+
+        // A route whose target cannot be resolved may reach the member, and the mode does not take it to miss.
+        private bool HasUnresolvedRouteTo(ISymbol key)
+        {
+            bool reaches = Routes.UnresolvedSitesOf(key).Count > 0;
+            Footprint.Current?.ReadMode(differs: reaches);
+            return reaches && _mode != RouteMode.AssumeUnresolvedMiss;
         }
 
         private ValueFact WithContract(ValueFact computed, ISymbol key)
@@ -377,7 +385,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             var id = slot.MakeKey(key);
             if (!slot.Shared.TryGetValue(key, out Shared<T>? cached))
             {
-                cached = slot.Across?.Find(key, _removedByTree) is { } fromAnotherView ? slot.Shared.GetOrAdd(key, fromAnotherView) : null;
+                cached = slot.Across?.Find(key, _mode, _removedByTree) is { } fromAnotherView ? slot.Shared.GetOrAdd(key, fromAnotherView) : null;
             }
 
             if (cached is not null && request.CanReuse(cached))
@@ -458,6 +466,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             /// <summary>The same answers as the other views of this mode left them; null for what a view can't share (method facts hold their view).</summary>
             public AcrossViews<TKey, Shared<T>>? Across { get; set; }
+
+            /// <summary>The route mode of the view the slot belongs to.</summary>
+            public RouteMode Mode { get; set; }
 
             public ConcurrentDictionary<(TKey Key, int Depth), SharedAtDepth<T>> SharedAtDepth { get; }
         }
@@ -761,7 +772,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     slot.Shared[key] = shared;
                     if (dials is not null)
                     {
-                        slot.Across?.Add(key, shared, reads);
+                        slot.Across?.Add(key, slot.Mode, shared, reads);
                     }
                 }
                 else if (contextFree)
@@ -887,6 +898,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private void ShareSlots()
         {
+            _factSlot.Mode = _mode;
+            _pureSlot.Mode = _mode;
+            _exitSlot.Mode = _mode;
             _factSlot.Across = _across.Facts;
             _pureSlot.Across = _across.Pure;
             _exitSlot.Across = _across.Exits;
@@ -931,7 +945,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 target => new Lazy<Tracked<TValue>>(
                     () =>
                     {
-                        if (across.Find(target, _removedByTree) is { } known)
+                        if (across.Find(target, _mode, _removedByTree) is { } known)
                         {
                             return known;
                         }
@@ -946,7 +960,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         var computed = new Tracked<TValue>(value, reads);
                         if (DialHits.Current is not null)
                         {
-                            across.Add(target, computed, reads);
+                            across.Add(target, _mode, computed, reads);
                         }
 
                         return computed;

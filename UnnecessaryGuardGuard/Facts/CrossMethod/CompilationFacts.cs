@@ -31,7 +31,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly AnalysisLimits _limits;
         private readonly BodySource _bodies;
         private readonly ConcurrentDictionary<ISymbol, Tracked<ThrowHelperSummary?>> _helpers = new(SymbolEqualityComparer.Default);
-        private readonly ConcurrentDictionary<RouteMode, Answers> _answersByMode;
         private readonly Answers _across;
         private readonly Lazy<CallIndex> _index;
         private readonly RouteMode _mode;
@@ -57,12 +56,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             _bodies = new BodySource(compilation);
             _index = new Lazy<CallIndex>(() => CallIndex.Build(compilation, _bodies, isPackable), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
             _mode = RouteMode.Strict;
-            _answersByMode = new ConcurrentDictionary<RouteMode, Answers>();
-            _across = _answersByMode.GetOrAdd(_mode, _ => new Answers());
+            _across = new Answers();
             ShareSlots();
         }
 
-        // The same compilation, bodies and call index, asked under another mode or set of removed checks: its own answers, cached on its own.
+        // The same compilation, bodies and call index, asked under another mode or set of removed checks.
         private CompilationFacts(CompilationFacts core, RouteMode mode, IReadOnlyDictionary<SyntaxTree, ImmutableArray<TextSpan>>? removedByTree)
         {
             _compilation = core._compilation;
@@ -74,8 +72,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             _mode = mode;
             _removedByTree = removedByTree is { Count: > 0 } ? removedByTree : null;
             ProofObserver = core.ProofObserver;
-            _answersByMode = core._answersByMode;
-            _across = _answersByMode.GetOrAdd(mode, _ => new Answers());
+            _across = core._across;
             ShareSlots();
         }
 
@@ -145,8 +142,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public bool HasInternalsVisibleTo => _hasInternalsVisibleTo;
 
         /// <summary>True when <paramref name="member"/> may have callers or writers outside this compilation under the current mode (Option 2A).</summary>
-        internal bool IsOpenToOutside(ISymbol member) =>
-            _mode != RouteMode.AssumeEntriesClosed && FactContext.IsReachableFromOutside(member, _hasInternalsVisibleTo);
+        internal bool IsOpenToOutside(ISymbol member)
+        {
+            bool reachable = FactContext.IsReachableFromOutside(member, _hasInternalsVisibleTo);
+            Footprint.Current?.ReadMode(differs: reachable);
+            return reachable && _mode != RouteMode.AssumeEntriesClosed;
+        }
 
         private static bool DetectInternalsVisibleTo(Compilation compilation)
         {

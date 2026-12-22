@@ -89,7 +89,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             if (parameter.RefKind != RefKind.None || parameter.ContainingSymbol is not IMethodSymbol method || !HasNoUnknownCallers(method)
                 || Routes.EdgesOf(parameter).Count > 0
-                || (_mode != RouteMode.AssumeUnresolvedMiss && Routes.UnresolvedSitesOf(parameter).Count > 0))
+                || HasUnresolvedRouteTo(parameter))
             {
                 return ValueFact.Top;
             }
