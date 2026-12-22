@@ -62,6 +62,9 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("_ = Array.IndexOf(new TimeSpan[span.Days], TimeSpan.Zero);")]
         [InlineData("_ = ((TimeSpan?)null).GetValueOrDefault(TimeSpan.Zero);")]
         [InlineData("new ConcurrentDictionary<string, TimeSpan>().GetOrAdd(\"a\", TimeSpan.Zero);")]
+        [InlineData("public sealed class R { private readonly DateTime _start; public R(DateTime start) => _start = start; public bool Late(DateTime at, TimeSpan budget) => at - _start > budget; }", "_ = new R(now).Late(now, TimeSpan.Zero);")]
+        [InlineData("public sealed class R { private readonly DateTime _start; public R(DateTime start) => _start = start; public bool Late(DateTime at, TimeSpan budget) => at - _start > budget; }", "R r = new(now); _ = r.Late(now, TimeSpan.Zero);")]
+        [InlineData("public static class R { private static TimeSpan Same<T>(TimeSpan by) => by; public static void Pause(TimeSpan by) => Console.WriteLine(Same<int>(by)); }", "R.Pause(TimeSpan.Zero);")]
         public async Task AZeroForATypeParameterIsNoLimitAsync(string statement) =>
             Assert.Empty(await FindingsAsync(string.Empty, statement).ConfigureAwait(true));
 
@@ -82,6 +85,14 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public sealed class R { public TimeSpan By { get; set; } } public static class Q { public static Task Pause(R r) => Task.Delay(r.By); }", "_ = new R { By = TimeSpan.Zero };")]
         [InlineData("public static class R { public static Task Pause(this Task t, TimeSpan by) => Task.Delay(by); }", "_ = t.Pause(TimeSpan.Zero);")]
         [InlineData("public interface IWait { TimeSpan By { get; set; } } public sealed class R : IWait { public TimeSpan By { get; set; } public Task Pause() => Task.Delay(By); }", "IWait w = new R(); w.By = TimeSpan.Zero;")]
+        [InlineData("public sealed class R { private readonly DateTime _start; public R(DateTime start) => _start = start; public bool Late(DateTime at, TimeSpan budget) => at - _start > budget; }", "_ = new R(DateTime.UtcNow).Late(now, TimeSpan.Zero);")]
+        [InlineData("public sealed class R { private readonly DateTime _start; public R(DateTime start) => _start = start; public bool Late(DateTime at, TimeSpan budget) => at - _start > budget; }", "R r = new(DateTime.UtcNow); _ = r.Late(now, TimeSpan.Zero);")]
+        [InlineData("public sealed class R { private readonly DateTime _start; public R(DateTime start) => _start = start; public bool Late(DateTime at, TimeSpan budget) => at - _start > budget; } public static class Q { public static R Of() => new(DateTime.UtcNow); }", "_ = Q.Of().Late(now, TimeSpan.Zero);")]
+        [InlineData("public class R { private readonly DateTime _start; public R(DateTime start) => _start = start; public R() : this(DateTime.UtcNow) { } public bool Late(DateTime at, TimeSpan budget) => at - _start > budget; }", "_ = new R().Late(now, TimeSpan.Zero);")]
+        [InlineData("public class R { private readonly DateTime _start; public R(DateTime start) => _start = start; public bool Late(DateTime at, TimeSpan budget) => at - _start > budget; } public sealed class S : R { public S() : base(DateTime.UtcNow) { } }", "_ = new S().Late(now, TimeSpan.Zero);")]
+        [InlineData("public sealed record R(DateTime Start) { public bool Late(DateTime at, TimeSpan budget) => at - Start > budget; }", "_ = new R(DateTime.UtcNow).Late(now, TimeSpan.Zero);")]
+        [InlineData("public record B(DateTime Start) { public bool Late(DateTime at, TimeSpan budget) => at - Start > budget; } public sealed record R() : B(DateTime.UtcNow);", "_ = new R().Late(now, TimeSpan.Zero);")]
+        [InlineData("public static class R { private static TimeSpan Same<T>(TimeSpan by) => by; public static Task Pause(TimeSpan by) => Task.Delay(Same<int>(by)); }", "_ = R.Pause(TimeSpan.Zero);")]
         public async Task AZeroForAnOwnMemberThatReachesNoTimeLimitIsNoLimitAsync(string members, string statement) =>
             Assert.Empty(await FindingsAsync(members, statement).ConfigureAwait(true));
 
