@@ -243,6 +243,44 @@ namespace UnnecessaryGuardGuard.Tests
                 }
                 """),
 
+            // ---------- E10: list length after Add on a fresh local list (FactTransfer.TryApplyLocalListAdd), with an alias ----------
+            new("E10a_alias_of_fresh_list", """
+                using System.Collections.Generic;
+                public static class E10a {
+                    public static int Run() {
+                        var l = new List<int>();
+                        var m = l;
+                        l.Add(1);
+                        if (m.Count == 0) { return -1; }
+                        return m.Count;
+                    }
+                }
+                """, a => Run(a, "E10a", "Run")),
+            new("E10b_no_alias", """
+                using System.Collections.Generic;
+                public static class E10b {
+                    public static int Run() {
+                        var l = new List<int>();
+                        l.Add(1);
+                        if (l.Count == 0) { return -1; }
+                        return l.Count;
+                    }
+                }
+                """, a => Run(a, "E10b", "Run")),
+            new("E10c_alias_passed_to_field", """
+                using System.Collections.Generic;
+                public static class E10c {
+                    private static List<int>? _keep;
+                    public static int Run() {
+                        var l = new List<int>();
+                        _keep = l;
+                        l.Add(1);
+                        if (_keep.Count == 0) { return -1; }
+                        return _keep.Count;
+                    }
+                }
+                """, a => Run(a, "E10c", "Run")),
+
             // ---------- E11: a non-nullable annotation of a referenced library taken as proof of non-null (FactEvaluator.IsNonNullableMetadataReadOnlyProperty) ----------
             new("E11_library_annotation_lie", """
                 public static class E11 {
