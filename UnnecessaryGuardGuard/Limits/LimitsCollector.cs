@@ -284,6 +284,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void VisitMutation(IOperation operation, ValueFlow flow, ISymbol owner)
         {
+            RecordLaterWrite(operation, owner);
             switch (operation)
             {
                 case ISimpleAssignmentOperation assignment:
@@ -1292,7 +1293,54 @@ namespace UnnecessaryGuardGuard.Limits
                 GuardLocation: null,
                 WrittenProperty: null,
                 ContainingType: member.ContainingType?.OriginalDefinition,
-                Origin: boolLit));
+                Origin: boolLit,
+                InitializedMember: member));
+        }
+
+        // A member the code writes again after the object is made holds a state, which the initializer only starts.
+        private void RecordLaterWrite(IOperation operation, ISymbol owner)
+        {
+            (IOperation? target, IOperation? value) = operation switch
+            {
+                ISimpleAssignmentOperation assignment => (assignment.Target, assignment.Value),
+                IAssignmentOperation assignment => (assignment.Target, null),
+                IIncrementOrDecrementOperation increment => (increment.Target, null),
+                IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => (argument.Value, null),
+                _ => (default(IOperation), default(IOperation)),
+            };
+            if (target is null || operation.Parent is IObjectOrCollectionInitializerOperation || IsConstructing(operation, owner))
+            {
+                return;
+            }
+
+            var written = value?.ConstantValue is { HasValue: true, Value: bool constant } ? constant : default(bool?);
+            foreach (var member in MembersWritten(target))
+            {
+                _store.LaterWrites.Add((member, written));
+            }
+        }
+
+        // The members a write target names; a deconstruction names one by each element.
+        private static IEnumerable<ISymbol> MembersWritten(IOperation target) =>
+            ValidityTests.StripConversions(target) is ITupleOperation tuple ? tuple.Elements.SelectMany(MembersWritten) : MembersOf(target);
+
+        // Code a constructor runs itself: a lambda or a local function it holds may run at any later time.
+        private static bool IsConstructing(IOperation operation, ISymbol owner)
+        {
+            if (owner is not IMethodSymbol { MethodKind: MethodKind.Constructor or MethodKind.StaticConstructor })
+            {
+                return false;
+            }
+
+            for (var parent = operation.Parent; parent is not null; parent = parent.Parent)
+            {
+                if (parent is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private void CheckedAffineSizeBound(IBinaryOperation binary, ValueFlow flow)
