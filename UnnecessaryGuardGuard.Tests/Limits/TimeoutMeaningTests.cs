@@ -21,12 +21,14 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public static bool M(object o) { return System.Threading.Monitor.Wait(o, -1); }")]
         [InlineData("public static bool M(System.Diagnostics.Process p) { return p.WaitForExit(-1); }")]
         [InlineData("public static bool M(System.Threading.Thread t) { return t.Join(-1); }")]
-        public async Task DocumentedTimeoutValuesAreNotFindingsAsync(string member)
+        public async Task DocumentedTimeoutValuesAreAtMostAnInformationAsync(string member)
         {
             var source = "public static class C\n{\n    " + member + "\n}\n";
             var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
             var found = all.Where(d => d.Id.StartsWith("UGG7", StringComparison.Ordinal)).Select(d => d.Id + ":" + d.Severity).ToArray();
-            Assert.True(found.Length == 0, member + " => " + string.Join(",", found));
+            // A 0 stays silent; a -1 that .NET defines is an Information.
+            var expected = member.Contains("-1", StringComparison.Ordinal) ? new[] { "UGG7001:Info" } : Array.Empty<string>();
+            Assert.True(expected.SequenceEqual(found, StringComparer.Ordinal), member + " => " + string.Join(",", found));
         }
 
         [Theory]

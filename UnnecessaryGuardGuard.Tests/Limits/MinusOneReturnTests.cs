@@ -37,7 +37,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
         [Theory]
         [MemberData(nameof(Families))]
-        public async Task ADocumentedNotFoundReturnIsNotALimitAsync(string family, string parameters, string condition)
+        public async Task ADocumentedNotFoundReturnIsAnInformationAsync(string family, string parameters, string condition)
         {
             string source = $$"""
                 using System;
@@ -58,9 +58,10 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 """;
 
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
+            var limits = diagnostics.Where(d => d.Id.StartsWith("UGG7", StringComparison.Ordinal)).ToList();
             Assert.True(
-                !diagnostics.Any(d => d.Id.StartsWith("UGG7", StringComparison.Ordinal)),
-                family + ": " + string.Join("; ", diagnostics.Where(d => d.Id.StartsWith("UGG7", StringComparison.Ordinal)).Select(d => d.Id + " " + d.Location.GetLineSpan().StartLinePosition)));
+                limits.Count > 0 && limits.All(d => d.Severity == DiagnosticSeverity.Info),
+                family + ": " + string.Join("; ", limits.Select(d => d.Id + " " + d.Severity + " " + d.Location.GetLineSpan().StartLinePosition)));
         }
 
         [Fact]

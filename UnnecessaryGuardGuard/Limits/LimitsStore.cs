@@ -24,6 +24,9 @@ namespace UnnecessaryGuardGuard.Limits
 
         public ConcurrentBag<LiteralBoundSite> LiteralBounds { get; } = new();
 
+        /// <summary>The values that would be a finding if .NET gave them no meaning where they stand.</summary>
+        public ConcurrentBag<IOperation> DotNetValues { get; } = new();
+
         /// <summary>
         /// Writes of a field or property outside constructors and object initializers, with the truth value written; null when the
         /// write gives no constant one.

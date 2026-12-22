@@ -341,6 +341,17 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        // A value that .NET gives a meaning is not the finding it would be, and is not passed over either: it is kept for an Information.
+        private bool DefinedByDotNet(bool defined, IOperation origin)
+        {
+            if (defined)
+            {
+                _store.DotNetValues.Add(origin);
+            }
+
+            return defined;
+        }
+
         private void RecordComparisonPartBound(
             IOperation left,
             IOperation right,
@@ -362,7 +373,7 @@ namespace UnnecessaryGuardGuard.Limits
                 if (!allowedKind
                     || zeroExempt
                     || MatchesDeclaredInRangeContract(value, origin)
-                    || DotNetMeaning.IsDefinedComparison(value, origin, flow, memberBlocks, _state.Compilation, out var comparedParameter, out var comparedLiteral))
+                    || DefinedByDotNet(DotNetMeaning.IsDefinedComparison(value, origin, flow, memberBlocks, _state.Compilation, out var comparedParameter, out var comparedLiteral), origin))
                 {
                     return;
                 }
@@ -808,7 +819,7 @@ namespace UnnecessaryGuardGuard.Limits
                 var isNumber = IsNumberLike(candidate.Value) || ValidityTests.StripConversions(candidate.Value) is { } inner && IsNumberLike(inner);
                 if (!isNumber
                     || (Literals.IsZero(origin) && !ZeroMakesAChoice(candidate.Position))
-                    || DotNetMeaning.IsDirectDotNetBound(candidate.Value, origin, _state.Compilation))
+                    || DefinedByDotNet(DotNetMeaning.IsDirectDotNetBound(candidate.Value, origin, _state.Compilation), origin))
                 {
                     return;
                 }
@@ -2033,7 +2044,7 @@ namespace UnnecessaryGuardGuard.Limits
                     if (isDirectLimit)
                     {
                         if (!MatchesDeclaredInRangeContract(value, origin)
-                            && !DotNetMeaning.IsDefinedComparison(value, origin, flow, memberBlocks, _state.Compilation, out var comparedParam, out var comparedLit))
+                            && !DefinedByDotNet(DotNetMeaning.IsDefinedComparison(value, origin, flow, memberBlocks, _state.Compilation, out var comparedParam, out var comparedLit), origin))
                         {
                             _store.LiteralBounds.Add(new LiteralBoundSite(
                                 origin.Syntax.GetLocation(),
@@ -2101,7 +2112,7 @@ namespace UnnecessaryGuardGuard.Limits
                         && !ZeroExemptOrNote(value, boundSite, isEquality, guard.Operation, ref zeroUnprovenBound)
                         && (IsNumericOrTimeSpan(boundSite.Type) || Literals.IsCountListPattern(boundSite))
                         && !MatchesDeclaredInRangeContract(value, boundSite)
-                        && !DotNetMeaning.IsDefinedComparison(value, boundSite, flow, memberBlocks, _state.Compilation, out comparedParam, out comparedLit);
+                        && !DefinedByDotNet(DotNetMeaning.IsDefinedComparison(value, boundSite, flow, memberBlocks, _state.Compilation, out comparedParam, out comparedLit), boundSite);
                     if (reportsDirectBound && bound.Origin is { } directOrigin)
                     {
                         _store.LiteralBounds.Add(new LiteralBoundSite(
@@ -2224,7 +2235,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if (Literals.IsZero(origin)
                     || MatchesDeclaredInRangeContract(valueOperation, origin)
-                    || DotNetMeaning.IsDefinedComparison(valueOperation, origin, flow, memberBlocks, _state.Compilation, out var comparedParameter, out var comparedLiteral))
+                    || DefinedByDotNet(DotNetMeaning.IsDefinedComparison(valueOperation, origin, flow, memberBlocks, _state.Compilation, out var comparedParameter, out var comparedLiteral), origin))
                 {
                     return;
                 }

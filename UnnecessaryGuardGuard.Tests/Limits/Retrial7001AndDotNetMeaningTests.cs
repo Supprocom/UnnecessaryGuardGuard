@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Globalization;
 using System.Linq;
@@ -186,7 +187,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
-        public async Task DotNetMeaningShape1DirectComparisonWithDotNetReturnDoesNotFireAsync()
+        public async Task DotNetMeaningShape1DirectComparisonWithDotNetReturnIsAnInformationAsync()
         {
             const string source = """
                 using System;
@@ -210,11 +211,11 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 """;
 
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
-            Assert.DoesNotContain(diagnostics, d => d.Id.StartsWith("UGG7", StringComparison.Ordinal));
+            AssertOnlyInformation(diagnostics);
         }
 
         [Fact]
-        public async Task DotNetMeaningShape2ComparisonThroughLocalFromDotNetReturnDoesNotFireAsync()
+        public async Task DotNetMeaningShape2ComparisonThroughLocalFromDotNetReturnIsAnInformationAsync()
         {
             const string source = """
                 using System;
@@ -236,11 +237,11 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 """;
 
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
-            Assert.DoesNotContain(diagnostics, d => d.Id.StartsWith("UGG7", StringComparison.Ordinal));
+            AssertOnlyInformation(diagnostics);
         }
 
         [Fact]
-        public async Task DotNetMeaningShape3ParameterOfOverrideOfDotNetMemberDoesNotFireAsync()
+        public async Task DotNetMeaningShape3ParameterOfOverrideOfDotNetMemberIsAnInformationAsync()
         {
             const string source = """
                 using System;
@@ -276,11 +277,11 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 """;
 
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
-            Assert.DoesNotContain(diagnostics, d => d.Id.StartsWith("UGG7", StringComparison.Ordinal));
+            AssertOnlyInformation(diagnostics);
         }
 
         [Fact]
-        public async Task DotNetMeaningShape4ValueFlowingIntoDotNetParameterOrPropertyDoesNotFireAsync()
+        public async Task DotNetMeaningShape4ValueFlowingIntoDotNetParameterOrPropertyIsAnInformationAsync()
         {
             const string source = """
                 using System;
@@ -321,7 +322,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 """;
 
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
-            Assert.DoesNotContain(diagnostics, d => d.Id.StartsWith("UGG7", StringComparison.Ordinal));
+            AssertOnlyInformation(diagnostics);
         }
 
         [Fact]
@@ -451,6 +452,13 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
             Assert.Single(diagnostics, d => string.Equals(d.Id, DiagnosticIds.LiteralBound, StringComparison.Ordinal));
+        }
+
+        private static void AssertOnlyInformation(IEnumerable<Diagnostic> diagnostics)
+        {
+            var limits = diagnostics.Where(d => d.Id.StartsWith("UGG7", StringComparison.Ordinal)).ToList();
+            Assert.NotEmpty(limits);
+            Assert.All(limits, d => Assert.Equal(DiagnosticSeverity.Info, d.Severity));
         }
     }
 }

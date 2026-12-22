@@ -127,6 +127,7 @@ namespace UnnecessaryGuardGuard.Limits
             ReportLiteralWrites();
             ReportRefusals();
             ReportUnprovenRefusalLiterals();
+            ReportDotNetValues();
             DeclaredConstants();
         }
 
@@ -484,13 +485,18 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if ((site.GuardLocation is { } clamp && _state.IsClassOneGuard(clamp))
                     || _state.IsInsideClassOnePart(site.At)
-                    || (site.ComparedParameter is { } comparedParam && site.LiteralValue is { } literalVal && _dotNetParameters.Contains((comparedParam, literalVal)))
                     || (_identityUse.IsIdentityOnlyConstant(site.Origin))
                     || (string.Equals(site.Position, "choice", StringComparison.Ordinal) && site.ContainingType is { } choiceOwner && _resolver.IsConfigurationType(choiceOwner))
                     || (site.InitializedMember is { } member && site.Origin?.ConstantValue.Value is bool initial && laterWrites[member].Any(written => written != initial)))
                 {
-                    // Class 1 already reported this guard or condition part as useless, a .NET API defines the value, the value is a named
+                    // Class 1 already reported this guard or condition part as useless, the value is a named
                     // constant used only for identity, or it is the first state of a member the code later gives another one.
+                    continue;
+                }
+
+                if (site.ComparedParameter is { } comparedParam && site.LiteralValue is { } literalVal && _dotNetParameters.Contains((comparedParam, literalVal)))
+                {
+                    NoteDotNetValue(site.Origin);
                     continue;
                 }
 
@@ -662,9 +668,14 @@ namespace UnnecessaryGuardGuard.Limits
                 {
                     if (!Resolved(literal.PendingFields)
                         || Literals.IsZero(literal.Origin)
-                        || Literals.ContainsNamedSource(literal.Origin, _state.Compilation, _state.GetSemanticModel)
-                        || (Literals.IntegerValue(literal.Origin) is { } size && IsDotNetDefinedForParameters(site.Value.Parameters, size)))
+                        || Literals.ContainsNamedSource(literal.Origin, _state.Compilation, _state.GetSemanticModel))
                     {
+                        continue;
+                    }
+
+                    if (Literals.IntegerValue(literal.Origin) is { } size && IsDotNetDefinedForParameters(site.Value.Parameters, size))
+                    {
+                        NoteDotNetValue(literal.Origin);
                         continue;
                     }
 
@@ -787,6 +798,35 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        private void NoteDotNetValue(IOperation? origin)
+        {
+            if (origin is not null)
+            {
+                _store.DotNetValues.Add(origin);
+            }
+        }
+
+        // Owner's rule: a number written for the meaning .NET gives it is an Information that says "consider", not silence. A zero stays
+        // as it is, and so does a value written by its name.
+        private void ReportDotNetValues()
+        {
+            foreach (var origin in _store.DotNetValues
+                .Where(origin => IsWrittenNumber(origin) && !Literals.IsZero(origin) && !_state.IsInsideClassOnePart(origin.Syntax.GetLocation()))
+                .OrderBy(origin => Order(origin.Syntax.GetLocation())))
+            {
+                EmitInfo(
+                    DiagnosticIds.LiteralBound,
+                    origin.Syntax.GetLocation(),
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        "This is {0}, a value .NET gives a meaning here; consider whether that meaning is the one you intend.",
+                        Literals.NounPhrase(origin, Literals.TextOf(origin), _store.LiteralFields)));
+            }
+        }
+
+        private static bool IsWrittenNumber(IOperation origin) =>
+            ValidityTests.StripConversions(origin) is ILiteralOperation or IUnaryOperation { Operand: ILiteralOperation };
+
         private bool IsDotNetDefinedForParameters(ImmutableArray<IParameterSymbol> parameters, long value) =>
             !parameters.IsEmpty && parameters.All(parameter => _dotNetParameters.Contains((parameter.OriginalDefinition, value)));
 
@@ -842,9 +882,14 @@ namespace UnnecessaryGuardGuard.Limits
                     if (defaultOp is null
                         || LimitsCollector.IsDefaultNotZeroNumber(defaultOp)
                         || (Literals.IsZero(defaultOp) && ValidityTests.StripConversions(defaultOp) is IFieldReferenceOperation)
-                        || Literals.ContainsNamedSource(defaultOp, _state.Compilation, _state.GetSemanticModel, dotNetNamedClears: !ConfigurationTypes.IsMemberOf(site.Parameter.ContainingSymbol, ConfigurationTypes.Of(_state.Compilation)))
-                        || (Literals.IntegerValue(defaultOp) is { } defVal && _dotNetParameters.Contains((site.Parameter.OriginalDefinition, defVal))))
+                        || Literals.ContainsNamedSource(defaultOp, _state.Compilation, _state.GetSemanticModel, dotNetNamedClears: !ConfigurationTypes.IsMemberOf(site.Parameter.ContainingSymbol, ConfigurationTypes.Of(_state.Compilation))))
                     {
+                        continue;
+                    }
+
+                    if (Literals.IntegerValue(defaultOp) is { } defVal && _dotNetParameters.Contains((site.Parameter.OriginalDefinition, defVal)))
+                    {
+                        NoteDotNetValue(defaultOp);
                         continue;
                     }
 

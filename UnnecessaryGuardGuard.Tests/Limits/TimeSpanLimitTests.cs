@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 
@@ -12,11 +13,14 @@ namespace UnnecessaryGuardGuard.Tests.Limits
     /// </summary>
     public sealed class TimeSpanLimitTests
     {
-        private static async Task<string[]> FindingsAsync(string statement)
+        private static async Task<string[]> FindingsAsync(string statement) =>
+            (await AllAsync(statement).ConfigureAwait(true)).Select(d => d.Id).ToArray();
+
+        private static async Task<Diagnostic[]> AllAsync(string statement)
         {
             var source = "using System;\nusing System.Threading;\nusing System.Threading.Tasks;\npublic static class C\n{\n    public static void M(CancellationTokenSource s, Task t, WaitHandle h, Thread th, SemaphoreSlim sem, object o)\n    {\n        " + statement + "\n    }\n}\n";
             var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
-            return all.Where(d => d.Id.StartsWith("UGG7", StringComparison.Ordinal)).Select(d => d.Id).ToArray();
+            return all.Where(d => d.Id.StartsWith("UGG7", StringComparison.Ordinal)).ToArray();
         }
 
         [Theory]
@@ -43,13 +47,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("_ = h.WaitOne(TimeSpan.Zero);")]
         [InlineData("_ = h.WaitOne(TimeSpan.FromSeconds(0));")]
         [InlineData("_ = new System.Diagnostics.Process().WaitForExit(TimeSpan.Zero);")]
-        [InlineData("_ = new System.Diagnostics.Process().WaitForExit(TimeSpan.FromMilliseconds(-1));")]
-        [InlineData("_ = h.WaitOne(TimeSpan.FromMilliseconds(-1));")]
-        [InlineData("_ = h.WaitOne(new TimeSpan(0, 0, 0, 0, -1));")]
         [InlineData("_ = h.WaitOne(new TimeSpan(0, 0, 0));")]
-        [InlineData("_ = th.Join(TimeSpan.FromMilliseconds(-1));")]
         [InlineData("_ = new Timer(_ => { }, null, TimeSpan.Zero, Timeout.InfiniteTimeSpan);")]
-        [InlineData("_ = new Timer(_ => { }, null, TimeSpan.FromMilliseconds(-1), TimeSpan.FromMilliseconds(-1));")]
         [InlineData("new Timer(_ => { }, null, Timeout.Infinite, Timeout.Infinite).Change(0, Timeout.Infinite);")]
         [InlineData("_ = th.Join(Timeout.InfiniteTimeSpan);")]
         [InlineData("_ = h.WaitOne(Timeout.InfiniteTimeSpan);")]
@@ -60,5 +59,18 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("s.CancelAfter(Timeout.InfiniteTimeSpan);")]
         public async Task ADocumentedTimeSpanLimitIsNotAFindingAsync(string statement) =>
             Assert.Empty(await FindingsAsync(statement).ConfigureAwait(true));
+
+        [Theory]
+        [InlineData("_ = new System.Diagnostics.Process().WaitForExit(TimeSpan.FromMilliseconds(-1));")]
+        [InlineData("_ = h.WaitOne(TimeSpan.FromMilliseconds(-1));")]
+        [InlineData("_ = h.WaitOne(new TimeSpan(0, 0, 0, 0, -1));")]
+        [InlineData("_ = th.Join(TimeSpan.FromMilliseconds(-1));")]
+        [InlineData("_ = new Timer(_ => { }, null, TimeSpan.FromMilliseconds(-1), TimeSpan.FromMilliseconds(-1));")]
+        public async Task ADocumentedInfiniteWrittenAsANumberIsAnInformationAsync(string statement)
+        {
+            var found = await AllAsync(statement).ConfigureAwait(true);
+            Assert.NotEmpty(found);
+            Assert.All(found, d => Assert.Equal(DiagnosticSeverity.Info, d.Severity));
+        }
     }
 }
