@@ -114,27 +114,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             current = Effect(current, operation, havoc || InConditionalCall(operation));
-            return LetsOtherCodeRun(operation) ? current.ForgetMutableLengths() : current;
-        }
-
-        // Code the engine does not see as a call: the caller of an iterator between two of its values, and a declared operator.
-        private static bool LetsOtherCodeRun(IOperation operation)
-        {
-            if (operation is IReturnOperation { Kind: OperationKind.YieldReturn })
-            {
-                return true;
-            }
-
-            IMethodSymbol? declared = operation switch
-            {
-                IBinaryOperation binary => binary.OperatorMethod,
-                IUnaryOperation unary => unary.OperatorMethod,
-                IConversionOperation conversion => conversion.OperatorMethod,
-                IIncrementOrDecrementOperation increment => increment.OperatorMethod,
-                ICompoundAssignmentOperation compound => compound.OperatorMethod,
-                _ => null,
-            };
-            return declared is { DeclaringSyntaxReferences.IsEmpty: false };
+            return FactCalls.RunsHiddenCode(operation, _context.Compilation) ? KillNonLocals(current) : current;
         }
 
         private FactState Effect(FactState state, IOperation operation, bool havoc)
