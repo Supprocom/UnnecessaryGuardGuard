@@ -276,14 +276,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 : System.Collections.Immutable.ImmutableArray<Tracked<PureCallEntry>>.Empty;
         }
 
-        private void KeepPureCall(CallKey pureKey, Tracked<PureCallEntry> read)
-        {
-            const int MaxReadsPerCall = sizeof(long) * sizeof(short);
+        // A read whose receipt is already kept adds nothing: the lookup takes the first read that still matches.
+        private void KeepPureCall(CallKey pureKey, Tracked<PureCallEntry> read) =>
             _ = _pureCallReturns.AddOrUpdate(
                 pureKey,
                 _ => System.Collections.Immutable.ImmutableArray.Create(read),
-                (_, held) => held.Length >= MaxReadsPerCall ? held : held.Add(read));
-        }
+                (_, held) => held.Any(kept => kept.Value.Receipt.SameAs(read.Value.Receipt)) ? held : held.Add(read));
 
         private bool TryFindPureCallReturn(CallKey pureKey, ISymbolFacts backingFacts, out ValueFact? fact)
         {

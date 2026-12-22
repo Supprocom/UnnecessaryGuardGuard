@@ -63,6 +63,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>Records that the removed checks of <paramref name="region"/> were read, and which there were.</summary>
         public void Read(SyntaxTree tree, TextSpan region, IReadOnlyList<TextSpan>? removed)
         {
+            ThrowIfGathered();
             _regions ??= new Dictionary<SyntaxTree, HashSet<TextSpan>>();
             if (!_regions.TryGetValue(tree, out HashSet<TextSpan>? regions))
             {
@@ -90,6 +91,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>Adds what a finished computation read to this one.</summary>
         public void Add(Footprint other)
         {
+            ThrowIfGathered();
             DiffersWhenMissed |= other.DiffersWhenMissed;
             DiffersWhenClosed |= other.DiffersWhenClosed;
             if (ReferenceEquals(other, this)
@@ -146,6 +148,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             return true;
+        }
+
+        private void ThrowIfGathered()
+        {
+            if (Volatile.Read(ref _flat) is not null)
+            {
+                throw new InvalidOperationException("A footprint whose reads were gathered is finished; nothing more can be read into it.");
+            }
         }
 
         private Flat Gather()

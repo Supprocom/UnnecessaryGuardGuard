@@ -40,6 +40,77 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         public bool IsEmpty => Facts.IsEmpty && Pure.IsEmpty && SharedFields.IsEmpty && MemberFacts.IsEmpty;
 
+        /// <summary>True when both ask the same questions, in the same order, and expect the same answers.</summary>
+        public bool SameAs(PureCallReceipt other) =>
+            ReferenceEquals(this, other)
+            || (Facts.Length == other.Facts.Length
+                && Pure.Length == other.Pure.Length
+                && SharedFields.Length == other.SharedFields.Length
+                && MemberFacts.Length == other.MemberFacts.Length
+                && SameFacts(other)
+                && SamePure(other)
+                && SameShared(other)
+                && SameMembers(other));
+
+        private bool SameFacts(PureCallReceipt other)
+        {
+            for (int i = 0; i < Facts.Length; i++)
+            {
+                if (!SymbolEqualityComparer.Default.Equals(Facts[i].Symbol, other.Facts[i].Symbol)
+                    || !Facts[i].Fact.SameAs(other.Facts[i].Fact)
+                    || Facts[i].Cuts != other.Facts[i].Cuts)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool SamePure(PureCallReceipt other)
+        {
+            for (int i = 0; i < Pure.Length; i++)
+            {
+                if (!SymbolEqualityComparer.Default.Equals(Pure[i].Method, other.Pure[i].Method)
+                    || Pure[i].IsPure != other.Pure[i].IsPure
+                    || Pure[i].Cuts != other.Pure[i].Cuts)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool SameShared(PureCallReceipt other)
+        {
+            for (int i = 0; i < SharedFields.Length; i++)
+            {
+                if (!SymbolEqualityComparer.Default.Equals(SharedFields[i].Field, other.SharedFields[i].Field)
+                    || SharedFields[i].IsShared != other.SharedFields[i].IsShared)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool SameMembers(PureCallReceipt other)
+        {
+            for (int i = 0; i < MemberFacts.Length; i++)
+            {
+                if (!SymbolEqualityComparer.Default.Equals(MemberFacts[i].Parameter, other.MemberFacts[i].Parameter)
+                    || !SymbolEqualityComparer.Default.Equals(MemberFacts[i].Member, other.MemberFacts[i].Member)
+                    || !MemberFacts[i].Fact.SameAs(other.MemberFacts[i].Fact))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         internal sealed class Builder
         {
             private HashSet<ISymbol>? _seenFacts;

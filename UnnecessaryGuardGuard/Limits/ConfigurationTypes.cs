@@ -23,6 +23,12 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static readonly string[] BinderLoaders = { "Get", "GetValue", "Bind" };
 
+        // Every name LoadedType accepts a call under. A name only narrows down which calls are bound; LoadedType decides, by symbol.
+        private static readonly string[] CalledLoaderNames = BinderLoaders.Concat(new[] { "Configure", "BindConfiguration", "Deserialize", "DeserializeObject" }).ToArray();
+
+        // The calls whose callee is not written as a name; they are bound whatever is asked for.
+        private const string Unnamed = "";
+
         /// <summary>The type a loader call loads: a concrete type, or a type parameter of the containing method. Null when the call is not a loader.</summary>
         public static ITypeSymbol? LoadedType(IInvocationOperation invocation) => LoadedType(invocation, out _);
 
@@ -115,34 +121,122 @@ namespace UnnecessaryGuardGuard.Limits
         public static ImmutableHashSet<INamedTypeSymbol> Of(Compilation compilation) =>
             OfCompilation.GetValue(compilation, key => new Lazy<ImmutableHashSet<INamedTypeSymbol>>(() => Scan(key))).Value;
 
+        // Binding every call of the compilation to find the few loader calls cost more than the rest of the analysis of most methods. A
+        // loader call is written with a loader's name, and a generic call matters only when its method passes a type argument on to a
+        // loader, so only those calls are bound, by name, until no new such method turns up.
         private static ImmutableHashSet<INamedTypeSymbol> Scan(Compilation compilation)
         {
-            var perTree = ProgramIndex.InParallel(ProgramIndex.Of(compilation).Trees, nodes => ScanTree(compilation, nodes));
-            return Resolve(compilation, perTree.SelectMany(found => found.Loaders).ToList(), perTree.SelectMany(found => found.GenericCalls).ToList());
+            var index = ProgramIndex.Of(compilation);
+            var trees = ProgramIndex.InParallel(index.Trees, static nodes => (nodes.Tree, Calls: ByCalledName(nodes)));
+            var loaders = new List<LoaderCall>();
+            var genericCalls = new List<GenericCall>();
+            var loaderParameters = new HashSet<(IMethodSymbol Method, int Index)>(new MethodParameterComparer());
+            var asked = new HashSet<string>(StringComparer.Ordinal);
+            var names = CalledLoaderNames.Concat(new[] { Unnamed }).ToList();
+            while (names.Count > 0)
+            {
+                asked.UnionWith(names);
+                var round = names;
+                foreach (var found in ProgramIndex.InParallel(trees, tree => ScanCalls(compilation, tree.Tree, tree.Calls, round)))
+                {
+                    loaders.AddRange(found.Loaders);
+                    genericCalls.AddRange(found.GenericCalls);
+                }
+
+                AddLoaderParameters(loaderParameters, loaders, genericCalls);
+                names = loaderParameters.Select(static parameter => parameter.Method.Name).Where(name => !asked.Contains(name)).Distinct(StringComparer.Ordinal).ToList();
+            }
+
+            return Resolve(compilation, loaders, genericCalls);
         }
 
-        private static (List<LoaderCall> Loaders, List<GenericCall> GenericCalls) ScanTree(Compilation compilation, ProgramIndex.TreeNodes nodes)
+        private static void AddLoaderParameters(HashSet<(IMethodSymbol Method, int Index)> loaderParameters, List<LoaderCall> loaders, List<GenericCall> genericCalls)
+        {
+            foreach (var loader in loaders)
+            {
+                if (loader.TypeParameter is { ContainingSymbol: IMethodSymbol method } parameter)
+                {
+                    loaderParameters.Add((method.OriginalDefinition, parameter.Ordinal));
+                }
+            }
+
+            bool changed;
+            do
+            {
+                changed = false;
+                foreach (var call in genericCalls)
+                {
+                    for (var i = 0; i < call.TypeArguments.Length; i++)
+                    {
+                        if (loaderParameters.Contains((call.Definition, i)) && call.TypeArguments[i] is ITypeParameterSymbol { ContainingSymbol: IMethodSymbol outer } passed)
+                        {
+                            changed |= loaderParameters.Add((outer.OriginalDefinition, passed.Ordinal));
+                        }
+                    }
+                }
+            }
+            while (changed);
+        }
+
+        private static Dictionary<string, List<InvocationExpressionSyntax>> ByCalledName(ProgramIndex.TreeNodes nodes)
+        {
+            var calls = new Dictionary<string, List<InvocationExpressionSyntax>>(StringComparer.Ordinal);
+            foreach (var invocation in nodes.Invocations)
+            {
+                var name = invocation.Expression switch
+                {
+                    MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
+                    MemberBindingExpressionSyntax binding => binding.Name.Identifier.ValueText,
+                    SimpleNameSyntax simple => simple.Identifier.ValueText,
+                    _ => Unnamed,
+                };
+                if (!calls.TryGetValue(name, out var list))
+                {
+                    list = new List<InvocationExpressionSyntax>();
+                    calls[name] = list;
+                }
+
+                list.Add(invocation);
+            }
+
+            return calls;
+        }
+
+        private static (List<LoaderCall> Loaders, List<GenericCall> GenericCalls) ScanCalls(
+            Compilation compilation,
+            SyntaxTree tree,
+            Dictionary<string, List<InvocationExpressionSyntax>> calls,
+            List<string> names)
         {
             var loaders = new List<LoaderCall>();
             var genericCalls = new List<GenericCall>();
-            var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, nodes.Tree);
-            foreach (var syntax in nodes.Invocations)
+            SemanticModel? model = null;
+            foreach (var name in names)
             {
-                if (model.GetOperation(syntax) is not IInvocationOperation invocation)
+                if (!calls.TryGetValue(name, out var named))
                 {
                     continue;
                 }
 
-                if (LoadedType(invocation, out var deserializer) is { } loaded)
+                model ??= UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, tree);
+                foreach (var syntax in named)
                 {
-                    loaders.Add(loaded is ITypeParameterSymbol { ContainingSymbol: IMethodSymbol } parameter
-                        ? new LoaderCall(null, parameter, deserializer)
-                        : new LoaderCall(loaded, null, deserializer));
-                }
+                    if (model.GetOperation(syntax) is not IInvocationOperation invocation)
+                    {
+                        continue;
+                    }
 
-                if (invocation.TargetMethod.IsGenericMethod)
-                {
-                    genericCalls.Add(new GenericCall(invocation.TargetMethod.OriginalDefinition, invocation.TargetMethod.TypeArguments));
+                    if (LoadedType(invocation, out var deserializer) is { } loaded)
+                    {
+                        loaders.Add(loaded is ITypeParameterSymbol { ContainingSymbol: IMethodSymbol } parameter
+                            ? new LoaderCall(null, parameter, deserializer)
+                            : new LoaderCall(loaded, null, deserializer));
+                    }
+
+                    if (invocation.TargetMethod.IsGenericMethod)
+                    {
+                        genericCalls.Add(new GenericCall(invocation.TargetMethod.OriginalDefinition, invocation.TargetMethod.TypeArguments));
+                    }
                 }
             }
 

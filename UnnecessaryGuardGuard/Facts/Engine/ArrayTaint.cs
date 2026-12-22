@@ -30,8 +30,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         public ArrayTaint WithFields() => Fields ? this : new ArrayTaint(_arrays, fields: true);
 
-        public ArrayTaint Join(ArrayTaint other) =>
-            ReferenceEquals(this, other) ? this : new ArrayTaint(_arrays.Union(other._arrays), Fields || other.Fields);
+        public ArrayTaint Join(ArrayTaint other)
+        {
+            if (ReferenceEquals(this, other) || (other._arrays.IsEmpty && (Fields || !other.Fields)))
+            {
+                return this;
+            }
+
+            return _arrays.IsEmpty && (other.Fields || !Fields) ? other : new ArrayTaint(_arrays.Union(other._arrays), Fields || other.Fields);
+        }
 
         public bool SameAs(ArrayTaint other) => Fields == other.Fields && _arrays.SetEquals(other._arrays);
     }

@@ -43,6 +43,18 @@ namespace UnnecessaryGuardGuard.Tests.Facts
         }
 
         [Fact]
+        public void TheBoundFoundByHalvingIsTheOneSteppingDownFromTheSquareRootFinds()
+        {
+            var stepped = Math.Sqrt(double.MaxValue);
+            while (!SplitProductsAreFinite(stepped))
+            {
+                stepped = Math.BitDecrement(stepped);
+            }
+
+            Assert.Equal(stepped, FloatInterval.LargestSplitOperand);
+        }
+
+        [Fact]
         public void TheSmallestExactProductIsTheSmallestNormalOverTheSquareOfTheUnitInTheLastPlace()
         {
             var ulp = Math.BitIncrement(1.0) - 1.0;

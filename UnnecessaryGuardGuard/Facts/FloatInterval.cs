@@ -310,15 +310,32 @@ namespace UnnecessaryGuardGuard.Facts
 
         private static bool IsSafeForSplit(double value) => !double.IsNaN(value) && !double.IsInfinity(value) && Math.Abs(value) <= LargestSplitOperand;
 
+        // Below the bound every split product is finite and above it none is (rounding to the upper half never falls as the operand
+        // rises), so the bound is found by halving the bit patterns between 1 and the square root; stepping down one double at a time
+        // took millions of steps.
         private static double FindLargestSplitOperand()
         {
-            var candidate = Math.Sqrt(double.MaxValue);
-            while (!SplitProductsAreFinite(candidate))
+            var finite = BitConverter.DoubleToInt64Bits(1.0);
+            var tooLarge = BitConverter.DoubleToInt64Bits(Math.Sqrt(double.MaxValue));
+            if (SplitProductsAreFinite(BitConverter.Int64BitsToDouble(tooLarge)))
             {
-                candidate = Step(candidate, up: false);
+                return BitConverter.Int64BitsToDouble(tooLarge);
             }
 
-            return candidate;
+            while (tooLarge - finite > 1)
+            {
+                var middle = finite + ((tooLarge - finite) >> 1);
+                if (SplitProductsAreFinite(BitConverter.Int64BitsToDouble(middle)))
+                {
+                    finite = middle;
+                }
+                else
+                {
+                    tooLarge = middle;
+                }
+            }
+
+            return BitConverter.Int64BitsToDouble(finite);
         }
 
         private static bool SplitProductsAreFinite(double value)

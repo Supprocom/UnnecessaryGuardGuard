@@ -127,7 +127,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             foreach (var typeName in ContextTypes)
             {
-                if (compilation.GetTypeByMetadataName(typeName) is { } ctxType
+                if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveCompilationType(compilation, typeName) is { } ctxType
                     && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, ctxType))
                 {
                     return true;
@@ -357,7 +357,7 @@ namespace UnnecessaryGuardGuard.Guards
             // internal at the first level that is not public, and no other assembly is let in to the internals (InternalsVisibleTo).
             private bool IsSealedOffInterface(INamedTypeSymbol type)
             {
-                var internalsShared = _compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.InternalsVisibleToAttribute") is { } shared
+                var internalsShared = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveCompilationType(_compilation, "System.Runtime.CompilerServices.InternalsVisibleToAttribute") is { } shared
                     && _compilation.Assembly.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, shared));
                 for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
                 {
@@ -434,7 +434,7 @@ namespace UnnecessaryGuardGuard.Guards
                 };
                 foreach (var name in startContexts)
                 {
-                    if (_compilation.GetTypeByMetadataName(name) is { } ctxType
+                    if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveCompilationType(_compilation, name) is { } ctxType
                         && SymbolEqualityComparer.Default.Equals(owner, ctxType))
                     {
                         return true;
@@ -537,7 +537,7 @@ namespace UnnecessaryGuardGuard.Guards
                 var original = method.OriginalDefinition;
                 foreach (var typeName in ContextTypes)
                 {
-                    if (_compilation.GetTypeByMetadataName(typeName) is { } type
+                    if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveCompilationType(_compilation, typeName) is { } type
                         && type.GetMembers(nameof(Microsoft.CodeAnalysis.Diagnostics.SymbolAnalysisContext.ReportDiagnostic)).OfType<IMethodSymbol>().Any(member => SymbolEqualityComparer.Default.Equals(member, original)))
                     {
                         return true;
@@ -550,8 +550,8 @@ namespace UnnecessaryGuardGuard.Guards
             // The type's code looks a field up by reflection: a call of a method of System.Type or of a type of System.Reflection.
             private bool ReflectionReaches(INamedTypeSymbol owner)
             {
-                var reflection = _compilation.GetTypeByMetadataName("System.Reflection.FieldInfo")?.ContainingNamespace;
-                var systemType = _compilation.GetTypeByMetadataName("System.Type");
+                var reflection = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveCompilationType(_compilation, "System.Reflection.FieldInfo")?.ContainingNamespace;
+                var systemType = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveCompilationType(_compilation, "System.Type");
                 foreach (var tree in owner.DeclaringSyntaxReferences.Select(reference => reference.SyntaxTree).Distinct())
                 {
                     if (!_compilation.ContainsSyntaxTree(tree))

@@ -25,7 +25,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             SdkCache.GetValue(compilation, static _ => new ConcurrentDictionary<string, INamedTypeSymbol?>(StringComparer.Ordinal))
                 .GetOrAdd(metadataName, name => ResolveCompilationType(compilation, name) is { } found && DotNetAssemblies.ShipsWithSdk(compilation, found.ContainingAssembly) ? found : null);
 
-        private static INamedTypeSymbol? ResolveCompilationType(Compilation compilation, string metadataName) =>
+        /// <summary><see cref="Compilation.GetTypeByMetadataName(string)"/>, looked up once per compilation and name.</summary>
+        internal static INamedTypeSymbol? ResolveCompilationType(Compilation compilation, string metadataName) =>
             CompilationTypeCache.GetValue(compilation, static _ => new ConcurrentDictionary<string, INamedTypeSymbol?>(StringComparer.Ordinal))
                 .GetOrAdd(metadataName, compilation.GetTypeByMetadataName);
 
