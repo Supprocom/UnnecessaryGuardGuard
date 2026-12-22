@@ -1,5 +1,7 @@
+using System;
 using System.Globalization;
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
 using UnnecessaryGuardGuard.Analysis;
 using Xunit;
 using static UnnecessaryGuardGuard.Tests.Guards.GuardTestSupport;
@@ -128,6 +130,63 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Equal(
                 "[silent narrowing] Nothing records this loop exit, but UGG can't show that anything is lost: it may be A's own answer, as this shape often is. Consider whether it throws, logs, or counts or stores the reason and prints, logs or throws on that. If it really can't, consider '// UGG override: UGG3002' with Why:.",
                 drop.GetMessage(CultureInfo.InvariantCulture));
+        }
+
+        private const string Items = "public sealed class Item { public string Region { get; set; } = \"\"; }\n"
+            + "private static string? _saved;\n"
+            + "private static int _stopped;\n"
+            + "private static void Save(string? value) { _saved = value; }\n";
+
+        private static string Regions(string returnType, string onDifference, string after) =>
+            Items + "public " + returnType + " M(List<Item> items)\n{\n    string? shared = null;\n    foreach (var x in items)\n    {\n"
+            + "        if (shared is null) shared = x.Region;\n        else if (shared != x.Region) " + onDifference + "\n    }\n    " + after + "\n}\n";
+
+        // The exit drops the whole collection and the work after the loop, silently. Every input is read, so no rule about unused
+        // input applies: the silent skip is what remains. The local the condition compares with is one the loop itself set.
+        [Theory]
+        [InlineData("void", "return;", "Save(shared);")]
+        [InlineData("bool", "return false;", "Save(shared); return true;")]
+        [InlineData("void", "{ _stopped++; return; }", "Save(shared);")]
+        public async Task ASilentReturnFromALoopIsASkipWarningAsync(string returnType, string onDifference, string after)
+        {
+            var drop = Assert.Single(await GuardDiagnosticsAsync(Regions(returnType, onDifference, after)).ConfigureAwait(true));
+            Assert.Equal("UGG3105", drop.Id);
+            Assert.Equal(DiagnosticSeverity.Warning, drop.Severity);
+        }
+
+        [Fact]
+        public async Task ASilentReturnFromALoopInALoopIsASkipWarningAsync()
+        {
+            var members = Items + "public void M(List<List<Item>> groups)\n{\n    string? shared = null;\n    foreach (var group in groups)\n    {\n"
+                + "        foreach (var x in group)\n        {\n            if (shared is null) shared = x.Region;\n            else if (shared != x.Region) return;\n        }\n"
+                + "    }\n    Save(shared);\n}\n";
+            var drop = Assert.Single(await GuardDiagnosticsAsync(members).ConfigureAwait(true));
+            Assert.Equal("UGG3105", drop.Id);
+            Assert.Equal(DiagnosticSeverity.Warning, drop.Severity);
+        }
+
+        [Fact]
+        // A break leaves the work after the loop to run: it keeps the drop's ID and, as before, is no Warning.
+        public async Task ABreakWithWorkAfterTheLoopIsNoWarningAsync()
+        {
+            var diagnostics = await GuardDiagnosticsAsync(Regions("void", "break;", "Save(shared);")).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Severity >= DiagnosticSeverity.Warning || string.Equals(d.Id, "UGG3105", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task AReturnThatLogsFirstIsTracedAsync() =>
+            Assert.Empty(await GuardDiagnosticsAsync(Regions("void", "{ Console.WriteLine(x.Region); return; }", "Save(shared);")).ConfigureAwait(true));
+
+        [Theory]
+        // Whether all elements agree is the answer itself.
+        [InlineData("public bool M(List<Item> items)\n{\n    foreach (var x in items)\n    {\n        if (x.Region != items[0].Region) return false;\n    }\n    return true;\n}\n")]
+        // A search hands back the first hit, or a member of it.
+        [InlineData("public Item? M(List<Item> items, string id)\n{\n    foreach (var x in items)\n    {\n        if (x.Region == id) return x;\n    }\n    return null;\n}\n")]
+        [InlineData("public string? M(List<Item> items, string id)\n{\n    foreach (var x in items)\n    {\n        if (x.Region != id) return x.Region;\n    }\n    return null;\n}\n")]
+        public async Task AnAnswerFromALoopIsNoNarrowingWarningAsync(string member)
+        {
+            var diagnostics = await GuardDiagnosticsAsync(Items + member).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
         }
     }
 }
