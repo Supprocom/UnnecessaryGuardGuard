@@ -376,11 +376,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private FactState AssumeNull(FactState state, IOperation operand, bool wantNull)
         {
-            if (IsRegisteredRoslynContextOperation(operand, out _))
-            {
-                return wantNull ? state.AsBottom() : state;
-            }
-
             NullState wanted = wantNull ? NullState.Null : NullState.NotNull;
             FactTarget? target = _context.TryGetTarget(operand, FactFamily.Other);
             if (target is null || target.IsLength)
@@ -420,20 +415,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // only null fails it; or the types are sealed and unrelated, so it never matches.
         private FactState AssumeType(FactState state, IOperation value, ITypeSymbol target, bool truth)
         {
-            if (IsRegisteredRoslynContextOperation(value, out INamedTypeSymbol? registeredInterface) && registeredInterface is not null)
-            {
-                bool? regMatch = StaticTypeMatch(registeredInterface, target);
-                if (regMatch is true)
-                {
-                    return truth ? state : state.AsBottom();
-                }
-
-                if (regMatch is false)
-                {
-                    return truth ? state.AsBottom() : state;
-                }
-            }
-
             bool? always = StaticTypeMatch(value.Type, target);
             if (always is false)
             {
@@ -488,79 +469,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             bool targetClosedAndUnrelated = (to.IsSealed || to.IsValueType) && from.TypeKind != TypeKind.Interface && !targetDerivesFromSource;
             return sourceClosed || targetClosedAndUnrelated ? false : null;
-        }
-
-        private bool IsRegisteredRoslynContextOperation(IOperation value, out INamedTypeSymbol? expectedInterface)
-        {
-            expectedInterface = null;
-            if (_context.Compilation is not { } compilation
-                || _context.Method.MethodKind != MethodKind.AnonymousFunction
-                || _context.Method.Parameters.Length != sizeof(byte)
-                || FactContext.Unwrap(value) is not IPropertyReferenceOperation { Property.Name: "Operation", Instance: { } inst }
-                || FactContext.Unwrap(inst) is not IParameterReferenceOperation { Parameter: var ctxParam }
-                || !SymbolEqualityComparer.Default.Equals(ctxParam.OriginalDefinition, _context.Method.Parameters[0].OriginalDefinition)
-                || !WellKnown.IsLibraryType(ctxParam.Type, "Microsoft.CodeAnalysis.Diagnostics.OperationAnalysisContext")
-                || _context.Root?.Parent is not { } parentChain)
-            {
-                return false;
-            }
-
-            IInvocationOperation? registerCall = null;
-            for (IOperation? p = parentChain; p is not null; p = p.Parent)
-            {
-                if (p is IInvocationOperation inv
-                    && FactCalls.NameIs(inv.TargetMethod.Name, "RegisterOperationAction")
-                    && WellKnown.IsLibraryType(
-                        inv.TargetMethod.ContainingType,
-                        "Microsoft.CodeAnalysis.Diagnostics.AnalysisContext",
-                        "Microsoft.CodeAnalysis.Diagnostics.CompilationStartAnalysisContext"))
-                {
-                    registerCall = inv;
-                    break;
-                }
-            }
-
-            if (registerCall is null || registerCall.Arguments.Length < sizeof(short))
-            {
-                return false;
-            }
-
-            List<string> kindNames = ExtractOperationKindNames(registerCall.Arguments[sizeof(byte)].Value);
-            if (kindNames.Count != sizeof(byte))
-            {
-                return false;
-            }
-
-            expectedInterface = compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.I" + kindNames[0] + "Operation");
-            return expectedInterface is not null;
-        }
-
-        private static List<string> ExtractOperationKindNames(IOperation arg)
-        {
-            var names = new List<string>();
-            IOperation unwrapped = FactContext.Unwrap(arg);
-            if (unwrapped is IArrayCreationOperation { Initializer: { } init })
-            {
-                foreach (IOperation el in init.ElementValues)
-                {
-                    if (FactContext.Unwrap(el) is IFieldReferenceOperation { Field: var f }
-                        && WellKnown.IsLibraryType(f.ContainingType, "Microsoft.CodeAnalysis.OperationKind"))
-                    {
-                        names.Add(f.Name);
-                    }
-                    else
-                    {
-                        names.Add(string.Empty);
-                    }
-                }
-            }
-            else if (unwrapped is IFieldReferenceOperation { Field: var singleField }
-                && WellKnown.IsLibraryType(singleField.ContainingType, "Microsoft.CodeAnalysis.OperationKind"))
-            {
-                names.Add(singleField.Name);
-            }
-
-            return names.All(static n => n.Length > 0) ? names : new List<string>();
         }
 
         private FactState AssumeBinaryPattern(FactState state, IOperation value, IBinaryPatternOperation pattern, bool truth)
