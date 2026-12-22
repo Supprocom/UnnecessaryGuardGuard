@@ -294,6 +294,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static bool Throws(IOperation? value) => ValidityTests.StripConversions(value) is IThrowOperation;
 
+        /// <summary>The arms of a switch expression that give a value; an arm that throws is not one of them.</summary>
         private static ArmSet? SwitchArms(ISwitchExpressionOperation expression)
         {
             ImmutableArray<ISwitchExpressionArmOperation> all = expression.Arms;
