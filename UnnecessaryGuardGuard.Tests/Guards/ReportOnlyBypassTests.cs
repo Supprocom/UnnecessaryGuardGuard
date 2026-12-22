@@ -151,7 +151,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.NotEmpty(diagnostics);
         }
 
-        // A skip: the bypassed code writes a field by deconstruction.
+        // ReportOnlyBypass. A skip: the bypassed code writes a field by deconstruction.
         [Fact]
         public async Task ADeconstructionIntoAFieldBesideTheReportIsASkipAsync()
         {
