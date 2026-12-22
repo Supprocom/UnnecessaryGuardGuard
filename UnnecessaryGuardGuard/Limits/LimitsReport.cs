@@ -810,19 +810,17 @@ namespace UnnecessaryGuardGuard.Limits
         // A place that already has a finding keeps that one alone.
         private void ReportDotNetValues()
         {
-            foreach (var (value, atIndexStart) in _store.DotNetValues.Select(value => (value, false))
-                .Concat(_store.IndexStarts.Select(value => (value, true)))
-                .Where(entry => !_state.IsInsideClassOnePart(entry.Item1.Syntax.GetLocation()))
-                .OrderBy(entry => Order(entry.Item1.Syntax.GetLocation())))
+            foreach (var value in _store.DotNetValues
+                .Where(value => !_state.IsInsideClassOnePart(value.Syntax.GetLocation()))
+                .OrderBy(value => Order(value.Syntax.GetLocation())))
             {
-                var words = IsWrittenNumber(value) ? Literals.NounPhrase(value, Literals.TextOf(value), _store.LiteralFields) : value.Syntax.ToString();
                 EmitInfo(
                     DiagnosticIds.LiteralBound,
                     value.Syntax.GetLocation(),
                     string.Format(
                         CultureInfo.InvariantCulture,
                         "This is {0}, a value .NET gives a meaning here; consider whether that meaning is the one you intend.",
-                        atIndexStart ? "0, where indexes start" : words));
+                        IsWrittenNumber(value) ? Literals.NounPhrase(value, Literals.TextOf(value), _store.LiteralFields) : value.Syntax.ToString()));
             }
         }
 
