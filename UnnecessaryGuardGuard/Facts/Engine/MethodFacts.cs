@@ -29,6 +29,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly SortedSet<int> _pending = new();
         private readonly int? _stepLimit;
         private readonly IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> _removedConditions;
+        private (int[] Starts, int[] Reach)? _removedIndex;
 
         private MethodFacts(ControlFlowGraph graph, FactContext context, RecordedSymbolFacts recordedFacts, int? stepLimit, IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> removedConditions)
         {
@@ -396,20 +397,49 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return joined;
         }
 
-        internal bool IsRemovedConditionSpan(Microsoft.CodeAnalysis.Text.TextSpan span) =>
-            _removedConditions.Any(removed => removed.Contains(span));
-
-        private bool IsRemoved(IOperation branchValue)
+        internal bool IsRemovedConditionSpan(Microsoft.CodeAnalysis.Text.TextSpan span)
         {
-            foreach (Microsoft.CodeAnalysis.Text.TextSpan span in _removedConditions)
+            if (_removedConditions.Count == 0)
             {
-                if (span.Contains(branchValue.Syntax.Span))
+                return false;
+            }
+
+            (int[] starts, int[] reach) = _removedIndex ??= IndexRemoved(_removedConditions);
+            int found = Array.BinarySearch(starts, span.Start);
+            if (found < 0)
+            {
+                // The last removed condition that starts before the span.
+                found = ~found - 1;
+            }
+            else
+            {
+                while (found + 1 < starts.Length && starts[found + 1] == span.Start)
                 {
-                    return true;
+                    found++;
                 }
             }
 
-            return false;
+            return found >= 0 && reach[found] >= span.End;
+        }
+
+        private bool IsRemoved(IOperation branchValue) => IsRemovedConditionSpan(branchValue.Syntax.Span);
+
+        // The starts in order, and at each the furthest end of the conditions up to it: a span is contained in one of them when the
+        // furthest end of those that start at or before it reaches its end.
+        private static (int[] Starts, int[] Reach) IndexRemoved(IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> removed)
+        {
+            Microsoft.CodeAnalysis.Text.TextSpan[] ordered = removed.OrderBy(static span => span.Start).ToArray();
+            var starts = new int[ordered.Length];
+            var reach = new int[ordered.Length];
+            int furthest = 0;
+            for (int i = 0; i < ordered.Length; i++)
+            {
+                starts[i] = ordered[i].Start;
+                furthest = Math.Max(furthest, ordered[i].End);
+                reach[i] = furthest;
+            }
+
+            return (starts, reach);
         }
 
         private FactState? OutgoingEdgeState(BasicBlock source, ControlFlowBranch branch)

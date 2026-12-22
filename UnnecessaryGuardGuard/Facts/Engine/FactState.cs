@@ -356,7 +356,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return other;
             }
 
-            if (other.IsBottom)
+            if (other.IsBottom || ReferenceEquals(this, other))
             {
                 return this;
             }
@@ -449,6 +449,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (IsBottom || other.IsBottom)
             {
                 return IsBottom && other.IsBottom;
+            }
+
+            if (ReferenceEquals(this, other))
+            {
+                return true;
             }
 
             if (_facts.Count != other._facts.Count || _aliases.Count != other._aliases.Count || _definitions.Count != other._definitions.Count)
