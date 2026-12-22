@@ -35,6 +35,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public static bool RunsHiddenCode(IOperation operation, Compilation? compilation) =>
             operation switch
             {
+                // A setter runs after the value was computed, and one of the SDK may change what it counts (BitArray.Length).
+                // An indexer's write is judged where the write is.
+                _ when SetterOf(operation) is { } setter && !setter.IsIndexer && !IsPlainAutoProperty(setter) => true,
                 // The caller of an iterator runs between two of its values.
                 IReturnOperation { Kind: OperationKind.YieldReturn } => true,
                 IBinaryOperation { OperatorMethod: { } declared } => MayRunCode(declared, compilation),
@@ -48,8 +51,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     || MayRunCode(compound.OutConversion.MethodSymbol, compilation)
                     || (compound.Type?.SpecialType == SpecialType.System_String && IsFormatted(compound.Value, compilation)),
                 IInterpolationOperation part => IsFormatted(part.Expression, compilation),
-                // A setter runs after the value was computed, and one of the SDK may change what it counts (BitArray.Length).
-                IAssignmentOperation { Target: IPropertyReferenceOperation written } => !IsPlainAutoProperty(written.Property),
                 IDeconstructionAssignmentOperation deconstruction => IsDeconstructedByAMethod(deconstruction.Value, compilation),
                 IRecursivePatternOperation { DeconstructSymbol: IMethodSymbol deconstruct } => MayRunCode(deconstruct, compilation),
                 IListPatternOperation list => MayRunCode(list.LengthSymbol, compilation) || MayRunCode(list.IndexerSymbol, compilation),
@@ -64,6 +65,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 IDynamicInvocationOperation or IDynamicObjectCreationOperation or IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation => true,
                 _ => false,
             };
+
+        // The property the operation writes after its object exists, or null.
+        private static IPropertySymbol? SetterOf(IOperation operation)
+        {
+            IOperation? target = operation switch
+            {
+                IAssignmentOperation assignment => assignment.Target,
+                IIncrementOrDecrementOperation increment => increment.Target,
+                _ => null,
+            };
+            return target is IPropertyReferenceOperation { Property: { SetMethod.IsInitOnly: false } property } ? property : null;
+        }
 
         // An operator or accessor of the SDK runs none of our code.
         private static bool MayRunCode(ISymbol? member, Compilation? compilation) =>

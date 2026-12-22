@@ -12,6 +12,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
     public sealed class CodeNobodyCallsTests
     {
         [Theory]
+        [InlineData("private string? _name;\npublic void Name(string? name) { _name = name; }\npublic void M(System.Collections.BitArray bits)\n{\nif (bits.Count == 0) { return; }\nbits.Length = 0;\nif (bits.Count == 0) { return; }\nUse();\n}")]
         [InlineData("private string? _name;\npublic void Name(string? name) { _name = name; }\npublic static int operator +(C c, int x) { c._name = null; return x; }\npublic void M()\n{\nif (_name == null) { return; }\nint sum = this + 1;\nif (_name == null) { return; }\nUse();\n}")]
         [InlineData("private string? _name;\npublic void Name(string? name) { _name = name; }\npublic static int operator -(C c) { c._name = null; return 0; }\npublic void M()\n{\nif (_name == null) { return; }\nint sum = -this;\nif (_name == null) { return; }\nUse();\n}")]
         [InlineData("private string? _name;\npublic void Name(string? name) { _name = name; }\npublic static implicit operator int(C c) { c._name = null; return 0; }\npublic void M()\n{\nif (_name == null) { return; }\nint number = this;\nif (_name == null) { return; }\nUse();\n}")]
@@ -37,7 +38,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         private static async Task<bool> ReportsAsync(string members)
         {
             var source = Wrap(members);
-            var line = Array.FindLastIndex(source.Split('\n'), text => text.StartsWith("if (_name == null)", StringComparison.Ordinal));
+            var line = Array.FindLastIndex(source.Split('\n'), text => text.StartsWith("if (_name == null)", StringComparison.Ordinal) || text.StartsWith("if (bits.Count", StringComparison.Ordinal));
             Assert.True(line >= 0, members);
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
             return diagnostics.Any(d => d.Id is "UGG1001" or "UGG1002" or "UGG1003" or "UGG1005" && d.Location.GetLineSpan().StartLinePosition.Line == line);
