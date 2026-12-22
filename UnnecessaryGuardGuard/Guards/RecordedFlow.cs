@@ -62,7 +62,7 @@ namespace UnnecessaryGuardGuard.Guards
 
                 if (top.Parent is IArgumentOperation or IThrowOperation)
                 {
-                    flows.Add(new Walk(compilation, LeftOf(value), fallback).Value(other, depth: 0));
+                    flows.Add(new Walk(compilation, LeftOf(value), fallback, isPassedOn: true).Value(other, depth: 0));
                 }
             }
 
@@ -110,13 +110,15 @@ namespace UnnecessaryGuardGuard.Guards
 
             private readonly SyntaxNode _left;
             private readonly ConstantFold.Folded _default;
+            private readonly bool _isPassedOn;
             private ISymbol? _holder;
 
-            public Walk(Compilation compilation, SyntaxNode left, ConstantFold.Folded defaultValue)
+            public Walk(Compilation compilation, SyntaxNode left, ConstantFold.Folded defaultValue, bool isPassedOn = false)
             {
                 _compilation = compilation;
                 _left = left;
                 _default = defaultValue;
+                _isPassedOn = isPassedOn;
             }
 
             public Flow Value(IOperation start, int depth)
@@ -301,7 +303,7 @@ namespace UnnecessaryGuardGuard.Guards
             // travels as the reason. Null for a source helper that logs: what it does with the value is followed.
             private Flow? PrintEnd(IInvocationOperation call)
             {
-                if (_default is { IsText: true, Text.Length: > 0 })
+                if (_isPassedOn || _default is { IsText: true, Text.Length: > 0 })
                 {
                     return Loud("print or log", call.Syntax);
                 }

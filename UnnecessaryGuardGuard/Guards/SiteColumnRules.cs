@@ -43,7 +43,7 @@ namespace UnnecessaryGuardGuard.Guards
         /// </summary>
         public static SiteColumns OfNullableFallback(Compilation compilation, IOperation node, IOperation value, IOperation whenNull, ConstantFold.Folded fallback, ITypeSymbol? returnType)
         {
-            if (IsInsideLoudStatement(compilation, node))
+            if (IsInsideLoudStatement(compilation, node, fallback))
             {
                 return new SiteColumns("known", "throws", ClassifyCoalesceValue(compilation, whenNull, depth: 0), Phrase: ReplacementPhrase(whenNull));
             }
@@ -109,8 +109,9 @@ namespace UnnecessaryGuardGuard.Guards
             return null;
         }
 
-        private static bool IsInsideLoudStatement(Compilation compilation, IOperation operation)
+        private static bool IsInsideLoudStatement(Compilation compilation, IOperation operation, ConstantFold.Folded fallback)
         {
+            bool hasOwnText = fallback is { IsText: true, Text.Length: > 0 };
             for (var current = operation.Parent; current is not null; current = current.Parent)
             {
                 if (current is IAnonymousFunctionOperation or ILocalFunctionOperation)
@@ -118,7 +119,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return false;
                 }
 
-                if (current is IThrowOperation || (current is IInvocationOperation call && (IsLogging(compilation, call, 0) || IsDiagnosticReport(compilation, call) || IsThrowing(compilation, call))))
+                if (current is IThrowOperation || (current is IInvocationOperation call && ((hasOwnText && IsLogging(compilation, call, 0)) || IsDiagnosticReport(compilation, call) || IsThrowing(compilation, call))))
                 {
                     return true;
                 }
