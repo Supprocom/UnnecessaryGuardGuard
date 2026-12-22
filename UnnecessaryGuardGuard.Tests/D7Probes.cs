@@ -290,6 +290,20 @@ namespace UnnecessaryGuardGuard.Tests
                 public class LibThing { public string Name { get; } = default!; }
                 """, (lib, app) => ExecApp(app, "E11", "NameIsNull", lib, "LibThing")),
 
+            new("E11b_ctor_sets_null_bang", """
+                public static class E11b {
+                    public static bool NameIsNull(LibHolder t) { if (t.Name == null) { return true; } return false; }
+                }
+                """, null, false, """
+                public sealed class LibHolder { public string Name { get; } public LibHolder() { Name = null!; } }
+                """, (lib, app) => ExecApp(app, "E11b", "NameIsNull", lib, "LibHolder")),
+            new("E11c_default_struct", """
+                public static class E11c {
+                    public static bool NameIsNull(LibStruct t) { if (t.Name == null) { return true; } return false; }
+                }
+                """, null, false, """
+                public struct LibStruct { public string Name { get; } public LibStruct(string n) { Name = n; } }
+                """, (lib, app) => ExecApp(app, "E11c", "NameIsNull", lib, "LibStruct")),
             // ---------- E2: Roslyn registered-context assumption (FactAssumer.IsRegisteredRoslynContextOperation): lambda versus method group ----------
             new("E2a_roslyn_lambda", """
                 using Microsoft.CodeAnalysis;
