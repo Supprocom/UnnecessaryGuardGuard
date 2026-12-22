@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 
@@ -14,12 +15,15 @@ namespace UnnecessaryGuardGuard.Tests.Guards
     /// </summary>
     public sealed class OutputOnlySkipTests
     {
-        private static async Task<string[]> SkipsAsync(string body)
+        private static async Task<string[]> SkipsAsync(string body) =>
+            (await SkipDiagnosticsAsync(body).ConfigureAwait(true)).Select(d => d.Id).ToArray();
+
+        private static async Task<Diagnostic[]> SkipDiagnosticsAsync(string body)
         {
             var source = "using System;\nusing System.Collections.Generic;\nusing System.Linq;\npublic sealed class Slot { public bool IsRetired; public int Size; public bool Ok; }\n"
                 + "public static class C\n{\n" + body + "\n}\n";
             var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
-            return all.Where(d => d.Id is "UGG3105" or "UGG3002").Select(d => d.Id).ToArray();
+            return all.Where(d => d.Id is "UGG3105" or "UGG3002").ToArray();
         }
 
         [Fact]
@@ -63,10 +67,10 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public async Task AZeroCountThatSkipsAWriteOfFieldsIsANarrowingAsync() =>
             Assert.NotEmpty(await SkipsAsync("private static int _used; private static int _last; public static void Add(int count) { if (count == 0) return; (_used, _last) = (_used + 1, count); }").ConfigureAwait(true));
 
-        // No narrowing: the same deconstruction writes locals, so nothing is lost at a count of zero.
+        // A narrowing: the deconstruction writes only locals, but a count of zero also skips the print of them.
         [Fact]
-        public async Task AZeroCountThatSkipsOnlyAWriteOfLocalsIsNoNarrowingAsync() =>
-            Assert.Empty(await SkipsAsync("public static void Add(int count) { if (count == 0) return; int used; int last; (used, last) = (1, count); Console.WriteLine(used + last); }").ConfigureAwait(true));
+        public async Task AZeroCountThatSkipsAPrintOfLocalsIsANarrowingAsync() =>
+            Assert.NotEmpty(await SkipsAsync("public static void Add(int count) { if (count == 0) return; int used; int last; (used, last) = (1, count); Console.WriteLine(used + last); }").ConfigureAwait(true));
 
         // GuardWalker, writes read after the loop. No narrowing site: the leaving branch writes, by deconstruction, the flag and the value that are read after the loop.
         [Fact]
@@ -78,10 +82,10 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public async Task ABreakThatWritesOnlyUnreadLocalsIsANarrowingAsync() =>
             Assert.NotEmpty(await SkipsAsync("public static int Find(IEnumerable<int> xs) { var sum = 0; var at = 0; var bad = false; foreach (var x in xs) { if (x < 0) { (at, bad) = (x, true); break; } sum += x; } return sum; }").ConfigureAwait(true));
 
-        // StateWrites. No narrowing: what the skip bypasses moves, by deconstruction, the field a later throw is guarded by.
+        // StateWrites. No Warning: what the skip bypasses moves, by deconstruction, the field a later throw is guarded by. The negatives are still passed over, so it stays an Info.
         [Fact]
         public async Task ASkipWhoseBypassedDeconstructionFeedsALaterThrowIsTracedAsync() =>
-            Assert.Empty(await SkipsAsync("private static int _kept; private static int _other; public static void Run(IEnumerable<int> xs) { foreach (var x in xs) { if (x < 0) continue; (_kept, _) = (_kept + 1, x); } if (_kept == 0) throw new InvalidOperationException(); }").ConfigureAwait(true));
+            Assert.Equal(DiagnosticSeverity.Info, Assert.Single(await SkipDiagnosticsAsync("private static int _kept; private static int _other; public static void Run(IEnumerable<int> xs) { foreach (var x in xs) { if (x < 0) continue; (_kept, _) = (_kept + 1, x); } if (_kept == 0) throw new InvalidOperationException(); }").ConfigureAwait(true)).Severity);
 
         // A narrowing: the same deconstruction moves another field, so the later throw says nothing about what was skipped.
         [Fact]
