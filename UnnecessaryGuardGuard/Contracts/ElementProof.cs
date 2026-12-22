@@ -140,16 +140,8 @@ namespace UnnecessaryGuardGuard.Contracts
 
         private bool ElementAccessAllowed(IOperation access)
         {
-            // A deconstruction's element gets a value nothing here follows.
-            if (access.Parent is ITupleOperation && WriteTargets.IsTarget(access))
-            {
-                return false;
-            }
-
             switch (access.Parent)
             {
-                case ICoalesceAssignmentOperation coalesce when ReferenceEquals(coalesce.Target, access):
-                    return ValueProven(coalesce.Value);
                 case ISimpleAssignmentOperation assignment when ReferenceEquals(assignment.Target, access):
                     return !assignment.IsRef && ValueProven(assignment.Value);
                 case ICompoundAssignmentOperation compound when ReferenceEquals(compound.Target, access):

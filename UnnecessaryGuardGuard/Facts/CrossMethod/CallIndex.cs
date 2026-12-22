@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -17,6 +18,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly HashSet<ISymbol> _escaped = new(SymbolEqualityComparer.Default);
         private readonly HashSet<ISymbol> _foreignInitWrites = new(SymbolEqualityComparer.Default);
         private readonly HashSet<ISymbol> _handedOut = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<ISymbol> _writtenInAForm = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<ISymbol> _filledByExpression = new(SymbolEqualityComparer.Default);
 
         private readonly List<CreationSite> _creations = new();
 
@@ -40,6 +43,42 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         /// <summary>True when the field is passed by <c>ref</c> or <c>out</c>, referred to by a <c>ref</c>, or has its address taken.</summary>
         public bool IsHandedOut(IFieldSymbol field) => _handedOut.Contains(field.OriginalDefinition);
+
+        /// <summary>True when a <c>??=</c> or a deconstruction writes the field or property.</summary>
+        public bool IsWrittenByCoalesceOrDeconstruction(ISymbol member) => _writtenInAForm.Contains(member.OriginalDefinition);
+
+        /// <summary>True when a collection expression builds the type, or a type derived from it, by its constructor.</summary>
+        public bool IsFilledByExpression(INamedTypeSymbol type) => _filledByExpression.Contains(type.OriginalDefinition);
+
+        /// <summary>True when any collection expression is filled through <c>Add</c>.</summary>
+        public bool HasFilledExpressions => _filledByExpression.Count > 0;
+
+        private void NoteUncheckedForms(IOperation operation)
+        {
+            if (operation is ICoalesceAssignmentOperation or IDeconstructionAssignmentOperation)
+            {
+                foreach (IOperation target in WriteTargets.AssignedBy(operation))
+                {
+                    ISymbol? written = target switch
+                    {
+                        IFieldReferenceOperation field => field.Field,
+                        IPropertyReferenceOperation property => property.Property,
+                        _ => null,
+                    };
+                    if (written is not null)
+                    {
+                        _writtenInAForm.Add(written.OriginalDefinition);
+                    }
+                }
+            }
+            else if (operation is ICollectionExpressionOperation { ConstructMethod.MethodKind: MethodKind.Constructor } collection)
+            {
+                for (INamedTypeSymbol? built = collection.Type as INamedTypeSymbol; built is not null; built = built.BaseType)
+                {
+                    _filledByExpression.Add(built.OriginalDefinition);
+                }
+            }
+        }
 
         /// <summary>True when an init-only property is written by an object initializer, a <c>with</c> or another type's code.</summary>
         public bool HasForeignInitWrite(IPropertySymbol property) => _foreignInitWrites.Contains(property.OriginalDefinition);
@@ -173,6 +212,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private void Visit(IOperation operation, IMethodSymbol? function, IOperation? root)
         {
+            NoteUncheckedForms(operation);
             if (operation is IFieldReferenceOperation taken
                 && (taken.Parent is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } or IAddressOfOperation
                     || taken.Syntax.Parent is RefExpressionSyntax))

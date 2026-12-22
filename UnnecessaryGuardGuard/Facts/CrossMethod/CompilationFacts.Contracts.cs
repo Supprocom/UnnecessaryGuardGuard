@@ -252,7 +252,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// The contract of a parameter, a method's return value, a field or a property that counts as a fact. A parameter of a
         /// public or protected member of a packable project does not: its callers outside are not checked (spec 18).
         /// </summary>
-        private Contract? ContractOf(ISymbol key)
+        private Contract? RoutedContractOf(ISymbol key)
         {
             if (!_hasContractAttributes || !ContractVisible(key))
             {

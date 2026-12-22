@@ -4,7 +4,6 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts;
@@ -41,8 +40,7 @@ namespace UnnecessaryGuardGuard.Contracts
             }
         }
 
-        // The block of an expression-bodied property belongs to the property, and it is the getter's.
-        public void Run() => Visit(_block, _owner as IMethodSymbol ?? (_owner as IPropertySymbol)?.GetMethod, _root);
+        public void Run() => Visit(_block, _owner as IMethodSymbol, _root);
 
         private MethodFacts? ResolveFacts(IMethodSymbol? function, IOperation functionRoot)
         {
@@ -87,11 +85,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 case IObjectCreationOperation creation:
                     CheckArguments(creation.Arguments, creation.Constructor, function, functionRoot);
                     break;
-                // A collection built by a constructor is filled through Add, a call the tree does not show.
-                case ICollectionExpressionOperation { ConstructMethod.MethodKind: MethodKind.Constructor } collection:
-                    CheckElements(collection, function, functionRoot);
-                    break;
-                case IReturnOperation { Kind: OperationKind.Return } returned when function is not null && SymbolEqualityComparer.Default.Equals(function, _owner is IPropertySymbol owned ? owned.GetMethod : _owner):
+                case IReturnOperation { Kind: OperationKind.Return } returned when function is not null && SymbolEqualityComparer.Default.Equals(function, _owner):
                     CheckReturn(returned, function, functionRoot);
                     break;
                 case ISimpleAssignmentOperation assignment when !assignment.IsRef:
@@ -102,12 +96,6 @@ namespace UnnecessaryGuardGuard.Contracts
                     break;
                 case IIncrementOrDecrementOperation increment:
                     CheckWrite(increment.Target, null, increment, function, functionRoot);
-                    break;
-                case ICoalesceAssignmentOperation coalesce:
-                    CheckWrite(coalesce.Target, coalesce.Value, coalesce, function, functionRoot);
-                    break;
-                case IDeconstructionAssignmentOperation deconstruction:
-                    CheckDeconstruction(deconstruction, function, functionRoot);
                     break;
                 case IFieldInitializerOperation fieldInitializer:
                     foreach (var field in fieldInitializer.InitializedFields)
@@ -171,70 +159,6 @@ namespace UnnecessaryGuardGuard.Contracts
             }
         }
 
-        private void CheckElements(ICollectionExpressionOperation collection, IMethodSymbol? function, IOperation functionRoot)
-        {
-            if (collection.Type is not { } type || collection.SemanticModel is not { } model)
-            {
-                return;
-            }
-
-            IMethodSymbol[] adds = model.LookupSymbols(collection.Syntax.SpanStart, type, WellKnownMemberNames.CollectionInitializerAddMethodName, includeReducedExtensionMethods: true)
-                .OfType<IMethodSymbol>()
-                .Where(static add => !add.Parameters.IsEmpty)
-                .ToArray();
-            foreach (IOperation element in collection.Elements)
-            {
-                // What a spread puts in is not written out, so nothing proves it.
-                IOperation? value = element switch
-                {
-                    ISpreadOperation => null,
-                    IConversionOperation { IsImplicit: true, Type.SpecialType: SpecialType.System_Object } boxed => boxed.Operand,
-                    _ => element,
-                };
-                CheckElement(element, value, TakenBy(adds, value?.Type), function, functionRoot);
-            }
-        }
-
-        private void CheckElement(IOperation element, IOperation? value, IEnumerable<IMethodSymbol> adds, IMethodSymbol? function, IOperation functionRoot)
-        {
-            foreach (IMethodSymbol add in adds)
-            {
-                // An extension method's receiver is its own first parameter.
-                IParameterSymbol parameter = (add.ReducedFrom is { } whole ? whole.Parameters[1] : add.Parameters[0]).OriginalDefinition;
-                if (Contract.Of(parameter) is not { HasClaim: true } contract || !_state.Facts.ContractVisible(parameter))
-                {
-                    continue;
-                }
-
-                MethodFacts? facts = ResolveFacts(function, functionRoot);
-                if (value is null || (!Proven(contract, parameter.Type, value, facts, functionRoot) && !CalleeRefusal.Refuses(_state, add, parameter, contract)))
-                {
-                    ReportContractFinding(
-                        DiagnosticIds.ArgumentContractUnproven,
-                        UggDescriptors.ArgumentContractUnproven,
-                        element.Syntax.GetLocation(),
-                        facts,
-                        provenUnprovenMessage: $"The argument for '{parameter.Name}' of '{parameter.ContainingSymbol.Name}' must meet {Describe(contract)}, and nothing here proves it. Make the value meet it where it comes from.",
-                        cutMessage: $"The argument for '{parameter.Name}' of '{parameter.ContainingSymbol.Name}' has contract {Describe(contract)} and UGG stopped at its analysis budget{CutReasonSuffix(facts)}; consider verifying that the value meets {Describe(contract)} where it comes from.");
-                    return;
-                }
-            }
-        }
-
-        // The overloads an element can bind to: the one of its own type, or else every one it converts to.
-        private IEnumerable<IMethodSymbol> TakenBy(IMethodSymbol[] adds, ITypeSymbol? type)
-        {
-            if (type is null)
-            {
-                return adds;
-            }
-
-            IMethodSymbol[] own = adds.Where(add => SymbolEqualityComparer.Default.Equals(add.Parameters[0].Type, type)).ToArray();
-            return own.Length > 0
-                ? own
-                : adds.Where(add => _state.Compilation.ClassifyCommonConversion(type, add.Parameters[0].Type).IsImplicit);
-        }
-
         private void CheckReturn(IReturnOperation returned, IMethodSymbol method, IOperation functionRoot)
         {
             if (returned.ReturnedValue is not { } value || method.IsAsync || method.RefKind != RefKind.None)
@@ -255,10 +179,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 return facts;
             }
 
-            var unproven = ReturnContracts(method).FirstOrDefault(contract => !Proven(contract, method.ReturnType, value, LazyFacts(), functionRoot)
-                && !(value is IFieldReferenceOperation read
-                    && SymbolEqualityComparer.Default.Equals(read.Field.Type, method.ReturnType)
-                    && HeldMembers.FieldHolds(_state, read.Field, contract)));
+            var unproven = ReturnContracts(method).FirstOrDefault(contract => !Proven(contract, method.ReturnType, value, LazyFacts(), functionRoot));
             if (unproven is not null)
             {
                 ReportContractFinding(
@@ -268,17 +189,6 @@ namespace UnnecessaryGuardGuard.Contracts
                     LazyFacts(),
                     provenUnprovenMessage: $"This return of '{method.Name}' must meet {Describe(unproven)}, and nothing here proves it.",
                     cutMessage: $"This return of '{method.Name}' has contract {Describe(unproven)} and UGG stopped at its analysis budget{CutReasonSuffix(LazyFacts())}; consider verifying that the returned value meets {Describe(unproven)}.");
-            }
-        }
-
-        // Each target gets the value in the same place of the tuple written out; where the values aren't written out, nothing proves them.
-        private void CheckDeconstruction(IDeconstructionAssignmentOperation deconstruction, IMethodSymbol? function, IOperation functionRoot)
-        {
-            IOperation[] targets = WriteTargets.AssignedBy(deconstruction).ToArray();
-            IOperation[] values = WriteTargets.Parts(deconstruction.Value).ToArray();
-            for (int i = 0; i < targets.Length; i++)
-            {
-                CheckWrite(targets[i], values.Length == targets.Length ? values[i] : null, deconstruction, function, functionRoot);
             }
         }
 
@@ -301,20 +211,13 @@ namespace UnnecessaryGuardGuard.Contracts
         private void CheckMember(ISymbol member, ITypeSymbol? type, IOperation? value, IOperation site, IMethodSymbol? function, IOperation functionRoot)
         {
             var symbol = (member is IFieldSymbol { AssociatedSymbol: { } associated } ? associated : member).OriginalDefinition;
-            if (type is null)
-            {
-                return;
-            }
-
-            Contract[] claims = HeldMembers.WriteContracts(_state, symbol).ToArray();
-            if (claims.Length == 0)
+            if (type is null || Contract.Of(symbol) is not { HasClaim: true } contract || !_state.Facts.ContractVisible(symbol))
             {
                 return;
             }
 
             MethodFacts? facts = ResolveFacts(function, functionRoot);
-            if (claims.FirstOrDefault(claim => value is null
-                    || (!IsCheckedSettersValue(value, claim) && !Proven(claim, type, value, facts, functionRoot))) is { } contract)
+            if (value is null || !Proven(contract, type, value, facts, functionRoot))
             {
                 ReportContractFinding(
                     DiagnosticIds.MemberContractUnproven,
@@ -358,21 +261,27 @@ namespace UnnecessaryGuardGuard.Contracts
                 _ => null,
             };
 
-        // A setter that passes its `value` on: it was checked where the property was written.
-        private bool IsCheckedSettersValue(IOperation value, Contract contract) =>
-            value is IParameterReferenceOperation { Syntax: ExpressionSyntax expression, SemanticModel: { } model }
-            && HeldMembers.IsCheckedSettersValue(_state, model, expression, contract);
-
         // The method's own contract on its return value, and that of every member it overrides or implements.
-        private IEnumerable<Contract> ReturnContracts(IMethodSymbol method)
+        private static IEnumerable<Contract> ReturnContracts(IMethodSymbol method)
         {
-            IMethodSymbol[] members = InterfaceImplementations.CalledThrough(_state.Compilation, method).ToArray();
+            var members = new List<IMethodSymbol> { method.OriginalDefinition };
+            for (var current = method.OverriddenMethod; current is not null; current = current.OverriddenMethod)
+            {
+                members.Add(current.OriginalDefinition);
+            }
 
-            // A getter also returns the value of its property and of those it overrides or implements.
-            IEnumerable<ISymbol> properties = method.MethodKind == MethodKind.PropertyGet
-                ? members.Select(static member => (ISymbol?)member.AssociatedSymbol).OfType<ISymbol>().Where(_state.Facts.ContractVisible)
-                : Enumerable.Empty<ISymbol>();
-            return members.Concat(properties).Select(static member => Contract.Of(member)).OfType<Contract>().Where(static contract => contract.HasClaim);
+            foreach (var contract in method.ContainingType.AllInterfaces)
+            {
+                foreach (var member in contract.GetMembers().OfType<IMethodSymbol>())
+                {
+                    if (SymbolEqualityComparer.Default.Equals(method.ContainingType.FindImplementationForInterfaceMember(member), method))
+                    {
+                        members.Add(member.OriginalDefinition);
+                    }
+                }
+            }
+
+            return members.Select(member => Contract.Of(member)).OfType<Contract>().Where(contract => contract.HasClaim);
         }
 
         private static string Describe(Contract contract)
@@ -407,7 +316,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 || (Contract.ElementTypeOf(type) is { } element && new ElementProof(_state, contract, element, facts, functionRoot).Proven(value));
         }
 
-        internal static bool ValueProven(Contract contract, ITypeSymbol type, IOperation value, MethodFacts? facts)
+        private static bool ValueProven(Contract contract, ITypeSymbol type, IOperation value, MethodFacts? facts)
         {
             var fact = FactAt(value, facts, out var unreachable);
             return unreachable || (fact is not null && contract.ValueProven(type, fact));

@@ -30,25 +30,6 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
             Assert.Equal(reported, diagnostics.Any(d => d.Id is "UGG1001"));
         }
 
-        private const string Read =
-            "internal interface I { [InRange(0, 10)] int P { get; } }\n"
-            + "internal int Run(I i) { if (i.P > 10) { throw new InvalidOperationException(); } return i.P; }\n";
-
-        // B.P's writes and its getter's returns meet I.P's range, so the reader's test adds nothing; a value outside it is what
-        // makes the test matter, and it is reported where it is given.
-        [Theory]
-        [InlineData("internal class B : I { public int P { get; set; } }\ninternal void Set(B b) { b.P = 9; }", false)]
-        [InlineData("internal class B : I { public int P { get; set; } }\ninternal void Set(B b) { b.P = 99; }", true)]
-        [InlineData("internal class B { public int P { get; set; } }\ninternal sealed class D : B, I { }\ninternal void Set(B b) { b.P = 99; }", true)]
-        [InlineData("internal class B : I { public int P => 9; }", false)]
-        [InlineData("internal class B : I { public int P => 99; }", true)]
-        public async Task WhatAnImplementationHoldsMeetsTheInterfacePropertysRangeAsync(string members, bool unproven)
-        {
-            var diagnostics = await AnalyzerHarness.RunAsync(Wrap(Read + members)).ConfigureAwait(true);
-            Assert.Equal(unproven, diagnostics.Any(d => d.Id is "UGG6002"));
-            Assert.Contains(diagnostics, d => d.Id is "UGG1001");
-        }
-
         // The write through the ref local is checked by nothing, and it is what makes the reader's test matter.
         [Fact]
         public async Task AnImplementationThatHandsOutAReferenceGivesReadersNoRangeAsync()

@@ -7,17 +7,6 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
 {
     public sealed class ContractTests
     {
-        // B knows nothing of I, but D gives B.M to I: a caller of I.M reads the range as a fact, so B's return has to meet it.
-        [Theory]
-        [InlineData("public sealed class D : B, I { }", true)]
-        [InlineData("public sealed class D : B { }", false)]
-        public async Task AReturnMeetsTheContractOfAnInterfaceThatADerivedClassAddsAsync(string derived, bool reported)
-        {
-            var source = Wrap("public interface I { [return: InRange(0, 10)] int M(int v); }\npublic class B { public int M(int v) { return v; } }\n" + derived);
-            var diagnostics = await UnnecessaryGuardGuard.Tests.Harness.AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
-            Assert.Equal(reported, diagnostics.Any(d => d.Id is "UGG6002"));
-        }
-
         // Parameters: UGG6001.
 
         [Fact]

@@ -84,7 +84,8 @@ namespace UnnecessaryGuardGuard.Contracts
         // Anything that writes the parameter, or hands it on by reference, ends what the top of the body can say about it.
         private static bool ChangesOrPassesOn(IOperation statement, IParameterSymbol parameter) =>
             statement.DescendantsAndSelf().Any(node =>
-                WriteTargets.AssignedBy(node).Any(target => IsParameter(target, parameter))
+                (node is IAssignmentOperation assignment && IsParameter(assignment.Target, parameter))
+                || (node is IIncrementOrDecrementOperation increment && IsParameter(increment.Target, parameter))
                 || (node is IArgumentOperation { Parameter.RefKind: not RefKind.None and not RefKind.In } argument && IsParameter(argument.Value, parameter)));
 
         private static bool IsParameter(IOperation? operation, IParameterSymbol parameter) =>

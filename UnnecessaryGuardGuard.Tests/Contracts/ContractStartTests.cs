@@ -12,26 +12,6 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
     /// </summary>
     public sealed class ContractStartTests
     {
-        private static async Task<bool> UnprovenAsync(string members)
-        {
-            var diagnostics = await AnalyzerHarness.RunAsync(Wrap(members)).ConfigureAwait(true);
-            return diagnostics.Any(d => d.Id is "UGG6002");
-        }
-
-        // P returns what Set put into _p, and Set(99) is the call that makes a reader's test matter: the getter is unproven.
-        // Where only the checked setter writes _p, or only constants in the range, it is proven.
-        [Theory]
-        [InlineData("private int _p; [InRange(0, 10)] internal int P => _p; internal void Set(int v) { _p = v; }", true)]
-        [InlineData("private int _p; [InRange(0, 10)] internal int P { get => _p; set => _p = value; } internal void Set() { P = 9; }", false)]
-        [InlineData("private int _p; [InRange(0, 10)] internal int P { get => _p; set => _p = value + 90; }", true)]
-        [InlineData("private int _p; [InRange(0, 10)] internal int P { get => _p; set => _p = value; } internal void Set(int v) { _p = v; }", true)]
-        [InlineData("private int _p; [InRange(1, 10)] internal int P { get => _p; set => _p = value; }", true)]
-        [InlineData("private int _p = 1; [InRange(1, 10)] internal int P { get => _p; set => _p = value; }", false)]
-        [InlineData("private int _p; [InRange(0, 10)] internal int P { get => _p; set => _p = value; } [return: InRange(0, 10)] internal int Get() => _p;", false)]
-        [InlineData("private int _p; internal int P { get => _p; set => _p = value; } [return: InRange(0, 10)] internal int Get() => _p;", true)]
-        public async Task AGetterMeetsTheContractOnlyWhereEveryWriteOfItsFieldDoesAsync(string members, bool unproven) =>
-            Assert.Equal(unproven, await UnprovenAsync(members).ConfigureAwait(true));
-
         // Where something can read K.P before it holds a value in the range, the range is no fact: nothing is reported, and the
         // reader's test stays. Beside each row that keeps the fact stands the smallest change that takes it away.
         [Theory]
@@ -52,7 +32,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         [InlineData("internal sealed class K { [InRange(1, 5)] internal int P { get; set; } } internal static K Make() => new K { P = 2 }; internal static K Bare() => new K();", false)]
         [InlineData("internal sealed class K { [InRange(1, 5)] internal int P { get; set; } } internal static K Make() => new K { P = 2 }; internal static T Any<T>() where T : new() => new T(); internal static K Bare() => Any<K>();", false)]
         [InlineData("internal sealed class K { [InRange(1, 5)] internal required int P { get; set; } } internal static K Make() => new K { P = 2 };", true)]
-        [InlineData("internal sealed class K { private int _p = 2; [InRange(1, 5)] internal int P => _p; internal void Set(int v) { if (v < 1 || v > 5) { throw new ArgumentException(); } _p = v; } }", true)]
+        [InlineData("internal sealed class K { private int _p = 2; [InRange(1, 5)] internal int P => _p; internal void Set(int v) { if (v < 1 || v > 5) { throw new ArgumentException(); } _p = v; } }", false)]
         public async Task TheRangeIsAFactOnlyWhereTheValueAMemberStartsWithIsInItAsync(string members, bool trusted)
         {
             var diagnostics = await AnalyzerHarness.RunAsync(Wrap(

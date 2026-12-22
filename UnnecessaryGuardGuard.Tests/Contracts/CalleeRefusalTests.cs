@@ -46,11 +46,6 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
             }
             """);
 
-        // CalleeRefusal. Reported at the call: the deconstruction changes the parameter before the check, so the check refuses another value.
-        [Fact]
-        public async Task ADeconstructionIntoTheParameterEndsItsRefusalAsync() =>
-            Assert.True(await ReportsTheCallAsync("(v, w) = (w, v);").ConfigureAwait(true));
-
         // Not reported: the same deconstruction writes a local, so the check still refuses what the caller passed.
         [Fact]
         public async Task ADeconstructionIntoALocalKeepsTheRefusalAsync() =>

@@ -7,7 +7,7 @@ using static UnnecessaryGuardGuard.Tests.Contracts.ContractTestSupport;
 namespace UnnecessaryGuardGuard.Tests.Contracts
 {
     /// <summary>
-    /// A range is a fact only where nothing can put a value outside it, and a contract that is provably kept is not reported.
+    /// A range is a fact only where nothing can put a value outside it.
     /// </summary>
     public sealed class ContractBypassTests
     {
@@ -80,31 +80,20 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         public async Task AnInitializerThatRunsASetterAheadOfTheMemberGivesNoRangeAsync(string members, bool reported) =>
             Assert.Equal(reported, await FoundAsync(members, "UGG1001").ConfigureAwait(true));
 
-        // What arrives in the setter was checked where P was written, until the setter changes it.
-        [Theory]
-        [InlineData("[InRange(0, 10)] internal int P { get => field; set => field = value; } internal void Set() { P = 9; }", false)]
-        [InlineData("[InRange(0, 10)] internal int Q { get; set; } [InRange(0, 10)] internal int P { get => Q; set => Q = value; }", false)]
-        [InlineData("[InRange(0, 10)] internal int P { get => field; set { value += 90; field = value; } }", true)]
-        [InlineData("private int _p; [InRange(0, 10)] internal int P { get => _p; set { value++; _p = value; } }", true)]
-        public async Task ASettersValueIsAsCheckedAsThePropertysWritesAsync(string members, bool reported) =>
-            Assert.Equal(reported, await FoundAsync(members, "UGG6002").ConfigureAwait(true));
-
-        // Each creation is checked against the parameter's contract.
-        [Theory]
-        [InlineData("internal sealed class K([InRange(0, 10)] int v) { private int _p = v; [InRange(0, 10)] internal int P => _p; }\ninternal K Make() => new K(9);", false)]
-        [InlineData("internal sealed class K(int v) { private int _p = v; [InRange(0, 10)] internal int P => _p; }\ninternal K Make() => new K(9);", true)]
-        public async Task AFieldStartedFromACheckedParameterKeepsTheContractAsync(string members, bool reported) =>
-            Assert.Equal(reported, await FoundAsync(members, "UGG6002").ConfigureAwait(true));
-
         // A collection is filled through Add, whose parameter is checked as at any call.
         [Theory]
         [InlineData("internal sealed class L : System.Collections.IEnumerable { public void Add([InRange(0, 10)] int v) { } public System.Collections.IEnumerator GetEnumerator() => null!; }\ninternal L Make() => new L { 99 };", true)]
         [InlineData("internal sealed class L : System.Collections.IEnumerable { public void Add([InRange(0, 10)] int v) { } public System.Collections.IEnumerator GetEnumerator() => null!; }\ninternal L Make() => new L { 9 };", false)]
-        [InlineData("internal sealed class L : System.Collections.IEnumerable { public void Add([InRange(0, 10)] int v) { } public System.Collections.IEnumerator GetEnumerator() => null!; }\ninternal L Make() => [99];", true)]
         [InlineData("internal sealed class L : System.Collections.IEnumerable { public void Add([InRange(0, 10)] int v) { } public System.Collections.IEnumerator GetEnumerator() => null!; }\ninternal L Make() => [9];", false)]
-        [InlineData("internal sealed class L : System.Collections.IEnumerable { public void Add([InRange(0, 10)] int v) { } public System.Collections.IEnumerator GetEnumerator() => null!; }\ninternal L Make(int[] all) => [.. all];", true)]
-        [InlineData("internal sealed class L : System.Collections.IEnumerable { public void Add([InRange(0, 10)] int v) { } public System.Collections.IEnumerator GetEnumerator() => null!; }\ninternal static void Take(params L all) { }\ninternal void Run() => Take(99);", true)]
         public async Task AnElementPutIntoACollectionIsCheckedAgainstAddAsync(string members, bool reported) =>
             Assert.Equal(reported, await FoundAsync(members, "UGG6001").ConfigureAwait(true));
+
+        // Nothing in this version checks what would hold these ranges, so each test stays.
+        [Theory]
+        [InlineData("internal sealed class K { private int _p; [InRange(0, 10)] internal int P => _p; internal void Set() { _p = 99; } }\ninternal int Run(K k) { if (k.P > 10) { throw new InvalidOperationException(); } return k.P; }")]
+        [InlineData("internal sealed class K { [InRange(0, 10)] internal int P { get; set; } }\ninternal void Set(K k) { int x; (k.P, x) = (99, 0); }\ninternal int Run(K k) { if (k.P > 10) { throw new InvalidOperationException(); } return k.P; }")]
+        [InlineData("internal interface I { [InRange(0, 10)] int P { get; set; } }\ninternal sealed class K : I { public int P { get; set; } }\ninternal int Read(I i) { if (i.P > 10) { throw new InvalidOperationException(); } return i.P; }\ninternal void Set(K k) { k.P = 99; }")]
+        public async Task ARangeNothingChecksIsNotReliedOnAsync(string members) =>
+            Assert.False(await FoundAsync(members, "UGG1001").ConfigureAwait(true));
     }
 }
