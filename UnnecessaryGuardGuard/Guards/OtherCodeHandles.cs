@@ -275,13 +275,11 @@ namespace UnnecessaryGuardGuard.Guards
             return builder.ToImmutable();
         }
 
-        // UGG override: UGG7001
-        // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement branch unwraps to its lone statement; no .NET symbol or setting defines this AST shape.
         private static bool IsExitOnly(IOperation branch) =>
             branch switch
             {
                 IBranchOperation or IReturnOperation { ReturnedValue: null } => true,
-                IBlockOperation { Operations: [var single] } => IsExitOnly(single),
+                IBlockOperation when BlockShapes.LoneStatementOf(branch) is { } single => IsExitOnly(single),
                 _ => false,
             };
 

@@ -27,9 +27,7 @@ namespace UnnecessaryGuardGuard.Guards
                 case null:
                     return false;
                 case IBlockOperation block:
-                    // UGG override: UGG7001
-                    // Why: the source of the 1 is the meaning of "a block of one statement": a block that holds exactly one statement is a leaf when that statement is, and the list pattern of the same count is itself a count comparison, so the number is written as the count it is.
-                    return block.Operations.Length == 0 || (block.Operations.Length == 1 && OnlyLeaves(block.Operations[0]));
+                    return block.Operations.IsEmpty || (BlockShapes.LoneStatementOf(block) is { } only && OnlyLeaves(only));
                 case IBranchOperation:
                     return true;
                 case IReturnOperation returned:
@@ -126,12 +124,10 @@ namespace UnnecessaryGuardGuard.Guards
                     && !init.DescendantsAndSelf().OfType<IInvocationOperation>().Any());
         }
 
-        // UGG override: UGG7001
-        // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement return branch unwraps to its lone statement.
         private static bool OnlyReturns(IOperation? branch) =>
             branch switch
             {
-                IBlockOperation { Operations: [var only] } => OnlyReturns(only),
+                IBlockOperation when BlockShapes.LoneStatementOf(branch) is { } only => OnlyReturns(only),
                 IReturnOperation => true,
                 _ => false,
             };
@@ -525,14 +521,12 @@ namespace UnnecessaryGuardGuard.Guards
             return null;
         }
 
-        // UGG override: UGG7001
-        // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement throw branch unwraps to its lone statement.
         private static bool OnlyThrows(IOperation? branch) =>
             branch switch
             {
                 IThrowOperation => true,
                 IExpressionStatementOperation { Operation: IThrowOperation } => true,
-                IBlockOperation { Operations: [var only] } => OnlyThrows(only),
+                IBlockOperation when BlockShapes.LoneStatementOf(branch) is { } only => OnlyThrows(only),
                 _ => false,
             };
 

@@ -110,14 +110,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return false;
         }
 
-        // UGG override: UGG7001
-        // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement `if (...) { throw ...; }` holds one operation; no .NET symbol or setting defines this AST shape.
         private static IThrowOperation? ThrowOf(IOperation operation) =>
             operation switch
             {
                 IThrowOperation thrown => thrown,
                 IExpressionStatementOperation { Operation: IThrowOperation thrown } => thrown,
-                IBlockOperation { Operations: [var only] } => ThrowOf(only),
+                IBlockOperation when BlockShapes.LoneStatementOf(operation) is { } only => ThrowOf(only),
                 _ => null,
             };
     }
