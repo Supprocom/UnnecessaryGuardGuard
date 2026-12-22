@@ -97,6 +97,12 @@ namespace UnnecessaryGuardGuard.Contracts
                 case IIncrementOrDecrementOperation increment:
                     CheckWrite(increment.Target, null, increment, function, functionRoot);
                     break;
+                case ICoalesceAssignmentOperation coalesce:
+                    CheckWrite(coalesce.Target, coalesce.Value, coalesce, function, functionRoot);
+                    break;
+                case IDeconstructionAssignmentOperation deconstruction:
+                    CheckDeconstruction(deconstruction, function, functionRoot);
+                    break;
                 case IFieldInitializerOperation fieldInitializer:
                     foreach (var field in fieldInitializer.InitializedFields)
                     {
@@ -189,6 +195,17 @@ namespace UnnecessaryGuardGuard.Contracts
                     LazyFacts(),
                     provenUnprovenMessage: $"This return of '{method.Name}' must meet {Describe(unproven)}, and nothing here proves it.",
                     cutMessage: $"This return of '{method.Name}' has contract {Describe(unproven)} and UGG stopped at its analysis budget{CutReasonSuffix(LazyFacts())}; consider verifying that the returned value meets {Describe(unproven)}.");
+            }
+        }
+
+        // Each target gets the value in the same place of the tuple written out; where the values aren't written out, nothing proves them.
+        private void CheckDeconstruction(IDeconstructionAssignmentOperation deconstruction, IMethodSymbol? function, IOperation functionRoot)
+        {
+            IOperation[] targets = WriteTargets.AssignedBy(deconstruction).ToArray();
+            IOperation[] values = WriteTargets.Parts(deconstruction.Value).ToArray();
+            for (int i = 0; i < targets.Length; i++)
+            {
+                CheckWrite(targets[i], values.Length == targets.Length ? values[i] : null, deconstruction, function, functionRoot);
             }
         }
 

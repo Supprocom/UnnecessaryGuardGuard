@@ -249,22 +249,15 @@ namespace UnnecessaryGuardGuard.ClassOne
             var countedWrites = 0;
             foreach (IOperation node in loop.Body.DescendantsAndSelf().Concat(step.DescendantsAndSelf()))
             {
-                ILocalSymbol? target = node switch
-                {
-                    IAssignmentOperation { Target: ILocalReferenceOperation local } => local.Local,
-                    IIncrementOrDecrementOperation { Target: ILocalReferenceOperation local } => local.Local,
-                    IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: ILocalReferenceOperation local } => local.Local,
-                    _ => null,
-                };
                 if (node is ILoopOperation or ILabeledOperation or IBranchOperation { BranchKind: BranchKind.GoTo } or IAwaitOperation or IReturnOperation { Kind: OperationKind.YieldReturn })
                 {
                     return false;
                 }
 
-                if (target is not null)
+                foreach (ILocalReferenceOperation target in WriteTargets.TargetsOf(node).OfType<ILocalReferenceOperation>())
                 {
-                    written.Add(target);
-                    if (SymbolEqualityComparer.Default.Equals(target, counter))
+                    written.Add(target.Local);
+                    if (SymbolEqualityComparer.Default.Equals(target.Local, counter))
                     {
                         countedWrites++;
                     }

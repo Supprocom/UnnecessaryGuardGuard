@@ -115,9 +115,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 && !body.DescendantsAndSelf().Any(WritesOrHandsOutAParameter))).Value;
 
         private static bool WritesOrHandsOutAParameter(IOperation node) =>
-            node is IAssignmentOperation { Target: IParameterReferenceOperation }
-                or IIncrementOrDecrementOperation { Target: IParameterReferenceOperation }
-                or IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: IParameterReferenceOperation }
+            WriteTargets.TargetsOf(node).Any(static target => target is IParameterReferenceOperation)
             || (node is IParameterReferenceOperation && IsTakenByReference(node.Syntax));
 
         // `ref p` (a ref local, a ref reassignment, a ref return or a ref conditional) and `&p`; a `ref` argument is read from its operation.

@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
 using UnnecessaryGuardGuard.Typing;
 
 namespace UnnecessaryGuardGuard.Guards
@@ -103,7 +104,7 @@ namespace UnnecessaryGuardGuard.Guards
                 IIncrementOrDecrementOperation => true,
                 IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } => true,
                 IAddressOfOperation => true,
-                ITupleOperation { Parent: IDeconstructionAssignmentOperation deconstruction } tuple => ReferenceEquals(deconstruction.Target, tuple),
+                ITupleOperation => WriteTargets.IsTarget(operation),
                 _ => false,
             };
         }

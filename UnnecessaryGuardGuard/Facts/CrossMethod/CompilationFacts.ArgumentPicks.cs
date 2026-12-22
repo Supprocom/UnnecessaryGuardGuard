@@ -52,8 +52,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 switch (node)
                 {
-                    case IAssignmentOperation { Target: IParameterReferenceOperation }:
-                    case IIncrementOrDecrementOperation { Target: IParameterReferenceOperation }:
+                    case IAssignmentOperation or IIncrementOrDecrementOperation when WriteTargets.AssignedBy(node).Any(static target => target is IParameterReferenceOperation):
                     case IArgumentOperation { Parameter.RefKind: not RefKind.None, Value: IParameterReferenceOperation }:
                     case IAnonymousFunctionOperation or ILocalFunctionOperation:
                         return false;

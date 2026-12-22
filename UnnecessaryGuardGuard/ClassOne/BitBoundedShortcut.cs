@@ -124,7 +124,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 IArgumentOperation argument => argument.Parameter is not { RefKind: RefKind.None },
                 _ => node.Syntax.Parent is RefExpressionSyntax
                     || node.Syntax.Parent is PrefixUnaryExpressionSyntax prefix && prefix.IsKind(SyntaxKind.AddressOfExpression)
-                    || node.Parent is ITupleOperation { Parent: IDeconstructionAssignmentOperation },
+                    || node.Parent is ITupleOperation && WriteTargets.IsTarget(node),
             };
 
         private static ISymbol? VariableOf(IOperation operation) =>
