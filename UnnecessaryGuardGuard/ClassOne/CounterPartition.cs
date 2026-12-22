@@ -242,6 +242,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 IInvocationOperation invocation => invocation.Parent is { } parent && GrownBy(parent) is { } grown && counters.Contains(grown),
                 IObjectCreationOperation creation => KeepsToItself(facts, creation),
                 IPropertyReferenceOperation read => FactCalls.IsLibraryProperty(read.Property, facts.Context.Compilation) || FactCalls.IsPlainAutoProperty(read.Property),
+                // `"" + value` and a positional pattern call ToString and Deconstruct with no invocation to show it.
+                IBinaryOperation { Type.SpecialType: SpecialType.System_String } joined => IsReadAsText(joined.LeftOperand) && IsReadAsText(joined.RightOperand),
+                IRecursivePatternOperation { DeconstructSymbol: { } deconstruct } => !WellKnown.HasSourceLocation(deconstruct),
                 IBinaryOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method),
                 IUnaryOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method),
                 IConversionOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method),
@@ -251,6 +254,19 @@ namespace UnnecessaryGuardGuard.ClassOne
                     or IInterpolatedStringOperation or ISpreadOperation or IDeconstructionAssignmentOperation or IEventAssignmentOperation or IWithOperation => false,
                 _ => true,
             });
+
+        // A string, or a value whose text .NET writes itself.
+        private static bool IsReadAsText(IOperation operand)
+        {
+            while (operand is IConversionOperation { OperatorMethod: null } conversion)
+            {
+                operand = conversion.Operand;
+            }
+
+            return operand.Type?.SpecialType is SpecialType.System_String or SpecialType.System_Char or SpecialType.System_Boolean
+                or SpecialType.System_Byte or SpecialType.System_Int32 or SpecialType.System_Int64
+                or SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal;
+        }
 
         // A write through a `ref` local of the parameter's type may move the parameter to another collection, and a library property
         // that is set may add to one: a dictionary's indexer does. A list's indexer and a ref-returning one change no count.
