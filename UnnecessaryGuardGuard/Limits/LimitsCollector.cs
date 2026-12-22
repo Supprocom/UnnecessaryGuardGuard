@@ -352,6 +352,23 @@ namespace UnnecessaryGuardGuard.Limits
             return defined;
         }
 
+        private void NoteDotNetNamed(IOperation? operand)
+        {
+            foreach (var named in Literals.DotNetValuesIn(operand))
+            {
+                _store.DotNetValues.Add(named);
+            }
+        }
+
+        // A zero that bounds an integer from the side where indexes start.
+        private void NoteIndexStart(IOperation value, IOperation origin)
+        {
+            if (Literals.IsZero(origin) && IsIntegerType(value.Type) && IsBareIntegerLiteralOrigin(origin))
+            {
+                _store.IndexStarts.Add(origin);
+            }
+        }
+
         private void RecordComparisonPartBound(
             IOperation left,
             IOperation right,
@@ -797,6 +814,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return;
             }
 
+            NoteDotNetNamed(candidate.Value);
             var provenance = flow.Classify(candidate.Value);
             if (!provenance.Parameters.IsEmpty)
             {
@@ -1193,6 +1211,11 @@ namespace UnnecessaryGuardGuard.Limits
         private void CoalesceFallback(ICoalesceOperation coalesce, ValueFlow flow, IOperation root, ISymbol owner)
         {
             var from = flow.Classify(coalesce.Value);
+            if (IsNumberLike(coalesce.WhenNull))
+            {
+                NoteDotNetNamed(coalesce.WhenNull);
+            }
+
             if (flow.ClassifyKeepingDotNetNamedValues(coalesce.WhenNull) is { IsLiteral: true, Origin: { } origin } literal && IsNumberLike(coalesce.WhenNull))
             {
                 var (zeroExempt, zeroUnproven) = Literals.IsZero(origin) ? ZeroFallbackKind(coalesce, root, owner) : (false, false);
@@ -1702,9 +1725,10 @@ namespace UnnecessaryGuardGuard.Limits
                     // Why: the source of the 2 is the .NET signatures of `Math.Min(a, b)` and `Math.Max(a, b)`, which take two arguments.
                     if (!Guards.ClampCalls.IsClamp(invocation)
                         && arguments is [var leftArgument, var rightArgument]
-                        && flow.Classify(leftArgument).IsLiteral != flow.Classify(rightArgument).IsLiteral)
+                        && (flow.Classify(leftArgument).IsLiteral != flow.Classify(rightArgument).IsLiteral
+                            || Literals.DotNetValuesIn(leftArgument).Any() || Literals.DotNetValuesIn(rightArgument).Any()))
                     {
-                        var firstIsLiteral = flow.Classify(leftArgument).IsLiteral;
+                        var firstIsLiteral = flow.Classify(leftArgument).IsLiteral || Literals.DotNetValuesIn(leftArgument).Any();
                         bounds.Add(firstIsLiteral ? leftArgument : rightArgument);
                         value = firstIsLiteral ? rightArgument : leftArgument;
                     }
@@ -1728,6 +1752,12 @@ namespace UnnecessaryGuardGuard.Limits
             var narrowedFrom = flow.Classify(value);
             foreach (var bound in bounds)
             {
+                NoteDotNetNamed(bound);
+                if (value is not null)
+                {
+                    NoteIndexStart(value, bound);
+                }
+
                 BoundOfGuard(guard, flow.Classify(bound), narrowedFrom, "clamp");
             }
         }
@@ -1816,7 +1846,13 @@ namespace UnnecessaryGuardGuard.Limits
                 return (false, false);
             }
 
-            if (!isEquality || !IsBareIntegerLiteralOrigin(origin))
+            if (!isEquality)
+            {
+                NoteIndexStart(value, origin);
+                return (true, false);
+            }
+
+            if (!IsBareIntegerLiteralOrigin(origin))
             {
                 return (true, false);
             }
@@ -1965,13 +2001,15 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         // Splits a comparison into the value and the bound: the literal side is the bound, else the side read from a property.
-        private static bool TrySplit(
+        private bool TrySplit(
             (IOperation Left, IOperation Right) comparison,
             ValueFlow flow,
             out IOperation value,
             out Provenance valueProvenance,
             out Provenance bound)
         {
+            NoteDotNetNamed(comparison.Left);
+            NoteDotNetNamed(comparison.Right);
             var left = flow.Classify(comparison.Left);
             var right = flow.Classify(comparison.Right);
             value = comparison.Left;
@@ -2233,6 +2271,11 @@ namespace UnnecessaryGuardGuard.Limits
             }
             else if (bound.IsLiteral && bound.Origin is { } origin)
             {
+                if (!isEquality)
+                {
+                    NoteIndexStart(valueOperation, origin);
+                }
+
                 if (Literals.IsZero(origin)
                     || MatchesDeclaredInRangeContract(valueOperation, origin)
                     || DefinedByDotNet(DotNetMeaning.IsDefinedComparison(valueOperation, origin, flow, memberBlocks, _state.Compilation, out var comparedParameter, out var comparedLiteral), origin))

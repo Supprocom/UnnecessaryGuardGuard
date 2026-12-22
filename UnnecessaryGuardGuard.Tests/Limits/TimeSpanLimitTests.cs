@@ -57,16 +57,12 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("_ = Task.Delay(Timeout.InfiniteTimeSpan);")]
         [InlineData("_ = t.Wait(Timeout.InfiniteTimeSpan);")]
         [InlineData("s.CancelAfter(Timeout.InfiniteTimeSpan);")]
-        public async Task ADocumentedTimeSpanLimitIsNotAFindingAsync(string statement) =>
-            Assert.Empty(await FindingsAsync(statement).ConfigureAwait(true));
-
-        [Theory]
         [InlineData("_ = new System.Diagnostics.Process().WaitForExit(TimeSpan.FromMilliseconds(-1));")]
         [InlineData("_ = h.WaitOne(TimeSpan.FromMilliseconds(-1));")]
         [InlineData("_ = h.WaitOne(new TimeSpan(0, 0, 0, 0, -1));")]
         [InlineData("_ = th.Join(TimeSpan.FromMilliseconds(-1));")]
         [InlineData("_ = new Timer(_ => { }, null, TimeSpan.FromMilliseconds(-1), TimeSpan.FromMilliseconds(-1));")]
-        public async Task ADocumentedInfiniteWrittenAsANumberIsAnInformationAsync(string statement)
+        public async Task ADocumentedTimeSpanLimitIsAnInformationAsync(string statement)
         {
             var found = await AllAsync(statement).ConfigureAwait(true);
             Assert.NotEmpty(found);

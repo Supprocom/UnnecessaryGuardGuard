@@ -806,21 +806,23 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        // Owner's rule: a number written for the meaning .NET gives it is an Information that says "consider", not silence. A zero stays
-        // as it is, and so does a value written by its name.
+        // Owner's rule: a value that is no finding because .NET gives it its meaning is an Information that says "consider", not silence.
+        // A place that already has a finding keeps that one alone.
         private void ReportDotNetValues()
         {
-            foreach (var origin in _store.DotNetValues
-                .Where(origin => IsWrittenNumber(origin) && !Literals.IsZero(origin) && !_state.IsInsideClassOnePart(origin.Syntax.GetLocation()))
-                .OrderBy(origin => Order(origin.Syntax.GetLocation())))
+            foreach (var (value, atIndexStart) in _store.DotNetValues.Select(value => (value, false))
+                .Concat(_store.IndexStarts.Select(value => (value, true)))
+                .Where(entry => !_state.IsInsideClassOnePart(entry.Item1.Syntax.GetLocation()))
+                .OrderBy(entry => Order(entry.Item1.Syntax.GetLocation())))
             {
+                var words = IsWrittenNumber(value) ? Literals.NounPhrase(value, Literals.TextOf(value), _store.LiteralFields) : value.Syntax.ToString();
                 EmitInfo(
                     DiagnosticIds.LiteralBound,
-                    origin.Syntax.GetLocation(),
+                    value.Syntax.GetLocation(),
                     string.Format(
                         CultureInfo.InvariantCulture,
                         "This is {0}, a value .NET gives a meaning here; consider whether that meaning is the one you intend.",
-                        Literals.NounPhrase(origin, Literals.TextOf(origin), _store.LiteralFields)));
+                        atIndexStart ? "0, where indexes start" : words));
             }
         }
 
@@ -884,6 +886,11 @@ namespace UnnecessaryGuardGuard.Limits
                         || (Literals.IsZero(defaultOp) && ValidityTests.StripConversions(defaultOp) is IFieldReferenceOperation)
                         || Literals.ContainsNamedSource(defaultOp, _state.Compilation, _state.GetSemanticModel, dotNetNamedClears: !ConfigurationTypes.IsMemberOf(site.Parameter.ContainingSymbol, ConfigurationTypes.Of(_state.Compilation))))
                     {
+                        foreach (var named in Literals.DotNetValuesIn(defaultOp))
+                        {
+                            _store.DotNetValues.Add(named);
+                        }
+
                         continue;
                     }
 

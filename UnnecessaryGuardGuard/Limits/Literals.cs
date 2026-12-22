@@ -293,6 +293,18 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        /// <summary>
+        /// The numbers and time spans written in the operand by the name .NET gives them (<c>int.MaxValue</c>, <c>Timeout.Infinite</c>,
+        /// <c>Array.MaxLength</c>). An enum member or a string is a value of another kind.
+        /// </summary>
+        public static IEnumerable<IOperation> DotNetValuesIn(IOperation? operand) =>
+            operand is null
+                ? Enumerable.Empty<IOperation>()
+                : operand.DescendantsAndSelf().Where(node => node is IFieldReferenceOperation or IPropertyReferenceOperation
+                    && node.Type is { TypeKind: not TypeKind.Enum } type
+                    && IsQuantityType(type)
+                    && (IsTypeExtremeField(node) || IsDotNetNamedField(node) || IsArrayMaxLengthProperty(node) || IsSimdVectorCountProperty(node)));
+
         private static bool IsDirectNamedSource(IOperation node) =>
             node is ISizeOfOperation
             || IsTypeExtremeField(node)

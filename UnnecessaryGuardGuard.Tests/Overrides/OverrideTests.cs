@@ -96,6 +96,42 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             Assert.Contains("stands after code on its line", messages[1], StringComparison.Ordinal);
         }
 
+        // What the message says to do: both IDs on the first line, one Why: for the two.
+        [Fact]
+        public Task TwoIdsOnTheFirstLineShareOneWhyAsync() => ProbeRun.VerifyAsync(
+            """
+            class C
+            {
+                void M(int x)
+                {
+                    // UGG override: UGG1001, UGG1002
+                    // Why: fast-math build
+                    if (x > 0) { }
+                }
+            }
+            """,
+            ProbeAnalyzer.OnIfConditions("UGG1001", "UGG1002"));
+
+        [Fact]
+        public async Task ASecondHeaderSaysToPutItsIdOnTheFirstLineAsync()
+        {
+            const string source = """
+                class C
+                {
+                    void M(int x)
+                    {
+                        // UGG override: UGG1002
+                        // Why: fast-math build
+                        // UGG override: UGG7001
+                        if (x > 0) { }
+                    }
+                }
+                """;
+            var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnIfConditions("UGG1002")).ConfigureAwait(true);
+            var reported = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG3004", StringComparison.Ordinal));
+            Assert.Contains("a comment block has one header. Put its ID on the first line", reported.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+
         [Fact]
         public async Task OnlyABlockThatCoversNothingIsReportedAsMisplaced()
         {

@@ -150,7 +150,8 @@ namespace UnnecessaryGuardGuard.Overrides
             var headerText = header.ToString();
 
             // Only the first line's IDs are read: a header further down in the block covers nothing.
-            misplaced?.AddRange(lines.Where(line => line != header && IsHeader(line)).Select(comment => new MisplacedHeader(tree, comment.Span, AfterCode: false)));
+            var second = headerText.StartsWith(HeaderPrefix, StringComparison.Ordinal);
+            misplaced?.AddRange(lines.Where(line => line != header && IsHeader(line)).Select(comment => new MisplacedHeader(tree, comment.Span, AfterCode: false, second)));
             if (!headerText.StartsWith(HeaderPrefix, StringComparison.Ordinal))
             {
                 return;
