@@ -77,6 +77,11 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public static class R { public static void Keep(List<TimeSpan> all, TimeSpan one = default) => all.Add(one); }", "R.Keep(new List<TimeSpan>());")]
         [InlineData("public sealed class R { private TimeSpan _longest; public void Seen(TimeSpan one) { if (one > _longest) { _longest = one; } } }", "new R().Seen(TimeSpan.Zero);")]
         [InlineData("public static class R { public static Task Pause(TimeSpan by, TimeSpan seen) { Console.WriteLine(seen); return Task.Delay(by); } }", "_ = R.Pause(span, TimeSpan.Zero);")]
+        [InlineData("public static class R { public static void Pause(Task t, TimeSpan by) => t.Wait((int)by.TotalMilliseconds); }", "R.Pause(t, TimeSpan.Zero);")]
+        [InlineData("public static class R { private static DateTime _until; public static void Start(TimeSpan budget) => _until = DateTime.UtcNow + budget; public static bool Over(DateTime at) => at > _until; public static bool Spent() => Over(DateTime.UtcNow); }", "R.Start(TimeSpan.Zero);")]
+        [InlineData("public sealed class R { public TimeSpan By { get; set; } } public static class Q { public static Task Pause(R r) => Task.Delay(r.By); }", "_ = new R { By = TimeSpan.Zero };")]
+        [InlineData("public static class R { public static Task Pause(this Task t, TimeSpan by) => Task.Delay(by); }", "_ = t.Pause(TimeSpan.Zero);")]
+        [InlineData("public interface IWait { TimeSpan By { get; set; } } public sealed class R : IWait { public TimeSpan By { get; set; } public Task Pause() => Task.Delay(By); }", "IWait w = new R(); w.By = TimeSpan.Zero;")]
         public async Task AZeroForAnOwnMemberThatReachesNoTimeLimitIsNoLimitAsync(string members, string statement) =>
             Assert.Empty(await FindingsAsync(members, statement).ConfigureAwait(true));
 
