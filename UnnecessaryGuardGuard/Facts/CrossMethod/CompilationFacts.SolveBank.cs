@@ -661,7 +661,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             for (int i = 0; i < receipt.ThrowHelpers.Length; i++)
             {
-                _ = symbolFacts.ThrowHelperOf(receipt.ThrowHelpers[i]);
+                (IMethodSymbol method, ImmutableArray<SyntaxNode> conditions) = receipt.ThrowHelpers[i];
+                if (!SolveReceipt.SameConditions(conditions, symbolFacts.ThrowHelperOf(method)))
+                {
+                    return false;
+                }
             }
 
             if (compFacts is not null)
