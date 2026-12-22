@@ -202,6 +202,26 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
             Assert.Contains(strict.Findings, f => string.Equals(f.Id, "UGG1001", StringComparison.Ordinal) && string.Equals(f.Severity, "Error", StringComparison.Ordinal));
         }
 
+        // The .targets warnings are MSBuild's own: TreatWarningsAsErrors is a compiler setting that MSBuild does not read, and
+        // WarningsAsErrors is one it does.
+        [Theory]
+        [InlineData("<RunAnalyzers>false</RunAnalyzers>", "UGG9002")]
+        [InlineData("<IsTestProject>true</IsTestProject><IsPackable>true</IsPackable>", "UGG9005")]
+        public async Task ABuildCheckStopsTheBuildOnlyWhenWarningsAsErrorsNamesItAsync(string cause, string id)
+        {
+            var source = Usings + "public static class C { public static int One() => 1; }\n";
+            var treated = "<PropertyGroup><TreatWarningsAsErrors>true</TreatWarningsAsErrors>" + cause + "</PropertyGroup>";
+            var named = "<PropertyGroup><TreatWarningsAsErrors>true</TreatWarningsAsErrors><WarningsAsErrors>$(WarningsAsErrors);UGG9002;UGG9004;UGG9005</WarningsAsErrors>" + cause + "</PropertyGroup>";
+
+            var warned = await PackedConsumer.BuildAsync(One(source), extra: treated).ConfigureAwait(true);
+            var stopped = await PackedConsumer.BuildAsync(One(source), extra: named).ConfigureAwait(true);
+
+            Assert.True(warned.ExitCode == 0, Describe(warned) + "\n" + warned.Log);
+            Assert.Contains("warning " + id, warned.Log, StringComparison.Ordinal);
+            Assert.True(stopped.ExitCode != 0, Describe(stopped) + "\n" + stopped.Log);
+            Assert.Contains("error " + id, stopped.Log, StringComparison.Ordinal);
+        }
+
         private static async Task<BuiltProject> BuildWithEditorConfigAsync(string source, string editorConfig)
         {
             var folder = System.IO.Directory.CreateTempSubdirectory("ugg-editorconfig-").FullName;
