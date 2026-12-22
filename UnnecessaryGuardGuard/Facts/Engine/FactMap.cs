@@ -23,8 +23,25 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         internal Entry[] RawEntries => _entries ?? Array.Empty<Entry>();
 
-        public static FactMap<TValue> FromSorted(List<Entry> sorted) =>
-            sorted.Count == 0 ? Empty : new FactMap<TValue>(sorted.ToArray());
+        // The list a map is being built in, kept by the thread between two builds: a map copies it, so its buffer is free again.
+        [ThreadStatic]
+        private static List<Entry>? _spare;
+
+        /// <summary>An empty list to build a map in; <see cref="FromSorted"/> takes it back, and the caller must not use it after that.</summary>
+        public static List<Entry> Builder()
+        {
+            List<Entry> list = _spare ?? new List<Entry>();
+            _spare = null;
+            return list;
+        }
+
+        public static FactMap<TValue> FromSorted(List<Entry> sorted)
+        {
+            FactMap<TValue> map = sorted.Count == 0 ? Empty : new FactMap<TValue>(sorted.ToArray());
+            sorted.Clear();
+            _spare = sorted;
+            return map;
+        }
 
         public bool SameBackingAs(FactMap<TValue> other) =>
             ReferenceEquals(RawEntries, other.RawEntries);
@@ -130,7 +147,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 {
                     if (kept is null)
                     {
-                        kept = new List<Entry>(entries.Length - sizeof(byte));
+                        kept = Builder();
                         for (int p = 0; p < i; p++)
                         {
                             kept.Add(entries[p]);

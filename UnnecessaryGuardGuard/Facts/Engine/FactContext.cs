@@ -702,7 +702,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The tracked values an expression reads, with the arrays and indexes of the elements it reads.</summary>
         public ImmutableArray<TrackedValue> ReadsOf(IOperation expression)
         {
-            ImmutableArray<TrackedValue>.Builder reads = ImmutableArray.CreateBuilder<TrackedValue>();
+            ImmutableArray<TrackedValue>.Builder? reads = null;
             foreach (IOperation node in expression.DescendantsAndSelf())
             {
                 TrackedValue? key = TryGetKey(node);
@@ -711,6 +711,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     continue;
                 }
 
+                reads ??= ImmutableArray.CreateBuilder<TrackedValue>();
                 reads.Add(key);
                 if (key.Array is not null && key.Index is not null)
                 {
@@ -719,7 +720,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
             }
 
-            return reads.ToImmutable();
+            return reads is null ? ImmutableArray<TrackedValue>.Empty : reads.ToImmutable();
         }
 
         private static bool PreservesValue(IConversionOperation conversion)

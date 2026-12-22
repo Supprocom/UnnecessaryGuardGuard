@@ -823,7 +823,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static List<FactMap<TItem>.Entry> CopyEntryPrefix<TItem>(FactMap<TItem>.Entry[] source, int count)
             where TItem : class
         {
-            var list = new List<FactMap<TItem>.Entry>(source.Length);
+            List<FactMap<TItem>.Entry> list = FactMap<TItem>.Builder();
             for (int i = 0; i < count; i++)
             {
                 list.Add(source[i]);

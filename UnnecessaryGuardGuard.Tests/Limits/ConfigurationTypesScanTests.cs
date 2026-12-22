@@ -8,6 +8,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
     /// <summary>The scan binds only calls under a loader's name; the symbol still decides what is a loader.</summary>
     public sealed class ConfigurationTypesScanTests
     {
+        private static readonly string[] OnlySettings = { "Settings" };
+
         private const string Binder = """
             namespace Microsoft.Extensions.Configuration
             {
@@ -19,18 +21,27 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 }
             }
 
+            namespace Newtonsoft.Json
+            {
+                public static class JsonConvert
+                {
+                    public static T? DeserializeObject<T>(string value) => default;
+                }
+            }
+
             public sealed class Settings { public int Max { get; set; } }
             """;
 
         private static string[] ConfigurationTypesOf(string source)
         {
             var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, source);
+            Assert.Empty(AnalyzerHarness.CompilerErrors(compilation));
             return ConfigurationTypes.Of(compilation).Select(type => type.Name).ToArray();
         }
 
         [Fact]
         public void ATypeArgumentPassedOnThroughOtherGenericMethodsIsFollowedToItsCall() => Assert.Equal(
-            new[] { "Settings" },
+            OnlySettings,
             ConfigurationTypesOf("""
                 using Microsoft.Extensions.Configuration;
 
@@ -49,14 +60,15 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
         [Theory]
         [InlineData("_ = c.Get<Settings>();")]
-        [InlineData("_ = Get<Settings>(c);")]
+        [InlineData("_ = ConfigurationBinder.Get<Settings>(c);")]
         [InlineData("_ = c?.Get<Settings>();")]
-        [InlineData("_ = (Get<Settings>)(c);")]
+        [InlineData("_ = DeserializeObject<Settings>(string.Empty);")]
+        [InlineData("_ = (DeserializeObject<Settings>)(string.Empty);")]
         public void ALoaderCalledThroughAUsingStaticOrAsAnExtensionIsFound(string call) => Assert.Equal(
-            new[] { "Settings" },
+            OnlySettings,
             ConfigurationTypesOf($$"""
                 using Microsoft.Extensions.Configuration;
-                using static Microsoft.Extensions.Configuration.ConfigurationBinder;
+                using static Newtonsoft.Json.JsonConvert;
 
                 public static class Boot
                 {
