@@ -27,10 +27,21 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public async Task ACheckAfterCodeThatCanClearTheFieldIsNotCalledUnnecessaryAsync(string members) =>
             Assert.False(await ReportsAsync(members).ConfigureAwait(true));
 
-        // Nothing runs between: the second check stays reported, and so does one after text made of a number.
+        // Nothing runs between: the second check stays reported. From the third on, each is a row above with only the code that runs taken out.
         [Theory]
         [InlineData("private string? _name;\npublic void Name(string? name) { _name = name; }\npublic void M()\n{\nif (_name == null) { return; }\nvar sum = 1;\nif (_name == null) { return; }\nUse();\n}")]
         [InlineData("private string? _name;\npublic void Name(string? name) { _name = name; }\npublic void M()\n{\nif (_name == null) { return; }\nvar text = $\"{1}\" + 2;\nif (_name == null) { return; }\nUse();\n}")]
+        [InlineData("private string? _name;\npublic void Name(string? name) { _name = name; }\npublic void M(System.Collections.BitArray bits)\n{\nif (bits.Count == 0) { return; }\nvar sum = 1;\nif (bits.Count == 0) { return; }\nUse();\n}")]
+        [InlineData("private string? _name;\npublic void Name(string? name) { _name = name; }\npublic static int operator +(C c, int x) { c._name = null; return x; }\npublic void M()\n{\nif (_name == null) { return; }\nint sum = 1 + 1;\nif (_name == null) { return; }\nUse();\n}")]
+        [InlineData("private string? _name;\npublic void Name(string? name) { _name = name; }\npublic static int operator -(C c) { c._name = null; return 0; }\npublic void M()\n{\nif (_name == null) { return; }\nint sum = -1;\nif (_name == null) { return; }\nUse();\n}")]
+        [InlineData("private string? _name;\npublic void Name(string? name) { _name = name; }\npublic static implicit operator int(C c) { c._name = null; return 0; }\npublic void M()\n{\nif (_name == null) { return; }\nint number = 1;\nif (_name == null) { return; }\nUse();\n}")]
+        [InlineData("private string? _name;\npublic void Name(string? name) { _name = name; }\npublic override string ToString() { _name = null; return string.Empty; }\npublic void M()\n{\nif (_name == null) { return; }\nvar text = \"a\" + 1;\nif (_name == null) { return; }\nUse();\n}")]
+        [InlineData("private string? _name;\npublic void Name(string? name) { _name = name; }\npublic void Deconstruct(out int a, out int b) { _name = null; a = 0; b = 0; }\npublic void M()\n{\nif (_name == null) { return; }\nvar (a, b) = (1, 2);\nif (_name == null) { return; }\nUse();\n}")]
+        [InlineData("private string? _name;\npublic void Name(string? name) { _name = name; }\npublic void Deconstruct(out int a, out int b) { _name = null; a = 0; b = 0; }\npublic void M()\n{\nif (_name == null) { return; }\nbool both = (1, 2) is (1, 2);\nif (_name == null) { return; }\nUse();\n}")]
+        [InlineData("private string? _name;\npublic void Name(string? name) { _name = name; }\npublic int Length { get { _name = null; return 1; } }\npublic int this[int i] => i;\npublic void M()\n{\nif (_name == null) { return; }\nvar first = (new int[1])[^1];\nif (_name == null) { return; }\nUse();\n}")]
+        [InlineData("private string? _name;\npublic void Name(string? name) { _name = name; }\nprivate int Value { set { _name = null; } }\npublic void M()\n{\nif (_name == null) { return; }\nvar value = 1;\nif (_name == null) { return; }\nUse();\n}")]
+        [InlineData("private string? _name;\npublic void Name(string? name) { _name = name; }\npublic System.Collections.Generic.IEnumerable<int> M()\n{\nif (_name == null) { yield break; }\nvar sum = 1;\nif (_name == null) { yield break; }\nyield return sum;\nUse();\n}")]
+        [InlineData("private string? _name;\npublic void Name(string? name) { _name = name; }\npublic async System.Threading.Tasks.Task M()\n{\nif (_name == null) { return; }\nvar sum = 1;\nif (_name == null) { return; }\nawait System.Threading.Tasks.Task.Yield();\nUse();\n}")]
         public async Task ACheckNothingCanHaveUndoneIsReportedAsync(string members) =>
             Assert.True(await ReportsAsync(members).ConfigureAwait(true));
 
