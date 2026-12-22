@@ -58,15 +58,22 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             || !compilation.GetTypesByMetadataName(Namespace + "NotEmptyAttribute").IsEmpty
             || !compilation.GetTypesByMetadataName(Namespace + "PropagatesNonFiniteAttribute").IsEmpty;
 
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ISymbol, System.Runtime.CompilerServices.StrongBox<Contract?>> CachedContracts = new();
+
         /// <summary>The contract on a parameter, a return value (the method), a field or a property; null when there is none.</summary>
-        public static Contract? Of(ISymbol? target)
+        public static Contract? Of(ISymbol? target) =>
+            target is null
+                ? null
+                : CachedContracts.GetValue(target, static s => new System.Runtime.CompilerServices.StrongBox<Contract?>(ReadContract(s))).Value;
+
+        private static Contract? ReadContract(ISymbol target)
         {
-            if (target is null)
+            var attributes = target is IMethodSymbol method ? method.GetReturnTypeAttributes() : target.GetAttributes();
+            if (attributes.IsEmpty)
             {
                 return null;
             }
 
-            var attributes = target is IMethodSymbol method ? method.GetReturnTypeAttributes() : target.GetAttributes();
             var finite = false;
             var notEmpty = false;
             var propagates = false;
@@ -74,31 +81,28 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             double? maximum = null;
             foreach (var attribute in attributes)
             {
-                var name = attribute.AttributeClass?.ToDisplayString();
-                if (name is null || !name.StartsWith(Namespace, StringComparison.Ordinal))
+                if (attribute.AttributeClass is { ContainingNamespace: { Name: "UnnecessaryGuardGuard", ContainingNamespace.IsGlobalNamespace: true }, Name: var attrName })
                 {
-                    continue;
-                }
-
-                // UGG override: UGG7001
-                // Why: the source of the 2 is the signature of `UnnecessaryGuardGuard.InRangeAttribute(double minimum, double maximum)`, which takes the lower and upper bounds as its two constructor arguments.
-                switch (name.Substring(Namespace.Length))
-                {
-                    case "FiniteAttribute":
-                        finite = true;
-                        break;
-                    case "NotEmptyAttribute":
-                        notEmpty = true;
-                        break;
-                    case "PropagatesNonFiniteAttribute":
-                        propagates = true;
-                        break;
-                    case "InRangeAttribute" when attribute.ConstructorArguments is [var lowArgument, var highArgument]:
-                        minimum = ConstantReads.DoubleOf(lowArgument);
-                        maximum = ConstantReads.DoubleOf(highArgument);
-                        break;
-                    default:
-                        break;
+                    // UGG override: UGG7001
+                    // Why: the source of the 2 is the signature of `UnnecessaryGuardGuard.InRangeAttribute(double minimum, double maximum)`, which takes the lower and upper bounds as its two constructor arguments.
+                    switch (attrName)
+                    {
+                        case "FiniteAttribute":
+                            finite = true;
+                            break;
+                        case "NotEmptyAttribute":
+                            notEmpty = true;
+                            break;
+                        case "PropagatesNonFiniteAttribute":
+                            propagates = true;
+                            break;
+                        case "InRangeAttribute" when attribute.ConstructorArguments is [var lowArgument, var highArgument]:
+                            minimum = ConstantReads.DoubleOf(lowArgument);
+                            maximum = ConstantReads.DoubleOf(highArgument);
+                            break;
+                        default:
+                            break;
+                    }
                 }
             }
 

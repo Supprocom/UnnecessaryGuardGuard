@@ -304,6 +304,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private ValueFact EvaluateInvocation(FactState state, IInvocationOperation invocation)
         {
             IMethodSymbol method = invocation.TargetMethod;
+            if (method.ReturnsVoid)
+            {
+                return FactTypes.TopOfExpression(invocation.Type);
+            }
+
             if (KeyUnionModel.MinimumLength(invocation, _context.Root, _context.SymbolFacts, _context.Compilation) is { } minimumLength)
             {
                 return NotNullOf(invocation.Type).WithLength(Interval.AtLeast(minimumLength));
