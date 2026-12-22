@@ -71,6 +71,10 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [InlineData("if (Reads(operation.ReturnedValue!, _wanted))", "if (!Reads(operation.ReturnedValue!, _wanted))")]
         [InlineData("wanted.Length == 0", "wanted.Length == 1")]
         [InlineData("base.VisitReturn(operation);", "Report(); base.VisitReturn(operation);")]
+        // A read that may throw: of what was only tested inside the branch before it, a cast, and a string that runs ToString.
+        [InlineData("base.VisitReturn(operation);", "IOperation? returned = operation.ReturnedValue; if (returned is not null && Reads(returned, _wanted)) Report(); var type = returned!.Type; base.VisitReturn(operation);")]
+        [InlineData("base.VisitReturn(operation);", "var cast = (ILiteralOperation)operation.ReturnedValue!; base.VisitReturn(operation);")]
+        [InlineData("base.VisitReturn(operation);", "var text = \"kind \" + operation.Kind; base.VisitReturn(operation);")]
         public async Task AShortcutPastAWalkThatMayActIsKeptAsync(string from, string to)
         {
             var changed = Shortcut.Replace(from, to, StringComparison.Ordinal);
