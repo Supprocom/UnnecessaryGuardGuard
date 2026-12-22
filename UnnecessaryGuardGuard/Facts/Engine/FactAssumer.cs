@@ -463,7 +463,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // A null pointer parameter whose callers pass it in a pair with its count: the count is 0.
         private FactState AssumeZeroPartner(FactState state, IOperation operand)
         {
-            if (FactContext.Unwrap(operand) is not IParameterReferenceOperation { Parameter: var pointer }
+            // "p == null" compares a pointer converted to another pointer type, which is null exactly when p is.
+            IOperation tested = operand;
+            while (tested is IConversionOperation { OperatorMethod: null, Type: IPointerTypeSymbol, Operand: { Type: IPointerTypeSymbol } inner })
+            {
+                tested = inner;
+            }
+
+            if (FactContext.Unwrap(tested) is not IParameterReferenceOperation { Parameter: var pointer }
                 || !SymbolEqualityComparer.Default.Equals(pointer.ContainingSymbol, _context.Method)
                 || _context.CompilationFacts is not { } facts
                 || _context.Root is not { } body
