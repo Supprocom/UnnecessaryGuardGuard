@@ -19,6 +19,9 @@ namespace UnnecessaryGuardGuard.ClassOne
     {
         private const string Walker = "Microsoft.CodeAnalysis.Operations.OperationWalker";
 
+        // Where the walker's Visit and the Visit methods of its operations are declared.
+        private const string Visitor = "Microsoft.CodeAnalysis.Operations.OperationVisitor";
+
         private readonly CompilationFacts _compilation;
         private readonly HashSet<IMethodSymbol> _inProgress = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<ISymbol, Known> _fields = new(SymbolEqualityComparer.Default);
@@ -54,7 +57,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 || FactContext.Unwrap(walker) is not ILocalReferenceOperation receiver
                 || !SymbolEqualityComparer.Default.Equals(receiver.Local, declarator.Symbol)
                 || !string.Equals(walk.TargetMethod.Name, nameof(OperationWalker.Visit), StringComparison.Ordinal)
-                || !WellKnown.IsLibraryType(walk.TargetMethod.ContainingType, Walker)
+                || !WellKnown.IsLibraryType(walk.TargetMethod.ContainingType, Walker, Visitor)
                 || walk.Arguments is not [var walked]
                 || !IsPlainWalker(type))
             {
@@ -206,7 +209,10 @@ namespace UnnecessaryGuardGuard.ClassOne
                         return false;
                     }
 
-                    return (condition == Known.False || Run(branch.WhenTrue, values))
+                    // What the condition shows holds where it is true, and nowhere else.
+                    var whenTrue = new Dictionary<ISymbol, Known>(values, SymbolEqualityComparer.Default);
+                    Refine(branch.Condition, whenTrue);
+                    return (condition == Known.False || Run(branch.WhenTrue, whenTrue))
                         && (branch.WhenFalse is null || Run(branch.WhenFalse, values));
                 case IVariableDeclarationGroupOperation group:
                     foreach (IVariableDeclaratorOperation declarator in group.Declarations.SelectMany(static declaration => declaration.Declarators))
@@ -261,7 +267,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IPropertyReferenceOperation property:
                     return Property(property, values);
                 case IConversionOperation { OperatorMethod: null } conversion:
-                    return Value(conversion.Operand, values);
+                    return Converted(conversion, values);
                 case IDelegateCreationOperation { Target: IAnonymousFunctionOperation }:
                     return Known.NotNull;
                 case IUnaryOperation { OperatorMethod: null, IsChecked: false } unary:
@@ -307,9 +313,32 @@ namespace UnnecessaryGuardGuard.ClassOne
             return property.Type.IsReferenceType && property.NullableAnnotation == NullableAnnotation.NotAnnotated ? Known.NotNull : Known.Unknown;
         }
 
+        // Only a conversion that cannot throw: "as", or an implicit one.
+        private Known? Converted(IConversionOperation conversion, Dictionary<ISymbol, Known> values)
+        {
+            if (Value(conversion.Operand, values) is not { } operand)
+            {
+                return null;
+            }
+
+            if (conversion.IsTryCast)
+            {
+                return operand == Known.Null ? Known.Null : Known.Unknown;
+            }
+
+            return conversion.Conversion.IsImplicit && conversion.Operand.Type is not ({ IsTupleType: true } or { TypeKind: TypeKind.Dynamic })
+                ? operand
+                : null;
+        }
+
         private Known? Binary(IBinaryOperation binary, Dictionary<ISymbol, Known> values)
         {
+            // Joining a string with an object runs its ToString, and decimal arithmetic can overflow.
             if (binary.OperatorKind is BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder
+                || binary.Type?.SpecialType == SpecialType.System_Decimal
+                || (binary.Type?.SpecialType == SpecialType.System_String
+                    && (binary.LeftOperand.Type?.SpecialType != SpecialType.System_String
+                        || binary.RightOperand.Type?.SpecialType != SpecialType.System_String))
                 || Value(binary.LeftOperand, values) is not { } left)
             {
                 return null;
@@ -321,12 +350,14 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return Known.False;
             }
 
+            // What the left side shows holds on the right side of "&&" only.
+            var within = new Dictionary<ISymbol, Known>(values, SymbolEqualityComparer.Default);
             if (binary.OperatorKind == BinaryOperatorKind.ConditionalAnd)
             {
-                Refine(binary.LeftOperand, values);
+                Refine(binary.LeftOperand, within);
             }
 
-            if (Value(binary.RightOperand, values) is not { } right)
+            if (Value(binary.RightOperand, within) is not { } right)
             {
                 return null;
             }
@@ -382,7 +413,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IDeclarationPatternOperation declaration:
                     if (declaration.DeclaredSymbol is { } declared)
                     {
-                        values[declared] = Known.NotNull;
+                        // "var x" takes a null too.
+                        values[declared] = declaration.MatchesNull ? Known.Unknown : Known.NotNull;
                     }
 
                     return true;
@@ -425,7 +457,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             // The base method walks the children, which comes back to the overrides run here.
-            if (WellKnown.IsLibraryType(method.ContainingType, Walker))
+            if (WellKnown.IsLibraryType(method.ContainingType, Walker, Visitor))
             {
                 return call.Instance is IInstanceReferenceOperation
                     && call.Arguments.All(argument => Value(argument.Value, values) is not null)
