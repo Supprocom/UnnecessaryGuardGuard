@@ -204,6 +204,37 @@ namespace UnnecessaryGuardGuard.Analysis
         private IReadOnlyDictionary<SyntaxTree, ImmutableArray<Microsoft.CodeAnalysis.Text.TextSpan>>? _removedClassOneByTree;
         private CompilationFacts? _currentFacts;
         private readonly ConcurrentDictionary<MethodFactsKey, Lazy<MethodFacts?>> _currentStrictMethodFacts = new();
+        private readonly ConcurrentDictionary<IReadOnlyDictionary<SyntaxTree, ImmutableArray<Microsoft.CodeAnalysis.Text.TextSpan>>, CompilationFacts> _removedFactsViews =
+            new(RemovedMapReferenceComparer.Instance);
+
+        private sealed class RemovedMapReferenceComparer : IEqualityComparer<IReadOnlyDictionary<SyntaxTree, ImmutableArray<Microsoft.CodeAnalysis.Text.TextSpan>>>
+        {
+            public static RemovedMapReferenceComparer Instance { get; } = new();
+
+            public bool Equals(
+                IReadOnlyDictionary<SyntaxTree, ImmutableArray<Microsoft.CodeAnalysis.Text.TextSpan>>? x,
+                IReadOnlyDictionary<SyntaxTree, ImmutableArray<Microsoft.CodeAnalysis.Text.TextSpan>>? y) =>
+                ReferenceEquals(x, y);
+
+            public int GetHashCode(IReadOnlyDictionary<SyntaxTree, ImmutableArray<Microsoft.CodeAnalysis.Text.TextSpan>> obj) =>
+                System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj);
+        }
+
+        /// <summary>Shared cross-method facts view for a given removed-conditions map instance.</summary>
+        public CompilationFacts FactsWithRemoved(IReadOnlyDictionary<SyntaxTree, ImmutableArray<Microsoft.CodeAnalysis.Text.TextSpan>>? removedByTree)
+        {
+            if (removedByTree is not { Count: > 0 })
+            {
+                return Facts;
+            }
+
+            if (ReferenceEquals(removedByTree, _removedClassOneByTree) && _currentFacts is not null)
+            {
+                return _currentFacts;
+            }
+
+            return _removedFactsViews.GetOrAdd(removedByTree, map => Facts.WithRemovedConditions(map));
+        }
 
         /// <summary>True once Class 1 has committed at least one removable guard condition in this compilation.</summary>
         public bool HasRemovedClassOneConditions => _removedClassOneByTree is { Count: > 0 };
@@ -217,7 +248,7 @@ namespace UnnecessaryGuardGuard.Analysis
             if (removedByTree is { Count: > 0 })
             {
                 _removedClassOneByTree = removedByTree;
-                _currentFacts = Facts.WithRemovedConditions(removedByTree);
+                _currentFacts = _removedFactsViews.GetOrAdd(removedByTree, map => Facts.WithRemovedConditions(map));
             }
         }
 

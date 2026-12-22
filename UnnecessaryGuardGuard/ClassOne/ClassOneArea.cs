@@ -405,7 +405,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             Footprint reads;
             using (Footprint.Record(out reads))
             {
-                result = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, candidate.NonPrimary, state, state.Facts.WithRemovedConditions(removedByTree));
+                result = EvaluateGuards(candidate.Block, candidate.Owner, candidate.Guards, candidate.NonPrimary, state, state.FactsWithRemoved(removedByTree));
             }
 
             candidate.Probes.Add((result, reads));
