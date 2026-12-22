@@ -1272,28 +1272,6 @@ namespace UnnecessaryGuardGuard.Guards
                     && StateWrites.Referenced(instance).Any(symbol => collections.Contains(symbol, SymbolEqualityComparer.Default)));
         }
 
-        // A statement after the outermost loop around the `if` that does more than add an element or log: a call, or a write to a field
-        // or property.
-        private bool HasWorkAfterTheLoops(IConditionalOperation conditional, System.Collections.Generic.List<IOperation> region)
-        {
-            ILoopOperation? outermost = null;
-            for (var parent = conditional.Parent; parent is not null; parent = parent.Parent)
-            {
-                outermost = parent as ILoopOperation ?? outermost;
-            }
-
-            return outermost is not null
-                && region.Where(statement => statement.Syntax.SpanStart >= outermost.Syntax.Span.End)
-                    .SelectMany(statement => statement.DescendantsAndSelf())
-                    .OfType<IExpressionStatementOperation>()
-                    .Any(statement => statement.Operation switch
-                    {
-                        IInvocationOperation call => !CollectionStores.IsStore(call) && !SiteColumnRules.IsLogging(_model.Compilation, call, 0),
-                        IAssignmentOperation { Target: IFieldReferenceOperation or IPropertyReferenceOperation } => true,
-                        _ => false,
-                    });
-        }
-
         /// <summary>The <c>return</c> the branch ends with, or null when it does not end with one.</summary>
         internal static IReturnOperation? ReturnOf(IOperation branch) => branch switch
         {
@@ -3405,9 +3383,7 @@ namespace UnnecessaryGuardGuard.Guards
             ImmutableArray<LoopContext> loops)
         {
             var divertsWhenFalse = !ReferenceEquals(dropBranch, conditional.WhenTrue);
-            // A `return` that leaves work after the loop undone loses it whatever the method returns with it.
-            var leavesWorkUndone = ReturnOf(dropBranch) is not null && HasWorkAfterTheLoops(conditional, region);
-            if ((dropExit.Kind != GuardKind.Skip && !(dropExit.Kind == GuardKind.Reject && leavesWorkUndone))
+            if (dropExit.Kind != GuardKind.Skip
                 || region.Count == 0
                 || !RegionReferencesAnyStateOrInput(region)
                 || !loops.Any(loop => loop.IsForEach || (ReturnOf(dropBranch) is not null && GoesThroughByIndex(conditional.Condition, loop)))
@@ -3421,11 +3397,11 @@ namespace UnnecessaryGuardGuard.Guards
                 || ConditionHasSymbolIdentityEquality(conditional.Condition)
                 || ConditionHasFloatingPointArithmeticComparison(conditional.Condition)
                 || ConditionIsGuardedByBoolParameterBeforeRemove(conditional, region)
-                || (RegionEndsWithUnconditionalReturn(region) && !leavesWorkUndone)
+                || RegionEndsWithUnconditionalReturn(region)
                 || EnclosingDescendantsLoopVisitsChildren(conditional)
                 || RegionIsPureValidator(region)
-                || (IsPureBooleanExistenceScanLoop(conditional.Condition, region) && !leavesWorkUndone)
-                || (!ConditionCallsOpaqueNonSdkMethod(conditional.Condition) && BypassedOnlyBuildsLocalResult(region, isDrop: true) && !leavesWorkUndone)
+                || IsPureBooleanExistenceScanLoop(conditional.Condition, region)
+                || (!ConditionCallsOpaqueNonSdkMethod(conditional.Condition) && BypassedOnlyBuildsLocalResult(region, isDrop: true))
                 || (LastBranchOperation(dropBranch) is { BranchKind: BranchKind.Continue } && IsInternalNonStubHelperOrSinkBypass(conditional.Condition, region)))
             {
                 return true;
