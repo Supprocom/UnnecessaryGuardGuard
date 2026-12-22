@@ -401,7 +401,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             if (FactContext.Unwrap(operand) is not IParameterReferenceOperation { Parameter: var pointer }
                 || !SymbolEqualityComparer.Default.Equals(pointer.ContainingSymbol, _context.Method)
-                || _context.CompilationFacts is not { } facts)
+                || _context.CompilationFacts is not { } facts
+                || _context.Root is not { } body
+                || !CrossMethod.CompilationFacts.MayHaveZeroPartner(pointer, body))
             {
                 return state;
             }
