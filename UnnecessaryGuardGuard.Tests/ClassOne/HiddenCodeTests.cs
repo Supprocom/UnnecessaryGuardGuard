@@ -18,7 +18,13 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             + "internal sealed class Source { }\n"
             + "internal sealed class Target { public static implicit operator Target(Source s) { C.S = null; return new Target(); } }\n"
             + "internal sealed class Seq { public System.Collections.Generic.IEnumerator<int> GetEnumerator() { C.S = null; yield break; } }\n"
-            + "internal struct Box { public int P { get => 0; init { C.S = null; } } }\n";
+            + "internal struct Box { public int P { get => 0; init { C.S = null; } } }\n"
+            + "internal sealed class Loud : Exception { public override string Message { get { C.S = null; return \"\"; } } }\n"
+            + "internal sealed class Many : System.Collections.Generic.IReadOnlyCollection<int> { public int Count { get { C.S = null; return 0; } }\n"
+            + "    public System.Collections.Generic.IEnumerator<int> GetEnumerator() { yield break; }\n"
+            + "    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator(); }\n"
+            + "internal sealed class Written { public int Q { get => 0; set { C.S = null; } } }\n"
+            + "internal static class Calm { internal static int X; static void F() { var x = G(); } static int G() { C.S = null; return 0; } }\n";
 
         [Theory]
         [InlineData("_ = Other.X;", false)]
@@ -30,11 +36,37 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [InlineData("_ = \"x\" + builder;", true)]
         [InlineData("_ = \"x\" + uri;", true)]
         [InlineData("_ = \"x\" + all0;", true)]
+        [InlineData("_ = Calm.X;", true)]
+        [InlineData("_ = error.Message;", false)]
+        [InlineData("_ = many.Count;", false)]
+        [InlineData("_ = plain.Count;", true)]
+        [InlineData("_ = string.Create(null, $\"{all0.Length}\");", true)]
+        [InlineData("_ = string.Create(null, $\"{o}\");", false)]
+        [InlineData("(Target first, int second) = pair;", false)]
+        [InlineData("(written.Q, _) = (1, 2);", false)]
         public async Task ACheckAfterCodeNobodyCallsInWritingAsync(string statement, bool unneeded)
         {
             string source = "#nullable enable\nusing System;\n" + Own + "internal static class C\n{\n    internal static string? S;\n"
-                + "    internal static int M(O o, (Source, int) pair, Seq seq, Box box, System.Text.StringBuilder builder, Uri uri, int[] all0)\n    {\n"
+                + "    internal static int M(O o, (Source, int) pair, Seq seq, Box box, System.Text.StringBuilder builder, Uri uri, int[] all0,\n"
+                + "        Exception error, System.Collections.Generic.IReadOnlyCollection<int> many, System.Collections.Generic.ICollection<int> plain, Written written)\n    {\n"
                 + "        S = \"a\";\n        " + statement + "\n        if (S == null) { return 0; }\n        return 1;\n    }\n}\n";
+            var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
+            Assert.Equal(unneeded, diagnostics.Any(d => ErrorIds.Contains(d.Id, StringComparer.Ordinal)));
+        }
+
+        // A hidden method of the program ends what a written call of it would: a private field it never touches stays known.
+        [Theory]
+        [InlineData("_ = other + other;", true)]
+        [InlineData("_ = Quiet.X;", true)]
+        [InlineData("var (a, b) = other;", true)]
+        [InlineData("_ = \"x\" + this;", false)]
+        public async Task AKnownHiddenMethodIsJudgedAsAWrittenCallAsync(string statement, bool unneeded)
+        {
+            string source = "#nullable enable\n"
+                + "internal static class Quiet { internal static int X; static Quiet() { } }\n"
+                + "internal sealed class Other { public static int operator +(Other a, Other b) => 0; public void Deconstruct(out int a, out int b) { a = 0; b = 0; } }\n"
+                + "internal sealed class C\n{\n    private string? _s;\n    public override string ToString() { _s = null; return \"c\"; }\n"
+                + "    internal int M(Other other)\n    {\n        _s = \"a\";\n        " + statement + "\n        if (_s == null) { return 0; }\n        return 1;\n    }\n}\n";
             var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
             Assert.Equal(unneeded, diagnostics.Any(d => ErrorIds.Contains(d.Id, StringComparer.Ordinal)));
         }

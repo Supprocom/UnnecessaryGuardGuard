@@ -114,7 +114,23 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             current = Effect(current, operation, havoc || InConditionalCall(operation));
-            return FactCalls.RunsHiddenCode(operation, _context.Compilation) ? KillNonLocals(current) : current;
+            return AfterHiddenCode(current, operation);
+        }
+
+        // Code that runs unwritten: a known method of the program changes what a written call of it can, anything else everything.
+        private FactState AfterHiddenCode(FactState state, IOperation operation)
+        {
+            if (FactCalls.HiddenCalleesOf(operation, _context.Compilation) is not { } callees)
+            {
+                return KillNonLocals(state);
+            }
+
+            foreach (IMethodSymbol callee in callees)
+            {
+                state = _context.CompilationFacts is { } facts ? KillNonLocalsPreservingFields(state, facts, callee) : KillNonLocals(state);
+            }
+
+            return state;
         }
 
         private FactState Effect(FactState state, IOperation operation, bool havoc)
@@ -143,14 +159,19 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return Capture(state, capture, havoc);
                 case IPropertyReferenceOperation propRef:
                     FactState afterPropRecv = MarkReceiverNotNullIfDereferenced(state, operation, propRef.Instance, havoc);
-                    return FactCalls.IsKillingCall(propRef, _context.Compilation) ? KillNonLocals(afterPropRecv) : afterPropRecv;
+                    // What a hidden getter changes is judged after the operation, as for any hidden code.
+                    return !FactCalls.RunsHiddenCode(propRef, _context.Compilation) && FactCalls.IsKillingCall(propRef, _context.Compilation)
+                        ? KillNonLocals(afterPropRecv)
+                        : afterPropRecv;
                 case IFieldReferenceOperation fieldRef:
                     FactState afterFieldRecv = MarkReceiverNotNullIfDereferenced(state, operation, fieldRef.Instance, havoc);
                     return fieldRef.Type is IArrayTypeSymbol ? AfterArrayUse(afterFieldRecv, fieldRef) : afterFieldRecv;
                 case ILocalReferenceOperation or IParameterReferenceOperation when operation.Type is IArrayTypeSymbol:
                     return AfterArrayUse(state, operation);
                 default:
-                    return FactCalls.IsKillingCall(operation, _context.Compilation) ? KillNonLocals(state) : state;
+                    return !FactCalls.RunsHiddenCode(operation, _context.Compilation) && FactCalls.IsKillingCall(operation, _context.Compilation)
+                        ? KillNonLocals(state)
+                        : state;
             }
         }
 
