@@ -21,6 +21,8 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly Dictionary<ISymbol, Step> _reads = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<ISymbol, Step> _writes = new(SymbolEqualityComparer.Default);
         private ILookup<ISymbol, ISymbol>? _implementations;
+        private ILookup<string, SimpleNameSyntax>? _genericNames;
+        private ILookup<ISymbol, IArgumentOperation>? _constructions;
 
         public TimeLimitSearch(Compilation compilation, Func<SyntaxTree, SemanticModel> modelOf)
         {
@@ -276,7 +278,7 @@ namespace UnnecessaryGuardGuard.Limits
         private IEnumerable<IOperation> UsesOf(ISymbol symbol)
         {
             var index = ProgramIndex.Of(_compilation);
-            IEnumerable<IdentifierNameSyntax> names;
+            IEnumerable<SimpleNameSyntax> names;
             var scope = symbol is IParameterSymbol or ILocalSymbol ? ScopeOf(symbol) : null;
             if (scope is not null)
             {
@@ -285,6 +287,9 @@ namespace UnnecessaryGuardGuard.Limits
             else
             {
                 names = index.Names.TryGetValue(symbol.Name, out var all) ? all : Enumerable.Empty<IdentifierNameSyntax>();
+
+                // A call or a use written with type arguments is a name of its own kind, which the program index doesn't list.
+                names = names.Concat(GenericNames()[symbol.Name]);
             }
 
             foreach (var name in names)
@@ -304,6 +309,38 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        private ILookup<string, SimpleNameSyntax> GenericNames() =>
+            _genericNames ??= _compilation.SyntaxTrees
+                .SelectMany(tree => tree.GetRoot().DescendantNodes().OfType<GenericNameSyntax>())
+                .ToLookup<GenericNameSyntax, string, SimpleNameSyntax>(name => name.Identifier.ValueText, name => name, StringComparer.Ordinal);
+
+        // What is handed to a method's parameters: the arguments of its calls, or of what constructs through it. A constructor is named by
+        // no call: `new T(...)`, `new(...)`, `: this(...)`, `: base(...)` and a primary constructor's base arguments are read as they stand.
+        private IEnumerable<IArgumentOperation> ArgumentsTo(IMethodSymbol method)
+        {
+            if (method.MethodKind != MethodKind.Constructor)
+            {
+                return UsesOf(method).OfType<IInvocationOperation>().SelectMany(call => call.Arguments);
+            }
+
+            _constructions ??= _compilation.SyntaxTrees
+                .SelectMany(tree => tree.GetRoot().DescendantNodes()
+                    .Where(node => node is BaseObjectCreationExpressionSyntax or ConstructorInitializerSyntax or PrimaryConstructorBaseTypeSyntax)
+                    .Select(node => _modelOf(tree).GetOperation(node)))
+                .SelectMany(Constructed)
+                .ToLookup(pair => pair.Constructor, pair => pair.Argument, SymbolEqualityComparer.Default);
+            return _constructions[method];
+        }
+
+        private static IEnumerable<(ISymbol Constructor, IArgumentOperation Argument)> Constructed(IOperation? operation) =>
+            operation switch
+            {
+                IObjectCreationOperation { Constructor: { } constructor } creation =>
+                    creation.Arguments.Select(argument => ((ISymbol)constructor.OriginalDefinition, argument)),
+                IInvocationOperation invocation => invocation.Arguments.Select(argument => ((ISymbol)invocation.TargetMethod.OriginalDefinition, argument)),
+                _ => Enumerable.Empty<(ISymbol Constructor, IArgumentOperation Argument)>(),
+            };
+
         // The member that holds every use of a local or parameter; a setter's `value` is declared by its property.
         private static SyntaxNode? ScopeOf(ISymbol symbol)
         {
@@ -315,7 +352,7 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         // The expression a name stands for: the member access it ends, and the call of a method it names.
-        private static ExpressionSyntax Expression(IdentifierNameSyntax name)
+        private static ExpressionSyntax Expression(SimpleNameSyntax name)
         {
             ExpressionSyntax node = name;
             if ((node.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, node))
@@ -393,6 +430,15 @@ namespace UnnecessaryGuardGuard.Limits
         private Step WriteStep(ISymbol symbol)
         {
             var step = new Step();
+
+            // A record's property holds what its primary constructor's parameter is handed.
+            if (symbol is IPropertySymbol property)
+            {
+                step.Next.AddRange(property.ContainingType.InstanceConstructors
+                    .SelectMany(constructor => constructor.Parameters)
+                    .Where(parameter => SameDeclaration(property, parameter)));
+            }
+
             foreach (var value in WritesInto(symbol))
             {
                 step.Found |= ReadsClock(value);
@@ -432,8 +478,7 @@ namespace UnnecessaryGuardGuard.Limits
         {
             if (symbol is IParameterSymbol { ContainingSymbol: IMethodSymbol method } parameter)
             {
-                return UsesOf(method.OriginalDefinition).OfType<IInvocationOperation>()
-                    .SelectMany(call => call.Arguments)
+                return ArgumentsTo(method.OriginalDefinition)
                     .Where(argument => argument.Parameter?.Ordinal == parameter.Ordinal)
                     .Select(argument => argument.Value);
             }
