@@ -428,7 +428,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // A field of a readonly struct is 0 and every value of the struct keeps another field 0 with it.
         private FactState AssumeZeroFields(FactState state, IOperation operand, IOperation zero)
         {
-            if (FactContext.Unwrap(zero).ConstantValue is not { HasValue: true, Value: 0 }
+            if (FactContext.Unwrap(zero).ConstantValue is not { HasValue: true, Value: System.IConvertible number }
+                || number.ToDecimal(System.Globalization.CultureInfo.InvariantCulture) != decimal.Zero
                 || FactContext.Unwrap(operand) is not IFieldReferenceOperation { Field: var field } reference
                 || !CrossMethod.CompilationFacts.MayHaveZeroPartner(field)
                 || _context.CompilationFacts is not { } facts

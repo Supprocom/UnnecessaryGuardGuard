@@ -17,7 +17,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         internal static bool MayHaveZeroPartner(IFieldSymbol field) =>
             !field.IsStatic
             && field.IsReadOnly
-            && IsInteger(field.Type)
+            && (IsInteger(field.Type) || field.Type.SpecialType is SpecialType.System_IntPtr or SpecialType.System_UIntPtr)
             && field.ContainingType is { TypeKind: TypeKind.Struct, IsReadOnly: true }
             && !field.DeclaringSyntaxReferences.IsEmpty;
 
@@ -126,8 +126,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
-            return (IsZeroOnlyWhen(root, product.RightOperand, count) && IsNeverZero(root, product.LeftOperand))
-                || (IsZeroOnlyWhen(root, product.LeftOperand, count) && IsNeverZero(root, product.RightOperand));
+            var seen = new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default);
+            return (IsZeroOnlyWhen(root, product.RightOperand, count) && IsNeverZero(root, product.LeftOperand, seen))
+                || (IsZeroOnlyWhen(root, product.LeftOperand, count) && IsNeverZero(root, product.RightOperand, seen));
         }
 
         private static bool IsZeroNumber(object? value) =>
@@ -184,15 +185,57 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             && to?.SpecialType is SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64
                 or SpecialType.System_UInt64 or SpecialType.System_IntPtr or SpecialType.System_UIntPtr;
 
-        private bool IsNeverZero(IOperation root, IOperation factor)
+        // Native integers have no ranges in the engine, so this is read off the code: a constant that isn't 0, a conversion that keeps a
+        // nonzero nonzero, a checked product of two such factors, or a local or parameter that only ever gets one.
+        private bool IsNeverZero(IOperation root, IOperation factor, HashSet<IParameterSymbol> seen)
         {
             if (factor.ConstantValue is { HasValue: true, Value: var constant })
             {
                 return !IsZeroNumber(constant);
             }
 
-            return HeldBy(root, factor) is IParameterSymbol parameter
-                && FactOf(parameter).Range.Meet(Interval.Range(0, 0)).IsEmpty;
+            switch (factor)
+            {
+                case IConversionOperation { OperatorMethod: null } conversion:
+                    return (conversion.IsChecked || conversion.Conversion.IsImplicit || IsNotNarrowing(conversion.Operand.Type, conversion.Type))
+                        && IsNeverZero(root, conversion.Operand, seen);
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.Multiply, IsChecked: true, OperatorMethod: null } product:
+                    return IsNeverZero(root, product.LeftOperand, seen) && IsNeverZero(root, product.RightOperand, seen);
+                default:
+                    break;
+            }
+
+            return HeldBy(root, factor) switch
+            {
+                ILocalSymbol when ValueOf(root, factor) is var held && held != factor => IsNeverZero(root, held, seen),
+                IParameterSymbol parameter => IsRefusedWhenZero(root, parameter, factor) || IsNeverPassedZero(parameter, seen),
+                _ => false,
+            };
+        }
+
+        // A statement of the body itself, above the use, throws when the parameter is 0.
+        private static bool IsRefusedWhenZero(IOperation root, IParameterSymbol parameter, IOperation use) =>
+            root.Descendants().OfType<IInvocationOperation>().Any(call =>
+                call.TargetMethod.Name is "ThrowIfZero" or "ThrowIfNegativeOrZero"
+                && WellKnown.IsLibraryType(call.TargetMethod.ContainingType, "System.ArgumentOutOfRangeException")
+                && call.Parent is IExpressionStatementOperation { Parent: IBlockOperation { Parent: null or IMethodBodyBaseOperation or IConstructorBodyOperation } }
+                && call.Syntax.Span.End <= use.Syntax.SpanStart
+                && call.Arguments.Any(argument => argument.Value is IConversionOperation { Operand: IParameterReferenceOperation { Parameter: var wrapped } }
+                    ? SymbolEqualityComparer.Default.Equals(wrapped, parameter)
+                    : argument.Value is IParameterReferenceOperation { Parameter: var passed } && SymbolEqualityComparer.Default.Equals(passed, parameter)));
+
+        private bool IsNeverPassedZero(IParameterSymbol parameter, HashSet<IParameterSymbol> seen)
+        {
+            if (parameter.ContainingSymbol is not IMethodSymbol method || !HasNoUnknownCallers(method) || !seen.Add(parameter))
+            {
+                return false;
+            }
+
+            var sites = Index.SitesOf(method);
+            return sites.Count != 0
+                && sites.All(site => site.FunctionRoot is { } root
+                    && FindParameterArgument(site, parameter.OriginalDefinition) is { } argument
+                    && IsNeverZero(root, argument.Value, seen));
         }
     }
 }
