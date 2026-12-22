@@ -34,6 +34,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             private readonly System.Collections.Generic.List<float> _source = new();
             private int Touched { get { _source.Add(0f); return _source.Count; } }
             private static void Grow(System.Collections.Generic.List<float> list) => list.Add(0f);
+            private static System.Collections.Generic.IReadOnlyList<float> Held = new float[1];
+            private static readonly System.Collections.Generic.List<float> Shared = new();
+            private static readonly System.Lazy<int> Once = new(() => { Shared.Add(0f); return 1; });
             """;
 
         // The early return on an empty list is reported too, as a narrowing of its own; this asks only for the guard below the loop.
@@ -54,6 +57,28 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1002");
         }
 
+        // Setting a key the dictionary lacks adds to it, so the counters no longer add up to the count.
+        [Theory]
+        [InlineData("", "items[-1] = 1f;")]
+        [InlineData("items[-1] = 1f;", "")]
+        public async Task ADictionaryThatGrowsKeepsTheGuardAsync(string beforeGrow, string after)
+        {
+            string method = Method("rest.Count == 0", beforeGrow, string.Empty, after)
+                .Replace("IReadOnlyList<float> items", "IDictionary<int, float> items", System.StringComparison.Ordinal);
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(method)).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1002");
+        }
+
+        // `items` names the caller's variable, so writing that variable changes which count is read.
+        [Fact]
+        public async Task AnInParameterTheCallerCanMoveKeepsTheGuardAsync()
+        {
+            string method = Method("rest.Count == 0", string.Empty, string.Empty, "Held = System.Array.Empty<float>();")
+                .Replace("float M(System", "float M(in System", System.StringComparison.Ordinal);
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(method)).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1002");
+        }
+
         [Theory]
         [InlineData("if (items[i] < 0f) continue;", "", "")]
         [InlineData("if (items[i] < 0f) break;", "", "")]
@@ -66,6 +91,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [InlineData("var same = (System.Collections.Generic.List<float>)items; same.Add(1f);", "", "")]
         [InlineData("", "", "var same = (System.Collections.Generic.List<float>)items; same.Add(1f);")]
         [InlineData("", "", "zeros++;")]
+        [InlineData("", "", "ref var same = ref items; same = _source;")]
+        [InlineData("", "", "var once = Once.Value;")]
+        [InlineData("var once = Once.Value;", "", "")]
         public async Task ABrokenPartitionKeepsTheGuardAsync(string beforeGrow, string other, string after)
         {
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Method("rest.Count == 0", beforeGrow, other, after))).ConfigureAwait(true);
