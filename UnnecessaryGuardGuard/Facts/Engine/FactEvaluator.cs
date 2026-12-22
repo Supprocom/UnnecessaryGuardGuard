@@ -310,6 +310,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return false;
             }
 
+            UnnecessaryGuardGuard.ClassOne.CounterPartition.Trace?.Invoke($"divide: {binary.Syntax} x={x} y={y} atMost={state.HoldsDifferenceAtMost(x, y, 0)} atLeast={state.HoldsDifferenceAtMost(y, x, 0)} divisor={Evaluate(state, divisor).Range}");
             Interval range = Evaluate(state, divisor).Range;
             return !range.IsEmpty && (range.Lo > 0 || range.Hi < 0);
         }
