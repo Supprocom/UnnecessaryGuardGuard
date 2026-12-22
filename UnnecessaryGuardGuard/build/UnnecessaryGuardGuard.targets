@@ -38,26 +38,42 @@
     </PropertyGroup>
   </Target>
 
+  <!-- UGG9002, UGG9004 and UGG9005 are defaults: naming one in NoWarn turns that one off, unless UnnecessaryGuardGuardNarrowingLocked is true
+       (locked mode keeps them). With nothing set, nothing changes. -->
+  <Target Name="UnnecessaryGuardGuardResolveOff">
+    <PropertyGroup>
+      <_UnnecessaryGuardGuardNoWarn>$([System.String]::Copy(';$(NoWarn);').Replace(',', ';').Replace(' ', '').ToUpperInvariant())</_UnnecessaryGuardGuardNoWarn>
+      <_UnnecessaryGuardGuardOff9002>false</_UnnecessaryGuardGuardOff9002>
+      <_UnnecessaryGuardGuardOff9004>false</_UnnecessaryGuardGuardOff9004>
+      <_UnnecessaryGuardGuardOff9005>false</_UnnecessaryGuardGuardOff9005>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(UnnecessaryGuardGuardNarrowingLocked)' != 'true'">
+      <_UnnecessaryGuardGuardOff9002 Condition="$(_UnnecessaryGuardGuardNoWarn.Contains(';UGG9002;'))">true</_UnnecessaryGuardGuardOff9002>
+      <_UnnecessaryGuardGuardOff9004 Condition="$(_UnnecessaryGuardGuardNoWarn.Contains(';UGG9004;'))">true</_UnnecessaryGuardGuardOff9004>
+      <_UnnecessaryGuardGuardOff9005 Condition="$(_UnnecessaryGuardGuardNoWarn.Contains(';UGG9005;'))">true</_UnnecessaryGuardGuardOff9005>
+    </PropertyGroup>
+  </Target>
+
   <!-- UGG9002: analyzers are off, or the UnnecessaryGuardGuard analyzer is not among them. -->
-  <Target Name="UnnecessaryGuardGuardCheckAnalyzers" BeforeTargets="CoreCompile" Condition="'$(IsImplicitlyTriggeredBuild)' != 'true' and '$(UNNECESSARYGUARDGUARD_CHILD_EXEC_SKIP)' != '1'">
+  <Target Name="UnnecessaryGuardGuardCheckAnalyzers" BeforeTargets="CoreCompile" DependsOnTargets="UnnecessaryGuardGuardResolveOff" Condition="'$(IsImplicitlyTriggeredBuild)' != 'true' and '$(UNNECESSARYGUARDGUARD_CHILD_EXEC_SKIP)' != '1'">
     <PropertyGroup>
       <_UnnecessaryGuardGuardAnalyzerCount>@(Analyzer->WithMetadataValue('Filename', 'UnnecessaryGuardGuard')->WithMetadataValue('Extension', '.dll')->Count())</_UnnecessaryGuardGuardAnalyzerCount>
     </PropertyGroup>
     <Error Code="UGG9002"
-           Condition="'$(RunAnalyzers)' == 'false'"
+           Condition="'$(_UnnecessaryGuardGuardOff9002)' != 'true' and '$(RunAnalyzers)' == 'false'"
            Text="analyzers are switched off (RunAnalyzers=false); UnnecessaryGuardGuard can't run. Switch analyzers back on." />
     <Error Code="UGG9002"
-           Condition="'$(RunAnalyzers)' == '' and '$(RunAnalyzersDuringBuild)' == 'false'"
+           Condition="'$(_UnnecessaryGuardGuardOff9002)' != 'true' and '$(RunAnalyzers)' == '' and '$(RunAnalyzersDuringBuild)' == 'false'"
            Text="analyzers are switched off for builds (RunAnalyzersDuringBuild=false); UnnecessaryGuardGuard can't run. Switch analyzers back on." />
     <Error Code="UGG9002"
-           Condition="'$(_UnnecessaryGuardGuardAnalyzerCount)' == '0'"
+           Condition="'$(_UnnecessaryGuardGuardOff9002)' != 'true' and '$(_UnnecessaryGuardGuardAnalyzerCount)' == '0'"
            Text="the UnnecessaryGuardGuard analyzer (UnnecessaryGuardGuard.dll) is not among this project's analyzers (for example ExcludeAssets=&quot;analyzers&quot;); UnnecessaryGuardGuard can't run. Let the package's analyzers load." />
   </Target>
 
   <!-- UGG9005: a packable project marked as a test project. -->
-  <Target Name="UnnecessaryGuardGuardCheckTestProjectIsNotPackable" BeforeTargets="CoreCompile">
+  <Target Name="UnnecessaryGuardGuardCheckTestProjectIsNotPackable" BeforeTargets="CoreCompile" DependsOnTargets="UnnecessaryGuardGuardResolveOff">
     <Error Code="UGG9005"
-           Condition="'$(IsTestProject)' == 'true' and '$(IsPackable)' == 'true'"
+           Condition="'$(_UnnecessaryGuardGuardOff9005)' != 'true' and '$(IsTestProject)' == 'true' and '$(IsPackable)' == 'true'"
            Text="this project has IsTestProject=true and IsPackable=true; a packable project is not a test project. Remove the IsTestProject setting or set IsPackable to false." />
   </Target>
 
@@ -69,8 +85,8 @@
   </Target>
 
   <!-- UGG9004, caller side: a project that is not a test project must not reference one. -->
-  <Target Name="UnnecessaryGuardGuardCheckReferencedTestProjects" BeforeTargets="CoreCompile" Condition="'$(IsTestProject)' != 'true' and '@(ProjectReference)' != ''">
-    <MSBuild Projects="@(ProjectReference)"
+  <Target Name="UnnecessaryGuardGuardCheckReferencedTestProjects" BeforeTargets="CoreCompile" DependsOnTargets="UnnecessaryGuardGuardResolveOff" Condition="'$(IsTestProject)' != 'true' and '@(ProjectReference)' != ''">
+    <MSBuild Condition="'$(_UnnecessaryGuardGuardOff9004)' != 'true'" Projects="@(ProjectReference)"
              Targets="UnnecessaryGuardGuardGetTestProjectState"
              SkipNonexistentTargets="true">
       <Output TaskParameter="TargetOutputs" ItemName="_UnnecessaryGuardGuardReferencedState" />
