@@ -686,6 +686,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             if (CurrentRequest is not null
                 || _helperEvalDepth >= sizeof(short)
                 || !closedType.IsSealed
+                || constrainedProp.SetMethod is not null
+                || queriedProp.SetMethod is not null
+                || constrainedProp.IsStatic
+                || queriedProp.IsStatic
                 || closedType.InstanceConstructors.Length != sizeof(byte)
                 || IsOpenToOutside(closedType.InstanceConstructors[0])
                 || TrackedValue.BackingFieldOf(constrainedProp) is not { } constrainedBacking
