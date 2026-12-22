@@ -396,7 +396,7 @@ namespace UnnecessaryGuardGuard.Guards
             var allNodes = branch.SelectMany(Nodes).ToList();
             var nodes = TraceNodes(compilation, kind, branch, returnType, branchIsValue);
             var calls = nodes.OfType<IInvocationOperation>().ToList();
-            if (nodes.Any(node => IsThrowing(compilation, node)))
+            if (nodes.Any(node => IsThrowing(compilation, node) || ImpliedThrows.Certain(compilation, node)))
             {
                 return ("throws", null);
             }

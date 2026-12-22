@@ -45,6 +45,7 @@ namespace UnnecessaryGuardGuard.Analysis
             Policy = new SeverityPolicy(compilation, options.AnalyzerConfigOptionsProvider, build);
             Facts = new CompilationFacts(compilation, build.IsPackable, GlobalLimits) { ProofObserver = proofObserver };
             Guards.ConsoleWriters.Register(compilation, Facts);
+            Guards.ImpliedThrows.Register(compilation, this);
             Sink = new UggDiagnosticSink(overrides, Policy, new Defer.OtherAnalyzers(compilation, options, build.Analyzers, Facts.ModelOf));
             HasBoundaryAttribute = Analysis.Boundaries.ExistsIn(compilation);
             HasContractAttributes = Contract.ExistsIn(compilation);

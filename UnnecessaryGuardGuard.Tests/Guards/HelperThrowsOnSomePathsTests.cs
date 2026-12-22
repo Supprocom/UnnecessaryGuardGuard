@@ -52,12 +52,35 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Fact]
         public async Task GuardsThatCallAHelperThrowingOnSomePathsAreInfoAndAllWalkedAsync()
         {
-            var found = await GuardsAsync(Shape.Replace("HELPER", "Require(false)", StringComparison.Ordinal)).ConfigureAwait(true);
+            var found = await GuardsAsync(Shape.Replace("HELPER", "Require(DateTime.Now.Ticks > 0)", StringComparison.Ordinal)).ConfigureAwait(true);
 
             Assert.Equal(3, found.Length);
             Assert.All(found, diagnostic => Assert.Equal(DiagnosticSeverity.Info, diagnostic.Severity));
             Assert.All(found, diagnostic => Assert.Contains("throws on some paths only", diagnostic.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal));
         }
+
+        // Where what holds at the call implies the condition the helper throws on, the call is a trace.
+        [Theory]
+        [InlineData("if (x < 0) { Check(x); return; }", "if (value < 0)")]
+        [InlineData("if (x < -5) { Check(x); return; }", "if (value < 0)")]
+        [InlineData("if (x < 0) { Check(1); return; }", "if (value > 0)")]
+        public async Task ACallWhoseThrowConditionIsImpliedIsATraceAsync(string branch, string test) =>
+            Assert.Empty(await GuardsAsync(Implied(branch, test)).ConfigureAwait(true));
+
+        [Theory]
+        [InlineData("if (x < 0) { Check(x); return; }", "if (value < -5)")]
+        [InlineData("if (x < 0) { Check(y); return; }", "if (value < 0)")]
+        public async Task ACallWhoseThrowConditionIsNotImpliedStaysAnInfoAsync(string branch, string test)
+        {
+            var guard = Assert.Single(await GuardsAsync(Implied(branch, test)).ConfigureAwait(true));
+            Assert.Equal(DiagnosticSeverity.Info, guard.Severity);
+        }
+
+        private static string Implied(string branch, string test) =>
+            "using System;\npublic static class C\n{\n"
+            + "    static void Check(int value) { " + test + " { throw new InvalidOperationException(\"no\"); } }\n"
+            + "    static void Use() { }\n"
+            + "    public static void M(int x, int y)\n    {\n        " + branch + "\n        Use();\n    }\n}\n";
 
         [Fact]
         public async Task GuardsThatCallAHelperThatAlwaysThrowsAreTracedAsync()
