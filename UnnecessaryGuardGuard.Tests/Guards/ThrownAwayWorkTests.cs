@@ -124,5 +124,19 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("public void M(IReadOnlyList<Item> items, float[] data, bool strict) { string? first = null; var mixed = false; foreach (var item in items) { if (first is null) first = item.Name; else if (strict) { if (first != item.Name) mixed = true; } } if (mixed) return; Store(first!, data); }")]
         public async Task AComparisonThatASettingSwitchesOnIsNotReportedAsync(string member) =>
             Assert.DoesNotContain("UGG8001", await IdsAsync(member).ConfigureAwait(true));
+
+        // The first element is compared with null, or each element with itself.
+        [Theory]
+        [InlineData("public void M(IReadOnlyList<Item> items, float[] data) { string? previous = null; foreach (var item in items) { if (item.Name != previous) return; previous = item.Name; } Store(previous!, data); }")]
+        [InlineData("public void M(IReadOnlyList<Item> items, float[] data) { foreach (var item in items) { var kept = item.Name; if (item.Name != kept) return; } Store(items[0].Name, data); }")]
+        public async Task AComparisonThatNoTwoElementsTakePartInIsNotReportedAsync(string member) =>
+            Assert.DoesNotContain("UGG8001", await IdsAsync(member).ConfigureAwait(true));
+
+        // The first element is filled in before anything is compared with it.
+        [Theory]
+        [InlineData("public void M(IReadOnlyList<Item> items, float[] data) { string? first = null; foreach (var item in items) { first ??= item.Name; if (item.Name != first) return; } Store(first!, data); }")]
+        [InlineData("public void M(IReadOnlyList<Item> items, float[] data) { string? first = null; foreach (var item in items) { if (first == null) { first = item.Name; continue; } if (item.Name != first) return; } Store(first!, data); }")]
+        public async Task AFirstElementTakenAheadOfTheComparisonIsReportedAsync(string member) =>
+            Assert.Contains("UGG8001", await IdsAsync(member).ConfigureAwait(true));
     }
 }

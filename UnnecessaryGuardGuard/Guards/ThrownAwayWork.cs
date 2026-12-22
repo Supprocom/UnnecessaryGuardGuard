@@ -304,22 +304,27 @@ namespace UnnecessaryGuardGuard.Guards
         // "a != b": a is a chain of reads off the current element, b a local that only ever holds the same chain off an element.
         private bool Differs(IOperation condition, Loop loop) =>
             FactContext.Unwrap(condition) is IBinaryOperation { OperatorKind: BinaryOperatorKind.NotEquals } differ
-            && (IsKeptFromAnElement(differ.LeftOperand, differ.RightOperand, loop) || IsKeptFromAnElement(differ.RightOperand, differ.LeftOperand, loop));
+            && (IsKeptFromAnElement(differ.LeftOperand, differ.RightOperand, differ, loop) || IsKeptFromAnElement(differ.RightOperand, differ.LeftOperand, differ, loop));
 
-        private bool IsKeptFromAnElement(IOperation read, IOperation kept, Loop loop)
+        private bool IsKeptFromAnElement(IOperation read, IOperation kept, IOperation comparison, Loop loop)
         {
             (IOperation root, List<ISymbol> chain) = ChainOf(read);
-            if (!IsCurrent(root, loop) || FactContext.Unwrap(kept) is not ILocalReferenceOperation local || WritesOf(local.Local) is not { } writes)
+            // A local of the loop holds the current element, not another one.
+            if (!IsCurrent(root, loop) || FactContext.Unwrap(kept) is not ILocalReferenceOperation local || WritesOf(local.Local) is not { } writes
+                || local.Local.DeclaringSyntaxReferences.Any(declared => loop.Operation.Syntax.Span.Contains(declared.Span)))
             {
                 return false;
             }
 
             bool taken = false;
+            bool startsNull = false;
+            bool startsAsAnElement = false;
             foreach ((IOperation write, IOperation value) in writes)
             {
                 bool before = write.Syntax.SpanStart < loop.Operation.Syntax.SpanStart;
                 if (before && value.ConstantValue is { HasValue: true, Value: null })
                 {
+                    startsNull = true;
                     continue;
                 }
 
@@ -331,9 +336,51 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 taken = true;
+                startsAsAnElement |= before && write is IVariableDeclaratorOperation;
             }
 
-            return taken;
+            // Compared while still null, an element differs from nothing at all.
+            return taken && (!startsNull || startsAsAnElement || IsTakenBefore(local.Local, comparison, loop));
+        }
+
+        // A test for null that assigns the local stands ahead of the comparison, or the local is filled with "??=" ahead of it.
+        private static bool IsTakenBefore(ILocalSymbol local, IOperation comparison, Loop loop)
+        {
+            for (IOperation child = comparison; !ReferenceEquals(child, loop.Operation) && child.Parent is { } parent; child = parent)
+            {
+                if (parent is IConditionalOperation check && ReferenceEquals(check.WhenFalse, child) && AssignsWhereNull(check, local))
+                {
+                    return true;
+                }
+
+                if (parent is IBlockOperation block
+                    && block.Operations.TakeWhile(statement => !ReferenceEquals(statement, child)).Any(statement =>
+                        (statement is IConditionalOperation earlier && AssignsWhereNull(earlier, local))
+                        || (statement is IExpressionStatementOperation { Operation: ICoalesceAssignmentOperation fill } && IsReferenceTo(fill.Target, local))))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool AssignsWhereNull(IConditionalOperation check, ILocalSymbol local)
+        {
+            bool testsNull = FactContext.Unwrap(check.Condition) switch
+            {
+                IIsPatternOperation { Pattern: IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: null } } } test =>
+                    IsReferenceTo(FactContext.Unwrap(test.Value), local),
+                IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals } equal =>
+                    (equal.RightOperand.ConstantValue is { HasValue: true, Value: null } && IsReferenceTo(FactContext.Unwrap(equal.LeftOperand), local))
+                    || (equal.LeftOperand.ConstantValue is { HasValue: true, Value: null } && IsReferenceTo(FactContext.Unwrap(equal.RightOperand), local)),
+                IUnaryOperation { OperatorKind: UnaryOperatorKind.Not, Operand: IPropertyReferenceOperation { Property.Name: "HasValue", Instance: { } held } } =>
+                    IsReferenceTo(held, local),
+                _ => false,
+            };
+            IEnumerable<IOperation> statements = check.WhenTrue is IBlockOperation block ? block.Operations : new[] { check.WhenTrue };
+            return testsNull && statements.Any(statement =>
+                statement is IExpressionStatementOperation { Operation: ISimpleAssignmentOperation assignment } && IsReferenceTo(assignment.Target, local));
         }
 
         // The field and plain property reads of an expression, and what they start from.
