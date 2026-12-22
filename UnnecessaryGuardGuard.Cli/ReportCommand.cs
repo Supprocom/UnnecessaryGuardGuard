@@ -90,10 +90,9 @@ namespace UnnecessaryGuardGuard.Cli
             }
             var buildFindings = await ReadSarifFindingsAsync(sarifFiles, cancellationToken).ConfigureAwait(false);
             WorkspaceAnalysisResult? workspaceResult;
-            string? workspaceProblem;
             try
             {
-                (workspaceResult, workspaceProblem) = await TryAnalyzeWorkspaceAsync(full, inject, sarifFiles, error, cancellationToken).ConfigureAwait(false);
+                (workspaceResult, _) = await TryAnalyzeWorkspaceAsync(full, inject, sarifFiles, error, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception problem) when (problem is WorkspaceLoadException or WorkspaceIncompleteException)
             {
@@ -111,7 +110,7 @@ namespace UnnecessaryGuardGuard.Cli
             }
 
             collectedFindings?.AddRange(workspaceResult is null ? buildFindings : buildFindings.Concat(workspaceResult.Findings));
-            var otherErrors = await WriteReportOutputAsync(output, buildFindings, workspaceResult, workspaceProblem, logFile, exitCode, cancellationToken).ConfigureAwait(false);
+            var otherErrors = await WriteReportOutputAsync(output, buildFindings, workspaceResult, logFile, exitCode, cancellationToken).ConfigureAwait(false);
             Directory.Delete(work, recursive: true);
             return otherErrors > 0 ? CommandLine.Findings : CommandLine.Success;
         }
@@ -278,7 +277,6 @@ namespace UnnecessaryGuardGuard.Cli
             TextWriter output,
             IReadOnlyList<ReportFinding> buildFindings,
             WorkspaceAnalysisResult? workspaceResult,
-            string? workspaceProblem,
             string logFile,
             int exitCode,
             CancellationToken cancellationToken)
@@ -300,18 +298,6 @@ namespace UnnecessaryGuardGuard.Cli
             foreach (var line in lines)
             {
                 await output.WriteLineAsync(line).ConfigureAwait(false);
-            }
-
-            if (workspaceResult is not null)
-            {
-                foreach (var line in ReportFormatter.FormatUnreported(workspaceResult.UnreportedByProject))
-                {
-                    await output.WriteLineAsync(line).ConfigureAwait(false);
-                }
-            }
-            else
-            {
-                await output.WriteLineAsync("Guards by the principle that 0.1.0 does not report yet: not counted (" + workspaceProblem + ").").ConfigureAwait(false);
             }
 
             await output.WriteLineAsync(string.Format(
