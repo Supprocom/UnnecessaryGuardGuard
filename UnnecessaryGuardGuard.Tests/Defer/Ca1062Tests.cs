@@ -54,6 +54,8 @@ namespace UnnecessaryGuardGuard.Tests.Defer
             public bool Loaded { get; init; } = true;
 
             public string? FileName { get; init; }
+
+            public string Analyzer { get; init; } = "Microsoft.CodeAnalysis.NetAnalyzers";
         }
 
         private static async Task<ImmutableArray<Diagnostic>> RunAsync(string source, Settings settings, DiagnosticAnalyzer analyzer)
@@ -75,7 +77,7 @@ namespace UnnecessaryGuardGuard.Tests.Defer
                 compilation = compilation.ReplaceSyntaxTree(tree, tree.WithFilePath("/src/" + name));
             }
 
-            var loaded = settings.Loaded ? "Microsoft.CodeAnalysis.NetAnalyzers" : "Other";
+            var loaded = settings.Loaded ? settings.Analyzer : "Other";
             var global = "is_global = true\nbuild_property.UnnecessaryGuardGuardTargets = 0.1.0\nbuild_property.IsPackable = false\n"
                 + "build_property.UnnecessaryGuardGuardAnalyzers = " + loaded + "\n" + settings.GlobalConfig;
             var set = AnalyzerConfigSet.Create(new[]
@@ -328,6 +330,22 @@ namespace UnnecessaryGuardGuard.Tests.Defer
                 "public C(int length) { }\npublic class D : C\n{\npublic D(string name) : base(name.Length)\n{\n}\n}\n",
                 "name == null", string.Empty
             },
+            // a null test that belongs to "?.", "??" or "??=" after the check
+            {
+                Member(Get + "\nvar u = name?.Length;\nreturn name.Length;"),
+                Member("var u = name?.Length;\nreturn name.Length;"),
+                "name == null", string.Empty
+            },
+            {
+                Member(Get + "\nreturn name?.Length ?? name.Length;"),
+                Member("return name?.Length ?? name.Length;"),
+                "name == null", string.Empty
+            },
+            {
+                Member(Get + "\nname ??= \"a\";\nreturn name.Length;"),
+                Member("name ??= \"a\";\nreturn name.Length;"),
+                "name == null", string.Empty
+            },
             // a property setter's value
             {
                 "private int _length;\npublic string Name\n{\nset\n{\nif (value == null) { return; }\n_length = value.Length;\n}\n}\n",
@@ -341,6 +359,33 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         public async Task TheMirrorAgreesWithTheRealRuleAsync(string with, string without, string check, string setting)
         {
             await AssertAgreesAsync(Lead + with + "}\n", Lead + without + "}\n", check, setting).ConfigureAwait(true);
+        }
+
+        // S3900 is asked about the same shapes: its model has to follow its own real rule.
+        [Theory]
+        [MemberData(nameof(Rows))]
+        public async Task TheS3900MirrorAgreesWithTheRealRuleAsync(string with, string without, string check, string setting)
+        {
+            var settings = new Settings { EditorConfig = "[*.cs]\ndotnet_diagnostic.S3900.severity = warning\n" + setting, Analyzer = "SonarAnalyzer.CSharp" };
+            var rule = RealAnalyzers.Reporting("S3900");
+            var realWith = await ReportsAsync(Lead + with + "}\n", settings, rule, "S3900").ConfigureAwait(true);
+            var realWithout = await ReportsAsync(Lead + without + "}\n", settings, rule, "S3900").ConfigureAwait(true);
+            var (compilation, options) = Prepare(Lead + with + "}\n", settings);
+            var demanded = Demands(new S3900(compilation, options, each => compilation.GetSemanticModel(each)), compilation, Lead + with + "}\n", check);
+
+            Assert.True(demanded == (realWithout && !realWith), $"S3900 with the check: {realWith}, without: {realWithout}; UGG's model demands it: {demanded}");
+            if (demanded)
+            {
+                Assert.Empty(await UggAsync(Lead + with + "}\n", settings).ConfigureAwait(true));
+            }
+        }
+
+        private static async Task<bool> ReportsAsync(string source, Settings settings, ImmutableArray<DiagnosticAnalyzer> analyzers, string id)
+        {
+            var (compilation, options) = Prepare(source, settings);
+            var found = await compilation.WithAnalyzers(analyzers, options).GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+            Assert.DoesNotContain(found, diagnostic => diagnostic.Id is "AD0001" or "AD0002");
+            return found.Any(diagnostic => string.Equals(diagnostic.Id, id, StringComparison.Ordinal) && diagnostic.Severity != DiagnosticSeverity.Hidden);
         }
 
         [Fact]
@@ -390,10 +435,15 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         private static bool Mirror(string source, string check, Settings settings)
         {
             var (compilation, options) = Prepare(source, settings);
+            return Demands(new Ca1062(compilation, options, each => compilation.GetSemanticModel(each)), compilation, source, check);
+        }
+
+        private static bool Demands(OtherRule rule, Compilation compilation, string source, string check)
+        {
             var tree = compilation.SyntaxTrees.Single();
             var start = source.IndexOf(check, StringComparison.Ordinal);
             var node = tree.GetRoot(TestContext.Current.CancellationToken).FindNode(new TextSpan(start, check.Length), getInnermostNodeForTie: true);
-            return new Ca1062(compilation, options, each => compilation.GetSemanticModel(each)).WouldReportAt(new Place(compilation.GetSemanticModel(tree), node)) is not null;
+            return rule.WouldReportAt(new Place(compilation.GetSemanticModel(tree), node, node)) is not null;
         }
 
         private sealed class ConfigTreeOptions : SyntaxTreeOptionsProvider

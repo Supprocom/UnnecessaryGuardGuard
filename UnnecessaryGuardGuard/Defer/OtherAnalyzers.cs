@@ -42,7 +42,15 @@ namespace UnnecessaryGuardGuard.Defer
             _modelOf = modelOf;
             _table = ImmutableArray.Create<OtherRule>(
                 // https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1062
-                new Ca1062(compilation, options, modelOf));
+                new Ca1062(compilation, options, modelOf),
+                // https://rules.sonarsource.com/csharp/RSPEC-3900
+                new S3900(compilation, options, modelOf),
+                // https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0010
+                new MissingDefault("IDE0010", "Style", "Microsoft.CodeAnalysis.CSharp.CodeStyle", ReportDiagnostic.Hidden),
+                // https://rules.sonarsource.com/csharp/RSPEC-131
+                new MissingDefault("S131", "Critical Code Smell", "SonarAnalyzer.CSharp", ReportDiagnostic.Suppress),
+                // https://rules.sonarsource.com/csharp/RSPEC-126
+                new MissingElse());
         }
 
         /// <summary>True when another analyzer's rule would demand the code this finding calls unnecessary.</summary>
@@ -66,7 +74,12 @@ namespace UnnecessaryGuardGuard.Defer
                     continue;
                 }
 
-                place ??= new Place(_modelOf(tree), CheckedCode(tree.GetRoot().FindNode(span, getInnermostNodeForTie: true)));
+                if (place is null)
+                {
+                    var found = tree.GetRoot().FindNode(span, getInnermostNodeForTie: true);
+                    place = new Place(_modelOf(tree), CheckedCode(found), found);
+                }
+
                 if (rule.WouldReportAt(place) is { } at && !Suppression.At(_compilation, at, rule.Id))
                 {
                     return true;
