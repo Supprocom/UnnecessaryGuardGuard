@@ -92,7 +92,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             new(
                 DiagnosticIds.CoveredByLaterCheck,
                 part,
-                "'" + part.Text + "' is covered by the code below it: when it is true, that code " + exit.Describe() + " too. Delete this check.");
+                "'" + part.Text + "' is covered by the code below it: when it is true, that code " + exit.Describe() + " too.",
+                Removal.Delete);
 
         // The block of the code that follows the guard and the block the guard's own exit leads to. A break leaves to the statement after its loop,
         // and only a loop that ends by itself is a loop the guard can be compared with.

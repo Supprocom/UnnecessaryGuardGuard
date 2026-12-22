@@ -129,18 +129,18 @@ namespace UnnecessaryGuardGuard.ClassOne
                 var properties = System.Collections.Immutable.ImmutableDictionary<string, string?>.Empty
                     .Add(UnnecessaryGuardGuard.Analysis.DiagnosticProperties.CoveredWhen, ConditionOf(covered, needed))
                     .Add(UnnecessaryGuardGuard.Analysis.DiagnosticProperties.NeededWhen, ConditionOf(needed, covered));
-                return new ClassOneFinding(DiagnosticIds.CoveredInSomeCases, part, message, properties);
+                return new ClassOneFinding(DiagnosticIds.CoveredInSomeCases, part, message, Removal.None, properties);
             }
 
             if (covered.All(outcome => outcome.Result.Status == ProofStatus.Never))
             {
                 string facts = ProofText.Describe(covered[0].Result.Basis, context.Facts, new[] { part });
-                return new ClassOneFinding(DiagnosticIds.NeverFires, part, "'" + part.Text + "' is never true here, in every case of " + arms.Subject + ": " + facts + ". Delete this check.");
+                return new ClassOneFinding(DiagnosticIds.NeverFires, part, "'" + part.Text + "' is never true here, in every case of " + arms.Subject + ": " + facts + ".", Removal.Delete);
             }
 
             ProofResult first = covered.First(outcome => outcome.Result.Status != ProofStatus.Never).Result;
             string text = GuardProof.CoveredMessage(part, first, scope.Parts, context.Facts.Context);
-            return new ClassOneFinding(DiagnosticIds.CoveredByLaterCheck, part, text.Substring(0, text.Length - " Delete this check.".Length).TrimEnd('.') + ", in every case of " + arms.Subject + ". Delete this check.");
+            return new ClassOneFinding(DiagnosticIds.CoveredByLaterCheck, part, text.TrimEnd('.') + ", in every case of " + arms.Subject + ".", Removal.Delete);
         }
 
         /// <summary>

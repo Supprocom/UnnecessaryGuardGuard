@@ -6,54 +6,88 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.ClassOne
 {
     /// <summary>
-    /// Deleting a null check of a value the compiler still sees as maybe null leaves a CS86xx behind. The end of such a
-    /// finding names the way out: drop the '?' where every write to the declaration is non-null and all of them are seen,
-    /// and otherwise '!' with its override.
+    /// Deleting a null check of a value the compiler still sees as maybe null leaves a CS86xx behind. A finding that asks for
+    /// that names the way out: drop the '?' where every write to the declaration is non-null and all of them are seen, and
+    /// otherwise '!' with its override.
     /// </summary>
     internal static class NullableEnding
     {
-        private const string Delete = " Delete this check.";
+        private const string Override = " where the compiler then warns, with '// UGG override: UGG4003' and a Why: that says why it can't be null";
 
-        public static string Apply(string message, SyntaxNode check, UggCompilationState state)
+        /// <summary>The finding's message: its proof, then what to do.</summary>
+        public static string Message(ClassOneFinding finding, UggCompilationState? state)
         {
-            if (!message.EndsWith(Delete, StringComparison.Ordinal))
+            if (finding.Removal == Removal.None)
             {
-                return message;
+                return finding.Reason;
             }
 
-            var model = state.GetSemanticModel(check.SyntaxTree);
-            foreach (var operand in TestedForNull(model.GetOperation(check)))
+            var steps = finding.Removal switch
             {
+                Removal.Delete => new List<string> { "Delete this check" },
+                Removal.MoveAndDelete => new List<string> { "Move that guard up to this point", "delete this check" },
+                Removal.Unconditional => new List<string> { "Make the branch unconditional", "delete the code after it" },
+                _ => throw new System.Diagnostics.UnreachableException(),
+            };
+            var check = state?.GetSemanticModel(finding.Syntax.SyntaxTree).GetOperation(finding.Syntax);
+            if (state is not null && check is not null
+                && WayFor(new[] { check }, state, onlyNotNullTests: finding.Removal == Removal.Unconditional, argumentsChecked: false) is { } way)
+            {
+                steps.Add(way.Declared is null ? "write '" + way.Operand + "!'" + Override : "declare '" + way.Declared + "' without '?'");
+            }
+
+            var last = steps[steps.Count - 1];
+            steps.RemoveAt(steps.Count - 1);
+            return finding.Reason + " " + (steps.Count == 0 ? last : string.Join(", ", steps) + " and " + last) + ".";
+        }
+
+        /// <summary>A sentence that moves a guard's test elsewhere, with the way out where the test goes.</summary>
+        public static string Moved(string sentence, GuardSite guard, UggCompilationState state, bool argumentsChecked)
+        {
+            var checks = guard.FireConditionParts.IsEmpty ? new[] { guard.Operation } : guard.FireConditionParts.ToArray();
+            if (WayFor(checks, state, onlyNotNullTests: false, argumentsChecked) is not { } way)
+            {
+                return sentence + ".";
+            }
+
+            return sentence + (way.Declared is null ? ", and '" + way.Operand + "!' is written" + Override : ", and '" + way.Declared + "' is declared without '?'") + ".";
+        }
+
+        // The first tested value the compiler sees as maybe null, and the declaration whose '?' can go, or null when none can.
+        // With `argumentsChecked` every caller has tested what it passes, so only the other writes count.
+        private static (string Operand, string? Declared)? WayFor(IEnumerable<IOperation> checks, UggCompilationState state, bool onlyNotNullTests, bool argumentsChecked)
+        {
+            foreach (var operand in checks.SelectMany(check => TestedForNull(check, onlyNotNullTests)))
+            {
+                var model = state.GetSemanticModel(operand.SyntaxTree);
                 if (model.GetTypeInfo(operand).Nullability.FlowState != Microsoft.CodeAnalysis.NullableFlowState.MaybeNull)
                 {
                     continue;
                 }
 
                 var declared = SourceOfTheMark(model, model.GetSymbolInfo(operand).Symbol);
-                var name = declared is IMethodSymbol ? operand.ToString() : declared?.Name ?? operand.ToString();
-                var ending = declared is not null && CanDropTheMark(declared, state)
-                    ? " Delete this check and declare '" + name + "' without '?'."
-                    : " Delete this check and write '" + name + "!' where the compiler then warns, with '// UGG override: UGG4003' and a Why: that says why it can't be null.";
-                return message.Substring(0, message.Length - Delete.Length) + ending;
+                var droppable = declared is not null && CanDropTheMark(declared, state, argumentsChecked);
+                return (operand.ToString(), droppable ? declared!.Name : null);
             }
 
-            return message;
+            return null;
         }
 
         // The expressions the check compares with null, matches against null, or hands to a parameter that says so.
-        private static IEnumerable<ExpressionSyntax> TestedForNull(IOperation? check)
+        private static IEnumerable<ExpressionSyntax> TestedForNull(IOperation check, bool onlyNotNullTests)
         {
-            if (check is null)
-            {
-                yield break;
-            }
-
             foreach (var operation in check.DescendantsAndSelf())
             {
+                if (onlyNotNullTests && SaysNull(operation))
+                {
+                    continue;
+                }
+
                 var tested = operation switch
                 {
                     IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } comparison when IsNull(comparison.RightOperand) => comparison.LeftOperand,
@@ -75,6 +109,14 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
         }
+
+        // `== null` or `is null`: true when the value is null, so nothing after it leans on the value.
+        private static bool SaysNull(IOperation operation) => operation switch
+        {
+            IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals } comparison => IsNull(comparison.LeftOperand) || IsNull(comparison.RightOperand),
+            IIsPatternOperation { Pattern: IConstantPatternOperation constant } => IsNull(constant.Value),
+            _ => false,
+        };
 
         private static bool SaysNullness(IParameterSymbol parameter) =>
             parameter.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString()
@@ -114,7 +156,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         }
 
         // True when the '?' stands in this project's source, nothing else fixes the signature, and every write is non-null.
-        private static bool CanDropTheMark(ISymbol declared, UggCompilationState state)
+        private static bool CanDropTheMark(ISymbol declared, UggCompilationState state, bool argumentsChecked)
         {
             if (declared.DeclaringSyntaxReferences is not [var reference])
             {
@@ -136,7 +178,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             return declared switch
             {
-                IParameterSymbol parameter => ParameterTakesOnlyNonNull(parameter, declaration, state),
+                IParameterSymbol parameter => ParameterTakesOnlyNonNull(parameter, declaration, state, argumentsChecked),
                 ILocalSymbol local => declaration.FirstAncestorOrSelf<MemberDeclarationSyntax>() is { } owner
                     && declaration is VariableDeclaratorSyntax { Initializer: { } initializer }
                     && IsNotNull(initializer.Value, state)
@@ -171,7 +213,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 .Any(required => SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(required), member));
         }
 
-        private static bool ParameterTakesOnlyNonNull(IParameterSymbol parameter, SyntaxNode declaration, UggCompilationState state)
+        private static bool ParameterTakesOnlyNonNull(IParameterSymbol parameter, SyntaxNode declaration, UggCompilationState state, bool argumentsChecked)
         {
             if (parameter.RefKind != RefKind.None
                 || parameter.ContainingSymbol is not IMethodSymbol method
@@ -183,7 +225,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             var passed = sites.SelectMany(site => site.Arguments)
                 .Where(argument => argument.Parameter is { } received && received.Ordinal == parameter.Ordinal && argument.ArgumentKind != ArgumentKind.DefaultValue);
-            return passed.All(argument => argument.Value.Syntax is ExpressionSyntax value && IsNotNull(value, state))
+            return (argumentsChecked || passed.All(argument => argument.Value.Syntax is ExpressionSyntax value && IsNotNull(value, state)))
                 && declaration.Parent?.Parent is { } body
                 && AssignmentsAreNotNull(body, parameter, state);
         }
