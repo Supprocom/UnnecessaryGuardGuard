@@ -41,7 +41,7 @@ if (row.IsPadding) continue;
 An override that is no longer needed is reported (UGG3004): a guard the code no longer has, or one that now leaves a trace, takes its override with it.
 
 Each override comment raises a UGGO suggestion at its header (UGGO1001 and so on, in the categories
-`UnnecessaryGuardGuard.Overrides.Class1` to `.Class7`), so overrides stay visible.
+`UnnecessaryGuardGuard.Overrides.Class1` to `.Class8`), so overrides stay visible.
 
 **Don't raise the UGGO diagnostics to errors**: by ID, by category, or with a bulk setting such as
 `dotnet_analyzer_diagnostic.severity = error`. Every override would then fail the build. If you raise them to warnings to
