@@ -12,6 +12,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static readonly ConditionalWeakTable<IPropertySymbol, StrongBox<bool>> AutoPropertyFlags = new();
 
         private readonly int _hash;
+        private object? _slotDomain;
+        private int _slot;
 
         private TrackedValue(TrackedKind kind, ISymbol symbol, ITypeSymbol type)
         {
@@ -67,6 +69,24 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         /// <summary>The declared type of the value.</summary>
         public ITypeSymbol? Type { get; }
+
+        internal bool TryGetCachedSlot(object domain, out int slot)
+        {
+            if (ReferenceEquals(_slotDomain, domain))
+            {
+                slot = _slot;
+                return true;
+            }
+
+            slot = 0;
+            return false;
+        }
+
+        internal void CacheSlot(object domain, int slot)
+        {
+            _slotDomain = domain;
+            _slot = slot;
+        }
 
         /// <summary>True for values a call, <c>lock</c> or <c>await</c> can change: mutable fields and elements.</summary>
         public bool IsNonLocal =>

@@ -1112,6 +1112,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             private readonly ISymbolFacts _inner;
             private HashSet<ISymbol>? _solveAsked;
+            private Dictionary<ISymbol, (ValueFact Fact, DialCuts Cuts)>? _solveFacts;
+            private Dictionary<IMethodSymbol, (bool Pure, DialCuts Cuts)>? _solvePure;
             private int _cuts;
 
             public RecordedSymbolFacts(ISymbolFacts inner)
@@ -1129,6 +1131,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             public void BeginSolve()
             {
                 _solveAsked = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+                if (_inner.UnderlyingCompilationFacts?.HasActiveRequest != true)
+                {
+                    _solveFacts = new Dictionary<ISymbol, (ValueFact, DialCuts)>(SymbolEqualityComparer.Default);
+                    _solvePure = new Dictionary<IMethodSymbol, (bool, DialCuts)>(SymbolEqualityComparer.Default);
+                }
+
                 Queried.BeginSolve();
             }
 
@@ -1137,6 +1145,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 Queried.EndSolve();
                 ISymbol[] asked = _solveAsked is { Count: > 0 } ? _solveAsked.ToArray() : Array.Empty<ISymbol>();
                 _solveAsked = null;
+                _solveFacts = null;
+                _solvePure = null;
                 return asked;
             }
 
@@ -1153,6 +1163,23 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             public ValueFact FactOf(ISymbol symbol)
             {
+                if (_solveFacts is { } cache)
+                {
+                    ISymbol key = symbol.OriginalDefinition;
+                    if (cache.TryGetValue(key, out (ValueFact Fact, DialCuts Cuts) hit))
+                    {
+                        return hit.Fact;
+                    }
+
+                    Queried.RecordFact(symbol);
+                    _ = _solveAsked?.Add(symbol);
+                    ValueFact computed = _inner.FactOf(symbol);
+                    DialCuts cuts = _inner.CutsOfFact(symbol);
+                    AddCuts(cuts);
+                    cache[key] = (computed, cuts);
+                    return computed;
+                }
+
                 Queried.RecordFact(symbol);
                 _ = _solveAsked?.Add(symbol);
 
@@ -1161,16 +1188,37 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return fact;
             }
 
-            public DialCuts CutsOfFact(ISymbol symbol) => _inner.CutsOfFact(symbol);
+            public DialCuts CutsOfFact(ISymbol symbol) =>
+                _solveFacts is { } cache && cache.TryGetValue(symbol.OriginalDefinition, out (ValueFact Fact, DialCuts Cuts) hit)
+                    ? hit.Cuts
+                    : _inner.CutsOfFact(symbol);
 
             public bool IsPure(IMethodSymbol method)
             {
+                if (_solvePure is { } cache)
+                {
+                    IMethodSymbol key = method.OriginalDefinition;
+                    if (cache.TryGetValue(key, out (bool Pure, DialCuts Cuts) hit))
+                    {
+                        return hit.Pure;
+                    }
+
+                    bool computed = _inner.IsPure(method);
+                    DialCuts cuts = _inner.CutsOfPure(method);
+                    AddCuts(cuts);
+                    cache[key] = (computed, cuts);
+                    return computed;
+                }
+
                 bool pure = _inner.IsPure(method);
                 AddCuts(_inner.CutsOfPure(method));
                 return pure;
             }
 
-            public DialCuts CutsOfPure(IMethodSymbol method) => _inner.CutsOfPure(method);
+            public DialCuts CutsOfPure(IMethodSymbol method) =>
+                _solvePure is { } cache && cache.TryGetValue(method.OriginalDefinition, out (bool Pure, DialCuts Cuts) hit)
+                    ? hit.Cuts
+                    : _inner.CutsOfPure(method);
 
             public ValueFact ElementFactOf(ISymbol symbol)
             {

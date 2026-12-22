@@ -14,9 +14,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     /// </summary>
     internal sealed class FactState
     {
-        private readonly ImmutableDictionary<TrackedValue, ValueFact> _facts;
+        private readonly FactMap<ValueFact> _facts;
         private readonly ImmutableDictionary<CaptureId, TrackedValue> _aliases;
-        private readonly ImmutableDictionary<TrackedValue, FactDefinition> _definitions;
+        private readonly FactMap<FactDefinition> _definitions;
         private readonly DifferenceConstraints? _constraints;
         private readonly ImmutableDictionary<PredicateKey, bool> _predicates;
         private readonly ArrayTaint _taint;
@@ -28,9 +28,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private FactState(
             FactContext context,
             bool isBottom,
-            ImmutableDictionary<TrackedValue, ValueFact> facts,
+            FactMap<ValueFact> facts,
             ImmutableDictionary<CaptureId, TrackedValue> aliases,
-            ImmutableDictionary<TrackedValue, FactDefinition> definitions,
+            FactMap<FactDefinition> definitions,
             DifferenceConstraints? constraints,
             ImmutableDictionary<PredicateKey, bool> predicates,
             ArrayTaint taint,
@@ -56,8 +56,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The definitions of the tracked values that have one.</summary>
         public IEnumerable<KeyValuePair<TrackedValue, FactDefinition>> Definitions => _definitions;
 
+        internal FactMap<FactDefinition> DefinitionMap => _definitions;
+
+        internal ImmutableHashSet<TrackedValue>? UnsettledKeys => _unsettled;
+
         /// <summary>The current definition of <paramref name="key"/>, or null when it has none.</summary>
-        public FactDefinition? DefinitionOf(TrackedValue key) => _definitions.TryGetValue(key, out FactDefinition? definition) ? definition : null;
+        public FactDefinition? DefinitionOf(TrackedValue key) => _definitions.Lookup(Context.SlotOf(key));
 
         /// <summary>Attaches or replaces the definition of <paramref name="key"/> without changing any other fact.</summary>
         public FactState WithDefinition(TrackedValue key, FactDefinition definition)
@@ -68,7 +72,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             Context.NoteDefinition(key, definition);
-            return new FactState(Context, isBottom: false, _facts, _aliases, _definitions.SetItem(key, definition), _constraints, _predicates, _taint, _unsettled?.Add(key));
+            return new FactState(Context, isBottom: false, _facts, _aliases, _definitions.SetItem(Context.SlotOf(key), key, definition), _constraints, _predicates, _taint, _unsettled?.Add(key));
         }
 
         /// <summary>True when no tracked value currently holds a symbolic definition.</summary>
@@ -140,10 +144,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         /// <summary>The fact of a key.</summary>
         public ValueFact Get(TrackedValue key) =>
-            Lookup(_facts, key) ?? (key.Kind == TrackedKind.Element && _taint.IsDead(key.Array) ? FactTypes.TopOfExpression(key.Type) : Context.DefaultFor(key));
+            _facts.Lookup(Context.SlotOf(key)) ?? UnnarrowedFact(key);
+
+        private ValueFact UnnarrowedFact(TrackedValue key) =>
+            key.Kind == TrackedKind.Element && _taint.IsDead(key.Array)
+                ? FactTypes.TopOfExpression(key.Type)
+                : Context.DefaultFor(key);
 
         /// <summary>The fact a narrowing set for the key, or null when nothing was narrowed (the key is as its declaration and the outside facts say).</summary>
-        public ValueFact? NarrowedFact(TrackedValue key) => Lookup(_facts, key);
+        public ValueFact? NarrowedFact(TrackedValue key) => _facts.Lookup(Context.SlotOf(key));
 
         /// <summary>The value a flow capture is a copy of, while that value has not changed.</summary>
         public TrackedValue? AliasOf(CaptureId id) => Lookup(_aliases, id);
@@ -178,23 +187,24 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             Context.Note(key);
-            ImmutableDictionary<TrackedValue, ValueFact> facts;
+            int slot = Context.SlotOf(key);
+            FactMap<ValueFact> facts;
             if (fact.SameAs(defaultFact))
             {
-                if (!_facts.ContainsKey(key))
+                if (!_facts.ContainsSlot(slot))
                 {
                     return this;
                 }
 
-                facts = _facts.Remove(key);
+                facts = _facts.Remove(slot);
             }
-            else if (_facts.TryGetValue(key, out ValueFact? existing) && existing.SameAs(fact))
+            else if (_facts.Lookup(slot) is { } existing && existing.SameAs(fact))
             {
                 return this;
             }
             else
             {
-                facts = _facts.SetItem(key, fact);
+                facts = _facts.SetItem(slot, key, fact);
             }
 
             ImmutableHashSet<TrackedValue>? nextUnsettled = _definitions.IsEmpty ? _unsettled : _unsettled?.Add(key);
@@ -241,32 +251,33 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return AsBottom();
             }
 
+            int slot = Context.SlotOf(key);
             ValueFact defaultFact = Context.DefaultFor(key);
-            ImmutableDictionary<TrackedValue, ValueFact> facts;
+            FactMap<ValueFact> facts;
             if (fact.SameAs(defaultFact))
             {
-                facts = _facts.ContainsKey(key) ? _facts.Remove(key) : _facts;
+                facts = _facts.Remove(slot);
             }
-            else if (_facts.TryGetValue(key, out ValueFact? existingFact) && existingFact.SameAs(fact))
+            else if (_facts.Lookup(slot) is { } existingFact && existingFact.SameAs(fact))
             {
                 facts = _facts;
             }
             else
             {
-                facts = _facts.SetItem(key, fact);
+                facts = _facts.SetItem(slot, key, fact);
             }
 
             ImmutableDictionary<CaptureId, TrackedValue> aliases = _aliases.IsEmpty ? _aliases : RemoveAliasesOfSingleKey(key);
-            ImmutableDictionary<TrackedValue, FactDefinition> definitions = AssignSingleKeyDefinitions(key, definition);
+            FactMap<FactDefinition> definitions = AssignSingleKeyDefinitions(slot, key, definition);
             DifferenceConstraints? constraints = RemoveSingleKeyConstraint(key);
             ImmutableDictionary<PredicateKey, bool> predicates = _predicates.IsEmpty
                 ? _predicates
                 : _predicates.RemoveRange(_predicates.Keys.Where(tag => tag.ReadsAny(k => k.Equals(key) || k.DependsOn(key))));
             ArrayTaint taint = key.Type is IArrayTypeSymbol ? _taint.WithArray(key) : _taint;
             ImmutableHashSet<TrackedValue>? unsettled = definitions.IsEmpty && _definitions.IsEmpty ? _unsettled : _unsettled?.Add(key);
-            return ReferenceEquals(facts, _facts)
+            return facts.SameBackingAs(_facts)
                 && ReferenceEquals(aliases, _aliases)
-                && ReferenceEquals(definitions, _definitions)
+                && definitions.SameBackingAs(_definitions)
                 && ReferenceEquals(constraints, _constraints)
                 && ReferenceEquals(predicates, _predicates)
                 && taint.SameAs(_taint)
@@ -291,32 +302,31 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return builder is null ? _aliases : builder.ToImmutable();
         }
 
-        private ImmutableDictionary<TrackedValue, FactDefinition> AssignSingleKeyDefinitions(TrackedValue key, FactDefinition? definition)
+        private FactMap<FactDefinition> AssignSingleKeyDefinitions(int slot, TrackedValue key, FactDefinition? definition)
         {
-            ImmutableDictionary<TrackedValue, FactDefinition> definitions = _definitions;
+            FactMap<FactDefinition> definitions = _definitions;
             if (!definitions.IsEmpty)
             {
                 IReadOnlyList<TrackedValue> readers = Context.ReadersOf(key);
                 for (int i = 0; i < readers.Count; i++)
                 {
                     TrackedValue reader = readers[i];
-                    if (definitions.TryGetValue(reader, out FactDefinition? existing)
+                    int readerSlot = Context.SlotOf(reader);
+                    if (definitions.Lookup(readerSlot) is { } existing
                         && (reader.Equals(key) || reader.DependsOn(key) || existing.Reads.Any(r => r.Equals(key) || r.DependsOn(key))))
                     {
-                        definitions = definitions.Remove(reader);
+                        definitions = definitions.Remove(readerSlot);
                     }
                 }
             }
 
             if (definition is null)
             {
-                return definitions.Remove(key);
+                return definitions.Remove(slot);
             }
 
             Context.NoteDefinition(key, definition);
-            return definitions.TryGetValue(key, out FactDefinition? curDef) && ReferenceEquals(curDef, definition)
-                ? definitions
-                : definitions.SetItem(key, definition);
+            return definitions.SetItem(slot, key, definition);
         }
 
         private DifferenceConstraints? RemoveSingleKeyConstraint(TrackedValue key)
@@ -401,44 +411,46 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return this;
             }
 
-            ImmutableDictionary<TrackedValue, ValueFact>.Builder? builder = null;
-            foreach (KeyValuePair<TrackedValue, ValueFact> pair in _facts)
+            FactMap<ValueFact>.Entry[] entries = _facts.RawEntries;
+            List<FactMap<ValueFact>.Entry>? updated = null;
+            for (int i = 0; i < entries.Length; i++)
             {
-                if (!pair.Value.Length.IsTop && !hasImmutableLength(pair.Key))
+                FactMap<ValueFact>.Entry entry = entries[i];
+                if (!entry.Value.Length.IsTop && !hasImmutableLength(entry.Key))
                 {
-                    builder ??= _facts.ToBuilder();
-                    ValueFact mapped = pair.Value.WithLength(Interval.Top);
-                    if (mapped.SameAs(Context.DefaultFor(pair.Key)))
+                    updated ??= CopyEntryPrefix(entries, i);
+                    ValueFact mapped = entry.Value.WithLength(Interval.Top);
+                    if (!mapped.SameAs(Context.DefaultFor(entry.Key)))
                     {
-                        builder.Remove(pair.Key);
+                        updated.Add(new FactMap<ValueFact>.Entry(entry.Slot, entry.Key, mapped));
                     }
-                    else
-                    {
-                        builder[pair.Key] = mapped;
-                    }
+                }
+                else
+                {
+                    updated?.Add(entry);
                 }
             }
 
-            return builder is null
+            return updated is null
                 ? this
-                : new FactState(Context, isBottom: false, builder.ToImmutable(), _aliases, _definitions, _constraints, _predicates, _taint, unsettled: null);
+                : new FactState(Context, isBottom: false, FactMap<ValueFact>.FromSorted(updated), _aliases, _definitions, _constraints, _predicates, _taint, unsettled: null);
         }
 
         private FactState KillSelected(HashSet<TrackedValue> selected, bool resetUnsettled)
         {
             bool Selected(TrackedValue k) => selected.Contains(k) || selected.Any(k.DependsOn);
-            ImmutableDictionary<TrackedValue, ValueFact> facts = RemoveSelectedFacts(selected);
+            FactMap<ValueFact> facts = RemoveSelectedFacts(selected);
             ImmutableDictionary<CaptureId, TrackedValue> aliases = _aliases.IsEmpty
                 ? _aliases
                 : _aliases.RemoveRange(_aliases.Where(pair => Selected(pair.Value) || Selected(TrackedValue.ForCapture(pair.Key, type: null))).Select(pair => pair.Key));
-            ImmutableDictionary<TrackedValue, FactDefinition> definitions = RemoveSelectedDefinitions(selected, Selected);
+            FactMap<FactDefinition> definitions = RemoveSelectedDefinitions(selected, Selected);
             DifferenceConstraints? constraints = RemoveSelectedConstraints(selected);
             ImmutableDictionary<PredicateKey, bool> predicates = _predicates.IsEmpty
                 ? _predicates
                 : _predicates.RemoveRange(_predicates.Keys.Where(tag => tag.ReadsAny(Selected)));
-            if (ReferenceEquals(facts, _facts)
+            if (facts.SameBackingAs(_facts)
                 && ReferenceEquals(aliases, _aliases)
-                && ReferenceEquals(definitions, _definitions)
+                && definitions.SameBackingAs(_definitions)
                 && ReferenceEquals(constraints, _constraints)
                 && ReferenceEquals(predicates, _predicates))
             {
@@ -449,46 +461,39 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return new FactState(Context, isBottom: false, facts, aliases, definitions, constraints, predicates, _taint, unsettled);
         }
 
-        private ImmutableDictionary<TrackedValue, ValueFact> RemoveSelectedFacts(HashSet<TrackedValue> selected)
+        private FactMap<ValueFact> RemoveSelectedFacts(HashSet<TrackedValue> selected)
         {
             if (_facts.IsEmpty)
             {
                 return _facts;
             }
 
-            ImmutableDictionary<TrackedValue, ValueFact>.Builder? builder = null;
+            FactMap<ValueFact> current = _facts;
             foreach (TrackedValue key in selected)
             {
-                if (_facts.ContainsKey(key))
-                {
-                    builder ??= _facts.ToBuilder();
-                    builder.Remove(key);
-                }
+                current = current.Remove(Context.SlotOf(key));
             }
 
-            return builder is null ? _facts : builder.ToImmutable();
+            return current;
         }
 
-        private ImmutableDictionary<TrackedValue, FactDefinition> RemoveSelectedDefinitions(HashSet<TrackedValue> selected, Func<TrackedValue, bool> isSelected)
+        private FactMap<FactDefinition> RemoveSelectedDefinitions(HashSet<TrackedValue> selected, Func<TrackedValue, bool> isSelected)
         {
             if (_definitions.IsEmpty)
             {
                 return _definitions;
             }
 
-            ImmutableDictionary<TrackedValue, FactDefinition> definitions = _definitions;
+            FactMap<FactDefinition> definitions = _definitions;
             foreach (TrackedValue key in selected)
             {
-                if (definitions.ContainsKey(key))
-                {
-                    definitions = definitions.Remove(key);
-                }
-
+                definitions = definitions.Remove(Context.SlotOf(key));
                 foreach (TrackedValue reader in Context.ReadersOf(key))
                 {
-                    if (definitions.TryGetValue(reader, out FactDefinition? definition) && (isSelected(reader) || definition.Reads.Any(isSelected)))
+                    int readerSlot = Context.SlotOf(reader);
+                    if (definitions.Lookup(readerSlot) is { } definition && (isSelected(reader) || definition.Reads.Any(isSelected)))
                     {
-                        definitions = definitions.Remove(reader);
+                        definitions = definitions.Remove(readerSlot);
                     }
                 }
             }
@@ -529,12 +534,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return this;
             }
 
-            ImmutableDictionary<TrackedValue, ValueFact> facts = _facts.RemoveRange(_facts.Keys.Where(predicate));
+            FactMap<ValueFact> facts = _facts.RemoveWhere(entry => predicate(entry.Key));
             ImmutableDictionary<CaptureId, TrackedValue> aliases = _aliases.RemoveRange(_aliases.Where(pair => predicate(pair.Value) || predicate(TrackedValue.ForCapture(pair.Key, type: null))).Select(pair => pair.Key));
-            IEnumerable<TrackedValue> staleDefinitions = _definitions
-                .Where(pair => predicate(pair.Key) || pair.Value.Reads.Any(predicate))
-                .Select(pair => pair.Key);
-            ImmutableDictionary<TrackedValue, FactDefinition> definitions = _definitions.RemoveRange(staleDefinitions);
+            FactMap<FactDefinition> definitions = _definitions.RemoveWhere(entry => predicate(entry.Key) || entry.Value.Reads.Any(predicate));
             DifferenceConstraints? constraints = _constraints;
             if (constraints is not null)
             {
@@ -559,21 +561,19 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return this;
             }
 
-            ImmutableDictionary<TrackedValue, ValueFact>.Builder facts = _facts.ToBuilder();
-            foreach (KeyValuePair<TrackedValue, ValueFact> pair in _facts)
+            FactMap<ValueFact>.Entry[] entries = _facts.RawEntries;
+            var mappedEntries = new List<FactMap<ValueFact>.Entry>(entries.Length);
+            for (int i = 0; i < entries.Length; i++)
             {
-                ValueFact mapped = map(pair.Key, pair.Value);
-                if (mapped.SameAs(Context.DefaultFor(pair.Key)))
+                FactMap<ValueFact>.Entry entry = entries[i];
+                ValueFact mapped = map(entry.Key, entry.Value);
+                if (!mapped.SameAs(Context.DefaultFor(entry.Key)))
                 {
-                    facts.Remove(pair.Key);
-                }
-                else
-                {
-                    facts[pair.Key] = mapped;
+                    mappedEntries.Add(new FactMap<ValueFact>.Entry(entry.Slot, entry.Key, mapped));
                 }
             }
 
-            return new FactState(Context, isBottom: false, facts.ToImmutable(), _aliases, _definitions, _constraints, _predicates, _taint, unsettled: null);
+            return new FactState(Context, isBottom: false, FactMap<ValueFact>.FromSorted(mappedEntries), _aliases, _definitions, _constraints, _predicates, _taint, unsettled: null);
         }
 
         /// <summary>Records <c>x - y &lt;= c</c>. A contradiction makes the state unreachable.</summary>
@@ -685,14 +685,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             ArrayTaint taint = _taint.Join(other._taint);
-            ImmutableDictionary<TrackedValue, ValueFact> facts = JoinFacts(other);
+            FactMap<ValueFact> facts = JoinFacts(other);
             ImmutableDictionary<CaptureId, TrackedValue> aliases = JoinAliases(other._aliases);
-            ImmutableDictionary<TrackedValue, FactDefinition> definitions = JoinDefinitions(other._definitions);
+            FactMap<FactDefinition> definitions = JoinDefinitions(other._definitions);
             DifferenceConstraints? constraints = JoinConstraints(other._constraints);
             ImmutableDictionary<PredicateKey, bool> predicates = JoinPredicates(other._predicates);
-            if (ReferenceEquals(facts, _facts)
+            if (facts.SameBackingAs(_facts)
                 && ReferenceEquals(aliases, _aliases)
-                && ReferenceEquals(definitions, _definitions)
+                && definitions.SameBackingAs(_definitions)
                 && ReferenceEquals(constraints, _constraints)
                 && ReferenceEquals(predicates, _predicates)
                 && taint.SameAs(_taint))
@@ -703,52 +703,117 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return new FactState(Context, isBottom: false, facts, aliases, definitions, constraints, predicates, taint, unsettled: null);
         }
 
-        private ImmutableDictionary<TrackedValue, ValueFact> JoinFacts(FactState other)
+        private FactMap<ValueFact> JoinFacts(FactState other)
         {
-            if (ReferenceEquals(_facts, other._facts) && _taint.SameAs(other._taint))
+            if (_facts.SameBackingAs(other._facts) && _taint.SameAs(other._taint))
             {
                 return _facts;
             }
 
-            ImmutableDictionary<TrackedValue, ValueFact>.Builder? builder = null;
-            foreach (KeyValuePair<TrackedValue, ValueFact> pair in _facts)
+            FactMap<ValueFact>.Entry[] a = _facts.RawEntries;
+            FactMap<ValueFact>.Entry[] b = other._facts.RawEntries;
+            List<FactMap<ValueFact>.Entry>? changed = null;
+            int i = 0;
+            int j = 0;
+            while (i < a.Length || j < b.Length)
             {
-                ValueFact otherFact = other.Get(pair.Key);
-                if (!pair.Value.SameAs(otherFact))
+                if (i < a.Length && (j >= b.Length || a[i].Slot < b[j].Slot))
                 {
-                    ValueFact joined = pair.Value.Join(otherFact);
-                    if (!joined.SameAs(pair.Value))
-                    {
-                        builder ??= _facts.ToBuilder();
-                        if (joined.SameAs(Context.DefaultFor(pair.Key)))
-                        {
-                            builder.Remove(pair.Key);
-                        }
-                        else
-                        {
-                            builder[pair.Key] = joined;
-                        }
-                    }
+                    JoinLeftOnlyFact(a, i, other, ref changed);
+                    i++;
+                }
+                else if (j < b.Length && (i >= a.Length || b[j].Slot < a[i].Slot))
+                {
+                    JoinRightOnlyFact(a, i, b[j], ref changed);
+                    j++;
+                }
+                else
+                {
+                    JoinSharedFact(a, i, b[j], ref changed);
+                    i++;
+                    j++;
                 }
             }
 
-            foreach (KeyValuePair<TrackedValue, ValueFact> pair in other._facts)
+            return changed is null ? _facts : FactMap<ValueFact>.FromSorted(changed);
+        }
+
+        private void JoinLeftOnlyFact(
+            FactMap<ValueFact>.Entry[] a,
+            int index,
+            FactState other,
+            ref List<FactMap<ValueFact>.Entry>? changed)
+        {
+            FactMap<ValueFact>.Entry left = a[index];
+            ValueFact otherFact = other.UnnarrowedFact(left.Key);
+            if (!left.Value.SameAs(otherFact))
             {
-                if (!_facts.ContainsKey(pair.Key))
+                ValueFact joined = left.Value.Join(otherFact);
+                if (!joined.SameAs(left.Value))
                 {
-                    ValueFact ownDefault = pair.Key.Kind == TrackedKind.Element && _taint.IsDead(pair.Key.Array)
-                        ? FactTypes.TopOfExpression(pair.Key.Type)
-                        : Context.DefaultFor(pair.Key);
-                    ValueFact joined = ownDefault.Join(pair.Value);
-                    if (!joined.SameAs(ownDefault))
+                    changed ??= CopyEntryPrefix(a, index);
+                    if (!joined.SameAs(Context.DefaultFor(left.Key)))
                     {
-                        builder ??= _facts.ToBuilder();
-                        builder[pair.Key] = joined;
+                        changed.Add(new FactMap<ValueFact>.Entry(left.Slot, left.Key, joined));
                     }
+
+                    return;
                 }
             }
 
-            return builder is null ? _facts : builder.ToImmutable();
+            changed?.Add(left);
+        }
+
+        private void JoinRightOnlyFact(
+            FactMap<ValueFact>.Entry[] a,
+            int leftIndex,
+            FactMap<ValueFact>.Entry right,
+            ref List<FactMap<ValueFact>.Entry>? changed)
+        {
+            ValueFact ownDefault = UnnarrowedFact(right.Key);
+            ValueFact joined = ownDefault.Join(right.Value);
+            if (!joined.SameAs(ownDefault) && !joined.SameAs(Context.DefaultFor(right.Key)))
+            {
+                changed ??= CopyEntryPrefix(a, leftIndex);
+                changed.Add(new FactMap<ValueFact>.Entry(right.Slot, right.Key, joined));
+            }
+        }
+
+        private void JoinSharedFact(
+            FactMap<ValueFact>.Entry[] a,
+            int index,
+            FactMap<ValueFact>.Entry right,
+            ref List<FactMap<ValueFact>.Entry>? changed)
+        {
+            FactMap<ValueFact>.Entry left = a[index];
+            if (!left.Value.SameAs(right.Value))
+            {
+                ValueFact joined = left.Value.Join(right.Value);
+                if (!joined.SameAs(left.Value))
+                {
+                    changed ??= CopyEntryPrefix(a, index);
+                    if (!joined.SameAs(Context.DefaultFor(left.Key)))
+                    {
+                        changed.Add(new FactMap<ValueFact>.Entry(left.Slot, left.Key, joined));
+                    }
+
+                    return;
+                }
+            }
+
+            changed?.Add(left);
+        }
+
+        private static List<FactMap<TItem>.Entry> CopyEntryPrefix<TItem>(FactMap<TItem>.Entry[] source, int count)
+            where TItem : class
+        {
+            var list = new List<FactMap<TItem>.Entry>(source.Length);
+            for (int i = 0; i < count; i++)
+            {
+                list.Add(source[i]);
+            }
+
+            return list;
         }
 
         private ImmutableDictionary<CaptureId, TrackedValue> JoinAliases(ImmutableDictionary<CaptureId, TrackedValue> otherAliases)
@@ -776,9 +841,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return builder is null ? _aliases : builder.ToImmutable();
         }
 
-        private ImmutableDictionary<TrackedValue, FactDefinition> JoinDefinitions(ImmutableDictionary<TrackedValue, FactDefinition> otherDefinitions)
+        private FactMap<FactDefinition> JoinDefinitions(FactMap<FactDefinition> otherDefinitions)
         {
-            if (ReferenceEquals(_definitions, otherDefinitions) || _definitions.IsEmpty)
+            if (_definitions.SameBackingAs(otherDefinitions) || _definitions.IsEmpty)
             {
                 return _definitions;
             }
@@ -788,23 +853,59 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return otherDefinitions;
             }
 
-            ImmutableDictionary<TrackedValue, FactDefinition>.Builder? builder = null;
-            foreach (KeyValuePair<TrackedValue, FactDefinition> pair in _definitions)
+            FactMap<FactDefinition>.Entry[] a = _definitions.RawEntries;
+            FactMap<FactDefinition>.Entry[] b = otherDefinitions.RawEntries;
+            List<FactMap<FactDefinition>.Entry>? changed = null;
+            int i = 0;
+            int j = 0;
+            while (i < a.Length && j < b.Length)
             {
-                if (!otherDefinitions.TryGetValue(pair.Key, out FactDefinition? otherDef)
-                    || !ReferenceEquals(otherDef.Expression, pair.Value.Expression))
+                if (a[i].Slot < b[j].Slot)
                 {
-                    builder ??= _definitions.ToBuilder();
-                    builder.Remove(pair.Key);
+                    changed ??= CopyEntryPrefix(a, i);
+                    i++;
                 }
-                else if (otherDef.NonFiniteOnly && !pair.Value.NonFiniteOnly)
+                else if (b[j].Slot < a[i].Slot)
                 {
-                    builder ??= _definitions.ToBuilder();
-                    builder[pair.Key] = otherDef;
+                    j++;
+                }
+                else
+                {
+                    JoinSharedDefinition(a, i, b[j], ref changed);
+                    i++;
+                    j++;
                 }
             }
 
-            return builder is null ? _definitions : builder.ToImmutable();
+            if (i < a.Length)
+            {
+                changed ??= CopyEntryPrefix(a, i);
+            }
+
+            return changed is null ? _definitions : FactMap<FactDefinition>.FromSorted(changed);
+        }
+
+        private static void JoinSharedDefinition(
+            FactMap<FactDefinition>.Entry[] a,
+            int index,
+            FactMap<FactDefinition>.Entry right,
+            ref List<FactMap<FactDefinition>.Entry>? changed)
+        {
+            FactMap<FactDefinition>.Entry left = a[index];
+            if (!ReferenceEquals(right.Value.Expression, left.Value.Expression))
+            {
+                changed ??= CopyEntryPrefix(a, index);
+                return;
+            }
+
+            if (right.Value.NonFiniteOnly && !left.Value.NonFiniteOnly)
+            {
+                changed ??= CopyEntryPrefix(a, index);
+                changed.Add(new FactMap<FactDefinition>.Entry(left.Slot, left.Key, right.Value));
+                return;
+            }
+
+            changed?.Add(left);
         }
 
         private DifferenceConstraints? JoinConstraints(DifferenceConstraints? otherConstraints)
@@ -900,9 +1001,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 result = result.WithPredicate(tag.Key, tag.Value);
             }
 
-            foreach (TrackedValue key in other._facts.Keys)
+            FactMap<ValueFact>.Entry[] otherEntries = other._facts.RawEntries;
+            for (int i = 0; i < otherEntries.Length; i++)
             {
-                result = result.With(key, result.Get(key).Meet(other.Get(key)));
+                TrackedValue key = otherEntries[i].Key;
+                result = result.With(key, result.Get(key).Meet(otherEntries[i].Value));
             }
 
             return result;
@@ -937,16 +1040,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 && SameConstraints(other);
         }
 
-        private bool SameFactsMap(ImmutableDictionary<TrackedValue, ValueFact> otherFacts)
+        private bool SameFactsMap(FactMap<ValueFact> otherFacts)
         {
-            if (ReferenceEquals(_facts, otherFacts))
+            FactMap<ValueFact>.Entry[] a = _facts.RawEntries;
+            FactMap<ValueFact>.Entry[] b = otherFacts.RawEntries;
+            if (ReferenceEquals(a, b))
             {
                 return true;
             }
 
-            foreach (KeyValuePair<TrackedValue, ValueFact> pair in _facts)
+            for (int i = 0; i < a.Length; i++)
             {
-                if (!otherFacts.TryGetValue(pair.Key, out ValueFact? fact) || !fact.SameAs(pair.Value))
+                if (a[i].Slot != b[i].Slot || !a[i].Value.SameAs(b[i].Value))
                 {
                     return false;
                 }
@@ -973,18 +1078,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return true;
         }
 
-        private bool SameDefinitionsMap(ImmutableDictionary<TrackedValue, FactDefinition> otherDefinitions)
+        private bool SameDefinitionsMap(FactMap<FactDefinition> otherDefinitions)
         {
-            if (ReferenceEquals(_definitions, otherDefinitions))
+            FactMap<FactDefinition>.Entry[] a = _definitions.RawEntries;
+            FactMap<FactDefinition>.Entry[] b = otherDefinitions.RawEntries;
+            if (ReferenceEquals(a, b))
             {
                 return true;
             }
 
-            foreach (KeyValuePair<TrackedValue, FactDefinition> pair in _definitions)
+            for (int i = 0; i < a.Length; i++)
             {
-                if (!otherDefinitions.TryGetValue(pair.Key, out FactDefinition? def)
-                    || !ReferenceEquals(def.Expression, pair.Value.Expression)
-                    || def.NonFiniteOnly != pair.Value.NonFiniteOnly)
+                if (a[i].Slot != b[i].Slot
+                    || !ReferenceEquals(a[i].Value.Expression, b[i].Value.Expression)
+                    || a[i].Value.NonFiniteOnly != b[i].Value.NonFiniteOnly)
                 {
                     return false;
                 }
@@ -1027,9 +1134,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             new(
                 context,
                 isBottom,
-                ImmutableDictionary<TrackedValue, ValueFact>.Empty,
+                FactMap<ValueFact>.Empty,
                 ImmutableDictionary<CaptureId, TrackedValue>.Empty,
-                ImmutableDictionary<TrackedValue, FactDefinition>.Empty,
+                FactMap<FactDefinition>.Empty,
                 constraints: null,
                 ImmutableDictionary<PredicateKey, bool>.Empty,
                 ArrayTaint.Empty,

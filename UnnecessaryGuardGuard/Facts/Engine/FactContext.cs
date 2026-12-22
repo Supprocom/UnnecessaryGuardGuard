@@ -145,26 +145,43 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
             || (instance is IFlowCaptureReferenceOperation capture && _thisCaptures.Contains(capture.Id));
 
+        /// <summary>The dense per-context slot of <paramref name="key"/>, cached on the key instance.</summary>
+        internal int SlotOf(TrackedValue key)
+        {
+            if (key.TryGetCachedSlot(_ids, out int cached))
+            {
+                return cached;
+            }
+
+            int id;
+            if (_solving)
+            {
+                id = GetOrCreateIdCore(key);
+            }
+            else
+            {
+                lock (_ids)
+                {
+                    id = GetOrCreateIdCore(key);
+                }
+            }
+
+            key.CacheSlot(_ids, id);
+            return id;
+        }
+
         /// <summary>The number of a key in the difference constraints; 0 is reserved for the zero variable.</summary>
         public int IdOf(TrackedValue key)
         {
             Note(key);
-            if (_solving)
-            {
-                return GetOrCreateIdCore(key);
-            }
-
-            lock (_ids)
-            {
-                return GetOrCreateIdCore(key);
-            }
+            return SlotOf(key);
         }
 
         private int GetOrCreateIdCore(TrackedValue key)
         {
             if (!_ids.TryGetValue(key, out int id))
             {
-                id = _ids.Count + 1;
+                id = _ids.Count + sizeof(byte);
                 _ids.Add(key, id);
                 _keys.Add(key);
             }
@@ -175,6 +192,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The ID of a key that has one, without giving it one.</summary>
         public bool TryIdOf(TrackedValue key, out int id)
         {
+            if (key.TryGetCachedSlot(_ids, out id))
+            {
+                return true;
+            }
+
             if (_solving)
             {
                 return _ids.TryGetValue(key, out id);
