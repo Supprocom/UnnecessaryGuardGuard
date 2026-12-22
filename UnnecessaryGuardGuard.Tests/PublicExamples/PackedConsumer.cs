@@ -72,7 +72,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
                 Path.Combine(folder, "App.csproj"),
                 "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n    <OutputType>Library</OutputType>\n    <Nullable>" + nullable + "</Nullable>\n    <ImplicitUsings>disable</ImplicitUsings>\n    <IsPackable>false</IsPackable>\n"
                 + "    <NuGetAudit>false</NuGetAudit>\n    <RestoreSources>" + feed + "</RestoreSources>\n    <RestorePackagesPath>" + packages + "</RestorePackagesPath>\n    <ErrorLog>" + Path.Combine(folder, "app.sarif") + ",version=2.1</ErrorLog>\n  </PropertyGroup>\n"
-                + "  <ItemGroup>\n    <PackageReference Include=\"" + PackageId + "\" Version=\"0.1.0\" PrivateAssets=\"all\" />\n  </ItemGroup>\n" + extra + "</Project>\n").ConfigureAwait(false);
+                + "  <ItemGroup>\n    <PackageReference Include=\"" + PackageId + "\" Version=\"0.1.1\" PrivateAssets=\"all\" />\n  </ItemGroup>\n" + extra + "</Project>\n").ConfigureAwait(false);
             foreach (var file in files)
             {
                 await File.WriteAllTextAsync(Path.Combine(folder, file.Key), file.Value).ConfigureAwait(false);

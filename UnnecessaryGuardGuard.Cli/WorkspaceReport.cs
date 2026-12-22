@@ -27,7 +27,7 @@ namespace UnnecessaryGuardGuard.Cli
     internal static class WorkspaceReport
     {
         internal const string ChildExecSkipVariable = "UNNECESSARYGUARDGUARD_CHILD_EXEC_SKIP";
-        private const string MarkerSource = "[assembly: System.Reflection.AssemblyMetadata(\"UnnecessaryGuardGuard.Analyzed\", \"0.1.0\")]\n";
+        private const string MarkerSource = "[assembly: System.Reflection.AssemblyMetadata(\"UnnecessaryGuardGuard.Analyzed\", \"0.1.1\")]\n";
         private const string MarkerFileName = "__UggAnalyzedMarker.g.cs";
 
         private static readonly string[] PropertyArgs =
@@ -327,7 +327,7 @@ namespace UnnecessaryGuardGuard.Cli
             {
                 if (!hasTargets)
                 {
-                    builder[BuildProperties.TargetsVersionKey] = "0.1.0";
+                    builder[BuildProperties.TargetsVersionKey] = "0.1.1";
                 }
 
                 builder[BuildProperties.NarrowingLockedKey] = "true";
