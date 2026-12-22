@@ -42,7 +42,10 @@ namespace UnnecessaryGuardGuard.ClassOne
                     break;
                 case ISwitchOperation sw when site.Node is SwitchSectionSyntax section
                     && FactTypes.FamilyOf(sw.Value.Type) == FactFamily.Integer
-                    && sw.Value.Type?.TypeKind != TypeKind.Enum:
+                    && sw.Value.Type?.TypeKind != TypeKind.Enum
+                    && sw.Cases.All(static c => c.Condition is null
+                        && c.Clauses.All(static clause => clause is IDefaultCaseClauseOperation
+                            || clause is ISingleValueCaseClauseOperation { Value.ConstantValue.HasValue: true })):
                     AddIntegerSwitchDefaultPart(sw, section, site.ConditionText, parts);
                     break;
                 default:
