@@ -895,6 +895,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>One mode's answers that all its views may use.</summary>
         private sealed class Answers
         {
+            public AcrossViews<CallKey, Tracked<ValueFact?>> CallReturns { get; } = new(new CallKeyComparer());
+
             public AcrossViews<ISymbol, TopFactEntry> TopFacts { get; } = new(SymbolEqualityComparer.Default);
 
             public AcrossViews<ISymbol, TopPureEntry> TopPure { get; } = new(SymbolEqualityComparer.Default);
