@@ -95,5 +95,16 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         [InlineData("internal sealed class K(int v) { private int _p = v; [InRange(0, 10)] internal int P => _p; }\ninternal K Make() => new K(9);", true)]
         public async Task AFieldStartedFromACheckedParameterKeepsTheContractAsync(string members, bool reported) =>
             Assert.Equal(reported, await FoundAsync(members, "UGG6002").ConfigureAwait(true));
+
+        // A collection is filled through Add, whose parameter is checked as at any call.
+        [Theory]
+        [InlineData("internal sealed class L : System.Collections.IEnumerable { public void Add([InRange(0, 10)] int v) { } public System.Collections.IEnumerator GetEnumerator() => null!; }\ninternal L Make() => new L { 99 };", true)]
+        [InlineData("internal sealed class L : System.Collections.IEnumerable { public void Add([InRange(0, 10)] int v) { } public System.Collections.IEnumerator GetEnumerator() => null!; }\ninternal L Make() => new L { 9 };", false)]
+        [InlineData("internal sealed class L : System.Collections.IEnumerable { public void Add([InRange(0, 10)] int v) { } public System.Collections.IEnumerator GetEnumerator() => null!; }\ninternal L Make() => [99];", true)]
+        [InlineData("internal sealed class L : System.Collections.IEnumerable { public void Add([InRange(0, 10)] int v) { } public System.Collections.IEnumerator GetEnumerator() => null!; }\ninternal L Make() => [9];", false)]
+        [InlineData("internal sealed class L : System.Collections.IEnumerable { public void Add([InRange(0, 10)] int v) { } public System.Collections.IEnumerator GetEnumerator() => null!; }\ninternal L Make(int[] all) => [.. all];", true)]
+        [InlineData("internal sealed class L : System.Collections.IEnumerable { public void Add([InRange(0, 10)] int v) { } public System.Collections.IEnumerator GetEnumerator() => null!; }\ninternal static void Take(params L all) { }\ninternal void Run() => Take(99);", true)]
+        public async Task AnElementPutIntoACollectionIsCheckedAgainstAddAsync(string members, bool reported) =>
+            Assert.Equal(reported, await FoundAsync(members, "UGG6001").ConfigureAwait(true));
     }
 }
