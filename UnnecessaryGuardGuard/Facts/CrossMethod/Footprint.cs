@@ -44,11 +44,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public bool HasEngineCut => _cuts?.Any(static cut => cut.Kind is DialKind.RefinementDepth or DialKind.NonConvergence) == true;
 
         /// <summary>Records a cut made by this computation, so whoever takes its kept answer counts it too.</summary>
-        public void NoteCut(DialHit cut)
-        {
-            ThrowIfGathered();
-            _ = (_cuts ??= new HashSet<DialHit>()).Add(cut);
-        }
+        public void NoteCut(DialHit cut) => _ = (_cuts ??= new HashSet<DialHit>()).Add(cut);
 
         /// <summary>Takes a kept answer's footprint: what it read joins the running computation, and its cuts are counted here.</summary>
         public static void Use(Footprint kept)
