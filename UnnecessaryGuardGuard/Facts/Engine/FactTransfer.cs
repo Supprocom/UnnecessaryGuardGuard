@@ -693,7 +693,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private FactState KillNonLocals(FactState state) =>
             state
                 .TaintFieldArrays()
-                .KillNonLocalKeys(preserveField: null)
+                .KillNonLocalKeys(_context.HeldField is { } held ? field => SymbolEqualityComparer.Default.Equals(field, held) : null)
                 .ForgetMutableLengths();
 
         internal static bool HasImmutableLength(ITypeSymbol? type, Compilation? compilation) =>
