@@ -32,33 +32,32 @@ namespace UnnecessaryGuardGuard.Limits
         public void Collect(OperationBlockAnalysisContext context)
         {
             var memberBlocks = context.OperationBlocks;
-            var memberFlow = new ValueFlow(memberBlocks, _state.Compilation);
+            ValueFlow? memberFlow = null;
             var recordedMember = false;
             foreach (var block in memberBlocks)
             {
-                if (!_state.IsAnalyzed(block.Syntax.SyntaxTree) || block.SemanticModel is not { } model)
+                if (_state.IsAnalyzed(block.Syntax.SyntaxTree) && block.SemanticModel is { } model)
                 {
-                    continue;
-                }
+                    var flow = new ValueFlow(new[] { block }, _state.Compilation);
+                    if (!recordedMember)
+                    {
+                        memberFlow = memberBlocks.Length == sizeof(byte) ? flow : new ValueFlow(memberBlocks, _state.Compilation);
+                        DotNetMeaning.CollectMemberParameterFacts(context.OwningSymbol, memberBlocks, memberFlow, _state.Compilation, _store);
+                        recordedMember = true;
+                    }
 
-                if (!recordedMember)
-                {
-                    DotNetMeaning.CollectMemberParameterFacts(context.OwningSymbol, memberBlocks, memberFlow, _state.Compilation, _store);
-                    recordedMember = true;
-                }
+                    var found = _state.FindAll(block, model, context.OwningSymbol);
+                    var allGuards = found.NarrowingOnly.IsDefault ? found.Guards : found.Guards.AddRange(found.NarrowingOnly);
+                    var guardNodes = new HashSet<SyntaxNode>(allGuards.Select(guard => guard.Node));
+                    foreach (var operation in block.DescendantsAndSelf())
+                    {
+                        Visit(operation, block, memberBlocks, flow, context.OwningSymbol, guardNodes);
+                    }
 
-                var flow = new ValueFlow(new[] { block }, _state.Compilation);
-                var found = _state.FindAll(block, model, context.OwningSymbol);
-                var allGuards = found.NarrowingOnly.IsDefault ? found.Guards : found.Guards.AddRange(found.NarrowingOnly);
-                var guardNodes = new HashSet<SyntaxNode>(allGuards.Select(guard => guard.Node));
-                foreach (var operation in block.DescendantsAndSelf())
-                {
-                    Visit(operation, block, memberBlocks, flow, context.OwningSymbol, guardNodes);
-                }
-
-                foreach (var guard in allGuards)
-                {
-                    Guard(guard, memberBlocks, flow, context.OwningSymbol);
+                    foreach (var guard in allGuards)
+                    {
+                        Guard(guard, memberBlocks, flow, context.OwningSymbol);
+                    }
                 }
             }
         }

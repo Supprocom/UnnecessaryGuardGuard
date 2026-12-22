@@ -42,13 +42,16 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         public static CallIndex Build(Compilation compilation, BodySource bodies, bool isPackable = false)
         {
+            var trees = System.Linq.Enumerable.ToList(compilation.SyntaxTrees);
+            var boundTrees = Guards.ProgramIndex.InParallel(trees, tree => BindTreeDeclarations(bodies.ModelOf(tree), tree));
             var index = new CallIndex { _collector = new BreakRoutes.Collector(compilation, isPackable) };
-            foreach (var tree in compilation.SyntaxTrees)
+            for (int i = 0; i < boundTrees.Length; i++)
             {
-                var model = bodies.ModelOf(tree);
-                foreach (var node in tree.GetRoot().DescendantNodes())
+                List<(IOperation Operation, IMethodSymbol? Function)> items = boundTrees[i];
+                for (int j = 0; j < items.Count; j++)
                 {
-                    index.ScanDeclaration(model, node);
+                    (IOperation operation, IMethodSymbol? function) = items[j];
+                    index.Visit(operation, function, function is null ? null : operation);
                 }
             }
 
@@ -57,39 +60,47 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return index;
         }
 
-        private void ScanDeclaration(SemanticModel model, SyntaxNode node)
+        private static List<(IOperation Operation, IMethodSymbol? Function)> BindTreeDeclarations(SemanticModel model, SyntaxTree tree)
+        {
+            var bound = new List<(IOperation Operation, IMethodSymbol? Function)>();
+            foreach (var node in tree.GetRoot().DescendantNodes())
+            {
+                BindDeclaration(model, node, bound);
+            }
+
+            return bound;
+        }
+
+        private static void BindDeclaration(SemanticModel model, SyntaxNode node, List<(IOperation Operation, IMethodSymbol? Function)> bound)
         {
             switch (node)
             {
                 case BaseMethodDeclarationSyntax { Body: not null } or BaseMethodDeclarationSyntax { ExpressionBody: not null }:
-                    ScanBody(model, node, model.GetDeclaredSymbol(node) as IMethodSymbol);
+                    AddBoundBody(model, node, model.GetDeclaredSymbol(node) as IMethodSymbol, bound);
                     break;
                 case AccessorDeclarationSyntax { Body: not null } or AccessorDeclarationSyntax { ExpressionBody: not null }:
-                    ScanBody(model, node, model.GetDeclaredSymbol(node) as IMethodSymbol);
+                    AddBoundBody(model, node, model.GetDeclaredSymbol(node) as IMethodSymbol, bound);
                     break;
                 case ArrowExpressionClauseSyntax { Parent: (PropertyDeclarationSyntax or IndexerDeclarationSyntax) and { } owner } arrow:
-                    ScanBody(model, arrow, (model.GetDeclaredSymbol(owner) as IPropertySymbol)?.GetMethod);
+                    AddBoundBody(model, arrow, (model.GetDeclaredSymbol(owner) as IPropertySymbol)?.GetMethod, bound);
                     break;
                 case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Parent: FieldDeclarationSyntax } } }:
                 case EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax }:
                 case GlobalStatementSyntax:
                 case PrimaryConstructorBaseTypeSyntax:
-                    ScanBody(model, node, function: null);
+                    AddBoundBody(model, node, function: null, bound);
                     break;
                 default:
                     break;
             }
         }
 
-        private void ScanBody(SemanticModel model, SyntaxNode syntax, IMethodSymbol? function)
+        private static void AddBoundBody(SemanticModel model, SyntaxNode syntax, IMethodSymbol? function, List<(IOperation Operation, IMethodSymbol? Function)> bound)
         {
-            var operation = model.GetOperation(syntax);
-            if (operation is null)
+            if (model.GetOperation(syntax) is { } operation)
             {
-                return;
+                bound.Add((operation, function));
             }
-
-            Visit(operation, function, function is null ? null : operation);
         }
 
         private void Visit(IOperation operation, IMethodSymbol? function, IOperation? root)
