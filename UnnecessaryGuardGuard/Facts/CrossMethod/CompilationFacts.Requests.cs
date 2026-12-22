@@ -145,11 +145,18 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private TopFactEntry GetTopFact(ISymbol key)
         {
+            if (_topFacts.TryGetValue(key, out Lazy<TopFactEntry>? existing) && existing.IsValueCreated)
+            {
+                TopFactEntry ready = existing.Value;
+                Footprint.Current?.Add(ready.Reads);
+                return ready;
+            }
+
             TopFactEntry answer = _topFacts.GetOrAdd(
                 key,
                 target => new Lazy<TopFactEntry>(
                     () => _across.TopFacts.Find(target, _mode, _removedByTree) ?? ComputeTopFact(target),
-                    LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+                    LazyThreadSafetyMode.PublicationOnly)).Value;
             Footprint.Current?.Add(answer.Reads);
             return answer;
         }
@@ -186,11 +193,18 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private TopPureEntry GetTopPure(ISymbol key)
         {
+            if (_topPure.TryGetValue(key, out Lazy<TopPureEntry>? existing) && existing.IsValueCreated)
+            {
+                TopPureEntry ready = existing.Value;
+                Footprint.Current?.Add(ready.Reads);
+                return ready;
+            }
+
             TopPureEntry answer = _topPure.GetOrAdd(
                 key,
                 target => new Lazy<TopPureEntry>(
                     () => _across.TopPure.Find(target, _mode, _removedByTree) ?? ComputeTopPure(target),
-                    LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+                    LazyThreadSafetyMode.PublicationOnly)).Value;
             Footprint.Current?.Add(answer.Reads);
             return answer;
         }

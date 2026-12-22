@@ -14,14 +14,24 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
     /// </summary>
     internal sealed class ThrowHelperSummary
     {
-        private readonly Lazy<Tracked<MethodFacts?>> _facts;
+        private readonly Lazy<Tracked<(MethodFacts? Facts, ImmutableArray<ValueFact> ParameterDefaults)>> _facts;
+        private readonly TrackedValue[] _parameterKeys;
 
-        public ThrowHelperSummary(IMethodSymbol method, ImmutableArray<IOperation> conditions, ITypeSymbol? exceptionType, Lazy<Tracked<MethodFacts?>> facts)
+        public ThrowHelperSummary(
+            IMethodSymbol method,
+            ImmutableArray<IOperation> conditions,
+            ITypeSymbol? exceptionType,
+            Lazy<Tracked<(MethodFacts? Facts, ImmutableArray<ValueFact> ParameterDefaults)>> facts)
         {
             Method = method;
             Conditions = conditions;
             ExceptionType = exceptionType;
             _facts = facts;
+            _parameterKeys = new TrackedValue[method.Parameters.Length];
+            for (int i = 0; i < _parameterKeys.Length; i++)
+            {
+                _parameterKeys[i] = TrackedValue.ForParameter(method.Parameters[i]);
+            }
         }
 
         /// <summary>The helper.</summary>
@@ -53,28 +63,28 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>As <see cref="CanFire"/>, for the one condition at <paramref name="index"/>.</summary>
         public bool CanFireCondition(int index, MethodFacts callerFacts, FactState callerState, IInvocationOperation call)
         {
-            Tracked<MethodFacts?> tracked = _facts.Value;
+            Tracked<(MethodFacts? Facts, ImmutableArray<ValueFact> ParameterDefaults)> tracked = _facts.Value;
             Footprint.Current?.Add(tracked.Reads);
-            MethodFacts? helper = tracked.Value;
+            MethodFacts? helper = tracked.Value.Facts;
             if (helper is null || callerState.IsBottom)
             {
                 return true;
             }
 
+            ImmutableArray<ValueFact> defaults = tracked.Value.ParameterDefaults;
             FactState state = helper.EntryState;
             foreach (IArgumentOperation argument in call.Arguments)
             {
-                if (argument.Parameter is not { RefKind: RefKind.None } parameter || parameter.Ordinal >= Method.Parameters.Length)
+                if (argument.Parameter is { RefKind: RefKind.None } parameter && parameter.Ordinal < _parameterKeys.Length)
                 {
-                    continue;
+                    TrackedValue key = _parameterKeys[parameter.Ordinal];
+                    ValueFact defaultFact = defaults[parameter.Ordinal];
+                    ValueFact value = callerFacts.Evaluate(callerState, argument.Value);
+                    state = state.WithPrecheckedDefault(key, value.Meet(defaultFact), defaultFact);
                 }
-
-                TrackedValue key = TrackedValue.ForParameter(Method.Parameters[parameter.Ordinal]);
-                ValueFact value = callerFacts.Evaluate(callerState, argument.Value);
-                state = state.With(key, value.Meet(state.Get(key)));
             }
 
-            return !state.IsBottom && !helper.Assume(state, Conditions[index], truth: true).IsBottom;
+            return !state.IsBottom && !helper.AssumeIsolated(state, Conditions[index], truth: true).IsBottom;
         }
     }
 }

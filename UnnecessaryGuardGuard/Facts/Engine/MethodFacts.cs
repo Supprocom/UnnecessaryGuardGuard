@@ -338,10 +338,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             var facts = new MethodFacts(shape, graph, context, recordedFacts, stepLimit, removedConditions ?? Array.Empty<Microsoft.CodeAnalysis.Text.TextSpan>(), needed);
-            using (CrossMethod.Footprint.Record(out CrossMethod.Footprint reads))
+            context.BeginSolve();
+            try
             {
-                facts.Solve();
-                facts._solveReads = reads;
+                using (CrossMethod.Footprint.Record(out CrossMethod.Footprint reads))
+                {
+                    facts.Solve();
+                    facts._solveReads = reads;
+                }
+            }
+            finally
+            {
+                context.EndSolve();
             }
 
             facts._solveQueried = recordedFacts.Queried.Copy();
@@ -507,6 +515,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The state when a condition has the given truth.</summary>
         public FactState Assume(FactState state, IOperation condition, bool truth) => _assumer.Assume(state, condition, truth);
 
+        /// <summary>Thread-isolated <see cref="Assume"/> for a shared helper engine called concurrently across worker threads.</summary>
+        internal FactState AssumeIsolated(FactState state, IOperation condition, bool truth) =>
+            new FactAssumer(_context, _evaluator).Assume(state, condition, truth);
 
         /// <summary>Re-evaluates the state's definitions against its current facts.</summary>
         public FactState Refine(FactState state) => _assumer.Refine(state);

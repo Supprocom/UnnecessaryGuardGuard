@@ -70,13 +70,28 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 method,
                 conditions.ToImmutable(),
                 exceptionType,
-                new Lazy<Tracked<MethodFacts?>>(() => Detached(() =>
-                {
-                    using var scope = AnalysisLimits.Enter(_limits);
-                    using Footprint.Recording recording = Footprint.Record(out Footprint reads);
-                    return new Tracked<MethodFacts?>(
-                        MethodFacts.Create(method, body.Root, _isPackable, this, stepLimit: null, RemovedConditionsIn(body.Root), Array.Empty<IOperation>()), reads);
-                })));
+                new Lazy<Tracked<(MethodFacts? Facts, ImmutableArray<ValueFact> ParameterDefaults)>>(
+                    () => Detached(() => BuildThrowHelperFacts(method, body.Root)),
+                    System.Threading.LazyThreadSafetyMode.PublicationOnly));
+        }
+
+        private Tracked<(MethodFacts? Facts, ImmutableArray<ValueFact> ParameterDefaults)> BuildThrowHelperFacts(IMethodSymbol method, IOperation root)
+        {
+            using var scope = AnalysisLimits.Enter(_limits);
+            using Footprint.Recording recording = Footprint.Record(out Footprint reads);
+            MethodFacts? helper = MethodFacts.Create(method, root, _isPackable, this, stepLimit: null, RemovedConditionsIn(root), Array.Empty<IOperation>());
+            if (helper is null)
+            {
+                return new Tracked<(MethodFacts?, ImmutableArray<ValueFact>)>((null, ImmutableArray<ValueFact>.Empty), reads);
+            }
+
+            var defaults = new ValueFact[method.Parameters.Length];
+            for (int i = 0; i < defaults.Length; i++)
+            {
+                defaults[i] = helper.Context.DefaultFor(TrackedValue.ForParameter(method.Parameters[i]));
+            }
+
+            return new Tracked<(MethodFacts?, ImmutableArray<ValueFact>)>((helper, ImmutableArray.Create(defaults)), reads);
         }
 
         // A cheap syntactic test first, so most methods never reach the operation tree.

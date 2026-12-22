@@ -26,6 +26,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly HashSet<CaptureId> _thisCaptures = new();
         private readonly Dictionary<CaptureId, IOperation> _locations = new();
 
+        private Dictionary<TrackedValue, ValueFact>? _solveDefaults;
+
         /// <summary>Builds the context of one method body.</summary>
         public FactContext(IMethodSymbol method, ISymbolFacts symbolFacts, HashSet<ISymbol> untracked, Compilation? compilation = null)
         {
@@ -56,6 +58,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>This context with the outside facts taken from <paramref name="symbolFacts"/>.</summary>
         public FactContext With(ISymbolFacts symbolFacts) => new(this, symbolFacts);
 
+        /// <summary>Enables single-thread per-key default caching while <see cref="MethodFacts"/> solves this body.</summary>
+        internal void BeginSolve() => _solveDefaults = new Dictionary<TrackedValue, ValueFact>();
+
+        /// <summary>Clears the single-thread solve default cache before the engine is published.</summary>
+        internal void EndSolve() => _solveDefaults = null;
 
         /// <summary>The compilation of the body, to resolve the .NET APIs by symbol; null when the body has no semantic model.</summary>
         public Compilation? Compilation { get; }
@@ -241,6 +248,23 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// and what the outside facts say. A parameter of a public or protected member of a packable library may be null.
         /// </summary>
         public ValueFact DefaultFor(TrackedValue key)
+        {
+            if (_solveDefaults is { } cache)
+            {
+                if (cache.TryGetValue(key, out ValueFact? cached))
+                {
+                    return cached;
+                }
+
+                ValueFact computed = ComputeDefaultFor(key);
+                cache[key] = computed;
+                return computed;
+            }
+
+            return ComputeDefaultFor(key);
+        }
+
+        private ValueFact ComputeDefaultFor(TrackedValue key)
         {
             ValueFact unknown = UnknownFor(key);
             switch (key.Kind)

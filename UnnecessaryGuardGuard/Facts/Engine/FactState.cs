@@ -140,9 +140,26 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return AsBottom();
             }
 
-            ImmutableDictionary<TrackedValue, ValueFact> facts = fact.SameAs(Context.DefaultFor(key)) ? _facts.Remove(key) : _facts.SetItem(key, fact);
+            return WithPrecheckedDefault(key, fact, Context.DefaultFor(key));
+        }
+
+        /// <summary>As <see cref="With"/>, using a pre-queried <paramref name="defaultFact"/> for <paramref name="key"/>.</summary>
+        internal FactState WithPrecheckedDefault(TrackedValue key, ValueFact fact, ValueFact defaultFact)
+        {
+            if (IsBottom)
+            {
+                return this;
+            }
+
+            if (fact.IsEmpty)
+            {
+                return AsBottom();
+            }
+
+            ImmutableDictionary<TrackedValue, ValueFact> facts = fact.SameAs(defaultFact) ? _facts.Remove(key) : _facts.SetItem(key, fact);
             Context.Note(key);
             return new FactState(Context, isBottom: false, facts, _aliases, _definitions, _constraints, _predicates, _taint, _unsettled?.Add(key));
+        }
 
         /// <summary>
         /// Writes a value: forgets everything that depended on the old one (elements, constraints, aliases,
