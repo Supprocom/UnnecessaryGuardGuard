@@ -23,6 +23,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     : called;
         }
 
+        // The finalizers that run on an instance of the type: its own, its bases' and those of the types derived from it.
+        private IEnumerable<IMethodSymbol> FinalizersRunOn(INamedTypeSymbol owner) =>
+            SourceNamedTypes()
+                .Where(type => IsOrDerivesFrom(type, owner) || IsOrDerivesFrom(owner, type))
+                .SelectMany(static type => type.GetMembers().OfType<IMethodSymbol>())
+                .Where(static method => method.MethodKind == MethodKind.Destructor);
+
         private static bool IsOrDerivesFrom(INamedTypeSymbol type, INamedTypeSymbol ancestor)
         {
             for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)

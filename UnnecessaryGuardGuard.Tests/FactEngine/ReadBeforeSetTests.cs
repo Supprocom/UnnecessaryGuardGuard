@@ -30,6 +30,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         // (c) `this` handed out ahead of the write, and a method group.
         [InlineData("internal static class Bus { internal static void Take(T t) => _ = t.Read(); }", "internal T() { Bus.Take(this); WRITE }", "internal int Read() { CHECK return 0; }", false)]
         [InlineData("internal static class Bus { internal static void Take(System.Func<int> read) => _ = read(); }", "internal T() { Bus.Take(Read); WRITE }", "internal int Read() { CHECK return 0; }", false)]
+        [InlineData("internal abstract class B { ~B() { _ = Read(); } internal abstract int Read(); }", "internal T() { WRITE }", "internal override int Read() { CHECK return 0; }", false)]
         // (e) a finalizer.
         [InlineData("", "internal T() { WRITE }", "~T() { _ = Read(); } internal int Read() { CHECK return 0; }", false)]
         public async Task OnlyAReaderThatCanRunEarlyKeepsItsCheck(string beside, string constructor, string reader, bool unneeded)
