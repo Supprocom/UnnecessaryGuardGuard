@@ -32,6 +32,12 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
 
         public ClampSide RemovedClampSide { get; }
 
+        /// <summary>True when the guard is made unconditional (its exit always taken) and the code after it in its block is deleted: the edit a UGG1005 report asks for.</summary>
+        public bool Unconditional { get; private init; }
+
         public static ProgramEdit RemoveClamp(int index, ClampSide side) => new(index, side);
+
+        /// <summary>The guard always takes its exit, and what follows it in its block is dead and taken out.</summary>
+        public static ProgramEdit MakeUnconditional(int guardIndex) => new(guardIndex, new HashSet<int>(), onlyWhen: null) { Unconditional = true };
     }
 }
