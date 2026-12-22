@@ -281,24 +281,69 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             public bool SeedsFields => false;
 
-            public ValueFact FactOf(ISymbol symbol) => IsOwnParameter(symbol) ? ArgumentFact(symbol) : _inner.FactOf(symbol);
+            public bool TouchedBacking { get; private set; }
+
+            public ValueFact FactOf(ISymbol symbol)
+            {
+                if (IsOwnParameter(symbol))
+                {
+                    return ArgumentFact(symbol);
+                }
+
+                TouchedBacking = true;
+                return _inner.FactOf(symbol);
+            }
 
             public UnnecessaryGuardGuard.Analysis.DialCuts CutsOfFact(ISymbol symbol) =>
                 IsOwnParameter(symbol) ? UnnecessaryGuardGuard.Analysis.DialCuts.None : _inner.CutsOfFact(symbol);
 
-            public bool IsPure(IMethodSymbol method) => _inner.IsPure(method);
+            public bool IsPure(IMethodSymbol method)
+            {
+                TouchedBacking = true;
+                return _inner.IsPure(method);
+            }
 
             public UnnecessaryGuardGuard.Analysis.DialCuts CutsOfPure(IMethodSymbol method) => _inner.CutsOfPure(method);
 
-            public ValueFact ElementFactOf(ISymbol symbol) => IsOwnParameter(symbol) ? ValueFact.Top : _inner.ElementFactOf(symbol);
+            public ValueFact ElementFactOf(ISymbol symbol)
+            {
+                if (IsOwnParameter(symbol))
+                {
+                    return ValueFact.Top;
+                }
 
-            public ValueFact MemberFactOf(IParameterSymbol parameter, IPropertySymbol member) => IsOwnParameter(parameter) ? ValueFact.Top : _inner.MemberFactOf(parameter, member);
+                TouchedBacking = true;
+                return _inner.ElementFactOf(symbol);
+            }
 
-            public ValueFact? ReturnFactOfCall(IMethodSymbol method, System.Collections.Immutable.ImmutableArray<ValueFact> arguments) => _inner.ReturnFactOfCall(method, arguments);
+            public ValueFact MemberFactOf(IParameterSymbol parameter, IPropertySymbol member)
+            {
+                if (IsOwnParameter(parameter))
+                {
+                    return ValueFact.Top;
+                }
 
-            public bool IsShared(IFieldSymbol field) => _inner.IsShared(field);
+                TouchedBacking = true;
+                return _inner.MemberFactOf(parameter, member);
+            }
 
-            public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
+            public ValueFact? ReturnFactOfCall(IMethodSymbol method, System.Collections.Immutable.ImmutableArray<ValueFact> arguments)
+            {
+                TouchedBacking = true;
+                return _inner.ReturnFactOfCall(method, arguments);
+            }
+
+            public bool IsShared(IFieldSymbol field)
+            {
+                TouchedBacking = true;
+                return _inner.IsShared(field);
+            }
+
+            public bool PropagatesNonFinite(IParameterSymbol parameter)
+            {
+                TouchedBacking = true;
+                return _inner.PropagatesNonFinite(parameter);
+            }
 
             public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => _inner.ThrowHelperOf(method);
 

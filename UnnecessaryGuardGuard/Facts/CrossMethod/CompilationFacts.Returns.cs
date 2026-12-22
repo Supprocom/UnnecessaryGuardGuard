@@ -7,7 +7,41 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
     internal sealed partial class CompilationFacts
     {
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IOperation, BodyReturnInfo> ReturnInfos = new();
+
         private readonly System.Collections.Concurrent.ConcurrentDictionary<CallKey, System.Lazy<Tracked<ValueFact?>>> _callReturns = new(new CallKeyComparer());
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<CallKey, Tracked<PureCallEntry>> _pureCallReturns = new(new CallKeyComparer());
+
+        internal sealed record PureCallEntry(ValueFact? Fact, int RefHits, int NonConvHits);
+
+        internal sealed record BodyReturnInfo(bool IsEligibleForPlainReturn, System.Collections.Generic.List<IReturnOperation> Returns);
+
+        internal static BodyReturnInfo GetReturnInfo(IOperation root) =>
+            ReturnInfos.GetValue(root, static r => BuildReturnInfo(r));
+
+        private static BodyReturnInfo BuildReturnInfo(IOperation root)
+        {
+            var returns = new System.Collections.Generic.List<IReturnOperation>();
+            bool eligible = true;
+            foreach (IOperation op in OwnOperations(root))
+            {
+                if (op.Kind == OperationKind.YieldBreak)
+                {
+                    eligible = false;
+                }
+                else if (op is IReturnOperation ret)
+                {
+                    if (ret.Kind != OperationKind.Return)
+                    {
+                        eligible = false;
+                    }
+
+                    returns.Add(ret);
+                }
+            }
+
+            return new BodyReturnInfo(eligible, returns);
+        }
 
         // One call read with its arguments' facts: the body run depends on nothing else but the outside facts and how deep it already is.
         private readonly record struct CallKey(
@@ -49,11 +83,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return ValueFact.Top;
             }
 
-            var returns = OwnOperations(body.Root).OfType<IReturnOperation>().ToList();
-            if (returns.Any(r => r.Kind != OperationKind.Return) || OwnOperations(body.Root).Any(o => o.Kind == OperationKind.YieldBreak))
+            BodyReturnInfo returnInfo = GetReturnInfo(body.Root);
+            if (!returnInfo.IsEligibleForPlainReturn)
             {
                 return ValueFact.Top;
             }
+
+            var returns = returnInfo.Returns;
 
             // A method with parameters is read with nothing known about them from its callers. Asking the callers asks this method's own
             // return back (they evaluate its calls): the request meets itself, the answer is cut to the contract, and a method with a
@@ -117,17 +153,30 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return null;
             }
 
-            var returns = OwnOperations(body.Root).OfType<IReturnOperation>().ToList();
-            if (returns.Any(r => r.Kind != OperationKind.Return) || OwnOperations(body.Root).Any(o => o.Kind == OperationKind.YieldBreak))
+            BodyReturnInfo returnInfo = GetReturnInfo(body.Root);
+            if (!returnInfo.IsEligibleForPlainReturn)
             {
                 return null;
             }
+
+            if (returnInfo.Returns.Count == 0)
+            {
+                return null;
+            }
+
+            var pureKey = new CallKey(definition, arguments, Backing: null, _helperEvalDepth);
+            if (TryFindPureCallReturn(pureKey, out ValueFact? pureFact))
+            {
+                return pureFact;
+            }
+
+            var returns = returnInfo.Returns;
 
             // Inside a request the call's questions spend that request's steps, inside another open question they may meet it, and
             // without a dial counter a cut would go unnoted: those runs are made anew.
             if (CurrentRequest is not null || Analysis.DialHits.Current is null || IsAnswering)
             {
-                return ReadCall(definition, body, arguments, backingFacts, returns);
+                return ReadCall(definition, body, arguments, backingFacts, returns, pureKey);
             }
 
             var key = new CallKey(definition, arguments, ReferenceEquals(backingFacts, this) ? null : backingFacts, _helperEvalDepth);
@@ -135,7 +184,28 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 _callReturns,
                 _across.CallReturns,
                 key,
-                asked => ReadCall(definition, body, asked.Arguments, backingFacts, returns));
+                asked => ReadCall(definition, body, asked.Arguments, backingFacts, returns, pureKey));
+        }
+
+        private bool TryFindPureCallReturn(CallKey pureKey, out ValueFact? fact)
+        {
+            if (!_pureCallReturns.TryGetValue(pureKey, out Tracked<PureCallEntry>? hit))
+            {
+                hit = _across.PureCallReturns.Find(pureKey, _mode, _removedByTree) is { } acrossHit
+                    ? _pureCallReturns.GetOrAdd(pureKey, acrossHit)
+                    : null;
+            }
+
+            if (hit is null)
+            {
+                fact = null;
+                return false;
+            }
+
+            Footprint.Current?.Add(hit.Reads);
+            Analysis.DialHits.Current?.AddEngineHits(hit.Value.RefHits, hit.Value.NonConvHits);
+            fact = hit.Value.Fact;
+            return true;
         }
 
         private static bool IsAnswering =>
@@ -149,14 +219,42 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             BodyRoot body,
             System.Collections.Immutable.ImmutableArray<ValueFact> arguments,
             ISymbolFacts backingFacts,
-            System.Collections.Generic.List<IReturnOperation> returns)
+            System.Collections.Generic.List<IReturnOperation> returns,
+            CallKey pureKey)
         {
             _helperEvalDepth++;
+            int touchesBefore = _untrackedCompFactsTouches;
+            Analysis.DialHits? outerDials = Analysis.DialHits.Current;
+            var callDials = new Analysis.DialHits(outerDials);
+            using Analysis.DialHits.Scope dialScope = callDials.Enter();
             try
             {
                 using var limitScope = Analysis.AnalysisLimits.Enter(_limits);
-                var facts = MethodFacts.Create(definition, body.Root, _isPackable, new OpenParameterFacts(backingFacts, definition, arguments), stepLimit: null, RemovedConditionsIn(body.Root));
-                return facts is null ? null : JoinReturnedFacts(facts, returns);
+                var openParams = new OpenParameterFacts(backingFacts, definition, arguments);
+                Footprint reads;
+                ValueFact? returned;
+                using (Footprint.Record(out reads))
+                {
+                    var facts = MethodFacts.Create(definition, body.Root, _isPackable, openParams, stepLimit: null, RemovedConditionsIn(body.Root));
+                    returned = facts is null ? null : JoinReturnedFacts(facts, returns);
+                }
+
+                outerDials?.AddEngineHits(callDials.RefinementDepth, callDials.NonConvergence);
+                if (!openParams.TouchedBacking && _untrackedCompFactsTouches == touchesBefore)
+                {
+                    var tracked = new Tracked<PureCallEntry>(new PureCallEntry(returned, callDials.RefinementDepth, callDials.NonConvergence), reads);
+                    _pureCallReturns.TryAdd(pureKey, tracked);
+                    if (outerDials is not null)
+                    {
+                        _across.PureCallReturns.Add(pureKey, _mode, tracked, reads);
+                    }
+                }
+                else
+                {
+                    _untrackedCompFactsTouches++;
+                }
+
+                return returned;
             }
             finally
             {

@@ -16,6 +16,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly ConcurrentDictionary<IMethodSymbol, bool> _pureOwnCtors = new(SymbolEqualityComparer.Default);
         private readonly ConcurrentDictionary<IFieldSymbol, bool> _thisOnlyFields = new(SymbolEqualityComparer.Default);
         private readonly ConcurrentDictionary<(ISymbol Field, ISymbol Callee), bool> _fieldNeverWrittenByCallee = new(new MemberFactKeyComparer());
+        private readonly ConcurrentDictionary<IMethodSymbol, ImmutableArray<IFieldSymbol>> _readableInstanceFields = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<CallKey, Tracked<PureCallEntry>> _pureInstanceFieldReturns = new(new CallKeyComparer());
+        private readonly ConcurrentDictionary<CallKey, Lazy<Tracked<ValueFact?>>> _instanceFieldReturns = new(new CallKeyComparer());
         private readonly ConcurrentDictionary<CallKey, Lazy<ImmutableDictionary<int, ValueFact>?>> _outCallFacts = new(new CallKeyComparer());
         private readonly ConcurrentDictionary<(ISymbol Method, ISymbol Field), Lazy<Tracked<ValueFact>>> _receiverFieldFacts = new(new MemberFactKeyComparer());
         private readonly ConcurrentDictionary<IMethodSymbol, Lazy<Tracked<ImmutableArray<(IPropertySymbol Property, ValueFact Fact)>>>> _validatorFacts = new(SymbolEqualityComparer.Default);
@@ -33,6 +36,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         [ThreadStatic]
         private static int _helperEvalDepth;
+
+        [ThreadStatic]
+        private static int _untrackedCompFactsTouches;
 
         internal IOperation? BodyRootOf(IMethodSymbol method) => _bodies.BodyOf(method.OriginalDefinition)?.Root;
 
@@ -662,25 +668,144 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return null;
             }
 
+            BodyReturnInfo returnInfo = GetReturnInfo(body);
+            if (returnInfo.Returns.Count == 0)
+            {
+                return null;
+            }
+
+            ImmutableArray<IFieldSymbol> fields = ReadableInstanceFieldsOf(def, body);
+            ImmutableArray<ValueFact> fieldFacts = ReadCallerFieldFacts(fields, callerState);
+            var key = new CallKey(def, fieldFacts, Backing: null, _helperEvalDepth);
+            if (TryFindPureInstanceFieldReturn(key, out ValueFact? pureFact))
+            {
+                return pureFact;
+            }
+
+            if (CurrentRequest is not null || DialHits.Current is null || IsAnswering)
+            {
+                return ComputeInstanceFieldBasedReturnFact(def, body, fields, fieldFacts, returnInfo.Returns, key);
+            }
+
+            return Remembered(
+                _instanceFieldReturns,
+                _across.InstanceFieldReturns,
+                key,
+                asked => ComputeInstanceFieldBasedReturnFact(asked.Method, body, fields, asked.Arguments, returnInfo.Returns, asked));
+        }
+
+        private bool TryFindPureInstanceFieldReturn(CallKey key, out ValueFact? fact)
+        {
+            if (!_pureInstanceFieldReturns.TryGetValue(key, out Tracked<PureCallEntry>? hit))
+            {
+                hit = _across.PureInstanceFieldReturns.Find(key, _mode, _removedByTree) is { } acrossHit
+                    ? _pureInstanceFieldReturns.GetOrAdd(key, acrossHit)
+                    : null;
+            }
+
+            if (hit is null)
+            {
+                fact = null;
+                return false;
+            }
+
+            Footprint.Current?.Add(hit.Reads);
+            DialHits.Current?.AddEngineHits(hit.Value.RefHits, hit.Value.NonConvHits);
+            fact = hit.Value.Fact;
+            return true;
+        }
+
+        private static ImmutableArray<ValueFact> ReadCallerFieldFacts(ImmutableArray<IFieldSymbol> fields, FactState callerState)
+        {
+            if (fields.IsEmpty)
+            {
+                return ImmutableArray<ValueFact>.Empty;
+            }
+
+            var values = new ValueFact[fields.Length];
+            for (int i = 0; i < fields.Length; i++)
+            {
+                values[i] = callerState.Get(TrackedValue.ForField(fields[i]));
+            }
+
+            return ImmutableArray.Create(values);
+        }
+
+        private ImmutableArray<IFieldSymbol> ReadableInstanceFieldsOf(IMethodSymbol def, IOperation body) =>
+            _readableInstanceFields.TryGetValue(def, out ImmutableArray<IFieldSymbol> cached)
+                ? cached
+                : _readableInstanceFields.GetOrAdd(def, target => ComputeReadableInstanceFields(target, body));
+
+        private ImmutableArray<IFieldSymbol> ComputeReadableInstanceFields(IMethodSymbol def, IOperation body)
+        {
+            INamedTypeSymbol? owner = def.ContainingType?.OriginalDefinition;
+            if (owner is null)
+            {
+                return ImmutableArray<IFieldSymbol>.Empty;
+            }
+
+            HashSet<IFieldSymbol>? seen = null;
+            ImmutableArray<IFieldSymbol>.Builder? builder = null;
+            foreach (IOperation op in OwnOperations(body))
+            {
+                IFieldSymbol? candidate = op switch
+                {
+                    IFieldReferenceOperation { Field: { IsStatic: false } f } => f.OriginalDefinition,
+                    IPropertyReferenceOperation { Property: { IsStatic: false } p } => TrackedValue.BackingFieldOf(p)?.OriginalDefinition,
+                    _ => null,
+                };
+                if (candidate is not null
+                    && SymbolEqualityComparer.Default.Equals(candidate.ContainingType?.OriginalDefinition, owner)
+                    && !Routes.IsSharedResolved(candidate, RouteMode.Strict)
+                    && Routes.SharedUnresolvedSitesOf(candidate).Count == 0
+                    && (seen ??= new HashSet<IFieldSymbol>(SymbolEqualityComparer.Default)).Add(candidate)
+                    && MethodNeverWritesPrivateField(def, candidate))
+                {
+                    (builder ??= ImmutableArray.CreateBuilder<IFieldSymbol>()).Add(candidate);
+                }
+            }
+
+            return builder is null ? ImmutableArray<IFieldSymbol>.Empty : builder.ToImmutable();
+        }
+
+        private ValueFact? ComputeInstanceFieldBasedReturnFact(
+            IMethodSymbol def,
+            IOperation body,
+            ImmutableArray<IFieldSymbol> fields,
+            ImmutableArray<ValueFact> fieldFacts,
+            List<IReturnOperation> returns,
+            CallKey key)
+        {
             _helperEvalDepth++;
+            int touchesBefore = _untrackedCompFactsTouches;
+            DialHits? outerDials = DialHits.Current;
+            var callDials = new DialHits(outerDials);
+            using DialHits.Scope dialScope = callDials.Enter();
             try
             {
                 using var scope = AnalysisLimits.Enter(_limits);
-                var seeded = new CallerThisFieldSeededFacts(this, def, callerState);
-                MethodFacts? facts = MethodFacts.Create(def, body, _isPackable, seeded, stepLimit: null, RemovedConditionsIn(body));
-                if (facts is not { Converged: true })
+                var seeded = new SnapshotThisFieldSeededFacts(this, def, fields, fieldFacts);
+                Footprint reads;
+                ValueFact? joined = null;
+                using (Footprint.Record(out reads))
                 {
-                    return null;
+                    MethodFacts? facts = MethodFacts.Create(def, body, _isPackable, seeded, stepLimit: null, RemovedConditionsIn(body));
+                    joined = facts is { Converged: true } ? JoinReturnedFacts(facts, returns) : null;
                 }
 
-                ValueFact? joined = null;
-                foreach (IReturnOperation ret in OwnOperations(body).OfType<IReturnOperation>())
+                outerDials?.AddEngineHits(callDials.RefinementDepth, callDials.NonConvergence);
+                if (!seeded.TouchedBacking && _untrackedCompFactsTouches == touchesBefore)
                 {
-                    if (ret.ReturnedValue is { } val && facts.FactsBefore(val) is { IsBottom: false } st)
+                    var tracked = new Tracked<PureCallEntry>(new PureCallEntry(joined, callDials.RefinementDepth, callDials.NonConvergence), reads);
+                    _pureInstanceFieldReturns.TryAdd(key, tracked);
+                    if (outerDials is not null)
                     {
-                        ValueFact f = facts.Evaluate(st, val);
-                        joined = joined is null ? f : joined.Join(f);
+                        _across.PureInstanceFieldReturns.Add(key, _mode, tracked, reads);
                     }
+                }
+                else
+                {
+                    _untrackedCompFactsTouches++;
                 }
 
                 return joined;
@@ -693,6 +818,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         internal ImmutableArray<(IPropertySymbol Property, ValueFact Fact)> ValidatorPostFactsOf(IMethodSymbol method)
         {
+            _untrackedCompFactsTouches++;
             IMethodSymbol key = method.OriginalDefinition;
             HashSet<IMethodSymbol> active = _activeValidatorQueries ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
             if (!active.Add(key))
@@ -772,6 +898,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             ValueFact constrainedFact,
             IPropertySymbol queriedProp)
         {
+            _untrackedCompFactsTouches++;
             if (CurrentRequest is not null
                 || _helperEvalDepth >= sizeof(short)
                 || !closedType.IsSealed
@@ -889,6 +1016,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         internal ImmutableDictionary<int, ValueFact>? OutFactsOfCall(IMethodSymbol method, ImmutableArray<ValueFact> inArguments)
         {
+            _untrackedCompFactsTouches++;
             IMethodSymbol def = method.OriginalDefinition;
             bool replaceable = def.IsAbstract || def.IsVirtual || (def.IsOverride && !def.IsSealed);
             if (_helperEvalDepth >= sizeof(short)
@@ -1219,17 +1347,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             public IOperation? ForwardedReturnOf(IMethodSymbol method) => _inner.ForwardedReturnOf(method);
         }
 
-        private sealed class CallerThisFieldSeededFacts : ISymbolFacts
+        private sealed class SnapshotThisFieldSeededFacts : ISymbolFacts
         {
             private readonly CompilationFacts _inner;
             private readonly IMethodSymbol _method;
-            private readonly FactState _callerState;
+            private readonly ImmutableArray<IFieldSymbol> _fields;
+            private readonly ImmutableArray<ValueFact> _fieldFacts;
 
-            public CallerThisFieldSeededFacts(CompilationFacts inner, IMethodSymbol method, FactState callerState)
+            public SnapshotThisFieldSeededFacts(CompilationFacts inner, IMethodSymbol method, ImmutableArray<IFieldSymbol> fields, ImmutableArray<ValueFact> fieldFacts)
             {
                 _inner = inner;
                 _method = method;
-                _callerState = callerState;
+                _fields = fields;
+                _fieldFacts = fieldFacts;
             }
 
             public Action<ClassOne.ProofReason>? ProofObserver => _inner.ProofObserver;
@@ -1238,14 +1368,20 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             public bool SeedsFields => true;
 
+            public bool TouchedBacking { get; private set; }
+
             public ValueFact FactOf(ISymbol symbol)
             {
-                if (symbol is IFieldSymbol f
-                    && !f.IsStatic
-                    && SymbolEqualityComparer.Default.Equals(f.ContainingType?.OriginalDefinition, _method.ContainingType?.OriginalDefinition)
-                    && _inner.MethodNeverWritesPrivateField(_method, f))
+                if (symbol is IFieldSymbol f && !f.IsStatic)
                 {
-                    return _callerState.Get(TrackedValue.ForField(f));
+                    IFieldSymbol original = f.OriginalDefinition;
+                    for (int i = 0; i < _fields.Length; i++)
+                    {
+                        if (SymbolEqualityComparer.Default.Equals(_fields[i], original))
+                        {
+                            return _fieldFacts[i];
+                        }
+                    }
                 }
 
                 if (symbol.OriginalDefinition is IParameterSymbol { ContainingSymbol: IMethodSymbol m }
@@ -1254,24 +1390,53 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return ValueFact.Top;
                 }
 
+                TouchedBacking = true;
                 return _inner.FactOf(symbol);
             }
 
             public DialCuts CutsOfFact(ISymbol symbol) => DialCuts.None;
 
-            public bool IsPure(IMethodSymbol method) => _inner.IsPure(method);
+            public bool IsPure(IMethodSymbol method)
+            {
+                TouchedBacking = true;
+                return _inner.IsPure(method);
+            }
 
             public DialCuts CutsOfPure(IMethodSymbol method) => _inner.CutsOfPure(method);
 
-            public ValueFact ElementFactOf(ISymbol symbol) => _inner.ElementFactOf(symbol);
+            public ValueFact ElementFactOf(ISymbol symbol)
+            {
+                TouchedBacking = true;
+                return _inner.ElementFactOf(symbol);
+            }
 
             public ValueFact MemberFactOf(IParameterSymbol parameter, IPropertySymbol member) => ValueFact.Top;
 
-            public ValueFact? ReturnFactOfCall(IMethodSymbol method, ImmutableArray<ValueFact> arguments) => _inner.ReturnFactOfCall(method, arguments);
+            public ValueFact? ReturnFactOfCall(IMethodSymbol method, ImmutableArray<ValueFact> arguments)
+            {
+                TouchedBacking = true;
+                return _inner.ReturnFactOfCall(method, arguments);
+            }
 
-            public bool IsShared(IFieldSymbol field) => _inner.IsShared(field);
+            public bool IsShared(IFieldSymbol field)
+            {
+                for (int i = 0; i < _fields.Length; i++)
+                {
+                    if (SymbolEqualityComparer.Default.Equals(_fields[i], field.OriginalDefinition))
+                    {
+                        return false;
+                    }
+                }
 
-            public bool PropagatesNonFinite(IParameterSymbol parameter) => _inner.PropagatesNonFinite(parameter);
+                TouchedBacking = true;
+                return _inner.IsShared(field);
+            }
+
+            public bool PropagatesNonFinite(IParameterSymbol parameter)
+            {
+                TouchedBacking = true;
+                return _inner.PropagatesNonFinite(parameter);
+            }
 
             public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method) => _inner.ThrowHelperOf(method);
 
