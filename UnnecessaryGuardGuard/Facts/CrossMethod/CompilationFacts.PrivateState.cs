@@ -12,6 +12,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
     internal sealed partial class CompilationFacts
     {
+        private readonly ConcurrentDictionary<IMethodSymbol, bool> _pureConstructors = new(SymbolEqualityComparer.Default);
         private readonly ConcurrentDictionary<INamedTypeSymbol, Lazy<List<IOperation>>> _typeBodies = new(SymbolEqualityComparer.Default);
         private readonly ConcurrentDictionary<(ISymbol Method, ISymbol Field), Lazy<Tracked<ValueFact>>> _receiverFieldFacts = new(new MemberFactKeyComparer());
         private readonly ConcurrentDictionary<IMethodSymbol, Lazy<Tracked<ImmutableArray<(IPropertySymbol Property, ValueFact Fact)>>>> _validatorFacts = new(SymbolEqualityComparer.Default);
@@ -45,12 +46,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            return BodyRootOf(original) is { } root && ConstructorOnlyWritesOwnMembers(root);
+            return _pureConstructors.GetOrAdd(
+                original,
+                constructorSymbol => BodyRootOf(constructorSymbol) is { } root && ConstructorOnlyWritesOwnMembers(root));
         }
 
         private bool ConstructorOnlyWritesOwnMembers(IOperation root)
         {
-            foreach (IOperation node in root.DescendantsAndSelf())
+            foreach (IOperation node in _bodies.OperationsOf(root))
             {
                 if (FactCalls.IsKillingCall(node, _compilation))
                 {
@@ -201,7 +204,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             foreach (IOperation body in BodiesOfType(ownerType))
             {
-                foreach (IFieldReferenceOperation fRef in body.DescendantsAndSelf().OfType<IFieldReferenceOperation>())
+                foreach (IFieldReferenceOperation fRef in _bodies.OperationsOf(body).OfType<IFieldReferenceOperation>())
                 {
                     if (SymbolEqualityComparer.Default.Equals(fRef.Field.OriginalDefinition, field.OriginalDefinition))
                     {
@@ -225,7 +228,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 if (!ctor.IsImplicitlyDeclared && _bodies.BodyOf(ctor)?.Root is { } root)
                 {
-                    foreach (IOperation op in root.DescendantsAndSelf())
+                    foreach (IOperation op in _bodies.OperationsOf(root))
                     {
                         if (IsWriteToField(op, field, out IOperation? rhs))
                         {
@@ -306,7 +309,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
-            foreach (IInvocationOperation inv in callerRoot.DescendantsAndSelf().OfType<IInvocationOperation>())
+            foreach (IInvocationOperation inv in _bodies.OperationsOf(callerRoot).OfType<IInvocationOperation>())
             {
                 if (inv.Instance is ILocalReferenceOperation lRef && SymbolEqualityComparer.Default.Equals(lRef.Local, instanceLocal))
                 {
@@ -326,9 +329,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return true;
         }
 
-        private static ILocalSymbol? FindInvocationReceiverLocal(IOperation callerRoot, CallSite site)
+        private ILocalSymbol? FindInvocationReceiverLocal(IOperation callerRoot, CallSite site)
         {
-            foreach (IInvocationOperation inv in callerRoot.DescendantsAndSelf().OfType<IInvocationOperation>())
+            foreach (IInvocationOperation inv in _bodies.OperationsOf(callerRoot).OfType<IInvocationOperation>())
             {
                 if (inv.Syntax == site.Call.Syntax && inv.Instance is ILocalReferenceOperation lRef)
                 {
@@ -352,10 +355,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return false;
         }
 
-        private static bool IsNonEscapingNewLocal(IOperation callerRoot, ILocalSymbol local, INamedTypeSymbol ownerType)
+        private bool IsNonEscapingNewLocal(IOperation callerRoot, ILocalSymbol local, INamedTypeSymbol ownerType)
         {
             bool sawNewInit = false;
-            foreach (IOperation node in callerRoot.DescendantsAndSelf())
+            foreach (IOperation node in _bodies.OperationsOf(callerRoot))
             {
                 if (node is IVariableDeclaratorOperation decl && SymbolEqualityComparer.Default.Equals(decl.Symbol, local))
                 {
@@ -393,7 +396,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
-            foreach (IInvocationOperation inv in body.DescendantsAndSelf().OfType<IInvocationOperation>())
+            foreach (IInvocationOperation inv in _bodies.OperationsOf(body).OfType<IInvocationOperation>())
             {
                 if (inv.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
                     && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType?.OriginalDefinition, ownerType.OriginalDefinition))
@@ -472,14 +475,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return joined;
         }
 
-        private static bool BodyTouchesField(IOperation body, IFieldSymbol field) =>
-            body.DescendantsAndSelf().OfType<IFieldReferenceOperation>().Any(
+        private bool BodyTouchesField(IOperation body, IFieldSymbol field) =>
+            _bodies.OperationsOf(body).OfType<IFieldReferenceOperation>().Any(
                 r => SymbolEqualityComparer.Default.Equals(r.Field.OriginalDefinition, field.OriginalDefinition) && IsWriteToField(r.Parent, field, out _));
 
-        private static ValueFact CollectFieldWritesInBody(MethodFacts facts, IOperation body, IFieldSymbol field, ValueFact joined)
+        private ValueFact CollectFieldWritesInBody(MethodFacts facts, IOperation body, IFieldSymbol field, ValueFact joined)
         {
             ValueFact acc = joined;
-            foreach (IFieldReferenceOperation fRef in body.DescendantsAndSelf().OfType<IFieldReferenceOperation>())
+            foreach (IFieldReferenceOperation fRef in _bodies.OperationsOf(body).OfType<IFieldReferenceOperation>())
             {
                 if (SymbolEqualityComparer.Default.Equals(fRef.Field.OriginalDefinition, field.OriginalDefinition)
                     && fRef.Parent is { } parent
@@ -588,12 +591,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            if (BodyTouchesField(body, field) || body.DescendantsAndSelf().Any(static n => n.Kind == OperationKind.DynamicInvocation))
+            if (BodyTouchesField(body, field) || _bodies.OperationsOf(body).Any(static n => n.Kind == OperationKind.DynamicInvocation))
             {
                 return false;
             }
 
-            foreach (IInvocationOperation call in body.DescendantsAndSelf().OfType<IInvocationOperation>())
+            foreach (IInvocationOperation call in _bodies.OperationsOf(body).OfType<IInvocationOperation>())
             {
                 IMethodSymbol target = call.TargetMethod.OriginalDefinition;
                 bool safeTarget = target.Locations.Any(static l => l.IsInSource)
@@ -708,7 +711,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private bool IsPureValidatorBody(IOperation body)
         {
-            foreach (IOperation node in body.DescendantsAndSelf())
+            foreach (IOperation node in _bodies.OperationsOf(body))
             {
                 if (node is IAssignmentOperation or IIncrementOrDecrementOperation or IDeconstructionAssignmentOperation or IAwaitOperation)
                 {
@@ -823,9 +826,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
         }
 
-        private static IParameterSymbol? FindAssignedCtorParameter(IOperation ctorBody, IFieldSymbol backingField)
+        private IParameterSymbol? FindAssignedCtorParameter(IOperation ctorBody, IFieldSymbol backingField)
         {
-            foreach (ISimpleAssignmentOperation assign in ctorBody.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>())
+            foreach (ISimpleAssignmentOperation assign in _bodies.OperationsOf(ctorBody).OfType<ISimpleAssignmentOperation>())
             {
                 bool matchesTarget = (assign.Target is IFieldReferenceOperation f && SymbolEqualityComparer.Default.Equals(f.Field, backingField))
                     || (assign.Target is IPropertyReferenceOperation propRef && SymbolEqualityComparer.Default.Equals(TrackedValue.BackingFieldOf(propRef.Property), backingField));
@@ -838,8 +841,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return null;
         }
 
-        private static IObjectCreationOperation? FindCreationOperation(IOperation callerRoot, CallSite site) =>
-            callerRoot.DescendantsAndSelf().OfType<IObjectCreationOperation>().FirstOrDefault(c => c.Syntax == site.Call.Syntax);
+        private IObjectCreationOperation? FindCreationOperation(IOperation callerRoot, CallSite site) =>
+            _bodies.OperationsOf(callerRoot).OfType<IObjectCreationOperation>().FirstOrDefault(c => c.Syntax == site.Call.Syntax);
 
         internal ImmutableDictionary<int, ValueFact>? OutFactsOfCall(IMethodSymbol method, ImmutableArray<ValueFact> inArguments)
         {
@@ -1020,7 +1023,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return builder.ToImmutable();
         }
 
-        private static (int ArrayOrdinal, int IndexOrdinal, int Offset)? TryExtractUnconditionalArrayAccess(IOperation statement, IOperation body)
+        private (int ArrayOrdinal, int IndexOrdinal, int Offset)? TryExtractUnconditionalArrayAccess(IOperation statement, IOperation body)
         {
             IArrayElementReferenceOperation? elem = statement switch
             {
@@ -1069,10 +1072,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     : null;
         }
 
-        private static bool IsParameterWrittenInBody(IOperation body, IParameterSymbol parameter)
+        private bool IsParameterWrittenInBody(IOperation body, IParameterSymbol parameter)
         {
             IParameterSymbol target = parameter.OriginalDefinition;
-            foreach (IOperation node in body.DescendantsAndSelf())
+            foreach (IOperation node in _bodies.OperationsOf(body))
             {
                 if (WrittenParameterTargetOf(node) is { } written
                     && FactContext.Unwrap(written) is IParameterReferenceOperation pRef

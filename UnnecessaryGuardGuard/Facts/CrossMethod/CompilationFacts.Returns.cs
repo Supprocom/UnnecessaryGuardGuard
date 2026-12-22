@@ -49,8 +49,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return ValueFact.Top;
             }
 
-            var returns = OwnOperations(body.Root).OfType<IReturnOperation>().ToList();
-            if (returns.Any(r => r.Kind != OperationKind.Return) || OwnOperations(body.Root).Any(o => o.Kind == OperationKind.YieldBreak))
+            if (_bodies.ValueReturnsOf(body.Root) is not { } returns)
             {
                 return ValueFact.Top;
             }
@@ -117,8 +116,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return null;
             }
 
-            var returns = OwnOperations(body.Root).OfType<IReturnOperation>().ToList();
-            if (returns.Any(r => r.Kind != OperationKind.Return) || OwnOperations(body.Root).Any(o => o.Kind == OperationKind.YieldBreak))
+            if (_bodies.ValueReturnsOf(body.Root) is not { } returns)
             {
                 return null;
             }
@@ -149,7 +147,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             BodyRoot body,
             System.Collections.Immutable.ImmutableArray<ValueFact> arguments,
             ISymbolFacts backingFacts,
-            System.Collections.Generic.List<IReturnOperation> returns)
+            System.Collections.Immutable.ImmutableArray<IReturnOperation> returns)
         {
             _helperEvalDepth++;
             try
@@ -164,7 +162,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
         }
 
-        private static ValueFact? JoinReturnedFacts(MethodFacts facts, System.Collections.Generic.List<IReturnOperation> returns)
+        private static ValueFact? JoinReturnedFacts(MethodFacts facts, System.Collections.Immutable.ImmutableArray<IReturnOperation> returns)
         {
             ValueFact? joined = null;
             foreach (IReturnOperation returned in returns)

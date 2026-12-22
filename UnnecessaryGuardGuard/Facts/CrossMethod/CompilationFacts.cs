@@ -223,7 +223,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             };
 
         /// <summary>Every operation of a body, except those inside a lambda or local function nested in it.</summary>
-        private static IEnumerable<IOperation> OwnOperations(IOperation root)
+        internal static IEnumerable<IOperation> OwnOperations(IOperation root)
         {
             var pending = new Stack<IOperation>();
             pending.Push(root);
