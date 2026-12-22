@@ -145,7 +145,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return FactEvaluator.FromConstant(operation.Type, operation.ConstantValue.Value).Meet(declared);
                 }
 
-                if (TryFixedLengthArrayInitializer(operation) is { } fixedLength)
+                if (field.Type is IArrayTypeSymbol { Rank: var rank }
+                    && rank == sizeof(byte)
+                    && TryFixedLengthArrayInitializer(operation) is { } fixedLength)
                 {
                     return declared.WithNullness(NullState.NotNull).WithLength(Interval.Point(fixedLength)).Meet(declared);
                 }
