@@ -92,14 +92,26 @@ namespace UnnecessaryGuardGuard.Limits
             return step;
         }
 
-        // Climbs from one use through what passes the value on, to what takes it.
+        // Climbs from one use through what passes the value on, to what takes it. A container that holds the value passes it on as a whole, and
+        // so does every read of an element of it: no index is followed.
         private void Follow(IOperation use, Step step)
         {
             var current = use;
             while (current.Parent is { } parent && !step.Found)
             {
+                if (NamedBy(parent, current) is { } named)
+                {
+                    step.Next.AddRange(named);
+                    return;
+                }
+
                 switch (parent)
                 {
+                    // An element of a collection initializer: the value goes on in what is created.
+                    case IArgumentOperation { Parameter: { } added, Parent: IInvocationOperation { Parent: IObjectOrCollectionInitializerOperation { Parent: { } holder } } }
+                        when !TimeLimitFlow.IsOwn(added, _compilation):
+                        current = holder;
+                        continue;
                     case IArgumentOperation argument:
                         if (!Takes(argument, step))
                         {
@@ -113,17 +125,8 @@ namespace UnnecessaryGuardGuard.Limits
                     case ICoalesceAssignmentOperation assignment when ReferenceEquals(assignment.Value, current):
                         AddStorage(assignment.Target, step);
                         return;
-                    case IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator }:
-                        step.Next.Add(declarator.Symbol);
-                        return;
-                    case IFieldInitializerOperation initializer:
-                        step.Next.AddRange(initializer.InitializedFields);
-                        return;
-                    case IPropertyInitializerOperation initializer:
-                        step.Next.AddRange(initializer.InitializedProperties);
-                        return;
-                    case IIsPatternOperation isPattern when ReferenceEquals(isPattern.Value, current):
-                        step.Next.AddRange(isPattern.Pattern.DescendantsAndSelf().Select(DeclaredBy).OfType<ILocalSymbol>());
+                    case IDeconstructionAssignmentOperation deconstruction when ReferenceEquals(deconstruction.Value, current):
+                        AddEachStorage(deconstruction.Target, step);
                         return;
                     case IReturnOperation:
                         AddReturnTarget(parent, step);
@@ -149,7 +152,12 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 IConversionOperation or IParenthesizedOperation or IAwaitOperation or IBinaryOperation or ICoalesceOperation or ISwitchExpressionArmOperation or ISwitchExpressionOperation => true,
                 IConditionalOperation conditional => !ReferenceEquals(conditional.Condition, value),
-                IPropertyReferenceOperation property => IsTimeOrNullable(property.Property.ContainingType),
+                IArrayInitializerOperation or ICollectionExpressionOperation or ISpreadOperation or ITupleOperation => true,
+                IArrayCreationOperation creation => ReferenceEquals(creation.Initializer, value),
+                IArrayElementReferenceOperation element => ReferenceEquals(element.ArrayReference, value),
+                IFieldReferenceOperation field => ReferenceEquals(field.Instance, value) && field.Field.ContainingType.IsTupleType,
+                IPropertyReferenceOperation property => IsTimeOrNullable(property.Property.ContainingType)
+                    || (property.Property.IsIndexer && ReferenceEquals(property.Instance, value)),
                 IInvocationOperation invocation => IsComputation(invocation.TargetMethod),
                 IObjectCreationOperation creation => IsTimeOrNullable(creation.Type),
                 _ => false,
@@ -215,8 +223,54 @@ namespace UnnecessaryGuardGuard.Limits
             target is IParameterSymbol { Type.SpecialType: SpecialType.System_Int32 or SpecialType.System_Int64 }
                 or IPropertySymbol { Type.SpecialType: SpecialType.System_Int32 or SpecialType.System_Int64 };
 
+        // The symbols that name what the parent makes of the value: a declaration it initializes, a pattern's or a loop's variables.
+        private static IEnumerable<ISymbol>? NamedBy(IOperation parent, IOperation value) =>
+            parent switch
+            {
+                IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator } => new ISymbol[] { declarator.Symbol },
+                IFieldInitializerOperation initializer => initializer.InitializedFields,
+                IPropertyInitializerOperation initializer => initializer.InitializedProperties,
+                IIsPatternOperation isPattern when ReferenceEquals(isPattern.Value, value) =>
+                    isPattern.Pattern.DescendantsAndSelf().Select(DeclaredBy).OfType<ILocalSymbol>(),
+                IForEachLoopOperation loop when ReferenceEquals(loop.Collection, value) => loop.Locals,
+                _ => null,
+            };
+
+        private void AddEachStorage(IOperation target, Step step)
+        {
+            switch (target)
+            {
+                case IDeclarationExpressionOperation declaration:
+                    AddEachStorage(declaration.Expression, step);
+                    break;
+                case ITupleOperation tuple:
+                    foreach (var element in tuple.Elements)
+                    {
+                        AddEachStorage(element, step);
+                    }
+
+                    break;
+                default:
+                    AddStorage(target, step);
+                    break;
+            }
+        }
+
         private void AddStorage(IOperation target, Step step)
         {
+            // A write into an element is a write into what holds it.
+            switch (ValidityTests.StripConversions(target))
+            {
+                case IArrayElementReferenceOperation element:
+                    AddStorage(element.ArrayReference, step);
+                    return;
+                case IPropertyReferenceOperation { Property.IsIndexer: true, Instance: { } holder }:
+                    AddStorage(holder, step);
+                    return;
+                default:
+                    break;
+            }
+
             ISymbol? symbol = ValidityTests.StripConversions(target) switch
             {
                 ILocalReferenceOperation local => local.Local,
