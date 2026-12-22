@@ -25,6 +25,9 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>Semicolon-separated assembly names of this build's project references.</summary>
         public const string ProjectReferenceAssembliesKey = "build_property.UnnecessaryGuardGuardProjectReferences";
 
+        /// <summary>The file names, without extension, of the analyzer assemblies this project loads.</summary>
+        public const string AnalyzersKey = "build_property.UnnecessaryGuardGuardAnalyzers";
+
         /// <summary>Per-file metadata the targets file puts on every Compile item.</summary>
         public const string CompileItemKey = "build_metadata.Compile.UnnecessaryGuardGuardSource";
 
@@ -35,8 +38,9 @@ namespace UnnecessaryGuardGuard.Analysis
 
         public const string WarningsNotAsErrorsKey = "build_property.WarningsNotAsErrors";
 
-        private BuildProperties(bool targetsImported, bool isPackable, bool isTestProject, bool narrowingLocked, ImmutableHashSet<string> projectReferenceAssemblies, WarningsAsErrorsSettings warnings)
+        private BuildProperties(bool targetsImported, bool isPackable, bool isTestProject, bool narrowingLocked, ImmutableHashSet<string> projectReferenceAssemblies, ImmutableHashSet<string> analyzers, WarningsAsErrorsSettings warnings)
         {
+            Analyzers = analyzers;
             NarrowingLocked = narrowingLocked;
             TreatWarningsAsErrors = warnings.All;
             WarningsAsErrors = warnings.Raised;
@@ -65,6 +69,8 @@ namespace UnnecessaryGuardGuard.Analysis
 
         public ImmutableHashSet<string> ProjectReferenceAssemblies { get; }
 
+        public ImmutableHashSet<string> Analyzers { get; }
+
         public static BuildProperties Read(AnalyzerConfigOptionsProvider provider)
         {
             var global = provider.GlobalOptions;
@@ -76,7 +82,7 @@ namespace UnnecessaryGuardGuard.Analysis
                 IsTrue(global, TreatWarningsAsErrorsKey),
                 ListOf(global, WarningsAsErrorsKey, StringComparer.OrdinalIgnoreCase),
                 ListOf(global, WarningsNotAsErrorsKey, StringComparer.OrdinalIgnoreCase));
-            return new BuildProperties(targetsImported, isPackable, isTestProject, IsTrue(global, NarrowingLockedKey), references, warnings);
+            return new BuildProperties(targetsImported, isPackable, isTestProject, IsTrue(global, NarrowingLockedKey), references, ListOf(global, AnalyzersKey, StringComparer.OrdinalIgnoreCase), warnings);
         }
 
         private static ImmutableHashSet<string> ListOf(AnalyzerConfigOptions options, string key, StringComparer comparer)
