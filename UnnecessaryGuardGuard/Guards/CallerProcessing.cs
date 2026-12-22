@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -50,7 +51,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static List<(SemanticModel Model, InvocationExpressionSyntax Syntax)>? CallersOfMethod(Compilation compilation, IMethodSymbol own)
         {
             var definition = own.OriginalDefinition;
-            if (!IsReachableOnlyFromTheAnalysedCode(definition))
+            if (!IsReachableOnlyFromTheAnalysedCode(compilation, definition))
             {
                 return null;
             }
@@ -88,11 +89,11 @@ namespace UnnecessaryGuardGuard.Guards
             || (invocation.Expression is MemberAccessExpressionSyntax member && member.Name == identifier);
 
         // Not public to the outside, not virtual, not the implementation of an interface member: nobody outside the compilation can call it.
-        internal static bool IsReachableOnlyFromTheAnalysedCode(IMethodSymbol method) =>
+        internal static bool IsReachableOnlyFromTheAnalysedCode(Compilation compilation, IMethodSymbol method) =>
             method.MethodKind == MethodKind.LocalFunction
             || (method.DeclaredAccessibility is Accessibility.Private or Accessibility.Internal or Accessibility.ProtectedAndInternal
                 && !method.IsVirtual && !method.IsOverride && !method.IsAbstract
-                && method.ContainingType.AllInterfaces.SelectMany(contract => contract.GetMembers()).All(member => !SymbolEqualityComparer.Default.Equals(method.ContainingType.FindImplementationForInterfaceMember(member), method)));
+                && !InterfaceImplementations.Includes(compilation, method));
 
         // Some statement before the call, in a block around it, hands one of the call's inputs to another call.
         private static bool ProcessedBefore(SemanticModel model, InvocationExpressionSyntax syntax, IMethodSymbol own)
