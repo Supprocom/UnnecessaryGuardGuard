@@ -25,6 +25,29 @@ namespace UnnecessaryGuardGuard.Tests.Targets
 
         private static BuildOutcome Compile(InMemoryProject project) => project.Build(Collection, "CoreCompile");
 
+        // By default UnnecessaryGuardGuardNarrowingLocked is unset: every <Error> in the file is off then, and its <Warning> twin, the
+        // same condition with the locked test reversed, is on where the error would have been.
+        [Fact]
+        public void EveryErrorInTheTargetsNeedsLockedModeAndIsAWarningOtherwise()
+        {
+            const string Locked = "'$(UnnecessaryGuardGuardNarrowingLocked)' == 'true' and ";
+            const string Unlocked = "'$(UnnecessaryGuardGuardNarrowingLocked)' != 'true' and ";
+            var file = System.Xml.Linq.XDocument.Load(System.IO.Path.Combine(AppContext.BaseDirectory, "Targets", "UnnecessaryGuardGuard.targets"));
+            var errors = file.Descendants("Error").ToList();
+            var warnings = file.Descendants("Warning").ToList();
+
+            Assert.NotEmpty(errors);
+            Assert.All(errors, error =>
+            {
+                var condition = (string?)error.Attribute("Condition") ?? string.Empty;
+                Assert.StartsWith(Locked, condition, StringComparison.Ordinal);
+                Assert.DoesNotContain(" or ", condition, StringComparison.OrdinalIgnoreCase);
+                Assert.Single(warnings, warning =>
+                    string.Equals((string?)warning.Attribute("Code"), (string?)error.Attribute("Code"), StringComparison.Ordinal)
+                    && string.Equals((string?)warning.Attribute("Condition"), Unlocked + condition.Substring(Locked.Length), StringComparison.Ordinal));
+            });
+        }
+
         [Fact]
         public void AnalyzedProjectBuildsWithoutErrors()
         {

@@ -1,6 +1,8 @@
 using System;
 using System.Linq;
+using System.Reflection;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests
@@ -34,6 +36,41 @@ namespace UnnecessaryGuardGuard.Tests
                     : DiagnosticSeverity.Warning;
                 Assert.Equal(expected, UggDescriptors.Find(id)!.DefaultSeverity);
             }
+        }
+
+        // No UGG rule is an Error by default. The descriptors are found by reflection, so a rule added later is covered. A finding's
+        // other severities are for a project that asks for them; its default is the descriptor `Find` gives, or else every
+        // descriptor of the ID that a project can configure.
+        [Fact]
+        public void NoRuleIsAnErrorByDefault()
+        {
+            var assemblies = new[] { typeof(UggAnalyzer).Assembly, typeof(UnnecessaryGuardGuard.Cli.ReportCommand).Assembly };
+            var types = assemblies.SelectMany(assembly => assembly.GetTypes()).ToList();
+            const BindingFlags Static = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+
+            var declared = types
+                .Where(type => !type.ContainsGenericParameters)
+                .SelectMany(type => type.GetFields(Static).Where(field => field.FieldType == typeof(DiagnosticDescriptor)).Select(field => field.GetValue(null))
+                    .Concat(type.GetProperties(Static).Where(property => property.PropertyType == typeof(DiagnosticDescriptor) && property.GetIndexParameters().Length == 0)
+                        .Select(property => property.GetValue(null))))
+                .OfType<DiagnosticDescriptor>()
+                .ToList();
+            var supported = types
+                .Where(type => !type.IsAbstract && typeof(DiagnosticAnalyzer).IsAssignableFrom(type))
+                .SelectMany(type => ((DiagnosticAnalyzer)Activator.CreateInstance(type, nonPublic: true)!).SupportedDiagnostics)
+                .ToList();
+
+            Assert.NotEmpty(declared);
+            Assert.NotEmpty(supported);
+            Assert.All(declared, descriptor => Assert.True(descriptor.DefaultSeverity != DiagnosticSeverity.Error, descriptor.Id));
+            Assert.All(supported.GroupBy(descriptor => descriptor.Id, StringComparer.Ordinal), rule =>
+            {
+                var defaults = UggDescriptors.Find(rule.Key) is { } found
+                    ? new[] { found }
+                    : rule.Where(descriptor => !descriptor.CustomTags.Contains(WellKnownDiagnosticTags.NotConfigurable, StringComparer.Ordinal)).ToArray();
+                Assert.NotEmpty(defaults);
+                Assert.All(defaults, descriptor => Assert.True(descriptor.DefaultSeverity != DiagnosticSeverity.Error, rule.Key));
+            });
         }
 
         [Fact]
