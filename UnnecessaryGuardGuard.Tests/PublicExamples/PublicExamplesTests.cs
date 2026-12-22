@@ -57,7 +57,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
             Assert.True(!built.Findings.Any(f => string.Equals(f.Id, id, StringComparison.Ordinal)), why + "; " + Describe(built));
 
         [Fact]
-        public async Task ReadmeCheckThatCantFire()
+        public async Task ReadmeCheckThatCantFireAsync()
         {
             var snippet = PublicPages.Block(PublicPages.Readme, "ThrowIfNull(order)");
             var (_, _, shownLine) = PublicPages.Shown(PublicPages.Readme, "UGG1001");
@@ -69,7 +69,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         }
 
         [Fact]
-        public async Task ReadmeLimit()
+        public async Task ReadmeLimitAsync()
         {
             var snippet = PublicPages.Block(PublicPages.Readme, "Take(50)");
             var (_, _, shownLine) = PublicPages.Shown(PublicPages.Readme, "UGG7001");
@@ -105,7 +105,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
 
         /// <summary>What a reader gets who copies the README's fix exactly: the page never says to declare the attribute.</summary>
         [Fact]
-        public async Task ReadmeLimitFixCopiedAsWritten()
+        public async Task ReadmeLimitFixCopiedAsWrittenAsync()
         {
             var built = await PackedConsumer.BuildAsync(One(LimitFixSource(declareAttribute: false))).ConfigureAwait(true);
 
@@ -115,7 +115,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
 
         /// <summary>The same fix when the reader also declares the attribute (what the docs page says to do for the other attributes).</summary>
         [Fact]
-        public async Task ReadmeLimitFixWithTheAttributeDeclared()
+        public async Task ReadmeLimitFixWithTheAttributeDeclaredAsync()
         {
             var built = await PackedConsumer.BuildAsync(One(LimitFixSource(declareAttribute: true))).ConfigureAwait(true);
 
@@ -124,7 +124,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         }
 
         [Fact]
-        public async Task ReadmeSilentNarrowing()
+        public async Task ReadmeSilentNarrowingAsync()
         {
             var snippet = PublicPages.Block(PublicPages.Readme, "rate ?? 0m");
             var (_, _, shownLine) = PublicPages.Shown(PublicPages.Readme, "UGG3103");
@@ -136,7 +136,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         }
 
         [Fact]
-        public async Task ReadmeSilentNarrowingFixReportsNothing()
+        public async Task ReadmeSilentNarrowingFixReportsNothingAsync()
         {
             var snippet = PublicPages.Block(PublicPages.Readme, "No taker fee rate is known");
             var source = Usings + "public static class Fees\n{\n    public static decimal Fee(decimal? rate) => TakerFee(rate);\n\n" + snippet + "}\n";
@@ -148,7 +148,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         }
 
         [Fact]
-        public async Task ReadmeNullableOffGivesUgg4003()
+        public async Task ReadmeNullableOffGivesUgg4003Async()
         {
             var built = await PackedConsumer.BuildAsync(One(Usings + "public static class C { public static int One() => 1; }\n"), nullable: "disable").ConfigureAwait(true);
 
@@ -158,7 +158,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         private const string TakerFeeSource = Usings + "public static class Fees\n{\n    public static decimal Fee(decimal? rate) => TakerFee(rate);\n\n    private static decimal TakerFee(decimal? rate) => rate ?? 0m;\n}\n";
 
         [Fact]
-        public async Task ReadmeNarrowingSeveritySettingRaisesToError()
+        public async Task ReadmeNarrowingSeveritySettingRaisesToErrorAsync()
         {
             var setting = PublicPages.Block(PublicPages.Readme, "Narrowing.Silent.severity", "ini");
             var folderBuilt = await BuildWithEditorConfigAsync(TakerFeeSource, setting).ConfigureAwait(true);
@@ -167,7 +167,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         }
 
         [Fact]
-        public async Task ReadmeUncertaintySettingRaisesToWarning()
+        public async Task ReadmeUncertaintySettingRaisesToWarningAsync()
         {
             var setting = PublicPages.Block(PublicPages.Readme, "Uncertainty.severity", "ini");
             var source = Usings + "public sealed class Order { }\npublic static class Orders\n{\n    public static void Submit(Order order)\n    {\n        ArgumentNullException.ThrowIfNull(order);\n    }\n\n    public static void Go() => Submit(new Order());\n}\n";
@@ -182,7 +182,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         }
 
         [Fact]
-        public async Task ReadmeTreatWarningsAsErrorsFailsTheBuildOnNarrowing()
+        public async Task ReadmeTreatWarningsAsErrorsFailsTheBuildOnNarrowingAsync()
         {
             var xml = PublicPages.Block(PublicPages.Readme, "TreatWarningsAsErrors", "xml");
 
@@ -203,7 +203,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         private static string RowWith(string statements) => Usings + RowSource + statements + "            n++;\n        }\n        return n;\n    }\n}\n";
 
         [Fact]
-        public async Task DocsOverrideExampleRemovesTheFindingAndListsTheOverride()
+        public async Task DocsOverrideExampleRemovesTheFindingAndListsTheOverrideAsync()
         {
             var block = PublicPages.Block(PublicPages.Boundaries, "row.IsPadding");
             var indented = string.Concat(block.Split('\n').Where(l => l.Length > 0).Select(l => "            " + l + "\n"));
@@ -218,7 +218,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         }
 
         [Fact]
-        public async Task DocsBoundaryDeclarationCompilesAndMarksABoundary()
+        public async Task DocsBoundaryDeclarationCompilesAndMarksABoundaryAsync()
         {
             var declaration = PublicPages.Block(PublicPages.Boundaries, "GuardBoundaryAttribute");
             var source = Usings + declaration + "public static class Parser\n{\n    [UnnecessaryGuardGuard.GuardBoundary]\n    public static int Inside(object raw)\n    {\n        dynamic d = raw;\n        return d.Value;\n    }\n\n    public static int Outside(object raw)\n    {\n        dynamic d = raw;\n        return d.Value;\n    }\n}\n";
@@ -231,7 +231,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         }
 
         [Fact]
-        public async Task DocsNarrowingsInlineExamples()
+        public async Task DocsNarrowingsInlineExamplesAsync()
         {
             var source = Usings + "public static class C\n{\n    public static long Clamp(int i) => Math.Min((long)i, int.MaxValue);\n\n    public static int Count(int? count) => count ?? 0;\n}\n";
 
@@ -244,7 +244,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         }
 
         [Fact]
-        public async Task DocsLimitFindingsAreWarningsByDefault()
+        public async Task DocsLimitFindingsAreWarningsByDefaultAsync()
         {
             var snippet = PublicPages.Block(PublicPages.Readme, "Take(50)");
             var source = Usings + "public sealed class Order { }\npublic sealed class Canceller\n{\n    private static Task CancelAsync(Order order) => Task.CompletedTask;\n    public async Task RunAsync(List<Order> openOrders)\n    {\n" + snippet + "    }\n}\n";
@@ -260,7 +260,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         }
 
         [Fact]
-        public async Task DocsOverrideNoLongerNeededIsAnError()
+        public async Task DocsOverrideNoLongerNeededIsAnErrorAsync()
         {
             var statements = "            // UGG override: UGG3002\n            // Why: a reason.\n            if (row.IsPadding) { throw new InvalidOperationException(\"padding\"); }\n";
 

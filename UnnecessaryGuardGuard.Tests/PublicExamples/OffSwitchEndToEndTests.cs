@@ -28,7 +28,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         }
 
         [Fact]
-        public async Task TheEnvironmentVariableAloneTurnsUggOffWithoutAnError()
+        public async Task TheEnvironmentVariableAloneTurnsUggOffWithoutAnErrorAsync()
         {
             var folder = Directory.CreateTempSubdirectory("ugg-offswitch-").FullName;
 
@@ -46,7 +46,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         [Theory]
         [InlineData("-p:RunAnalyzers=false")]
         [InlineData("-p:RunAnalyzersDuringBuild=false")]
-        public async Task TheVariableSilencesUgg9002WhenAnalyzersAreOff(string argument)
+        public async Task TheVariableSilencesUgg9002WhenAnalyzersAreOffAsync(string argument)
         {
             var folder = Directory.CreateTempSubdirectory("ugg-offswitch-").FullName;
 

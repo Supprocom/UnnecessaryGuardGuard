@@ -10,15 +10,6 @@ using UnnecessaryGuardGuard.Cli;
 
 namespace UnnecessaryGuardGuard.Tests.PublicExamples
 {
-    /// <summary>One diagnostic of a build, as the build's SARIF error log has it.</summary>
-    internal sealed record BuiltFinding(string Id, string Severity, int Line, string Message, string File)
-    {
-        /// <summary>The line the README shows: ID, severity, line and message.</summary>
-        public string PageLine => Id + " " + Severity + " line " + Line.ToString(CultureInfo.InvariantCulture) + ": " + Message;
-    }
-
-    internal sealed record BuiltProject(int ExitCode, string Log, IReadOnlyList<BuiltFinding> Findings, IReadOnlyList<string> CompilerErrors);
-
     /// <summary>
     /// The package as a user gets it: <c>dotnet pack</c> of the analyzer project into a scratch feed once per test run, and one-file projects that
     /// reference it with a PackageReference and are built with <c>dotnet build</c>.
@@ -27,13 +18,27 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
     {
         public const string PackageId = "Supprocom.UnnecessaryGuardGuard";
 
-        private static readonly Lazy<Task<string>> Feed = new(PackAsync);
+        private static readonly SemaphoreSlim FeedGate = new(1, 1);
+
+        private static string? _feed;
 
         private static readonly string Root = Directory.CreateTempSubdirectory("ugg-consumers-").FullName;
 
         private static int _counter;
 
-        public static Task<string> FeedAsync() => Feed.Value;
+        public static async Task<string> FeedAsync()
+        {
+            await FeedGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                _feed ??= await PackAsync().ConfigureAwait(false);
+                return _feed;
+            }
+            finally
+            {
+                FeedGate.Release();
+            }
+        }
 
         private static async Task<string> PackAsync()
         {

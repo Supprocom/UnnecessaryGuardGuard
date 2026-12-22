@@ -17,7 +17,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
 
         public const string UggCommand = "docs/the-ugg-command.md";
 
-        private static readonly Regex FindingLine = new(@"^(UGG[O0-9]\d{3,4}) (Error|Warning|Info|Information) line (\d+): (.*)$", RegexOptions.CultureInvariant);
+        private static readonly Regex FindingLine = new(@"^(UGG[O0-9]\d{3,4}) (Error|Warning|Info|Information) line (\d+): (.*)$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
         private static string PathOf(string page) => Path.Combine(SelfCheck.SelfCheckLaneTests.RepositoryRoot(), page.Replace('/', Path.DirectorySeparatorChar));
 

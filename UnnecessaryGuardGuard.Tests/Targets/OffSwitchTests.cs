@@ -171,7 +171,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
         }
 
         [Fact]
-        public async Task WithoutTheSwitchTheAnalyzersReportFindings()
+        public async Task WithoutTheSwitchTheAnalyzersReportFindingsAsync()
         {
             var found = await RunBothAsync(HarnessOptions.Default).ConfigureAwait(false);
 
@@ -184,7 +184,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
-        public async Task WithTheSwitchTheAnalyzersReportNothingAtAll(bool locked)
+        public async Task WithTheSwitchTheAnalyzersReportNothingAtAllAsync(bool locked)
         {
             var options = HarnessOptions.Default with { NarrowingLocked = locked, AnalyzerConfig = "build_property." + Switch + " = true" };
 
@@ -194,7 +194,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
         }
 
         [Fact]
-        public async Task TheSwitchSetToFalseChangesNothing()
+        public async Task TheSwitchSetToFalseChangesNothingAsync()
         {
             var baseline = await RunBothAsync(HarnessOptions.Default).ConfigureAwait(false);
 
