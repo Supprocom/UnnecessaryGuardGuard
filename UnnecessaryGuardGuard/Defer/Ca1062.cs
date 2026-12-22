@@ -19,12 +19,14 @@ namespace UnnecessaryGuardGuard.Defer
     internal sealed class Ca1062 : OtherRule
     {
         private readonly Compilation _compilation;
+        private readonly Func<SyntaxTree, SemanticModel> _modelOf;
         private readonly AnalyzerOptions _options;
 
-        public Ca1062(Compilation compilation, AnalyzerOptions options)
+        public Ca1062(Compilation compilation, AnalyzerOptions options, Func<SyntaxTree, SemanticModel> modelOf)
             : base("CA1062", "Design", "Microsoft.CodeAnalysis.NetAnalyzers", enabledByDefault: false)
         {
             _compilation = compilation;
+            _modelOf = modelOf;
             _options = options;
         }
 
@@ -521,9 +523,7 @@ namespace UnnecessaryGuardGuard.Defer
                     return false;
                 }
 
-#pragma warning disable RS1030 // A callee may lie in another file, and only its operation tree has its control flow.
-                var model = _rule._compilation.GetSemanticModel(declaration.SyntaxTree);
-#pragma warning restore RS1030
+                var model = _rule._modelOf(declaration.SyntaxTree);
                 if (model.GetOperation(declaration) is not IMethodBodyOperation body)
                 {
                     return false;

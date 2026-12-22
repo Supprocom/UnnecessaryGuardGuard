@@ -42,7 +42,7 @@ namespace UnnecessaryGuardGuard.Defer
             _modelOf = modelOf;
             _table = ImmutableArray.Create<OtherRule>(
                 // https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1062
-                new Ca1062(compilation, options));
+                new Ca1062(compilation, options, modelOf));
         }
 
         /// <summary>True when another analyzer's rule would demand the code this finding calls unnecessary.</summary>
