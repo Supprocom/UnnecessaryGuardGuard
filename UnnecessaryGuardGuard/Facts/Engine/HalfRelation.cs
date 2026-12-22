@@ -42,7 +42,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             var candidate = ReadMin(context, invocation);
             var isMin = candidate is not null;
             if (!isMin
-                && ArgumentPick.Is(context, invocation.TargetMethod)
+                && MayPickAnArgument(invocation.TargetMethod)
+                && IsArgumentPick(context, invocation.TargetMethod)
                 && invocation.Arguments is [{ Parameter.Ordinal: 0 } leftArgument, var rightArgument])
             {
                 candidate = (invocation.TargetMethod.OriginalDefinition, leftArgument.Value, rightArgument.Value, ExactCeilingOf(invocation.TargetMethod.ReturnType));
@@ -90,6 +91,19 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return PredicateKey.CreateHalfRelation(read.Min, key, total, read.MaxExactExclusive);
+        }
+
+        // The cheap part of the question, from the signature alone.
+        private static bool MayPickAnArgument(IMethodSymbol method) =>
+            method is { IsStatic: true, Parameters: [var first, var second] }
+            && SymbolEqualityComparer.Default.Equals(first.Type, method.ReturnType)
+            && SymbolEqualityComparer.Default.Equals(second.Type, method.ReturnType);
+
+        // The answer rests on another method's body, which the solve's receipt does not name: the solve is not to be reused.
+        private static bool IsArgumentPick(FactContext context, IMethodSymbol method)
+        {
+            SolveReceipt.NoteUncacheable();
+            return context.CompilationFacts?.IsArgumentPick(method) == true;
         }
 
         // UGG override: UGG7001
