@@ -3129,7 +3129,7 @@ namespace UnnecessaryGuardGuard.Guards
         // UGG override: UGG7001
         // Why: the source of the 1 is the meaning of "additional": a bypassed statement beyond the first, so the question is "more than one"; the count is of this region's statements, and no symbol or API gives it.
         private static bool HasAdditionalBypassedStatements(System.Collections.Generic.List<IOperation> region) =>
-            region.Skip(1).Any();
+            region.Count > 1;
 
         private static bool IsIdempotentRelaxationShape(IOperation operation, bool firesWhenConditionFalse, out IConditionalOperation? matchedConditional)
         {
