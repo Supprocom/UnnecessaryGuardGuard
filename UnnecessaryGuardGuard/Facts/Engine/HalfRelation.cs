@@ -39,18 +39,16 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             // A call that is not known to be a Min but hands back one of its arguments still stays below a bound both are within.
-            (IMethodSymbol Min, IOperation First, IOperation Second, long? MaxExactExclusive) read;
-            var isMin = ReadMin(context, invocation) is { } min;
-            if (isMin)
-            {
-                read = ReadMin(context, invocation).GetValueOrDefault();
-            }
-            else if (ArgumentPick.Is(context, invocation.TargetMethod)
+            var candidate = ReadMin(context, invocation);
+            var isMin = candidate is not null;
+            if (!isMin
+                && ArgumentPick.Is(context, invocation.TargetMethod)
                 && invocation.Arguments is [{ Parameter.Ordinal: 0 } leftArgument, var rightArgument])
             {
-                read = (invocation.TargetMethod.OriginalDefinition, leftArgument.Value, rightArgument.Value, ExactCeilingOf(invocation.TargetMethod.ReturnType));
+                candidate = (invocation.TargetMethod.OriginalDefinition, leftArgument.Value, rightArgument.Value, ExactCeilingOf(invocation.TargetMethod.ReturnType));
             }
-            else
+
+            if (candidate is not { } read)
             {
                 return null;
             }
