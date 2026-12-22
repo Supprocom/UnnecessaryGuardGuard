@@ -62,13 +62,13 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("_ = Array.IndexOf(new TimeSpan[span.Days], TimeSpan.Zero);")]
         [InlineData("_ = ((TimeSpan?)null).GetValueOrDefault(TimeSpan.Zero);")]
         [InlineData("new ConcurrentDictionary<string, TimeSpan>().GetOrAdd(\"a\", TimeSpan.Zero);")]
-        [InlineData("public sealed class R { private readonly DateTime _start; public R(DateTime start) => _start = start; public bool Late(DateTime at, TimeSpan budget) => at - _start > budget; }", "_ = new R(now).Late(now, TimeSpan.Zero);")]
-        [InlineData("public sealed class R { private readonly DateTime _start; public R(DateTime start) => _start = start; public bool Late(DateTime at, TimeSpan budget) => at - _start > budget; }", "R r = new(now); _ = r.Late(now, TimeSpan.Zero);")]
-        [InlineData("public static class R { private static TimeSpan Same<T>(TimeSpan by) => by; public static void Pause(TimeSpan by) => Console.WriteLine(Same<int>(by)); }", "R.Pause(TimeSpan.Zero);")]
         public async Task AZeroForATypeParameterIsNoLimitAsync(string statement) =>
             Assert.Empty(await FindingsAsync(string.Empty, statement).ConfigureAwait(true));
 
         [Theory]
+        [InlineData("public sealed class R { private readonly DateTime _start; public R(DateTime start) => _start = start; public bool Late(DateTime at, TimeSpan budget) => at - _start > budget; }", "_ = new R(now).Late(now, TimeSpan.Zero);")]
+        [InlineData("public sealed class R { private readonly DateTime _start; public R(DateTime start) => _start = start; public bool Late(DateTime at, TimeSpan budget) => at - _start > budget; }", "R r = new(now); _ = r.Late(now, TimeSpan.Zero);")]
+        [InlineData("public static class R { private static TimeSpan Same<T>(TimeSpan by) => by; public static void Pause(TimeSpan by) => Console.WriteLine(Same<int>(by)); }", "R.Pause(TimeSpan.Zero);")]
         [InlineData("public static class R { public static void Record(string name, TimeSpan elapsed) => Console.WriteLine(name + elapsed); }", "R.Record(\"a\", TimeSpan.Zero);")]
         [InlineData("public sealed class R { public TimeSpan Elapsed { get; set; } public void Reset() => Elapsed = TimeSpan.Zero; }", "new R().Reset();")]
         [InlineData("public sealed class R { public TimeSpan Elapsed { get; set; } }", "_ = new R { Elapsed = TimeSpan.Zero };")]
