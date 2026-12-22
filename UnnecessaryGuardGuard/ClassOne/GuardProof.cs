@@ -154,7 +154,6 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case ProofStatus.Needed:
                     return AlwaysTrue(context, scope, start, part)
                         ?? ExitEquivalence.Check(context, scope, start, part, remaining)
-                        ?? SpecialEquivalenceProofs.Check(context, scope, start, part, remaining)
                         ?? ArmAnalysis.Check(context, scope, part, remaining);
                 case ProofStatus.CoveredByParts:
                 case ProofStatus.CoveredByGuard:

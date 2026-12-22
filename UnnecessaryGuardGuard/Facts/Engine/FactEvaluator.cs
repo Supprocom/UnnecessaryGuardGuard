@@ -533,7 +533,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private bool LoopCountsSourceMeasure(IForLoopOperation loop, ISymbol srcSymbol) =>
             loop.Before.Length == sizeof(byte)
             && loop.AtLoopBottom.Length == sizeof(byte)
-            && ClassOne.SpecialLoopEquivalenceProofs.TrySingleDeclarator(loop.Before[0], out ILocalSymbol? idx, out IOperation? init)
+            && TrySingleDeclarator(loop.Before[0], out ILocalSymbol? idx, out IOperation? init)
             && idx is not null && init is { ConstantValue: { HasValue: true, Value: 0 } }
             && loop.Condition is { } cond
             && FactContext.Unwrap(cond) is IBinaryOperation { OperatorKind: BinaryOperatorKind.LessThan } lt
@@ -543,6 +543,23 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             && SymbolMatches(FactContext.Unwrap(inst), srcSymbol)
             && loop.AtLoopBottom[0] is IExpressionStatementOperation { Operation: IIncrementOrDecrementOperation { Kind: OperationKind.Increment, Target: ILocalReferenceOperation incIdx } }
             && SymbolEqualityComparer.Default.Equals(incIdx.Local, idx);
+
+        private static bool TrySingleDeclarator(IOperation op, out ILocalSymbol? symbol, out IOperation? initializer)
+        {
+            symbol = null;
+            initializer = null;
+            if (op is not IVariableDeclarationGroupOperation group
+                || group.Declarations.Length != sizeof(byte)
+                || group.Declarations[0].Declarators.Length != sizeof(byte))
+            {
+                return false;
+            }
+
+            IVariableDeclaratorOperation decl = group.Declarations[0].Declarators[0];
+            symbol = decl.Symbol;
+            initializer = decl.Initializer?.Value;
+            return true;
+        }
 
         private static bool SymbolMatches(IOperation op, ISymbol expected) =>
             (op is IParameterReferenceOperation p && SymbolEqualityComparer.Default.Equals(p.Parameter, expected))
