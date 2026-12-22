@@ -99,5 +99,52 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("public async Task M(IReadOnlyList<Item> items, float[] data) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return; } if (first is not null) { await Task.Yield(); Store(first, data); } }")]
         public async Task EveryShapeOfTheLoopIsReportedAsync(string member) =>
             Assert.Contains("UGG8001", await IdsAsync(member).ConfigureAwait(true));
+
+        private static string Overridden(string ids) =>
+            Changed("return; } if (first is not null)", "\n{\n// UGG override: " + ids + "\n// Why: test\nreturn;\n}\n} if (first is not null)");
+
+        // An override of a narrowing UGG8001 stands for is not stale there: UGG8001 alone is reported.
+        [Theory]
+        [InlineData("UGG3105")]
+        [InlineData("UGG3002")]
+        [InlineData("UGG3102")]
+        public async Task AnOldOverrideAtTheExitGivesNoSecondReportAsync(string id)
+        {
+            var ids = await IdsAsync(Overridden(id)).ConfigureAwait(true);
+            Assert.Contains("UGG8001", ids);
+            Assert.DoesNotContain("UGG3004", ids);
+            Assert.DoesNotContain(id, ids);
+        }
+
+        [Theory]
+        [InlineData("UGG3105")]
+        [InlineData("UGG3002")]
+        [InlineData("UGG3102")]
+        public async Task AnOverrideOfUgg8001AnswersItAndTheOldOneBesideItIsNotStaleAsync(string id)
+        {
+            var ids = await IdsAsync(Overridden("UGG8001, " + id)).ConfigureAwait(true);
+            Assert.DoesNotContain("UGG8001", ids);
+            Assert.DoesNotContain("UGG3004", ids);
+        }
+
+        // Another ID in the same comment, and the same ID away from the exit, are stale as before.
+        [Fact]
+        public async Task AnOverrideUgg8001DoesNotStandForIsStaleAsBeforeAsync()
+        {
+            Assert.Contains("UGG3004", await IdsAsync(Overridden("UGG1001")).ConfigureAwait(true));
+            var away = Changed("string? first = null; ", "\n// UGG override: UGG3102\n// Why: test\nstring? first = null; ");
+            var ids = await IdsAsync(away).ConfigureAwait(true);
+            Assert.Contains("UGG8001", ids);
+            Assert.Contains("UGG3004", ids);
+        }
+
+        [Fact]
+        public async Task LockedModeKeepsUgg8001AtLeastAWarningAsync()
+        {
+            var options = new HarnessOptions { NarrowingLocked = true, AnalyzerConfig = "dotnet_analyzer_diagnostic.severity = none" };
+            var diagnostics = await AnalyzerHarness.RunAsync(options, null, Template.Replace("MEMBERS", Base, StringComparison.Ordinal)).ConfigureAwait(true);
+            var found = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG8001", StringComparison.Ordinal));
+            Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Warning, found.Severity);
+        }
     }
 }

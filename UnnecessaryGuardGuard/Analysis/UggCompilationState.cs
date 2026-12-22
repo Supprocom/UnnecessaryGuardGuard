@@ -413,10 +413,14 @@ namespace UnnecessaryGuardGuard.Analysis
 
         /// <summary>True when the diagnostic is UGG3102, UGG3105 or UGG3002 at an exit UGG8001 reports.</summary>
         public bool IsThrownAway(Diagnostic diagnostic) =>
-            (string.Equals(diagnostic.Id, DiagnosticIds.RejectWithoutOverride, StringComparison.Ordinal)
-                || string.Equals(diagnostic.Id, DiagnosticIds.SkipWithoutOverride, StringComparison.Ordinal)
-                || string.Equals(diagnostic.Id, DiagnosticIds.DropWithoutOverride, StringComparison.Ordinal))
-            && _thrownAway.Any(exit => exit.Tree == diagnostic.Location.SourceTree && exit.Span.Contains(diagnostic.Location.SourceSpan.Start));
+            diagnostic.Location.SourceTree is { } tree && IsThrownAway(diagnostic.Id, tree, diagnostic.Location.SourceSpan.Start);
+
+        /// <summary>True when UGG8001 answers <paramref name="id"/> at this place: the ID is UGG3102, UGG3105 or UGG3002 and the place is in an exit UGG8001 reports.</summary>
+        public bool IsThrownAway(string id, SyntaxTree tree, int position) =>
+            (string.Equals(id, DiagnosticIds.RejectWithoutOverride, StringComparison.Ordinal)
+                || string.Equals(id, DiagnosticIds.SkipWithoutOverride, StringComparison.Ordinal)
+                || string.Equals(id, DiagnosticIds.DropWithoutOverride, StringComparison.Ordinal))
+            && _thrownAway.Any(exit => exit.Tree == tree && exit.Span.Contains(position));
 
         /// <summary>True for a tree UGG analyzes: one of the project's Compile items (spec 2.7).</summary>
         public bool IsAnalyzed(SyntaxTree tree) =>

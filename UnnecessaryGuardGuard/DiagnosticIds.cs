@@ -74,6 +74,9 @@ namespace UnnecessaryGuardGuard
         /// <summary>True for a narrowing diagnostic: UGG3101-UGG3106 and UGG3002 (spec 5).</summary>
         public static bool IsNarrowing(string id) => IsGuardNarrowing(id) || string.Equals(id, DropWithoutOverride, System.StringComparison.Ordinal);
 
+        /// <summary>True for a finding that is at least a warning in locked mode: the narrowings and UGG8001.</summary>
+        public static bool IsAtLeastAWarningWhenLocked(string id) => IsNarrowing(id) || string.Equals(id, ThrownAwayWork, System.StringComparison.Ordinal);
+
         /// <summary>Prefix of the optional listing analyzer's IDs: UGGO followed by the overridden ID's number.</summary>
         public const string ListingPrefix = "UGGO";
     }

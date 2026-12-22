@@ -59,7 +59,7 @@ namespace UnnecessaryGuardGuard.Analysis
                 severity = DiagnosticSeverity.Error;
             }
 
-            if (DiagnosticIds.IsNarrowing(id) && severity is DiagnosticSeverity.Hidden or DiagnosticSeverity.Info)
+            if (DiagnosticIds.IsAtLeastAWarningWhenLocked(id) && severity is DiagnosticSeverity.Hidden or DiagnosticSeverity.Info)
             {
                 severity = RaisedByWarningsAsErrors(id) ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning;
             }
