@@ -90,8 +90,8 @@ namespace UnnecessaryGuardGuard.Typing
             operation switch
             {
                 IConversionOperation conversion => IsConversionRead(conversion),
-                IIsTypeOperation isType => IsObjectLike(isType.ValueOperand),
-                IIsPatternOperation isPattern => IsObjectLike(isPattern.Value),
+                IIsTypeOperation isType => IsObjectLike(isType.ValueOperand) && !IsOwnTypeOfArrayClone(isType.ValueOperand, isType.TypeOperand, isType),
+                IIsPatternOperation isPattern => IsObjectLike(isPattern.Value) && !IsOwnTypeOfArrayClone(isPattern.Value, TestedType(isPattern.Pattern), isPattern),
                 ISwitchOperation statement => IsObjectLike(statement.Value),
                 ISwitchExpressionOperation expression => IsObjectLike(expression.Value),
                 IInvocationOperation invocation => IsInvocationRead(invocation),
@@ -320,6 +320,11 @@ namespace UnnecessaryGuardGuard.Typing
                 return false;
             }
 
+            if (IsOwnTypeOfArrayClone(operand, conversion.Type, conversion))
+            {
+                return false;
+            }
+
             if (conversion.IsTryCast)
             {
                 return _carriers.Classify(operand.Type) == CarrierKind.ObjectLike;
@@ -331,6 +336,39 @@ namespace UnnecessaryGuardGuard.Typing
                 && conversion.Conversion.Exists
                 && !conversion.Conversion.IsImplicit;
         }
+
+        // Array.Clone() returns an array of the type it is called on. A check of the result for that type, or for one it converts to
+        // without a check, can't fail: the array's static type says what the value is.
+        private static bool IsOwnTypeOfArrayClone(IOperation value, ITypeSymbol? tested, IOperation read)
+        {
+            var call = Unwrap(value) switch
+            {
+                IConditionalAccessOperation access => Unwrap(access.WhenNotNull),
+                var other => other,
+            };
+            if (tested is null
+                || call is not IInvocationOperation { Instance: { } instance, TargetMethod: { ContainingType.SpecialType: SpecialType.System_Array, Parameters.IsEmpty: true } method }
+                || !string.Equals(method.Name, nameof(Array.Clone), StringComparison.Ordinal)
+                || Unwrap(instance)?.Type is not IArrayTypeSymbol array
+                || read.SemanticModel is not { } model)
+            {
+                return false;
+            }
+
+            var conversion = model.Compilation.ClassifyCommonConversion(array, tested);
+            return conversion.IsIdentity || (conversion is { IsImplicit: true, IsUserDefined: false } && tested.IsReferenceType);
+        }
+
+        // The type a pattern asks the value to be, where it names one; a negation asks the same question.
+        private static ITypeSymbol? TestedType(IPatternOperation pattern) =>
+            pattern switch
+            {
+                IDeclarationPatternOperation declaration => declaration.MatchedType,
+                ITypePatternOperation type => type.MatchedType,
+                IRecursivePatternOperation recursive => recursive.MatchedType,
+                INegatedPatternOperation negated => TestedType(negated.Pattern),
+                _ => null,
+            };
 
         private bool IsInvocationRead(IInvocationOperation invocation)
         {
