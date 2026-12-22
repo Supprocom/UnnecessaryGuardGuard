@@ -170,27 +170,29 @@ namespace UnnecessaryGuardGuard.Guards
             return false;
         }
 
-        private static ImmutableArray<(IForEachLoopOperation Loop, HashSet<ISymbol> CollectionRefs)> ComputeConsumingForEachLoops(Compilation comp)
+        private static ImmutableArray<(IForEachLoopOperation Loop, HashSet<ISymbol> CollectionRefs)> ComputeConsumingForEachLoops(Compilation comp) =>
+            ProgramIndex.InParallel(ProgramIndex.Of(comp).Trees, nodes => ConsumingForEachLoopsOf(comp, nodes))
+                .SelectMany(found => found)
+                .ToImmutableArray();
+
+        private static List<(IForEachLoopOperation Loop, HashSet<ISymbol> CollectionRefs)> ConsumingForEachLoopsOf(Compilation comp, ProgramIndex.TreeNodes nodes)
         {
-            var builder = ImmutableArray.CreateBuilder<(IForEachLoopOperation Loop, HashSet<ISymbol> CollectionRefs)>();
-            foreach (var tree in comp.SyntaxTrees)
+            var found = new List<(IForEachLoopOperation Loop, HashSet<ISymbol> CollectionRefs)>();
+            var model = comp.GetSemanticModel(nodes.Tree);
+            foreach (var syntax in nodes.ForEachLoops)
             {
-                var model = comp.GetSemanticModel(tree);
-                foreach (var syntax in tree.GetRoot().DescendantNodes().OfType<ForEachStatementSyntax>())
+                if (model.GetOperation(syntax) is IForEachLoopOperation other)
                 {
-                    if (model.GetOperation(syntax) is IForEachLoopOperation other)
+                    var refs = new HashSet<ISymbol>(StateWrites.Referenced(other.Collection), SymbolEqualityComparer.Default);
+                    if (refs.Any(s => s is IFieldSymbol or IPropertySymbol)
+                        && ConsumesIn(comp, other.Body, ElementSymbols(other)))
                     {
-                        var refs = new HashSet<ISymbol>(StateWrites.Referenced(other.Collection), SymbolEqualityComparer.Default);
-                        if (refs.Any(s => s is IFieldSymbol or IPropertySymbol)
-                            && ConsumesIn(comp, other.Body, ElementSymbols(other)))
-                        {
-                            builder.Add((other, refs));
-                        }
+                        found.Add((other, refs));
                     }
                 }
             }
 
-            return builder.ToImmutable();
+            return found;
         }
 
         internal static bool IsConditionallyGuardedRelativeTo(IOperation candidate, IOperation own, IOperation scope)

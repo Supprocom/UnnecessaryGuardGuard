@@ -142,19 +142,14 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool HasNoReflectionRoute(Compilation compilation)
         {
             var symbols = new TypingSymbols(compilation);
-            foreach (var tree in compilation.SyntaxTrees)
-            {
-                var model = compilation.GetSemanticModel(tree);
-                foreach (var call in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+            return !ProgramIndex.InParallel(
+                ProgramIndex.Of(compilation).Trees,
+                nodes =>
                 {
-                    if (model.GetSymbolInfo(call).Symbol is IMethodSymbol method && (symbols.IsReflectionDispatch(method) || symbols.IsLookupByName(method)))
-                    {
-                        return false;
-                    }
-                }
-            }
-
-            return true;
+                    var model = compilation.GetSemanticModel(nodes.Tree);
+                    return nodes.Invocations.Any(call =>
+                        model.GetSymbolInfo(call).Symbol is IMethodSymbol method && (symbols.IsReflectionDispatch(method) || symbols.IsLookupByName(method)));
+                }).Any(found => found);
         }
     }
 }

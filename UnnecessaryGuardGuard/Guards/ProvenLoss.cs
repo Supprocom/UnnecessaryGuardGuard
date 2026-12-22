@@ -864,20 +864,14 @@ namespace UnnecessaryGuardGuard.Guards
                 comp => new Lazy<System.Collections.Generic.HashSet<ISymbol>>(() =>
                 {
                     var set = new System.Collections.Generic.HashSet<ISymbol>(SymbolEqualityComparer.Default);
-                    foreach (var tree in comp.SyntaxTrees)
+                    foreach (var nodes in ProgramIndex.Of(comp).Trees)
                     {
-                        Microsoft.CodeAnalysis.SemanticModel? model = null;
-                        foreach (var assign in tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax>())
+                        foreach (var assign in nodes.SpreadAssignments)
                         {
-                            if (assign.Right is Microsoft.CodeAnalysis.CSharp.Syntax.CollectionExpressionSyntax collection
-                                && collection.Elements.OfType<Microsoft.CodeAnalysis.CSharp.Syntax.SpreadElementSyntax>().Any())
+                            if (comp.GetSemanticModel(nodes.Tree).GetSymbolInfo(assign.Left).Symbol is { } assigned)
                             {
-                                model ??= comp.GetSemanticModel(tree);
-                                if (model.GetSymbolInfo(assign.Left).Symbol is { } assigned)
-                                {
-                                    set.Add(assigned);
-                                    set.Add(assigned.OriginalDefinition);
-                                }
+                                set.Add(assigned);
+                                set.Add(assigned.OriginalDefinition);
                             }
                         }
                     }
