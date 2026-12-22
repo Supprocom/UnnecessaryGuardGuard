@@ -58,6 +58,16 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public async Task AFilterWhoseCollectionParameterAlsoBypassesACountOrWriteIsStillANarrowingAsync() =>
             Assert.NotEmpty(await SkipsAsync("private static int _seen; public static void Fill(IEnumerable<Slot> src, List<Slot> dst) { foreach (var x in src) { if (!x.Ok) continue; _seen++; dst.Add(x); } }").ConfigureAwait(true));
 
+        // A skip: a zero count also skips the two fields written by deconstruction.
+        [Fact]
+        public async Task AZeroCountThatSkipsAWriteOfFieldsIsANarrowingAsync() =>
+            Assert.NotEmpty(await SkipsAsync("private static int _used; private static int _last; public static void Add(int count) { if (count == 0) return; (_used, _last) = (_used + 1, count); }").ConfigureAwait(true));
+
+        // No narrowing: the same deconstruction writes locals, so nothing is lost at a count of zero.
+        [Fact]
+        public async Task AZeroCountThatSkipsOnlyAWriteOfLocalsIsNoNarrowingAsync() =>
+            Assert.Empty(await SkipsAsync("public static void Add(int count) { if (count == 0) return; int used; int last; (used, last) = (1, count); Console.WriteLine(used + last); }").ConfigureAwait(true));
+
         private static readonly int[] AllFour = { 0, 1, 2, 3 };
 
         private static readonly int[] OnlyFirst = { 0 };
