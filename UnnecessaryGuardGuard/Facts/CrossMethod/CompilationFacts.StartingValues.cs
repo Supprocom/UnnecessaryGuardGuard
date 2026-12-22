@@ -216,15 +216,34 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             IReadOnlyList<CallSite> creations = Index.SitesOf(constructor);
             return creations.Count > 0 && creations.All(site =>
                 site.Call is IObjectCreationOperation { Initializer: { } initializer }
-                && initializer.Initializers.Any(set => set is ISimpleAssignmentOperation assignment
-                    && SymbolEqualityComparer.Default.Equals(
-                        assignment.Target switch
-                        {
-                            IPropertyReferenceOperation property => property.Property.OriginalDefinition,
-                            IFieldReferenceOperation field => field.Field.OriginalDefinition,
-                            _ => null,
-                        },
-                        member.OriginalDefinition)));
+                && SetsBeforeAnyCodeOfTheObjectRuns(initializer, member));
+        }
+
+        // The initializer assigns in order: a setter with a body that runs ahead of the member's own assignment can read it.
+        private static bool SetsBeforeAnyCodeOfTheObjectRuns(IObjectOrCollectionInitializerOperation initializer, ISymbol member)
+        {
+            foreach (IOperation set in initializer.Initializers)
+            {
+                ISymbol? target = set is ISimpleAssignmentOperation assignment
+                    ? assignment.Target switch
+                    {
+                        IPropertyReferenceOperation property => property.Property.OriginalDefinition,
+                        IFieldReferenceOperation field => field.Field.OriginalDefinition,
+                        _ => null,
+                    }
+                    : null;
+                if (SymbolEqualityComparer.Default.Equals(target, member.OriginalDefinition))
+                {
+                    return true;
+                }
+
+                if (!(target is IFieldSymbol || (target is IPropertySymbol plain && TrackedValue.HasAssociatedBackingField(plain))))
+                {
+                    return false;
+                }
+            }
+
+            return false;
         }
 
         private bool IsGivenAsATypeArgument(INamedTypeSymbol type)
