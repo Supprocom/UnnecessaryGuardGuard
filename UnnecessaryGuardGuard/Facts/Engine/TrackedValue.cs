@@ -1,6 +1,9 @@
 using System;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
@@ -8,8 +11,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     /// <summary>The key of a value the engine tracks.</summary>
     internal sealed class TrackedValue : IEquatable<TrackedValue>
     {
-        private static readonly ConditionalWeakTable<IPropertySymbol, StrongBox<IFieldSymbol?>> BackingFields = new();
-        private static readonly ConditionalWeakTable<IPropertySymbol, StrongBox<bool>> AutoPropertyFlags = new();
+        private static readonly ConditionalWeakTable<IPropertySymbol, Held> BackingFields = new();
 
         private readonly int _hash;
         private object? _slotDomain;
@@ -101,7 +103,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public bool IsNonLocal =>
             Kind == TrackedKind.Element || (Kind == TrackedKind.Field && Symbol is IFieldSymbol { IsReadOnly: false } mutable && !IsBackingOfWriteOnceProperty(mutable));
 
-        /// <summary>The compiler-generated backing field of a get-only or init-only auto-property, or null.</summary>
+        /// <summary>
+        /// The backing field a get-only or init-only property's value is: null when an accessor does more than hand the field out
+        /// or store into it.
+        /// </summary>
         public static IFieldSymbol? BackingFieldOf(IPropertySymbol property)
         {
             if (property.GetMethod is null || (property.SetMethod is { IsInitOnly: false }) || property.IsAbstract || property.IsVirtual || property.IsOverride)
@@ -109,12 +114,70 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
-            return BackingFields.GetValue(property, static p => new StrongBox<IFieldSymbol?>(FindAssociatedField(p))).Value;
+            Held held = HeldBy(property);
+            return held.HandsOut && held.Stores ? held.Field : null;
         }
 
-        /// <summary>True when <paramref name="property"/> has a compiler-generated associated backing field on its containing type.</summary>
-        public static bool HasAssociatedBackingField(IPropertySymbol property) =>
-            AutoPropertyFlags.GetValue(property.OriginalDefinition, static p => new StrongBox<bool>(FindAssociatedField(p) is not null)).Value;
+        /// <summary>The backing field a write of the property may write, whatever its accessors do with it.</summary>
+        public static IFieldSymbol? WrittenFieldOf(IPropertySymbol property) => HeldBy(property).Field;
+
+        /// <summary>True when the getter only returns the backing field.</summary>
+        public static bool HandsOutItsField(IPropertySymbol property) => HeldBy(property.OriginalDefinition).HandsOut;
+
+        /// <summary>True when a write through the setter, if there is one, stores the value in the backing field and does nothing else.</summary>
+        public static bool StoresInItsField(IPropertySymbol property) => HeldBy(property.OriginalDefinition).Stores;
+
+        private static Held HeldBy(IPropertySymbol property) => BackingFields.GetValue(property, static p => Read(p));
+
+        private static Held Read(IPropertySymbol property)
+        {
+            IFieldSymbol? field = FindAssociatedField(property);
+            if (field is null)
+            {
+                return new Held(null, handsOut: false, stores: false);
+            }
+
+            // Anything but a property declaration (a record's positional parameter) has generated accessors only.
+            PropertyDeclarationSyntax? declaration = (property.OriginalDefinition.PartialImplementationPart ?? property.OriginalDefinition)
+                .DeclaringSyntaxReferences.Select(static reference => reference.GetSyntax()).OfType<PropertyDeclarationSyntax>().FirstOrDefault();
+            if (declaration is null)
+            {
+                return new Held(field, handsOut: true, stores: true);
+            }
+
+            if (declaration.ExpressionBody is { } arrow)
+            {
+                return new Held(field, IsFieldKeyword(arrow.Expression), stores: true);
+            }
+
+            bool handsOut = true;
+            bool stores = true;
+            foreach (AccessorDeclarationSyntax accessor in declaration.AccessorList?.Accessors ?? default)
+            {
+                bool generated = accessor.Body is null && accessor.ExpressionBody is null;
+                if (accessor.IsKind(SyntaxKind.GetAccessorDeclaration))
+                {
+                    handsOut = generated || IsFieldKeyword(accessor.ExpressionBody?.Expression
+                        ?? (accessor.Body?.Statements is [ReturnStatementSyntax returned] ? returned.Expression : null));
+                }
+                else
+                {
+                    stores = generated;
+                }
+            }
+
+            return new Held(field, handsOut, stores);
+        }
+
+        private static bool IsFieldKeyword(ExpressionSyntax? expression)
+        {
+            while (expression is ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression })
+            {
+                expression = expression is ParenthesizedExpressionSyntax wrapped ? wrapped.Expression : ((PostfixUnaryExpressionSyntax)expression).Operand;
+            }
+
+            return expression is FieldExpressionSyntax;
+        }
 
         private static IFieldSymbol? FindAssociatedField(IPropertySymbol property)
         {
@@ -127,6 +190,22 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return null;
+        }
+
+        private sealed class Held
+        {
+            public Held(IFieldSymbol? field, bool handsOut, bool stores)
+            {
+                Field = field;
+                HandsOut = handsOut;
+                Stores = stores;
+            }
+
+            public IFieldSymbol? Field { get; }
+
+            public bool HandsOut { get; }
+
+            public bool Stores { get; }
         }
 
         private static bool IsBackingOfWriteOnceProperty(IFieldSymbol field) =>

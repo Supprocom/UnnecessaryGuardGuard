@@ -153,6 +153,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // Every write of either field is one of two neighbouring statements that write both, and leaves the count 0 or the pointer not null.
         private bool KeepsNullZero(IFieldSymbol pointer, IFieldSymbol count)
         {
+            // Reflection, a deserializer or unsafe code writes one of them with no statement to read.
+            if (IsFilledUnseen(pointer) || IsFilledUnseen(count))
+            {
+                return false;
+            }
+
             var writes = new Dictionary<StatementSyntax, (IFieldSymbol Field, ISymbol? Receiver, ExpressionSyntax Value)>();
             foreach (SyntaxReference reference in pointer.ContainingType.DeclaringSyntaxReferences)
             {
@@ -191,6 +197,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             return writes.Keys.GroupBy(statement => (BlockSyntax)statement.Parent!).All(block => ArePairs(block.Key, writes, pointer));
         }
+
+        private bool IsFilledUnseen(IFieldSymbol field) =>
+            Routes.Uninvited.ContainsKey(field.ContainingType.OriginalDefinition)
+            || Routes.EdgesOf(field).Count != 0
+            || HasUnresolvedRouteTo(field);
 
         // Whose fields a write changes: null for `this`, or a local or parameter nothing writes again. Any other receiver can't be followed.
         private static bool TryReceiver(SemanticModel model, SyntaxNode type, ExpressionSyntax target, out ISymbol? receiver)

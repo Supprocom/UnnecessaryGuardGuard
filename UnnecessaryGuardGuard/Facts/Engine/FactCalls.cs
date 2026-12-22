@@ -25,8 +25,91 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 IEventReferenceOperation => true,
                 IAwaitOperation => true,
                 ILockOperation => true,
+                _ => RunsHiddenCode(operation, compilation ?? WellKnown.CompilationOf(operation)),
+            };
+
+        /// <summary>
+        /// The one place for code of ours or of others that runs although no call is written: what it can change is what a call
+        /// can. An operation written as a call, a property, an event, an await or a lock is <see cref="IsKillingCall"/>'s own.
+        /// </summary>
+        public static bool RunsHiddenCode(IOperation operation, Compilation? compilation) =>
+            operation switch
+            {
+                // A setter runs after the value was computed, and one of the SDK may change what it counts (BitArray.Length).
+                // An indexer's write is judged where the write is.
+                _ when SetterOf(operation) is { } setter && !setter.IsIndexer && !IsPlainAutoProperty(setter) => true,
+                // The caller of an iterator runs between two of its values.
+                IReturnOperation { Kind: OperationKind.YieldReturn } => true,
+                IBinaryOperation { OperatorMethod: { } declared } => MayRunCode(declared, compilation),
+                IBinaryOperation { OperatorKind: BinaryOperatorKind.Add, Type.SpecialType: SpecialType.System_String } joined =>
+                    IsFormatted(joined.LeftOperand, compilation) || IsFormatted(joined.RightOperand, compilation),
+                IUnaryOperation unary => MayRunCode(unary.OperatorMethod, compilation),
+                IConversionOperation conversion => MayRunCode(conversion.OperatorMethod, compilation),
+                IIncrementOrDecrementOperation increment => MayRunCode(increment.OperatorMethod, compilation),
+                ICompoundAssignmentOperation compound => MayRunCode(compound.OperatorMethod, compilation)
+                    || MayRunCode(compound.InConversion.MethodSymbol, compilation)
+                    || MayRunCode(compound.OutConversion.MethodSymbol, compilation)
+                    || (compound.Type?.SpecialType == SpecialType.System_String && IsFormatted(compound.Value, compilation)),
+                IInterpolationOperation part => IsFormatted(part.Expression, compilation),
+                IDeconstructionAssignmentOperation deconstruction => IsDeconstructedByAMethod(deconstruction.Value, compilation),
+                IRecursivePatternOperation { DeconstructSymbol: IMethodSymbol deconstruct } => MayRunCode(deconstruct, compilation),
+                IListPatternOperation list => MayRunCode(list.LengthSymbol, compilation) || MayRunCode(list.IndexerSymbol, compilation),
+                ISlicePatternOperation slice => MayRunCode(slice.SliceSymbol, compilation),
+                IImplicitIndexerReferenceOperation implied => MayRunCode(implied.LengthSymbol, compilation) || MayRunCode(implied.IndexerSymbol, compilation),
+                IWithOperation copied => MayRunCode(copied.CloneMethod, compilation),
+                ICollectionExpressionOperation collection => MayRunCode(collection.ConstructMethod, compilation),
+                // Dispose, MoveNext and the handler's appends: the graph lowers these into calls; here as they stand.
+                IUsingOperation or IUsingDeclarationOperation or IInterpolatedStringHandlerCreationOperation => true,
+                IForEachLoopOperation loop => FactContext.Unwrap(loop.Collection).Type is not (IArrayTypeSymbol or { SpecialType: SpecialType.System_String }),
+                ITypeParameterObjectCreationOperation or IFunctionPointerInvocationOperation => true,
+                IDynamicInvocationOperation or IDynamicObjectCreationOperation or IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation => true,
                 _ => false,
             };
+
+        // The property the operation writes after its object exists, or null.
+        private static IPropertySymbol? SetterOf(IOperation operation)
+        {
+            IOperation? target = operation switch
+            {
+                IAssignmentOperation assignment => assignment.Target,
+                IIncrementOrDecrementOperation increment => increment.Target,
+                _ => null,
+            };
+            return target is IPropertyReferenceOperation { Property: { SetMethod.IsInitOnly: false } property } ? property : null;
+        }
+
+        // An operator or accessor of the SDK runs none of our code.
+        private static bool MayRunCode(ISymbol? member, Compilation? compilation) =>
+            member switch
+            {
+                IMethodSymbol method => !IsOperationTable(method) && !IsOfTheSdk(method.ContainingType, compilation),
+                IPropertySymbol property => !IsNonKillingProperty(property, compilation),
+                _ => false,
+            };
+
+        private static bool IsOfTheSdk(ITypeSymbol? type, Compilation? compilation) =>
+            type is INamedTypeSymbol named && compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, named);
+
+        // Text made of an object calls its ToString. A primitive, a string, an enum and a value of the SDK format themselves.
+        private static bool IsFormatted(IOperation operand, Compilation? compilation)
+        {
+            ITypeSymbol? type = FactContext.Unwrap(operand).Type;
+            if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var underlying] })
+            {
+                type = underlying;
+            }
+
+            return type is not null
+                && type.SpecialType is SpecialType.None or SpecialType.System_Object
+                && type.TypeKind != TypeKind.Enum
+                && !(type.IsValueType && IsOfTheSdk(type, compilation));
+        }
+
+        private static bool IsDeconstructedByAMethod(IOperation value, Compilation? compilation)
+        {
+            ITypeSymbol? type = FactContext.Unwrap(value).Type;
+            return type is { IsTupleType: false } && !IsOfTheSdk(type, compilation);
+        }
 
         private static bool IsKillingInvocation(IInvocationOperation invocation, Compilation? compilation)
         {
@@ -257,7 +340,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             && !property.IsAbstract
             && !property.IsOverride
             && property.ExplicitInterfaceImplementations.IsEmpty
-            && TrackedValue.HasAssociatedBackingField(property);
+            && TrackedValue.HandsOutItsField(property)
+            && TrackedValue.StoresInItsField(property);
 
         /// <summary>True for a stateless property of an SDK-shipped library type other than the few that read changing state, such as Lazy.Value, Task.Result or IEnumerator.Current.</summary>
         public static bool IsLibraryProperty(IPropertySymbol property, Compilation? compilation) =>

@@ -25,8 +25,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             IFieldSymbol? field = member switch
             {
                 IFieldSymbol { AssociatedSymbol: null } declared => declared,
-                IPropertySymbol property when TrackedValue.HasAssociatedBackingField(property) =>
-                    property.ContainingType.GetMembers().OfType<IFieldSymbol>().FirstOrDefault(held => SymbolEqualityComparer.Default.Equals(held.AssociatedSymbol, property)),
+                IPropertySymbol property => TrackedValue.WrittenFieldOf(property),
                 _ => null,
             };
 
@@ -37,6 +36,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             if (field is null || type is null || member.DeclaringSyntaxReferences.IsEmpty || (!isPositional && DefaultMeets(type, contract)))
             {
                 return true;
+            }
+
+            // A finalizer runs on an object whose constructor or initializer threw before the member held its value.
+            var seenByFinalizers = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            if (!member.IsStatic && FinalizersRunOn(member.ContainingType).Any(finalizer => Follow(finalizer, member, seenByFinalizers)))
+            {
+                return false;
             }
 
             // A positional member is assigned from its parameter with no statement to check: only the parameter's own contract,
@@ -240,7 +246,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return true;
                 }
 
-                if (!(target is IFieldSymbol || (target is IPropertySymbol plain && TrackedValue.HasAssociatedBackingField(plain))))
+                if (!(target is IFieldSymbol || (target is IPropertySymbol plain && TrackedValue.StoresInItsField(plain))))
                 {
                     return false;
                 }
@@ -428,6 +434,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     .Any(other => Follow(other, member, seen));
         }
 
+        // The finalizers that run on an instance of the type: its own, its bases' and those of the types derived from it.
+        private IEnumerable<IMethodSymbol> FinalizersRunOn(INamedTypeSymbol owner) =>
+            SourceNamedTypes()
+                .Where(type => IsOrDerivesFrom(type, owner) || IsOrDerivesFrom(owner, type))
+                .SelectMany(static type => type.GetMembers().OfType<IMethodSymbol>())
+                .Where(static method => method.MethodKind == MethodKind.Destructor);
+
         private static bool IsOrDerivesFrom(INamedTypeSymbol type, INamedTypeSymbol ancestor)
         {
             for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
@@ -441,7 +454,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return false;
         }
 
-        private IEnumerable<INamedTypeSymbol> SourceNamedTypes()
+        private INamedTypeSymbol[]? _sourceNamedTypes;
+
+        // Listed once: the walks ask for them again at every virtual member they follow.
+        private IReadOnlyList<INamedTypeSymbol> SourceNamedTypes() => _sourceNamedTypes ??= ListSourceNamedTypes().ToArray();
+
+        private IEnumerable<INamedTypeSymbol> ListSourceNamedTypes()
         {
             var pending = new Stack<INamespaceOrTypeSymbol>();
             pending.Push(_compilation.Assembly.GlobalNamespace);

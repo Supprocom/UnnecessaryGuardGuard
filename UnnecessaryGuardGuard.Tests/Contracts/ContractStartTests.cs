@@ -53,6 +53,9 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         [InlineData("internal sealed class K { [InRange(1, 5)] internal int P { get; set; } } internal static K Make() => new K { P = 2 }; internal static T Any<T>() where T : new() => new T(); internal static K Bare() => Any<K>();", false)]
         [InlineData("internal sealed class K { [InRange(1, 5)] internal required int P { get; set; } } internal static K Make() => new K { P = 2 };", true)]
         [InlineData("internal sealed class K { private int _p = 2; [InRange(1, 5)] internal int P => _p; internal void Set(int v) { if (v < 1 || v > 5) { throw new ArgumentException(); } _p = v; } }", true)]
+        // A finalizer runs although the constructor threw before the write, the base's one too.
+        [InlineData("internal sealed class K { [InRange(1, 5)] internal int P; internal K() { P = 2; } ~K() { _ = P; } }", false)]
+        [InlineData("internal class B { ~B() { Touch(); } internal virtual void Touch() { } } internal sealed class K : B { [InRange(1, 5)] internal int P; internal int Seen; internal K() { P = 2; } internal override void Touch() { Seen = P; } }", false)]
         public async Task TheRangeIsAFactOnlyWhereTheValueAMemberStartsWithIsInItAsync(string members, bool trusted)
         {
             var diagnostics = await AnalyzerHarness.RunAsync(Wrap(

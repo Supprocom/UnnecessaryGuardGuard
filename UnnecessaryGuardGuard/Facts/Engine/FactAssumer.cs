@@ -839,7 +839,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 if (!SymbolEqualityComparer.Default.Equals(sibling, testedProp) && TrackedValue.BackingFieldOf(sibling) is not null)
                 {
-                    ValueFact derivedSibling = compFacts.ConditionalPropertyFactOf(closedOwner, testedProp, narrowedProp, sibling);
+                    ValueFact derivedSibling = _context.AsRead(sibling, compFacts.ConditionalPropertyFactOf(closedOwner, testedProp, narrowedProp, sibling));
                     if (!derivedSibling.SameAs(ValueFact.Top))
                     {
                         TrackedValue sibKey = TrackedValue.ForMember(ownerKey, sibling);

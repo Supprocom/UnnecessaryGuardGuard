@@ -104,6 +104,24 @@ private static decimal TakerFee(decimal? rate) =>
 
 The missing rate now throws, so UGG reports no finding.
 
+## It must never cost you a guard you need
+
+UnnecessaryGuardGuard must never tell you to delete a guard that your code needs, or might need. It calls a guard
+unnecessary only when it has proven that it is. Where a doubt remains, it says nothing, or gives a suggestion that names
+what might still need the guard.
+
+Take the null check in the first example. Make `Submit` a public method of a public class in a library, and there's no
+finding: any caller can now pass null, so the check counts as needed.
+
+We test this thoroughly. [N] test cases contain a guard that is needed or might be needed, and UnnecessaryGuardGuard must
+not fire on any of them. You can read them all in the
+[repository](https://github.com/Supprocom/UnnecessaryGuardGuard/tree/main/UnnecessaryGuardGuard.Tests/CanonicalCases).
+Whenever we discover a case where it advises removing a guard that might be needed, we immediately turn it into a new
+test case that must not fire, and fix it in a patch.
+
+**If you find such a case, please [open an issue](https://github.com/Supprocom/UnnecessaryGuardGuard/issues) on GitHub, even
+if you aren't sure.**
+
 ## What UGG reports
 
 | Findings | What they report | Default severity |
@@ -167,12 +185,6 @@ Don't raise the UGGO diagnostics, which mark each override, to errors: every ove
 - [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md): which narrowings are reported and why, and why every limit is configuration.
 - [Boundaries, overrides and severity](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/boundaries-and-overrides.md): where untyped input is read, how to explain a finding, and how severity is chosen.
 - [The ugg command](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/the-ugg-command.md): `ugg report`.
-
-## Using it with the .NET analyzers
-
-**CA1062.** With `AnalysisMode` set to `All` (or `latest-all`), the .NET analyzer CA1062 asks for a null check on every
-public method's arguments. Where it does, UnnecessaryGuardGuard leaves that check alone. You don't have to switch either of
-them off.
 
 ## Building from source
 
